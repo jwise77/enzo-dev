@@ -77,7 +77,7 @@ bool ReadHPParamLine(const char *line, HPRefinementParams &p) {
 
 // Validate all HPRefinementParams flags, order bounds, scheme IDs, and dimensionless
 // smoothness/truncation thresholds, raising number_of_ghost_zones when active hp-refinement
-// or standalone high-order RK options (WENO3/5, PPM5, 4th-order transverse FV, FOFC) need
+// or standalone high-order RK options (WENO3/5, PPM5, MP5, 4th-order transverse FV, FOFC) need
 // deeper ghost halos. Leaves hydro_cost_fraction untouched at its -1.0 auto sentinel.
 // Preconditions: host-only startup/restart setup; aborts via ENZO_VFAIL on invalid input.
 void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zones,

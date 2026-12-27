@@ -5,7 +5,7 @@
 /  PURPOSE:
 /    Defines the lightweight POD parameter struct enzo::hp::HPRefinementParams
 /    for variable-order finite-volume reconstruction (ZERO, PLM, PPM/WENO3,
-/    WENO5-Z/PPM5), characteristic projection, 4th-order transverse FV
+/    WENO5-Z/PPM5/MP5), characteristic projection, 4th-order transverse FV
 /    quadrature, and a posteriori First-Order Flux Correction (FOFC).
 /
 /  REFERENCES:
@@ -95,8 +95,8 @@ inline constexpr int effective_char_projection(const HPRefinementParams &p, bool
 }
 
 // Return the minimum ghost-zone depth required for reconstruction method recon (1=ZERO,
-// 2=PLM, 3=PPM/WENO3/1D WENO5/PPM5), plus 1 extra layer when FOFC, 4th-order transverse
-// Laplacians, or CW84 neighbor-max shock flattening (for WENO5/PPM5) are active.
+// 2=PLM, 3=PPM/WENO3/1D WENO5/PPM5/MP5), plus 1 extra layer when FOFC, 4th-order transverse
+// Laplacians, or CW84 neighbor-max shock flattening (for WENO5/PPM5/MP5) are active.
 inline constexpr int required_ghosts_for_recon(int recon, int use_transverse, int use_fofc,
                                                int use_ppm5_flat) noexcept {
   const int fofc_pad = (use_fofc != 0) ? 1 : 0;
@@ -156,7 +156,7 @@ inline constexpr int recon_method_for_order(int p_order, int global_recon,
   return hp.high_scheme;
 }
 
-// Inverse mapping from an Enzo reconstruction enum (ZERO, PLM, PPM/WENO3, WENO5/PPM5) to
+// Inverse mapping from an Enzo reconstruction enum (ZERO, PLM, PPM/WENO3, WENO5/PPM5/MP5) to
 // its hp order level (kOrderPC..kOrderHigh); defaults unrecognized values to kOrderPLM.
 inline constexpr int order_for_recon_method(int recon) noexcept {
   if (recon == ZERO) {

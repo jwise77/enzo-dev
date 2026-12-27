@@ -45,8 +45,10 @@ ENZO_BEGIN_DECLARE_TARGET
 /* ---------- 2nd-order PLM (Stone & Norman 1992 Van Leer / MC) ---------- */
 template <typename T>
 inline T plm_vanleer_slope(T dql, T dqr) noexcept {
-  const T prod = dql * dqr;
-  return (prod > T(0.0)) ? (T(2.0) * prod / (dql + dqr)) : T(0.0);
+  if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
+    return T(0.0);
+  }
+  return (T(2.0) * dql) * (dqr / (dql + dqr));
 }
 
 /* Generalized Monotonized Central (MC) slope limiter (van Leer 1977; Colella 1985):
@@ -55,7 +57,7 @@ template <typename T>
 inline T plm_slope_limited(T qm1, T q0, T qp1, T theta) noexcept {
   const T dql = q0 - qm1;
   const T dqr = qp1 - q0;
-  if (!(dql * dqr > T(0.0))) {
+  if (!((dql > T(0.0) && dqr > T(0.0)) || (dql < T(0.0) && dqr < T(0.0)))) {
     return T(0.0);
   }
   const T abs_l = enzo::abs(dql);
@@ -636,6 +638,13 @@ inline void limit_passive_scalar_cell_zhang_shu(T qm2, T qm1, T q0, T qp1, T qp2
     q_minus_right = T(0);
     return;
   }
+  if (!enzo::is_finite_bits(qm2) || !enzo::is_finite_bits(qm1) || !enzo::is_finite_bits(qp1) ||
+      !enzo::is_finite_bits(qp2) || !enzo::is_finite_bits(q_plus_left) ||
+      !enzo::is_finite_bits(q_minus_right)) {
+    q_plus_left = q0;
+    q_minus_right = q0;
+    return;
+  }
   q_plus_left = mp5_limit_edge(q_plus_left, qm2, qm1, q0, qp1, qp2);
   q_minus_right = mp5_limit_edge(q_minus_right, qp2, qp1, q0, qm1, qm2);
   const T q_hi5 =
@@ -865,7 +874,7 @@ inline void reconstruct_scalar_hp(int recon, T qm2, T qm1, T q0, T qp1, T qp2, T
 }
 
 // Single-source cell-local shock trigger for demoting higher-order stencils (PPM, WENO3,
-// WENO5, PPM5) to primitive PLM on shocked faces without extra memory loads.
+// WENO5, PPM5, MP5) to primitive PLM on shocked faces without extra memory loads.
 // Evaluates max(lohner_indicator_5pt(rho), lohner_indicator_5pt(p), patch_shock_indicator(p, vn))
 // and returns true on values > thresh or non-finite IEEE bit patterns (immune to target-fast).
 template <typename T>

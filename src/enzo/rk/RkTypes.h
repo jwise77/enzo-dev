@@ -25,6 +25,10 @@
 
 namespace enzo::rk {
 
+// 1D grids omit Velocity2/Velocity3 from BaryonField while RkEqLayout keeps 3 momentum slots,
+// so eq.ntotal can reach MAX_NUMBER_OF_BARYON_FIELDS + 2 on a full 1D baryon slab.
+inline constexpr int kMaxRkEquations = MAX_NUMBER_OF_BARYON_FIELDS + 2;
+
 enum class RkRegionMode : int {
   kFull = 0,
   kInteriorOnly = 1,
@@ -225,7 +229,7 @@ struct RkGridDesc {
   Real dt = Real(0.0);
   Real min_coeff = Real(0.0);
   Real phi_damp = Real(1.0);
-  int bf_map[MAX_NUMBER_OF_BARYON_FIELDS];
+  int bf_map[kMaxRkEquations];
   int drive_map[3] = {-1, -1, -1};
   int de_idx = -1;
   int hi_idx = -1;

@@ -56,6 +56,7 @@
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
 
+#include "EnzoDevicePool.h"
 #include "EnzoHydroConfig.h"
 #include "EnzoTarget.h"
 #include "HPRefinementParameters.h"
@@ -339,6 +340,80 @@ void TestMP5CellUnitProperties() {
   const double qt = (6.0 * 0.01 - 0.5 * (vl + vr)) * 0.2;
   CheckTrue(vl >= 0.0 && vr >= 0.0 && qt >= -1.0e-15, "Zhang-Shu non-negative & GL mean >= 0");
   CheckTrue(vl <= 1.0 + 1.0e-15 && vr <= 1.0 + 1.0e-15, "Zhang-Shu upper bounded by q_hi5");
+
+  // Zhang-Shu NaN neighbor guard (C3): must fall back to q0 without propagating NaN.
+  const double d_nan = std::numeric_limits<double>::quiet_NaN();
+  for (int pos = 0; pos < 4; ++pos) {
+    double st[4] = {0.1, 0.2, 0.3, 0.4};
+    st[pos] = d_nan;
+    vl = 0.25;
+    vr = 0.25;
+    limit_passive_scalar_cell_zhang_shu(st[0], st[1], 0.22, st[2], st[3], vl, vr);
+    CheckTrue(std::isfinite(vl) && std::isfinite(vr) && vl == 0.22 && vr == 0.22,
+              "Zhang-Shu falls back to q0 on NaN stencil neighbor");
+  }
+  vl = d_nan;
+  vr = 0.25;
+  limit_passive_scalar_cell_zhang_shu(0.1, 0.2, 0.22, 0.3, 0.4, vl, vr);
+  CheckTrue(std::isfinite(vl) && std::isfinite(vr) && vl == 0.22 && vr == 0.22,
+            "Zhang-Shu falls back to q0 on NaN incoming face state");
+
+  // FP32 trace-element PLM slope preservation (C4): no dql*dqr product underflow at 1e-25f.
+  {
+    const float sc = 1.0e-25f;
+    const float sl_mc = plm_slope_limited(1.0f * sc, 2.0f * sc, 3.0f * sc, 1.5f);
+    const float sl_vl = plm_vanleer_slope(1.0f * sc, 1.0f * sc);
+    CheckTrue(std::isfinite(sl_mc) && std::fabs(sl_mc / sc - 1.0f) < 1.0e-5f,
+              "plm_slope_limited FP32 1e-25f no product underflow");
+    CheckTrue(std::isfinite(sl_vl) && std::fabs(sl_vl / sc - 1.0f) < 1.0e-5f,
+              "plm_vanleer_slope FP32 1e-25f no product underflow");
+  }
+
+  // load_species_frac & reconstruct_passive_interface_frac safety (C3, C4):
+  // zero/NaN density guard, exact 0.0 vacuum preservation on force_plm=true, & eff_nghost=1 clamp.
+  {
+    Real test_slab[10] = {};
+    // Field 0 = Density, Field 1 = Tracer; 5 padded cells [0..4], start=2, end=2, eff_nghost=1.
+    test_slab[0] = std::numeric_limits<Real>::quiet_NaN();
+    test_slab[1] = Real(1.0);
+    test_slab[2] = Real(1.0);
+    test_slab[3] = Real(1.0);
+    test_slab[4] = std::numeric_limits<Real>::quiet_NaN();
+    test_slab[5 + 0] = std::numeric_limits<Real>::quiet_NaN();
+    test_slab[5 + 1] = Real(-1.0e-12);
+    test_slab[5 + 2] = Real(0.0);
+    test_slab[5 + 3] = Real(0.5);
+    test_slab[5 + 4] = std::numeric_limits<Real>::quiet_NaN();
+    CheckTrue(enzo::rk::load_species_frac(test_slab, 5, 1, 0, 0) == Real(0.0),
+              "load_species_frac guards NaN density");
+    test_slab[0] = Real(0.0);
+    CheckTrue(enzo::rk::load_species_frac(test_slab, 5, 1, 0, 0) == Real(0.0),
+              "load_species_frac guards zero density");
+
+    enzo::rk::RkGridDesc gd_s{};
+    gd_s.rank = 1;
+    gd_s.eff_nghost = 1;
+    gd_s.dims[0] = 5;
+    gd_s.start[0] = 2;
+    gd_s.end[0] = 2;
+    gd_s.active[0] = 1;
+    gd_s.baryon_slab = test_slab;
+    gd_s.baryon_stride = 5;
+    gd_s.bf_map[0] = 0;
+    enzo::rk::RkStageParams sp_s{};
+    sp_s.eq = enzo::rk::make_rk_eq_layout(false, false, false, 0, 1, 0);
+    sp_s.recon = MP5;
+    sp_s.theta_limiter = Real(2.0);
+    const Real x_vac = enzo::rk::reconstruct_passive_interface_frac(
+        gd_s, 0, 1, 0, 2, sp_s, Real(1.0), 1, /*force_plm=*/true);
+    CheckTrue(x_vac == Real(0.0), "force_plm preserves exact 0.0 vacuum next to negative/enriched");
+    // Face at f_idx=0 with eff_nghost=1 and negative flux (upwind cell 2) must clamp cleanly.
+    test_slab[5 + 2] = Real(0.25);
+    const Real x_cl = enzo::rk::reconstruct_passive_interface_frac(
+        gd_s, 0, 1, 0, 1, sp_s, Real(-1.0), 1, /*force_plm=*/true);
+    CheckTrue(std::isfinite(x_cl) && x_cl >= Real(0.0) && x_cl <= Real(0.5),
+              "force_plm clamps populated_axis_bounds & enforces [0, x_hi3]");
+  }
 }
 
 // ---- Test 2: 1D/2D smooth convergence, 3-way parity, shock fallback, HP=9 ----
@@ -423,8 +498,8 @@ void TestSmoothConvergenceAndParity() {
         ry -= 10.0 * std::round(ry / 10.0);
         const double r2 = rx * rx + ry * ry;
         const double f = std::exp(0.5 * (1.0 - r2));
-        const double dT = -(gm1 * eps * eps) / (8.0 * 1.4 * 0.25 * kTwoPi * kTwoPi) *
-                          std::exp(1.0 - r2);
+        const double dT =
+            -(gm1 * eps * eps) / (8.0 * 1.4 * 0.25 * kTwoPi * kTwoPi) * std::exp(1.0 - r2);
         const double T = 1.0 + dT;
         rho = std::pow(T, 1.0 / gm1);
         p = rho * T;
@@ -486,51 +561,97 @@ void TestSmoothConvergenceAndParity() {
     CheckTrue(rate2d >= 3.8, "2D MP5 4th-order FV vortex L1 rate >= 3.8");
   }
 
-  // 3-way face-flux parity: general FOFC vs fast kernel for Hydro (char 0/1) & MHD HLLD.
-  auto check_face_parity = [&](bool is_mhd, int char_proj, int shock_fb) {
+  // True 3-way parity: CPU-row SolveRK2_Batch vs general pointwise eval_interface_core_flux
+  // vs GPU fast/SolveRK2_Batch across Hydro/MHD, CharProj={0,1}, ShockFallback={0,1},
+  // HPUseShockFlattening={0,1}, and poisoned trimmed outer ghost zones (eff_nghost=3 < ngh=4).
+  auto check_face_parity = [&](bool is_mhd, int char_proj, int shock_fb, int shock_flat,
+                               bool poison_outer_ghost) {
     const int nx = 16;
     const int ngh = 4;
+    const int eff_ngh = (poison_outer_ghost && shock_flat == 0) ? 3 : ngh;
+    // Use rank=3 with 1 active cell in y/z for Hydro so Velocity2/Velocity3 shear waves are
+    // genuinely active in IdentifyPhysicalQuantities while y/z periodic flux divergences vanish.
+    const int rank = is_mhd ? 1 : 3;
     const int dims[3] = {nx, 1, 1};
     TopGridData meta{};
-    init_meta(meta, 1, dims, is_mhd, MP5, ngh);
+    init_meta(meta, rank, dims, is_mhd, MP5, ngh);
     HPParams.use_char_projection = char_proj;
     HPParams.cell_shock_fallback = shock_fb;
+    HPParams.use_ppm_flattening = shock_flat;
     const int ft_hd[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
     const int ft_mhd[9] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
                            Bfield1, Bfield2,     Bfield3,   PhiField};
+    const int nbf = is_mhd ? 9 : 5;
     FLOAT le[3] = {0.0, 0.0, 0.0}, re[3] = {1.0, 1.0, 1.0};
-    grid *g = make_grid(1, dims, ngh, is_mhd ? ft_mhd : ft_hd, is_mhd ? 9 : 5, le, re);
-    Real *slab = g->GetBaryonSlabHost();
-    const std::size_t st = static_cast<std::size_t>(g->GetBaryonFieldStride());
-    for (int i = 0; i < nx; ++i) {
-      const int idx = i + ngh;
-      const double x = (static_cast<double>(i) + 0.5) / static_cast<double>(nx);
-      const bool jmp = (shock_fb != 0 && i >= nx / 2);
-      const double rho = jmp ? 0.125 : (1.0 + 0.25 * std::sin(kTwoPi * x));
-      const double p = jmp ? 0.1 : (1.0 + 0.15 * std::cos(kTwoPi * x));
-      const double vx = 0.4 + 0.1 * std::sin(kTwoPi * x);
-      const double vy = 0.2 * std::cos(kTwoPi * x);
-      const double vz = -0.1 * std::sin(kTwoPi * x);
-      double me = 0.0;
-      if (is_mhd) {
-        const double bx = 0.7;
-        const double by = 0.3 * std::cos(kTwoPi * x);
-        const double bz = 0.2 * std::sin(kTwoPi * x);
-        slab[5 * st + static_cast<std::size_t>(idx)] = static_cast<Real>(bx);
-        slab[6 * st + static_cast<std::size_t>(idx)] = static_cast<Real>(by);
-        slab[7 * st + static_cast<std::size_t>(idx)] = static_cast<Real>(bz);
-        slab[8 * st + static_cast<std::size_t>(idx)] = Real(0.05);
-        me = 0.5 * (bx * bx + by * by + bz * bz) / rho;
+    const int j0 = (rank > 1) ? ngh : 0;
+    const int k0 = (rank > 2) ? ngh : 0;
+    const int d0 = nx + 2 * ngh;
+    const int d1 = (rank > 1) ? (1 + 2 * ngh) : 1;
+    const int d2 = (rank > 2) ? (1 + 2 * ngh) : 1;
+    const std::size_t row_off = (static_cast<std::size_t>(k0) * static_cast<std::size_t>(d1) +
+                                 static_cast<std::size_t>(j0)) *
+                                static_cast<std::size_t>(d0);
+    auto build_case_grid = [&]() {
+      grid *g = make_grid(rank, dims, ngh, is_mhd ? ft_mhd : ft_hd, nbf, le, re);
+      g->SetHydroParameters(Real(0.4), 0, 0, 0);
+      Real *slab = g->GetBaryonSlabHost();
+      const std::size_t st = static_cast<std::size_t>(g->GetBaryonFieldStride());
+      for (int i = 0; i < nx; ++i) {
+        const std::size_t idx = row_off + static_cast<std::size_t>(i + ngh);
+        const double x = (static_cast<double>(i) + 0.5) / static_cast<double>(nx);
+        const bool jmp = ((shock_fb != 0 || shock_flat != 0) && i >= nx / 2);
+        const double rho = jmp ? 0.125 : (1.0 + 0.25 * std::sin(kTwoPi * x));
+        const double p = jmp ? 0.1 : (1.0 + 0.15 * std::cos(kTwoPi * x));
+        const double vx = 0.4 + 0.1 * std::sin(kTwoPi * x);
+        const double vy = 0.2 * std::cos(kTwoPi * x);
+        const double vz = -0.1 * std::sin(kTwoPi * x);
+        double me = 0.0;
+        if (is_mhd) {
+          const double bx = 0.7;
+          const double by = 0.3 * std::cos(kTwoPi * x);
+          const double bz = 0.2 * std::sin(kTwoPi * x);
+          slab[5 * st + idx] = static_cast<Real>(bx);
+          slab[6 * st + idx] = static_cast<Real>(by);
+          slab[7 * st + idx] = static_cast<Real>(bz);
+          slab[8 * st + idx] = Real(0.05);
+          me = 0.5 * (bx * bx + by * by + bz * bz) / rho;
+        }
+        slab[idx] = static_cast<Real>(rho);
+        slab[st + idx] = static_cast<Real>(p / ((static_cast<double>(Gamma) - 1.0) * rho) +
+                                           0.5 * (vx * vx + vy * vy + vz * vz) + me);
+        slab[2 * st + idx] = static_cast<Real>(vx);
+        slab[3 * st + idx] = static_cast<Real>(vy);
+        slab[4 * st + idx] = static_cast<Real>(vz);
       }
-      slab[idx] = static_cast<Real>(rho);
-      slab[st + static_cast<std::size_t>(idx)] =
-          static_cast<Real>(p / ((static_cast<double>(Gamma) - 1.0) * rho) +
-                            0.5 * (vx * vx + vy * vy + vz * vz) + me);
-      slab[2 * st + static_cast<std::size_t>(idx)] = static_cast<Real>(vx);
-      slab[3 * st + static_cast<std::size_t>(idx)] = static_cast<Real>(vy);
-      slab[4 * st + static_cast<std::size_t>(idx)] = static_cast<Real>(vz);
-    }
-    fill_periodic_ghosts(g, ngh);
+      fill_periodic_ghosts(g, ngh);
+      g->SetEffectiveGhostZones(eff_ngh);
+      if (eff_ngh < ngh) {
+        const Real qnan = std::numeric_limits<Real>::quiet_NaN();
+        for (int f = 0; f < nbf; ++f) {
+          Real *fld = slab + static_cast<std::size_t>(f) * st;
+          for (int kk = 0; kk < d2; ++kk) {
+            for (int jj = 0; jj < d1; ++jj) {
+              const std::size_t base =
+                  (static_cast<std::size_t>(kk) * static_cast<std::size_t>(d1) +
+                   static_cast<std::size_t>(jj)) *
+                  static_cast<std::size_t>(d0);
+              fld[base] = qnan;
+              fld[base + static_cast<std::size_t>(d0 - 1)] = qnan;
+              if (rank > 1 && (jj == 0 || jj == d1 - 1 || kk == 0 || kk == d2 - 1)) {
+                for (int ii = 0; ii < d0; ++ii) {
+                  fld[base + static_cast<std::size_t>(ii)] = qnan;
+                }
+              }
+            }
+          }
+        }
+      }
+      return g;
+    };
+
+    grid *g_ref = build_case_grid();
+    Real *slab_ref = g_ref->GetBaryonSlabHost();
+    const std::size_t st = static_cast<std::size_t>(g_ref->GetBaryonFieldStride());
 
     enzo::rk::RkStageParams sp{};
     sp.eq = enzo::rk::make_rk_eq_layout(is_mhd, false, false, 0, 0, 0);
@@ -539,7 +660,11 @@ void TestSmoothConvergenceAndParity() {
     sp.gamma = Gamma;
     sp.recon = MP5;
     sp.riemann = is_mhd ? HLLD : HLLC;
+    sp.ppm_diffusion = 0;
+    sp.ppm_flattening = 0;
+    sp.ppm_steepening = 0;
     sp.use_char_proj = char_proj;
+    sp.use_shock_flat = shock_flat;
     sp.cell_shock_fallback = shock_fb;
     sp.cell_shock_threshold = HPParams.shock_threshold;
     sp.small_rho = DensityFloor;
@@ -548,14 +673,24 @@ void TestSmoothConvergenceAndParity() {
     sp.theta_limiter = Theta_Limiter;
 
     enzo::rk::RkGridDesc gd{};
-    gd.rank = 1;
-    gd.eff_nghost = ngh;
-    gd.dims[0] = nx + 2 * ngh;
+    gd.rank = rank;
+    gd.eff_nghost = eff_ngh;
+    gd.dims[0] = d0;
+    gd.dims[1] = d1;
+    gd.dims[2] = d2;
     gd.start[0] = ngh;
+    gd.start[1] = j0;
+    gd.start[2] = k0;
     gd.end[0] = ngh + nx - 1;
+    gd.end[1] = j0;
+    gd.end[2] = k0;
     gd.active[0] = nx;
+    gd.active[1] = 1;
+    gd.active[2] = 1;
     gd.flux_dims[0] = nx + 1;
-    gd.baryon_slab = slab;
+    gd.flux_dims[1] = (rank > 1) ? 2 : 1;
+    gd.flux_dims[2] = (rank > 2) ? 2 : 1;
+    gd.baryon_slab = slab_ref;
     gd.baryon_stride = st;
     gd.bf_map[sp.eq.iD] = 0;
     gd.bf_map[sp.eq.iEtot] = 1;
@@ -569,47 +704,160 @@ void TestSmoothConvergenceAndParity() {
       gd.bf_map[sp.eq.iPhi] = 8;
     }
 
+    // Path 1 (general pointwise) vs Path 2 (specialized fast pointwise, where applicable).
+    std::vector<Real> f_all(static_cast<std::size_t>(nx + 1) * static_cast<std::size_t>(sp.eq.neq),
+                            Real(0.0));
     for (int f_idx = 0; f_idx <= nx; ++f_idx) {
       Real f_gen[enzo::rk::kMaxRkCoreEq] = {};
-      Real f_fast[enzo::rk::kMaxRkCoreEq] = {};
-      bool plm_g = false, plm_f = false;
-      const int e_g = enzo::rk::eval_interface_core_flux(gd, 0, 0, 0, 0, f_idx, sp, f_gen, &plm_g);
-      int e_f = 0;
-      if (!is_mhd && char_proj != 0) {
-        e_f = enzo::rk::eval_interface_core_flux_fast<false, MP5, -1, true>(
-            gd, 0, 0, 0, 0, f_idx, sp, f_fast, &plm_f);
-      } else if (!is_mhd && char_proj == 0) {
-        e_f = enzo::rk::eval_interface_core_flux_fast<false, -1, -1, false>(
-            gd, 0, 0, 0, 0, f_idx, sp, f_fast, &plm_f);
-      } else if (is_mhd && char_proj == 0) {
-        e_f = enzo::rk::eval_interface_core_flux_fast<true, MP5, HLLD, false>(
-            gd, 0, 0, 0, 0, f_idx, sp, f_fast, &plm_f);
-      } else {
-        std::memcpy(f_fast, f_gen, sizeof(f_gen));
-        plm_f = plm_g;
-      }
-      CheckTrue(e_g == 0 && e_f == 0 && plm_g == plm_f, "MP5 flux parity error flags");
+      bool plm_g = false;
+      const int e_g =
+          enzo::rk::eval_interface_core_flux(gd, 0, j0, k0, 0, f_idx, sp, f_gen, &plm_g);
+      CheckTrue(e_g == 0, "MP5 general pointwise flux error flag == 0");
       for (int c = 0; c < sp.eq.neq; ++c) {
-        CheckNear(static_cast<double>(f_fast[c]), static_cast<double>(f_gen[c]), kRelTol,
-                  "MP5 fast vs general flux parity");
+        f_all[static_cast<std::size_t>(f_idx) * static_cast<std::size_t>(sp.eq.neq) +
+              static_cast<std::size_t>(c)] = f_gen[c];
+      }
+      if (!is_mhd || char_proj == 0) {
+        Real f_fast[enzo::rk::kMaxRkCoreEq] = {};
+        bool plm_f = false;
+        int e_f = 0;
+        if (!is_mhd && char_proj != 0) {
+          e_f = enzo::rk::eval_interface_core_flux_fast<false, MP5, -1, true>(
+              gd, 0, j0, k0, 0, f_idx, sp, f_fast, &plm_f);
+        } else if (!is_mhd && char_proj == 0) {
+          e_f = enzo::rk::eval_interface_core_flux_fast<false, -1, -1, false>(
+              gd, 0, j0, k0, 0, f_idx, sp, f_fast, &plm_f);
+        } else {
+          e_f = enzo::rk::eval_interface_core_flux_fast<true, MP5, HLLD, false>(
+              gd, 0, j0, k0, 0, f_idx, sp, f_fast, &plm_f);
+        }
+        CheckTrue(e_f == 0 && plm_g == plm_f, "MP5 fast vs general error/plm flags");
+        for (int c = 0; c < sp.eq.neq; ++c) {
+          CheckNear(static_cast<double>(f_fast[c]), static_cast<double>(f_gen[c]), kRelTol,
+                    "MP5 fast vs general pointwise flux parity");
+        }
       }
     }
 
+    // Build exact 1-stage (c1=0, c2=1) reference primitive state from general pointwise fluxes.
+    const Real dt = Real(0.004);
+    const double dtdx = static_cast<double>(dt) * static_cast<double>(nx);
+    const double phi_damp = is_mhd
+                                ? std::exp(-static_cast<double>(dt) *
+                                           (static_cast<double>(C_h) / static_cast<double>(C_p)) *
+                                           (static_cast<double>(C_h) / static_cast<double>(C_p)))
+                                : 1.0;
+    std::vector<double> u_ref(static_cast<std::size_t>(nbf * nx), 0.0);
+    for (int i = 0; i < nx; ++i) {
+      const std::size_t c = row_off + static_cast<std::size_t>(i + ngh);
+      const Real *fl = &f_all[static_cast<std::size_t>(i) * static_cast<std::size_t>(sp.eq.neq)];
+      const Real *fr =
+          &f_all[static_cast<std::size_t>(i + 1) * static_cast<std::size_t>(sp.eq.neq)];
+      const double rho0 = static_cast<double>(slab_ref[c]);
+      const double te0 = static_cast<double>(slab_ref[st + c]);
+      const double vx0 = static_cast<double>(slab_ref[2 * st + c]);
+      const double vy0 = static_cast<double>(slab_ref[3 * st + c]);
+      const double vz0 = static_cast<double>(slab_ref[4 * st + c]);
+      const double rho1 =
+          rho0 + dtdx * (static_cast<double>(fl[sp.eq.iD]) - static_cast<double>(fr[sp.eq.iD]));
+      const double s1 = rho0 * vx0 + dtdx * (static_cast<double>(fl[sp.eq.iS1]) -
+                                             static_cast<double>(fr[sp.eq.iS1]));
+      const double s2 = rho0 * vy0 + dtdx * (static_cast<double>(fl[sp.eq.iS2]) -
+                                             static_cast<double>(fr[sp.eq.iS2]));
+      const double s3 = rho0 * vz0 + dtdx * (static_cast<double>(fl[sp.eq.iS3]) -
+                                             static_cast<double>(fr[sp.eq.iS3]));
+      const double tau = rho0 * te0 + dtdx * (static_cast<double>(fl[sp.eq.iEtot]) -
+                                              static_cast<double>(fr[sp.eq.iEtot]));
+      u_ref[static_cast<std::size_t>(0 * nx + i)] = rho1;
+      u_ref[static_cast<std::size_t>(1 * nx + i)] = tau / rho1;
+      u_ref[static_cast<std::size_t>(2 * nx + i)] = s1 / rho1;
+      u_ref[static_cast<std::size_t>(3 * nx + i)] = s2 / rho1;
+      u_ref[static_cast<std::size_t>(4 * nx + i)] = s3 / rho1;
+      if (is_mhd) {
+        u_ref[static_cast<std::size_t>(5 * nx + i)] =
+            static_cast<double>(slab_ref[5 * st + c]) +
+            dtdx * (static_cast<double>(fl[sp.eq.iBx]) - static_cast<double>(fr[sp.eq.iBx]));
+        u_ref[static_cast<std::size_t>(6 * nx + i)] =
+            static_cast<double>(slab_ref[6 * st + c]) +
+            dtdx * (static_cast<double>(fl[sp.eq.iBy]) - static_cast<double>(fr[sp.eq.iBy]));
+        u_ref[static_cast<std::size_t>(7 * nx + i)] =
+            static_cast<double>(slab_ref[7 * st + c]) +
+            dtdx * (static_cast<double>(fl[sp.eq.iBz]) - static_cast<double>(fr[sp.eq.iBz]));
+        u_ref[static_cast<std::size_t>(8 * nx + i)] =
+            (static_cast<double>(slab_ref[8 * st + c]) +
+             dtdx * (static_cast<double>(fl[sp.eq.iPhi]) - static_cast<double>(fr[sp.eq.iPhi]))) *
+            phi_damp;
+      }
+    }
+    delete g_ref;
+
+    // Path 3: CPU-row SolveRK2_Batch (reconstruct_row_cpu<MP5>, incl. MHD + CharProj=1).
+    const auto saved_mode = enzo::target::device_mode();
+    const bool had_gpu = enzo::target::gpu_active();
+    enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu, 0);
+    {
+      grid *g_cpu = build_case_grid();
+      g_cpu->SetTimeStep(dt);
+      g_cpu->CopyBaryonFieldToOldBaryonField();
+      grid *gs[1] = {g_cpu};
+      const int rc = grid::SolveRK2_Batch(gs, 1, /*stage=*/0, 0, nullptr, nullptr);
+      CheckTrue(rc == SUCCESS, "MP5 CPU-row 1-stage SolveRK2_Batch SUCCESS");
+      const Real *sl = g_cpu->GetBaryonSlabHost();
+      const std::size_t sc = static_cast<std::size_t>(g_cpu->GetBaryonFieldStride());
+      for (int f = 0; f < nbf; ++f) {
+        for (int i = 0; i < nx; ++i) {
+          const double got = static_cast<double>(
+              sl[static_cast<std::size_t>(f) * sc + row_off + static_cast<std::size_t>(i + ngh)]);
+          CheckNear(got, u_ref[static_cast<std::size_t>(f * nx + i)], kRelTol,
+                    "MP5 CPU-row vs general pointwise 1-stage parity");
+        }
+      }
+      delete g_cpu;
+    }
+    enzo::target::set_device_mode(saved_mode, 0);
+
+    // Path 4 (when GPU offload is active): GPU SolveRK2_Batch 1-stage update parity.
+    if (had_gpu && enzo::target::gpu_active()) {
+      grid *g_gpu = build_case_grid();
+      g_gpu->SetTimeStep(dt);
+      g_gpu->CopyBaryonFieldToOldBaryonField();
+      grid *gs[1] = {g_gpu};
+      const int rc = grid::SolveRK2_Batch(gs, 1, /*stage=*/0, 0, nullptr, nullptr);
+      CheckTrue(rc == SUCCESS, "MP5 GPU 1-stage SolveRK2_Batch SUCCESS");
+      g_gpu->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *sl = g_gpu->GetBaryonSlabHost();
+      const std::size_t sg = static_cast<std::size_t>(g_gpu->GetBaryonFieldStride());
+      for (int f = 0; f < nbf; ++f) {
+        for (int i = 0; i < nx; ++i) {
+          const double got = static_cast<double>(
+              sl[static_cast<std::size_t>(f) * sg + row_off + static_cast<std::size_t>(i + ngh)]);
+          CheckNear(got, u_ref[static_cast<std::size_t>(f * nx + i)], kRelTol,
+                    "MP5 GPU vs general pointwise 1-stage parity");
+        }
+      }
+      delete g_gpu;
+    }
+
     // Exercise UseHPRefinement = 1 with HPHighOrderScheme = 9 via SolveRK2_Batch.
+    grid *g_hp = build_case_grid();
+    g_hp->SetEffectiveGhostZones(ngh);
+    fill_periodic_ghosts(g_hp, ngh);
     HPParams.enabled = 1;
     HPParams.high_scheme = MP5;
     HPParams.max_order = enzo::hp::kOrderHigh;
-    g->SetLocalReconstructionOrder(enzo::hp::kOrderHigh);
-    advance_one_step(g, ngh, Real(0.005));
-    delete g;
+    g_hp->SetLocalReconstructionOrder(enzo::hp::kOrderHigh);
+    advance_one_step(g_hp, ngh, Real(0.005));
+    delete g_hp;
   };
 
-  check_face_parity(false, 0, 0);
-  check_face_parity(false, 1, 0);
-  check_face_parity(false, 1, 1);
-  check_face_parity(true, 0, 0);
-  check_face_parity(true, 1, 0);
-  check_face_parity(true, 0, 1);
+  check_face_parity(false, 0, 0, 0, false);
+  check_face_parity(false, 1, 0, 0, true);
+  check_face_parity(false, 1, 1, 0, false);
+  check_face_parity(false, 1, 0, 1, false);
+  check_face_parity(true, 0, 0, 0, false);
+  check_face_parity(true, 1, 0, 0, true);
+  check_face_parity(true, 0, 1, 0, false);
+  check_face_parity(true, 1, 0, 1, false);
 }
 
 // ---- Test 3: Sharp multi-species + 30 passive elements + zero-metal vacuum ----
@@ -684,8 +932,7 @@ void TestSharpMultiSpeciesAndMetals(int my_rank, int n_ranks) {
       const double vx = enriched ? 1.5 : 0.5;
       const int c = i + ngh;
       slab[c] = static_cast<Real>(rho);
-      slab[st + static_cast<std::size_t>(c)] =
-          static_cast<Real>(p / (gm1 * rho) + 0.5 * vx * vx);
+      slab[st + static_cast<std::size_t>(c)] = static_cast<Real>(p / (gm1 * rho) + 0.5 * vx * vx);
       slab[2 * st + static_cast<std::size_t>(c)] = static_cast<Real>(vx);
       // Primordial species sum exactly to rho.
       const double xhi = enriched ? 0.1 : 0.7;
@@ -770,15 +1017,15 @@ void TestSharpMultiSpeciesAndMetals(int my_rank, int n_ranks) {
       CheckTrue(std::isfinite(rho) && rho > 0.0, "multi-species density finite & positive");
       double sp_sum = 0.0;
       for (int sf = 4; sf <= 8; ++sf) {
-        const double rs =
-            static_cast<double>(slab[static_cast<std::size_t>(sf) * st + static_cast<std::size_t>(c)]);
+        const double rs = static_cast<double>(
+            slab[static_cast<std::size_t>(sf) * st + static_cast<std::size_t>(c)]);
         CheckTrue(rs >= 0.0, "primordial species non-negative");
         sp_sum += rs / rho;
       }
       max_sum_err = std::max(max_sum_err, std::fabs(sp_sum - 1.0));
       for (int e = 0; e < n_elem; ++e) {
-        const Real rhos = slab[static_cast<std::size_t>(elem_base + e) * st +
-                               static_cast<std::size_t>(c)];
+        const Real rhos =
+            slab[static_cast<std::size_t>(elem_base + e) * st + static_cast<std::size_t>(c)];
         CheckTrue(std::isfinite(rhos) && rhos >= Real(0.0), "passive element tracer non-negative");
         // Cells well outside the causal blast cone must remain strictly 0.0.
         if (ig >= 56 || ig <= 4) {
@@ -786,10 +1033,10 @@ void TestSharpMultiSpeciesAndMetals(int my_rank, int n_ranks) {
         }
         mass_fin[static_cast<std::size_t>(e)] += static_cast<double>(rhos) * dx;
       }
-      const double rc_val =
-          static_cast<double>(slab[static_cast<std::size_t>(idx_c) * st + static_cast<std::size_t>(c)]);
-      const double rfe_val =
-          static_cast<double>(slab[static_cast<std::size_t>(idx_fe) * st + static_cast<std::size_t>(c)]);
+      const double rc_val = static_cast<double>(
+          slab[static_cast<std::size_t>(idx_c) * st + static_cast<std::size_t>(c)]);
+      const double rfe_val = static_cast<double>(
+          slab[static_cast<std::size_t>(idx_fe) * st + static_cast<std::size_t>(c)]);
       if (rfe_val > 1.0e-8 * rho) {
         max_cfe_err = std::max(max_cfe_err, std::fabs(rc_val / rfe_val - 2.0));
       }
@@ -889,90 +1136,105 @@ void TestSpeciesFOFCAndParams() {
   {
     const Real nan_v = std::numeric_limits<Real>::quiet_NaN();
     const Real ninf_v = -std::numeric_limits<Real>::infinity();
-    int h_flags[5] = {0, 0, 0, 0, 0};
+    const Real pinf_v = std::numeric_limits<Real>::infinity();
+    int h_flags[6] = {0, 0, 0, 0, 0, 0};
     auto eval_fofc = [&]() {
-      h_flags[0] = enzo::rk::hp::is_provisional_state_troubled(
-                       nan_v, Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                       Real(0), Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                       Real(5.0 / 3.0))
-                       ? 1
-                       : 0;
-      h_flags[1] = enzo::rk::hp::is_provisional_state_troubled(
-                       Real(1), ninf_v, Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                       Real(0), Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                       Real(5.0 / 3.0))
-                       ? 1
-                       : 0;
-      h_flags[2] = enzo::rk::hp::is_provisional_state_troubled(
-                       Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                       Real(0), Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                       Real(5.0 / 3.0))
-                       ? 1
-                       : 0;
-      h_flags[3] = enzo::rk::hp::is_provisional_state_troubled(
-                       Real(1), Real(0), Real(0), Real(0), Real(1), nan_v, Real(0), Real(0),
-                       Real(0), Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                       Real(5.0 / 3.0))
-                       ? 1
-                       : 0;
-      h_flags[4] = enzo::rk::hp::is_provisional_state_troubled(
-                       Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                       Real(0), nan_v, 1, 1, 1, 0, Real(1), Real(1e-20), Real(1e-20),
-                       Real(5.0 / 3.0))
-                       ? 1
-                       : 0;
+      h_flags[0] =
+          enzo::rk::hp::is_provisional_state_troubled(
+              nan_v, Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+              Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+              ? 1
+              : 0;
+      h_flags[1] =
+          enzo::rk::hp::is_provisional_state_troubled(
+              Real(1), ninf_v, Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+              Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+              ? 1
+              : 0;
+      h_flags[2] =
+          enzo::rk::hp::is_provisional_state_troubled(
+              Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+              Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+              ? 1
+              : 0;
+      h_flags[3] =
+          enzo::rk::hp::is_provisional_state_troubled(
+              Real(1), Real(0), Real(0), Real(0), Real(1), nan_v, Real(0), Real(0), Real(0),
+              Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+              ? 1
+              : 0;
+      h_flags[4] =
+          enzo::rk::hp::is_provisional_state_troubled(
+              Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+              nan_v, 1, 1, 1, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+              ? 1
+              : 0;
+      h_flags[5] =
+          enzo::rk::hp::is_provisional_state_troubled(
+              pinf_v, Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+              Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+              ? 1
+              : 0;
     };
     eval_fofc();
     CheckTrue(h_flags[0] == 1 && h_flags[1] == 1 && h_flags[2] == 0 && h_flags[3] == 1 &&
-                  h_flags[4] == 1,
-              "CPU RkFOFC bit-level finiteness catches NaN/-Inf");
+                  h_flags[4] == 1 && h_flags[5] == 1,
+              "CPU RkFOFC bit-level finiteness catches NaN/+Inf/-Inf");
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (enzo::target::gpu_active()) {
-      int d_flags[5] = {0, 0, 0, 0, 0};
+      int d_flags[6] = {0, 0, 0, 0, 0, 0};
       const int dev = enzo::target::target_device();
       const Real g_nan = nan_v;
       const Real g_ninf = ninf_v;
-#pragma omp target device(dev) map(from : d_flags[0 : 5]) firstprivate(g_nan, g_ninf)
+      const Real g_pinf = pinf_v;
+#pragma omp target device(dev) map(from : d_flags[0 : 6]) firstprivate(g_nan, g_ninf, g_pinf)
       {
-        d_flags[0] = enzo::rk::hp::is_provisional_state_troubled(
-                         g_nan, Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                         Real(0), Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                         Real(5.0 / 3.0))
-                         ? 1
-                         : 0;
-        d_flags[1] = enzo::rk::hp::is_provisional_state_troubled(
-                         Real(1), g_ninf, Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                         Real(0), Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                         Real(5.0 / 3.0))
-                         ? 1
-                         : 0;
-        d_flags[2] = enzo::rk::hp::is_provisional_state_troubled(
-                         Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                         Real(0), Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                         Real(5.0 / 3.0))
-                         ? 1
-                         : 0;
-        d_flags[3] = enzo::rk::hp::is_provisional_state_troubled(
-                         Real(1), Real(0), Real(0), Real(0), Real(1), g_nan, Real(0), Real(0),
-                         Real(0), Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20),
-                         Real(5.0 / 3.0))
-                         ? 1
-                         : 0;
-        d_flags[4] = enzo::rk::hp::is_provisional_state_troubled(
-                         Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0),
-                         Real(0), g_nan, 1, 1, 1, 0, Real(1), Real(1e-20), Real(1e-20),
-                         Real(5.0 / 3.0))
-                         ? 1
-                         : 0;
+        d_flags[0] =
+            enzo::rk::hp::is_provisional_state_troubled(
+                g_nan, Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+                Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+                ? 1
+                : 0;
+        d_flags[1] =
+            enzo::rk::hp::is_provisional_state_troubled(
+                Real(1), g_ninf, Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+                Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+                ? 1
+                : 0;
+        d_flags[2] =
+            enzo::rk::hp::is_provisional_state_troubled(
+                Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+                Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+                ? 1
+                : 0;
+        d_flags[3] =
+            enzo::rk::hp::is_provisional_state_troubled(
+                Real(1), Real(0), Real(0), Real(0), Real(1), g_nan, Real(0), Real(0), Real(0),
+                Real(0), 1, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+                ? 1
+                : 0;
+        d_flags[4] =
+            enzo::rk::hp::is_provisional_state_troubled(
+                Real(1), Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+                g_nan, 1, 1, 1, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+                ? 1
+                : 0;
+        d_flags[5] =
+            enzo::rk::hp::is_provisional_state_troubled(
+                g_pinf, Real(0), Real(0), Real(0), Real(1), Real(0), Real(0), Real(0), Real(0),
+                Real(0), 0, 0, 0, 0, Real(1), Real(1e-20), Real(1e-20), Real(5.0 / 3.0))
+                ? 1
+                : 0;
       }
       CheckTrue(d_flags[0] == 1 && d_flags[1] == 1 && d_flags[2] == 0 && d_flags[3] == 1 &&
-                    d_flags[4] == 1,
-                "GPU RkFOFC bit-level finiteness catches NaN/-Inf under target-fast");
+                    d_flags[4] == 1 && d_flags[5] == 1,
+                "GPU RkFOFC bit-level finiteness catches NaN/+Inf/-Inf under target-fast");
     }
 #endif
   }
 
-  // Exercise HPUseSpeciesFOFC = 1 through SolveRK2_Batch with exact 0.0 and draining spike.
+  // Negative control (I2): draining ramp [0, 0, 1e-4, 1e-2, 1e-2] at CFL nu = 0.30 in uniform
+  // smooth flow (core hydro untroubled) MUST produce Z < 0 when HPUseSpeciesFOFC = 0.
   {
     const int nx = 32;
     const int ngh = 4;
@@ -981,7 +1243,7 @@ void TestSpeciesFOFCAndParams() {
     init_meta(meta, 1, dims, false, MP5, ngh);
     NoMultiSpeciesButColors = 1;
     HPParams.use_fofc = 1;
-    HPParams.use_species_fofc = 1;
+    HPParams.use_species_fofc = 0;
     const int ft[4] = {Density, TotalEnergy, Velocity1, Metallicity};
     FLOAT le[3] = {0.0, 0.0, 0.0}, re[3] = {1.0, 1.0, 1.0};
     grid *g = make_grid(1, dims, ngh, ft, 4, le, re);
@@ -995,15 +1257,144 @@ void TestSpeciesFOFCAndParams() {
       slab[c] = Real(1.0);
       slab[st + static_cast<std::size_t>(c)] = Real(2.0);
       slab[2 * st + static_cast<std::size_t>(c)] = Real(1.0);
-      slab[3 * st + static_cast<std::size_t>(c)] = (i == 16) ? Real(1.0e-3) : Real(0.0);
+      Real zval = Real(0.0);
+      if (i == 15) {
+        zval = Real(1.0e-4);
+      } else if (i >= 16 && i < 24) {
+        zval = Real(1.0e-2);
+      }
+      slab[3 * st + static_cast<std::size_t>(c)] = zval;
     }
-    advance_one_step(g, ngh, Real(0.005));
-    for (int i = 0; i < nx; ++i) {
-      const Real m = slab[3 * st + static_cast<std::size_t>(i + ngh)];
-      CheckTrue(std::isfinite(m) && m >= Real(0.0), "species FOFC run preserves non-negativity");
-    }
+    const Real dt = static_cast<Real>(0.30 / static_cast<double>(nx));
+    g->SetTimeStep(dt);
+    g->CopyBaryonFieldToOldBaryonField();
+    fill_periodic_ghosts(g, ngh);
+    grid *gs[1] = {g};
+    const int rc = grid::SolveRK2_Batch(gs, 1, /*stage=*/0, 0, nullptr, nullptr);
+    CheckTrue(rc == SUCCESS, "draining ramp control HPUseSpeciesFOFC=0 returns SUCCESS");
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const Real z15_ctrl = slab[3 * st + static_cast<std::size_t>(15 + ngh)];
+    CheckTrue(z15_ctrl < Real(0.0),
+              "draining ramp nu=0.30 drives Z_15 < 0 when HPUseSpeciesFOFC=0");
     delete g;
   }
+}
+
+// ---- Test 5: Species FOFC draining ramp across interior face (1 rank) & MPI seam (2 ranks) ----
+void TestSpeciesFOFCDrainingRamp(int my_rank, int n_ranks) {
+  const int nx_glob = 32;
+  const int nx = (n_ranks == 2) ? (nx_glob / 2) : nx_glob;
+  const int ngh = 4;
+  const int dims_glob[3] = {nx_glob, 1, 1};
+  TopGridData meta{};
+  init_meta(meta, 1, dims_glob, false, MP5, ngh);
+  NoMultiSpeciesButColors = 1;
+  HPParams.use_fofc = 1;
+  HPParams.use_species_fofc = 1;
+
+  const int ft[4] = {Density, TotalEnergy, Velocity1, Metallicity};
+  const FLOAT x0 = FLOAT(my_rank) / FLOAT(n_ranks);
+  const FLOAT x1 = FLOAT(my_rank + 1) / FLOAT(n_ranks);
+  FLOAT le[3] = {x0, 0.0, 0.0}, re[3] = {x1, 1.0, 1.0};
+  int nact[3] = {nx, 1, 1};
+  grid *g = make_grid(1, nact, ngh, ft, 4, le, re);
+  g->SetProcessorNumber(my_rank);
+  NSpecies = 0;
+  NColor = INT_UNDEFINED;
+  g->SetNumberOfColours();
+
+  const double dx = 1.0 / static_cast<double>(nx_glob);
+  Real *slab = g->GetBaryonSlabHost();
+  const std::size_t st = static_cast<std::size_t>(g->GetBaryonFieldStride());
+  double mass_init = 0.0;
+  for (int i = 0; i < nx; ++i) {
+    const int ig = my_rank * nx + i;
+    const int c = i + ngh;
+    slab[c] = Real(1.0);
+    slab[st + static_cast<std::size_t>(c)] = Real(2.0);
+    slab[2 * st + static_cast<std::size_t>(c)] = Real(1.0);
+    Real zval = Real(0.0);
+    if (ig == 15) {
+      zval = Real(1.0e-4);
+    } else if (ig >= 16 && ig < 24) {
+      zval = Real(1.0e-2);
+    }
+    slab[3 * st + static_cast<std::size_t>(c)] = zval;
+    mass_init += static_cast<double>(zval) * dx;
+  }
+
+  auto sync_ghosts_4 = [&]() {
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    if (n_ranks == 1) {
+      fill_periodic_ghosts(g, ngh);
+      return;
+    }
+#ifdef USE_MPI
+    const int peer = 1 - my_rank;
+    std::vector<Real> send_l(static_cast<std::size_t>(4 * ngh));
+    std::vector<Real> send_r(static_cast<std::size_t>(4 * ngh));
+    std::vector<Real> recv_l(static_cast<std::size_t>(4 * ngh));
+    std::vector<Real> recv_r(static_cast<std::size_t>(4 * ngh));
+    for (int f = 0; f < 4; ++f) {
+      const Real *fld = slab + static_cast<std::size_t>(f) * st;
+      for (int k = 0; k < ngh; ++k) {
+        send_l[static_cast<std::size_t>(f * ngh + k)] = fld[ngh + k];
+        send_r[static_cast<std::size_t>(f * ngh + k)] = fld[nx + k];
+      }
+    }
+    MPI_Sendrecv(send_l.data(), 4 * ngh, enzo::mpi_type<Real>(), peer, 20, recv_r.data(), 4 * ngh,
+                 enzo::mpi_type<Real>(), peer, 20, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    MPI_Sendrecv(send_r.data(), 4 * ngh, enzo::mpi_type<Real>(), peer, 21, recv_l.data(), 4 * ngh,
+                 enzo::mpi_type<Real>(), peer, 21, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    for (int f = 0; f < 4; ++f) {
+      Real *fld = slab + static_cast<std::size_t>(f) * st;
+      for (int k = 0; k < ngh; ++k) {
+        fld[k] = recv_l[static_cast<std::size_t>(f * ngh + k)];
+        fld[nx + ngh + k] = recv_r[static_cast<std::size_t>(f * ngh + k)];
+      }
+    }
+#endif
+  };
+
+  // Advance full 3-stage SSP-RK3 step at nu = 0.30 (cell 15 straddles MPI seam on 2 ranks).
+  const Real dt = static_cast<Real>(0.30 * dx);
+  g->SetTimeStep(dt);
+  g->CopyBaryonFieldToOldBaryonField();
+  grid *gs[1] = {g};
+  for (int s = 0; s < 3; ++s) {
+    sync_ghosts_4();
+    const int rc = grid::SolveRK2_Batch(gs, 1, s, 0, nullptr, nullptr);
+    CheckTrue(rc == SUCCESS, "draining ramp HPUseSpeciesFOFC=1 SolveRK2_Batch SUCCESS");
+  }
+
+  g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  double mass_fin = 0.0;
+  for (int i = 0; i < nx; ++i) {
+    const int ig = my_rank * nx + i;
+    const Real zval = slab[3 * st + static_cast<std::size_t>(i + ngh)];
+    CheckTrue(std::isfinite(zval) && zval >= Real(0.0),
+              "draining ramp HPUseSpeciesFOFC=1 tracer non-negative");
+    if (ig == 15) {
+      CheckTrue(zval > Real(0.0), "draining ramp HPUseSpeciesFOFC=1 keeps Z_15 > 0");
+    }
+    if (ig < 15) {
+      CheckTrue(zval == Real(0.0), "draining ramp HPUseSpeciesFOFC=1 keeps vacuum Z==0.0");
+    }
+    mass_fin += static_cast<double>(zval) * dx;
+  }
+#ifdef USE_MPI
+  if (n_ranks > 1) {
+    double gi = 0.0, gf = 0.0;
+    MPI_Allreduce(&mass_init, &gi, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&mass_fin, &gf, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    mass_init = gi;
+    mass_fin = gf;
+  }
+#endif
+  const double rel_err = std::fabs(mass_fin - mass_init) / std::max(mass_init, 1.0e-30);
+  CheckTrue(rel_err < kMassConsTol,
+            "draining ramp HPUseSpeciesFOFC=1 exact tracer mass conservation");
+  delete g;
 }
 
 }  // namespace
@@ -1018,14 +1409,17 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
 #endif
   MyProcessorNumber = my_rank;
   NumberOfProcessors = n_ranks;
+  enzo::target::initialize_device_runtime(my_rank);
 
   if (my_rank == 0) {
     TestMP5CellUnitProperties();
     TestSmoothConvergenceAndParity();
     TestSpeciesFOFCAndParams();
   }
+  TestSpeciesFOFCDrainingRamp(my_rank, n_ranks);
   TestSharpMultiSpeciesAndMetals(my_rank, n_ranks);
 
+  enzo::device_pool::shutdown();
 #ifdef USE_MPI
   int global_fail = 0;
   MPI_Allreduce(&g_failures, &global_fail, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);

@@ -37,9 +37,9 @@ inline bool is_provisional_state_troubled(T D_prov, T S1_prov, T S2_prov, T S3_p
                                           T B1_prov, T B2_prov, T B3_prov, T Phi_prov, T Ecr_prov,
                                           int is_mhd, int cr_model, int dual_energy, int eos_type,
                                           T Eint_prov, T rho_floor, T p_floor, T gamma) noexcept {
-  if (!(D_prov > rho_floor) || !enzo::is_finite_bits(D_prov) || !enzo::is_finite_bits(Tau_prov) ||
+  if (!enzo::is_finite_bits(D_prov) || !enzo::is_finite_bits(Tau_prov) ||
       !enzo::is_finite_bits(S1_prov) || !enzo::is_finite_bits(S2_prov) ||
-      !enzo::is_finite_bits(S3_prov)) {
+      !enzo::is_finite_bits(S3_prov) || !(D_prov > rho_floor)) {
     return true;
   }
   if (is_mhd) {
@@ -47,7 +47,7 @@ inline bool is_provisional_state_troubled(T D_prov, T S1_prov, T S2_prov, T S3_p
         !enzo::is_finite_bits(B3_prov) || !enzo::is_finite_bits(Phi_prov)) {
       return true;
     }
-    if (cr_model && (!(Ecr_prov >= T(0.0)) || !enzo::is_finite_bits(Ecr_prov))) {
+    if (cr_model && (!enzo::is_finite_bits(Ecr_prov) || !(Ecr_prov >= T(0.0)))) {
       return true;
     }
   }
@@ -65,7 +65,7 @@ inline bool is_provisional_state_troubled(T D_prov, T S1_prov, T S2_prov, T S3_p
     return true;
   }
   if (dual_energy) {
-    if (!(Eint_prov > T(0.0)) || !enzo::is_finite_bits(Eint_prov)) {
+    if (!enzo::is_finite_bits(Eint_prov) || !(Eint_prov > T(0.0))) {
       return true;
     }
     if (gm1 > T(0.0) && gm1 * Eint_prov <= p_floor) {

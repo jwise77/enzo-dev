@@ -130,6 +130,10 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
     ENZO_VFAIL("SolveRK2_Batch: eq.neq ({}) + eq.nspecies ({}) exceeds kMaxCorePlusSpecies ({}).\n",
                sp.eq.neq, sp.eq.nspecies, kMaxCorePlusSpecies);
   }
+  if (sp.eq.ntotal > kMaxRkEquations) {
+    ENZO_VFAIL("SolveRK2_Batch: eq.ntotal ({}) exceeds kMaxRkEquations ({}).\n", sp.eq.ntotal,
+               kMaxRkEquations);
+  }
 
   sp.eos_p = enzo::eos::make_params_at_time(EOSType, ref_time);
   const enzo::rk::RkStageWeights sw = enzo::rk::rk_stage_weights(TimeStepping, stage);
@@ -243,7 +247,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
                         fluxes *const *sflux) {
   // Step 1: Populate grid extents, active/flux dimensions, and code-unit cell geometry.
   gd = RkGridDesc{};
-  for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
+  for (int i = 0; i < kMaxRkEquations; ++i) {
     gd.bf_map[i] = -1;
   }
 
@@ -352,6 +356,10 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
         "SolveRK2_Batch: grid passive-scalar layout (NSpecies={}, NColor={}) mismatches cached "
         "stage layout (NSpecies={}, NColor={}).\n",
         nsp_chk, ncol_chk, sp.eq.nspecies, sp.eq.ncolor);
+  }
+  if (nf + nsp_chk + ncol_chk > kMaxRkEquations) {
+    ENZO_VFAIL("SolveRK2_Batch: grid equation count ({}) exceeds kMaxRkEquations ({}).\n",
+               nf + nsp_chk + ncol_chk, kMaxRkEquations);
   }
   for (int idx = 0; idx < nsp_chk + ncol_chk; ++idx) {
     gd.bf_map[nf++] = passive_slots[idx];
@@ -616,7 +624,7 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
   }
 }
 
-// General host/device RK face-flux evaluator supporting transverse WENO5/PPM5 Laplacian,
+// General host/device RK face-flux evaluator supporting transverse WENO5/PPM5/MP5 Laplacian,
 // conservative PLM, CR, non-ideal EOS, and fallback. Stores `eq.neq` core fluxes, passive
 // species/colors, and optional CW84 Lapidus diffusion in SoA `d_flux` (code units); atomically
 // latches `*d_grid_fail_slot = 1` on Riemann failure without aborting inside target regions.
@@ -1363,7 +1371,7 @@ void precompute_pressure_range_cpu(const RkGridDesc &gd, const RkStageParams &sp
 }
 
 // Reconstructs left/right face states (ql_out, qr_out) for one stride-1 rolling row of
-// `n_cells` cells across ZERO, PLM, PPM, WENO3, WENO5, and PPM5 in code units.
+// `n_cells` cells across ZERO, PLM, PPM, WENO3, WENO5, PPM5, and MP5 in code units.
 //
 // Physics & discretization: supports primitive reconstruction and Stone et al. (2008)
 // closed-form 5-wave HD / 7+2-wave Dedner GLM-MHD characteristic projection, CW84 contact
@@ -1372,7 +1380,7 @@ void precompute_pressure_range_cpu(const RkGridDesc &gd, const RkStageParams &sp
 //
 // Algorithm steps:
 //   Step 1: Handle ZERO piecewise-constant shortcut without limiter overhead.
-//   Step 2: Run primitive-space PLM/PPM/WENO3/WENO5/PPM5 and floor rho/p.
+//   Step 2: Run primitive-space PLM/PPM/WENO3/WENO5/PPM5/MP5 and floor rho/p.
 //   Step 3: Project HD transverse shear waves and PLM 3-wave characteristic slopes.
 //   Step 4: Run high-order coupled 3-wave HD with hypersonic primitive pre-scan.
 //   Step 5: Run Dedner MHD 7+2-wave characteristic projection and optional CR scalar.
@@ -1451,7 +1459,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     return;
   }
 
-  // Step 2: Primitive-space reconstruction across PLM, PPM, WENO3, WENO5, and PPM5.
+  // Step 2: Primitive-space reconstruction across PLM, PPM, WENO3, WENO5, PPM5, and MP5.
   if constexpr (!UseChar) {
     if constexpr (Recon == PLM) {
       for (int f = 0; f < nc; ++f) {
@@ -1601,7 +1609,7 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
           ql[i] = qp;
           qr[i] = qm;
         }
-        // WENO3/WENO5/PPM5 shear limiting with primitive-bound enforcement and flattening.
+        // WENO3/WENO5/PPM5/MP5 shear limiting with primitive-bound enforcement and flattening.
       } else if constexpr (Recon == WENO3) {
         for (int i = 0; i < n_cells; ++i) {
           Real qp = Real(0.0), qm = Real(0.0);
@@ -2349,13 +2357,13 @@ int eval_riemann_row_cpu(int n_faces, int axis, const Real *const ql[kMaxRkCoreE
 /* Evaluates species/color fluxes for a full row along x (for axis = 0, 1, or 2). */
 void eval_species_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, int axis, int n_faces,
                           int row_j, int row_k, int face_idx_yz, const Real *flx_dens,
-                          Real *const flx_out[MAX_NUMBER_OF_BARYON_FIELDS],
+                          Real *const flx_out[kMaxRkEquations],
                           const std::uint8_t *force_plm_row = nullptr) noexcept {
   const auto &eq = sp.eq;
   if (eq.nspecies <= 0 && eq.ncolor <= 0) {
     return;
   }
-  Real tmp_row[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  Real tmp_row[kMaxRkEquations] = {};
   for (int m = 0; m < n_faces; ++m) {
     const int base_i = (axis == 0) ? 0 : (gd.start[0] + m);
     const int base_j = (axis == 1) ? 0 : row_j;
@@ -2374,7 +2382,7 @@ void eval_species_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, int axi
    along a contiguous stride-1 row of n_faces faces when PPMDiffusionParameter != 0. */
 void apply_cw84_lapidus_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, int axis,
                                 int n_faces, int row_j, int row_k, int face_idx_yz,
-                                Real *const flx_out[MAX_NUMBER_OF_BARYON_FIELDS]) noexcept {
+                                Real *const flx_out[kMaxRkEquations]) noexcept {
   const auto &eq = sp.eq;
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
@@ -2555,24 +2563,43 @@ inline int update_prim_ideal_hydro_row_cpu(const RkGridDesc &gd, const RkStagePa
       const Real ro = d_old[ai];
       const Real rc = d_cur[ai];
       const Real dn = c1 * ro + omc1 * rc + c2 * du_d[ai];
-      if (!(dn > Real(0.0))) {
+      if (!enzo::is_finite_bits(dn) || !(dn > Real(0.0))) {
         return 1;
       }
       const Real inv_dn = Real(1.0) / dn;
       const Real s1n = c1 * ro * v1_old[ai] + omc1 * rc * v1_cur[ai] + c2 * du_s1[ai];
       const Real tn = c1 * ro * te_old[ai] + omc1 * rc * te_cur[ai] + c2 * du_et[ai];
-      if (!enzo::is_finite_bits(tn)) {
+      const Real v1n = s1n * inv_dn;
+      const Real ten = tn * inv_dn;
+      if (!enzo::is_finite_bits(s1n) || !enzo::is_finite_bits(tn) || !enzo::is_finite_bits(v1n) ||
+          !enzo::is_finite_bits(ten)) {
         return 1;
       }
-      d_cur[ai] = dn;
-      v1_cur[ai] = s1n * inv_dn;
+      Real v2n = Real(0.0);
       if constexpr (kV2) {
-        v2_cur[ai] = (c1 * ro * v2_old[ai] + omc1 * rc * v2_cur[ai] + c2 * du_s2[ai]) * inv_dn;
+        const Real s2n = c1 * ro * v2_old[ai] + omc1 * rc * v2_cur[ai] + c2 * du_s2[ai];
+        v2n = s2n * inv_dn;
+        if (!enzo::is_finite_bits(s2n) || !enzo::is_finite_bits(v2n)) {
+          return 1;
+        }
+      }
+      Real v3n = Real(0.0);
+      if constexpr (kV3) {
+        const Real s3n = c1 * ro * v3_old[ai] + omc1 * rc * v3_cur[ai] + c2 * du_s3[ai];
+        v3n = s3n * inv_dn;
+        if (!enzo::is_finite_bits(s3n) || !enzo::is_finite_bits(v3n)) {
+          return 1;
+        }
+      }
+      d_cur[ai] = dn;
+      v1_cur[ai] = v1n;
+      if constexpr (kV2) {
+        v2_cur[ai] = v2n;
       }
       if constexpr (kV3) {
-        v3_cur[ai] = (c1 * ro * v3_old[ai] + omc1 * rc * v3_cur[ai] + c2 * du_s3[ai]) * inv_dn;
+        v3_cur[ai] = v3n;
       }
-      te_cur[ai] = tn * inv_dn;
+      te_cur[ai] = ten;
     }
     return 0;
   };
@@ -2782,8 +2809,8 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
       ql_b[f] = ql_b_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(row_cap);
       qr_p[f] = qr_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(row_cap);
     }
-    Real *flx_a[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-    Real *flx_b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    Real *flx_a[kMaxRkEquations] = {};
+    Real *flx_b[kMaxRkEquations] = {};
     for (int f = 0; f < ntot; ++f) {
       flx_a[f] = flx_a_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(row_cap);
       flx_b[f] = flx_b_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(row_cap);
@@ -3394,7 +3421,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
     if (fuse_ideal_update) {
       return SUCCESS;
     }
-    // General fallback path (non-Cartesian, transverse WENO5/PPM5, cons PLM, or thin halos).
+    // General fallback path (non-Cartesian, transverse WENO5/PPM5/MP5, cons PLM, or thin halos).
   } else {
     std::memset(dU_buf, 0,
                 static_cast<std::size_t>(sp.eq.ntotal) * static_cast<std::size_t>(gd.active_size) *
@@ -3584,58 +3611,64 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
   }
 
   // Optional a posteriori First-Order Flux Correction (Clain et al. 2011; Dumbser et al. 2014).
+  // Restrict face mutations to interior faces (0 < f_idx < gd.active[axis]) so abutting
+  // sibling/MPI grids never apply asymmetric one-sided fluxes across shared seams, and run up to
+  // 2 troubled-mask passes to resolve neighbor cascades without double-applying dF.
   if (sp.use_fofc != 0 && sp.fallback == 0) {
-    int any_troubled = 0;
     std::int32_t *troubled =
         sc.alloc_zeroed<std::int32_t>(static_cast<std::size_t>(gd.active_size));
-    for (int k = gd.start[2]; k <= gd.end[2]; ++k) {
-      for (int j = gd.start[1]; j <= gd.end[1]; ++j) {
-        for (int i = gd.start[0]; i <= gd.end[0]; ++i) {
-          const std::size_t ig =
-              (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd.dims[1]) +
-               static_cast<std::size_t>(j)) *
-                  static_cast<std::size_t>(gd.dims[0]) +
-              static_cast<std::size_t>(i);
-          const std::size_t aidx = static_cast<std::size_t>(
-              (i - gd.start[0]) + act_x * ((j - gd.start[1]) + act_y * (k - gd.start[2])));
-          const int t = check_fofc_cell(gd, ig, aidx, sp, dU_buf);
-          troubled[aidx] = t;
-          any_troubled |= t;
+    const RkStageParams sp_lo = make_fofc_low_order_params(sp);
+    for (int fofc_pass = 1; fofc_pass <= 2; ++fofc_pass) {
+      int any_new = 0;
+      for (int k = gd.start[2]; k <= gd.end[2]; ++k) {
+        for (int j = gd.start[1]; j <= gd.end[1]; ++j) {
+          for (int i = gd.start[0]; i <= gd.end[0]; ++i) {
+            const std::size_t aidx = static_cast<std::size_t>(
+                (i - gd.start[0]) + act_x * ((j - gd.start[1]) + act_y * (k - gd.start[2])));
+            if (troubled[aidx] != 0) {
+              continue;
+            }
+            const std::size_t ig =
+                (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd.dims[1]) +
+                 static_cast<std::size_t>(j)) *
+                    static_cast<std::size_t>(gd.dims[0]) +
+                static_cast<std::size_t>(i);
+            if (check_fofc_cell(gd, ig, aidx, sp, dU_buf) != 0) {
+              troubled[aidx] = fofc_pass;
+              any_new = 1;
+            }
+          }
         }
       }
-    }
-    // Apply first-order LLF flux delta (F_LLF - F_HO) on every face touching a troubled cell.
-    if (any_troubled != 0) {
-      const RkStageParams sp_lo = make_fofc_low_order_params(sp);
+      if (any_new == 0) {
+        break;
+      }
       for (int axis = 0; axis < gd.rank; ++axis) {
         const int t1_a = (axis + 1) % 3;
         const int t2_a = (axis + 2) % 3;
         const int nt1 = gd.active[t1_a];
         const int nt2 = gd.active[t2_a];
         const int n_faces = gd.active[axis] + 1;
+        const RkSubgridFaceDesc *sfd = subfaces[axis].empty() ? nullptr : subfaces[axis].data();
         for (int o2 = 0; o2 < nt2; ++o2) {
           for (int o1 = 0; o1 < nt1; ++o1) {
             const int t1 = gd.start[t1_a] + o1;
             const int t2 = gd.start[t2_a] + o2;
-            // Test left/right neighbor flags in `troubled` and apply FOFC face delta.
-            for (int f_idx = 0; f_idx < n_faces; ++f_idx) {
+            // Apply FOFC delta on interior faces touching newly troubled cells not corrected earlier.
+            for (int f_idx = 1; f_idx < n_faces - 1; ++f_idx) {
               int cl[3] = {0, 0, 0};
               cl[axis] = f_idx - 1;
               cl[t1_a] = o1;
               cl[t2_a] = o2;
               int cr[3] = {cl[0], cl[1], cl[2]};
               cr[axis] = f_idx;
-              const bool tl =
-                  (f_idx > 0) &&
-                  (troubled[static_cast<std::size_t>(cl[0] + act_x * (cl[1] + act_y * cl[2]))] !=
-                   0);
-              const bool tr =
-                  (f_idx < gd.active[axis]) &&
-                  (troubled[static_cast<std::size_t>(cr[0] + act_x * (cr[1] + act_y * cr[2]))] !=
-                   0);
-              if (tl || tr) {
-                const RkSubgridFaceDesc *sfd =
-                    subfaces[axis].empty() ? nullptr : subfaces[axis].data();
+              const std::int32_t ml =
+                  troubled[static_cast<std::size_t>(cl[0] + act_x * (cl[1] + act_y * cl[2]))];
+              const std::int32_t mr =
+                  troubled[static_cast<std::size_t>(cr[0] + act_x * (cr[1] + act_y * cr[2]))];
+              const bool already_done = (ml > 0 && ml < fofc_pass) || (mr > 0 && mr < fofc_pass);
+              const bool newly_troubled = (ml == fofc_pass) || (mr == fofc_pass);
+              if (!already_done && newly_troubled) {
                 apply_fofc_face_delta(gd, sp, sp_lo, axis, f_idx, t1, t2, dU_buf, sfd);
               }
             }
@@ -4456,41 +4489,47 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
           reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_du_offs);
       Real *d_du = sess.d_du;
       const std::size_t total_ac = sess.total_active_cells;
-      // Scan provisional conserved state across all active cells and OR troubled flags.
-      int any_troubled = 0;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_sp, d_descs, d_du_offs, d_du, d_mask) reduction(| : any_troubled)
-      for (std::size_t idx = 0; idx < total_ac; ++idx) {
-        const int g = find_segment_rk(d_du_offs, ng, idx);
-        const RkGridDesc &gd = d_descs[g];
-        const std::size_t aidx = idx - gd.active_cell_offset;
-        const int ax = gd.active[0];
-        const int ay = gd.active[1];
-        const int ak = static_cast<int>(aidx / static_cast<std::size_t>(ax * ay));
-        const int rem = static_cast<int>(aidx - static_cast<std::size_t>(ak) * ax * ay);
-        const int aj = rem / ax;
-        const int ai = rem - aj * ax;
-        const std::size_t ig =
-            (static_cast<std::size_t>(gd.start[2] + ak) * static_cast<std::size_t>(gd.dims[1]) +
-             static_cast<std::size_t>(gd.start[1] + aj)) *
-                static_cast<std::size_t>(gd.dims[0]) +
-            static_cast<std::size_t>(gd.start[0] + ai);
-        const int t = check_fofc_cell(gd, ig, aidx, *d_sp, d_du);
-        d_mask[idx] = t;
-        any_troubled |= t;
-      }
-      // Build first-order LLF fallback parameters and correct faces touching troubled cells.
-      if (any_troubled != 0) {
-        const RkStageParams sp_lo = make_fofc_low_order_params(sess.stage_params);
-        const std::size_t *d_flux_offs =
-            reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_flux_offs);
-        const std::size_t total_fc = sess.total_flux_cells;
+      // Run up to 2 troubled-mask relaxation passes; restrict FOFC deltas to interior faces so
+      // abutting sibling/MPI grids never apply asymmetric one-sided fluxes across shared seams.
+      const RkStageParams sp_lo = make_fofc_low_order_params(sess.stage_params);
+      const std::size_t *d_flux_offs =
+          reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_flux_offs);
+      const std::size_t total_fc = sess.total_flux_cells;
+      for (int fofc_pass = 1; fofc_pass <= 2; ++fofc_pass) {
+        int any_new = 0;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
+        d_sp, d_descs, d_du_offs, d_du, d_mask) firstprivate(fofc_pass) reduction(| : any_new)
+        for (std::size_t idx = 0; idx < total_ac; ++idx) {
+          if (fofc_pass > 1 && d_mask[idx] != 0) {
+            continue;
+          }
+          const int g = find_segment_rk(d_du_offs, ng, idx);
+          const RkGridDesc &gd = d_descs[g];
+          const std::size_t aidx = idx - gd.active_cell_offset;
+          const int ax = gd.active[0];
+          const int ay = gd.active[1];
+          const int ak = static_cast<int>(aidx / static_cast<std::size_t>(ax * ay));
+          const int rem = static_cast<int>(aidx - static_cast<std::size_t>(ak) * ax * ay);
+          const int aj = rem / ax;
+          const int ai = rem - aj * ax;
+          const std::size_t ig =
+              (static_cast<std::size_t>(gd.start[2] + ak) * static_cast<std::size_t>(gd.dims[1]) +
+               static_cast<std::size_t>(gd.start[1] + aj)) *
+                  static_cast<std::size_t>(gd.dims[0]) +
+              static_cast<std::size_t>(gd.start[0] + ai);
+          const int t = check_fofc_cell(gd, ig, aidx, *d_sp, d_du);
+          d_mask[idx] = (t != 0) ? fofc_pass : 0;
+          any_new |= t;
+        }
+        if (any_new == 0) {
+          break;
+        }
         for (int axis = 0; axis < max_rank; ++axis) {
           const bool has_sfd = (sess.stage_params.flux_correction && sess.num_subfaces[axis] > 0);
           const RkSubgridFaceDesc *d_sfd = reinterpret_cast<const RkSubgridFaceDesc *>(
               has_sfd ? (d_meta_b + sess.off_subfaces[axis]) : d_meta_b);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_sp, d_descs, d_flux_offs, d_du, d_mask, d_sfd) firstprivate(sp_lo, has_sfd)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
+        d_sp, d_descs, d_flux_offs, d_du, d_mask, d_sfd) firstprivate(sp_lo, has_sfd, fofc_pass)
           for (std::size_t idx = 0; idx < total_fc; ++idx) {
             const int g = find_segment_rk(d_flux_offs, ng, idx);
             const RkGridDesc &gd = d_descs[g];
@@ -4510,22 +4549,24 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
             if (fcoords[t1_a] >= gd.active[t1_a] || fcoords[t2_a] >= gd.active[t2_a]) {
               continue;
             }
-            // Test left/right neighbor flags in `d_mask` and apply conservative FOFC delta.
             const int f_idx = fcoords[axis];
+            if (f_idx <= 0 || f_idx >= gd.active[axis]) {
+              continue;
+            }
             const int ax = gd.active[0];
             const int ay = gd.active[1];
             int cl[3] = {fc0, fc1, fc2};
             cl[axis] = f_idx - 1;
             int cr[3] = {fc0, fc1, fc2};
-            const bool tl =
-                (f_idx > 0) &&
-                (d_mask[gd.active_cell_offset +
-                        static_cast<std::size_t>(cl[0] + ax * (cl[1] + ay * cl[2]))] != 0);
-            const bool tr =
-                (f_idx < gd.active[axis]) &&
-                (d_mask[gd.active_cell_offset +
-                        static_cast<std::size_t>(cr[0] + ax * (cr[1] + ay * cr[2]))] != 0);
-            if (tl || tr) {
+            const std::int32_t ml =
+                d_mask[gd.active_cell_offset +
+                       static_cast<std::size_t>(cl[0] + ax * (cl[1] + ay * cl[2]))];
+            const std::int32_t mr =
+                d_mask[gd.active_cell_offset +
+                       static_cast<std::size_t>(cr[0] + ax * (cr[1] + ay * cr[2]))];
+            const bool already_done = (ml > 0 && ml < fofc_pass) || (mr > 0 && mr < fofc_pass);
+            const bool newly_troubled = (ml == fofc_pass) || (mr == fofc_pass);
+            if (!already_done && newly_troubled) {
               apply_fofc_face_delta(gd, *d_sp, sp_lo, axis, f_idx, gd.start[t1_a] + fcoords[t1_a],
                                     gd.start[t2_a] + fcoords[t2_a], d_du,
                                     has_sfd ? d_sfd : nullptr);
@@ -4610,7 +4651,7 @@ int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStagePa
 // Algorithm steps:
 //   Step 1: Filter rank-local grids with baryon fields and detect heterogeneous recon orders.
 //   Step 2: Define bucket dispatcher covering VRAM-budgeted GPU and OpenMP CPU paths.
-//   Step 3: Execute single uniform bucket or loop over the 6 reconstruction-order buckets.
+//   Step 3: Execute single uniform bucket or loop over the 7 reconstruction-order buckets.
 //   Step 4: Refresh global CurrentMaximumDensity once when `final_stage` completes.
 //
 // MPI/OpenMP invariants: processes only `MyProcessorNumber` grids; `ParallelExceptionGuard`
