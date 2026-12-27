@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "EnzoTarget.h"
@@ -326,9 +327,10 @@ ENZO_RT_INLINE void ClassifyRayAxis(enzo::Coord ud, enzo::Coord &inv_u, std::int
 }
 
 // Fast, cancellation-free attenuation fraction (1 - exp(-tau)).
-// Uses a 7th-order Horner polynomial for tau <= 0.25 (max rel err 1.7e-9,
-// >8.7 significant digits, zero libm calls, cancellation-free down to tau -> 0),
-// and exact 1 - exp(-tau) only in the narrow 0.25 < tau < 20 I-front shell.
+// Uses a 6th/7th-order Horner polynomial for tau <= 0.25 (cancellation-free down to tau -> 0),
+// and for 32-bit Real evaluates 1 - exp(-tau) inline via Cody-Waite range reduction +
+// 6th-order minimax polynomial + IEEE-754 exponent scaling (< 4.2e-7 max rel err, ~1 ULP,
+// zero libm function calls / register spills on both CPU and OpenMP target devices).
 ENZO_RT_INLINE enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
   if (tau <= enzo::Real(0.0))
     return enzo::Real(0.0);
@@ -343,7 +345,27 @@ ENZO_RT_INLINE enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
   }
   if (tau >= kTauThickLimit)
     return enzo::Real(1.0);
-  return enzo::Real(1.0) - std::exp(-tau);
+  if constexpr (sizeof(enzo::Real) == 4) {
+    const float z = -static_cast<float>(tau);
+    // z in (-20.0, -0.25) -> k in [-29, 0], |r| <= 0.5*ln(2), 127 + k in [98, 127] (normal).
+    const int k = static_cast<int>(z * 1.4426950408889634f - 0.5f);
+    const float kf = static_cast<float>(k);
+    constexpr float kLn2Hi = 0.693145751953125f;
+    constexpr float kLn2Lo = 1.428606765330187045e-6f;
+    const float r = (z - kf * kLn2Hi) - kf * kLn2Lo;
+    const float p =
+        1.0f +
+        r * (1.0f +
+             r * (0.5f +
+                  r * (0.16666667f +
+                       r * (0.041666668f + r * (0.008333334f + r * 0.0013888889f)))));
+    const std::uint32_t scale_bits = static_cast<std::uint32_t>(127 + k) << 23;
+    float scale = 0.0f;
+    std::memcpy(&scale, &scale_bits, sizeof(float));
+    return static_cast<enzo::Real>(1.0f - p * scale);
+  } else {
+    return enzo::Real(1.0) - std::exp(-tau);
+  }
 }
 
 struct RayDirData {

@@ -30,6 +30,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -216,6 +217,65 @@ struct RTGridCtx {
   bool use_thr_buf = false;
 };
 
+// 64-byte aligned uninitialized grow-only buffer for per-thread AoS RT tile arenas.
+// Guarantees every tile_stride=4/8 cell fits inside one 64B cache line without straddling
+// and avoids std::vector::resize() double-zeroing newly grown tails.
+class AlignedTileArena {
+ public:
+  AlignedTileArena() = default;
+  ~AlignedTileArena() { release(); }
+  AlignedTileArena(const AlignedTileArena &) = delete;
+  AlignedTileArena &operator=(const AlignedTileArena &) = delete;
+  AlignedTileArena(AlignedTileArena &&o) noexcept : data_(o.data_), cap_(o.cap_) {
+    o.data_ = nullptr;
+    o.cap_ = 0;
+  }
+  AlignedTileArena &operator=(AlignedTileArena &&o) noexcept {
+    if (this != &o) {
+      release();
+      data_ = o.data_;
+      cap_ = o.cap_;
+      o.data_ = nullptr;
+      o.cap_ = 0;
+    }
+    return *this;
+  }
+
+  Real *data() noexcept { return data_; }
+  const Real *data() const noexcept { return data_; }
+  std::size_t capacity() const noexcept { return cap_; }
+
+  void ensure_capacity(std::size_t need_total, std::size_t used_elems) {
+    if (need_total <= cap_) {
+      return;
+    }
+    std::size_t new_cap = std::max(need_total, cap_ * 2u + (need_total - used_elems));
+    // Round up to multiple of 16 Reals (>= 64 bytes).
+    new_cap = (new_cap + 15u) & ~static_cast<std::size_t>(15u);
+    auto *nb = static_cast<Real *>(::operator new(new_cap * sizeof(Real), std::align_val_t{64}));
+    if (data_ != nullptr) {
+      if (used_elems > 0) {
+        std::memcpy(nb, data_, used_elems * sizeof(Real));
+      }
+      ::operator delete(data_, std::align_val_t{64});
+    }
+    data_ = nb;
+    cap_ = new_cap;
+  }
+
+ private:
+  void release() noexcept {
+    if (data_ != nullptr) {
+      ::operator delete(data_, std::align_val_t{64});
+      data_ = nullptr;
+      cap_ = 0;
+    }
+  }
+
+  Real *data_ = nullptr;
+  std::size_t cap_ = 0;
+};
+
 struct ThrRTState {
   std::vector<std::size_t> buf_off;
   std::vector<std::size_t> ifront_off;
@@ -226,7 +286,7 @@ struct ThrRTState {
   std::vector<int> kdiss_touched_fids;
   std::vector<uint8_t> kdiss_touched_flag;
   std::vector<std::uint64_t> ray_seg_counts;
-  std::vector<Real> arena;
+  AlignedTileArena arena;
   std::vector<uint8_t> ifront_arena;
   std::size_t arena_used = 0;
   std::size_t ifront_used = 0;
@@ -293,17 +353,16 @@ struct ThrRTState {
     ifront_used = 0;
   }
 
-  // Lazily allocate a zero-initialized n_acc*sz sparse tile slice for flat grid
-  // fid in this thread's arena, returning its starting element offset.
-  std::size_t ensure_buf(int fid, int sz, int n_acc) {
+  // Lazily allocate a zero-initialized interleaved AoS tile slice (`tile_stride * sz` Reals)
+  // for flat grid fid in this thread's 64B-aligned arena, returning its starting element offset.
+  std::size_t ensure_buf(int fid, int sz, int tile_stride) {
     std::size_t off = buf_off[fid];
     if (off != kRTNoSlot)
       return off;
-    off = arena_used;
-    const std::size_t need = static_cast<std::size_t>(n_acc) * static_cast<std::size_t>(sz);
-    if (off + need > arena.size()) {
-      arena.resize(std::max(off + need, arena.size() * 2 + need));
-    }
+    // Align each grid slice to 16 Reals (>= 64B) so every AoS cell stays inside 1 cache line.
+    off = (arena_used + 15u) & ~static_cast<std::size_t>(15u);
+    const std::size_t need = static_cast<std::size_t>(tile_stride) * static_cast<std::size_t>(sz);
+    arena.ensure_capacity(off + need, arena_used);
     std::memset(arena.data() + off, 0, need * sizeof(Real));
     arena_used = off + need;
     buf_off[fid] = off;
@@ -368,6 +427,13 @@ struct RayPhysicsCache {
   FLOAT factor1 = FLOAT(0.0);
   FLOAT ExcessEnergyfactor[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
   Real flux_floor = Real(0.0);
+  // Precomputed ray-invariant ionizing scales (valid for type in {iHI, iHeI, iHeII}).
+  FLOAT tau_scale_d[3] = {0.0, 0.0, 0.0};
+  FLOAT col_scale_d[3] = {0.0, 0.0, 0.0};
+  Real tau_scale_r[3] = {0.0, 0.0, 0.0};
+  Real f1_r = Real(0.0);
+  Real ex_r[3] = {0.0, 0.0, 0.0};
+  bool safe_f32_tau = false;
 };
 
 // Populate code-length-scaled photoionization/dissociation cross sections sigma[0..H2II]
@@ -462,6 +528,18 @@ inline void AddScalarField(Real *dst, int index, Real val, bool no_atomic) {
     dst[index] += val;
   } else {
     enzo_rt::DeviceAtomicAdd(&dst[index], val);
+  }
+}
+
+inline void AddTileOrField(Real *tile_base, std::size_t tile_stride, int slot, Real *dst_field,
+                           int index, Real val, bool use_buf, bool no_atomic) {
+  if (use_buf) {
+    tile_base[static_cast<std::size_t>(index) * tile_stride + static_cast<std::size_t>(slot)] +=
+        val;
+  } else if (no_atomic) {
+    dst_field[index] += val;
+  } else {
+    enzo_rt::DeviceAtomicAdd(&dst_field[index], val);
   }
 }
 
@@ -846,6 +924,7 @@ struct MorayTransportStepCtx {
   double fuv_code_factor = 0.0;
   Real h_mass_frac = Real(0.76);
   int n_acc = 4;
+  int tile_stride = 4;
   int rpres_slot = -1;
   int kdiss_slot = -1;
   int fuv_slot = -1;
@@ -1185,6 +1264,7 @@ struct MorayTransportPhaseAccess {
     step.fuv_code_factor = fuv_code_factor;
     step.h_mass_frac = h_mass_frac;
     step.n_acc = n_acc;
+    step.tile_stride = (n_acc <= 4) ? 4 : ((n_acc <= 8) ? 8 : n_acc);
     step.rpres_slot = rpres_slot;
     step.kdiss_slot = kdiss_slot;
     step.fuv_slot = fuv_slot;
@@ -1198,7 +1278,9 @@ struct MorayTransportPhaseAccess {
     const double t_rt_ctx0 = enzo_omp::profile_enabled() ? enzo_omp::profile_wtime() : 0.0;
     const bool need_all_geom = enzo::target::gpu_active();
     std::vector<RTGridCtx> &grid_ctx = step.grid_ctx;
-    grid_ctx.assign(static_cast<std::size_t>(total_grids), RTGridCtx{});
+    if (static_cast<int>(grid_ctx.size()) < total_grids) {
+      grid_ctx.resize(static_cast<std::size_t>(total_grids));
+    }
     step.local_fids.clear();
     step.local_valid_fids.clear();
     {
@@ -1266,6 +1348,31 @@ struct MorayTransportPhaseAccess {
         if (!ctx.is_local || MultiSpecies < 1) {
           return;
         }
+
+        // Reset optional per-grid pointers so persistent `grid_ctx` never leaks stale state.
+        ctx.density = nullptr;
+        for (int f = 0; f < 7; ++f) {
+          ctx.fields[f] = nullptr;
+        }
+        ctx.de_field = nullptr;
+        ctx.metal = nullptr;
+        ctx.sn_colour = nullptr;
+        ctx.temp_h2_shield = nullptr;
+        ctx.temp_compton = nullptr;
+#if USE_H2II_LOOKUP
+        ctx.temp_h2ii = nullptr;
+#endif
+        for (int k = 0; k < 3; ++k) {
+          ctx.kph[k] = nullptr;
+          ctx.rpres[k] = nullptr;
+        }
+        ctx.gamma = nullptr;
+        ctx.kdissH2I = nullptr;
+        ctx.kphHM = nullptr;
+        ctx.kdissH2II = nullptr;
+        ctx.fuv_rate = nullptr;
+        ctx.ray_segments = nullptr;
+        ctx.subgrid_marker = nullptr;
 
         // Bind Tier-2 secondary replica views on CPU; GPU binds device slabs in Phase 2.
         if (ctx.is_secondary_replica) {
@@ -2848,7 +2955,8 @@ struct MorayTransportPhaseAccess {
     const bool track_ifront = step.track_ifront;
     const double fuv_code_factor = step.fuv_code_factor;
     const Real h_mass_frac = step.h_mass_frac;
-    const int n_acc = step.n_acc;
+    const int tile_stride = step.tile_stride;
+    const std::size_t tile_stride_u = static_cast<std::size_t>(tile_stride);
     const int rpres_slot = step.rpres_slot;
     const int kdiss_slot = step.kdiss_slot;
     const int fuv_slot = step.fuv_slot;
@@ -3051,6 +3159,25 @@ struct MorayTransportPhaseAccess {
                       else if (type == iHeII)
                         phys_cache.flux_floor *= RateData.k25;
                     }
+                    phys_cache.f1_r = static_cast<Real>(phys_cache.factor1);
+                    phys_cache.safe_f32_tau = false;
+                    if (type == iHI || type == iHeI || type == iHeII) {
+                      bool ok_f32 = true;
+                      for (int sp = 0; sp <= type; sp++) {
+                        const FLOAT nd_fac = static_cast<FLOAT>(PopulationFractions[sp]) *
+                                             static_cast<FLOAT>(ConvertToProperNumberDensity);
+                        phys_cache.tau_scale_d[sp] = nd_fac * phys_cache.sigma[sp];
+                        phys_cache.col_scale_d[sp] = nd_fac * static_cast<FLOAT>(LengthUnits);
+                        phys_cache.tau_scale_r[sp] = static_cast<Real>(phys_cache.tau_scale_d[sp]);
+                        phys_cache.ex_r[sp] = static_cast<Real>(phys_cache.ExcessEnergyfactor[sp]);
+                        const double abs_ts =
+                            std::fabs(static_cast<double>(phys_cache.tau_scale_d[sp]));
+                        if (abs_ts > 0.0 && (abs_ts < 1.0e-20 || abs_ts > 1.0e20)) {
+                          ok_f32 = false;
+                        }
+                      }
+                      phys_cache.safe_f32_tau = ok_f32;
+                    }
                   }
 
                   // Cache ray-invariant physics in local registers across patch crossings.
@@ -3064,6 +3191,16 @@ struct MorayTransportPhaseAccess {
                   const FLOAT *const ExcessEnergyfactor = phys_cache.ExcessEnergyfactor;
                   const Real flux_floor = phys_cache.flux_floor;
                   const Real half_dtheta = Real(0.5) * static_cast<Real>(rd.dtheta);
+                  const Real bg_flux_k =
+                      (RadiationFieldType > 0 && RadiativeTransferSourceClustering > 0)
+                          ? static_cast<Real>(flux_floor * rd.omega)
+                          : Real(0.0);
+                  const Real f1_r = phys_cache.f1_r;
+                  const Real *const ex_r = phys_cache.ex_r;
+                  const Real *const tau_scale_r = phys_cache.tau_scale_r;
+                  const FLOAT *const tau_scale_d = phys_cache.tau_scale_d;
+                  const FLOAT *const col_scale_d = phys_cache.col_scale_d;
+                  const bool safe_f32_tau = phys_cache.safe_f32_tau;
 
                   int cur_fid = static_cast<int>(cur_ray.GridFlatID);
                   bool ray_alive = true;
@@ -3151,37 +3288,17 @@ struct MorayTransportPhaseAccess {
                       }
                     }
 
-                    /* Prepare per-thread sparse tile buffer or direct grid pointers */
+                    /* Prepare per-thread interleaved AoS sparse tile buffer or direct pointers */
                     const bool use_buf = (ctx.use_thr_buf && nthr > 1 &&
                                           (type == iHI || type == iHeI || type == iHeII ||
                                            type == XRAYS || type == TRACINGSPECTRUM ||
                                            (type == LW && (kdiss_slot >= 0 || fuv_slot >= 0)) ||
                                            (type == FUVPEHEATING && fuv_slot >= 0)));
-                    Real *acc_kph[3] = {ctx.kph[0], ctx.kph[1], ctx.kph[2]};
-                    Real *acc_gamma = ctx.gamma;
-                    Real *acc_rpres[3] = {ctx.rpres[0], ctx.rpres[1], ctx.rpres[2]};
-                    Real *acc_kdiss = ctx.kdissH2I;
-                    Real *acc_fuv = ctx.fuv_rate;
+                    Real *tile_base = nullptr;
                     uint8_t *acc_ifront = nullptr;
                     if (use_buf) {
-                      const std::size_t off = thr.ensure_buf(cur_fid, ctx.size, n_acc);
-                      Real *base = thr.arena.data() + off;
-                      const std::size_t szu = static_cast<std::size_t>(ctx.size);
-                      acc_kph[0] = base;
-                      acc_kph[1] = base + szu;
-                      acc_kph[2] = base + 2 * szu;
-                      acc_gamma = base + 3 * szu;
-                      if (rpres_slot >= 0) {
-                        acc_rpres[0] = base + static_cast<std::size_t>(rpres_slot) * szu;
-                        acc_rpres[1] = base + static_cast<std::size_t>(rpres_slot + 1) * szu;
-                        acc_rpres[2] = base + static_cast<std::size_t>(rpres_slot + 2) * szu;
-                      }
-                      if (kdiss_slot >= 0) {
-                        acc_kdiss = base + static_cast<std::size_t>(kdiss_slot) * szu;
-                      }
-                      if (fuv_slot >= 0) {
-                        acc_fuv = base + static_cast<std::size_t>(fuv_slot) * szu;
-                      }
+                      const std::size_t off = thr.ensure_buf(cur_fid, ctx.size, tile_stride);
+                      tile_base = thr.arena.data() + off;
                     } else {
                       thr.mark_direct_touch(cur_fid);
                     }
@@ -3207,18 +3324,37 @@ struct MorayTransportPhaseAccess {
                                              static_cast<double>(RadiationPressureScale) *
                                              static_cast<double>(cur_ray.Energy) / rp_unit_denom)
                                           : 0.0;
+                    const double rp_v0 = rp_ray_scale * rd.dir_vec[0];
+                    const double rp_v1 = rp_ray_scale * rd.dir_vec[1];
+                    const double rp_v2 = rp_ray_scale * rd.dir_vec[2];
+                    const Real stop_flux_k = enzo::max(
+                        static_cast<Real>(ctx.MinimumPhotonFlux * (ctx.Area_inv * rd.omega)),
+                        bg_flux_k);
 
-                    const int gs0 = ctx.GridStartIndex[0], ge0 = ctx.GridEndIndex[0];
-                    const int gs1 = ctx.GridStartIndex[1], ge1 = ctx.GridEndIndex[1];
-                    const int gs2 = ctx.GridStartIndex[2], ge2 = ctx.GridEndIndex[2];
+                    const int gs0 = ctx.GridStartIndex[0];
+                    const int gs1 = ctx.GridStartIndex[1];
+                    const int gs2 = ctx.GridStartIndex[2];
+                    const unsigned len0 = static_cast<unsigned>(ctx.GridEndIndex[0] - gs0);
+                    const unsigned len1 = static_cast<unsigned>(ctx.GridEndIndex[1] - gs1);
+                    const unsigned len2 = static_cast<unsigned>(ctx.GridEndIndex[2] - gs2);
                     const Real *const density = ctx.density;
                     const Real *const *fields = ctx.fields;
+                    const Real *const f0_ptr = fields[0];
+                    const Real *const f1_ptr = fields[1];
+                    const Real *const f2_ptr = fields[2];
+                    const bool do_ifront_ion = (track_ifront && type == iHI);
+                    const bool has_rpres_tile = (RadiationPressure && use_buf && rpres_slot >= 0);
+                    const std::size_t rp_slot_u =
+                        (rpres_slot >= 0) ? static_cast<std::size_t>(rpres_slot) : 0u;
+                    const int walked_fid = cur_fid;
+                    std::uint64_t patch_segs = 0ull;
 
                     /* Tight Amanatides-Woo voxel traversal loop (0 CellLeftEdge loads) */
                     for (;;) {
                       const bool out_act =
-                          (dda.gidx[0] < gs0 || dda.gidx[0] > ge0 || dda.gidx[1] < gs1 ||
-                           dda.gidx[1] > ge1 || dda.gidx[2] < gs2 || dda.gidx[2] > ge2);
+                          (static_cast<unsigned>(dda.gidx[0] - gs0) > len0) |
+                          (static_cast<unsigned>(dda.gidx[1] - gs1) > len1) |
+                          (static_cast<unsigned>(dda.gidx[2] - gs2) > len2);
                       if (out_act || SubgridMarker[dda.cindex] != cur_grid) {
                         cur_ray.Radius = dda.s_curr;
                         const bool use_periodic_exit =
@@ -3314,28 +3450,91 @@ struct MorayTransportPhaseAccess {
                       // Attenuate HI/HeI/HeII ionizing rays; stop early past kTauThickLimit.
                       FLOAT dP = FLOAT(0.0);
                       if (type == iHI || type == iHeI || type == iHeII) {
-                        FLOAT thisDensity = FLOAT(0.0);
-                        Real dgamma_sum = Real(0.0);
-                        for (int sp = 0; sp <= type; sp++) {
-                          thisDensity = PopulationFractions[sp] * fields[sp][index] *
-                                        ConvertToProperNumberDensity;
-                          const Real taua = static_cast<Real>(thisDensity * ddr * sigma[sp]);
-                          const FLOAT dPi_sp =
-                              enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons, taua);
-                          const FLOAT dP1_loc = dPi_sp * slice_factor2;
-                          const Real dkph = static_cast<Real>(dP1_loc * factor1);
-                          AddScalarField(acc_kph[sp], index, dkph, no_atomic);
-                          dgamma_sum += static_cast<Real>(dP1_loc * ExcessEnergyfactor[sp]);
-                          dP += dPi_sp;
-                          if (taua > enzo_rt::kTauThickLimit)
-                            break;
+                        if (use_buf) {
+                          // Single-cache-line AoS fast path (0 atomics, hoisted scales, unrolled).
+                          Real *const cell =
+                              tile_base + static_cast<std::size_t>(index) * tile_stride_u;
+                          const Real ddr_r = static_cast<Real>(ddr);
+                          const Real phot = cur_ray.Photons;
+                          const Real f0_v = f0_ptr[index];
+                          const Real tau0 =
+                              safe_f32_tau
+                                  ? (f0_v * ddr_r * tau_scale_r[0])
+                                  : static_cast<Real>(static_cast<FLOAT>(f0_v) * ddr * tau_scale_d[0]);
+                          const Real dP0 = phot * enzo_rt::FastOneMinusExpNeg(tau0);
+                          const Real dP0_s = dP0 * slice_factor2;
+                          cell[0] += dP0_s * f1_r;
+                          Real dgam_sum = dP0_s * ex_r[0];
+                          Real dP_tot = dP0;
+                          Real col_f = f0_v;
+                          int col_sp = 0;
+                          if (type >= iHeI && tau0 <= enzo_rt::kTauThickLimit) {
+                            const Real f1_v = f1_ptr[index];
+                            const Real tau1 =
+                                safe_f32_tau ? (f1_v * ddr_r * tau_scale_r[1])
+                                             : static_cast<Real>(static_cast<FLOAT>(f1_v) * ddr *
+                                                                 tau_scale_d[1]);
+                            const Real dP1 = phot * enzo_rt::FastOneMinusExpNeg(tau1);
+                            const Real dP1_s = dP1 * slice_factor2;
+                            cell[1] += dP1_s * f1_r;
+                            dgam_sum += dP1_s * ex_r[1];
+                            dP_tot += dP1;
+                            col_f = f1_v;
+                            col_sp = 1;
+                            if (type == iHeII && tau1 <= enzo_rt::kTauThickLimit) {
+                              const Real f2_v = f2_ptr[index];
+                              const Real tau2 =
+                                  safe_f32_tau ? (f2_v * ddr_r * tau_scale_r[2])
+                                               : static_cast<Real>(static_cast<FLOAT>(f2_v) * ddr *
+                                                                   tau_scale_d[2]);
+                              const Real dP2 = phot * enzo_rt::FastOneMinusExpNeg(tau2);
+                              const Real dP2_s = dP2 * slice_factor2;
+                              cell[2] += dP2_s * f1_r;
+                              dgam_sum += dP2_s * ex_r[2];
+                              dP_tot += dP2;
+                              col_f = f2_v;
+                              col_sp = 2;
+                            }
+                          }
+                          cell[3] += dgam_sum;
+                          dP = static_cast<FLOAT>(dP_tot);
+                          cur_ray.ColumnDensity +=
+                              static_cast<Real>(static_cast<FLOAT>(col_f) *
+                                                (ddr * col_scale_d[col_sp]));
+                          if (has_rpres_tile && dP_tot > Real(0.0) &&
+                              oldr >= cur_ray.SourcePositionDiff) {
+                            const double rp_f = static_cast<double>(dP_tot) *
+                                                static_cast<double>(Real(1.0) / density[index]);
+                            cell[rp_slot_u] += static_cast<Real>(rp_f * rp_v0);
+                            cell[rp_slot_u + 1] += static_cast<Real>(rp_f * rp_v1);
+                            cell[rp_slot_u + 2] += static_cast<Real>(rp_f * rp_v2);
+                          }
+                        } else {
+                          FLOAT thisDensity = FLOAT(0.0);
+                          Real dgamma_sum = Real(0.0);
+                          for (int sp = 0; sp <= type; sp++) {
+                            thisDensity = PopulationFractions[sp] * fields[sp][index] *
+                                          ConvertToProperNumberDensity;
+                            const Real taua = static_cast<Real>(thisDensity * ddr * sigma[sp]);
+                            const FLOAT dPi_sp =
+                                enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons, taua);
+                            const FLOAT dP1_loc = dPi_sp * slice_factor2;
+                            const Real dkph = static_cast<Real>(dP1_loc * factor1);
+                            AddScalarField(ctx.kph[sp], index, dkph, no_atomic);
+                            dgamma_sum += static_cast<Real>(dP1_loc * ExcessEnergyfactor[sp]);
+                            dP += dPi_sp;
+                            if (taua > enzo_rt::kTauThickLimit)
+                              break;
+                          }
+                          AddScalarField(ctx.gamma, index, dgamma_sum, no_atomic);
+                          cur_ray.ColumnDensity +=
+                              static_cast<Real>(thisDensity * ddr * LengthUnits);
                         }
-                        AddScalarField(acc_gamma, index, dgamma_sum, no_atomic);
-                        cur_ray.ColumnDensity += static_cast<Real>(thisDensity * ddr * LengthUnits);
                         // Attenuate LW rays with DB36 or WG11 H2 shielding (b5 Doppler width km/s).
                       } else if (type == LW) {
                         FLOAT dP_raw = FLOAT(0.0);
-                        if (MultiSpecies >= 2 && fields[H2IField] != NULL && acc_kdiss != NULL) {
+                        if (MultiSpecies >= 2 && fields[H2IField] != NULL &&
+                            (use_buf ? (kdiss_slot >= 0) : (ctx.kdissH2I != NULL))) {
                           const FLOAT thisDensity = PopulationFractions[H2IField] *
                                                     fields[H2IField][index] *
                                                     ConvertToProperNumberDensity;
@@ -3368,7 +3567,8 @@ struct MorayTransportPhaseAccess {
                             const Real dkdiss = enzo::max<Real>(
                                 static_cast<Real>(slice_factor2 * cur_ray.Photons * dissrate),
                                 tiny_number);
-                            AddScalarField(acc_kdiss, index, dkdiss, no_atomic);
+                            AddTileOrField(tile_base, tile_stride_u, kdiss_slot, ctx.kdissH2I,
+                                           index, dkdiss, use_buf && kdiss_slot >= 0, no_atomic);
                           } else {
                             // Thin LW attenuation, H2II dissociation, and FUV increment.
                             const double dN = static_cast<double>(thisDensity * ddr);
@@ -3376,7 +3576,8 @@ struct MorayTransportPhaseAccess {
                             dP_raw = enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons, tau_lw);
                             dP = dP_raw * slice_factor2;
                             const Real dkdiss = static_cast<Real>(dP * factor1);
-                            AddScalarField(acc_kdiss, index, dkdiss, no_atomic);
+                            AddTileOrField(tile_base, tile_stride_u, kdiss_slot, ctx.kdissH2I,
+                                           index, dkdiss, use_buf && kdiss_slot >= 0, no_atomic);
                             cur_ray.ColumnDensity += static_cast<Real>(dN * LengthUnits);
                           }
                           thr.mark_kdiss_touch(cur_fid);
@@ -3385,12 +3586,13 @@ struct MorayTransportPhaseAccess {
                               ctx, cur_ray, index, ddr, ConvertToProperNumberDensity, sigma[H2II],
                               LengthUnits, slice_factor2, factor1, (nthr == 1));
                         }
-                        if (acc_fuv != NULL) {
+                        if (ctx.fuv_rate != NULL) {
                           const Real dfuv = enzo::pe::EvaluateUnabsorbedLWFUVIncrement(
                               cur_ray.Photons, static_cast<Real>(dP_raw), ddr, ctx.Volume_inv,
                               static_cast<Real>(factor1), cur_ray.Energy, fuv_code_factor);
                           if (dfuv > Real(0.0)) {
-                            AddScalarField(acc_fuv, index, dfuv, no_atomic);
+                            AddTileOrField(tile_base, tile_stride_u, fuv_slot, ctx.fuv_rate, index,
+                                           dfuv, use_buf && fuv_slot >= 0, no_atomic);
                           }
                         }
                         // Evaluate dust-attenuated FUV PE heating segment and IR H-/H2II rays.
@@ -3403,8 +3605,9 @@ struct MorayTransportPhaseAccess {
                             static_cast<double>(LengthUnits), ddr, ctx.Volume_inv, factor1,
                             cur_ray.Photons, cur_ray.Energy, fuv_code_factor);
                         dP = fuv_dep.dP;
-                        if (acc_fuv != NULL) {
-                          AddScalarField(acc_fuv, index, fuv_dep.dfuv_rate, no_atomic);
+                        if (ctx.fuv_rate != NULL) {
+                          AddTileOrField(tile_base, tile_stride_u, fuv_slot, ctx.fuv_rate, index,
+                                         fuv_dep.dfuv_rate, use_buf && fuv_slot >= 0, no_atomic);
                         }
                         cur_ray.ColumnDensity += fuv_dep.dtau;
                       } else if (type == IR) {
@@ -3418,7 +3621,8 @@ struct MorayTransportPhaseAccess {
                           const Real dkph_hm = static_cast<Real>(dP * factor1);
                           const Real dgamma_ir = static_cast<Real>(dP * ExcessEnergyfactor[IR]);
                           AddScalarField(ctx.kphHM, index, dkph_hm, (nthr == 1));
-                          AddScalarField(acc_gamma, index, dgamma_ir, no_atomic);
+                          AddTileOrField(tile_base, tile_stride_u, 3, ctx.gamma, index, dgamma_ir,
+                                         use_buf, no_atomic);
 
                           AccumulateH2IIDissociation(
                               ctx, cur_ray, index, ddr, ConvertToProperNumberDensity, sigma[H2II],
@@ -3456,12 +3660,14 @@ struct MorayTransportPhaseAccess {
                               enzo_rt::DeviceAttenuatePhotonsXRay(cur_ray.Photons, tau_x);
                           const Real dP1_loc = static_cast<Real>(dPX_sp * slice_factor2);
                           const Real dkph = static_cast<Real>(dP1_loc * factor1 * ion2_factor[sp]);
-                          AddScalarField(acc_kph[sp], index, dkph, no_atomic);
+                          AddTileOrField(tile_base, tile_stride_u, sp, ctx.kph[sp], index, dkph,
+                                         use_buf, no_atomic);
                           dgamma_x_sum +=
                               static_cast<Real>(dP1_loc * ExcessEnergyfactor[sp] * heat_factor);
                           dP += dP1_loc;
                         }
-                        AddScalarField(acc_gamma, index, dgamma_x_sum, no_atomic);
+                        AddTileOrField(tile_base, tile_stride_u, 3, ctx.gamma, index, dgamma_x_sum,
+                                       use_buf, no_atomic);
                         cur_ray.ColumnDensity += static_cast<Real>(last_dN * LengthUnits);
 
                         // X-ray Compton heating via Klein-Nishina expansion (xE = E / 511 keV).
@@ -3482,7 +3688,8 @@ struct MorayTransportPhaseAccess {
                               enzo_rt::DeviceAttenuatePhotonsXRay(cur_ray.Photons, tau_c);
                           const FLOAT dP1_c = dP_c * slice_factor2;
                           const Real dcompton = static_cast<Real>(dP1_c * excess_heating);
-                          AddScalarField(acc_gamma, index, dcompton, no_atomic);
+                          AddTileOrField(tile_base, tile_stride_u, 3, ctx.gamma, index, dcompton,
+                                         use_buf, no_atomic);
                           dP += dP1_c * ratioE;
                         }
                         // Integrate broadband spectrum table increments over HI column density.
@@ -3502,8 +3709,10 @@ struct MorayTransportPhaseAccess {
                               dkph * (ReturnValuesFromSpectrumTable(cur_ray.ColumnDensity,
                                                                     dColumnDensity, 3) -
                                       enzo_rt::kEnergyThresholds[sp]));
-                          AddScalarField(acc_kph[sp], index, dkph, no_atomic);
-                          AddScalarField(acc_gamma, index, dgamma, no_atomic);
+                          AddTileOrField(tile_base, tile_stride_u, sp, ctx.kph[sp], index, dkph,
+                                         use_buf, no_atomic);
+                          AddTileOrField(tile_base, tile_stride_u, 3, ctx.gamma, index, dgamma,
+                                         use_buf, no_atomic);
                           dP += dP1_loc;
                         }
                         cur_ray.ColumnDensity += dColumnDensity;
@@ -3514,27 +3723,30 @@ struct MorayTransportPhaseAccess {
                       }
 
                       // Mark I-front cells, add radiation pressure outside SourcePositionDiff.
-                      if (track_ifront && (type == iHI || type == XRAYS) &&
+                      if ((do_ifront_ion || (track_ifront && type == XRAYS)) &&
                           cur_ray.ColumnDensity > MinTauIfront) {
                         acc_ifront[index] = 1;
                       }
 
-                      if (RadiationPressure && dP > FLOAT(0.0) &&
-                          oldr >= cur_ray.SourcePositionDiff) {
-                        const double rp_base = (rp_ray_scale * static_cast<double>(dP)) /
-                                               static_cast<double>(density[index]);
-                        AddScalarField(acc_rpres[0], index,
-                                       static_cast<Real>(rp_base * rd.dir_vec[0]), no_atomic);
-                        AddScalarField(acc_rpres[1], index,
-                                       static_cast<Real>(rp_base * rd.dir_vec[1]), no_atomic);
-                        AddScalarField(acc_rpres[2], index,
-                                       static_cast<Real>(rp_base * rd.dir_vec[2]), no_atomic);
+                      if (RadiationPressure && !(has_rpres_tile && type <= iHeII) &&
+                          dP > FLOAT(0.0) && oldr >= cur_ray.SourcePositionDiff) {
+                        const double rp_f = static_cast<double>(dP) *
+                                            static_cast<double>(Real(1.0) / density[index]);
+                        AddTileOrField(tile_base, tile_stride_u, rpres_slot, ctx.rpres[0], index,
+                                       static_cast<Real>(rp_f * rp_v0),
+                                       use_buf && rpres_slot >= 0, no_atomic);
+                        AddTileOrField(tile_base, tile_stride_u, rpres_slot + 1, ctx.rpres[1],
+                                       index, static_cast<Real>(rp_f * rp_v1),
+                                       use_buf && rpres_slot >= 0, no_atomic);
+                        AddTileOrField(tile_base, tile_stride_u, rpres_slot + 2, ctx.rpres[2],
+                                       index, static_cast<Real>(rp_f * rp_v2),
+                                       use_buf && rpres_slot >= 0, no_atomic);
                       }
 
                       if (ctx.ray_segments != NULL) {
                         AddScalarField(ctx.ray_segments, index, Real(1.0), (nthr == 1));
                       }
-                      thr.ray_seg_counts[static_cast<std::size_t>(cur_fid)] += 1ull;
+                      patch_segs += 1ull;
 
                       cur_ray.CurrentTime += cdt;
                       cur_ray.Photons -= static_cast<Real>(dP);
@@ -3572,15 +3784,8 @@ struct MorayTransportPhaseAccess {
                         break;
                       }
 
-                      const Real solid_angle = static_cast<Real>(s_face * s_face * rd.omega);
-                      if (cur_ray.Photons < ctx.MinimumPhotonFlux * (solid_angle * ctx.Area_inv) ||
+                      if (cur_ray.Photons < stop_flux_k * static_cast<Real>(s_face * s_face) ||
                           cur_ray.ColumnDensity > tau_delete) {
-                        ray_alive = false;
-                        break;
-                      }
-
-                      if (RadiationFieldType > 0 && RadiativeTransferSourceClustering > 0 &&
-                          cur_ray.Photons < flux_floor * solid_angle) {
                         ray_alive = false;
                         break;
                       }
@@ -3602,6 +3807,9 @@ struct MorayTransportPhaseAccess {
 
                       enzo_rt::AdvanceAmanatidesWooCell(dda, rd, s_face);
                     }  // inner Amanatides-Woo voxel loop
+                    if (patch_segs > 0ull) {
+                      thr.ray_seg_counts[static_cast<std::size_t>(walked_fid)] += patch_segs;
+                    }
                   }  // cross-patch while (ray_alive)
 
                   if (spawn_child_in_register) {
@@ -4142,7 +4350,8 @@ struct MorayTransportPhaseAccess {
       ts.finished_out.clear();
     }
 
-    const int chunk_cells = 2048;
+    const int chunk_cells = 1024;
+    const std::size_t tile_stride_u = static_cast<std::size_t>(step.tile_stride);
     for (int fid : all_touched_fids) {
       if (!grid_ctx[fid].is_secondary_replica) {
         grid_ctx[fid].g->HasRadiation = TRUE;
@@ -4161,7 +4370,7 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Step 2: Launch OpenMP+SIMD reduction of per-thread sparse arenas into BaryonField chunks.
+    // Step 2: Launch OpenMP reduction of per-thread AoS sparse arenas into BaryonField chunks.
     const int nchunks = static_cast<int>(red_chunks.size());
     if (nchunks > 0) {
 #ifdef _OPENMP
@@ -4170,74 +4379,62 @@ struct MorayTransportPhaseAccess {
       for (int ci = 0; ci < nchunks; ci++) {
         ReduceChunk &rc = red_chunks[ci];
         const RTGridCtx &ctx = grid_ctx[rc.fid];
-        const std::size_t szu = static_cast<std::size_t>(ctx.size);
         const int c0 = rc.c0;
         const int c1 = rc.c1;
 
-        Real *dst_kph0 = ctx.kph[0];
-        Real *dst_kph1 = ctx.kph[1];
-        Real *dst_kph2 = ctx.kph[2];
-        Real *dst_gamma = ctx.gamma;
-        Real *dst_rp0 = ctx.rpres[0];
-        Real *dst_rp1 = ctx.rpres[1];
-        Real *dst_rp2 = ctx.rpres[2];
-        Real *dst_kdiss = ctx.kdissH2I;
-        Real *dst_fuv = ctx.fuv_rate;
+        Real *const dst_kph0 = ctx.kph[0];
+        Real *const dst_kph1 = ctx.kph[1];
+        Real *const dst_kph2 = ctx.kph[2];
+        Real *const dst_gamma = ctx.gamma;
+        Real *const dst_rp0 = ctx.rpres[0];
+        Real *const dst_rp1 = ctx.rpres[1];
+        Real *const dst_rp2 = ctx.rpres[2];
+        Real *const dst_kdiss = ctx.kdissH2I;
+        Real *const dst_fuv = ctx.fuv_rate;
+        const bool has_he =
+            (RadiativeTransferHydrogenOnly == FALSE && dst_kph1 != NULL && dst_kph2 != NULL);
+        const bool has_rp = (rpres_slot >= 0 && dst_rp0 != NULL);
+        const bool has_kd = (kdiss_slot >= 0 && dst_kdiss != NULL);
+        const bool has_fv = (fuv_slot >= 0 && dst_fuv != NULL);
 
-        for (int k = 0; k < rc.contrib_count; k++) {
-          const int t = contrib_threads[rc.contrib_begin + k];
-          const Real *src_base = g_thr_states[t].arena.data() + g_thr_states[t].buf_off[rc.fid];
-          const Real *src_k0 = src_base;
-          const Real *src_g = src_base + 3 * szu;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-          for (int c = c0; c < c1; c++) {
-            dst_kph0[c] += src_k0[c];
-            dst_gamma[c] += src_g[c];
-          }
-          // Reduce optional HeI/HeII and radiation-pressure sparse accumulator slots.
-          if (RadiativeTransferHydrogenOnly == FALSE && dst_kph1 != NULL && dst_kph2 != NULL) {
-            const Real *src_k1 = src_base + szu;
-            const Real *src_k2 = src_base + 2 * szu;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-            for (int c = c0; c < c1; c++) {
-              dst_kph1[c] += src_k1[c];
-              dst_kph2[c] += src_k2[c];
+        if (tile_stride_u == 8u && has_he && has_rp && rpres_slot == 4 && !has_kd && !has_fv) {
+          for (int k = 0; k < rc.contrib_count; k++) {
+            const int t = contrib_threads[rc.contrib_begin + k];
+            const Real *src_cell = g_thr_states[t].arena.data() + g_thr_states[t].buf_off[rc.fid] +
+                                   static_cast<std::size_t>(c0) * 8u;
+            for (int c = c0; c < c1; c++, src_cell += 8) {
+              dst_kph0[c] += src_cell[0];
+              dst_kph1[c] += src_cell[1];
+              dst_kph2[c] += src_cell[2];
+              dst_gamma[c] += src_cell[3];
+              dst_rp0[c] += src_cell[4];
+              dst_rp1[c] += src_cell[5];
+              dst_rp2[c] += src_cell[6];
             }
           }
-          if (rpres_slot >= 0 && dst_rp0 != NULL) {
-            const Real *src_rp0 = src_base + static_cast<std::size_t>(rpres_slot) * szu;
-            const Real *src_rp1 = src_base + static_cast<std::size_t>(rpres_slot + 1) * szu;
-            const Real *src_rp2 = src_base + static_cast<std::size_t>(rpres_slot + 2) * szu;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-            for (int c = c0; c < c1; c++) {
-              dst_rp0[c] += src_rp0[c];
-              dst_rp1[c] += src_rp1[c];
-              dst_rp2[c] += src_rp2[c];
-            }
-          }
-          // Reduce optional H2I photodissociation and ray-traced FUV accumulator slots.
-          if (kdiss_slot >= 0 && dst_kdiss != NULL) {
-            const Real *src_kd = src_base + static_cast<std::size_t>(kdiss_slot) * szu;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-            for (int c = c0; c < c1; c++) {
-              dst_kdiss[c] += src_kd[c];
-            }
-          }
-          if (fuv_slot >= 0 && dst_fuv != NULL) {
-            const Real *src_fuv = src_base + static_cast<std::size_t>(fuv_slot) * szu;
-#ifdef _OPENMP
-#pragma omp simd
-#endif
-            for (int c = c0; c < c1; c++) {
-              dst_fuv[c] += src_fuv[c];
+        } else {
+          for (int k = 0; k < rc.contrib_count; k++) {
+            const int t = contrib_threads[rc.contrib_begin + k];
+            const Real *src_cell = g_thr_states[t].arena.data() + g_thr_states[t].buf_off[rc.fid] +
+                                   static_cast<std::size_t>(c0) * tile_stride_u;
+            for (int c = c0; c < c1; c++, src_cell += tile_stride_u) {
+              dst_kph0[c] += src_cell[0];
+              dst_gamma[c] += src_cell[3];
+              if (has_he) {
+                dst_kph1[c] += src_cell[1];
+                dst_kph2[c] += src_cell[2];
+              }
+              if (has_rp) {
+                dst_rp0[c] += src_cell[rpres_slot];
+                dst_rp1[c] += src_cell[rpres_slot + 1];
+                dst_rp2[c] += src_cell[rpres_slot + 2];
+              }
+              if (has_kd) {
+                dst_kdiss[c] += src_cell[kdiss_slot];
+              }
+              if (has_fv) {
+                dst_fuv[c] += src_cell[fuv_slot];
+              }
             }
           }
         }
@@ -4439,12 +4636,13 @@ struct MorayTransportPhaseAccess {
 int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int local_stack_limit) {
   g_last_rt_walk_compute_sec = 0.0;
 
-  // Persistent SoA wavefront queues and per-thread states reused across steps.
+  // Persistent SoA wavefront queues, per-thread states, and step context reused across steps.
   static PhotonPackageSoA g_queue_a;
   static PhotonPackageSoA g_queue_b;
   static std::vector<ThrRTState> g_thr_states;
+  static MorayTransportStepCtx g_step;
 
-  MorayTransportStepCtx step;
+  MorayTransportStepCtx &step = g_step;
   step.Grids = Grids;
   step.nGrids = nGrids;
   step.queue_a = &g_queue_a;
