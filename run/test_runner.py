@@ -3,10 +3,11 @@
 
 from __future__ import print_function
 
-import concurrent.futures
-import inspect
 import io
+import multiprocessing.connection
 import optparse
+import pickle
+import tempfile
 import os.path
 import os
 import shutil
@@ -502,6 +503,13 @@ def _run_test_worker(test_idx):
     )
 
 
+def _run_test_worker_to_file(test_idx, out_path):
+    """Run one simulation's tests in a forked child and persist results to out_path."""
+    res = _run_test_worker(test_idx)
+    with open(out_path, "wb") as fp:
+        pickle.dump(res, fp, protocol=pickle.HIGHEST_PROTOCOL)
+
+
 class EnzoTestCollection(object):
     def __init__(self, tests = None, verbose=True, args = None,
                  plugins = None):
@@ -631,45 +639,52 @@ class EnzoTestCollection(object):
         _PARALLEL_TEST_COLLECTION = self
         collected = {}
         try:
-            # Recycle each worker after a single simulation (max_tasks_per_child=1)
-            # so yt datasets, HaloCatalogs, matplotlib figures, and imported nose
-            # test modules do not accumulate across simulations and exceed container
-            # RAM limits. Prefer ProcessPoolExecutor over multiprocessing.Pool so
-            # any unexpected worker death fails fast (BrokenProcessPool) instead of
-            # hanging until CI timeout.
-            ppe_params = inspect.signature(
-                concurrent.futures.ProcessPoolExecutor
-            ).parameters
-            if "max_tasks_per_child" in ppe_params:
-                ctx = multiprocessing.get_context("fork")
-                with concurrent.futures.ProcessPoolExecutor(
-                    max_workers=ntasks,
-                    mp_context=ctx,
-                    max_tasks_per_child=1,
-                ) as executor:
-                    futures = [
-                        executor.submit(_run_test_worker, i)
-                        for i in range(len(self.test_container))
-                    ]
-                    for fut in concurrent.futures.as_completed(futures):
-                        res = fut.result()
-                        test_idx = res[0]
-                        out_text = res[-1]
-                        if out_text:
-                            sys.stdout.write(out_text)
-                            sys.stdout.flush()
-                        collected[test_idx] = res
-            else:
-                with multiprocessing.Pool(ntasks, maxtasksperchild=1) as pool:
-                    for res in pool.imap_unordered(
-                        _run_test_worker, range(len(self.test_container))
-                    ):
-                        test_idx = res[0]
-                        out_text = res[-1]
-                        if out_text:
-                            sys.stdout.write(out_text)
-                            sys.stdout.flush()
-                        collected[test_idx] = res
+            # Run each simulation in its own short-lived forked child process (at most
+            # ntasks concurrent) so yt datasets, HaloCatalogs, matplotlib figures, and
+            # imported nose test modules are fully reclaimed by the OS after each
+            # simulation, preventing OOM kills on 8 GB CI containers. Persist each
+            # child's result via a temp pickle file (zero pipe-buffer deadlock risk)
+            # and monitor child sentinels so any abnormal exit fails fast.
+            ctx = multiprocessing.get_context("fork")
+            with tempfile.TemporaryDirectory(prefix="enzo_test_workers_") as tmpdir:
+                pending = list(range(len(self.test_container)))
+                active = {}  # sentinel -> (Process, test_idx, out_path)
+                try:
+                    while pending or active:
+                        while pending and len(active) < ntasks:
+                            idx = pending.pop(0)
+                            out_path = os.path.join(tmpdir, f"res_{idx}.pkl")
+                            proc = ctx.Process(
+                                target=_run_test_worker_to_file,
+                                args=(idx, out_path),
+                            )
+                            proc.start()
+                            active[proc.sentinel] = (proc, idx, out_path)
+
+                        ready = multiprocessing.connection.wait(list(active.keys()))
+                        for sent in ready:
+                            proc, idx, out_path = active.pop(sent)
+                            proc.join()
+                            if proc.exitcode != 0:
+                                raise RuntimeError(
+                                    f"Answer test worker for simulation #{idx} "
+                                    f"exited abnormally (exitcode={proc.exitcode})"
+                                )
+                            with open(out_path, "rb") as fp:
+                                res = pickle.load(fp)
+                            os.remove(out_path)
+                            out_text = res[-1]
+                            if out_text:
+                                sys.stdout.write(out_text)
+                                sys.stdout.flush()
+                            collected[idx] = res
+                except Exception:
+                    for proc, _idx, _out_path in active.values():
+                        if proc.is_alive():
+                            proc.terminate()
+                    for proc, _idx, _out_path in active.values():
+                        proc.join(timeout=5)
+                    raise
         finally:
             _PARALLEL_TEST_COLLECTION = None
 
