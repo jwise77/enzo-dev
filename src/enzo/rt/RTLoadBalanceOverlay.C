@@ -3740,8 +3740,14 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
           active_slots.push_back(si);
         }
         // Sum active same-node secondary accumulator slabs directly into primary BaryonField.
-        // Parallelize across independent fields when this rank owns only 1 Tier-2 primary group.
+        // Fuse all active_slots per active row so primary BaryonField is read/written once.
         if (!active_slots.empty()) {
+          const int n_act_slots = static_cast<int>(active_slots.size());
+          const int nx = lay.active_dims[0];
+          const int ny = lay.active_dims[1];
+          const int nz = lay.active_dims[2];
+          const std::size_t d0 = static_cast<std::size_t>(lay.dims[0]);
+          const std::size_t d1 = static_cast<std::size_t>(lay.dims[1]);
 #ifdef _OPENMP
 #pragma omp parallel for if (n_my_lays == 1 && nk_eff >= 2) schedule(static)
 #endif
@@ -3750,12 +3756,62 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
             if (sl < 0 || g->BaryonField[sl] == nullptr) {
               continue;
             }
-            for (std::size_t si : active_slots) {
-              const Tier2ShmSecSlot &ss = lay.local_sec_slots[si];
+            if (n_act_slots == 1) {
+              const Tier2ShmSecSlot &ss = lay.local_sec_slots[active_slots[0]];
               const auto *src_acc = reinterpret_cast<const enzo::Real *>(shm_base + ss.acc_offset);
               enzo::staging::add_padded_interior_3d(src_acc + static_cast<std::size_t>(k) * gsz,
                                                     lay.dims, lay.start_idx, lay.active_dims,
                                                     g->BaryonField[sl]);
+            } else {
+              const enzo::Real *src_ptrs[64];
+              const int n_use = std::min(n_act_slots, 64);
+              for (int s = 0; s < n_use; ++s) {
+                const Tier2ShmSecSlot &ss =
+                    lay.local_sec_slots[active_slots[static_cast<std::size_t>(s)]];
+                src_ptrs[s] = reinterpret_cast<const enzo::Real *>(shm_base + ss.acc_offset) +
+                              static_cast<std::size_t>(k) * gsz;
+              }
+              enzo::Real *const dst_f = g->BaryonField[sl];
+              for (int kz = 0; kz < nz; ++kz) {
+                const std::size_t gk = static_cast<std::size_t>(lay.start_idx[2] + kz) * d1;
+                for (int jy = 0; jy < ny; ++jy) {
+                  const std::size_t off =
+                      (gk + static_cast<std::size_t>(lay.start_idx[1] + jy)) * d0 +
+                      static_cast<std::size_t>(lay.start_idx[0]);
+                  enzo::RestrictPtr<enzo::Real> dst_row = dst_f + off;
+                  int s = 0;
+                  for (; s + 4 <= n_use; s += 4) {
+                    enzo::RestrictPtr<const enzo::Real> p0 = src_ptrs[s] + off;
+                    enzo::RestrictPtr<const enzo::Real> p1 = src_ptrs[s + 1] + off;
+                    enzo::RestrictPtr<const enzo::Real> p2 = src_ptrs[s + 2] + off;
+                    enzo::RestrictPtr<const enzo::Real> p3 = src_ptrs[s + 3] + off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                    for (int ix = 0; ix < nx; ++ix) {
+                      dst_row[ix] += (p0[ix] + p1[ix]) + (p2[ix] + p3[ix]);
+                    }
+                  }
+                  for (; s < n_use; ++s) {
+                    enzo::RestrictPtr<const enzo::Real> ps = src_ptrs[s] + off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                    for (int ix = 0; ix < nx; ++ix) {
+                      dst_row[ix] += ps[ix];
+                    }
+                  }
+                }
+              }
+              for (int s = n_use; s < n_act_slots; ++s) {
+                const Tier2ShmSecSlot &ss =
+                    lay.local_sec_slots[active_slots[static_cast<std::size_t>(s)]];
+                const auto *src_acc =
+                    reinterpret_cast<const enzo::Real *>(shm_base + ss.acc_offset);
+                enzo::staging::add_padded_interior_3d(src_acc + static_cast<std::size_t>(k) * gsz,
+                                                      lay.dims, lay.start_idx, lay.active_dims,
+                                                      dst_f);
+              }
             }
           }
           if (if_off >= 0 && static_cast<std::size_t>(if_off + lay.grid_size) <=
