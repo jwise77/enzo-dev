@@ -42,6 +42,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "BrickBatch.h"
+#include "PotentialBatchTypes.h"
 #include "cooling/RateCoolTypes.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
@@ -179,8 +180,6 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
                                         bool copy_potential_to_baryon, bool call_problem_specific) {
   enzo_omp::ScopedProfile prof_grav(enzo_omp::PROF_EL_GRAV, level);
   const int grav_max_t = static_cast<int>(enzo_omp::max_threads());
-  const WorkPartition grav_part =
-      WorkPartition::PartitionByWork(Grids, hydro_order, local_grids, 8.0, 0.45, 8192.0);
 
   // Batch potential solves on GPU (always for local_grids >= 1) or CPU when grid count is below
   // max threads so all threads collaborate inside SolveForPotentialBatch instead of starving.
@@ -207,7 +206,10 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
       }
     }
     const double t_gb0 = ReturnWallTime();
-    grid::SolveForPotentialBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
+    if (!enzo::grav::ConsumePreSolvedLevelPotential(level, gbatch.data(),
+                                                    static_cast<int>(gbatch.size()))) {
+      grid::SolveForPotentialBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
+    }
     if (use_gpu_grav && !gbatch.empty()) {
       batched_grav_accel =
           EnzoComputeLevelGravityAccelBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
@@ -259,6 +261,8 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
       (UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity);
   if (!(use_grav_pot_batch && batched_grav_accel && !copy_potential_to_baryon && !any_ext_grav &&
         local_grids == NumberOfGrids)) {
+    const WorkPartition grav_part =
+        WorkPartition::PartitionByWork(Grids, hydro_order, local_grids, 8.0, 0.45, 8192.0);
     grav_part.Execute(run_grav_grid, false);
   }
 }
@@ -1208,7 +1212,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   bool vram_fits_overlap = true;
   if (enzo::target::gpu_active() && nloc > 0) {
     std::size_t free_b = 0, total_b = 0;
-    if (enzo::device_pool::query_vram_info(&free_b, &total_b) && free_b > 0) {
+    if (enzo::device_pool::query_vram_info_cached(0, &free_b, &total_b) && free_b > 0) {
       const std::size_t usable = free_b / 2u;
       const std::size_t floor_b = std::size_t(64) * 1024u * 1024u;
       const std::size_t budget_b = (usable > floor_b) ? usable : floor_b;

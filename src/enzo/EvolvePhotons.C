@@ -301,11 +301,25 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   }  // ENDFOR RS
 
   /* Clear ray tracing timers and assign stable global FlatIDs across Grids[lvl][gi] */
+  int level_flat_base[MAX_DEPTH_OF_HIERARCHY] = {};
   int total_flat_grids = 0;
   for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
-    for (i = 0; i < nGrids[lvl]; i++, total_flat_grids++) {
-      Grids[lvl][i]->GridData->SetRTGridFlatID(total_flat_grids);
-      Grids[lvl][i]->GridData->ResetCost(2);
+    level_flat_base[lvl] = total_flat_grids;
+    total_flat_grids += nGrids[lvl];
+  }
+  for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+    const int n_l = nGrids[lvl];
+    const int base_l = level_flat_base[lvl];
+    const bool reset_rt_cost = (RadiativeTransferLoadBalance != FALSE);
+#ifdef _OPENMP
+#pragma omp parallel for if (n_l >= 256) schedule(static)
+#endif
+    for (int gi = 0; gi < n_l; gi++) {
+      grid *g = Grids[lvl][gi]->GridData;
+      g->SetRTGridFlatID(base_l + gi);
+      if (reset_rt_cost) {
+        g->ResetCost(2);
+      }
     }
   }
 
@@ -353,6 +367,49 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   int NumberOfSources = 0;
   bool DeleteSources = FALSE;
+
+  /* Hoist flat local grid lists across RT substeps within this EvolvePhotons call and
+     rebuild only when the ATPHR overlay mutates grid ownership. Skip LPT sorting when
+     GPU offload handles RT batches (tiled GPU kernels are order-independent). Use static
+     storage (not thread_local) because OpenMP worker threads read AllLocalGrids inside
+     parallel loops below. */
+  static std::vector<grid *> AllLocalGrids;
+  static std::vector<grid *> AllLocalGridsNotTop;
+  bool local_lists_dirty = true;
+  auto rebuild_local_grid_lists = [&]() {
+    if (!local_lists_dirty) {
+      return;
+    }
+    AllLocalGrids.clear();
+    AllLocalGridsNotTop.clear();
+    int tot_n = 0;
+    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
+      tot_n += nGrids[lvl];
+    AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
+    AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
+    // On GPU offload, tiled RT batches are order-independent: populate coarse-to-fine
+    // (L0 -> Lmax) so fine-level RebuildHierarchy mutations only perturb the tiny tail of
+    // AllLocalGridsNotTop, keeping >97% of LWGpuGridGeomCache prefix-resident in VRAM.
+    const bool gpu_order = enzo::level::LevelPipeline::DeviceOffloadActive();
+    for (int step_l = 0; step_l < MAX_DEPTH_OF_HIERARCHY; step_l++) {
+      lvl = gpu_order ? step_l : (MAX_DEPTH_OF_HIERARCHY - 1 - step_l);
+      const bool keep_lw = enzo::rt::is_evolve_photons_lw_level(lvl);
+      for (i = 0; i < nGrids[lvl]; i++) {
+        grid *g = Grids[lvl][i]->GridData;
+        if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+          AllLocalGrids.push_back(g);
+          if (keep_lw)
+            AllLocalGridsNotTop.push_back(g);
+        }
+      }
+    }
+    if (!gpu_order) {
+      auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
+      std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
+      std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
+    }
+    local_lists_dirty = false;
+  };
 
   // Step 2: Advance the RT clock in dtPhoton substeps until it reaches GridTime.
   while (GridTime > PhotonTime) {
@@ -443,34 +500,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (debug)
       enzo::print(stdout, "{} SRC(s)\n", NumberOfSources);
 
-    /* Build flat list of local grids sorted by descending active size (LPT) so both the
-       NumberOfSources == 0 FUV background / post-last-source zeroing branch and the active
-       ray-tracing pipeline operate on the exact local grid set. */
-    std::vector<grid *> AllLocalGrids;
-    std::vector<grid *> AllLocalGridsNotTop;
-    auto rebuild_local_grid_lists = [&]() {
-      AllLocalGrids.clear();
-      AllLocalGridsNotTop.clear();
-      int tot_n = 0;
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-        tot_n += nGrids[lvl];
-      AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
-      AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-        for (i = 0; i < nGrids[lvl]; i++) {
-          grid *g = Grids[lvl][i]->GridData;
-          if (g->ReturnProcessorNumber() == MyProcessorNumber) {
-            AllLocalGrids.push_back(g);
-            if (enzo::rt::is_evolve_photons_lw_level(lvl))
-              AllLocalGridsNotTop.push_back(g);
-          }
-        }
-      }
-      auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
-      std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
-      std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
-    };
-
     if (NumberOfSources == 0) {
       rebuild_local_grid_lists();
       const int n_all_bg = static_cast<int>(AllLocalGrids.size());
@@ -555,6 +584,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         ENZO_FAIL("Error in RTLoadBalanceOverlay::Teardown (many_bins).\n");
       }
       overlay_initialized = false;
+      local_lists_dirty = true;
     }
     if (!overlay_initialized) {
       enzo_omp::ScopedProfile prof_rt_ov(enzo_omp::PROF_RT_OV_SETUP, level);
@@ -568,6 +598,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         }
         if (rt_overlay.has_tier1_moves()) {
           lw_retained_this_call = false;
+          local_lists_dirty = true;
         }
       } else {
         enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_REFRESH, level);
@@ -788,10 +819,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (RadiativeTransferAdaptiveTimestep) {
       enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (n_all_loc > 1) schedule(static)
 #endif
-      for (int gi = 0; gi < n_all_loc; gi++)
+      for (int gi = 0; gi < n_all_loc; gi++) {
         del_exc.run([&]() { return AllLocalGrids[gi]->DeletePhotonPackages(); });
+        AllLocalGrids[gi]->SetNumberOfPhotonPackages(0);
+      }
       if (del_exc.check_or_rethrow() == FAIL) {
         ENZO_FAIL("Error in DeletePhotonPackages.\n");
       }
@@ -812,12 +845,14 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     PhotonTime += dtPhoton;
 
     /* Sync photon counts after ray tracing (zero MPI when adaptive timestep zeroed all counts;
-       non-blocking MPI_Iallreduce overlapped with finalization/chemistry otherwise). */
+       on 1 rank, the parallel DeletePhotonPackages loop above already zeroed every grid). */
 
     void *photon_sync_handle = nullptr;
     START_PERF();
     if (RadiativeTransferAdaptiveTimestep) {
-      CommunicationZeroNumberOfPhotons(LevelArray);
+      if (NumberOfProcessors > 1) {
+        CommunicationZeroNumberOfPhotons(LevelArray);
+      }
     } else if (NumberOfProcessors > 1) {
       photon_sync_handle = CommunicationBeginSyncNumberOfPhotons(LevelArray);
     }
@@ -942,37 +977,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       } else
 #endif  // USE_GRACKLE
       {
-        // Split large grids (>= 16384 active cells) when they dominate total work or under-fill
-        // cpl_max_t so heavy grids receive inner OpenMP threads (1, cpl_max_t) while smaller
-        // grids run concurrently across outer threads (cpl_max_t, 1).
-        const int cpl_max_t = enzo_omp::max_threads();
-        std::vector<grid *> heavy_rad;
-        std::vector<grid *> light_rad;
-        heavy_rad.reserve(static_cast<std::size_t>(nrad));
-        light_rad.reserve(static_cast<std::size_t>(nrad));
-        for (grid *g : rad_grids) {
-          const double asz = static_cast<double>(g->GetActiveSize());
-          if (cpl_max_t > 1 && asz >= 16384.0 &&
-              (nrad < cpl_max_t || asz * static_cast<double>(cpl_max_t) > total_rad_active)) {
-            heavy_rad.push_back(g);
-          } else {
-            light_rad.push_back(g);
-          }
-        }
-        // Capture intermediate chemistry failures atomically so OpenMP regions never throw.
-        auto run_coupled = [&](grid *g) -> int {
-          if (cpl_status == FAIL)
-            return FAIL;
-          int RTCoupledSolverIntermediateStep = TRUE;
-          if (g->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-            cpl_status = FAIL;
-            return FAIL;
-          }
-          return SUCCESS;
-        };
         // Prefer unified batched solver on both GPU and CPU (flat 32-cell OpenMP segments
         // eliminate stiff I-front thread starvation and per-grid cosmology/units overhead).
         const bool use_ss_cpl_batch =
@@ -985,6 +989,37 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
               cpl_status = FAIL;
           }
         } else {
+          // Split large grids (>= 16384 active cells) when they dominate total work or under-fill
+          // cpl_max_t so heavy grids receive inner OpenMP threads (1, cpl_max_t) while smaller
+          // grids run concurrently across outer threads (cpl_max_t, 1).
+          const int cpl_max_t = enzo_omp::max_threads();
+          std::vector<grid *> heavy_rad;
+          std::vector<grid *> light_rad;
+          heavy_rad.reserve(static_cast<std::size_t>(nrad));
+          light_rad.reserve(static_cast<std::size_t>(nrad));
+          for (grid *g : rad_grids) {
+            const double asz = static_cast<double>(g->GetActiveSize());
+            if (cpl_max_t > 1 && asz >= 16384.0 &&
+                (nrad < cpl_max_t || asz * static_cast<double>(cpl_max_t) > total_rad_active)) {
+              heavy_rad.push_back(g);
+            } else {
+              light_rad.push_back(g);
+            }
+          }
+          // Capture intermediate chemistry failures atomically so OpenMP regions never throw.
+          auto run_coupled = [&](grid *g) -> int {
+            if (cpl_status == FAIL)
+              return FAIL;
+            int RTCoupledSolverIntermediateStep = TRUE;
+            if (g->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+              cpl_status = FAIL;
+              return FAIL;
+            }
+            return SUCCESS;
+          };
           if (!heavy_rad.empty()) {
             enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);
             for (grid *g : heavy_rad)
@@ -1116,6 +1151,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         allow_breakout_retier = false;
         lw_retained_this_call = false;
         force_ss_rebuild_next_substep = true;
+        local_lists_dirty = true;
       }
     }
 

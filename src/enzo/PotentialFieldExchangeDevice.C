@@ -514,7 +514,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
 
 namespace {
 
-struct CachedHostPotPlan {
+struct CachedPotPlan {
   bool valid = false;
   int num_grids = 0;
   std::uint64_t topo_epoch = 0;
@@ -529,34 +529,39 @@ struct CachedHostPotPlan {
   LevelPotentialExchangePlan plan;
 };
 
-CachedHostPotPlan g_cached_host_pot_plans[MAX_DEPTH_OF_HIERARCHY];
+CachedPotPlan g_cached_pot_plans[2][MAX_DEPTH_OF_HIERARCHY];
 
 }  // namespace
 
 // Purpose:
-//   Returns a per-level cached host `LevelPotentialExchangePlan` for `level`, rebuilding
+//   Returns a per-level cached host or GPU `LevelPotentialExchangePlan` for `level`, rebuilding
 //   it only when hierarchy topology, grid identities, sibling lists, or GMF dimensions change.
 //
 // Algorithm Steps:
 //   Step 1: Fingerprint-check cached entry against `level_topology_epoch(level)`, boundary
 //           conditions, `HierarchyEntry*`, `grid*`, monotonic `GridInstanceID`, processor
 //           numbers, sibling list pointers/counts, and GMF dimensions (ABA-safe).
-//   Step 2: On cache hit, refresh live host `PotentialField` pointers on every cached
-//           destination/overlap/send descriptor and return immediately if all are allocated.
-//   Step 3: On miss, invoke `BuildLevelPotentialExchangePlan(..., use_gpu=false)` and
-//           record the new ABA-safe fingerprint.
+//   Step 2: On cache hit, refresh live host or device `PotentialField` pointers on every cached
+//           destination/overlap/send descriptor (with collective sync for multi-rank GPU rebuilds)
+//           and drop stale `dev_cache` if any device pointer moved.
+//   Step 3: On miss, invoke `BuildLevelPotentialExchangePlan(..., use_gpu)` and record the new
+//           ABA-safe fingerprint.
 //
 // Invariants:
 //   Invalidated on `grid::~grid()` via `InvalidateCachedHostPotentialPlan(s)` in addition
-//   to monotonic `GridInstanceID` and `level_topology_epoch` checks. Host-only.
-LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
-                                                                    HierarchyEntry *Grids[],
-                                                                    int NumberOfGrids,
-                                                                    SiblingGridList *SiblingList,
-                                                                    TopGridData *MetaData) {
+//   to monotonic `GridInstanceID` and `level_topology_epoch` checks.
+LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, HierarchyEntry *Grids[],
+                                                                int NumberOfGrids,
+                                                                SiblingGridList *SiblingList,
+                                                                TopGridData *MetaData,
+                                                                bool use_gpu) {
+  const int mode_slot = use_gpu ? 1 : 0;
   const int slot = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level : 0;
-  CachedHostPotPlan &entry = g_cached_host_pot_plans[slot];
+  CachedPotPlan &entry = g_cached_pot_plans[mode_slot][slot];
   const std::uint64_t cur_topo_epoch = enzo::mpi::level_topology_epoch(slot);
+  auto get_pot_ptr = [use_gpu](grid *g) noexcept -> Real * {
+    return use_gpu ? g->GetDevicePotentialField() : g->GetPotentialFieldHost();
+  };
 
   // Step 1: Validate ABA-safe topology, boundary-condition, and per-grid identity fingerprint.
   bool hit = (entry.valid && entry.num_grids == NumberOfGrids &&
@@ -588,62 +593,89 @@ LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
       }
     }
   }
-  // Step 2: Rebind current host PotentialField pointers on cache hit.
+  // Step 2: Rebind current host/device PotentialField pointers on cache hit.
+  bool ptrs_ok = false;
+  bool any_ptr_changed = false;
   if (hit) {
     LevelPotentialExchangePlan &p = entry.plan;
     if (p.local_dests.size() == p.local_dest_grids.size() &&
         p.local_overlaps.size() == p.local_overlap_src_grids.size() &&
         p.send_faces.size() == p.send_face_src_grids.size() &&
         p.recv_dests.size() == p.recv_dest_grids.size()) {
-      bool ptrs_ok = true;
+      ptrs_ok = true;
       for (std::size_t i = 0; i < p.local_dests.size(); ++i) {
-        Real *ptr = p.local_dest_grids[i]->GetPotentialFieldHost();
+        Real *ptr = get_pot_ptr(p.local_dest_grids[i]);
         if (ptr == nullptr) {
           ptrs_ok = false;
           break;
         }
-        p.local_dests[i].d_dst = ptr;
+        if (p.local_dests[i].d_dst != ptr) {
+          p.local_dests[i].d_dst = ptr;
+          any_ptr_changed = true;
+        }
       }
       if (ptrs_ok) {
         for (std::size_t i = 0; i < p.local_overlaps.size(); ++i) {
-          Real *ptr = p.local_overlap_src_grids[i]->GetPotentialFieldHost();
+          Real *ptr = get_pot_ptr(p.local_overlap_src_grids[i]);
           if (ptr == nullptr) {
             ptrs_ok = false;
             break;
           }
-          p.local_overlaps[i].d_src = ptr;
+          if (p.local_overlaps[i].d_src != ptr) {
+            p.local_overlaps[i].d_src = ptr;
+            any_ptr_changed = true;
+          }
         }
       }
       // Refresh cross-rank send source and receive destination field pointers.
       if (ptrs_ok) {
         for (std::size_t i = 0; i < p.send_faces.size(); ++i) {
-          Real *ptr = p.send_face_src_grids[i]->GetPotentialFieldHost();
+          Real *ptr = get_pot_ptr(p.send_face_src_grids[i]);
           if (ptr == nullptr) {
             ptrs_ok = false;
             break;
           }
-          p.send_faces[i].d_src = ptr;
+          if (p.send_faces[i].d_src != ptr) {
+            p.send_faces[i].d_src = ptr;
+            any_ptr_changed = true;
+          }
         }
       }
       if (ptrs_ok) {
         for (std::size_t i = 0; i < p.recv_dests.size(); ++i) {
-          Real *ptr = p.recv_dest_grids[i]->GetPotentialFieldHost();
+          Real *ptr = get_pot_ptr(p.recv_dest_grids[i]);
           if (ptr == nullptr) {
             ptrs_ok = false;
             break;
           }
-          p.recv_dests[i].d_dst = ptr;
+          if (p.recv_dests[i].d_dst != ptr) {
+            p.recv_dests[i].d_dst = ptr;
+            any_ptr_changed = true;
+          }
         }
-      }
-      if (ptrs_ok) {
-        return p;
       }
     }
   }
+  bool cache_hit = hit && ptrs_ok;
+#ifdef USE_MPI
+  // Keep multi-rank GPU rebuilds collective since BuildLevelPotentialExchangePlan
+  // executes MPI_Allreduce on global_xrank_overlaps when use_gpu && NumberOfProcessors > 1.
+  if (use_gpu && NumberOfProcessors > 1) {
+    int all_hit = cache_hit ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &all_hit, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    cache_hit = (all_hit != 0);
+  }
+#endif
+  if (cache_hit) {
+    if (any_ptr_changed && entry.plan.dev_cache != nullptr) {
+      delete entry.plan.dev_cache;
+      entry.plan.dev_cache = nullptr;
+    }
+    return entry.plan;
+  }
 
-  // Step 3: Rebuild host potential exchange plan and snapshot its ABA-safe fingerprint.
-  BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan,
-                                  /*use_gpu=*/false);
+  // Step 3: Rebuild potential exchange plan and snapshot its ABA-safe fingerprint.
+  BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan, use_gpu);
   entry.valid = (MetaData != nullptr && Grids != nullptr && SiblingList != nullptr &&
                  NumberOfGrids > 0 && MetaData->TopGridRank == 3);
   entry.num_grids = NumberOfGrids;
@@ -676,6 +708,15 @@ LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
     }
   }
   return entry.plan;
+}
+
+LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
+                                                                    HierarchyEntry *Grids[],
+                                                                    int NumberOfGrids,
+                                                                    SiblingGridList *SiblingList,
+                                                                    TopGridData *MetaData) {
+  return GetCachedLevelPotentialExchangePlan(level, Grids, NumberOfGrids, SiblingList, MetaData,
+                                             /*use_gpu=*/false);
 }
 
 /*
@@ -1307,16 +1348,19 @@ int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
 
 }  // namespace enzo::grav
 
-// Invalidates all cached per-level host potential exchange plans (invoked by grid::~grid()).
+// Invalidates all cached per-level host/GPU potential exchange plans (invoked by grid::~grid()).
 void InvalidateCachedHostPotentialPlans() noexcept {
-  for (auto &entry : enzo::grav::g_cached_host_pot_plans) {
-    entry.valid = false;
+  for (int m = 0; m < 2; ++m) {
+    for (auto &entry : enzo::grav::g_cached_pot_plans[m]) {
+      entry.valid = false;
+    }
   }
 }
 
-// Invalidates cached host potential exchange plan for `level` (invoked by grid::~grid()).
+// Invalidates cached host/GPU potential exchange plan for `level` (invoked by grid::~grid()).
 void InvalidateCachedHostPotentialPlan(int level) noexcept {
   if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
-    enzo::grav::g_cached_host_pot_plans[level].valid = false;
+    enzo::grav::g_cached_pot_plans[0][level].valid = false;
+    enzo::grav::g_cached_pot_plans[1][level].valid = false;
   }
 }

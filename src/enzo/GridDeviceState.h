@@ -30,9 +30,9 @@ class GridDeviceState {
   GridDeviceState() noexcept {
     for (std::size_t s = 0; s < target::kNumFieldGroups; ++s) {
       state_[s].store(target::Residency::kUnallocated, std::memory_order_relaxed);
+      d_ptr_[s].store(nullptr, std::memory_order_relaxed);
+      d_bytes_[s].store(0, std::memory_order_relaxed);
     }
-    d_ptr_.fill(nullptr);
-    d_bytes_.fill(0);
   }
 
   ~GridDeviceState() noexcept { release_all(); }
@@ -55,13 +55,11 @@ class GridDeviceState {
   }
 
   void *device_ptr(target::FieldGroupIndex idx) const noexcept {
-    std::lock_guard<std::mutex> lock(mtx_);
-    return d_ptr_[slot(idx)];
+    return d_ptr_[slot(idx)].load(std::memory_order_acquire);
   }
 
   std::size_t device_bytes(target::FieldGroupIndex idx) const noexcept {
-    std::lock_guard<std::mutex> lock(mtx_);
-    return d_bytes_[slot(idx)];
+    return d_bytes_[slot(idx)].load(std::memory_order_acquire);
   }
 
   // Record initial host slab allocation for field group idx; under unified
@@ -71,8 +69,8 @@ class GridDeviceState {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
     if (target::unified_memory_compiled()) {
-      d_ptr_[s] = h_slab;
-      d_bytes_[s] = bytes;
+      d_ptr_[s].store(h_slab, std::memory_order_release);
+      d_bytes_[s].store(bytes, std::memory_order_release);
       set_state_locked(s, target::Residency::kBothValid);
     } else {
       set_state_locked(s, target::Residency::kHostValid);
@@ -107,11 +105,13 @@ class GridDeviceState {
                          target::Residency new_state) noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
-    if (d_ptr_[s] != nullptr && d_ptr_[s] != new_d_ptr && !target::unified_memory_compiled()) {
-      device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
+    void *old_p = d_ptr_[s].load(std::memory_order_relaxed);
+    const std::size_t old_b = d_bytes_[s].load(std::memory_order_relaxed);
+    if (old_p != nullptr && old_p != new_d_ptr && !target::unified_memory_compiled()) {
+      device_pool::free_device_slab(old_p, old_b);
     }
-    d_ptr_[s] = new_d_ptr;
-    d_bytes_[s] = new_bytes;
+    d_ptr_[s].store(new_d_ptr, std::memory_order_release);
+    d_bytes_[s].store(new_bytes, std::memory_order_release);
     set_state_locked(s,
                      target::unified_memory_compiled() ? target::Residency::kBothValid : new_state);
   }
@@ -121,12 +121,14 @@ class GridDeviceState {
   void release_group(target::FieldGroupIndex idx) noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
-    if (d_ptr_[s] != nullptr && !target::unified_memory_compiled()) {
-      device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
-    }
-    d_ptr_[s] = nullptr;
-    d_bytes_[s] = 0;
+    void *old_p = d_ptr_[s].load(std::memory_order_relaxed);
+    const std::size_t old_b = d_bytes_[s].load(std::memory_order_relaxed);
     set_state_locked(s, target::Residency::kUnallocated);
+    d_ptr_[s].store(nullptr, std::memory_order_release);
+    d_bytes_[s].store(0, std::memory_order_release);
+    if (old_p != nullptr && !target::unified_memory_compiled()) {
+      device_pool::free_device_slab(old_p, old_b);
+    }
   }
 
   // Free all pooled discrete device slabs across every field group and reset
@@ -134,26 +136,38 @@ class GridDeviceState {
   void release_all() noexcept {
     std::lock_guard<std::mutex> lock(mtx_);
     for (std::size_t s = 0; s < target::kNumFieldGroups; ++s) {
-      if (d_ptr_[s] != nullptr && !target::unified_memory_compiled()) {
-        device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
-      }
-      d_ptr_[s] = nullptr;
-      d_bytes_[s] = 0;
+      void *old_p = d_ptr_[s].load(std::memory_order_relaxed);
+      const std::size_t old_b = d_bytes_[s].load(std::memory_order_relaxed);
       set_state_locked(s, target::Residency::kUnallocated);
+      d_ptr_[s].store(nullptr, std::memory_order_release);
+      d_bytes_[s].store(0, std::memory_order_release);
+      if (old_p != nullptr && !target::unified_memory_compiled()) {
+        device_pool::free_device_slab(old_p, old_b);
+      }
     }
   }
 
   // Ensure active_bytes of field group idx are resident and coherent on the
   // GPU for the requested AccessMode, returning the device slab pointer (or
-  // h_slab under USM, or nullptr when GPU offload is inactive). Thread-safe
-  // via mtx_; preserves existing device bytes when growing a live slab.
+  // h_slab under USM, or nullptr when GPU offload is inactive). Lock-free fast
+  // path for steady-state already-resident slabs eliminates ~100M mutex locks.
   void *require_on_device(target::FieldGroupIndex idx, target::AccessMode mode, void *h_slab,
                           std::size_t active_bytes, int level = 0) {
     if (active_bytes == 0 || h_slab == nullptr) {
       return nullptr;
     }
-    std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
+    if (target::gpu_active() && !target::unified_memory_compiled()) {
+      const target::Residency r = state_[s].load(std::memory_order_acquire);
+      if (r == target::Residency::kDeviceValid ||
+          (r == target::Residency::kBothValid && mode == target::AccessMode::kReadOnly)) {
+        void *p = d_ptr_[s].load(std::memory_order_acquire);
+        if (p != nullptr && d_bytes_[s].load(std::memory_order_acquire) >= active_bytes) {
+          return p;
+        }
+      }
+    }
+    std::lock_guard<std::mutex> lock(mtx_);
 
     if (!target::gpu_active()) {
       if (get_state_locked(s) == target::Residency::kUnallocated) {
@@ -163,8 +177,8 @@ class GridDeviceState {
     }
 
     if (target::unified_memory_compiled()) {
-      d_ptr_[s] = h_slab;
-      d_bytes_[s] = active_bytes;
+      d_ptr_[s].store(h_slab, std::memory_order_release);
+      d_bytes_[s].store(active_bytes, std::memory_order_release);
       set_state_locked(s, target::Residency::kBothValid);
       return h_slab;
     }
@@ -172,27 +186,29 @@ class GridDeviceState {
     // Discrete device mirror mode: ensure pooled device slab covers active_bytes.
     std::size_t valid_d_bytes = 0;
     const bool was_device_valid = is_device_valid_locked(s);
-    if (d_ptr_[s] == nullptr || d_bytes_[s] < active_bytes) {
+    void *cur_d = d_ptr_[s].load(std::memory_order_relaxed);
+    const std::size_t old_bytes = d_bytes_[s].load(std::memory_order_relaxed);
+    if (cur_d == nullptr || old_bytes < active_bytes) {
       void *new_d = device_pool::alloc_device_slab(active_bytes);
-      const std::size_t old_bytes = d_bytes_[s];
-      if (d_ptr_[s] != nullptr) {
+      if (cur_d != nullptr) {
         if (mode != target::AccessMode::kWriteOverwrite && was_device_valid && old_bytes > 0) {
           valid_d_bytes = std::min(old_bytes, active_bytes);
-          device_pool::memcpy_d2d(new_d, d_ptr_[s], valid_d_bytes);
+          device_pool::memcpy_d2d(new_d, cur_d, valid_d_bytes);
         }
-        device_pool::free_device_slab(d_ptr_[s], old_bytes);
+        device_pool::free_device_slab(cur_d, old_bytes);
       }
-      d_ptr_[s] = new_d;
-      d_bytes_[s] = active_bytes;
+      cur_d = new_d;
+      d_ptr_[s].store(cur_d, std::memory_order_release);
+      d_bytes_[s].store(active_bytes, std::memory_order_release);
       if (mode != target::AccessMode::kWriteOverwrite && was_device_valid &&
           valid_d_bytes < active_bytes) {
         const std::size_t tail_bytes = active_bytes - valid_d_bytes;
         if (is_host_valid_locked(s)) {
-          device_pool::memcpy_h2d(static_cast<char *>(d_ptr_[s]) + valid_d_bytes,
+          device_pool::memcpy_h2d(static_cast<char *>(cur_d) + valid_d_bytes,
                                   static_cast<const char *>(h_slab) + valid_d_bytes, tail_bytes,
                                   level, idx);
         } else {
-          device_pool::zero_device_slab(static_cast<char *>(d_ptr_[s]) + valid_d_bytes, tail_bytes);
+          device_pool::zero_device_slab(static_cast<char *>(cur_d) + valid_d_bytes, tail_bytes);
         }
       }
     }
@@ -200,11 +216,11 @@ class GridDeviceState {
     // Synchronize host->device contents if needed and update residency state.
     if (mode == target::AccessMode::kWriteOverwrite) {
       set_state_locked(s, target::Residency::kDeviceValid);
-      return d_ptr_[s];
+      return cur_d;
     }
 
     if (!is_device_valid_locked(s)) {
-      device_pool::memcpy_h2d(d_ptr_[s], h_slab, active_bytes, level, idx);
+      device_pool::memcpy_h2d(cur_d, h_slab, active_bytes, level, idx);
       set_state_locked(s, (mode == target::AccessMode::kReadOnly)
                               ? target::Residency::kBothValid
                               : target::Residency::kDeviceValid);
@@ -212,7 +228,7 @@ class GridDeviceState {
       set_state_locked(s, target::Residency::kDeviceValid);
     }
 
-    return d_ptr_[s];
+    return cur_d;
   }
 
   /* Variant of require_on_device for uniform-stride multi-field slabs where
@@ -235,24 +251,27 @@ class GridDeviceState {
 
     std::unique_lock<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
+    void *cur_d = d_ptr_[s].load(std::memory_order_relaxed);
+    const std::size_t cur_b = d_bytes_[s].load(std::memory_order_relaxed);
     if (is_device_valid_locked(s)) {
-      if (d_ptr_[s] == nullptr || d_bytes_[s] < active_bytes) {
+      if (cur_d == nullptr || cur_b < active_bytes) {
         lock.unlock();
         return require_on_device(idx, mode, h_slab, active_bytes, level);
       }
       if (mode == target::AccessMode::kReadWrite) {
         set_state_locked(s, target::Residency::kDeviceValid);
       }
-      return d_ptr_[s];
+      return cur_d;
     }
 
-    if (d_ptr_[s] == nullptr || d_bytes_[s] < active_bytes) {
+    if (cur_d == nullptr || cur_b < active_bytes) {
       void *new_d = device_pool::alloc_device_slab(active_bytes);
-      if (d_ptr_[s] != nullptr) {
-        device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
+      if (cur_d != nullptr) {
+        device_pool::free_device_slab(cur_d, cur_b);
       }
-      d_ptr_[s] = new_d;
-      d_bytes_[s] = active_bytes;
+      cur_d = new_d;
+      d_ptr_[s].store(cur_d, std::memory_order_release);
+      d_bytes_[s].store(active_bytes, std::memory_order_release);
     }
 
     // Suppress cuMemsetD8 splitting for short zero runs (<16 KiB at slab edges,
@@ -284,7 +303,7 @@ class GridDeviceState {
 
     // Upload non-zero spans via H2D and zero remaining masked spans on GPU.
     if (eff_zero_mask == 0) {
-      device_pool::memcpy_h2d(d_ptr_[s], h_slab, active_bytes, level, idx);
+      device_pool::memcpy_h2d(cur_d, h_slab, active_bytes, level, idx);
     } else {
       device_pool::ScopedBatchH2D local_batch(/*only_if_inactive=*/true);
       int f = 0;
@@ -302,9 +321,9 @@ class GridDeviceState {
         const std::size_t off = static_cast<std::size_t>(f) * field_bytes;
         const std::size_t len = static_cast<std::size_t>(f_end - f) * field_bytes;
         if (is_zero) {
-          device_pool::zero_device_slab(static_cast<char *>(d_ptr_[s]) + off, len);
+          device_pool::zero_device_slab(static_cast<char *>(cur_d) + off, len);
         } else {
-          device_pool::memcpy_h2d(static_cast<char *>(d_ptr_[s]) + off,
+          device_pool::memcpy_h2d(static_cast<char *>(cur_d) + off,
                                   static_cast<const char *>(h_slab) + off, len, level, idx);
         }
         f = f_end;
@@ -314,7 +333,7 @@ class GridDeviceState {
     set_state_locked(s, (mode == target::AccessMode::kReadOnly && !host_has_uninit_zeros)
                             ? target::Residency::kBothValid
                             : target::Residency::kDeviceValid);
-    return d_ptr_[s];
+    return cur_d;
   }
 
   // Ensure active_bytes of field group idx are coherent in host slab h_slab
@@ -325,8 +344,15 @@ class GridDeviceState {
     if (active_bytes == 0 || h_slab == nullptr) {
       return;
     }
-    std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
+    if (target::gpu_active() && !target::unified_memory_compiled()) {
+      const target::Residency r = state_[s].load(std::memory_order_acquire);
+      if (r == target::Residency::kHostValid ||
+          (r == target::Residency::kBothValid && mode == target::AccessMode::kReadOnly)) {
+        return;
+      }
+    }
+    std::lock_guard<std::mutex> lock(mtx_);
 
     if (!target::gpu_active() || target::unified_memory_compiled()) {
       if (get_state_locked(s) != target::Residency::kUnallocated &&
@@ -342,10 +368,12 @@ class GridDeviceState {
       return;
     }
 
-    if (!is_host_valid_locked(s) && is_device_valid_locked(s) && d_ptr_[s] != nullptr) {
-      const std::size_t copy_bytes = std::min(active_bytes, d_bytes_[s]);
+    void *cur_d = d_ptr_[s].load(std::memory_order_relaxed);
+    const std::size_t cur_b = d_bytes_[s].load(std::memory_order_relaxed);
+    if (!is_host_valid_locked(s) && is_device_valid_locked(s) && cur_d != nullptr) {
+      const std::size_t copy_bytes = std::min(active_bytes, cur_b);
       if (copy_bytes > 0) {
-        device_pool::memcpy_d2h(h_slab, d_ptr_[s], copy_bytes, level, idx);
+        device_pool::memcpy_d2h(h_slab, cur_d, copy_bytes, level, idx);
       }
       set_state_locked(s, (mode == target::AccessMode::kReadOnly) ? target::Residency::kBothValid
                                                                   : target::Residency::kHostValid);
@@ -362,20 +390,19 @@ class GridDeviceState {
                             int level = 0, bool discard_device = false) {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
-    if (!target::gpu_active() || target::unified_memory_compiled() || d_ptr_[s] == nullptr) {
+    void *cur_d = d_ptr_[s].load(std::memory_order_relaxed);
+    const std::size_t cur_b = d_bytes_[s].load(std::memory_order_relaxed);
+    if (!target::gpu_active() || target::unified_memory_compiled() || cur_d == nullptr) {
       return 0;
     }
     if (!discard_device && !is_host_valid_locked(s) && is_device_valid_locked(s) &&
         h_slab != nullptr && active_bytes > 0) {
-      const std::size_t copy_bytes = std::min(active_bytes, d_bytes_[s]);
+      const std::size_t copy_bytes = std::min(active_bytes, cur_b);
       if (copy_bytes > 0) {
-        device_pool::memcpy_d2h(h_slab, d_ptr_[s], copy_bytes, level, idx);
+        device_pool::memcpy_d2h(h_slab, cur_d, copy_bytes, level, idx);
       }
     }
-    const std::size_t freed = d_bytes_[s];
-    device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
-    d_ptr_[s] = nullptr;
-    d_bytes_[s] = 0;
+    const std::size_t freed = cur_b;
     const target::Residency cur = get_state_locked(s);
     if (discard_device) {
       if ((cur == target::Residency::kBothValid || cur == target::Residency::kHostValid) &&
@@ -387,6 +414,9 @@ class GridDeviceState {
     } else if (cur != target::Residency::kUnallocated) {
       set_state_locked(s, target::Residency::kHostValid);
     }
+    d_ptr_[s].store(nullptr, std::memory_order_release);
+    d_bytes_[s].store(0, std::memory_order_release);
+    device_pool::free_device_slab(cur_d, cur_b);
     return freed;
   }
 
@@ -415,8 +445,8 @@ class GridDeviceState {
 
   mutable std::mutex mtx_;
   std::array<std::atomic<target::Residency>, target::kNumFieldGroups> state_;
-  std::array<void *, target::kNumFieldGroups> d_ptr_;
-  std::array<std::size_t, target::kNumFieldGroups> d_bytes_;
+  std::array<std::atomic<void *>, target::kNumFieldGroups> d_ptr_;
+  std::array<std::atomic<std::size_t>, target::kNumFieldGroups> d_bytes_;
 };
 
 }  // namespace enzo

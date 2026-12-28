@@ -330,6 +330,8 @@ class RankStarTable {
   std::int64_t global_mbh_count_ = 0;
   std::uint64_t last_grid_layout_epoch_ = 0u;
   std::uint64_t last_synced_level_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
+  std::uint64_t last_clean_new_star_gen_[MAX_DEPTH_OF_HIERARCHY] = {};
+  std::uint64_t last_clean_star_dirty_gen_[MAX_DEPTH_OF_HIERARCHY] = {};
   bool initial_discovery_done_ = false;
   bool global_summary_dirty_ = true;
   bool local_summary_mutated_ = false;

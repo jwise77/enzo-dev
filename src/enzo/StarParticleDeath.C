@@ -45,16 +45,43 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
   const int nloc = table.num_local_stars();
   std::vector<enzo::particles::StarRemovalAction> removals;
   std::vector<std::pair<PINT, std::uint8_t>> surviving_feedback_flags;
-  surviving_feedback_flags.reserve(static_cast<std::size_t>(nloc));
 
+  // Precompute per-level current times once so surviving stars skip hydration cleanly.
+  FLOAT lvl_times[MAX_DEPTH_OF_HIERARCHY];
+  const FLOAT default_time = LevelArray[level]->GridData->ReturnTime();
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    lvl_times[l] = (LevelArray[l] != NULL) ? LevelArray[l]->GridData->ReturnTime() : default_time;
+  }
+
+  const auto &recs = table.records();
   for (int i = 0; i < nloc; ++i) {
+    const auto &rec = recs[static_cast<std::size_t>(i)];
+    const FLOAT TimeNow = (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY)
+                              ? lvl_times[rec.level]
+                              : default_time;
+    const bool had_fb = (i < static_cast<int>(local_added_feedback.size()) &&
+                         local_added_feedback[static_cast<std::size_t>(i)] != 0U);
+    const bool past_life = (rec.type >= 0) && (TimeNow > static_cast<FLOAT>(rec.birth_time) +
+                                                             static_cast<FLOAT>(rec.lifetime));
+    if (!past_life) {
+      if (had_fb && PopIIIOutputOnFeedback && output_now != nullptr) {
+        if ((rec.type == PopIII && PopIIIOutputOnFeedback == TRUE) ||
+            (rec.type == IndividualStarPopIII && PopIIIOutputOnFeedback == 2)) {
+          *output_now = TRUE;
+        } else if (rec.type == NSBinary) {
+          Star s;
+          table.record_to_star(i, s);
+          if ((PopIIIOutputOnFeedback == TRUE && s.GetOriginIndividualStarValue() == 0U) ||
+              (PopIIIOutputOnFeedback == 2 && s.GetOriginIndividualStarValue() != 0U)) {
+            *output_now = TRUE;
+          }
+        }
+      }
+      continue;
+    }
+
     Star s;
     table.record_to_star(i, s);
-    const int s_lvl = s.ReturnLevel();
-    const FLOAT TimeNow =
-        (s_lvl >= 0 && s_lvl < MAX_DEPTH_OF_HIERARCHY && LevelArray[s_lvl] != NULL)
-            ? LevelArray[s_lvl]->GridData->ReturnTime()
-            : LevelArray[level]->GridData->ReturnTime();
     const int orig_type = static_cast<int>(s.ReturnType());
     const Real pre_mass_msun = s.ReturnMass();
     const Real orig_life = s.ReturnLifetime();
@@ -63,8 +90,6 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
     const std::uint8_t orig_bs = s.GetBinaryStageValue();
     const int death = s.HitEndpoint(TimeNow);
 
-    const bool had_fb = (i < static_cast<int>(local_added_feedback.size()) &&
-                         local_added_feedback[static_cast<std::size_t>(i)] != 0U);
     if (had_fb && PopIIIOutputOnFeedback && output_now != nullptr) {
       if ((orig_type == PopIII && PopIIIOutputOnFeedback == TRUE) ||
           (orig_type == IndividualStarPopIII && PopIIIOutputOnFeedback == 2) ||
@@ -115,11 +140,22 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
                          (s.ReturnLifetime() != orig_life) || (s.ReturnBirthTime() != orig_bt) ||
                          (s.ReturnMass() != pre_mass_msun) || (s.ReturnFeedbackFlag() != orig_fb) ||
                          (s.GetBinaryStageValue() != orig_bs);
-      table.star_to_record(s, i, /*mark_dirty=*/dirty);
+      if (dirty) {
+        table.star_to_record(s, i, /*mark_dirty=*/true);
+      }
+    }
+  }
+
+  if (!removals.empty()) {
+    surviving_feedback_flags.reserve(static_cast<std::size_t>(nloc));
+    for (int i = 0; i < nloc; ++i) {
       const std::uint8_t fb_bit = (i < static_cast<int>(local_added_feedback.size()))
                                       ? local_added_feedback[static_cast<std::size_t>(i)]
                                       : 0U;
-      surviving_feedback_flags.emplace_back(s.GetIDValue(), fb_bit);
+      if (fb_bit != 0U) {
+        surviving_feedback_flags.emplace_back(table.records()[static_cast<std::size_t>(i)].id,
+                                              fb_bit);
+      }
     }
   }
 
@@ -128,13 +164,15 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
     return FAIL;
   }
 
-  // Re-align local_added_feedback with the post-removal CSR-sorted RankStarTable records.
-  const int new_nloc = table.num_local_stars();
-  local_added_feedback.assign(static_cast<std::size_t>(new_nloc), 0U);
-  for (const auto &kv : surviving_feedback_flags) {
-    const int new_idx = table.find_index_by_id(kv.first);
-    if (new_idx >= 0 && new_idx < new_nloc) {
-      local_added_feedback[static_cast<std::size_t>(new_idx)] = kv.second;
+  // Re-align local_added_feedback only when local removals reordered RankStarTable records.
+  if (!removals.empty()) {
+    const int new_nloc = table.num_local_stars();
+    local_added_feedback.assign(static_cast<std::size_t>(new_nloc), 0U);
+    for (const auto &kv : surviving_feedback_flags) {
+      const int new_idx = table.find_index_by_id(kv.first);
+      if (new_idx >= 0 && new_idx < new_nloc) {
+        local_added_feedback[static_cast<std::size_t>(new_idx)] = kv.second;
+      }
     }
   }
 

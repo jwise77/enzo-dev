@@ -133,7 +133,7 @@ template <bool CoherentL2 = false>
 #else
 ENZO_HD
 #endif
-    inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd,
+    inline bool apply_pot_boundary_shell_cell(const PotDestDesc &dd,
                                               const PotOverlapDesc *d_overlaps, int idx_in,
                                               bool override_do_avg, bool do_avg_override) noexcept {
   const int g0 = static_cast<int>(dd.gdim0);
@@ -149,7 +149,8 @@ ENZO_HD
       (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
           static_cast<std::size_t>(g0) +
       static_cast<std::size_t>(i);
-  Real val = CoherentL2 ? load_coherent(&dd.d_dst[tidx]) : dd.d_dst[tidx];
+  const Real orig_val = CoherentL2 ? load_coherent(&dd.d_dst[tidx]) : dd.d_dst[tidx];
+  Real val = orig_val;
   bool touched = false;
   // Walk all overlapping source boxes in order, overwriting or averaging matching shell cells.
   const int ov_end = static_cast<int>(dd.ov_off + dd.ov_cnt);
@@ -175,13 +176,15 @@ ENZO_HD
       touched = true;
     }
   }
-  if (touched) {
+  if (touched && val != orig_val) {
     if constexpr (CoherentL2) {
       store_coherent(&dd.d_dst[tidx], val);
     } else {
       dd.d_dst[tidx] = val;
     }
+    return true;
   }
+  return false;
 }
 ENZO_END_DECLARE_TARGET
 
@@ -208,6 +211,12 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
 void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      LevelPotentialExchangePlan &plan, bool use_gpu = true);
+
+LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, HierarchyEntry *Grids[],
+                                                                int NumberOfGrids,
+                                                                SiblingGridList *SiblingList,
+                                                                TopGridData *MetaData,
+                                                                bool use_gpu);
 
 LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
                                                                     HierarchyEntry *Grids[],
@@ -263,7 +272,18 @@ int MultigridSolverPersistentDevice(
     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell,
     Real *out_norms = nullptr, Real *out_means = nullptr,
     int (*between_iters_cb)(void *, int) = nullptr, void *between_iters_ctx = nullptr,
-    const std::uint8_t *h_patch_has_overlap = nullptr);
+    const std::uint8_t *h_patch_has_overlap = nullptr, bool skip_final_shell_copy = false,
+    int cache_level = -1);
+
+int SolveForPotentialIterativeBatchFusedFinal(grid *Grids[], int NumberOfGrids, int level,
+                                              FLOAT PotentialTime, int NumIterations,
+                                              const PotDestDesc *pot_dests, int num_pot_dests,
+                                              const PotOverlapDesc *pot_overlaps,
+                                              int num_pot_overlaps, int max_pot_shell);
+
+void RecordPreSolvedLevelPotential(int level, FLOAT eval_time, grid *const *grids, int num_grids);
+void ClearPreSolvedLevelPotential(int level) noexcept;
+bool ConsumePreSolvedLevelPotential(int level, grid *const *grids, int num_grids);
 
 int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
                                                 FLOAT PotentialTime, int NumIterations,

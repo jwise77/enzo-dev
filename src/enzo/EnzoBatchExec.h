@@ -110,13 +110,39 @@ inline std::size_t upper_bound_segment(const OffsetT *prefix, std::size_t n_seg,
 
 ENZO_END_DECLARE_TARGET
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+namespace detail {
+template <std::int32_t kTile, std::int64_t kTileStride, std::int32_t kRegCapTL, typename WrapFn>
+[[gnu::noinline]] void launch_tile_offsets_regcap(const std::int32_t *toffs, std::size_t num_items,
+                                                  std::int32_t total_tiles, WrapFn fn, int dev,
+                                                  int launch_nth = kTile) {
+  const std::size_t nthr = static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(kTile);
+#pragma omp target teams distribute parallel for num_teams(total_tiles) num_threads(launch_nth) \
+    thread_limit(kRegCapTL) dist_schedule(static, kTile) device(dev) is_device_ptr(toffs)       \
+    firstprivate(fn, nthr, num_items)
+  for (std::size_t wi = 0; wi < nthr; ++wi) {
+    const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
+    const std::int32_t tid = static_cast<std::int32_t>(wi - static_cast<std::size_t>(bid) *
+                                                                static_cast<std::size_t>(kTile));
+    const std::int32_t item = static_cast<std::int32_t>(upper_bound_segment(toffs, num_items, bid));
+    const std::int64_t elem_start = static_cast<std::int64_t>(bid - toffs[item]) * kTileStride;
+    fn.get()(item, static_cast<std::int32_t>(elem_start + tid));
+  }
+}
+}  // namespace detail
+#endif
+
 // Compact prefix-offset tiled dispatch: replaces O(N_cells/kTile) BatchTile arrays (16 B/tile)
 // with an O(N_items) int32_t tile-offset array (4 B/item, ~250x smaller CPU & H2D footprint).
 // Every warp executes the same `tile_id`, so the O(log N_items) binary search is 100% uniform.
-template <std::int32_t kTile = 256, std::int64_t kTileStride = kTile, typename KernelT>
+// Setting `kRegCapTL > kTile` emits `.maxntid kRegCapTL` while launching `kTile` threads/block,
+// enforcing `REG <= floor(65536 / kRegCapTL)` for higher Hopper SM occupancy.
+template <std::int32_t kTile = 256, std::int64_t kTileStride = kTile,
+          std::int32_t kRegCapTL = kTile, typename KernelT>
 inline void for_each_tile_offsets_batch(const std::int32_t *d_tile_offs, std::size_t num_items,
                                         std::int32_t total_tiles, KernelT kernel) {
-  static_assert(kTile > 0 && kTileStride > 0, "Tile size and stride must be positive");
+  static_assert(kTile > 0 && kTileStride > 0 && kRegCapTL >= kTile,
+                "Tile size, stride, and reg-cap thread_limit must be positive and >= kTile");
   static_assert(std::is_trivially_copyable_v<KernelT>,
                 "Offloadable tiled batch kernels must be TriviallyCopyable");
   if (num_items == 0 || total_tiles <= 0 || d_tile_offs == nullptr) {
@@ -129,17 +155,22 @@ inline void for_each_tile_offsets_batch(const std::int32_t *d_tile_offs, std::si
   if (enzo::target::gpu_active()) {
     const int dev = enzo::target::target_device();
     const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
+    if constexpr (kRegCapTL > kTile) {
+      detail::launch_tile_offsets_regcap<kTile, kTileStride, kRegCapTL>(toffs, num_items,
+                                                                        total_tiles, fn, dev);
+    } else {
 #pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(kTile) \
     dist_schedule(static, kTile) device(dev) is_device_ptr(toffs)                           \
     firstprivate(fn, nthr, num_items)
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
-      const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
-      const std::int32_t tid = static_cast<std::int32_t>(wi - static_cast<std::size_t>(bid) *
-                                                                  static_cast<std::size_t>(kTile));
-      const std::int32_t item =
-          static_cast<std::int32_t>(upper_bound_segment(toffs, num_items, bid));
-      const std::int64_t elem_start = static_cast<std::int64_t>(bid - toffs[item]) * kTileStride;
-      fn.get()(item, static_cast<std::int32_t>(elem_start + tid));
+      for (std::size_t wi = 0; wi < nthr; ++wi) {
+        const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
+        const std::int32_t tid = static_cast<std::int32_t>(
+            wi - static_cast<std::size_t>(bid) * static_cast<std::size_t>(kTile));
+        const std::int32_t item =
+            static_cast<std::int32_t>(upper_bound_segment(toffs, num_items, bid));
+        const std::int64_t elem_start = static_cast<std::int64_t>(bid - toffs[item]) * kTileStride;
+        fn.get()(item, static_cast<std::int32_t>(elem_start + tid));
+      }
     }
     return;
   }
@@ -199,37 +230,22 @@ inline void launch_tiled_items(const std::vector<DescT> &h_descs, ItemCountFn co
       });
 }
 
-// High-level staged tiled min-reduction across heterogeneous item counts.
+// Device-resident tiled min-reduction over already-staged (d_descs, d_toffs) in VRAM.
+// Single-source backend shared by reduce_min_tiled_items and persistent VRAM epoch caches.
 template <std::int32_t kTile = 256, typename ScalarT, typename DescT, typename ItemCountFn,
           typename EvalFn>
-inline ScalarT reduce_min_tiled_items(const std::vector<DescT> &h_descs, ItemCountFn count_of,
-                                      ScalarT identity_val, EvalFn eval_fn, int level = 0) {
+inline ScalarT reduce_min_tiled_device(const DescT *d_descs, const std::int32_t *d_toffs,
+                                       std::size_t num_items, std::int32_t total_tiles,
+                                       ItemCountFn count_of, ScalarT identity_val, EvalFn eval_fn) {
   static_assert(kTile > 0, "Tile size must be positive");
   static_assert(std::is_arithmetic_v<ScalarT>, "Reduction scalar must be arithmetic");
   static_assert(std::is_trivially_copyable_v<DescT>, "Descriptors must be TriviallyCopyable");
   static_assert(std::is_trivially_copyable_v<ItemCountFn>, "ItemCountFn must be TriviallyCopyable");
   static_assert(std::is_trivially_copyable_v<EvalFn>, "EvalFn must be TriviallyCopyable");
   ScalarT acc = identity_val;
-  if (h_descs.empty()) {
+  if (num_items == 0 || total_tiles <= 0 || d_descs == nullptr || d_toffs == nullptr) {
     return acc;
   }
-  const std::vector<std::int32_t> h_toffs = build_tile_offsets(
-      h_descs.size(), [&](std::size_t i) -> std::int64_t { return count_of(h_descs[i]); }, kTile);
-  const std::int32_t total_tiles = h_toffs.back();
-  if (total_tiles <= 0) {
-    return acc;
-  }
-  enzo::staging::StagingPack pack;
-  const auto sl_descs = pack.reserve(h_descs);
-  const auto sl_toffs = pack.reserve(h_toffs);
-  pack.allocate();
-  pack.copy_in(sl_descs, h_descs);
-  pack.copy_in(sl_toffs, h_toffs);
-  pack.upload(level, enzo::target::FieldGroupIndex::kCount);
-
-  const DescT *d_descs = pack.device_ptr(sl_descs);
-  const std::int32_t *d_toffs = pack.device_ptr(sl_toffs);
-  const std::size_t num_items = h_descs.size();
   const std::size_t nthr = static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(kTile);
 
   // Offload path: binary-search tile offsets per thread and reduce min across teams.
@@ -280,6 +296,33 @@ inline ScalarT reduce_min_tiled_items(const std::vector<DescT> &h_descs, ItemCou
     }
   }
   return acc;
+}
+
+// High-level staged tiled min-reduction across heterogeneous item counts.
+template <std::int32_t kTile = 256, typename ScalarT, typename DescT, typename ItemCountFn,
+          typename EvalFn>
+inline ScalarT reduce_min_tiled_items(const std::vector<DescT> &h_descs, ItemCountFn count_of,
+                                      ScalarT identity_val, EvalFn eval_fn, int level = 0) {
+  if (h_descs.empty()) {
+    return identity_val;
+  }
+  const std::vector<std::int32_t> h_toffs = build_tile_offsets(
+      h_descs.size(), [&](std::size_t i) -> std::int64_t { return count_of(h_descs[i]); }, kTile);
+  const std::int32_t total_tiles = h_toffs.back();
+  if (total_tiles <= 0) {
+    return identity_val;
+  }
+  enzo::staging::StagingPack pack;
+  const auto sl_descs = pack.reserve(h_descs);
+  const auto sl_toffs = pack.reserve(h_toffs);
+  pack.allocate();
+  pack.copy_in(sl_descs, h_descs);
+  pack.copy_in(sl_toffs, h_toffs);
+  pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+
+  return reduce_min_tiled_device<kTile>(pack.device_ptr(sl_descs), pack.device_ptr(sl_toffs),
+                                        h_descs.size(), total_tiles, count_of, identity_val,
+                                        eval_fn);
 }
 
 // Flat tiled dispatch: maps each thread `wi` in `[0, num_tiles * kTile)` to

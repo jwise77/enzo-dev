@@ -284,6 +284,193 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     return false;
   }
 
+  // Single-source GPU launchers for Kernel 1 (potential gradient) and Kernel 3 (radiation pressure)
+  // supporting both freshly-staged descriptors and persistent VRAM epoch cache hits via a_scale.
+  auto launch_grav_accel_kernels =
+      [&](const GravPotAccelGridDesc *d_pg, const std::int32_t *d_pt, std::size_t n_pg,
+          std::int32_t pt_tiles, Real a_scale, bool run_parts, const GravRadPresGridDesc *d_rg,
+          const std::int32_t *d_rt, std::size_t n_rg, std::int32_t rt_tiles) -> bool {
+    if (n_pg > 0 && pt_tiles > 0) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_pt, n_pg, pt_tiles,
+          [d_pg, a_scale](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
+            const GravPotAccelGridDesc pd = d_pg[grid_idx];
+            const int idx = static_cast<int>(idx_i32);
+            const int size = pd.ddim0 * pd.ddim1 * pd.ddim2;
+            if (idx < size) {
+              int i = 0, j = 0, k = 0;
+              enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.ddim0 * pd.ddim1, i, j, k);
+              const std::size_t sy = static_cast<std::size_t>(pd.sdim0);
+              const std::size_t sz = sy * static_cast<std::size_t>(pd.sdim1);
+              const std::size_t sidx =
+                  enzo::geo::grid_offset_3d(i + pd.st0, j + pd.st1, k + pd.st2, pd.sdim0, pd.sdim1);
+              enzo::accel::compute_potential_gradient_cell(
+                  pd.d_pot, pd.d_acc, sidx, static_cast<std::size_t>(idx), pd.astride, sy, sz,
+                  pd.dx * a_scale, pd.dy * a_scale, pd.dz * a_scale);
+            }
+          });
+    }
+    if (run_parts) {
+      if (!enzo::particles::InterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level,
+                                                                      DIFFERENCE_TYPE_NORMAL)) {
+        return false;
+      }
+    }
+    if (n_rg > 0 && rt_tiles > 0) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_rt, n_rg, rt_tiles, [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
+            const GravRadPresGridDesc rpd = d_rg[grid_idx];
+            const int c = static_cast<int>(c_i32);
+            const int nact = rpd.nx * rpd.ny * rpd.nz;
+            if (c < nact) {
+              int ii = 0, jj = 0, kk = 0;
+              enzo::geo::unflatten_3d_plane(c, rpd.nx, rpd.nx * rpd.ny, ii, jj, kk);
+              const std::size_t idx = enzo::geo::grid_offset_3d(ii + rpd.gs0, jj + rpd.gs1,
+                                                                kk + rpd.gs2, rpd.dim0, rpd.dim1);
+              enzo::accel::add_radiation_pressure_accel_cell(rpd.d_acc, rpd.d_baryon, idx,
+                                                             rpd.astride, rpd.bstride, rpd.rp0,
+                                                             rpd.rp1, rpd.rp2);
+            }
+          });
+    }
+    return true;
+  };
+
+#ifdef TRANSFER
+  const bool do_rpres = (RadiativeTransfer && RadiationPressure);
+#else
+  const bool do_rpres = false;
+#endif
+
+  // 32-slot associative LRU persistent VRAM epoch cache for level gravity acceleration descriptors
+  // (stores unscaled gmf_cs in pd.dx/dy/dz so live a_full is applied as a scalar with 0 H2D).
+  struct GravAccelLevelCache {
+    bool valid = false;
+    int dev = -1;
+    int level = -1;
+    int num_grids = 0;
+    bool do_rpres = false;
+    const grid *first_grid = nullptr;
+    std::uint64_t last_use = 0;
+    void *d_slab = nullptr;
+    std::size_t slab_bytes = 0;
+    const GravPotAccelGridDesc *d_pg = nullptr;
+    const std::int32_t *d_pt = nullptr;
+    std::size_t n_pg = 0;
+    std::int32_t pt_tiles = 0;
+    const GravRadPresGridDesc *d_rg = nullptr;
+    const std::int32_t *d_rt = nullptr;
+    std::size_t n_rg = 0;
+    std::int32_t rt_tiles = 0;
+    std::vector<grid *> grids;
+    std::vector<const Real *> d_pots;
+    std::vector<const Real *> d_accs;
+    std::vector<const Real *> d_bars;
+  };
+  constexpr int kGravAccelCacheSlots = 32;
+  static GravAccelLevelCache s_grav_cache[kGravAccelCacheSlots];
+  static std::uint64_t s_grav_lru = 0;
+
+  const int dev = enzo::target::target_device();
+  int cache_slot = -1;
+  bool uniform_time = true;
+  FLOAT ref_gtime = FLOAT(0.0);
+  Real ref_gdt = Real(0.0);
+  bool have_ref_t = false;
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
+    grid *g = Grids[gi];
+    if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber)
+      continue;
+    if (!have_ref_t) {
+      ref_gtime = g->ReturnTime();
+      ref_gdt = g->ReturnTimeStep();
+      have_ref_t = true;
+    } else if (g->ReturnTime() != ref_gtime || g->ReturnTimeStep() != ref_gdt) {
+      uniform_time = false;
+      break;
+    }
+  }
+  const bool can_cache_grav = (uniform_time && have_ref_t && Grids[0] != NULL);
+  if (can_cache_grav) {
+    const grid *fg = Grids[0];
+    std::uint64_t oldest = ~std::uint64_t(0);
+    int evict = 0;
+    for (int si = 0; si < kGravAccelCacheSlots; ++si) {
+      const GravAccelLevelCache &cand = s_grav_cache[si];
+      if (!cand.valid) {
+        evict = si;
+        oldest = 0;
+      } else if (cand.last_use < oldest) {
+        oldest = cand.last_use;
+        evict = si;
+      }
+      if (cand.valid && cand.dev == dev && cand.level == level && cand.num_grids == NumberOfGrids &&
+          cand.do_rpres == do_rpres && cand.first_grid == fg) {
+        cache_slot = si;
+        break;
+      }
+    }
+    if (cache_slot < 0) {
+      cache_slot = evict;
+    }
+    GravAccelLevelCache &c = s_grav_cache[cache_slot];
+    if (c.valid && c.dev == dev && c.level == level && c.num_grids == NumberOfGrids &&
+        c.do_rpres == do_rpres && c.first_grid == fg) {
+      bool hit = true;
+      for (int gi = 0; gi < NumberOfGrids; ++gi) {
+        grid *g = Grids[gi];
+        const std::size_t gu = static_cast<std::size_t>(gi);
+        if (g != c.grids[gu]) {
+          hit = false;
+          break;
+        }
+        if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        if (c.d_pots[gu] != nullptr) {
+          if (g->GetDevicePotentialField() != c.d_pots[gu] ||
+              g->GetDeviceAccelSlab() != c.d_accs[gu] ||
+              !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kPotential)) {
+            hit = false;
+            break;
+          }
+        }
+        if (c.d_bars[gu] != nullptr) {
+          if (g->GetDeviceBaryonSlab() != c.d_bars[gu] ||
+              !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+            hit = false;
+            break;
+          }
+        }
+      }
+      if (hit) {
+        c.last_use = ++s_grav_lru;
+        FLOAT a_full_cur = 1.0, dadt_cur = 0.0;
+        if (ComovingCoordinates) {
+          if (CosmologyComputeExpansionFactor(ref_gtime + 0.5 * ref_gdt, &a_full_cur, &dadt_cur) ==
+              FAIL) {
+            ENZO_FAIL("EnzoComputeLevelGravityAccelBatch: CosmologyComputeExpansionFactor failed.");
+          }
+        }
+        for (int gi = 0; gi < NumberOfGrids; ++gi) {
+          grid *g = Grids[gi];
+          const std::size_t gu = static_cast<std::size_t>(gi);
+          if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber)
+            continue;
+          if (c.d_pots[gu] != nullptr) {
+            g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
+          }
+          if (c.d_bars[gu] != nullptr) {
+            g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
+          }
+        }
+        return launch_grav_accel_kernels(c.d_pg, c.d_pt, c.n_pg, c.pt_tiles,
+                                         static_cast<Real>(a_full_cur), has_local_particles, c.d_rg,
+                                         c.d_rt, c.n_rg, c.rt_tiles);
+      }
+    }
+  }
+
   // Step 2: Build thread-local POD descriptor tables and 256-cell tile offsets per local grid.
   static thread_local std::vector<GravPotAccelGridDesc> h_pot_grids;
   static thread_local std::vector<std::int32_t> h_pot_toffs;
@@ -303,11 +490,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   h_pot_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
   h_pot_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);
 #ifdef TRANSFER
-  const bool do_rpres = (RadiativeTransfer && RadiationPressure);
   if (do_rpres)
     h_rp_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
-#else
-  const bool do_rpres = false;
 #endif
 
   bool have_exp = false;
@@ -386,7 +570,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       pd.st0 = enzo::nint((cle0 - g->ReturnGravitatingMassFieldLeftEdge(0)) / cw0);
       pd.st1 = enzo::nint((cle1 - g->ReturnGravitatingMassFieldLeftEdge(1)) / cw1);
       pd.st2 = enzo::nint((cle2 - g->ReturnGravitatingMassFieldLeftEdge(2)) / cw2);
-      pd.dx = static_cast<Real>(a_full * gmf_cs);
+      pd.dx = static_cast<Real>(can_cache_grav ? gmf_cs : (a_full * gmf_cs));
       pd.dy = pd.dx;
       pd.dz = pd.dx;
 
@@ -442,7 +626,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   if (!has_pot && !any_particles && !has_rp)
     return true;
 
-  // Step 3: Pack Potential and RadPressure descriptors and tile offsets into one upload.
+  // Step 3: Pack Potential and RadPressure descriptors and tile offsets (persisting in VRAM cache).
   enzo::staging::StagingPack pack;
   const auto s_pg = pack.reserve(h_pot_grids);
   const auto s_pt = pack.reserve(h_pot_toffs);
@@ -453,61 +637,67 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   pack.copy_in(s_pt, h_pot_toffs);
   pack.copy_in(s_rg, h_rp_grids);
   pack.copy_in(s_rt, h_rp_toffs);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  const auto *d_pg = pack.device_ptr(s_pg);
-  const auto *d_pt = pack.device_ptr(s_pt);
-  const auto *d_rg = pack.device_ptr(s_rg);
-  const auto *d_rt = pack.device_ptr(s_rt);
-
-  // Step 4: Kernel 1 - Batched ComputeAccelerationField (Potential -> AccelerationField).
-  if (has_pot) {
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_pt, h_pot_grids.size(), h_pot_toffs.back(),
-        [d_pg](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
-          const GravPotAccelGridDesc pd = d_pg[grid_idx];
-          const int idx = static_cast<int>(idx_i32);
-          const int size = pd.ddim0 * pd.ddim1 * pd.ddim2;
-          if (idx < size) {
-            int i = 0, j = 0, k = 0;
-            enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.ddim0 * pd.ddim1, i, j, k);
-            const std::size_t sy = static_cast<std::size_t>(pd.sdim0);
-            const std::size_t sz = sy * static_cast<std::size_t>(pd.sdim1);
-            const std::size_t sidx =
-                enzo::geo::grid_offset_3d(i + pd.st0, j + pd.st1, k + pd.st2, pd.sdim0, pd.sdim1);
-            enzo::accel::compute_potential_gradient_cell(pd.d_pot, pd.d_acc, sidx,
-                                                         static_cast<std::size_t>(idx), pd.astride,
-                                                         sy, sz, pd.dx, pd.dy, pd.dz);
-          }
-        });
-  }
-
-  // Step 4b: Kernel 2 - Direct rank-slice CIC particle acceleration gather onto RankParticleStore.
-  if (any_particles) {
-    if (!enzo::particles::InterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level,
-                                                                    DIFFERENCE_TYPE_NORMAL)) {
-      return false;
+  if (can_cache_grav && cache_slot >= 0) {
+    const std::size_t sbytes = pack.total_bytes();
+    GravAccelLevelCache &c = s_grav_cache[cache_slot];
+    if (c.d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+      c.d_slab = nullptr;
+      c.slab_bytes = 0;
     }
+    void *d_raw = (sbytes > 0) ? enzo::device_pool::alloc_device_slab(sbytes) : nullptr;
+    if (d_raw != nullptr) {
+      if (enzo::target::unified_memory_compiled()) {
+        std::memcpy(d_raw, pack.host_base(), sbytes);
+      } else {
+        enzo::device_pool::memcpy_h2d(d_raw, pack.host_base(), sbytes, 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+      }
+    }
+    auto *db = static_cast<char *>(d_raw);
+    c.valid = true;
+    c.dev = dev;
+    c.level = level;
+    c.num_grids = NumberOfGrids;
+    c.do_rpres = do_rpres;
+    c.first_grid = Grids[0];
+    c.last_use = ++s_grav_lru;
+    c.d_slab = d_raw;
+    c.slab_bytes = sbytes;
+    c.d_pg = has_pot ? reinterpret_cast<const GravPotAccelGridDesc *>(db + s_pg.offset) : nullptr;
+    c.d_pt = has_pot ? reinterpret_cast<const std::int32_t *>(db + s_pt.offset) : nullptr;
+    c.n_pg = has_pot ? h_pot_grids.size() : 0u;
+    c.pt_tiles = has_pot ? h_pot_toffs.back() : 0;
+    c.d_rg = has_rp ? reinterpret_cast<const GravRadPresGridDesc *>(db + s_rg.offset) : nullptr;
+    c.d_rt = has_rp ? reinterpret_cast<const std::int32_t *>(db + s_rt.offset) : nullptr;
+    c.n_rg = has_rp ? h_rp_grids.size() : 0u;
+    c.rt_tiles = has_rp ? h_rp_toffs.back() : 0;
+    c.grids.assign(Grids, Grids + NumberOfGrids);
+    c.d_pots.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
+    c.d_accs.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
+    c.d_bars.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
+    for (int gi = 0; gi < NumberOfGrids; ++gi) {
+      grid *g = Grids[gi];
+      if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber)
+        continue;
+      const std::size_t gu = static_cast<std::size_t>(gi);
+      if (g->ReturnNumberOfParticles() > 0 || g->ReturnNumberOfBaryonFields() > 0) {
+        c.d_pots[gu] = g->GetDevicePotentialField();
+        c.d_accs[gu] = g->GetDeviceAccelSlab();
+      }
+      if (do_rpres && g->ReturnNumberOfBaryonFields() > 0) {
+        c.d_bars[gu] = g->GetDeviceBaryonSlab();
+      }
+    }
+    return launch_grav_accel_kernels(c.d_pg, c.d_pt, c.n_pg, c.pt_tiles, static_cast<Real>(a_full),
+                                     any_particles, c.d_rg, c.d_rt, c.n_rg, c.rt_tiles);
   }
 
-  // Step 4c: Kernel 3 - Batched AddRadiationPressureAcceleration on active interior cells.
-  if (has_rp) {
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_rt, h_rp_grids.size(), h_rp_toffs.back(),
-        [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
-          const GravRadPresGridDesc rpd = d_rg[grid_idx];
-          const int c = static_cast<int>(c_i32);
-          const int nact = rpd.nx * rpd.ny * rpd.nz;
-          if (c < nact) {
-            int ii = 0, jj = 0, kk = 0;
-            enzo::geo::unflatten_3d_plane(c, rpd.nx, rpd.nx * rpd.ny, ii, jj, kk);
-            const std::size_t idx = enzo::geo::grid_offset_3d(ii + rpd.gs0, jj + rpd.gs1,
-                                                              kk + rpd.gs2, rpd.dim0, rpd.dim1);
-            enzo::accel::add_radiation_pressure_accel_cell(
-                rpd.d_acc, rpd.d_baryon, idx, rpd.astride, rpd.bstride, rpd.rp0, rpd.rp1, rpd.rp2);
-          }
-        });
-  }
-
-  return true;
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  return launch_grav_accel_kernels(
+      has_pot ? pack.device_ptr(s_pg) : nullptr, has_pot ? pack.device_ptr(s_pt) : nullptr,
+      has_pot ? h_pot_grids.size() : 0u, has_pot ? h_pot_toffs.back() : 0, Real(1.0), any_particles,
+      has_rp ? pack.device_ptr(s_rg) : nullptr, has_rp ? pack.device_ptr(s_rt) : nullptr,
+      has_rp ? h_rp_grids.size() : 0u, has_rp ? h_rp_toffs.back() : 0);
 }

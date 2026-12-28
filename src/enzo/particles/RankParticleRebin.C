@@ -2136,10 +2136,11 @@ class RankParticleRebinAccess {
     // Dispatch Stage-A scatter, Stage-B Morton radix sort, and fused channel gather on GPU.
     bool did_full_id_type_d2h = false;
     int non_dm_cnt = 0;
-    NonDmSlotPOD non_dm_inline[kInlineNonDmCap];
+    static thread_local std::vector<NonDmSlotPOD> non_dm_inline;
+    non_dm_inline.resize(static_cast<std::size_t>(kInlineNonDmCap));
     const bool inline_ok = rebin_detail::run_gpu_index_permute_and_non_dm(
         prm, idx_bufs, ch, h_dl_base_off, h_rel_offs, h_grid_lvls, suffix_max_adim, h_recv_pos,
-        ctx.recv_wire, target, did_full_id_type_d2h, non_dm_cnt, non_dm_inline);
+        ctx.recv_wire, target, did_full_id_type_d2h, non_dm_cnt, non_dm_inline.data());
 
     // Release temporary classification and histogram device slabs before updating host tables.
     ctx.gpu_bhist_slab.reset();

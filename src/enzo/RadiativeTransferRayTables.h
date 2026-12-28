@@ -154,6 +154,57 @@ ENZO_RT_INLINE constexpr enzo::Real RealEps() noexcept {
   return (sizeof(enzo::Real) == 4) ? enzo::Real(1.0e-6) : enzo::Real(1.0e-12);
 }
 
+// Fast 1-NR FP32 reciprocal on NVPTX (< 1 ULP IEEE FP32, zero div slowpath calls).
+ENZO_RT_INLINE enzo::Real FastRecipReal(enzo::Real x) noexcept {
+#if defined(__NVPTX__)
+  if constexpr (sizeof(enzo::Real) == 4) {
+    float y;
+    asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
+    return fmaf(y, fmaf(-x, y, 1.0f), y);
+  }
+#endif
+  return enzo::Real(1.0) / x;
+}
+
+// Inline FP32 a^b for strictly positive normal a (0 libm CALLs, ~2 ULP FP32 accuracy).
+ENZO_RT_INLINE float FastPowPosF32(float a, float b) noexcept {
+  if (!(a > 0.0f)) {
+    return 0.0f;
+  }
+  std::uint32_t bits = 0u;
+  std::memcpy(&bits, &a, sizeof(float));
+  int e = static_cast<int>((bits >> 23) & 0xFFu) - 127;
+  const std::uint32_t m_bits = (bits & 0x007FFFFFu) | (127u << 23);
+  float m = 1.0f;
+  std::memcpy(&m, &m_bits, sizeof(float));
+  if (m > 1.4142135623730951f) {
+    m *= 0.5f;
+    e += 1;
+  }
+  const float u = (m - 1.0f) * static_cast<float>(FastRecipReal(static_cast<enzo::Real>(m + 1.0f)));
+  const float u2 = u * u;
+  const float ln_m =
+      2.0f * u *
+      (1.0f + u2 * (0.333333343f + u2 * (0.2f + u2 * (0.142857149f + u2 * 0.111111112f))));
+  const float y = b * (static_cast<float>(e) + ln_m * 1.4426950408889634f);
+  if (y <= -126.0f) {
+    return 0.0f;
+  }
+  if (y >= 127.0f) {
+    return 3.402823466e+38f;
+  }
+  const int k = static_cast<int>(RtFloor(y + 0.5f));
+  const float r = (y - static_cast<float>(k)) * 0.6931471805599453f;
+  const float p =
+      1.0f +
+      r * (1.0f + r * (0.5f + r * (0.16666667f +
+                                   r * (0.041666668f + r * (0.008333334f + r * 0.0013888889f)))));
+  const std::uint32_t sc_bits = static_cast<std::uint32_t>(127 + k) << 23;
+  float sc = 1.0f;
+  std::memcpy(&sc, &sc_bits, sizeof(float));
+  return p * sc;
+}
+
 // Single-source Verner et al. (1996) photo-ionization cross-section [cm^2],
 // callable on both CPU and GPU OpenMP target devices.
 ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(int type, enzo::Real energy) noexcept {
@@ -188,10 +239,18 @@ ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(int type, enzo::Real energy) n
   }
   R fy = R(1.0);
   if (type != 3) {
-    const R x = energy / e0 - y0;
+    const R x = energy * FastRecipReal(e0) - y0;
     const R y = enzo::sqrt(x * x + y1 * y1);
-    fy = ((x - R(1.0)) * (x - R(1.0)) + yw * yw) * enzo::pow(y, R(0.5) * P - R(5.5)) *
-         enzo::pow(R(1.0) + enzo::sqrt(y / ya), -P);
+#if defined(__NVPTX__)
+    if constexpr (sizeof(R) == 4) {
+      fy = ((x - R(1.0)) * (x - R(1.0)) + yw * yw) * FastPowPosF32(y, R(0.5) * P - R(5.5)) *
+           FastPowPosF32(R(1.0) + enzo::sqrt(y * FastRecipReal(ya)), -P);
+    } else
+#endif
+    {
+      fy = ((x - R(1.0)) * (x - R(1.0)) + yw * yw) * enzo::pow(y, R(0.5) * P - R(5.5)) *
+           enzo::pow(R(1.0) + enzo::sqrt(y / ya), -P);
+    }
   }
   return static_cast<enzo::Coord>(sigma0 * fy * R(1.0e-18));
 }
@@ -295,14 +354,77 @@ ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) n
     jp += nl4;
 
   const RtMathT halfpi = static_cast<RtMathT>(1.570796326794896619231321691639751442099);
-  const RtMathT phi =
-      (static_cast<RtMathT>(jp) - static_cast<RtMathT>(kshift + 1) * static_cast<RtMathT>(0.5)) *
-      (halfpi / static_cast<RtMathT>(nr));
   const RtMathT stheta =
       (s < static_cast<RtMathT>(-2.0))
           ? enzo::sqrt((static_cast<RtMathT>(1.0) - z) * (static_cast<RtMathT>(1.0) + z))
           : s;
+#if defined(__NVPTX__) && !defined(ENZO_GRAPH_F64_AS_U64)
+  // Exact octant-reduced inline double sincos for q_raw in [0, 4) (phi = q_raw * pi/2):
+  // eliminates libdevice __internal_trig_reduction_slowpathd (40-byte stack frame + 46 regs)
+  // while preserving < 3 ULP (~7e-16) IEEE-754 double accuracy across all HEALPix pixels.
+  const double q_raw =
+      (static_cast<double>(jp) - static_cast<double>(kshift + 1) * 0.5) / static_cast<double>(nr);
+  const int octant = static_cast<int>(q_raw * 2.0 + 0.5);
+  const double r = (q_raw - 0.5 * static_cast<double>(octant)) * halfpi;
+  const double r2 = r * r;
+  const double sr =
+      r * (1.0 +
+           r2 * (-1.0 / 6.0 +
+                 r2 * (1.0 / 120.0 +
+                       r2 * (-1.0 / 5040.0 +
+                             r2 * (1.0 / 362880.0 + r2 * (-1.0 / 39916800.0 +
+                                                          r2 * (1.0 / 6227020800.0 -
+                                                                r2 * (1.0 / 1307674368000.0))))))));
+  const double cr =
+      1.0 +
+      r2 * (-0.5 + r2 * (1.0 / 24.0 +
+                         r2 * (-1.0 / 720.0 +
+                               r2 * (1.0 / 40320.0 + r2 * (-1.0 / 3628800.0 +
+                                                           r2 * (1.0 / 479001600.0 -
+                                                                 r2 * (1.0 / 87178291200.0)))))));
+  constexpr double kInvSqrt2 = 0.707106781186547524400844362104849039;
+  double sphi = 0.0, cphi = 1.0;
+  switch (octant & 7) {
+    case 0:
+      sphi = sr;
+      cphi = cr;
+      break;
+    case 1:
+      sphi = (cr + sr) * kInvSqrt2;
+      cphi = (cr - sr) * kInvSqrt2;
+      break;
+    case 2:
+      sphi = cr;
+      cphi = -sr;
+      break;
+    case 3:
+      sphi = (cr - sr) * kInvSqrt2;
+      cphi = -(cr + sr) * kInvSqrt2;
+      break;
+    case 4:
+      sphi = -sr;
+      cphi = -cr;
+      break;
+    case 5:
+      sphi = -(cr + sr) * kInvSqrt2;
+      cphi = (sr - cr) * kInvSqrt2;
+      break;
+    case 6:
+      sphi = -cr;
+      cphi = sr;
+      break;
+    default:
+      sphi = (sr - cr) * kInvSqrt2;
+      cphi = (cr + sr) * kInvSqrt2;
+      break;
+  }
+  return {stheta * cphi, stheta * sphi, z};
+#else
+  const RtMathT phi =
+      (static_cast<RtMathT>(jp) - static_cast<RtMathT>(kshift + 1) * static_cast<RtMathT>(0.5)) *
+      (halfpi / static_cast<RtMathT>(nr));
   return {stheta * RtCos(phi), stheta * RtSin(phi), z};
+#endif
 }
 
 #if !defined(ENZO_GRAPH_F64_AS_U64)

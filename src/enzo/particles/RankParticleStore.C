@@ -1366,7 +1366,7 @@ void RankParticleStore::rebuild_special_table_from_range(int begin_slot, int end
       special_id_to_slot_.upsert(pid, s);
     }
     if (host_non_dm_slots_valid_ && pt != PARTICLE_TYPE_DARK_MATTER) {
-      if (host_non_dm_slots_.size() < 4096u) {
+      if (host_non_dm_slots_.size() < 8192u) {
         host_non_dm_slots_.push_back(s);
       } else {
         host_non_dm_slots_.clear();
@@ -1877,11 +1877,6 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
               enzo::device_pool::zero_device_slab(d_attr_[a] + begin, nsz * sizeof(Real));
             }
           }
-          // Always sync compact host id/type metadata so special_id_to_slot_ is complete.
-          enzo::device_pool::memcpy_d2h(h_id_ + begin, d_id_ + begin, nsz * sizeof(PINT), lvl,
-                                        enzo::target::FieldGroupIndex::kParticles);
-          enzo::device_pool::memcpy_d2h(h_type_ + begin, d_type_ + begin, nsz * sizeof(int), lvl,
-                                        enzo::target::FieldGroupIndex::kParticles);
         } else {
           // Host ingest path: pull grid host-valid and copy position/velocity/mass slabs.
           g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
@@ -1949,6 +1944,12 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
       const int lvl_begin = level_offsets_[lvl];
       const std::size_t nsz = static_cast<std::size_t>(lvl_count);
       const auto grp = enzo::target::FieldGroupIndex::kParticles;
+      // Coalesce per-level host id/type metadata sync into two bulk D2H transfers instead of
+      // two per-grid synchronous D2H calls across thousands of AMR grids.
+      enzo::device_pool::memcpy_d2h(h_id_ + lvl_begin, d_id_ + lvl_begin, nsz * sizeof(PINT), lvl,
+                                    grp);
+      enzo::device_pool::memcpy_d2h(h_type_ + lvl_begin, d_type_ + lvl_begin, nsz * sizeof(int),
+                                    lvl, grp);
       enzo::device_pool::memcpy_h2d(d_local_grid_idx_ + lvl_begin, h_local_grid_idx_ + lvl_begin,
                                     nsz * sizeof(int), lvl, grp);
       enzo::device_pool::memcpy_h2d(d_level_ + lvl_begin, h_level_ + lvl_begin,
@@ -3624,7 +3625,7 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   if (host_non_dm_slots_valid_ && ptype != PARTICLE_TYPE_DARK_MATTER) {
     if (std::find(host_non_dm_slots_.begin(), host_non_dm_slots_.end(), slot) ==
         host_non_dm_slots_.end()) {
-      if (host_non_dm_slots_.size() < 4096u) {
+      if (host_non_dm_slots_.size() < 8192u) {
         host_non_dm_slots_.push_back(slot);
       } else {
         host_non_dm_slots_.clear();

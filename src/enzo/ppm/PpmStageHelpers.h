@@ -554,12 +554,47 @@ ENZO_HD inline void write_device_subface_flux(const PpmSubgridFaceDesc &sf, std:
   sf.d_flux_slab[b + r_off] = rf_val;
 }
 
-ENZO_NOINLINE ENZO_HD inline void eval_interface_riemann_fallback_noinline(
+ENZO_HD inline void eval_interface_riemann_fallback_noinline(
     const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
     std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
     std::size_t s_dir, const PpmStepControl *ctrl = nullptr) noexcept {
-  eval_interface_riemann_device(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s, is, s_dir,
-                                true, false, nullptr, ctrl);
+  eval_interface_riemann_device<kPpmRiemannHLL>(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir,
+                                                i_s, is, s_dir, true, false, nullptr, ctrl);
+}
+
+// Checks whether either cell adjacent to interface `idx` fails positivity under unmodified primary
+// mass flux `kWsDfOrig` and applies in-place HLL fallback at `idx` when triggered.
+ENZO_HD inline bool maybe_apply_interface_hll_fallback_device(
+    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
+    std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is, int ie,
+    std::size_t s_dir, const PpmStepControl *ctrl = nullptr) noexcept {
+  const std::size_t cm1 = cell - s_dir;
+  const std::size_t idx_m1 = idx - s_dir;
+  const Real *bslab = gd.baryon_slab;
+  const std::size_t fstride = gd.baryon_stride;
+  const Real *df_orig = d_ws + kWsDfOrig * total_cells;
+  const Real df_c = df_orig[idx];
+
+  bool trigger = false;
+  if (i_s > is) {
+    const Real d_m = load_field_safe(bslab, fstride, gd.fb.dens, cm1);
+    const Real e_m = load_field_safe(bslab, fstride, gd.fb.te, cm1);
+    if (d_m + df_orig[idx_m1] - df_c <= Real(0.0) || e_m < Real(0.0)) {
+      trigger = true;
+    }
+  }
+  if (!trigger && i_s <= ie) {
+    const Real d_p = load_field_safe(bslab, fstride, gd.fb.dens, cell);
+    const Real e_p = load_field_safe(bslab, fstride, gd.fb.te, cell);
+    if (d_p + df_c - df_orig[idx + s_dir] <= Real(0.0) || e_p < Real(0.0)) {
+      trigger = true;
+    }
+  }
+  if (trigger) {
+    eval_interface_riemann_fallback_noinline(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s,
+                                             is, s_dir, ctrl);
+  }
+  return trigger;
 }
 
 [[gnu::always_inline]] ENZO_HD inline PpmParabolaLR reconstruct_prim_parabola_uniform(

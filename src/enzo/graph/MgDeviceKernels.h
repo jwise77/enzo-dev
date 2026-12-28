@@ -81,6 +81,7 @@ struct MGPersistentCtrl {
   enzo::device::CooperativeBarrierState barrier{};
   int any_active = 1;
   int unconverged = 0;
+  int any_shell_changed[2] = {};
   int num_patches = 0;
   int num_light = 0;
   int num_light_shell = 0;
@@ -208,7 +209,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(enzo::RestrictPtr<const Real> 
   return w00 * dz + w10 * om_dz;
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
                                                 int sd3, int dd1, int dd2, int dd3,
                                                 const Real *fact, int i, int j, int k) noexcept {
@@ -234,6 +235,37 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
     if (k1 >= sd3)
       k1 = sd3 - 1;
     return mg_load_val<CoherentL2>(&src[k1 * splane + j1 * sd1 + i1]);
+  }
+
+  // Exact 2:1 coarsening fast path (fact == 2.0 on all 3 axes -> weights 1/8, 3/4, 1/8).
+  // When SkipBlack is true (immediately after Black RB-GS), all 14 odd-parity stencil
+  // neighbors have zero residual, collapsing the 27-point stencil to 13 exact Red loads.
+  if constexpr (SkipBlack) {
+    if (sd1 == 2 * dd1 - 1 && sd2 == 2 * dd2 - 1 && sd3 == 2 * dd3 - 1) {
+      const int i1 = i << 1;
+      const int j1 = j << 1;
+      const int k1 = k << 1;
+      const int skm = (k1 - 1) * splane;
+      const int sk0 = k1 * splane;
+      const int skp = (k1 + 1) * splane;
+      const int sjm = (j1 - 1) * sd1;
+      const int sj0 = j1 * sd1;
+      const int sjp = (j1 + 1) * sd1;
+      const Real center = mg_load_val<CoherentL2>(&src[sk0 + sj0 + i1]);
+      const Real edges = mg_load_val<CoherentL2>(&src[skm + sjm + i1]) +
+                         mg_load_val<CoherentL2>(&src[skm + sj0 + i1 - 1]) +
+                         mg_load_val<CoherentL2>(&src[skm + sj0 + i1 + 1]) +
+                         mg_load_val<CoherentL2>(&src[skm + sjp + i1]) +
+                         mg_load_val<CoherentL2>(&src[sk0 + sjm + i1 - 1]) +
+                         mg_load_val<CoherentL2>(&src[sk0 + sjm + i1 + 1]) +
+                         mg_load_val<CoherentL2>(&src[sk0 + sjp + i1 - 1]) +
+                         mg_load_val<CoherentL2>(&src[sk0 + sjp + i1 + 1]) +
+                         mg_load_val<CoherentL2>(&src[skp + sjm + i1]) +
+                         mg_load_val<CoherentL2>(&src[skp + sj0 + i1 - 1]) +
+                         mg_load_val<CoherentL2>(&src[skp + sj0 + i1 + 1]) +
+                         mg_load_val<CoherentL2>(&src[skp + sjp + i1]);
+      return Real(0.52 * 27.0 / 64.0) * center + Real(0.52 * 3.0 / 256.0) * edges;
+    }
   }
 
   const Real z = static_cast<Real>(k) * fact3 + Real(0.5);
@@ -285,8 +317,58 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
 
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
-                                               int sd3, const Real *fact, int i, int j,
-                                               int k) noexcept {
+                                               int sd3, const Real *fact, int i, int j, int k,
+                                               int dd1 = 0, int dd2 = 0, int dd3 = 0) noexcept {
+  const int splane = sd1 * sd2;
+  // Exact 2:1 interior fast path (dd == 2*sd - 1 -> fact == 0.5, strictly inside [1, sd-1] so
+  // clamping never triggers): uses 1/2/4/8 loads instead of 8 and skips all float coord math.
+  if (dd1 == 2 * sd1 - 1 && dd2 == 2 * sd2 - 1 && dd3 == 2 * sd3 - 1 && i > 0 && i < dd1 - 1 &&
+      j > 0 && j < dd2 - 1 && k > 0 && k < dd3 - 1) {
+    const int i1 = i >> 1;
+    const int j1 = j >> 1;
+    const int k1 = k >> 1;
+    const int oi = i & 1;
+    const int oj = j & 1;
+    const int ok = k & 1;
+    const int s00 = k1 * splane + j1 * sd1 + i1;
+    if (ok == 0) {
+      if (oj == 0) {
+        return (oi == 0) ? mg_load_val<CoherentL2>(&src[s00])
+                         : Real(0.5) * (mg_load_val<CoherentL2>(&src[s00]) +
+                                        mg_load_val<CoherentL2>(&src[s00 + 1]));
+      }
+      if (oi == 0) {
+        return Real(0.5) *
+               (mg_load_val<CoherentL2>(&src[s00]) + mg_load_val<CoherentL2>(&src[s00 + sd1]));
+      }
+      return Real(0.25) *
+             (mg_load_val<CoherentL2>(&src[s00]) + mg_load_val<CoherentL2>(&src[s00 + 1]) +
+              mg_load_val<CoherentL2>(&src[s00 + sd1]) +
+              mg_load_val<CoherentL2>(&src[s00 + sd1 + 1]));
+    }
+    const int s10 = s00 + splane;
+    if (oj == 0) {
+      if (oi == 0) {
+        return Real(0.5) *
+               (mg_load_val<CoherentL2>(&src[s00]) + mg_load_val<CoherentL2>(&src[s10]));
+      }
+      return Real(0.25) *
+             (mg_load_val<CoherentL2>(&src[s00]) + mg_load_val<CoherentL2>(&src[s00 + 1]) +
+              mg_load_val<CoherentL2>(&src[s10]) + mg_load_val<CoherentL2>(&src[s10 + 1]));
+    }
+    if (oi == 0) {
+      return Real(0.25) *
+             (mg_load_val<CoherentL2>(&src[s00]) + mg_load_val<CoherentL2>(&src[s00 + sd1]) +
+              mg_load_val<CoherentL2>(&src[s10]) + mg_load_val<CoherentL2>(&src[s10 + sd1]));
+    }
+    return Real(0.125) *
+           (mg_load_val<CoherentL2>(&src[s00]) + mg_load_val<CoherentL2>(&src[s00 + 1]) +
+            mg_load_val<CoherentL2>(&src[s00 + sd1]) +
+            mg_load_val<CoherentL2>(&src[s00 + sd1 + 1]) + mg_load_val<CoherentL2>(&src[s10]) +
+            mg_load_val<CoherentL2>(&src[s10 + 1]) + mg_load_val<CoherentL2>(&src[s10 + sd1]) +
+            mg_load_val<CoherentL2>(&src[s10 + sd1 + 1]));
+  }
+
   const Real p_half = Real(0.5001);
   const Real fact1 = fact[0];
   const Real fact2 = fact[1];
@@ -310,7 +392,6 @@ ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src
   const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
   const Real om_dx = Real(1.0) - dx;
 
-  const int splane = sd1 * sd2;
   const int s00 = k1 * splane + j1 * sd1 + i1;
   const int s01 = s00 + sd1;
   const int s10 = s00 + splane;
@@ -449,7 +530,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_gs_point_fdiv_3d(const MGDevicePatchDesc &pd
   }
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_defect_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
                                                   int idx) noexcept {
   const int d1 = static_cast<int>(pd.dims[dep][0]);
@@ -458,10 +539,11 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_cell_fdiv_3d(const MGDevicePatchDesc &pd, i
   const int plane = d1 * d2;
   int i = 0, j = 0, k = 0;
   mg_fdiv_unflatten_3d(idx, d1, plane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
-  const Real dval =
-      (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-          ? mg_defect_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], idx, d1, plane, pd.h3_neg[dep])
-          : Real(0.0);
+  const bool is_int = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1);
+  const bool eval_cell = is_int && (!SkipBlack || (((i + j + k) & 1) == 0));
+  const Real dval = eval_cell ? mg_defect_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], idx, d1,
+                                                              plane, pd.h3_neg[dep])
+                              : Real(0.0);
   mg_store_val<CoherentL2>(&pd.def[dep][idx], dval);
 }
 
@@ -540,7 +622,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int de
   }
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int dep, bool zero_bdy,
                                               std::uint32_t flo, std::uint32_t fhi, int tid,
                                               int stride) noexcept {
@@ -559,7 +641,7 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
     const int c_hi = mg_frac_idx(sz, fhi);
     ENZO_MG_NO_UNROLL
     for (int idx = c_lo + tid; idx < c_hi; idx += stride) {
-      mg_defect_cell_fdiv_3d<CoherentL2>(pd, dep, idx);
+      mg_defect_cell_fdiv_3d<CoherentL2, SkipBlack>(pd, dep, idx);
     }
   } else {
     const int nx = d1 - 2;
@@ -578,13 +660,20 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
       int ii = 0, jj = 0, kk = 0;
       mg_fdiv_unflatten_3d(c, nx, nxy, fnx, fnxy, ii, jj, kk);
       const int idx = (kk + 1) * plane + (jj + 1) * d1 + (ii + 1);
-      mg_store_val<CoherentL2>(&def[idx],
-                               mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
+      if constexpr (SkipBlack) {
+        const Real dv = (((ii + jj + kk + 3) & 1) == 0)
+                            ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
+                            : Real(0.0);
+        mg_store_val<CoherentL2>(&def[idx], dv);
+      } else {
+        mg_store_val<CoherentL2>(&def[idx],
+                                 mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
+      }
     }
   }
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                 std::uint32_t flo, std::uint32_t fhi, int tid,
                                                 int stride) noexcept {
@@ -609,8 +698,8 @@ ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int
     int i = 0, j = 0, k = 0;
     mg_fdiv_unflatten_3d(c, dd1, dplane, fd1, fpl, i, j, k);
     mg_store_val<CoherentL2>(
-        &rhs_dst[c],
-        mg_restrict_point_3d<CoherentL2>(def_src, sd1, sd2, sd3, dd1, dd2, dd3, fact, i, j, k));
+        &rhs_dst[c], mg_restrict_point_3d<CoherentL2, SkipBlack>(def_src, sd1, sd2, sd3, dd1, dd2,
+                                                                 dd3, fact, i, j, k));
     mg_store_val<CoherentL2>(&sol_dst[c], Real(0.0));
   }
 }
@@ -624,6 +713,7 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
   const int sd3 = static_cast<int>(pd.dims[dep + 1][2]);
   const int dd1 = static_cast<int>(pd.dims[dep][0]);
   const int dd2 = static_cast<int>(pd.dims[dep][1]);
+  const int dd3 = static_cast<int>(pd.dims[dep][2]);
   const int dplane = dd1 * dd2;
   const int dsz = static_cast<int>(pd.size[dep]);
   const int c_lo = mg_frac_idx(dsz, flo);
@@ -637,13 +727,13 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
   for (int c = c_lo + tid; c < c_hi; c += stride) {
     int i = 0, j = 0, k = 0;
     mg_fdiv_unflatten_3d(c, dd1, dplane, fd1, fpl, i, j, k);
-    mg_store_val<CoherentL2>(
-        &dst[c], mg_load_val<CoherentL2>(&dst[c]) +
-                     mg_prolong_point_3d<CoherentL2>(src, sd1, sd2, sd3, fact, i, j, k));
+    mg_store_val<CoherentL2>(&dst[c], mg_load_val<CoherentL2>(&dst[c]) +
+                                          mg_prolong_point_3d<CoherentL2>(src, sd1, sd2, sd3, fact,
+                                                                          i, j, k, dd1, dd2, dd3));
   }
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::uint32_t flo,
                                             std::uint32_t fhi, int tid, int stride, Real &out_sq,
                                             Real &out_mn) noexcept {
@@ -666,7 +756,8 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
     loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
     int i = 0, j = 0, k = 0;
     mg_fdiv_unflatten_3d(idx, d1, plane, fd1, fpl, i, j, k);
-    if (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
+    if (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1 &&
+        (!SkipBlack || (((i + j + k) & 1) == 0))) {
       const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
       loc_sq += dv * dv;
     }
@@ -730,15 +821,13 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
   const int max_step = nz + 3 * (nsweeps - 1) + 1 + extra_tail;
   ENZO_MG_NO_UNROLL
   for (int step_k = 1; step_k <= max_step; ++step_k) {
-    int ks_r[4];
-    int n_r = 0;
-    for (int s = 0; s < nsweeps; ++s) {
-      const int k = step_k - 3 * s;
-      if (k >= 1 && k <= nz) {
-        ks_r[n_r++] = k;
-      }
-    }
+    // Phase 0 (Red): update planes k = step_k - 3*s in [1, nz] simultaneously (0 stack arrays).
+    const int sr_lo = (step_k > nz) ? ((step_k - nz + 2) / 3) : 0;
+    const int sr_hi_raw = (step_k >= 1) ? ((step_k - 1) / 3) : -1;
+    const int sr_hi = (sr_hi_raw < nsweeps - 1) ? sr_hi_raw : (nsweeps - 1);
+    const int n_r = sr_hi - sr_lo + 1;
     if (n_r > 0) {
+      const int k0_r = step_k - 3 * sr_lo;
       const int tot_r = n_r * hxy;
       ENZO_MG_NO_UNROLL
       for (int c = tid; c < tot_r; c += stride) {
@@ -748,7 +837,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
           c2d -= hxy;
           ++pslot;
         }
-        const int k = ks_r[pslot];
+        const int k = k0_r - 3 * pslot;
         const int jj = mg_fdiv_q(c2d, fhx);
         const int ih = c2d - jj * hx;
         const int j = jj + 1;
@@ -760,15 +849,14 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
       mg_team_sync();
     }
 
-    int ks_b[4];
-    int n_b = 0;
-    for (int s = 0; s < nsweeps; ++s) {
-      const int k = (step_k - 1) - 3 * s;
-      if (k >= 1 && k <= nz) {
-        ks_b[n_b++] = k;
-      }
-    }
+    // Phase 1 (Black): update planes k = (step_k - 1) - 3*s in [1, nz] simultaneously.
+    const int sb_k = step_k - 1;
+    const int sb_lo = (sb_k > nz) ? ((sb_k - nz + 2) / 3) : 0;
+    const int sb_hi_raw = (sb_k >= 1) ? ((sb_k - 1) / 3) : -1;
+    const int sb_hi = (sb_hi_raw < nsweeps - 1) ? sb_hi_raw : (nsweeps - 1);
+    const int n_b = sb_hi - sb_lo + 1;
     if (n_b > 0) {
+      const int k0_b = sb_k - 3 * sb_lo;
       const int tot_b = n_b * hxy;
       ENZO_MG_NO_UNROLL
       for (int c = tid; c < tot_b; c += stride) {
@@ -778,7 +866,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
           c2d -= hxy;
           ++pslot;
         }
-        const int k = ks_b[pslot];
+        const int k = k0_b - 3 * pslot;
         const int jj = mg_fdiv_q(c2d, fhx);
         const int ih = c2d - jj * hx;
         const int j = jj + 1;
@@ -801,9 +889,10 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
               const int j = mg_fdiv_q(p, fd1);
               const int i = p - j * d1;
               const int idx = kbase + p;
-              const Real dv = (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-                                  ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
-                                  : Real(0.0);
+              const Real dv =
+                  (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1 && (((i + j + k_fin) & 1) == 0))
+                      ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
+                      : Real(0.0);
               mg_store_val<CoherentL2>(&def[idx], dv);
             }
           } else {
@@ -812,8 +901,10 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
               const int jj = mg_fdiv_q(c, fnx);
               const int ii = c - jj * nx;
               const int idx = kbase + (jj + 1) * d1 + (ii + 1);
-              mg_store_val<CoherentL2>(
-                  &def[idx], mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
+              const Real dv = ((((ii + 1) + (jj + 1) + k_fin) & 1) == 0)
+                                  ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
+                                  : Real(0.0);
+              mg_store_val<CoherentL2>(&def[idx], dv);
             }
           }
         } else {
@@ -823,7 +914,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
             loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
             const int j = mg_fdiv_q(p, fd1);
             const int i = p - j * d1;
-            if (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
+            if (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1 && (((i + j + k_fin) & 1) == 0)) {
               const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
               loc_sq += dv * dv;
             }
@@ -843,7 +934,7 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
                                               bool zero_bdy, int tid, int actual_nth, Real &out_sq,
                                               Real &out_mn) noexcept {
   const int bot = static_cast<int>(pd.bottom);
-  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 16384 &&
+  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 131072 &&
                         (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
   Real dummy_sq = Real(0.0);
   Real dummy_mn = Real(0.0);
@@ -871,10 +962,10 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
     }
     if (dep < bot) {
       if (!did_defect) {
-        mg_defect_1d_slice<CoherentL2>(pd, dep, zero_bdy, 0u, 32768u, tid, actual_nth);
+        mg_defect_1d_slice<CoherentL2, true>(pd, dep, zero_bdy, 0u, 32768u, tid, actual_nth);
         mg_team_sync();
       }
-      mg_restrict_1d_slice<CoherentL2>(pd, dep, 0u, 32768u, tid, actual_nth);
+      mg_restrict_1d_slice<CoherentL2, true>(pd, dep, 0u, 32768u, tid, actual_nth);
       mg_team_sync();
     }
   }
@@ -927,12 +1018,14 @@ ENZO_MG_ALWAYS_INLINE void mg_grid_barrier(MGPersistentCtrl *d_ctrl, int n_teams
 
 ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int p, int scr_slot,
                                                     int tid, int actual_nth, int pit_base,
-                                                    int scr_stride) noexcept {
+                                                    int scr_stride,
+                                                    Real rhs_scale_mult = Real(1.0)) noexcept {
   /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
   if (pit_base == 0 && d_ctrl->rhs_scales != nullptr && d_ctrl->max_rhs_sz > 0) {
     const MGRhsScaleDesc &sl = d_ctrl->rhs_scales[p];
     const int sz = static_cast<int>(sl.sz);
-    const Real c_eff = (d_ctrl->rhs_c_override != nullptr) ? d_ctrl->rhs_c_override[p] : sl.c;
+    const Real c_base = (d_ctrl->rhs_c_override != nullptr) ? d_ctrl->rhs_c_override[p] : sl.c;
+    const Real c_eff = c_base * rhs_scale_mult;
     ENZO_MG_NO_UNROLL
     for (int cell = tid; cell < sz; cell += actual_nth) {
       sl.rhs[cell] = sl.gmf[cell] * c_eff;
@@ -948,7 +1041,8 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
 
   const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
   const int start_step =
-      (is_single_pass_resolve || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
+      (is_single_pass_resolve || pit_base >= 2 || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1
+                                                                                               : 0;
   bool converged = false;
   ENZO_MG_NO_UNROLL
   for (int step = start_step; step < max_it + 200; ++step) {
@@ -969,7 +1063,11 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
     }
 
     if (!have_norm) {
-      mg_norm_1d_slice<false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
+      if (step >= 0) {
+        mg_norm_1d_slice<false, true>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
+      } else {
+        mg_norm_1d_slice<false, false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
+      }
     }
     Real s_sq = Real(0.0);
     Real s_mn = Real(0.0);

@@ -399,16 +399,25 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   // in O(1), and merge sinks on MaximumRefinementLevel.
   const int nloc_surv = table.num_local_stars();
   bool local_changed = false;
+  const auto &surv_recs = table.records();
   for (int i = 0; i < nloc_surv; ++i) {
+    const auto &rec = surv_recs[static_cast<std::size_t>(i)];
+    const bool added_fb = (i < static_cast<int>(local_added_feedback.size()) &&
+                           local_added_feedback[static_cast<std::size_t>(i)] != 0U);
+    const int abs_t = enzo::abs(static_cast<int>(rec.type));
+    const bool unborn_auto_activate =
+        (rec.type < 0) &&
+        (abs_t == IndividualStar || abs_t == IndividualStarPopIII || abs_t == IndividualStarWD ||
+         abs_t == IndividualStarRemnant || abs_t == IndividualStarUnresolved ||
+         abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY);
+    const bool has_delta_mass = (rec.delta_mass_msun != static_cast<Real>(0));
+    const bool already_dirty = (rec.dirty_to_particle != 0U);
+    if (!added_fb && !unborn_auto_activate && !has_delta_mass && !already_dirty) {
+      continue;
+    }
     Star s;
     table.record_to_star(i, s);
     bool touched = false;
-    const bool added_fb = (i < static_cast<int>(local_added_feedback.size()) &&
-                           local_added_feedback[static_cast<std::size_t>(i)] != 0U);
-    const bool unborn_auto_activate =
-        s.IsUnborn() &&
-        (s.IsIndividualStarFamily() ||
-         enzo::abs(static_cast<int>(s.ReturnType())) == PARTICLE_TYPE_NEUTRON_STAR_BINARY);
     if (added_fb || unborn_auto_activate) {
       s.ActivateNewStar(TimeNow, Timestep);
       if (added_fb) {
@@ -430,11 +439,11 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
       touched = true;
       local_changed = true;
     }
-    if (s.GetDeltaMassValue() != static_cast<Real>(0)) {
+    if (has_delta_mass) {
       s.ResetAccretion();
       touched = true;
     }
-    if (touched || table.records()[static_cast<std::size_t>(i)].dirty_to_particle != 0U) {
+    if (touched || already_dirty) {
       table.star_to_record(s, i, /*mark_dirty=*/true);
       local_changed = true;
     }

@@ -44,6 +44,12 @@ namespace enzo::cooling {
 #define ENZO_RC_ALWAYS_INLINE inline
 #endif
 
+#if defined(__clang__)
+#define ENZO_RC_NOESCAPE __attribute__((noescape))
+#else
+#define ENZO_RC_NOESCAPE
+#endif
+
 /* Compact per-cell state persisted between Regime 1 and Regime 2 on GPU for stiff cells. */
 struct StiffCellWorkItem {
   std::size_t cell = 0;
@@ -232,13 +238,62 @@ ENZO_NOINLINE inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust
   return static_cast<Real>((tdustnow > 0.0) ? tdustnow : trad);
 }
 
-/* Scalar helper for a single uniform Cloudy table axis (zero local arrays) */
-inline void rc_cloudy_axis(Real val, const Real *par, int dim, Real dpar, int &idx_out,
-                           Real &w_out) noexcept {
+/* Pure-value Cloudy axis bin & interpolation weight (zero pointer/reference escapes on GPU). */
+struct CloudyAxisPair {
+  int idx = 0;
+  Real w = Real(0.0);
+};
+
+/* Pure-value scalar Cloudy coordinates up to rank 5 so NVPTX SROA keeps every axis in registers
+   without local arrays or OpenMP OMP112 thread data globalization. */
+struct CloudyCoords {
+  int i0 = 0;
+  int i1 = 0;
+  int i2 = 0;
+  int i3 = 0;
+  int i4 = 0;
+  Real w0 = Real(0.0);
+  Real w1 = Real(0.0);
+  Real w2 = Real(0.0);
+  Real w3 = Real(0.0);
+  Real w4 = Real(0.0);
+
+  template <int kAx>
+  ENZO_RC_ALWAYS_INLINE int get_i() const noexcept {
+    if constexpr (kAx == 0) {
+      return i0;
+    } else if constexpr (kAx == 1) {
+      return i1;
+    } else if constexpr (kAx == 2) {
+      return i2;
+    } else if constexpr (kAx == 3) {
+      return i3;
+    } else {
+      return i4;
+    }
+  }
+
+  template <int kAx>
+  ENZO_RC_ALWAYS_INLINE Real get_w() const noexcept {
+    if constexpr (kAx == 0) {
+      return w0;
+    } else if constexpr (kAx == 1) {
+      return w1;
+    } else if constexpr (kAx == 2) {
+      return w2;
+    } else if constexpr (kAx == 3) {
+      return w3;
+    } else {
+      return w4;
+    }
+  }
+};
+
+/* Scalar pure-value helper for a single uniform Cloudy table axis (zero local arrays/refs). */
+ENZO_RC_ALWAYS_INLINE CloudyAxisPair rc_cloudy_axis(Real val, const Real *par, int dim,
+                                                    Real dpar) noexcept {
   if (dim < 2) {
-    idx_out = 0;
-    w_out = Real(0.0);
-    return;
+    return CloudyAxisPair{0, Real(0.0)};
   }
   const Real lo = par[0];
   const Real hi = par[dim - 1];
@@ -253,13 +308,12 @@ inline void rc_cloudy_axis(Real val, const Real *par, int dim, Real dpar, int &i
   if (ii > dim - 2) {
     ii = dim - 2;
   }
-  idx_out = ii;
-  w_out = (clamped - par[ii]) / (par[ii + 1] - par[ii]);
+  return CloudyAxisPair{ii, (clamped - par[ii]) / (par[ii + 1] - par[ii])};
 }
 
-/* Bisection helper for non-uniform Cloudy axis 4 (redshift) matching cool1d_cloudy.F */
-inline void rc_cloudy_axis_bisect(Real val, const Real *par, int dim, int &idx_out,
-                                  Real &w_out) noexcept {
+/* Pure-value bisection helper for non-uniform Cloudy axis 4 (redshift) matching cool1d_cloudy.F */
+ENZO_RC_ALWAYS_INLINE CloudyAxisPair rc_cloudy_axis_bisect(Real val, const Real *par,
+                                                           int dim) noexcept {
   int ii = 0;
   if (val <= par[0]) {
     ii = 0;
@@ -278,8 +332,7 @@ inline void rc_cloudy_axis_bisect(Real val, const Real *par, int dim, int &idx_o
     }
     ii = lo;
   }
-  idx_out = ii;
-  w_out = (val - par[ii]) / (par[ii + 1] - par[ii]);
+  return CloudyAxisPair{ii, (val - par[ii]) / (par[ii + 1] - par[ii])};
 }
 
 inline Real rc_pow10(Real x) noexcept {
@@ -297,43 +350,52 @@ inline Real rc_lerp(Real a, Real b, Real w) noexcept {
 }
 
 /* Recursive compile-time-ranked 1D..5D multilinear Cloudy evaluator (C-order flat index).
-   Short-circuits exact clamped boundary weights (0.0 or 1.0) so primordial cells at the
-   lowest metallicity slice or ionized cells at xe == 1 halve/quarter 4D table loads bit-exactly. */
+   Passes pure-value CloudyCoords so NVPTX avoids OMP112 array globalization. Short-circuits
+   exact clamped boundary weights (0.0 or 1.0) so primordial/ionized cells cut 4D loads. */
 template <int kRank, int kAxis = 0>
-inline Real rc_cloudy_eval_axis(const RateCoolTableView &tv, const Real *data, std::size_t offset,
-                                const int (&idx)[kRank], const Real (&w)[kRank]) noexcept {
+ENZO_RC_ALWAYS_INLINE Real rc_cloudy_eval_axis(const RateCoolTableView &tv, const Real *data,
+                                               std::size_t offset, CloudyCoords cc) noexcept {
   static_assert(kRank >= 1 && kRank <= 5, "Cloudy table rank must be in [1, 5]");
   if constexpr (kAxis == kRank - 1) {
-    return rc_lerp(data[offset], data[offset + 1], w[kAxis]);
+    return rc_lerp(data[offset], data[offset + 1], cc.get_w<kAxis>());
   } else {
-    const Real wk = w[kAxis];
+    const Real wk = cc.get_w<kAxis>();
     if (wk == Real(0.0)) {
-      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, idx, w);
+      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, cc);
     }
     std::size_t stride = 1;
     for (int d = kAxis + 1; d < kRank; ++d) {
       stride *= static_cast<std::size_t>(tv.cl_dim[d]);
     }
     if (wk == Real(1.0)) {
-      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, idx, w);
+      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, cc);
     }
-    const Real v0 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, idx, w);
-    const Real v1 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, idx, w);
+    const Real v0 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, cc);
+    const Real v1 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, cc);
     return rc_lerp(v0, v1, wk);
   }
 }
 
-/* Flatten C-order multi-dimensional Cloudy corner index idx[0..kRank-1] against tv.cl_dim
-   and dispatch recursive compile-time-ranked multilinear interpolation over data. */
+/* Flatten C-order multi-dimensional Cloudy corner index cc.i0..i{kRank-1} against tv.cl_dim
+   and dispatch recursive compile-time-ranked multilinear interpolation over data by value. */
 template <int kRank>
-inline Real rc_cloudy_eval_ranked(const RateCoolTableView &tv, const Real *data,
-                                  const int (&idx)[kRank], const Real (&w)[kRank]) noexcept {
+ENZO_RC_ALWAYS_INLINE Real rc_cloudy_eval_ranked(const RateCoolTableView &tv, const Real *data,
+                                                 CloudyCoords cc) noexcept {
   static_assert(kRank >= 1 && kRank <= 5, "Cloudy table rank must be in [1, 5]");
-  std::size_t base = static_cast<std::size_t>(idx[0]);
-  for (int d = 1; d < kRank; ++d) {
-    base = base * static_cast<std::size_t>(tv.cl_dim[d]) + static_cast<std::size_t>(idx[d]);
+  std::size_t base = static_cast<std::size_t>(cc.i0);
+  if constexpr (kRank >= 2) {
+    base = base * static_cast<std::size_t>(tv.cl_dim[1]) + static_cast<std::size_t>(cc.i1);
   }
-  return rc_cloudy_eval_axis<kRank, 0>(tv, data, base, idx, w);
+  if constexpr (kRank >= 3) {
+    base = base * static_cast<std::size_t>(tv.cl_dim[2]) + static_cast<std::size_t>(cc.i2);
+  }
+  if constexpr (kRank >= 4) {
+    base = base * static_cast<std::size_t>(tv.cl_dim[3]) + static_cast<std::size_t>(cc.i3);
+  }
+  if constexpr (kRank >= 5) {
+    base = base * static_cast<std::size_t>(tv.cl_dim[4]) + static_cast<std::size_t>(cc.i4);
+  }
+  return rc_cloudy_eval_axis<kRank, 0>(tv, data, base, cc);
 }
 
 struct CloudyCellCache {
@@ -379,13 +441,17 @@ inline CloudyGridCache rc_init_cloudy_grid_cache(const RateCoolTableView &tv,
   const int rank = tv.cl_rank;
   gc.log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
   const int t_ax = rank - 1;
-  rc_cloudy_axis(gc.log10_tCMB, tv.cl_par[t_ax], tv.cl_dim[t_ax], tv.cl_dpar[t_ax], gc.ci_cmb,
-                 gc.cw_cmb);
+  const CloudyAxisPair cmb_ax =
+      rc_cloudy_axis(gc.log10_tCMB, tv.cl_par[t_ax], tv.cl_dim[t_ax], tv.cl_dpar[t_ax]);
+  gc.ci_cmb = cmb_ax.idx;
+  gc.cw_cmb = cmb_ax.w;
   if (rank > 2 && tv.cl_dim[1] >= 2) {
     gc.z_min_lin = rc_pow10(tv.cl_par[1][0]);
   }
   if (rank >= 5) {
-    rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], gc.i3_z, gc.w3_z);
+    const CloudyAxisPair z_ax = rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3]);
+    gc.i3_z = z_ax.idx;
+    gc.w3_z = z_ax.w;
   }
   gc.valid = true;
   return gc;
@@ -394,10 +460,10 @@ inline CloudyGridCache rc_init_cloudy_grid_cache(const RateCoolTableView &tv,
 /* Populate per-cell Cloudy axis cache c before subcycling at fixed density d and metal
    density metal (same proper-scaled code units). Reuses grid-constant T_CMB/redshift bins
    and skips log10(Z) on primordial cells clamped at the lowest metallicity table slice. */
-ENZO_RC_ALWAYS_INLINE void rc_init_cloudy_cell_cache(const RateCoolTableView &tv,
-                                                     const RateCoolParams &p, Real d, Real metal,
-                                                     CloudyCellCache &c,
-                                                     const CloudyGridCache *gc = nullptr) noexcept {
+ENZO_RC_ALWAYS_INLINE void rc_init_cloudy_cell_cache(
+    const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real metal,
+    CloudyCellCache &ENZO_RC_NOESCAPE c,
+    const CloudyGridCache *ENZO_RC_NOESCAPE gc = nullptr) noexcept {
   c.metallicity = (p.imetal == 1) ? (metal / d / p.z_solar) : Real(0.0);
   if (p.imcool != 3 || tv.cl_cooling == nullptr || tv.cl_rank < 1) {
     c.valid = false;
@@ -416,7 +482,10 @@ ENZO_RC_ALWAYS_INLINE void rc_init_cloudy_cell_cache(const RateCoolTableView &tv
         c.w1_Z = Real(0.0);
       } else {
         const Real log_Z = rc_log10(c.met_safe);
-        rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], c.i1_Z, c.w1_Z);
+        const CloudyAxisPair z_met =
+            rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1]);
+        c.i1_Z = z_met.idx;
+        c.w1_Z = z_met.w;
       }
     }
     if (rank >= 5) {
@@ -427,10 +496,14 @@ ENZO_RC_ALWAYS_INLINE void rc_init_cloudy_cell_cache(const RateCoolTableView &tv
     c.log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
     if (rank > 2) {
       const Real log_Z = rc_log10(c.met_safe);
-      rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], c.i1_Z, c.w1_Z);
+      const CloudyAxisPair z_met = rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1]);
+      c.i1_Z = z_met.idx;
+      c.w1_Z = z_met.w;
     }
     if (rank >= 5) {
-      rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], c.i3_z, c.w3_z);
+      const CloudyAxisPair z_ax = rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3]);
+      c.i3_z = z_ax.idx;
+      c.w3_z = z_ax.w;
     }
     c.has_cmb = false;
   }
@@ -440,13 +513,13 @@ ENZO_RC_ALWAYS_INLINE void rc_init_cloudy_cell_cache(const RateCoolTableView &tv
 
 /* Unified compile-time-ranked 1D..5D Cloudy cooling/heating evaluator.
    Reuses cached density, metallicity, redshift, and CMB-temperature axis lookups
-   when CloudyCellCache is valid. Inlined directly for the specialized kSpecCloudyRank
-   in {3, 4, 5} paths so NVPTX avoids noinline ABI spills and rank switch branches. */
+   when CloudyCellCache is valid. Uses pure-value CloudyCoords (no local arrays or
+   pointer/reference escapes) so NVPTX avoids OMP112 thread data globalization. */
 template <int kRank>
 ENZO_RC_ALWAYS_INLINE Real rc_cloudy_edot_ranked(const RateCoolTableView &tv,
                                                  const RateCoolParams &p, Real d, Real de,
                                                  Real rhoH, Real metallicity, Real logtem,
-                                                 CloudyCellCache *cache) noexcept {
+                                                 CloudyCellCache *ENZO_RC_NOESCAPE cache) noexcept {
   static_assert(kRank >= 1 && kRank <= 5, "Cloudy table rank must be in [1, 5]");
   constexpr Real kInvLn10 = static_cast<Real>(0.43429448190325182765);
   const bool use_cache = (cache != nullptr && cache->valid);
@@ -465,85 +538,132 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_edot_ranked(const RateCoolTableView &tv,
   }
 
   /* Cacheable axes: temperature is evaluated every call; nH depends only on rhoH * dom. */
-  int idx[kRank]{};
-  Real w[kRank]{};
+  CloudyCoords cc{};
   constexpr int kTempAx = kRank - 1;
-  rc_cloudy_axis(log10tem, tv.cl_par[kTempAx], tv.cl_dim[kTempAx], tv.cl_dpar[kTempAx],
-                 idx[kTempAx], w[kTempAx]);
+  const CloudyAxisPair t_pair =
+      rc_cloudy_axis(log10tem, tv.cl_par[kTempAx], tv.cl_dim[kTempAx], tv.cl_dpar[kTempAx]);
+  if constexpr (kTempAx == 0) {
+    cc.i0 = t_pair.idx;
+    cc.w0 = t_pair.w;
+  } else if constexpr (kTempAx == 1) {
+    cc.i1 = t_pair.idx;
+    cc.w1 = t_pair.w;
+  } else if constexpr (kTempAx == 2) {
+    cc.i2 = t_pair.idx;
+    cc.w2 = t_pair.w;
+  } else if constexpr (kTempAx == 3) {
+    cc.i3 = t_pair.idx;
+    cc.w3 = t_pair.w;
+  } else {
+    cc.i4 = t_pair.idx;
+    cc.w4 = t_pair.w;
+  }
 
   if constexpr (kRank >= 2) {
     if (use_cache && rhoH == cache->last_rhoH) {
-      idx[0] = cache->i0_nh;
-      w[0] = cache->w0_nh;
+      cc.i0 = cache->i0_nh;
+      cc.w0 = cache->w0_nh;
     } else {
       const Real log_n_h = rc_log10(enzo::max(rhoH * p.dom, p.tiny_val));
-      rc_cloudy_axis(log_n_h, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], idx[0], w[0]);
+      const CloudyAxisPair nh_pair =
+          rc_cloudy_axis(log_n_h, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0]);
+      cc.i0 = nh_pair.idx;
+      cc.w0 = nh_pair.w;
       if (use_cache) {
         cache->last_rhoH = rhoH;
-        cache->i0_nh = idx[0];
-        cache->w0_nh = w[0];
+        cache->i0_nh = cc.i0;
+        cache->w0_nh = cc.w0;
       }
     }
   }
   if constexpr (kRank >= 3) {
     if (use_cache) {
-      idx[1] = cache->i1_Z;
-      w[1] = cache->w1_Z;
+      cc.i1 = cache->i1_Z;
+      cc.w1 = cache->w1_Z;
     } else {
       const Real log_Z = rc_log10(met_safe);
-      rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], idx[1], w[1]);
+      const CloudyAxisPair z_pair =
+          rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1]);
+      cc.i1 = z_pair.idx;
+      cc.w1 = z_pair.w;
     }
   }
   /* Rank 4+ adds electron fraction log10(e_frac) and rank 5 adds redshift z via bisection. */
   if constexpr (kRank >= 4) {
-    rc_cloudy_axis(log_e_frac, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], idx[2], w[2]);
+    const CloudyAxisPair e_pair =
+        rc_cloudy_axis(log_e_frac, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2]);
+    cc.i2 = e_pair.idx;
+    cc.w2 = e_pair.w;
   }
   if constexpr (kRank >= 5) {
     if (use_cache) {
-      idx[3] = cache->i3_z;
-      w[3] = cache->w3_z;
+      cc.i3 = cache->i3_z;
+      cc.w3 = cache->w3_z;
     } else {
-      rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], idx[3], w[3]);
+      const CloudyAxisPair zr_pair = rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3]);
+      cc.i3 = zr_pair.idx;
+      cc.w3 = zr_pair.w;
     }
   }
 
   /* Net Cloudy rate = heating - cooling; add CMB floor cooling when T < 100 * T_CMB.
      Rank 4+ rescales by cl_e_frac; return volumetric rate multiplied by rhoH * d. */
-  Real edot_met = -rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_cooling, idx, w));
+  Real edot_met = -rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_cooling, cc));
   if (p.iClHeat == 1 && tv.cl_heating != nullptr) {
-    edot_met += rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_heating, idx, w));
+    edot_met += rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_heating, cc));
   }
   if (p.icmbTfloor == 1 && (log10tem - log10_tCMB) < Real(2.0)) {
+    CloudyAxisPair cmb_pair{};
+    bool hit_cmb_cache = false;
     if (use_cache) {
       if (!cache->has_cmb) {
-        rc_cloudy_axis(log10_tCMB, tv.cl_par[kTempAx], tv.cl_dim[kTempAx], tv.cl_dpar[kTempAx],
-                       cache->ci_cmb, cache->cw_cmb);
+        cmb_pair =
+            rc_cloudy_axis(log10_tCMB, tv.cl_par[kTempAx], tv.cl_dim[kTempAx], tv.cl_dpar[kTempAx]);
+        cache->ci_cmb = cmb_pair.idx;
+        cache->cw_cmb = cmb_pair.w;
         cache->has_cmb = true;
+      } else {
+        cmb_pair = CloudyAxisPair{cache->ci_cmb, cache->cw_cmb};
       }
       if constexpr (kRank == 4) {
-        if (cache->last_cmb_i0 == idx[0] && cache->last_cmb_i2 == idx[2] &&
-            cache->last_cmb_w0 == w[0] && cache->last_cmb_w2 == w[2]) {
+        if (cache->last_cmb_i0 == cc.i0 && cache->last_cmb_i2 == cc.i2 &&
+            cache->last_cmb_w0 == cc.w0 && cache->last_cmb_w2 == cc.w2) {
           edot_met += cache->last_cmb_val;
-        } else {
-          idx[kTempAx] = cache->ci_cmb;
-          w[kTempAx] = cache->cw_cmb;
-          const Real cmb_v = rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_cooling, idx, w));
-          cache->last_cmb_i0 = idx[0];
-          cache->last_cmb_i2 = idx[2];
-          cache->last_cmb_w0 = w[0];
-          cache->last_cmb_w2 = w[2];
-          cache->last_cmb_val = cmb_v;
-          edot_met += cmb_v;
+          hit_cmb_cache = true;
         }
-      } else {
-        idx[kTempAx] = cache->ci_cmb;
-        w[kTempAx] = cache->cw_cmb;
-        edot_met += rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_cooling, idx, w));
       }
     } else {
-      rc_cloudy_axis(log10_tCMB, tv.cl_par[kTempAx], tv.cl_dim[kTempAx], tv.cl_dpar[kTempAx],
-                     idx[kTempAx], w[kTempAx]);
-      edot_met += rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_cooling, idx, w));
+      cmb_pair =
+          rc_cloudy_axis(log10_tCMB, tv.cl_par[kTempAx], tv.cl_dim[kTempAx], tv.cl_dpar[kTempAx]);
+    }
+    if (!hit_cmb_cache) {
+      if constexpr (kTempAx == 0) {
+        cc.i0 = cmb_pair.idx;
+        cc.w0 = cmb_pair.w;
+      } else if constexpr (kTempAx == 1) {
+        cc.i1 = cmb_pair.idx;
+        cc.w1 = cmb_pair.w;
+      } else if constexpr (kTempAx == 2) {
+        cc.i2 = cmb_pair.idx;
+        cc.w2 = cmb_pair.w;
+      } else if constexpr (kTempAx == 3) {
+        cc.i3 = cmb_pair.idx;
+        cc.w3 = cmb_pair.w;
+      } else {
+        cc.i4 = cmb_pair.idx;
+        cc.w4 = cmb_pair.w;
+      }
+      const Real cmb_v = rc_pow10(rc_cloudy_eval_ranked<kRank>(tv, tv.cl_cooling, cc));
+      if constexpr (kRank == 4) {
+        if (use_cache) {
+          cache->last_cmb_i0 = cc.i0;
+          cache->last_cmb_i2 = cc.i2;
+          cache->last_cmb_w0 = cc.w0;
+          cache->last_cmb_w2 = cc.w2;
+          cache->last_cmb_val = cmb_v;
+        }
+      }
+      edot_met += cmb_v;
     }
   }
   if constexpr (kRank > 3) {
@@ -554,9 +674,9 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_edot_ranked(const RateCoolTableView &tv,
 
 /* Runtime-rank dispatcher to rc_cloudy_edot_ranked<1..5> for the general (non-specialized)
    cooling path. ENZO_NOINLINE keeps the 5-way switch out of caller GPU register frames. */
-ENZO_NOINLINE inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
-                                         Real d, Real de, Real rhoH, Real metallicity, Real logtem,
-                                         CloudyCellCache *cache = nullptr) noexcept {
+ENZO_NOINLINE inline Real rc_cloudy_edot(
+    const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real de, Real rhoH,
+    Real metallicity, Real logtem, CloudyCellCache *ENZO_RC_NOESCAPE cache = nullptr) noexcept {
   switch (tv.cl_rank) {
     case 1:
       return rc_cloudy_edot_ranked<1>(tv, p, d, de, rhoH, metallicity, logtem, cache);
@@ -635,9 +755,9 @@ inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real p
 
 /* Cold noinline helpers for ultra-dense CIE cooling (nH > 1e10) and 3-body H2 equilibrium
    limiter (nH > 1e8, edot > 0) so their pow/exp/double locals never inflate GPU registers. */
-ENZO_NOINLINE inline double rc_cie_cool_edot(const RateCoolTableView &tv, const RateCoolParams &p,
-                                             Real d, Real H2I, int idx, Real tdef,
-                                             double edot) noexcept {
+ENZO_RC_ALWAYS_INLINE double rc_cie_cool_edot(const RateCoolTableView &tv, const RateCoolParams &p,
+                                              Real d, Real H2I, int idx, Real tdef,
+                                              double edot) noexcept {
   const double cieco = static_cast<double>(rc_interp1d(tv.cieco, idx, tdef));
   Real tau1 = enzo::pow((d / Real(2.0e16)) * p.dom, Real(2.8));
   tau1 = enzo::max(tau1, Real(1.0e-5));
@@ -654,10 +774,10 @@ ENZO_NOINLINE inline double rc_cie_cool_edot(const RateCoolTableView &tv, const 
    heq(T) = (-k13 + sqrt(8*k13*k22*fh*d + k13^2)) / (4*k22) at log(T) +/- 0.1*dlogtem to
    estimate |dheq/dt| and caps dtit at 0.1 * heq / |dheq/dt|.
    ENZO_NOINLINE isolates FP64 sqrt/exp locals from the GPU fast-path register budget. */
-ENZO_NOINLINE inline Real rc_three_body_eq_dt(const RateCoolTableView &tv, const RateCoolParams &p,
-                                              Real d, Real tgas, Real p2d, Real k13, Real k22,
-                                              int r_idx, Real r_t1, Real r_t2, double edot,
-                                              Real dtit) noexcept {
+ENZO_RC_ALWAYS_INLINE Real rc_three_body_eq_dt(const RateCoolTableView &tv, const RateCoolParams &p,
+                                               Real d, Real tgas, Real p2d, Real k13, Real k22,
+                                               int r_idx, Real r_t1, Real r_t2, double edot,
+                                               Real dtit) noexcept {
   const double log_tgas =
       static_cast<double>(enzo::min(enzo::max(enzo::log(tgas), p.logtem0), p.logtem9));
   const double eqt2 =
@@ -719,7 +839,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real e, Real ge, Real ke_spec,
     Real de, Real HI, Real HII, Real HeI, Real HeII, Real HeIII, Real HM, Real H2I, Real H2II,
     Real HDI, Real metal, Real photogamma_val, double edot_rt_he_val, Real tgasold_in, int iter,
-    CloudyCellCache *cloudy_cache = nullptr) noexcept {
+    CloudyCellCache *ENZO_RC_NOESCAPE cloudy_cache = nullptr) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
@@ -1033,8 +1153,8 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x,
    face neighbors of (ix, iy, iz) within p.dims, initialized to p.tiny_val. Approximates
    the contracting density gradient used for the local Sobolev H2 shielding length;
    ENZO_NOINLINE keeps the 6 neighbor fetches out of the hot-path register footprint. */
-ENZO_NOINLINE inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
-                                            int iy, int iz, Real d_center) noexcept {
+ENZO_RC_ALWAYS_INLINE Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
+                                             int iy, int iz, Real d_center) noexcept {
   const int nx = p.dims[0];
   const int ny = p.dims[1];
   const int nz = p.dims[2];

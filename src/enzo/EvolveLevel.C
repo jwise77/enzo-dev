@@ -738,30 +738,6 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }
 #endif
 
-      /* Order grids by descending work (cells + weighted particles) so star-rich
-         grids start first and dominant-grid levels switch to inner-loop threads. */
-      std::vector<int> PhysicsGridOrder(NumberOfGrids);
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        PhysicsGridOrder[grid1] = grid1;
-      }
-      if (local_grids > 0 && NumberOfGrids > 1) {
-        std::sort(PhysicsGridOrder.begin(), PhysicsGridOrder.end(), [&](int a, int b) {
-          const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
-          const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
-          if (la != lb)
-            return la;
-          if (!la)
-            return a < b;
-          double wa = static_cast<double>(Grids[a]->GridData->GetActiveSize()) +
-                      16.0 * static_cast<double>(Grids[a]->GridData->ReturnNumberOfParticles());
-          double wb = static_cast<double>(Grids[b]->GridData->GetActiveSize()) +
-                      16.0 * static_cast<double>(Grids[b]->GridData->ReturnNumberOfParticles());
-          return wa > wb;
-        });
-      }
-      const enzo::level::WorkPartition phys_part = enzo::level::WorkPartition::PartitionByWork(
-          Grids, PhysicsGridOrder, local_grids, 16.0, 0.45, 8192.0, 16384.0, 0.15);
-
       // Step 5: Solve cooling/species rates, advance particles, run star/active
       // particle handlers, shocks, conduction, CRs, and comoving terms.
 
@@ -780,145 +756,222 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         const bool defer_comoving_to_level = ComovingCoordinates &&
                                              enzo::level::LevelPipeline::DeviceOffloadActive() &&
                                              EOSType == 0;
-        const enzo::lb::WallTimer lb_phys_loop_timer(LoadBalancing == 5);
-        double lb_local_star_thread_sec = 0.0;
+        const bool gpu_phys_fast_path =
+            (loop_status == SUCCESS && enzo::target::gpu_active() && phys_batch.batched_rate_cool &&
+             phys_batch.batched_update_particles && defer_comoving_to_level && !ShockMethod &&
+             !IsotropicConduction && !AnisotropicConduction && !CRModel &&
+             !UseMagneticSupernovaFeedback && EnabledActiveParticlesCount == 0 && !diag_on &&
+             LoadBalancing == 0);
 
-        auto run_phys_grid = [&](int g1) {
-          if (loop_status == FAIL)
-            return;
-
-          const bool is_loc_pg =
-              (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
-          const enzo::lb::WallTimer pg_all_timer(is_loc_pg);
-          const double t_mult_pg =
-              (!enzo::target::gpu_active())
-                  ? static_cast<double>(std::max<int>(1, enzo_omp::inner_threads()))
-                  : 1.0;
-          double host_cell_phys_sec = 0.0;
-
-          if (!phys_batch.batched_rate_cool) {
-            const enzo::lb::WallTimer ms_timer((LoadBalancing == 5 || diag_on) && is_loc_pg);
-            Grids[g1]->GridData->MultiSpeciesHandler();
-            const double dt_ms = ms_timer.stop_add(host_cell_phys_sec);
-            if (diag_on && is_loc_pg) {
-              diag_cool_s[static_cast<std::size_t>(g1)] += dt_ms;
+        if (gpu_phys_fast_path) {
+          // Fast GPU-batched physics tail: bypass PhysicsGridOrder sort, WorkPartition,
+          // per-grid WallTimer syscalls, and OpenMP fork/join when cooling, particles,
+          // and comoving terms are all level-batched on GPU.
+          static thread_local std::vector<int> star_work_grids;
+          star_work_grids.clear();
+          const bool have_skip = !phys_batch.skip_star_handler.empty();
+          for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+            if (!have_skip || phys_batch.skip_star_handler[static_cast<std::size_t>(g1)] == 0) {
+              star_work_grids.push_back(g1);
             }
           }
-
-          /* Update particle positions (if present). */
-
-          if (!phys_batch.batched_update_particles) {
-            UpdateParticlePositions(Grids[g1]->GridData);
-          }
-
-          /* Include 'star' particle creation and feedback. */
-
-          const enzo::lb::WallTimer star_timer((diag_on || LoadBalancing == 5) && is_loc_pg);
-          if (phys_batch.skip_star_handler.empty() ||
-              phys_batch.skip_star_handler[static_cast<std::size_t>(g1)] == 0) {
+          const int nstar_g = static_cast<int>(star_work_grids.size());
+          if (nstar_g == 1) {
+            const int g1 = star_work_grids[0];
             Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
                                                      dtLevelAbove, TopGridTimeStep);
-          }
-
-          Grids[g1]->GridData->ActiveParticleHandler(Grids[g1]->NextGridNextLevel, level,
-                                                     dtLevelAbove, NumberOfNewActiveParticles[g1]);
-          if (star_timer.active()) {
-            const double dt_st = star_timer.elapsed();
-            if (diag_on) {
-              diag_star_s[static_cast<std::size_t>(g1)] += dt_st;
-            }
-            if (LoadBalancing == 5) {
+          } else if (nstar_g > 1) {
 #ifdef _OPENMP
-#pragma omp atomic update
+            const int max_st_t = enzo_omp::max_threads();
 #endif
-              lb_local_star_thread_sec += dt_st * t_mult_pg;
-            }
-          }
-
-          /* Include shock-finding */
-
-          const enzo::lb::WallTimer diff_timer(LoadBalancing == 5 && is_loc_pg);
-          Grids[g1]->GridData->ShocksHandler();
-
-          /* Compute and apply thermal conduction. */
-          if (IsotropicConduction || AnisotropicConduction) {
-            if (Grids[g1]->GridData->ConductHeat() == FAIL) {
-              enzo::print(stderr, "Error in grid->ConductHeat.\n");
+            enzo_omp::ParallelExceptionGuard star_exc;
 #ifdef _OPENMP
-#pragma omp atomic write
+#pragma omp parallel for if (max_st_t > 1) schedule(dynamic, 1)
 #endif
+            for (int si = 0; si < nstar_g; ++si) {
+              const int g1 = star_work_grids[static_cast<std::size_t>(si)];
+              star_exc.run([&]() -> int {
+                Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
+                                                         dtLevelAbove, TopGridTimeStep);
+                return SUCCESS;
+              });
+            }
+            if (star_exc.check_or_rethrow() == FAIL) {
               loop_status = FAIL;
             }
           }
-
-          /* Compute and Apply Cosmic Ray Diffusion and Streaming*/
-          if (CRModel) {
-            if (CRDiffusion == 1) {  // isotropic diffusion
-              if (Grids[g1]->GridData->ComputeCRDiffusion() == FAIL) {
-                enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-                loop_status = FAIL;
-              }
-            } else if (CRDiffusion == 2) {  // anisotripic diffusion
-              if (Grids[g1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL) {
-                enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-                loop_status = FAIL;
-              }
-            }
-            if (CRStreaming) {  // cosmic ray streaming
-              if (Grids[g1]->GridData->ComputeCRStreaming() == FAIL) {
-                enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-                loop_status = FAIL;
-              }
-            }
-          }  // end CRModel if
-          if (diff_timer.active()) {
-            diff_timer.stop_add(host_cell_phys_sec);
-            Grids[g1]->GridData->AddLoadBalanceHostPhysSec(host_cell_phys_sec * t_mult_pg);
-          }
-
-          Grids[g1]->GridData->DeleteParticleAcceleration();
-
-          /* Update current problem time of this subgrid. */
-
-          Grids[g1]->GridData->SetTimeNextTimestep();
-
-          /* If using comoving co-ordinates, do the expansion terms now (batched below on GPU). */
-
-          if (ComovingCoordinates && !defer_comoving_to_level)
-            Grids[g1]->GridData->ComovingExpansionTerms();
-
-          if (pg_all_timer.active()) {
-            const double dt_pg = pg_all_timer.elapsed();
-            Grids[g1]->GridData->AddToCost(0, dt_pg * t_mult_pg);
-            if (diag_on) {
-              diag_phys_s[static_cast<std::size_t>(g1)] += dt_pg;
+          if (loop_status == SUCCESS) {
+            for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+              Grids[g1]->GridData->DeleteParticleAcceleration();
+              Grids[g1]->GridData->SetTimeNextTimestep();
             }
           }
+        } else {
+          /* Order grids by descending work (cells + weighted particles) so star-rich
+             grids start first and dominant-grid levels switch to inner-loop threads. */
+          std::vector<int> PhysicsGridOrder(NumberOfGrids);
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            PhysicsGridOrder[grid1] = grid1;
+          }
+          if (local_grids > 0 && NumberOfGrids > 1) {
+            std::sort(PhysicsGridOrder.begin(), PhysicsGridOrder.end(), [&](int a, int b) {
+              const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+              const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+              if (la != lb)
+                return la;
+              if (!la)
+                return a < b;
+              double wa = static_cast<double>(Grids[a]->GridData->GetActiveSize()) +
+                          16.0 * static_cast<double>(Grids[a]->GridData->ReturnNumberOfParticles());
+              double wb = static_cast<double>(Grids[b]->GridData->GetActiveSize()) +
+                          16.0 * static_cast<double>(Grids[b]->GridData->ReturnNumberOfParticles());
+              return wa > wb;
+            });
+          }
+          const enzo::level::WorkPartition phys_part = enzo::level::WorkPartition::PartitionByWork(
+              Grids, PhysicsGridOrder, local_grids, 16.0, 0.45, 8192.0, 16384.0, 0.15);
 
-          if (UseMagneticSupernovaFeedback)
-            Grids[g1]->GridData->MagneticSupernovaList.clear();
-        };
+          const enzo::lb::WallTimer lb_phys_loop_timer(LoadBalancing == 5);
+          double lb_local_star_thread_sec = 0.0;
 
-        // Execute partitioned physics loop; approximate wall-clock star share
-        // by dividing thread-seconds by `max_threads` for LB5 phase accounting.
-        phys_part.Execute(run_phys_grid, true);
-        if (lb_phys_loop_timer.active()) {
-          const double t_phys_wall = lb_phys_loop_timer.elapsed();
-          const double eff_t = (!enzo::target::gpu_active())
-                                   ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
-                                   : 1.0;
-          const double t_star_local_wall = lb_local_star_thread_sec / eff_t;
-          t_lb_phys_ap_sec += t_star_local_wall;
-          t_lb_phys_mesh_sec += std::max(0.0, t_phys_wall - t_star_local_wall);
+          auto run_phys_grid = [&](int g1) {
+            if (loop_status == FAIL)
+              return;
+
+            const bool is_loc_pg =
+                (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+            const enzo::lb::WallTimer pg_all_timer(is_loc_pg);
+            const double t_mult_pg =
+                (!enzo::target::gpu_active())
+                    ? static_cast<double>(std::max<int>(1, enzo_omp::inner_threads()))
+                    : 1.0;
+            double host_cell_phys_sec = 0.0;
+
+            if (!phys_batch.batched_rate_cool) {
+              const enzo::lb::WallTimer ms_timer((LoadBalancing == 5 || diag_on) && is_loc_pg);
+              Grids[g1]->GridData->MultiSpeciesHandler();
+              const double dt_ms = ms_timer.stop_add(host_cell_phys_sec);
+              if (diag_on && is_loc_pg) {
+                diag_cool_s[static_cast<std::size_t>(g1)] += dt_ms;
+              }
+            }
+
+            /* Update particle positions (if present). */
+
+            if (!phys_batch.batched_update_particles) {
+              UpdateParticlePositions(Grids[g1]->GridData);
+            }
+
+            /* Include 'star' particle creation and feedback. */
+
+            const enzo::lb::WallTimer star_timer((diag_on || LoadBalancing == 5) && is_loc_pg);
+            if (phys_batch.skip_star_handler.empty() ||
+                phys_batch.skip_star_handler[static_cast<std::size_t>(g1)] == 0) {
+              Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
+                                                       dtLevelAbove, TopGridTimeStep);
+            }
+
+            Grids[g1]->GridData->ActiveParticleHandler(
+                Grids[g1]->NextGridNextLevel, level, dtLevelAbove, NumberOfNewActiveParticles[g1]);
+            if (star_timer.active()) {
+              const double dt_st = star_timer.elapsed();
+              if (diag_on) {
+                diag_star_s[static_cast<std::size_t>(g1)] += dt_st;
+              }
+              if (LoadBalancing == 5) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                lb_local_star_thread_sec += dt_st * t_mult_pg;
+              }
+            }
+
+            /* Include shock-finding */
+
+            const enzo::lb::WallTimer diff_timer(LoadBalancing == 5 && is_loc_pg);
+            Grids[g1]->GridData->ShocksHandler();
+
+            /* Compute and apply thermal conduction. */
+            if (IsotropicConduction || AnisotropicConduction) {
+              if (Grids[g1]->GridData->ConductHeat() == FAIL) {
+                enzo::print(stderr, "Error in grid->ConductHeat.\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                loop_status = FAIL;
+              }
+            }
+
+            /* Compute and Apply Cosmic Ray Diffusion and Streaming*/
+            if (CRModel) {
+              if (CRDiffusion == 1) {  // isotropic diffusion
+                if (Grids[g1]->GridData->ComputeCRDiffusion() == FAIL) {
+                  enzo::print(stderr, "Error in grid->ComputeExplicitIsotropicCRDiffusion.\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                  loop_status = FAIL;
+                }
+              } else if (CRDiffusion == 2) {  // anisotripic diffusion
+                if (Grids[g1]->GridData->ComputeAnisotropicCRDiffusion() == FAIL) {
+                  enzo::print(stderr, "Error in grid->ComputeAnisotropicCRDiffusion .\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                  loop_status = FAIL;
+                }
+              }
+              if (CRStreaming) {  // cosmic ray streaming
+                if (Grids[g1]->GridData->ComputeCRStreaming() == FAIL) {
+                  enzo::print(stderr, "Error in grid->ComputeCRStreaming .\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+                  loop_status = FAIL;
+                }
+              }
+            }  // end CRModel if
+            if (diff_timer.active()) {
+              diff_timer.stop_add(host_cell_phys_sec);
+              Grids[g1]->GridData->AddLoadBalanceHostPhysSec(host_cell_phys_sec * t_mult_pg);
+            }
+
+            Grids[g1]->GridData->DeleteParticleAcceleration();
+
+            /* Update current problem time of this subgrid. */
+
+            Grids[g1]->GridData->SetTimeNextTimestep();
+
+            /* If using comoving co-ordinates, do the expansion terms now (batched below on GPU). */
+
+            if (ComovingCoordinates && !defer_comoving_to_level)
+              Grids[g1]->GridData->ComovingExpansionTerms();
+
+            if (pg_all_timer.active()) {
+              const double dt_pg = pg_all_timer.elapsed();
+              Grids[g1]->GridData->AddToCost(0, dt_pg * t_mult_pg);
+              if (diag_on) {
+                diag_phys_s[static_cast<std::size_t>(g1)] += dt_pg;
+              }
+            }
+
+            if (UseMagneticSupernovaFeedback)
+              Grids[g1]->GridData->MagneticSupernovaList.clear();
+          };
+
+          // Execute partitioned physics loop; approximate wall-clock star share
+          // by dividing thread-seconds by `max_threads` for LB5 phase accounting.
+          phys_part.Execute(run_phys_grid, true);
+          if (lb_phys_loop_timer.active()) {
+            const double t_phys_wall = lb_phys_loop_timer.elapsed();
+            const double eff_t =
+                (!enzo::target::gpu_active())
+                    ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
+                    : 1.0;
+            const double t_star_local_wall = lb_local_star_thread_sec / eff_t;
+            t_lb_phys_ap_sec += t_star_local_wall;
+            t_lb_phys_mesh_sec += std::max(0.0, t_phys_wall - t_star_local_wall);
+          }
         }
         // Flush deferred particle mutations, invalidate the star cache if any
         // local grid holds stars, and run deferred GPU comoving expansion.
@@ -1008,20 +1061,32 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       /* If cosmology, then compute grav. potential for output if needed. */
 
-      /* For each grid, delete the GravitatingMassFieldParticles (overlapped with clean_red). */
-
-      enzo_omp::ParallelExceptionGuard exc_guard;
+      /* For each grid, delete the GravitatingMassFieldParticles (overlapped with clean_red).
+         On large-VRAM single-rank GPU runs (outside output steps), retain GMFP device slabs
+         across substeps in the same RebuildHierarchy epoch so DepositRankParticlesToLevel and
+         PrepareGMF2aLevelDevice avoid per-substep slab churn and hit persistent VRAM caches. */
+      bool retain_gmfp_gpu = false;
+      if (enzo::target::gpu_active() && NumberOfProcessors == 1 && !OutputNow) {
+        std::size_t vfree = 0, vtot = 0;
+        if (enzo::device_pool::query_vram_info_cached(0, &vfree, &vtot) &&
+            vtot >= (std::size_t(24) << 30) && vfree >= (std::size_t(8) << 30)) {
+          retain_gmfp_gpu = true;
+        }
+      }
+      if (!retain_gmfp_gpu) {
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (thread_grid_loop) schedule(static)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        exc_guard.run([&]() -> int {
-          Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
-          return SUCCESS;
-        });
-      }
-      if (exc_guard.check_or_rethrow() == FAIL) {
-        return FAIL;
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          exc_guard.run([&]() -> int {
+            Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
+            return SUCCESS;
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
       }
 
       if (UsePoissonDivergenceCleaning != 0) {

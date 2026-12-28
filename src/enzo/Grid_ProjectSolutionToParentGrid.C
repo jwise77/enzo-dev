@@ -145,34 +145,11 @@ struct ProjUnpackDesc {
 //   Stages descriptors, field metadata, and 256-cell tile-offset tables in one
 //   StagingPack upload. Destination slabs in `ProjPairDesc::d_parent` must cover
 //   strictly disjoint parent boxes (or distinct packed send_slab slices).
-void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
-                                    const std::vector<ProjFieldMeta> &h_metas,
-                                    const std::vector<std::int32_t> &h_nbf_toffs,
-                                    const std::vector<std::int32_t> &h_cell_toffs, int level = 0) {
-  const std::size_t nb = h_pairs.size();
-  const std::int32_t total_nbf_tiles = h_nbf_toffs.back();
-  const std::int32_t total_cell_tiles = h_cell_toffs.back();
-  if (nb == 0 || total_cell_tiles <= 0 || total_nbf_tiles <= 0) {
-    return;
-  }
-
-  enzo::staging::StagingPack pack;
-  const auto s_pairs = pack.reserve<ProjPairDesc>(h_pairs);
-  const auto s_metas = pack.reserve<ProjFieldMeta>(h_metas);
-  const auto s_nbf_offs = pack.reserve<std::int32_t>(h_nbf_toffs);
-  const auto s_cell_offs = pack.reserve<std::int32_t>(h_cell_toffs);
-  pack.allocate();
-  pack.copy_in(s_pairs, h_pairs);
-  pack.copy_in(s_metas, h_metas);
-  pack.copy_in(s_nbf_offs, h_nbf_toffs);
-  pack.copy_in(s_cell_offs, h_cell_toffs);
-  pack.upload(level, enzo::target::FieldGroupIndex::kCount);
-
-  const ProjPairDesc *d_pairs = pack.device_ptr(s_pairs);
-  const ProjFieldMeta *d_metas = pack.device_ptr(s_metas);
-  const std::int32_t *d_nbf_offs = pack.device_ptr(s_nbf_offs);
-  const std::int32_t *d_cell_offs = pack.device_ptr(s_cell_offs);
-
+void launch_project_solution_kernels_gpu(const ProjPairDesc *d_pairs, const ProjFieldMeta *d_metas,
+                                         const std::int32_t *d_nbf_offs,
+                                         const std::int32_t *d_cell_offs, std::size_t nb,
+                                         std::int32_t total_nbf_tiles,
+                                         std::int32_t total_cell_tiles) {
   /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 tile-offset pass. */
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_nbf_offs, nb, total_nbf_tiles, [=](std::int32_t p, std::int32_t idx) {
@@ -277,6 +254,152 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
       });
 }
 
+// Associative LRU persistent VRAM epoch cache for ProjectSolutionToParentGridBatch.
+// Eliminates per-call pair descriptor construction, tile offset rebuild, and StagingPack H2D
+// across RebuildHierarchyCycleSkip substeps.
+constexpr int kProjParentCacheSlots = 32;
+
+struct ProjParentLevelCache {
+  bool valid = false;
+  int dev = -1;
+  int npairs = 0;
+  int nbf = 0;
+  std::int32_t total_nbf_tiles = 0;
+  std::int32_t total_cell_tiles = 0;
+  std::uint64_t lru_tick = 0;
+  void *d_meta = nullptr;
+  std::size_t meta_bytes = 0;
+  const ProjPairDesc *d_pairs = nullptr;
+  const ProjFieldMeta *d_metas = nullptr;
+  const std::int32_t *d_nbf_offs = nullptr;
+  const std::int32_t *d_cell_offs = nullptr;
+  std::vector<grid *> parents;
+  std::vector<grid *> subs;
+  std::vector<int> sub_dims;
+  std::vector<int> par_dims;
+  std::vector<FLOAT> sub_le0;
+  std::vector<const Real *> d_child;
+  std::vector<const Real *> d_parent;
+  int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+};
+
+static ProjParentLevelCache g_proj_parent_cache[kProjParentCacheSlots];
+static std::uint64_t g_proj_parent_lru_clock = 0;
+
+void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
+                                    const std::vector<ProjFieldMeta> &h_metas,
+                                    const std::vector<std::int32_t> &h_nbf_toffs,
+                                    const std::vector<std::int32_t> &h_cell_toffs, int level = 0,
+                                    bool store_cache = false, grid *const *Parents = nullptr,
+                                    grid *const *Subgrids = nullptr, int cache_nbf = 0,
+                                    const int *cache_ft = nullptr) {
+  const std::size_t nb = h_pairs.size();
+  const std::int32_t total_nbf_tiles = h_nbf_toffs.back();
+  const std::int32_t total_cell_tiles = h_cell_toffs.back();
+  if (nb == 0 || total_cell_tiles <= 0 || total_nbf_tiles <= 0) {
+    return;
+  }
+
+  enzo::staging::StagingPack pack;
+  const auto s_pairs = pack.reserve<ProjPairDesc>(h_pairs);
+  const auto s_metas = pack.reserve<ProjFieldMeta>(h_metas);
+  const auto s_nbf_offs = pack.reserve<std::int32_t>(h_nbf_toffs);
+  const auto s_cell_offs = pack.reserve<std::int32_t>(h_cell_toffs);
+  pack.allocate();
+  pack.copy_in(s_pairs, h_pairs);
+  pack.copy_in(s_metas, h_metas);
+  pack.copy_in(s_nbf_offs, h_nbf_toffs);
+  pack.copy_in(s_cell_offs, h_cell_toffs);
+
+  if (store_cache && Parents != nullptr && Subgrids != nullptr && cache_ft != nullptr &&
+      cache_nbf > 0 && cache_nbf <= MAX_NUMBER_OF_BARYON_FIELDS &&
+      pack.total_bytes() <= std::size_t(64) * 1024u * 1024u) {
+    const int dev = enzo::target::target_device();
+    const int np = static_cast<int>(nb);
+    int slot = -1;
+    for (int k = 0; k < kProjParentCacheSlots; ++k) {
+      const ProjParentLevelCache &cand = g_proj_parent_cache[k];
+      if (cand.valid && cand.dev == dev && cand.npairs == np && !cand.parents.empty() &&
+          cand.parents[0] == Parents[0] && cand.subs[0] == Subgrids[0]) {
+        slot = k;
+        break;
+      }
+    }
+    if (slot < 0) {
+      for (int k = 0; k < kProjParentCacheSlots; ++k) {
+        if (!g_proj_parent_cache[k].valid) {
+          slot = k;
+          break;
+        }
+      }
+    }
+    if (slot < 0) {
+      slot = 0;
+      for (int k = 1; k < kProjParentCacheSlots; ++k) {
+        if (g_proj_parent_cache[k].lru_tick < g_proj_parent_cache[slot].lru_tick) {
+          slot = k;
+        }
+      }
+    }
+    ProjParentLevelCache &c = g_proj_parent_cache[slot];
+    if (c.d_meta != nullptr) {
+      enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+      c.d_meta = nullptr;
+      c.meta_bytes = 0;
+      c.valid = false;
+    }
+    const std::size_t total_b = pack.total_bytes();
+    void *d_meta = enzo::device_pool::alloc_device_slab(total_b);
+    if (enzo::target::unified_memory_compiled()) {
+      std::memcpy(d_meta, pack.host_base(), total_b);
+    } else {
+      enzo::device_pool::memcpy_h2d(d_meta, pack.host_base(), total_b, level,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
+    auto *base = static_cast<char *>(d_meta);
+    c.d_pairs = reinterpret_cast<const ProjPairDesc *>(base + s_pairs.offset);
+    c.d_metas = reinterpret_cast<const ProjFieldMeta *>(base + s_metas.offset);
+    c.d_nbf_offs = reinterpret_cast<const std::int32_t *>(base + s_nbf_offs.offset);
+    c.d_cell_offs = reinterpret_cast<const std::int32_t *>(base + s_cell_offs.offset);
+    c.d_meta = d_meta;
+    c.meta_bytes = total_b;
+    c.valid = true;
+    c.dev = dev;
+    c.npairs = np;
+    c.nbf = cache_nbf;
+    c.total_nbf_tiles = total_nbf_tiles;
+    c.total_cell_tiles = total_cell_tiles;
+    c.lru_tick = ++g_proj_parent_lru_clock;
+    c.parents.resize(nb);
+    c.subs.resize(nb);
+    c.sub_dims.resize(nb * 3u);
+    c.par_dims.resize(nb * 3u);
+    c.sub_le0.resize(nb);
+    c.d_child.resize(nb);
+    c.d_parent.resize(nb);
+    for (std::size_t i = 0; i < nb; ++i) {
+      c.parents[i] = Parents[i];
+      c.subs[i] = Subgrids[i];
+      c.sub_le0[i] = Subgrids[i]->GetGridLeftEdge(0);
+      c.d_child[i] = h_pairs[i].d_child;
+      c.d_parent[i] = h_pairs[i].d_parent;
+      for (int d = 0; d < 3; ++d) {
+        c.sub_dims[i * 3u + static_cast<std::size_t>(d)] = Subgrids[i]->GetGridDimension(d);
+        c.par_dims[i * 3u + static_cast<std::size_t>(d)] = Parents[i]->GetGridDimension(d);
+      }
+    }
+    std::memcpy(c.ref_ft, cache_ft, static_cast<std::size_t>(cache_nbf) * sizeof(int));
+    launch_project_solution_kernels_gpu(c.d_pairs, c.d_metas, c.d_nbf_offs, c.d_cell_offs, nb,
+                                        total_nbf_tiles, total_cell_tiles);
+    return;
+  }
+
+  pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+  launch_project_solution_kernels_gpu(pack.device_ptr(s_pairs), pack.device_ptr(s_metas),
+                                      pack.device_ptr(s_nbf_offs), pack.device_ptr(s_cell_offs), nb,
+                                      total_nbf_tiles, total_cell_tiles);
+}
+
 }  // namespace
 
 // Batch-project (restrict) active regions of local subgrids onto their parent grids
@@ -310,6 +433,87 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       }
     }
     return SUCCESS;
+  }
+
+  // Fast associative LRU persistent VRAM epoch cache check: skips per-pair host prep,
+  // tile-offset rebuild, and StagingPack H2D when all (parent, subgrid) pairs and device slabs
+  // are unchanged within the current RebuildHierarchy epoch.
+  const int dev = enzo::target::target_device();
+  int cache_slot = -1;
+  for (int k = 0; k < kProjParentCacheSlots; ++k) {
+    const ProjParentLevelCache &cand = g_proj_parent_cache[k];
+    if (cand.valid && cand.dev == dev && cand.npairs == npairs && !cand.parents.empty() &&
+        cand.parents[0] == Parents[0] && cand.subs[0] == Subgrids[0]) {
+      cache_slot = k;
+      break;
+    }
+  }
+  if (cache_slot >= 0) {
+    ProjParentLevelCache &c = g_proj_parent_cache[cache_slot];
+    bool hit = true;
+    for (int idx = 0; idx < npairs; ++idx) {
+      const std::size_t i = static_cast<std::size_t>(idx);
+      grid *par = Parents[idx];
+      grid *sub = Subgrids[idx];
+      if (par != c.parents[i] || sub != c.subs[i] || par == NULL || sub == NULL ||
+          par->CommunicationMethodShouldExit(sub) || sub->ProcessorNumber != MyProcessorNumber ||
+          par->ProcessorNumber != MyProcessorNumber || sub->NumberOfBaryonFields != c.nbf ||
+          sub->GridLeftEdge[0] != c.sub_le0[i] ||
+          sub->GridDimension[0] != c.sub_dims[i * 3u + 0u] ||
+          sub->GridDimension[1] != c.sub_dims[i * 3u + 1u] ||
+          sub->GridDimension[2] != c.sub_dims[i * 3u + 2u] ||
+          par->GridDimension[0] != c.par_dims[i * 3u + 0u] ||
+          par->GridDimension[1] != c.par_dims[i * 3u + 1u] ||
+          par->GridDimension[2] != c.par_dims[i * 3u + 2u]) {
+        hit = false;
+        break;
+      }
+    }
+    if (hit && c.nbf > 0 &&
+        std::memcmp(Subgrids[0]->FieldType, c.ref_ft,
+                    static_cast<std::size_t>(c.nbf) * sizeof(int)) != 0) {
+      hit = false;
+    }
+    if (hit) {
+      grid *prev_par = nullptr;
+      for (int idx = 0; idx < npairs; ++idx) {
+        const std::size_t i = static_cast<std::size_t>(idx);
+        grid *sub = c.subs[i];
+        grid *par = c.parents[i];
+        sub->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        if (par != prev_par) {
+          par->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+          prev_par = par;
+        }
+        if (sub->GetDeviceBaryonSlab() != c.d_child[i] ||
+            par->GetDeviceBaryonSlab() != c.d_parent[i]) {
+          hit = false;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      c.lru_tick = ++g_proj_parent_lru_clock;
+      for (int idx = 0; idx < npairs; ++idx) {
+        grid *sub = c.subs[static_cast<std::size_t>(idx)];
+        grid *par = c.parents[static_cast<std::size_t>(idx)];
+        sub->DebugCheck("ProjectSolutionToParentGrid (before)");
+#ifdef TRANSFER
+        if (sub->RTFieldsDirty || sub->HasRadiation)
+          par->MarkRTFieldsDirty();
+        if (sub->kdissH2IDirty || sub->kdissH2IActiveNonZero)
+          par->MarkKdissH2IDirty();
+#endif
+      }
+      launch_project_solution_kernels_gpu(c.d_pairs, c.d_metas, c.d_nbf_offs, c.d_cell_offs,
+                                          static_cast<std::size_t>(npairs), c.total_nbf_tiles,
+                                          c.total_cell_tiles);
+      for (int idx = 0; idx < npairs; ++idx) {
+        c.parents[static_cast<std::size_t>(idx)]->DebugCheck(
+            "ProjectSolutionToParentGrid (Parent, after)");
+      }
+      return SUCCESS;
+    }
   }
 
   thread_local std::vector<ProjPairDesc> h_pairs;
@@ -486,7 +690,10 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   }
 
   // Step 2: Execute batched GPU restriction and Step 3: verify owned parent grids.
-  run_project_solution_batch_gpu(h_pairs, h_metas, h_nbf_toffs, h_cell_toffs, 0);
+  const bool can_cache = (static_cast<int>(h_pairs.size()) == npairs && have_cached_meta &&
+                          static_cast<int>(h_metas.size()) == cached_nbf);
+  run_project_solution_batch_gpu(h_pairs, h_metas, h_nbf_toffs, h_cell_toffs, 0, can_cache, Parents,
+                                 Subgrids, cached_nbf, cached_ft);
 
   for (int idx = 0; idx < npairs; ++idx) {
     if (Parents[idx] != NULL && Subgrids[idx] != NULL &&

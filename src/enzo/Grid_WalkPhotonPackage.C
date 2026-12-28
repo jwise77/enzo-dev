@@ -139,7 +139,7 @@ std::size_t query_moray_max_rays_per_launch() noexcept {
   constexpr std::size_t kMaxRays = 33554432u;
   std::size_t free_bytes = 0;
   std::size_t total_bytes = 0;
-  if (enzo::device_pool::query_vram_info(&free_bytes, &total_bytes) && free_bytes > 0) {
+  if (enzo::device_pool::query_vram_info_cached(0, &free_bytes, &total_bytes) && free_bytes > 0) {
     // Budget ~20% of free VRAM across ~6 queues (~640 B/ray total SoA footprint).
     const std::size_t est = (free_bytes / 5u) / 640u;
     return std::clamp<std::size_t>(est, kMinRays, kMaxRays);
@@ -223,6 +223,15 @@ struct RTGridCtx {
   grid *const *subgrid_marker = nullptr;
   bool use_thr_buf = false;
   bool all_self_marker = false;
+
+  // Cached int16 field indices populated during parallel Phase 1 so GPU Phase 2 avoids
+  // repeating IdentifyPhysicalQuantities/Species/RT/RPres serially across all grids.
+  std::int16_t f_dens = -1, f_hi = -1, f_hei = -1, f_heii = -1, f_h2i = -1;
+  std::int16_t f_hii = -1, f_hm = -1, f_h2ii = -1, f_de = -1;
+  std::int16_t f_kph0 = -1, f_kph1 = -1, f_kph2 = -1, f_gamma = -1;
+  std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
+  std::int16_t f_rpres0 = -1, f_rpres1 = -1, f_rpres2 = -1;
+  std::int16_t f_ray_seg = -1, f_metal = -1, f_sn_colour = -1, f_fuv_rate = -1;
 };
 
 // 64-byte aligned uninitialized grow-only buffer for per-thread AoS RT tile arenas.
@@ -655,6 +664,7 @@ struct SubgridMarkerDeviceCache {
   LevelCache levels[MAX_DEPTH_OF_HIERARCHY];
   int fid_start[MAX_DEPTH_OF_HIERARCHY] = {};
   int total_grids_cached = 0;
+  std::uint64_t step_sig = 0;
 
   void Release() noexcept {
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l)
@@ -729,6 +739,14 @@ struct SubgridMarkerDeviceCache {
       lc.cached_sig = sig;
       lc.cached_dev = dev;
     }
+
+    std::uint64_t csig = mix_u64(0x9e3779b97f4a7c15ull, static_cast<std::uint64_t>(total_grids));
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      csig = mix_u64(csig, static_cast<std::uint64_t>(nGrids[l]));
+      csig = mix_u64(csig, levels[l].cached_epoch);
+      csig = mix_u64(csig, levels[l].cached_sig);
+    }
+    step_sig = csig;
   }
 
   // Read-only cache lookup for flat grid fid's SubgridMarkerFlatID device state and
@@ -752,6 +770,119 @@ struct SubgridMarkerDeviceCache {
     out_all_self = st;
     out_d_ptr =
         (st == enzo_rt::kSubgridMarkerHasSlab) ? lc.d_ptr[static_cast<std::size_t>(k)] : nullptr;
+  }
+
+  // Coalesced batch materialization for multiple lazily-requested grids: scans self-only grids
+  // in parallel across host cores, packs all non-self grids per level into ONE contiguous host
+  // staging buffer, and uploads ONE contiguous device slab per level instead of N per-grid H2Ds.
+  void EnsureGridsBatch(const std::vector<int> &fids, const std::vector<RTGridCtx> &grid_ctx,
+                        enzo_rt::RTDeviceGridCtx *h_dctx_arr) {
+    if (fids.empty()) {
+      return;
+    }
+    if (fids.size() == 1u) {
+      const int fid = fids[0];
+      EnsureGrid(fid, grid_ctx[fid], h_dctx_arr[fid].all_self_marker,
+                 h_dctx_arr[fid].d_subgrid_marker);
+      return;
+    }
+
+    const int nf = static_cast<int>(fids.size());
+    std::vector<std::uint8_t> need_slab(static_cast<std::size_t>(nf), 0u);
+
+#ifdef _OPENMP
+#pragma omp parallel for if (nf >= 16) schedule(dynamic, 4)
+#endif
+    for (int i = 0; i < nf; ++i) {
+      const int fid = fids[static_cast<std::size_t>(i)];
+      const RTGridCtx &ctx = grid_ctx[fid];
+      if (total_grids_cached <= 1 || !ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
+          ctx.subgrid_marker == nullptr || ctx.level < 0 || ctx.level >= MAX_DEPTH_OF_HIERARCHY) {
+        continue;
+      }
+      const LevelCache &lc = levels[ctx.level];
+      const int k = fid - fid_start[ctx.level];
+      if (k < 0 || k >= static_cast<int>(lc.cached_state.size()) ||
+          lc.cached_state[static_cast<std::size_t>(k)] != enzo_rt::kSubgridMarkerUnknownLazy) {
+        continue;
+      }
+      grid *const g = ctx.g;
+      grid *const *const sm = ctx.subgrid_marker;
+      bool self_only = true;
+      for (int c = 0; c < ctx.size; ++c) {
+        if (sm[c] != g) {
+          self_only = false;
+          break;
+        }
+      }
+      need_slab[static_cast<std::size_t>(i)] = self_only ? 1u : 2u;
+    }
+
+    struct PendingSmUpload {
+      int fid = 0;
+      int k = 0;
+      std::size_t byte_off = 0;
+      int size = 0;
+    };
+    std::vector<PendingSmUpload> by_level[MAX_DEPTH_OF_HIERARCHY];
+    std::size_t level_bytes[MAX_DEPTH_OF_HIERARCHY] = {};
+
+    for (int i = 0; i < nf; ++i) {
+      const int fid = fids[static_cast<std::size_t>(i)];
+      const RTGridCtx &ctx = grid_ctx[fid];
+      const std::uint8_t tag = need_slab[static_cast<std::size_t>(i)];
+      if (tag == 0u) {
+        LookupGrid(fid, ctx, h_dctx_arr[fid].all_self_marker, h_dctx_arr[fid].d_subgrid_marker);
+        continue;
+      }
+      LevelCache &lc = levels[ctx.level];
+      const int k = fid - fid_start[ctx.level];
+      if (tag == 1u) {
+        lc.cached_state[static_cast<std::size_t>(k)] = enzo_rt::kSubgridMarkerAllSelf;
+        lc.d_ptr[static_cast<std::size_t>(k)] = nullptr;
+        h_dctx_arr[fid].all_self_marker = enzo_rt::kSubgridMarkerAllSelf;
+        h_dctx_arr[fid].d_subgrid_marker = nullptr;
+      } else {
+        const std::size_t off = enzo::staging::align128(level_bytes[ctx.level]);
+        by_level[ctx.level].push_back(PendingSmUpload{fid, k, off, ctx.size});
+        level_bytes[ctx.level] = off + static_cast<std::size_t>(ctx.size) * sizeof(std::int32_t);
+      }
+    }
+
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      const auto &items = by_level[l];
+      if (items.empty()) {
+        continue;
+      }
+      const std::size_t total_bytes = enzo::staging::align128(level_bytes[l]);
+      auto *h_slab = static_cast<char *>(enzo::device_pool::alloc_host_slab(total_bytes));
+      const int ni = static_cast<int>(items.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (ni >= 8) schedule(dynamic, 4)
+#endif
+      for (int ii = 0; ii < ni; ++ii) {
+        const PendingSmUpload &it = items[static_cast<std::size_t>(ii)];
+        grid *const *const sm = grid_ctx[it.fid].subgrid_marker;
+        auto *dst = reinterpret_cast<std::int32_t *>(h_slab + it.byte_off);
+        for (int c = 0; c < it.size; ++c) {
+          dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
+        }
+      }
+      void *d_slab = enzo::device_pool::alloc_device_slab(total_bytes);
+      enzo::device_pool::memcpy_h2d(d_slab, h_slab, total_bytes, l,
+                                    enzo::target::FieldGroupIndex::kRtFields);
+      enzo::device_pool::free_host_slab(h_slab, total_bytes);
+      LevelCache &lc = levels[l];
+      lc.slabs.emplace_back(d_slab, total_bytes);
+      auto *d_base = static_cast<char *>(d_slab);
+      for (const PendingSmUpload &it : items) {
+        const auto *d_typed = reinterpret_cast<const std::int32_t *>(d_base + it.byte_off);
+        lc.cached_state[static_cast<std::size_t>(it.k)] = enzo_rt::kSubgridMarkerHasSlab;
+        lc.d_ptr[static_cast<std::size_t>(it.k)] = d_typed;
+        h_dctx_arr[it.fid].all_self_marker = enzo_rt::kSubgridMarkerHasSlab;
+        h_dctx_arr[it.fid].d_subgrid_marker = d_typed;
+      }
+    }
   }
 
   // Lazily scan flat grid fid's host SubgridMarker array on first photon entry; marks
@@ -801,18 +932,17 @@ struct SubgridMarkerDeviceCache {
       return;
     }
 
-    // Pack int32 flat IDs into a pooled staging buffer and upload once to VRAM.
+    // Pack int32 flat IDs into a pooled pinned host buffer and upload once to VRAM
+    // (avoids allocating and discarding a duplicate unused StagingPack GPU slab per grid).
     const std::size_t bytes = static_cast<std::size_t>(ctx.size) * sizeof(std::int32_t);
-    enzo::staging::StagingPack stage;
-    const auto sl = stage.reserve<std::int32_t>(static_cast<std::size_t>(ctx.size));
-    stage.allocate();
-    std::int32_t *dst = stage.host_ptr(sl);
+    auto *dst = static_cast<std::int32_t *>(enzo::device_pool::alloc_host_slab(bytes));
     for (int c = 0; c < ctx.size; ++c) {
       dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
     }
     void *d_ptr_raw = enzo::device_pool::alloc_device_slab(bytes);
     enzo::device_pool::memcpy_h2d(d_ptr_raw, dst, bytes, ctx.level,
                                   enzo::target::FieldGroupIndex::kRtFields);
+    enzo::device_pool::free_host_slab(dst, bytes);
     lc.slabs.emplace_back(d_ptr_raw, bytes);
     const auto *d_typed = reinterpret_cast<const std::int32_t *>(d_ptr_raw);
     lc.cached_state[static_cast<std::size_t>(k)] = enzo_rt::kSubgridMarkerHasSlab;
@@ -905,6 +1035,10 @@ double grid::GetLastRTWalkComputeSec() noexcept {
   return g_last_rt_walk_compute_sec;
 }
 
+namespace enzo::rt {
+bool g_last_moray_step_ionizing_only = false;
+}  // namespace enzo::rt
+
 namespace {
 
 // Step-invariant units, flattened global grid descriptors, overlay handles, and
@@ -930,6 +1064,7 @@ struct MorayTransportStepCtx {
   FLOAT SplitWithinRadius = FLOAT(2.0);
   Real DomainWidth[MAX_DIMENSION] = {};
   double rp_unit_denom = 1.0;
+  Real level_min_flux[MAX_DEPTH_OF_HIERARCHY] = {};
 
   // Feature flags and sparse tile accumulator slot layout.
   bool track_ifront = false;
@@ -1014,6 +1149,8 @@ struct MorayGpuTransportState {
   std::size_t ifront_total_bytes = 0;
   std::size_t aux_temp_bytes = 0;
   void *d_ifront_slab = nullptr;
+  bool ifront_is_persistent = false;
+  bool *ifront_dirty_flag = nullptr;
   void *d_aux_temp_slab = nullptr;
 
   std::vector<enzo_rt::RTDeviceGridCtx> h_dctx;
@@ -1022,6 +1159,9 @@ struct MorayGpuTransportState {
   enzo::staging::Slice<enzo_rt::RTDeviceGridCtx> sl_dctx{};
   enzo_rt::MorayStepParams *d_prm = nullptr;
   enzo_rt::RTDeviceGridCtx *d_grid_ctx = nullptr;
+  enzo_rt::RTDeviceGridCtx *h_dctx_pinned_cache = nullptr;
+  bool using_cached_dctx = false;
+  bool track_ray_seg = true;
 
   enzo::staging::StagingPack ctrl_pack;
   enzo::staging::Slice<std::int32_t> sl_cnt{};
@@ -1048,9 +1188,13 @@ struct MorayGpuTransportState {
       aux_temp_bytes = 0;
     }
     if (d_ifront_slab != nullptr) {
-      enzo::device_pool::free_device_slab(d_ifront_slab, ifront_total_bytes);
+      if (!ifront_is_persistent) {
+        enzo::device_pool::free_device_slab(d_ifront_slab, ifront_total_bytes);
+      }
       d_ifront_slab = nullptr;
       ifront_total_bytes = 0;
+      ifront_is_persistent = false;
+      ifront_dirty_flag = nullptr;
     }
     if (d_ss_slab != nullptr) {
       enzo::device_pool::free_device_slab(d_ss_slab, ss_slab_bytes);
@@ -1086,7 +1230,12 @@ struct MorayTransportPhaseAccess {
   // Synchronize `NumberOfPhotonPackages` on all local primary (non-secondary-replica)
   // grids after transport and Tier-2 replica fan-in complete.
   static void SyncPrimaryGridPhotonCounts(const MorayTransportStepCtx &step) noexcept {
-    for (int fid : step.local_fids) {
+    const int nloc = static_cast<int>(step.local_fids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc >= 256) schedule(static)
+#endif
+    for (int i = 0; i < nloc; ++i) {
+      const int fid = step.local_fids[static_cast<std::size_t>(i)];
       const RTGridCtx &ctx = step.grid_ctx[fid];
       if (!ctx.is_secondary_replica) {
         grid *g = ctx.g;
@@ -1250,6 +1399,7 @@ struct MorayTransportPhaseAccess {
                     : MinimumMassForRefinement[gmethod] *
                           enzo::pow(RefineBy, lvl * MinimumMassForRefinementLevelExponent[gmethod]);
       level_min_flux[lvl] = mf * flux_scale;
+      step.level_min_flux[lvl] = level_min_flux[lvl];
     }
 
     // Step 4: Flatten all global grids (local + remote) and precompute RTGridCtx once.
@@ -1309,9 +1459,21 @@ struct MorayTransportPhaseAccess {
     step.local_fids.clear();
     step.local_valid_fids.clear();
     {
-      int fid = 0;
+      int level_base[MAX_DEPTH_OF_HIERARCHY] = {};
+      int fid_cursor = 0;
       for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
-        for (int gi = 0; gi < nGrids[lvl]; gi++, fid++) {
+        level_base[lvl] = fid_cursor;
+        fid_cursor += nGrids[lvl];
+      }
+      const bool all_local_single_rank = (NumberOfProcessors == 1 && !overlay_active);
+      for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+        const int nl = nGrids[lvl];
+        const int base = level_base[lvl];
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && nl >= 256) schedule(static)
+#endif
+        for (int gi = 0; gi < nl; gi++) {
+          const int fid = base + gi;
           HierarchyEntry *he = Grids[lvl][gi];
           grid *g = he->GridData;
           g->RTGridFlatID = fid;
@@ -1326,12 +1488,79 @@ struct MorayTransportPhaseAccess {
           ctx.is_local = (g->ProcessorNumber == MyProcessorNumber) || ctx.is_secondary_replica;
           ctx.all_self_marker = (he->NextGridNextLevel == NULL);
           ctx.valid = false;
-          if (ctx.is_local) {
-            step.local_fids.push_back(fid);
-            if (g->ProcessorNumber == MyProcessorNumber) {
-              g->SetRTRaySegmentsLastStep(0);
-            }
+          if (g->ProcessorNumber == MyProcessorNumber) {
+            g->SetRTRaySegmentsLastStep(0);
           }
+        }
+      }
+      if (all_local_single_rank) {
+        step.local_fids.resize(static_cast<std::size_t>(total_grids));
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && total_grids >= 1024) schedule(static)
+#endif
+        for (int fid = 0; fid < total_grids; ++fid) {
+          step.local_fids[static_cast<std::size_t>(fid)] = fid;
+        }
+      } else {
+        step.local_fids.reserve(static_cast<std::size_t>(total_grids));
+        for (int fid = 0; fid < total_grids; ++fid) {
+          if (grid_ctx[fid].is_local) {
+            step.local_fids.push_back(fid);
+          }
+        }
+      }
+
+      // Pre-resolve common baryon/species/RT/rpres field indices once from the first
+      // primary local grid so 37k-grid parallel setup avoids 4x linear FieldType scans per grid.
+      struct RefRTFieldLayout {
+        bool valid = false;
+        int nbf = 0;
+        int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        int DensNum = -1, DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1;
+        int HMNum = -1, H2INum = -1, H2IINum = -1;
+        int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1;
+        int kdissH2INum = -1, kphHMNum = -1, kdissH2IINum = -1;
+        int RPresNum1 = -1, RPresNum2 = -1, RPresNum3 = -1;
+        int f_met = -1, f_snc = -1, f_fuv = -1, rs_num = -1;
+      };
+      RefRTFieldLayout ref_fl;
+      if (MultiSpecies >= 1) {
+        for (int fid : step.local_fids) {
+          const RTGridCtx &c0 = grid_ctx[fid];
+          grid *g0 = c0.g;
+          if (!c0.is_local || c0.is_secondary_replica || g0 == nullptr || g0->GridRank != 3 ||
+              g0->NumberOfBaryonFields <= 0 ||
+              g0->NumberOfBaryonFields > MAX_NUMBER_OF_BARYON_FIELDS) {
+            continue;
+          }
+          int GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+          if (g0->IdentifyPhysicalQuantities(ref_fl.DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
+                                             TENum) == FAIL) {
+            break;
+          }
+          int HeIIINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+          g0->IdentifySpeciesFields(ref_fl.DeNum, ref_fl.HINum, ref_fl.HIINum, ref_fl.HeINum,
+                                    ref_fl.HeIINum, HeIIINum, ref_fl.HMNum, ref_fl.H2INum,
+                                    ref_fl.H2IINum, DINum, DIINum, HDINum);
+          g0->IdentifyRadiativeTransferFields(ref_fl.kphHINum, ref_fl.gammaNum, ref_fl.kphHeINum,
+                                              ref_fl.kphHeIINum, ref_fl.kdissH2INum,
+                                              ref_fl.kphHMNum, ref_fl.kdissH2IINum);
+          if (fuv_ray_active) {
+            ref_fl.f_met = FindField(Metallicity, g0->FieldType, g0->NumberOfBaryonFields);
+            ref_fl.f_snc = FindField(SNColour, g0->FieldType, g0->NumberOfBaryonFields);
+            ref_fl.f_fuv = FindField(FUVRate, g0->FieldType, g0->NumberOfBaryonFields);
+          }
+          if (RadiationPressure) {
+            g0->IdentifyRadiationPressureFields(ref_fl.RPresNum1, ref_fl.RPresNum2,
+                                                ref_fl.RPresNum3);
+          }
+          if (RadiativeTransferOutputRaySegments) {
+            ref_fl.rs_num = FindField(RaySegments, g0->FieldType, g0->NumberOfBaryonFields);
+          }
+          ref_fl.nbf = g0->NumberOfBaryonFields;
+          std::memcpy(ref_fl.ft, g0->FieldType, static_cast<std::size_t>(ref_fl.nbf) * sizeof(int));
+          ref_fl.valid = true;
+          break;
         }
       }
 
@@ -1401,6 +1630,12 @@ struct MorayTransportPhaseAccess {
         ctx.fuv_rate = nullptr;
         ctx.ray_segments = nullptr;
         ctx.subgrid_marker = nullptr;
+        ctx.f_dens = ctx.f_hi = ctx.f_hei = ctx.f_heii = ctx.f_h2i = -1;
+        ctx.f_hii = ctx.f_hm = ctx.f_h2ii = ctx.f_de = -1;
+        ctx.f_kph0 = ctx.f_kph1 = ctx.f_kph2 = ctx.f_gamma = -1;
+        ctx.f_kdissH2I = ctx.f_kphHM = ctx.f_kdissH2II = -1;
+        ctx.f_rpres0 = ctx.f_rpres1 = ctx.f_rpres2 = -1;
+        ctx.f_ray_seg = ctx.f_metal = ctx.f_sn_colour = ctx.f_fuv_rate = -1;
 
         // Bind Tier-2 secondary replica views on CPU; GPU binds device slabs in Phase 2.
         if (ctx.is_secondary_replica) {
@@ -1438,27 +1673,73 @@ struct MorayTransportPhaseAccess {
           return;
         }
 
-        // Resolve physical, species, and RT baryon field indices on primary local grids.
+        // Resolve physical, species, and RT baryon field indices on primary local grids
+        // (O(1) signature match against ref_fl avoids 4x linear FieldType scans on 37k grids).
         if (g->NumberOfBaryonFields == 0) {
           return;
         }
 
-        int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-        if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-            FAIL) {
-          ctx_err.store(1, std::memory_order_relaxed);
-          return;
-        }
-        int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-            H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-        g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                 H2IINum, DINum, DIINum, HDINum);
+        const bool use_ref = (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
+                              std::memcmp(g->FieldType, ref_fl.ft,
+                                          static_cast<std::size_t>(ref_fl.nbf) * sizeof(int)) == 0);
+        int DensNum = 0, DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0;
+        int HMNum = 0, H2INum = 0, H2IINum = 0;
         int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0,
             kphHMNum = 0, kdissH2IINum = 0;
-        g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                           kphHMNum, kdissH2IINum);
+        if (use_ref) {
+          DensNum = ref_fl.DensNum;
+          DeNum = ref_fl.DeNum;
+          HINum = ref_fl.HINum;
+          HIINum = ref_fl.HIINum;
+          HeINum = ref_fl.HeINum;
+          HeIINum = ref_fl.HeIINum;
+          HMNum = ref_fl.HMNum;
+          H2INum = ref_fl.H2INum;
+          H2IINum = ref_fl.H2IINum;
+          kphHINum = ref_fl.kphHINum;
+          gammaNum = ref_fl.gammaNum;
+          kphHeINum = ref_fl.kphHeINum;
+          kphHeIINum = ref_fl.kphHeIINum;
+          kdissH2INum = ref_fl.kdissH2INum;
+          kphHMNum = ref_fl.kphHMNum;
+          kdissH2IINum = ref_fl.kdissH2IINum;
+        } else {
+          int GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+          if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
+              FAIL) {
+            ctx_err.store(1, std::memory_order_relaxed);
+            return;
+          }
+          int HeIIINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+          g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                   H2IINum, DINum, DIINum, HDINum);
+          g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                             kphHMNum, kdissH2IINum);
+        }
 
         // Bind read-only species pointers and rate/FUV/radiation-pressure output pointers.
+        ctx.f_dens = static_cast<std::int16_t>(DensNum);
+        ctx.f_hi = static_cast<std::int16_t>(HINum);
+        ctx.f_hei = static_cast<std::int16_t>(HeINum);
+        ctx.f_heii = static_cast<std::int16_t>(HeIINum);
+        ctx.f_h2i = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2INum) : -1;
+        ctx.f_hii = static_cast<std::int16_t>(HIINum);
+        ctx.f_hm = (MultiSpecies > 1) ? static_cast<std::int16_t>(HMNum) : -1;
+        ctx.f_h2ii = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2IINum) : -1;
+        ctx.f_de = static_cast<std::int16_t>(DeNum);
+        ctx.f_kph0 = static_cast<std::int16_t>(kphHINum);
+        ctx.f_kph1 =
+            (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeINum) : -1;
+        ctx.f_kph2 =
+            (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeIINum) : -1;
+        ctx.f_gamma = static_cast<std::int16_t>(gammaNum);
+        ctx.f_kdissH2I =
+            (MultiSpecies > 1 && kdissH2INum >= 0) ? static_cast<std::int16_t>(kdissH2INum) : -1;
+        ctx.f_kphHM =
+            (MultiSpecies > 1 && kphHMNum >= 0) ? static_cast<std::int16_t>(kphHMNum) : -1;
+        ctx.f_kdissH2II =
+            (MultiSpecies > 1 && kdissH2IINum >= 0) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
+
         ctx.density = g->BaryonField[DensNum];
         ctx.fields[HIField] = g->BaryonField[HINum];
         ctx.fields[HeIField] = g->BaryonField[HeINum];
@@ -1479,9 +1760,15 @@ struct MorayTransportPhaseAccess {
         ctx.kdissH2II =
             (MultiSpecies > 1 && kdissH2IINum >= 0) ? g->BaryonField[kdissH2IINum] : NULL;
         if (fuv_ray_active) {
-          const int f_met = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
-          const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
-          const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+          const int f_met = use_ref ? ref_fl.f_met
+                                    : FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+          const int f_snc =
+              use_ref ? ref_fl.f_snc : FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+          const int f_fuv =
+              use_ref ? ref_fl.f_fuv : FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+          ctx.f_metal = (f_met >= 0) ? static_cast<std::int16_t>(f_met) : -1;
+          ctx.f_sn_colour = (f_snc >= 0) ? static_cast<std::int16_t>(f_snc) : -1;
+          ctx.f_fuv_rate = (f_fuv >= 0) ? static_cast<std::int16_t>(f_fuv) : -1;
           ctx.metal = (f_met >= 0) ? g->BaryonField[f_met] : NULL;
           ctx.sn_colour = (f_snc >= 0) ? g->BaryonField[f_snc] : NULL;
           ctx.fuv_rate = (f_fuv >= 0) ? g->BaryonField[f_fuv] : NULL;
@@ -1489,14 +1776,26 @@ struct MorayTransportPhaseAccess {
 
         if (RadiationPressure) {
           int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
-          g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+          if (use_ref) {
+            RPresNum1 = ref_fl.RPresNum1;
+            RPresNum2 = ref_fl.RPresNum2;
+            RPresNum3 = ref_fl.RPresNum3;
+          } else {
+            g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+          }
+          ctx.f_rpres0 = static_cast<std::int16_t>(RPresNum1);
+          ctx.f_rpres1 = static_cast<std::int16_t>(RPresNum2);
+          ctx.f_rpres2 = static_cast<std::int16_t>(RPresNum3);
           ctx.rpres[0] = g->BaryonField[RPresNum1];
           ctx.rpres[1] = g->BaryonField[RPresNum2];
           ctx.rpres[2] = g->BaryonField[RPresNum3];
         }
         // Bind optional ray-segment diagnostic, H2-shielding, Compton, and H2II lookup fields.
         if (RadiativeTransferOutputRaySegments) {
-          const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
+          const int rs_num = use_ref
+                                 ? ref_fl.rs_num
+                                 : FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
+          ctx.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
           ctx.ray_segments = (rs_num >= 0) ? g->BaryonField[rs_num] : NULL;
         }
         if (RadiativeTransferH2ShieldType == 1) {
@@ -1637,7 +1936,6 @@ struct MorayTransportPhaseAccess {
     const Real *DomainWidth = step.DomainWidth;
     const double rp_unit_denom = step.rp_unit_denom;
     const bool track_ifront = step.track_ifront;
-    const bool fuv_ray_active = step.fuv_ray_active;
     const double fuv_code_factor = step.fuv_code_factor;
     const Real h_mass_frac = step.h_mass_frac;
     // Bind table, overlay, and staged GPU buffer references for this transport step.
@@ -1660,12 +1958,16 @@ struct MorayTransportPhaseAccess {
     auto &ctrl_pack = gpu.ctrl_pack;
 
     // Step 1: Optional H2-shielding / Compton temperature flags (eager residency only when
-    // needed).
+    // needed). Parallelize across threads when lazy_baryons is true (no H2D/alloc occurs
+    // for already device-valid grids; only per-grid mutex state update).
     const bool need_h2sh_dev =
         (RadiativeTransferH2ShieldType == 1 && MorayCanComputeTempOnDevice());
     const bool need_comp_dev = (RadiationXRayComptonHeating && MorayCanComputeTempOnDevice());
     const bool lazy_baryons = !(need_h2sh_dev || need_comp_dev);
     grid_dev_ready.assign(static_cast<std::size_t>(total_grids), 0);
+#ifdef _OPENMP
+#pragma omp parallel for if (lazy_baryons && total_grids >= 64) schedule(static)
+#endif
     for (int fid = 0; fid < total_grids; fid++) {
       if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
         continue;
@@ -1741,6 +2043,10 @@ struct MorayTransportPhaseAccess {
 #endif
     prm.ray_table =
         enzo_rt::HealpixRayTableDeviceCache::Instance().EnsureOnDevice(ray_table, RaysPerCell);
+    for (int lvl = 0;
+         lvl < MAX_DEPTH_OF_HIERARCHY && lvl < enzo_rt::MorayStepParams::kMaxMorayLevels; ++lvl) {
+      prm.level_min_flux[lvl] = step.level_min_flux[lvl];
+    }
 
     // Step 3: Cached or one-shot SuperSourceTable device view (0 H2D bytes on substeps 2..K_sub!)
     d_ss_slab = nullptr;
@@ -1833,11 +2139,50 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Allocate zeroed device I-front mask slab and optional auxiliary temperature slab.
+    // Persistent grow-only device I-front mask slab (cleaned in-place during
+    // ReduceMorayIfrontMaxDevice so steady-state RT steps skip 358 MiB zeroing/alloc
+    // AND keep d_ifront_mask pointers stable for MorayDeviceGridCtxCache!).
+    struct PersistentIfrontSlab {
+      void *d_ptr = nullptr;
+      std::size_t cap = 0;
+      int dev = -1;
+      bool dirty = true;
+      ~PersistentIfrontSlab() = default;
+    };
+    static PersistentIfrontSlab s_ifront_cache;
+
     d_ifront_slab = nullptr;
+    gpu.ifront_is_persistent = false;
+    gpu.ifront_dirty_flag = nullptr;
     if (ifront_total_bytes > 0) {
-      d_ifront_slab = enzo::device_pool::alloc_device_slab(ifront_total_bytes);
-      enzo::device_pool::zero_device_slab(d_ifront_slab, ifront_total_bytes);
+      if (!step.overlay_active) {
+        const int cur_if_dev = enzo::target::target_device();
+        if (s_ifront_cache.d_ptr == nullptr || s_ifront_cache.cap < ifront_total_bytes ||
+            s_ifront_cache.dev != cur_if_dev) {
+          if (s_ifront_cache.d_ptr != nullptr) {
+            enzo::device_pool::free_device_slab(s_ifront_cache.d_ptr, s_ifront_cache.cap);
+            s_ifront_cache.d_ptr = nullptr;
+            s_ifront_cache.cap = 0;
+          }
+          const std::size_t alloc_bytes =
+              enzo::staging::align128(ifront_total_bytes + ifront_total_bytes / 4u);
+          s_ifront_cache.d_ptr = enzo::device_pool::alloc_device_slab(alloc_bytes);
+          enzo::device_pool::zero_device_slab(s_ifront_cache.d_ptr, alloc_bytes);
+          s_ifront_cache.cap = alloc_bytes;
+          s_ifront_cache.dev = cur_if_dev;
+          s_ifront_cache.dirty = false;
+        } else if (s_ifront_cache.dirty) {
+          enzo::device_pool::zero_device_slab(s_ifront_cache.d_ptr, ifront_total_bytes);
+          s_ifront_cache.dirty = false;
+        }
+        s_ifront_cache.dirty = true;
+        d_ifront_slab = s_ifront_cache.d_ptr;
+        gpu.ifront_is_persistent = true;
+        gpu.ifront_dirty_flag = &s_ifront_cache.dirty;
+      } else {
+        d_ifront_slab = enzo::device_pool::alloc_device_slab(ifront_total_bytes);
+        enzo::device_pool::zero_device_slab(d_ifront_slab, ifront_total_bytes);
+      }
     }
 
     d_aux_temp_slab = nullptr;
@@ -2039,11 +2384,53 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Step 5: Build compact RTDeviceGridCtx descriptors (geometry & dx0 on all total_grids).
-    h_dctx.assign(static_cast<std::size_t>(total_grids), enzo_rt::RTDeviceGridCtx{});
-    for (int fid = 0; fid < total_grids; fid++) {
+    // Step 5 & 6: Per-level incremental VRAM-resident RTDeviceGridCtx cache keyed by each AMR
+    // level's topology signature & SubgridMarker epoch. When fine levels (L6-L12, ~400 grids)
+    // rebuild between RT substeps, coarse levels (L0-L5, ~36,800 grids) remain 100% resident in
+    // VRAM and only the changed fine tail (~128 KiB vs 12 MiB) is rebuilt and uploaded!
+    struct MorayDeviceGridCtxCache {
+      int cached_dev = -1;
+      int cached_nGrids0 = 0;
+      void *cached_ifront_slab = nullptr;
+      int cached_lvl_n[MAX_DEPTH_OF_HIERARCHY] = {};
+      int cached_lvl_start[MAX_DEPTH_OF_HIERARCHY] = {};
+      std::uint64_t cached_lvl_sig[MAX_DEPTH_OF_HIERARCHY] = {};
+      std::uint64_t cached_lvl_epoch[MAX_DEPTH_OF_HIERARCHY] = {};
+      std::size_t slab_bytes = 0;
+      void *d_slab = nullptr;
+      void *h_slab = nullptr;
+      ~MorayDeviceGridCtxCache() = default;
+
+      void Release() noexcept {
+        if (d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(d_slab, slab_bytes);
+          d_slab = nullptr;
+        }
+        if (h_slab != nullptr) {
+          enzo::device_pool::free_host_slab(h_slab, slab_bytes);
+          h_slab = nullptr;
+        }
+        slab_bytes = 0;
+        cached_dev = -1;
+        cached_nGrids0 = 0;
+        cached_ifront_slab = nullptr;
+        for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          cached_lvl_n[l] = 0;
+          cached_lvl_start[l] = 0;
+          cached_lvl_sig[l] = 0;
+          cached_lvl_epoch[l] = 0;
+        }
+      }
+    };
+    static MorayDeviceGridCtxCache g_dctx_cache;
+
+    const bool can_cache_dctx =
+        (!step.overlay_active && d_aux_temp_slab == nullptr && total_grids > 0);
+    const int cur_dev = enzo::target::target_device();
+
+    auto populate_dctx_entry = [&](int fid, enzo_rt::RTDeviceGridCtx &dc) {
       const RTGridCtx &ctx = grid_ctx[fid];
-      enzo_rt::RTDeviceGridCtx &dc = h_dctx[fid];
+      dc = enzo_rt::RTDeviceGridCtx{};
       dc.level = static_cast<std::int32_t>(ctx.level);
       dc.grid_num = static_cast<std::int32_t>(ctx.grid_num);
       dc.proc = static_cast<std::int32_t>(ctx.proc);
@@ -2068,9 +2455,9 @@ struct MorayTransportPhaseAccess {
       dc.Volume_inv = ctx.Volume_inv;
       dc.Area_inv = ctx.Area_inv;
       dc.MinimumPhotonFlux = ctx.MinimumPhotonFlux;
-      // Bind periodic flag, Tier-2 replica view, baryon slab, lazy marker, and aux pointers.
-      if (!ctx.is_local || !ctx.valid)
-        continue;
+      if (!ctx.is_local || !ctx.valid) {
+        return;
+      }
 
       grid *g = ctx.g;
       dc.periodic_allowed = (g->GravityBoundaryType != SubGridIsolated && nGrids0 == 1) ? 1 : 0;
@@ -2078,7 +2465,7 @@ struct MorayTransportPhaseAccess {
         if (!rt_overlay.BindSecondaryReplicaGPU(fid, dc)) {
           dc.valid = 0;
         }
-        continue;
+        return;
       }
 
       dc.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
@@ -2096,76 +2483,185 @@ struct MorayTransportPhaseAccess {
             reinterpret_cast<const Real *>(static_cast<char *>(d_aux_temp_slab) + comp_off[fid]);
       }
 
-      // Lookup baryon, species, and RT field indices stored as compact int16 slab offsets.
-      int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-      g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
-      int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-          H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-      g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                               H2IINum, DINum, DIINum, HDINum);
-      int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
-          kdissH2IINum = 0;
-      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                         kphHMNum, kdissH2IINum);
+      dc.f_dens = ctx.f_dens;
+      dc.f_hi = ctx.f_hi;
+      dc.f_hei = ctx.f_hei;
+      dc.f_heii = ctx.f_heii;
+      dc.f_h2i = ctx.f_h2i;
+      dc.f_hii = ctx.f_hii;
+      dc.f_hm = ctx.f_hm;
+      dc.f_h2ii = ctx.f_h2ii;
+      dc.f_de = ctx.f_de;
+      dc.f_kph0 = ctx.f_kph0;
+      dc.f_kph1 = ctx.f_kph1;
+      dc.f_kph2 = ctx.f_kph2;
+      dc.f_gamma = ctx.f_gamma;
+      dc.f_kdissH2I = ctx.f_kdissH2I;
+      dc.f_kphHM = ctx.f_kphHM;
+      dc.f_kdissH2II = ctx.f_kdissH2II;
+      dc.f_rpres0 = ctx.f_rpres0;
+      dc.f_rpres1 = ctx.f_rpres1;
+      dc.f_rpres2 = ctx.f_rpres2;
+      dc.f_ray_seg = ctx.f_ray_seg;
+      dc.f_metal = ctx.f_metal;
+      dc.f_sn_colour = ctx.f_sn_colour;
+      dc.f_fuv_rate = ctx.f_fuv_rate;
+    };
 
-      dc.f_dens = static_cast<std::int16_t>(DensNum);
-      dc.f_hi = static_cast<std::int16_t>(HINum);
-      dc.f_hei = static_cast<std::int16_t>(HeINum);
-      dc.f_heii = static_cast<std::int16_t>(HeIINum);
-      dc.f_h2i = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2INum) : -1;
-      dc.f_hii = static_cast<std::int16_t>(HIINum);
-      dc.f_hm = (MultiSpecies > 1) ? static_cast<std::int16_t>(HMNum) : -1;
-      dc.f_h2ii = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2IINum) : -1;
-      dc.f_de = static_cast<std::int16_t>(DeNum);
-      dc.f_kph0 = static_cast<std::int16_t>(kphHINum);
-      dc.f_kph1 =
-          (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeINum) : -1;
-      dc.f_kph2 =
-          (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeIINum) : -1;
-      dc.f_gamma = static_cast<std::int16_t>(gammaNum);
-      dc.f_kdissH2I =
-          (MultiSpecies > 1 && kdissH2INum >= 0) ? static_cast<std::int16_t>(kdissH2INum) : -1;
-      dc.f_kphHM = (MultiSpecies > 1 && kphHMNum >= 0) ? static_cast<std::int16_t>(kphHMNum) : -1;
-      dc.f_kdissH2II =
-          (MultiSpecies > 1 && kdissH2IINum >= 0) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
-      // Bind optional radiation-pressure, ray-segment diagnostic, and metal/FUV field indices.
-      if (RadiationPressure) {
-        int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
-        g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
-        dc.f_rpres0 = static_cast<std::int16_t>(RPresNum1);
-        dc.f_rpres1 = static_cast<std::int16_t>(RPresNum2);
-        dc.f_rpres2 = static_cast<std::int16_t>(RPresNum3);
+    if (can_cache_dctx) {
+      const std::size_t need_bytes = enzo::staging::align128(static_cast<std::size_t>(total_grids) *
+                                                             sizeof(enzo_rt::RTDeviceGridCtx));
+      int first_changed_lvl = 0;
+      const bool slab_reusable =
+          (g_dctx_cache.d_slab != nullptr && g_dctx_cache.h_slab != nullptr &&
+           g_dctx_cache.slab_bytes >= need_bytes && g_dctx_cache.cached_dev == cur_dev &&
+           g_dctx_cache.cached_nGrids0 == nGrids0 &&
+           g_dctx_cache.cached_ifront_slab == d_ifront_slab);
+      if (slab_reusable) {
+        first_changed_lvl = MAX_DEPTH_OF_HIERARCHY;
+        for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          if (nGrids[l] != g_dctx_cache.cached_lvl_n[l] ||
+              g_sm_cache.fid_start[l] != g_dctx_cache.cached_lvl_start[l] ||
+              g_sm_cache.levels[l].cached_sig != g_dctx_cache.cached_lvl_sig[l] ||
+              g_sm_cache.levels[l].cached_epoch != g_dctx_cache.cached_lvl_epoch[l]) {
+            first_changed_lvl = l;
+            break;
+          }
+        }
+      } else {
+        g_dctx_cache.Release();
+        // Reserve 1.25x headroom so minor fine-level grid count fluctuations never reallocate.
+        const std::size_t alloc_bytes = enzo::staging::align128(need_bytes + need_bytes / 4u);
+        g_dctx_cache.d_slab = enzo::device_pool::alloc_device_slab(alloc_bytes);
+        g_dctx_cache.h_slab = enzo::device_pool::alloc_host_slab(alloc_bytes);
+        g_dctx_cache.slab_bytes = alloc_bytes;
       }
-      if (RadiativeTransferOutputRaySegments) {
-        const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
-        dc.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
+
+      auto *hc = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab);
+      auto *dc_dev = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab);
+      const int stable_end = (first_changed_lvl >= MAX_DEPTH_OF_HIERARCHY)
+                                 ? total_grids
+                                 : g_sm_cache.fid_start[first_changed_lvl];
+
+      // 1) For stable prefix [0..stable_end), verify device slab & SubgridMarker pointers and
+      // patch only any grids whose slab residency or marker state transitioned.
+      if (stable_end > 0) {
+        static std::vector<std::uint8_t> s_dirty_mask;
+        s_dirty_mask.assign(static_cast<std::size_t>(stable_end), 0);
+        std::uint8_t *dirty_ptr = s_dirty_mask.data();
+        int dirty_count = 0;
+#ifdef _OPENMP
+#pragma omp parallel for if (stable_end >= 64) schedule(static) reduction(+ : dirty_count)
+#endif
+        for (int fid = 0; fid < stable_end; fid++) {
+          const RTGridCtx &ctx = grid_ctx[fid];
+          if (!ctx.is_local || !ctx.valid) {
+            continue;
+          }
+          grid *g = ctx.g;
+          enzo_rt::RTDeviceGridCtx &dc = hc[fid];
+          Real *cur_slab = grid_dev_ready[fid] ? g->GetDeviceBaryonSlab() : nullptr;
+          const std::int64_t cur_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+          std::uint8_t cur_sm_st = enzo_rt::kSubgridMarkerAllSelf;
+          const std::int32_t *cur_sm_ptr = nullptr;
+          g_sm_cache.LookupGrid(fid, ctx, cur_sm_st, cur_sm_ptr);
+          std::uint8_t *cur_if_ptr =
+              (track_ifront && d_ifront_slab != nullptr)
+                  ? (static_cast<std::uint8_t *>(d_ifront_slab) + ifront_off[fid])
+                  : nullptr;
+          if (dc.d_baryon_slab != cur_slab || dc.field_stride != cur_stride ||
+              dc.all_self_marker != cur_sm_st || dc.d_subgrid_marker != cur_sm_ptr ||
+              dc.d_ifront_mask != cur_if_ptr) {
+            dc.d_baryon_slab = cur_slab;
+            dc.field_stride = cur_stride;
+            dc.all_self_marker = cur_sm_st;
+            dc.d_subgrid_marker = cur_sm_ptr;
+            dc.d_ifront_mask = cur_if_ptr;
+            dirty_ptr[fid] = 1;
+            ++dirty_count;
+          }
+        }
+        if (dirty_count > 0) {
+          if (static_cast<std::size_t>(dirty_count) * 8u >= static_cast<std::size_t>(stable_end)) {
+            enzo::device_pool::memcpy_h2d(
+                dc_dev, hc, static_cast<std::size_t>(stable_end) * sizeof(enzo_rt::RTDeviceGridCtx),
+                0, enzo::target::FieldGroupIndex::kCount);
+          } else {
+            enzo::device_pool::ScopedBatchH2D patch_h2d;
+            for (int fid = 0; fid < stable_end; fid++) {
+              if (dirty_ptr[fid] != 0) {
+                enzo::device_pool::memcpy_h2d(dc_dev + fid, hc + fid,
+                                              sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                                              enzo::target::FieldGroupIndex::kCount);
+              }
+            }
+          }
+        }
       }
-      if (fuv_ray_active) {
-        const int f_met = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
-        const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
-        const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
-        dc.f_metal = (f_met >= 0) ? static_cast<std::int16_t>(f_met) : -1;
-        dc.f_sn_colour = (f_snc >= 0) ? static_cast<std::int16_t>(f_snc) : -1;
-        dc.f_fuv_rate = (f_fuv >= 0) ? static_cast<std::int16_t>(f_fuv) : -1;
+
+      // 2) For changed tail [stable_end..total_grids), rebuild and upload ONLY the tail slice.
+      const int tail_cnt = total_grids - stable_end;
+      if (tail_cnt > 0) {
+#ifdef _OPENMP
+#pragma omp parallel for if (tail_cnt >= 64) schedule(static)
+#endif
+        for (int fid = stable_end; fid < total_grids; fid++) {
+          populate_dctx_entry(fid, hc[fid]);
+        }
+        enzo::device_pool::memcpy_h2d(
+            dc_dev + stable_end, hc + stable_end,
+            static_cast<std::size_t>(tail_cnt) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+            enzo::target::FieldGroupIndex::kCount);
       }
+
+      g_dctx_cache.cached_dev = cur_dev;
+      g_dctx_cache.cached_nGrids0 = nGrids0;
+      g_dctx_cache.cached_ifront_slab = d_ifront_slab;
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        g_dctx_cache.cached_lvl_n[l] = nGrids[l];
+        g_dctx_cache.cached_lvl_start[l] = g_sm_cache.fid_start[l];
+        g_dctx_cache.cached_lvl_sig[l] = g_sm_cache.levels[l].cached_sig;
+        g_dctx_cache.cached_lvl_epoch[l] = g_sm_cache.levels[l].cached_epoch;
+      }
+
+      const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
+      meta_pack.allocate();
+      meta_pack.copy_in_scalar(sl_prm, prm);
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      gpu.d_prm = meta_pack.device_ptr(sl_prm);
+      gpu.d_grid_ctx = dc_dev;
+      gpu.h_dctx_pinned_cache = hc;
+      gpu.using_cached_dctx = true;
+    } else {
+      h_dctx.resize(static_cast<std::size_t>(total_grids));
+#ifdef _OPENMP
+#pragma omp parallel for if (total_grids >= 64) schedule(static)
+#endif
+      for (int fid = 0; fid < total_grids; fid++) {
+        populate_dctx_entry(fid, h_dctx[fid]);
+      }
+      const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
+      const auto sl_dctx = meta_pack.reserve(h_dctx);
+      meta_pack.allocate();
+      meta_pack.copy_in_scalar(sl_prm, prm);
+      meta_pack.copy_in(sl_dctx, h_dctx);
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      gpu.sl_dctx = sl_dctx;
+      gpu.d_prm = meta_pack.device_ptr(sl_prm);
+      gpu.d_grid_ctx = meta_pack.device_ptr(sl_dctx);
+      gpu.h_dctx_pinned_cache = nullptr;
+      gpu.using_cached_dctx = false;
     }
 
-    // Step 6: Pack MorayStepParams + RTDeviceGridCtx[] into 1 pinned staging slab + 1 H2D.
-    const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
-    const auto sl_dctx = meta_pack.reserve(h_dctx);
-    meta_pack.allocate();
-    meta_pack.copy_in_scalar(sl_prm, prm);
-    meta_pack.copy_in(sl_dctx, h_dctx);
-    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-    gpu.sl_dctx = sl_dctx;
-    gpu.d_prm = meta_pack.device_ptr(sl_prm);
-    gpu.d_grid_ctx = meta_pack.device_ptr(sl_dctx);
-
-    // Control buffers (counters[6], ray_segments[N], grid_touched[N], kdiss_touched[N],
-    // need_grid[N], ss_hist[2*ss_count]).
+    // Control buffers (counters[6], optional ray_segments[N], grid_touched[N], kdiss_touched[N],
+    // need_grid[N], ss_hist[2*ss_count]). Skip ray_segments tracking on 1-rank non-LB runs when
+    // ray-segment diagnostics are disabled to avoid millions of 64-bit atomics and 300 KiB D2H.
+    const bool track_ray_seg = (NumberOfProcessors > 1 || RadiativeTransferLoadBalance != FALSE ||
+                                RadiativeTransferOutputRaySegments != FALSE);
+    gpu.track_ray_seg = track_ray_seg;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
-    const auto sl_rseg =
-        ctrl_pack.reserve<unsigned long long>(static_cast<std::size_t>(total_grids));
+    const auto sl_rseg = ctrl_pack.reserve<unsigned long long>(
+        track_ray_seg ? static_cast<std::size_t>(total_grids) : 1u);
     const auto sl_gt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_kt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_need = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
@@ -2181,7 +2677,7 @@ struct MorayTransportPhaseAccess {
     gpu.sl_need = sl_need;
     gpu.sl_ss_hist = sl_ss_hist;
     gpu.d_counters = ctrl_pack.device_ptr(sl_cnt);
-    gpu.d_grid_ray_seg = ctrl_pack.device_ptr(sl_rseg);
+    gpu.d_grid_ray_seg = track_ray_seg ? ctrl_pack.device_ptr(sl_rseg) : nullptr;
     gpu.d_grid_touched = ctrl_pack.device_ptr(sl_gt);
     gpu.d_kdiss_touched = ctrl_pack.device_ptr(sl_kt);
     gpu.d_need_grid = ctrl_pack.device_ptr(sl_need);
@@ -2253,6 +2749,8 @@ struct MorayTransportPhaseAccess {
     auto *h_need_pinned = gpu.h_need_pinned;
     auto *h_ss_hist_pinned = gpu.h_ss_hist_pinned;
 
+    enzo_rt::RTDeviceGridCtx *h_dctx_arr =
+        gpu.using_cached_dctx ? gpu.h_dctx_pinned_cache : h_dctx.data();
     std::vector<int> dirty_dctx_fids;
     auto activate_grid_on_device = [&](int fid) -> bool {
       if (fid < 0 || fid >= total_grids || !grid_ctx[fid].is_local ||
@@ -2265,15 +2763,15 @@ struct MorayTransportPhaseAccess {
         g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         Real *d_slab = g->GetDeviceBaryonSlab();
         if (d_slab != nullptr) {
-          h_dctx[fid].d_baryon_slab = d_slab;
-          h_dctx[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+          h_dctx_arr[fid].d_baryon_slab = d_slab;
+          h_dctx_arr[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
           grid_dev_ready[fid] = 1;
           changed = true;
         }
       }
-      if (h_dctx[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
-        g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx[fid].all_self_marker,
-                              h_dctx[fid].d_subgrid_marker);
+      if (h_dctx_arr[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
+        g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx_arr[fid].all_self_marker,
+                              h_dctx_arr[fid].d_subgrid_marker);
         changed = true;
       }
       if (changed) {
@@ -2287,7 +2785,35 @@ struct MorayTransportPhaseAccess {
       if (dirty_dctx_fids.empty()) {
         return;
       }
-      if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+      if (gpu.using_cached_dctx) {
+        if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+          enzo::device_pool::memcpy_h2d(
+              d_grid_ctx, h_dctx_arr,
+              static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+              enzo::target::FieldGroupIndex::kCount);
+        } else {
+          if (dirty_dctx_fids.size() > 1u) {
+            std::sort(dirty_dctx_fids.begin(), dirty_dctx_fids.end());
+            dirty_dctx_fids.erase(std::unique(dirty_dctx_fids.begin(), dirty_dctx_fids.end()),
+                                  dirty_dctx_fids.end());
+          }
+          enzo::device_pool::ScopedBatchH2D patch_h2d;
+          const std::size_t nd = dirty_dctx_fids.size();
+          std::size_t i = 0;
+          while (i < nd) {
+            const int run_beg = dirty_dctx_fids[i];
+            std::size_t j = i + 1u;
+            while (j < nd && dirty_dctx_fids[j] == dirty_dctx_fids[j - 1u] + 1) {
+              ++j;
+            }
+            const std::size_t run_len = j - i;
+            enzo::device_pool::memcpy_h2d(d_grid_ctx + run_beg, h_dctx_arr + run_beg,
+                                          run_len * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                                          enzo::target::FieldGroupIndex::kCount);
+            i = j;
+          }
+        }
+      } else if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
         meta_pack.copy_in(sl_dctx, h_dctx);
         meta_pack.upload_slice(sl_dctx, 0, enzo::target::FieldGroupIndex::kCount);
       } else {
@@ -2303,17 +2829,44 @@ struct MorayTransportPhaseAccess {
       dirty_dctx_fids.clear();
     };
 
-    // Service device d_need_grid flags between launches for lazily materialized slabs.
+    // Service device d_need_grid flags between launches for lazily materialized slabs,
+    // coalescing all newly needed SubgridMarker uploads into 1 H2D per level.
+    std::vector<int> need_sm_fids;
     auto service_needed_grids = [&]() -> bool {
       ctrl_pack.download_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
+      need_sm_fids.clear();
       bool activated_any = false;
       for (int fid = 0; fid < total_grids; fid++) {
         if (h_need_pinned[fid] != 0) {
           h_need_pinned[fid] = 0;
-          if (activate_grid_on_device(fid)) {
+          if (fid < 0 || fid >= total_grids || !grid_ctx[fid].is_local ||
+              grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid) {
+            continue;
+          }
+          bool changed = false;
+          if (!grid_dev_ready[fid]) {
+            grid *g = grid_ctx[fid].g;
+            g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+            Real *d_slab = g->GetDeviceBaryonSlab();
+            if (d_slab != nullptr) {
+              h_dctx_arr[fid].d_baryon_slab = d_slab;
+              h_dctx_arr[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+              grid_dev_ready[fid] = 1;
+              changed = true;
+            }
+          }
+          if (h_dctx_arr[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
+            need_sm_fids.push_back(fid);
+            changed = true;
+          }
+          if (changed) {
+            dirty_dctx_fids.push_back(fid);
             activated_any = true;
           }
         }
+      }
+      if (!need_sm_fids.empty()) {
+        g_sm_cache.EnsureGridsBatch(need_sm_fids, grid_ctx, h_dctx_arr);
       }
       ctrl_pack.upload_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
       if (activated_any) {
@@ -2341,11 +2894,21 @@ struct MorayTransportPhaseAccess {
     // (0 D2H/H2D paused-ray round-trips!). Any MPI-received paused packets stage in
     // `gpu_recv_paused_host` and upload directly onto the tail of `d_paused_q`.
     std::int32_t gpu_paused_cnt = 0;
+    std::int32_t gpu_paused_regridded = 0;
     bool d_cur_has_vram_rays = false;
     std::size_t vram_cur_count = 0;
     bool hi_only_step = (RadiativeTransferHydrogenOnly == TRUE);
+    bool ionizing_only_step = true;
     PhotonPackageSoA gpu_recv_paused_host;
     std::vector<std::uint8_t> gpu_ready_sid_mask;
+
+    auto ensure_paused_regridded = [&]() {
+      if (gpu_paused_cnt > gpu_paused_regridded) {
+        enzo_rt::RegridPausedRaysInPlaceDevice(d_prm, d_grid_ctx, d_paused_q.d_view,
+                                               gpu_paused_regridded, gpu_paused_cnt, d_counters);
+        gpu_paused_regridded = gpu_paused_cnt;
+      }
+    };
 
     auto drain_recv_paused_grids_to_vram = [&]() {
       DrainPausedGridsToSoA(step, gpu_recv_paused_host);
@@ -2375,8 +2938,12 @@ struct MorayTransportPhaseAccess {
         if (!g_queue_a.empty()) {
           bool pre_act_vram = false;
           for (std::size_t ri = 0; ri < g_queue_a.size(); ++ri) {
-            if (g_queue_a.Type[ri] != iHI) {
+            const std::int32_t rtype = g_queue_a.Type[ri];
+            if (rtype != iHI) {
               hi_only_step = false;
+            }
+            if (rtype < iHI || rtype > iHeII) {
+              ionizing_only_step = false;
             }
             if (activate_grid_on_device(g_queue_a.GridFlatID[ri])) {
               pre_act_vram = true;
@@ -2413,16 +2980,23 @@ struct MorayTransportPhaseAccess {
           if (pre_activated) {
             sync_activated_dctx();
           }
-          if (hi_only_step) {
+          if (hi_only_step || ionizing_only_step) {
             for (std::size_t ri = 0; ri < n_active; ri++) {
-              if (g_queue_a.Type[ri] != iHI) {
+              const std::int32_t rtype = g_queue_a.Type[ri];
+              if (rtype != iHI) {
                 hi_only_step = false;
+              }
+              if (rtype < iHI || rtype > iHeII) {
+                ionizing_only_step = false;
+              }
+              if (!hi_only_step && !ionizing_only_step) {
                 break;
               }
             }
           }
         }
         const bool hi_only_rays = hi_only_step;
+        const bool ionizing_only_rays = ionizing_only_step;
         bool host_backed = (n_active > kMaxRaysPerLaunch);
         if (d_cur_has_vram_rays) {
           if (host_backed) {
@@ -2592,7 +3166,10 @@ struct MorayTransportPhaseAccess {
         };
 
         // Ensure next-hop/aux VRAM queues have headroom before each local wavefront launch.
+        int wf_hop_idx = 0;
+        std::int32_t last_eager_paused = 0;
         while (n_active > 0) {
+          ++wf_hop_idx;
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
             const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
             d_nxt_q.ensure_capacity(next_cap);
@@ -2706,7 +3283,7 @@ struct MorayTransportPhaseAccess {
                   d_nxt_q.d_view, static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view,
                   accum_rem_cap, d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view,
                   accum_pau_cap, d_counters, d_grid_touched, d_kdiss_touched, hi_only_rays,
-                  d_need_grid, d_grid_ray_seg);
+                  d_need_grid, d_grid_ray_seg, ionizing_only_rays);
 
               ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
               const std::int32_t *h_cnt = h_cnt_pinned;
@@ -2733,21 +3310,28 @@ struct MorayTransportPhaseAccess {
               n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
             }
 
-            // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees!
+            // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees.
+            // On multi-rank MPI, probe every 8th hop (or +128k paused rays) to overlap local
+            // subtree merges ahead of MPI barriers. On single-rank runs, there is no MPI wait
+            // and the natural wavefront frontier (n_active == 0) already merges all ready
+            // SuperSource nodes in one coalesced VRAM pass, so only trigger an eager flush as
+            // a 2M-ray VRAM safety valve (eliminates ~4.7k hist probes & ~6k tiny merges/cyc).
+            const bool eager_due =
+                (NumberOfProcessors > 1)
+                    ? ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)
+                    : (gpu_paused_cnt >= last_eager_paused + 2097152);
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
-                ss_count > 0) {
+                ss_count > 0 && eager_due) {
+              last_eager_paused = gpu_paused_cnt;
               if (accum_rem_cnt > 0 && aux_dirty) {
                 flush_accumulated_outputs();
               }
               std::memset(h_ss_hist_pinned, 0,
                           static_cast<std::size_t>(2 * ss_count) * sizeof(std::int32_t));
               ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
-              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_cur_q.d_view),
-                                                       static_cast<std::int32_t>(n_active),
-                                                       ss_count, d_ss_hist);
-              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
-                                                       gpu_paused_cnt, ss_count,
-                                                       d_ss_hist + ss_count);
+              enzo_rt::AccumulateSuperSourceHistPairDevice(
+                  enzo_rt::make_const_view(d_cur_q.d_view), static_cast<std::int32_t>(n_active),
+                  enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count, d_ss_hist);
               ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
               if (enzo::rt::ComputeEagerReadySuperSources(ss_table, h_ss_hist_pinned,
                                                           h_ss_hist_pinned + ss_count,
@@ -2762,11 +3346,14 @@ struct MorayTransportPhaseAccess {
                 }
                 // Merge ready untainted SuperSource nodes directly in VRAM with zero host copy.
                 if (any_untainted_ready) {
+                  ensure_paused_regridded();
                   std::int32_t new_n_active = static_cast<std::int32_t>(n_active);
                   enzo::rt::MergePausedPhotonsDevice(
                       d_paused_q, gpu_paused_cnt, d_cur_q, static_cast<std::int32_t>(n_active),
                       new_n_active, ss_table, prm.ss_table, gpu_ready_sid_mask.data());
+                  gpu_paused_regridded = gpu_paused_cnt;
                   n_active = static_cast<std::size_t>(new_n_active);
+                  last_eager_paused = gpu_paused_cnt;
                 }
               }
             }
@@ -2794,7 +3381,8 @@ struct MorayTransportPhaseAccess {
                   prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
                   static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
                   d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
-                  d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg);
+                  d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg,
+                  ionizing_only_rays);
 
               ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
               const std::int32_t *h_cnt = h_cnt_pinned;
@@ -2885,6 +3473,7 @@ struct MorayTransportPhaseAccess {
       int local_merges = 0;
       if (RadiativeTransferSourceClustering) {
         drain_recv_paused_grids_to_vram();
+        ensure_paused_regridded();
         if (ss_count > 0) {
           std::memset(h_ss_hist_pinned, 0,
                       static_cast<std::size_t>(ss_count) * sizeof(std::int32_t));
@@ -2907,6 +3496,7 @@ struct MorayTransportPhaseAccess {
             local_merges = enzo::rt::MergePausedPhotonsDevice(
                 d_paused_q, gpu_paused_cnt, d_cur_q, 0, merged_vram_cnt, ss_table, prm.ss_table,
                 gpu_ready_sid_mask.data());
+            gpu_paused_regridded = gpu_paused_cnt;
             if (merged_vram_cnt > 0) {
               d_cur_has_vram_rays = true;
               vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
@@ -2918,6 +3508,7 @@ struct MorayTransportPhaseAccess {
           local_merges =
               enzo::rt::MergePausedPhotonsDevice(d_paused_q, gpu_paused_cnt, d_cur_q, 0,
                                                  merged_vram_cnt, ss_table, prm.ss_table, nullptr);
+          gpu_paused_regridded = gpu_paused_cnt;
           if (merged_vram_cnt > 0) {
             d_cur_has_vram_rays = true;
             vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
@@ -2940,22 +3531,30 @@ struct MorayTransportPhaseAccess {
       break;
     }
 
-    // Step 3: Single coalesced pinned D2H readback of control flags & ray segments (1 PCIe call).
+    // Step 3: Single coalesced pinned D2H readback covering only [sl_rseg..sl_kt] (or [sl_gt..sl_kt]
+    // when ray-segment tracking is disabled), skipping unused sl_need / sl_ss_hist tail bytes.
+    const std::size_t dl_beg = gpu.track_ray_seg ? sl_rseg.offset : sl_gt.offset;
+    const std::size_t dl_end = sl_kt.offset + sl_kt.bytes;
     ctrl_pack.download_slice(
-        enzo::staging::Slice<std::uint8_t>{0, ctrl_pack.total_bytes(), ctrl_pack.total_bytes()}, 0,
+        enzo::staging::Slice<std::uint8_t>{dl_beg, dl_end - dl_beg, dl_end - dl_beg}, 0,
         enzo::target::FieldGroupIndex::kCount);
     auto *h_gt = ctrl_pack.host_ptr(sl_gt);
     auto *h_kt = ctrl_pack.host_ptr(sl_kt);
     const auto *h_rseg = ctrl_pack.host_ptr(sl_rseg);
 
-    for (int fid = 0; fid < total_grids; fid++) {
-      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
-        continue;
-      if (grid_ctx[fid].is_secondary_replica) {
-        rt_overlay.NoteSecondaryReplicaTouched(fid, h_gt[fid] != 0, h_kt[fid] != 0,
-                                               static_cast<std::uint64_t>(h_rseg[fid]));
-      } else {
-        grid_ctx[fid].g->SetRTRaySegmentsLastStep(static_cast<std::uint64_t>(h_rseg[fid]));
+    if (gpu.track_ray_seg) {
+#ifdef _OPENMP
+#pragma omp parallel for if (!overlay_active && total_grids >= 256) schedule(static)
+#endif
+      for (int fid = 0; fid < total_grids; fid++) {
+        if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+          continue;
+        if (grid_ctx[fid].is_secondary_replica) {
+          rt_overlay.NoteSecondaryReplicaTouched(fid, h_gt[fid] != 0, h_kt[fid] != 0,
+                                                 static_cast<std::uint64_t>(h_rseg[fid]));
+        } else {
+          grid_ctx[fid].g->SetRTRaySegmentsLastStep(static_cast<std::uint64_t>(h_rseg[fid]));
+        }
       }
     }
 
@@ -2963,7 +3562,7 @@ struct MorayTransportPhaseAccess {
     // onto `primary_proc[g]` strictly BEFORE `ReduceMorayIfrontMaxDevice`!
     if (overlay_active && rt_overlay.has_tier2_replicas()) {
       if (rt_overlay.ReduceTier2ReplicasAfterTransport(Grids, nGrids, /*gpu_transport_used=*/true,
-                                                       h_gt, h_kt, h_dctx.data()) == FAIL) {
+                                                       h_gt, h_kt, h_dctx_arr) == FAIL) {
         ENZO_FAIL("Error in ReduceTier2ReplicasAfterTransport (GPU).\n");
       }
     }
@@ -2976,12 +3575,13 @@ struct MorayTransportPhaseAccess {
       if (h_gt[fid] != 0) {
         g->HasRadiation = TRUE;
         g->RTFieldsDirty = TRUE;
-        if (track_ifront && h_dctx[fid].d_ifront_mask != nullptr) {
+        if (track_ifront && h_dctx_arr[fid].d_ifront_mask != nullptr) {
           enzo_rt::IfrontReduceSlot sl;
-          sl.d_kph0 = h_dctx[fid].d_baryon_slab +
-                      static_cast<std::int64_t>(h_dctx[fid].f_kph0) * h_dctx[fid].field_stride;
-          sl.d_mask = h_dctx[fid].d_ifront_mask;
-          sl.size = h_dctx[fid].size;
+          sl.d_kph0 =
+              h_dctx_arr[fid].d_baryon_slab +
+              static_cast<std::int64_t>(h_dctx_arr[fid].f_kph0) * h_dctx_arr[fid].field_stride;
+          sl.d_mask = h_dctx_arr[fid].d_ifront_mask;
+          sl.size = h_dctx_arr[fid].size;
           sl.fid = static_cast<std::int32_t>(fid);
           if_slots.push_back(sl);
         }
@@ -3003,7 +3603,8 @@ struct MorayTransportPhaseAccess {
       auto *d_sl = sl_pack.device_ptr(sl_slots);
       std::vector<Real> h_mv;
       std::vector<std::int32_t> h_mi;
-      enzo_rt::ReduceMorayIfrontMaxDevice(d_sl, nsl, h_mv, h_mi);
+      enzo_rt::ReduceMorayIfrontMaxDevice(d_sl, nsl, h_mv, h_mi,
+                                          /*clear_mask=*/gpu.ifront_is_persistent);
       for (std::size_t s = 0; s < if_slots.size(); s++) {
         if (h_mi[s] >= 0) {
           grid *g = grid_ctx[if_slots[s].fid].g;
@@ -3014,6 +3615,9 @@ struct MorayTransportPhaseAccess {
         }
       }
     }
+    if (gpu.ifront_is_persistent && gpu.ifront_dirty_flag != nullptr && any_err == 0) {
+      *gpu.ifront_dirty_flag = false;
+    }
 
     SyncPrimaryGridPhotonCounts(step);
     gpu.release_temp_slabs();
@@ -3021,6 +3625,7 @@ struct MorayTransportPhaseAccess {
     if (any_err) {
       ENZO_VFAIL("Error {} in GPU EvolvePhotonsSoADDA.", any_err);
     }
+    enzo::rt::g_last_moray_step_ionizing_only = ionizing_only_step;
   }
 #endif  // defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 
@@ -4989,6 +5594,7 @@ struct MorayTransportPhaseAccess {
 //   `USE_H2II_LOOKUP`), persistent queue lifetimes, and `GetLastRTWalkComputeSec()` timing.
 int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int local_stack_limit) {
   g_last_rt_walk_compute_sec = 0.0;
+  enzo::rt::g_last_moray_step_ionizing_only = false;
 
   // Persistent SoA wavefront queues, per-thread states, and step context reused across steps.
   static PhotonPackageSoA g_queue_a;

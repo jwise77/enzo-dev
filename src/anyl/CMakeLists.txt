@@ -15,6 +15,7 @@ target_link_libraries(anyl PRIVATE enzo_lib)
 
 if (ENZO_OMP_OFFLOAD)
     target_sources(anyl PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    set_target_properties(anyl PROPERTIES ENZO_HAS_DIRECT_OFFLOAD_OBJS TRUE)
 endif()
 
 if (ENZO_ENABLE_PCH AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
