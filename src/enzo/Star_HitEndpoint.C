@@ -191,6 +191,7 @@ int AdvancePopIIIBinaryEndpoint(Star &star, FLOAT Time, bool is_individual_star)
     star.SetBinaryStage(static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kMergedOrDead));
     star.SetFeedbackFlag(NO_FEEDBACK);
     if (is_individual_star) {
+      star.SetLifetime(static_cast<Real>(Time - star.ReturnBirthTime()));
       star.SetType(IndividualStarRemnant);
       sync_binary_chem();
       return KILL_STAR;
@@ -369,6 +370,7 @@ int Star::HitEndpoint(FLOAT Time) {
               (params.stellar_winds != 0) ? INDIVIDUAL_STAR_WIND_AND_SN : INDIVIDUAL_STAR_SNII;
           result = NO_DEATH;
         } else {
+          this->LifeTime = static_cast<Real>(Time - this->BirthTime);
           this->type = IndividualStarRemnant;
           this->FeedbackFlag = NO_FEEDBACK;
           chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
@@ -381,6 +383,7 @@ int Star::HitEndpoint(FLOAT Time) {
           this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
           result = NO_DEATH;
         } else {
+          this->LifeTime = static_cast<Real>(Time - this->BirthTime);
           this->type = IndividualStarRemnant;
           this->FeedbackFlag = NO_FEEDBACK;
           chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
@@ -436,6 +439,7 @@ int Star::HitEndpoint(FLOAT Time) {
           }
         }
       } else {
+        this->LifeTime = static_cast<Real>(Time - this->BirthTime);
         this->type = IndividualStarRemnant;
         this->FeedbackFlag = NO_FEEDBACK;
         chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT, -1,
@@ -525,6 +529,7 @@ int Star::HitEndpoint(FLOAT Time) {
           }
         }
       } else {
+        this->LifeTime = static_cast<Real>(Time - this->BirthTime);
         this->type = IndividualStarRemnant;
         this->FeedbackFlag = NO_FEEDBACK;
         chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT, -1,
@@ -545,6 +550,7 @@ int Star::HitEndpoint(FLOAT Time) {
         this->BinaryStage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kMergedOrDead);
         this->FeedbackFlag = NO_FEEDBACK;
         if (this->OriginIndividualStar != 0U) {
+          this->LifeTime = static_cast<Real>(Time - this->BirthTime);
           this->type = IndividualStarRemnant;
           result = KILL_STAR;
         } else if (PopIIIBlackHoles) {
