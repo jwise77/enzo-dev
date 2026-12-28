@@ -202,21 +202,38 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
   }
 
-  // Fuse global eligibility and radial-shell existence into one 2-int Allreduce
-  // so idle subcycles skip HierarchyAABBIndex and ExecuteMultiGridSources.
+  // Fuse global eligibility, radial-shell existence, and summary-mutation risk
+  // (FORMATION activation, individual-star evolution, MBH feedback) into one 3-int
+  // Allreduce so idle subcycles skip HierarchyAABBIndex/ExecuteMultiGridSources and
+  // routine CONT_SUPERNOVA subcycles avoid forcing a redundant summary refresh.
+  bool any_summary_risk = false;
+  for (int i = 0; i < nloc; ++i) {
+    LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
+    if (!st.eligible) {
+      continue;
+    }
+    const int fb = st.star.ReturnFeedbackFlag();
+    if (st.is_individual_star || fb == FORMATION || fb == MBH_THERMAL || fb == MBH_JETS) {
+      any_summary_risk = true;
+      break;
+    }
+  }
   const bool need_mbh_recal = (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0);
-  int loc_fb_flags[2] = {any_eligible ? 1 : 0, shell_search_slots.empty() ? 0 : 1};
-  int glb_fb_flags[2] = {loc_fb_flags[0], loc_fb_flags[1]};
+  int loc_fb_flags[3] = {any_eligible ? 1 : 0, shell_search_slots.empty() ? 0 : 1,
+                         any_summary_risk ? 1 : 0};
+  int glb_fb_flags[3] = {loc_fb_flags[0], loc_fb_flags[1], loc_fb_flags[2]};
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(loc_fb_flags, glb_fb_flags, 2, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(loc_fb_flags, glb_fb_flags, 3, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
   }
 #endif
   if (glb_fb_flags[0] == 0 && !need_mbh_recal) {
     LCAPERF_STOP("StarParticleAddFeedback");
     return SUCCESS;
   }
-  table.set_global_summary_dirty(true);
+  if (glb_fb_flags[2] != 0 || need_mbh_recal) {
+    table.set_global_summary_dirty(true);
+  }
 
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   Real cell_width_lvl = static_cast<Real>(0);
@@ -714,8 +731,12 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
               prx.ejecta_density *= mass_clamp;
               prx.ejecta_metal_density *= mass_clamp;
               st.star.AddMass(-static_cast<Real>(old_mass));
+              table.mark_local_summary_mutated();
             } else {
               st.star.AddMass(-static_cast<Real>(ej_mass));
+              if (old_mass > 1.0e-9 && st.star.ReturnMass() <= static_cast<Real>(1.0e-9)) {
+                table.mark_local_summary_mutated();
+              }
             }
           }
         }

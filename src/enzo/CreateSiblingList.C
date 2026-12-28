@@ -45,56 +45,54 @@ namespace {
 
 struct LevelSiblingCacheEntry {
   bool valid = false;
+  int active_borrows = 0;
   int rank = 0;
-  std::uint64_t geom_hash = 0;
   boundary_type left_bc[MAX_DIMENSION] = {};
   boundary_type right_bc[MAX_DIMENSION] = {};
   std::vector<HierarchyEntry *> entries;
   std::vector<grid *> grids;
   std::vector<std::uint64_t> instance_ids;
+  std::vector<int> proc_nums;
   std::vector<int> offsets;
   std::vector<grid *> flat_sibs;
 };
 
 static std::array<LevelSiblingCacheEntry, MAX_DEPTH_OF_HIERARCHY> g_level_sib_cache;
-
-inline std::uint64_t fnv_mix_bytes(std::uint64_t h, const void *ptr, std::size_t nbytes) noexcept {
-  const auto *b = static_cast<const unsigned char *>(ptr);
-  for (std::size_t i = 0; i < nbytes; ++i) {
-    h ^= static_cast<std::uint64_t>(b[i]);
-    h *= 1099511628211ull;
-  }
-  return h;
-}
-
-inline std::uint64_t compute_level_geom_hash(HierarchyEntry **Grids, int NumberOfGrids,
-                                             int top_rank) noexcept {
-  std::uint64_t h = 14695981039346656037ull;
-  h = fnv_mix_bytes(h, &NumberOfGrids, sizeof(NumberOfGrids));
-  for (int g = 0; g < NumberOfGrids; ++g) {
-    grid *gd = Grids[g]->GridData;
-    int r = top_rank;
-    int dims[MAX_DIMENSION] = {1, 1, 1};
-    FLOAT le[MAX_DIMENSION] = {};
-    FLOAT re[MAX_DIMENSION] = {};
-    gd->ReturnGridInfo(&r, dims, le, re);
-    for (int d = 0; d < r; ++d) {
-      h = fnv_mix_bytes(h, &dims[d], sizeof(dims[d]));
-      h = fnv_mix_bytes(h, &le[d], sizeof(le[d]));
-      h = fnv_mix_bytes(h, &re[d], sizeof(re[d]));
-    }
-  }
-  return h;
-}
+static std::vector<std::pair<SiblingGridList *, int>> g_borrowed_sib_lists;
 
 }  // namespace
 
 // Invalidates all cached per-level sibling adjacency CSR tables; invoked by
-// grid::~grid() to eliminate stale pointer and allocator ABA hazards.
+// grid::~grid() for level-0 or uninitialized-level grids.
 void InvalidateCachedSiblingLists() noexcept {
   for (auto &ce : g_level_sib_cache) {
     ce.valid = false;
   }
+}
+
+// Invalidates cached sibling adjacency CSR table for a single AMR level.
+void InvalidateCachedSiblingList(int level) noexcept {
+  if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+    g_level_sib_cache[static_cast<std::size_t>(level)].valid = false;
+  }
+}
+
+// Returns true and releases the borrow counter when `sibling_list` aliases a
+// cached CSR flat buffer (so caller deletes only `sibling_list`, not per-grid arrays).
+bool ConsumeBorrowedSiblingList(SiblingGridList *sibling_list) noexcept {
+  for (std::size_t i = 0; i < g_borrowed_sib_lists.size(); ++i) {
+    if (g_borrowed_sib_lists[i].first == sibling_list) {
+      const int lvl = g_borrowed_sib_lists[i].second;
+      if (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
+          g_level_sib_cache[static_cast<std::size_t>(lvl)].active_borrows > 0) {
+        g_level_sib_cache[static_cast<std::size_t>(lvl)].active_borrows -= 1;
+      }
+      g_borrowed_sib_lists[i] = g_borrowed_sib_lists.back();
+      g_borrowed_sib_lists.pop_back();
+      return true;
+    }
+  }
+  return false;
 }
 
 //SetUpSiblingList(Grids, NumberOfGrids,
@@ -161,11 +159,9 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 
   if ((StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
     const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
-    std::uint64_t cur_ghash = 0;
     if (use_cache) {
-      cur_ghash = compute_level_geom_hash(Grids, NumberOfGrids, MetaData->TopGridRank);
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
-      bool hit = ce.valid && ce.rank == MetaData->TopGridRank && ce.geom_hash == cur_ghash &&
+      bool hit = ce.valid && ce.rank == MetaData->TopGridRank &&
                  static_cast<int>(ce.grids.size()) == NumberOfGrids;
       if (hit) {
         for (int d = 0; d < MetaData->TopGridRank; ++d) {
@@ -176,28 +172,44 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
           }
         }
       }
-      // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, and BC match.
+      // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, ProcessorNumber, and BC match.
       if (hit) {
         for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
           const std::size_t gi = static_cast<std::size_t>(grid1);
           if (ce.entries[gi] != Grids[grid1] || ce.grids[gi] != Grids[grid1]->GridData ||
-              ce.instance_ids[gi] != Grids[grid1]->GridData->GetGridInstanceID()) {
+              ce.instance_ids[gi] != Grids[grid1]->GridData->GetGridInstanceID() ||
+              ce.proc_nums[gi] != Grids[grid1]->GridData->ReturnProcessorNumber()) {
             hit = false;
             break;
           }
         }
       }
       // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, and BC match.
+      // Alias flat_sibs directly with zero per-grid allocations when no other borrow is live.
       if (hit) {
-        for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-          const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
-          const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
-          const int nsib = end - beg;
-          SiblingList[grid1].NumberOfSiblings = nsib;
-          SiblingList[grid1].GridList = new grid *[nsib];
-          if (nsib > 0) {
-            memcpy(SiblingList[grid1].GridList, ce.flat_sibs.data() + static_cast<std::size_t>(beg),
-                   static_cast<std::size_t>(nsib) * sizeof(grid *));
+        if (ce.active_borrows == 0) {
+          grid **flat_base = ce.flat_sibs.data();
+          for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+            const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
+            const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
+            const int nsib = end - beg;
+            SiblingList[grid1].NumberOfSiblings = nsib;
+            SiblingList[grid1].GridList = (nsib > 0) ? (flat_base + beg) : nullptr;
+          }
+          ce.active_borrows += 1;
+          g_borrowed_sib_lists.emplace_back(SiblingList, level);
+        } else {
+          for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+            const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
+            const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
+            const int nsib = end - beg;
+            SiblingList[grid1].NumberOfSiblings = nsib;
+            SiblingList[grid1].GridList = new grid *[nsib];
+            if (nsib > 0) {
+              memcpy(SiblingList[grid1].GridList,
+                     ce.flat_sibs.data() + static_cast<std::size_t>(beg),
+                     static_cast<std::size_t>(nsib) * sizeof(grid *));
+            }
           }
         }
         return SUCCESS;
@@ -239,11 +251,10 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 
     FastSiblingLocatorFinalize(&ChainingMesh);
 
-    if (use_cache) {
+    if (use_cache && g_level_sib_cache[static_cast<std::size_t>(level)].active_borrows == 0) {
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
       ce.valid = true;
       ce.rank = MetaData->TopGridRank;
-      ce.geom_hash = cur_ghash;
       for (int d = 0; d < MAX_DIMENSION; ++d) {
         ce.left_bc[d] = MetaData->LeftFaceBoundaryCondition[d];
         ce.right_bc[d] = MetaData->RightFaceBoundaryCondition[d];
@@ -251,6 +262,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
       ce.entries.resize(static_cast<std::size_t>(NumberOfGrids));
       ce.grids.resize(static_cast<std::size_t>(NumberOfGrids));
       ce.instance_ids.resize(static_cast<std::size_t>(NumberOfGrids));
+      ce.proc_nums.resize(static_cast<std::size_t>(NumberOfGrids));
       ce.offsets.resize(static_cast<std::size_t>(NumberOfGrids) + 1u);
       int total_sibs = 0;
       for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
@@ -258,6 +270,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
         ce.entries[gi] = Grids[grid1];
         ce.grids[gi] = Grids[grid1]->GridData;
         ce.instance_ids[gi] = Grids[grid1]->GridData->GetGridInstanceID();
+        ce.proc_nums[gi] = Grids[grid1]->GridData->ReturnProcessorNumber();
         ce.offsets[gi] = total_sibs;
         total_sibs += SiblingList[grid1].NumberOfSiblings;
       }

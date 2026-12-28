@@ -108,7 +108,8 @@ class NodeSharedArena {
                          ,
                          MPI_Comm node_comm
 #endif
-  );
+                         ,
+                         bool zero_fill = true);
 
   void SyncWriteToReaders(
 #ifdef USE_MPI
@@ -239,6 +240,7 @@ class RTLoadBalanceOverlay {
     enzo::Coord orig_old_time = static_cast<enzo::Coord>(0);
     enzo::Real orig_dt = static_cast<enzo::Real>(0);
     bool ever_had_radiation = false;
+    bool borrowed_sm = false;
   };
 
   struct Tier2SecondaryState {
@@ -317,20 +319,44 @@ class RTLoadBalanceOverlay {
     std::vector<Tier2ShmSecSlot> local_sec_slots;
   };
 
+  struct Tier1ShmSlotLayout {
+    int fid = -1;
+    int home_proc = 0;
+    int primary_proc = 0;
+    std::size_t setup_off = 0;
+    std::size_t td_off = 0;
+    int dims[3] = {1, 1, 1};
+    int sidx[3] = {0, 0, 0};
+    int adims[3] = {1, 1, 1};
+    int gsz = 1;
+    int act = 1;
+  };
+
   struct CachedLevelAdjStamp {
     HierarchyEntry *entry = nullptr;
     grid *g = nullptr;
     std::uint64_t instance_id = 0;
-    enzo::Coord left_edge[3] = {};
-    enzo::Coord right_edge[3] = {};
+    RTGridGeomPOD geom{};
+    std::uint64_t hkey = 0;
+    int dims[3] = {1, 1, 1};
+    int sidx[3] = {0, 0, 0};
+    int adims[3] = {1, 1, 1};
+    int gsz = 1;
+    int act = 1;
+    double pad_real_b = 0.0;
+    double linear_cells = 4.0;
   };
 
   struct CachedLevelFluxAdj {
     bool valid = false;
+    bool pairs_valid = false;
     int num_grids = 0;
-    std::uint64_t geom_hash = 0;
     std::vector<CachedLevelAdjStamp> stamps;
     std::vector<std::pair<int, int>> touching_pairs;
+    // CSR view of `touching_pairs` (edges directed ia -> ib with ia < ib) so Step 6
+    // iterates only active RT grids (~6% of hierarchy) instead of all ~400k pairs.
+    std::vector<int> pair_off;
+    std::vector<int> pair_nbr;
   };
 
   void FlattenHierarchy(HierarchyEntry **Grids[], const int *nGrids);
@@ -346,6 +372,7 @@ class RTLoadBalanceOverlay {
   bool all_nodes_shared_win_ok_ = true;
   int total_grids_ = 0;
   int canonical_nbf_ = 0;
+  bool canonical_schema_cached_ = false;
   std::array<int, 128> canonical_ft_{};
   std::vector<grid *> flat_grids_;
   std::vector<HierarchyEntry *> flat_entries_;
@@ -358,16 +385,42 @@ class RTLoadBalanceOverlay {
   std::unordered_map<int, Tier2SecondaryState> tier2_sec_states_;
   std::vector<Tier2ShmGroupLayout> tier2_shm_layouts_;
   std::array<CachedLevelFluxAdj, 64> cached_level_adj_{};
+  // Persistent flattened hierarchy caches reused across substeps when all levels hit.
+  int cached_flat_total_grids_ = -1;
+  std::vector<RTGridGeomPOD> cached_geoms_;
+  std::vector<std::uint64_t> cached_hkeys_;
+  std::vector<int> cached_gsz_;
+  std::vector<int> cached_act_;
+  std::vector<double> cached_pad_real_b_;
+  std::vector<double> cached_lin_cells_;
   std::vector<int> cached_world_to_node_;
   int cached_w2n_nprocs_ = -1;
   int cached_w2n_node_size_ = -1;
   std::vector<std::uint8_t> grid_replicated_flag_;
+  std::vector<Tier1ShmSlotLayout> tier1_shm_slots_;
+  std::vector<int> tier1_shm_slot_by_fid_;
+  std::vector<std::vector<grid *>> tier1_sm_pool_;
+  bool tier1_shm_active_ = false;
+  std::size_t tier1_shm_max_fields_ = 0;
+  std::size_t tier1_shm_max_setup_fields_ = 0;
+  std::size_t tier1_shm_max_td_fields_ = 0;
+  int cached_shm_avail_ = -1;
   NodeSharedArena cpu_node_arena_;
+  NodeSharedArena tier1_shm_arena_;
 #ifdef USE_MPI
   MPI_Request pending_kalman_req_ = MPI_REQUEST_NULL;
   RTRankTimingSample pending_kalman_send_sample_{};
   std::vector<RTRankTimingSample> pending_kalman_samples_;
 #endif
+  struct SparseSegEntry {
+    std::int32_t fid = 0;
+    std::uint32_t pack = 0;
+  };
+
+  std::vector<SparseSegEntry> loc_sparse_seg_;
+  std::vector<SparseSegEntry> glb_sparse_seg_;
+  std::vector<int> seg_cnts_;
+  std::vector<int> seg_displs_;
   double measured_overlay_overhead_sec_ = 0.0;
   double last_setup_wall_sec_ = 0.0;
 };

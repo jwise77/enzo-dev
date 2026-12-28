@@ -3199,6 +3199,16 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             int overlap_mode_override,
                             const std::vector<field_type> *yield_channel_fields,
                             const std::vector<double> *local_proxy_yields) {
+  int loc_any = local_sources.empty() ? 0 : 1;
+  int glb_any = loc_any;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_any, &glb_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_any == 0) {
+    return SUCCESS;
+  }
   auto &aabb = HierarchyAABBIndex::instance();
   aabb.ensure_built(LevelArray, std::max(0, call_level), MAX_DEPTH_OF_HIERARCHY - 1);
   const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);

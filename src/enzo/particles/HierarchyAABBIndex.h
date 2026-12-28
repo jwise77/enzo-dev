@@ -101,7 +101,14 @@ class HierarchyAABBIndex {
  private:
   struct LevelTree {
     std::uint64_t built_topology_epoch = 0;
+    std::uint64_t built_store_epoch = 0;
     std::uint64_t geometry_fingerprint = 0;
+    LevelHierarchyEntry *built_head = nullptr;
+    grid *built_head_grid = nullptr;
+    std::uint64_t built_head_instance_id = 0;
+    grid *built_local_grid = nullptr;
+    std::uint64_t built_local_instance_id = 0;
+    bool built_has_no_local_grids = false;
     int num_grids = 0;
     Coord dx0 = static_cast<Coord>(0);
     bool valid = false;

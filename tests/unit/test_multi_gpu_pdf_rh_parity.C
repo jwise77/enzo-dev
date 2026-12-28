@@ -74,7 +74,9 @@
 #undef EXTERN
 
 #include "EnzoDevicePool.h"
+#include "EnzoEOS.h"
 #include "EnzoLevelPipeline.h"
+#include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "FastSiblingLocator.h"
 #include "LevelAdjacencyCache.h"
@@ -100,6 +102,9 @@ int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], in
                    int NumberOfSubgrids[]);
 int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
                       int StaticLevelZero, TopGridData *MetaData, int ExternalBoundaryValue);
+int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                      SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList);
+int DeleteSUBlingList(int NumberOfGrids, LevelHierarchyEntry **SUBlingList);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
@@ -1510,9 +1515,10 @@ void TestHostGravitySessionsAndAbaCaches() {
       }
     }
 
-    // Exercise persistent HostPotentialExchangeSession lifecycle across start_receives/apply.
-    enzo::grav::LevelPotentialExchangePlan pot_plan;
-    enzo::grav::BuildLevelPotentialExchangePlan(arr, 2, sibs, &md, pot_plan, /*use_gpu=*/false);
+    // Exercise persistent HostPotentialExchangeSession lifecycle across start_receives/apply
+    // using both vector and ScratchScope raw-pointer overloads.
+    enzo::grav::LevelPotentialExchangePlan &pot_plan =
+        enzo::grav::GetCachedHostLevelPotentialExchangePlan(0, arr, 2, sibs, &md);
     std::vector<Real> h_send, h_recv;
     enzo::grav::HostPotentialExchangeSession pot_sess;
     pot_sess.init(pot_plan, 0, h_send, h_recv);
@@ -1520,36 +1526,190 @@ void TestHostGravitySessionsAndAbaCaches() {
     REQUIRE(pot_sess.exchange_and_apply(/*do_avg=*/false) == SUCCESS);
     pot_sess.finalize();
 
-    // Verify early finalize() after start_receives() cancels active persistent receives cleanly.
-    pot_sess.init(pot_plan, 0, h_send, h_recv);
-    pot_sess.start_receives();
-    pot_sess.finalize();
+    // Verify ScratchScope-backed HostPotentialExchangeSession and early finalize() cancellation.
+    {
+      enzo::ScratchScope pot_scratch;
+      Real *ps = (pot_plan.total_send_elems > 0)
+                     ? pot_scratch.alloc<Real>(pot_plan.total_send_elems)
+                     : nullptr;
+      Real *pr = (pot_plan.total_recv_elems > 0)
+                     ? pot_scratch.alloc<Real>(pot_plan.total_recv_elems)
+                     : nullptr;
+      pot_sess.init(pot_plan, 0, ps, pr);
+      pot_sess.start_receives();
+      pot_sess.finalize();
+    }
 
-    delete[] sibs[0].GridList;
-    delete[] sibs[1].GridList;
+    if (!ConsumeBorrowedSiblingList(sibs)) {
+      delete[] sibs[0].GridList;
+      delete[] sibs[1].GridList;
+    }
   }
 
-  // 9b. Monotonic GridInstanceID_ & grid::~grid() invalidation of level adjacency caches.
+  // 9b. Borrowed & nested CreateSiblingList / CreateSUBlingList reentrancy, ABA-safe
+  //     GetCachedHostLevelPotentialExchangePlan, and grid::~grid() cache invalidation.
   {
     auto *g_dyn = new grid();
     const std::uint64_t id1 = g_dyn->GetGridInstanceID();
     REQUIRE(id1 > 0);
-    g_dyn->SetProcessorNumber(MyProcessorNumber);
+    g_dyn->SetProcessorNumber(p0);
+    g_dyn->SetLevel(0);
     FLOAT gl[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
     FLOAT gr[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
     g_dyn->PrepareGrid(3, pdims, gl, gr, 0);
-    HierarchyEntry e_dyn{};
-    ResetEntry(e_dyn, g_dyn, nullptr);
-    HierarchyEntry *arr_dyn[1] = {&e_dyn};
-    SiblingGridList sib_dyn[1]{};
-    REQUIRE(CreateSiblingList(arr_dyn, 1, sib_dyn, 0, &md, 0) != FAIL);
-    delete[] sib_dyn[0].GridList;
+    g_dyn->InitializeGravitatingMassField(RefineBy);
+    if (g_dyn->ReturnProcessorNumber() == MyProcessorNumber) {
+      const int gsz = g_dyn->ReturnGravitatingMassFieldDimension(0) *
+                      g_dyn->ReturnGravitatingMassFieldDimension(1) *
+                      g_dyn->ReturnGravitatingMassFieldDimension(2);
+      g_dyn->AllocatePotentialSlab(gsz, false);
+    }
+
+    auto *g_nbr = new grid();
+    g_nbr->SetProcessorNumber(p1);
+    g_nbr->SetLevel(0);
+    FLOAT nl[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT nr[3] = {FLOAT(1.0), FLOAT(0.5), FLOAT(0.5)};
+    g_nbr->PrepareGrid(3, pdims, nl, nr, 0);
+    g_nbr->InitializeGravitatingMassField(RefineBy);
+    if (g_nbr->ReturnProcessorNumber() == MyProcessorNumber) {
+      const int gsz = g_nbr->ReturnGravitatingMassFieldDimension(0) *
+                      g_nbr->ReturnGravitatingMassFieldDimension(1) *
+                      g_nbr->ReturnGravitatingMassFieldDimension(2);
+      g_nbr->AllocatePotentialSlab(gsz, false);
+    }
+
+    auto *g_fine = new grid();
+    g_fine->SetProcessorNumber(p1);
+    g_fine->SetLevel(1);
+    FLOAT fl[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT fr[3] = {FLOAT(0.75), FLOAT(0.25), FLOAT(0.25)};
+    g_fine->PrepareGrid(3, pdims, fl, fr, 0);
+
+    HierarchyEntry e_dyn{}, e_nbr{}, e_fine{};
+    ResetEntry(e_dyn, g_dyn, &e_nbr);
+    ResetEntry(e_nbr, g_nbr, nullptr);
+    ResetEntry(e_fine, g_fine, nullptr);
+    e_nbr.NextGridNextLevel = &e_fine;
+    e_fine.ParentGrid = &e_nbr;
+    HierarchyEntry *arr_dyn[2] = {&e_dyn, &e_nbr};
+
+    // Populate sibling cache on miss, then verify simultaneous borrowed + nested owned-copy hits.
+    SiblingGridList sib_miss[2]{};
+    REQUIRE(CreateSiblingList(arr_dyn, 2, sib_miss, 0, &md, 0) != FAIL);
+    REQUIRE(!ConsumeBorrowedSiblingList(sib_miss));
+    delete[] sib_miss[0].GridList;
+    delete[] sib_miss[1].GridList;
+
+    SiblingGridList sib_borrow[2]{};
+    REQUIRE(CreateSiblingList(arr_dyn, 2, sib_borrow, 0, &md, 0) != FAIL);
+    SiblingGridList sib_nested[2]{};
+    REQUIRE(CreateSiblingList(arr_dyn, 2, sib_nested, 0, &md, 0) != FAIL);
+    REQUIRE(sib_nested[0].NumberOfSiblings == sib_borrow[0].NumberOfSiblings);
+    if (sib_borrow[0].NumberOfSiblings > 0) {
+      REQUIRE(sib_nested[0].GridList != sib_borrow[0].GridList);
+    }
+    REQUIRE(!ConsumeBorrowedSiblingList(sib_nested));
+    delete[] sib_nested[0].GridList;
+    delete[] sib_nested[1].GridList;
+
+    // Exercise borrowed + nested CreateSUBlingList while sib_borrow is still live.
+    const int saved_fc = FluxCorrection;
+    FluxCorrection = 1;
+    LevelHierarchyEntry *lvl_arr[MAX_DEPTH_OF_HIERARCHY] = {};
+    LevelHierarchyEntry l0a{}, l0b{}, l1a{};
+    l0a.GridHierarchyEntry = &e_dyn;
+    l0a.GridData = g_dyn;
+    l0a.NextGridThisLevel = &l0b;
+    l0b.GridHierarchyEntry = &e_nbr;
+    l0b.GridData = g_nbr;
+    l0b.NextGridThisLevel = nullptr;
+    l1a.GridHierarchyEntry = &e_fine;
+    l1a.GridData = g_fine;
+    l1a.NextGridThisLevel = nullptr;
+    lvl_arr[0] = &l0a;
+    lvl_arr[1] = &l1a;
+
+    auto **sub_b1 = new LevelHierarchyEntry *[2]();
+    auto **sub_b2 = new LevelHierarchyEntry *[2]();
+    REQUIRE(CreateSUBlingList(&md, lvl_arr, 0, sib_borrow, &sub_b1) == SUCCESS);
+    REQUIRE(CreateSUBlingList(&md, lvl_arr, 0, sib_borrow, &sub_b2) == SUCCESS);
+    REQUIRE((sub_b1[0] != nullptr) == (sub_b2[0] != nullptr));
+    if (sub_b1[0] != nullptr) {
+      REQUIRE(sub_b1[0] != sub_b2[0]);
+      REQUIRE(sub_b1[0]->GridData == g_fine);
+      REQUIRE(sub_b2[0]->GridData == g_fine);
+    }
+    REQUIRE(DeleteSUBlingList(2, sub_b2) == SUCCESS);
+    REQUIRE(DeleteSUBlingList(2, sub_b1) == SUCCESS);
+    FluxCorrection = saved_fc;
+
+    // Populate cached host potential exchange plan, then verify grid::~grid() invalidates caches.
+    auto &cached_plan =
+        enzo::grav::GetCachedHostLevelPotentialExchangePlan(0, arr_dyn, 2, sib_borrow, &md);
+    REQUIRE(cached_plan.local_dests.size() == cached_plan.local_dest_grids.size());
+    REQUIRE(ConsumeBorrowedSiblingList(sib_borrow));
+
+    delete g_fine;
+    delete g_nbr;
     delete g_dyn;
 
     auto *g_new = new grid();
     const std::uint64_t id2 = g_new->GetGridInstanceID();
     REQUIRE(id2 > id1);
     delete g_new;
+  }
+
+  // 9c. Centralized enzo::eos::compute_pressure_dual_h2_chunk / ideal_chunk parity.
+  {
+    constexpr int kN = 8;
+    const Real gamma_v = static_cast<Real>(5.0 / 3.0);
+    const Real gm1 = gamma_v - Real(1.0);
+    const Real inv_gm1 = Real(1.0) / gm1;
+    const Real tiny_v = static_cast<Real>(1.0e-20);
+    const Real min_sup_gm1 = static_cast<Real>(1.0e-4) * gm1;
+    const Real temp_units = static_cast<Real>(1.0e4);
+    Real dens[kN] = {Real(1.0), Real(1.0), Real(1.0), Real(2.0),
+                     Real(1.0), Real(1.0), Real(0.5), Real(1.0)};
+    Real ge[kN] = {Real(0.01), Real(0.15), Real(0.5), Real(1.0e4),
+                   Real(0.0),  Real(-1.0), Real(0.2), Real(2.0)};
+    Real de[kN] = {Real(1e-4), Real(1e-4), Real(1e-4), Real(1e-4),
+                   Real(1e-4), Real(1e-4), Real(1e-4), Real(1e-4)};
+    Real hi[kN] = {Real(0.76), Real(0.5),  Real(0.5),  Real(0.5),
+                   Real(0.76), Real(0.76), Real(0.76), Real(0.5)};
+    Real hii[kN] = {Real(1e-4), Real(1e-4), Real(1e-4), Real(1e-4),
+                    Real(1e-4), Real(1e-4), Real(1e-4), Real(1e-4)};
+    Real he1[kN] = {Real(0.24), Real(0.24), Real(0.24), Real(0.24),
+                    Real(0.24), Real(0.24), Real(0.24), Real(0.24)};
+    Real he2[kN] = {}, he3[kN] = {}, h2ii[kN] = {};
+    Real h2i[kN] = {Real(0.0), Real(0.26), Real(0.26), Real(0.26),
+                    Real(0.0), Real(0.26), Real(0.0),  Real(0.26)};
+    Real p_h2[kN] = {}, p_id[kN] = {};
+
+    enzo::eos::compute_pressure_dual_h2_chunk(kN, p_h2, dens, ge, de, hi, hii, he1, he2, he3, h2i,
+                                              h2ii, gm1, inv_gm1, tiny_v, min_sup_gm1, temp_units);
+    enzo::eos::compute_pressure_dual_ideal_chunk(kN, p_id, dens, ge, gm1, tiny_v, min_sup_gm1);
+
+    const double tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+    for (int i = 0; i < kN; ++i) {
+      Real p_ref = gm1 * dens[i] * ge[i];
+      if (!(p_ref >= tiny_v)) {
+        p_ref = tiny_v;
+      }
+      const Real min_p = min_sup_gm1 * dens[i] * dens[i];
+      if (!(p_ref >= min_p)) {
+        p_ref = min_p;
+      }
+      REQUIRE(std::fabs(static_cast<double>(p_id[i] - p_ref)) <=
+              tol * std::max(1.0, std::fabs(static_cast<double>(p_ref))));
+      const Real nd = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
+      const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
+      const Real temp = enzo::max(temp_units * p_ref / (nd + nh2), Real(1.0));
+      const Real g_eff = enzo::eos::compute_h2_gamma_eff(temp, nd, nh2, gamma_v);
+      const Real p_h2_ref = p_ref * ((g_eff - Real(1.0)) * inv_gm1);
+      REQUIRE(std::fabs(static_cast<double>(p_h2[i] - p_h2_ref)) <=
+              tol * std::max(1.0, std::fabs(static_cast<double>(p_h2_ref))));
+    }
   }
 
   if (MyProcessorNumber == 0) {

@@ -42,6 +42,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "BrickBatch.h"
+#include "cooling/RateCoolTypes.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
 
@@ -303,7 +304,12 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
        TestProblemData.GloverChemistryModel == 0 && OutputOnDensity == 0 &&
        StopFirstTimeAtDensity <= 0.0 && StopFirstTimeAtMetalEnrichedDensity <= 0.0 &&
        MetaData->TopGridRank == 3);
-  const bool use_flat_ppm = (ppm_flat_eligible && (use_gpu_ppm || local_grids < 4 * max_t));
+  // Route all single-source PPM_DE levels through SolvePPM_DE_Batch (which already dispatches
+  // L2-resident fused per-grid OpenMP for balanced levels and flat slice-parallel for skewed
+  // levels) so transverse ghost-plane pruning (`can_prune_transverse`) and shared cosmology/
+  // units setup apply to coarse levels with local_grids >= 4*max_t as well.
+  const bool use_flat_ppm =
+      (ppm_flat_eligible && (use_gpu_ppm || use_ss_ppm || local_grids < 4 * max_t));
 
   // When CPU runs have many local grids (>= 4*max_t), peel off dominant grids (>= 32^3 active
   // cells and above average share / 2) for flat slice parallelism and return the rest.
@@ -1398,17 +1404,15 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
       enzo::particles::AdvanceRankParticlesLevel(Grids, NumberOfGrids, level);
   state_out.t_part_sec = std::max(0.0, ReturnWallTime() - t_p0);
 
-  if (!enzo::target::gpu_active()) {
-    return SUCCESS;
-  }
-
   bool use_grackle_flag = false;
 #ifdef USE_GRACKLE
-  use_grackle_flag = (grackle_data->use_grackle == TRUE);
+  use_grackle_flag = (grackle_data != nullptr && grackle_data->use_grackle == TRUE);
 #endif
-  // Batch non-equilibrium rate/cool solves on GPU (skip ProblemType 62, Grackle, and Gadget).
+  // Batch non-equilibrium rate/cool solves on GPU and CPU (skip ProblemType 62, Grackle, Gadget).
   if (!use_grackle_flag && MultiSpecies && RadiativeCooling && GadgetEquilibriumCooling == 0 &&
-      ProblemType != 62) {
+      ProblemType != 62 &&
+      (enzo::target::gpu_active() ||
+       (!enzo::cooling::ForceLegacyFortranCooling() && MetalCooling != CEN_METAL_COOLING))) {
     std::vector<grid *> phys_grids;
     phys_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
     double tot_cool_cells = 0.0;
@@ -1433,6 +1437,10 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
       }
     }
     state_out.batched_rate_cool = true;
+  }
+
+  if (!enzo::target::gpu_active()) {
+    return SUCCESS;
   }
 
   EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, state_out.skip_star_handler);

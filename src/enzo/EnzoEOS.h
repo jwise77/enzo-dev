@@ -264,6 +264,27 @@ inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma
   return static_cast<Real>(1.0) + (n_h2 + num_dens) / (n_h2 * gamma_h2_inv + num_dens * gamma_inv);
 }
 
+// Evaluates H2 rovibrational (gamma1 - 1) given pre-floored ideal pressure p,
+// non-H2 number density nd, H2 number density nh2, inv_gm1 = 1 / (gamma - 1), and temp_units.
+inline Real compute_h2_gamma1_m1(Real p, Real nd, Real nh2, Real inv_gm1,
+                                 Real temp_units) noexcept {
+  Real gh2_inv = static_cast<Real>(2.5);
+  if (nh2 / nd > static_cast<Real>(1.0e-3)) {
+    const Real temp = enzo::max(temp_units * p / (nd + nh2), static_cast<Real>(1.0));
+    const Real x = static_cast<Real>(6100.0) / temp;
+    if (x < static_cast<Real>(1.0e-3)) {
+      gh2_inv = static_cast<Real>(3.5);
+    } else if (x < static_cast<Real>(10.0)) {
+      const Real ex = enzo::exp(x);
+      const Real exm1 = ex - static_cast<Real>(1.0);
+      gh2_inv = static_cast<Real>(0.5) *
+                (static_cast<Real>(5.0) + static_cast<Real>(2.0) * x * x * ex / (exm1 * exm1));
+    }
+  }
+  const Real gamma1 = static_cast<Real>(1.0) + (nh2 + nd) / (nh2 * gh2_inv + nd * inv_gm1);
+  return gamma1 - static_cast<Real>(1.0);
+}
+
 // Evaluates Enzo's ideal-gas and barotropic equations of state (EOSType 0..7) in code
 // units for pressure p, specific internal energy e, enthalpy h, sound speed cs, and
 // derivatives dpdrho, dpde. Invoked by EOS() wrappers and Riemann/hydro solvers.
@@ -627,6 +648,88 @@ ENZO_END_DECLARE_TARGET
 #endif
 
 namespace enzo::eos {
+
+// Vectorized chunked DualEnergyFormalism ideal-gas + MultiSpecies > 1 H2 rovibrational
+// pressure kernel shared by grid::ComputePressure and PPM CPU batch pressure evaluation.
+// Pass 1 stays branchless/SIMD for the common non-vibrational regime (gamma_H2_inv = 2.5);
+// Pass 2 refines cells with n_H2 > 1e-3 * n_nonH2 using compute_h2_gamma1_m1. Host-only.
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((noinline, min_vector_width(512)))
+#endif
+inline void compute_pressure_dual_h2_chunk(
+    int n, enzo::RestrictPtr<Real> pressure, enzo::RestrictPtr<const Real> dens,
+    enzo::RestrictPtr<const Real> ge, enzo::RestrictPtr<const Real> de,
+    enzo::RestrictPtr<const Real> hi, enzo::RestrictPtr<const Real> hii,
+    enzo::RestrictPtr<const Real> he1, enzo::RestrictPtr<const Real> he2,
+    enzo::RestrictPtr<const Real> he3, enzo::RestrictPtr<const Real> h2i,
+    enzo::RestrictPtr<const Real> h2ii, Real gm1, Real inv_gm1, Real tiny_v, Real min_sup_gm1,
+    Real temp_units) noexcept {
+  // Pass 1: SIMD evaluation assuming rigid-rotor H2 (gh2_inv = 2.5), flagging warm H2 cells.
+  int any_vib = 0;
+  for (int i = 0; i < n; ++i) {
+    const Real d = dens[i];
+    Real p = gm1 * d * ge[i];
+    if (!(p >= tiny_v)) {
+      p = tiny_v;
+    }
+    const Real min_p = min_sup_gm1 * d * d;
+    if (!(p >= min_p)) {
+      p = min_p;
+    }
+    const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
+    const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
+    const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
+    if (nh2 > Real(0.999e-3) * nd) {
+      any_vib = 1;
+    }
+    const Real gamma1 = Real(1.0) + (nh2 + nd) / (nh2 * Real(2.5) + nd * inv_gm1);
+    pressure[i] = p * ((gamma1 - Real(1.0)) / gm1);
+  }
+  // Pass 2: Scalar vibrational correction for chunks containing significant H2 fraction.
+  if (any_vib) {
+    for (int i = 0; i < n; ++i) {
+      const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
+      const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
+      const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
+      if (nh2 / nd > Real(1.0e-3)) {
+        const Real d = dens[i];
+        Real p = gm1 * d * ge[i];
+        if (!(p >= tiny_v)) {
+          p = tiny_v;
+        }
+        const Real min_p = min_sup_gm1 * d * d;
+        if (!(p >= min_p)) {
+          p = min_p;
+        }
+        const Real gamma1_m1 = compute_h2_gamma1_m1(p, nd, nh2, inv_gm1, temp_units);
+        pressure[i] = p * (gamma1_m1 / gm1);
+      }
+    }
+  }
+}
+
+// Vectorized chunked DualEnergyFormalism ideal-gas pressure kernel (MultiSpecies <= 1)
+// with NaN-safe tiny_v and Jeans minimum-support pressure floors. Host-only.
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((noinline, min_vector_width(512)))
+#endif
+inline void compute_pressure_dual_ideal_chunk(int n, enzo::RestrictPtr<Real> pressure,
+                                              enzo::RestrictPtr<const Real> dens,
+                                              enzo::RestrictPtr<const Real> ge, Real gm1,
+                                              Real tiny_v, Real min_sup_gm1) noexcept {
+  for (int i = 0; i < n; ++i) {
+    const Real d = dens[i];
+    Real p = gm1 * d * ge[i];
+    if (!(p >= tiny_v)) {
+      p = tiny_v;
+    }
+    const Real min_p = min_sup_gm1 * d * d;
+    if (!(p >= min_p)) {
+      p = min_p;
+    }
+    pressure[i] = p;
+  }
+}
 
 #ifndef ENZO_EOS_PURE_CORE
 

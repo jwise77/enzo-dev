@@ -1503,14 +1503,21 @@ void RankStarTable::migrate_with_particles(
 int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction> &local_removals,
                                              LevelHierarchyEntry *LevelArray[],
                                              TopGridData *MetaData, int min_level) {
-  // Step 1: Collective early exit when no rank has removals or demotions to process.
-  int local_any = local_removals.empty() ? 0 : 1;
-  int global_any = local_any;
+  // Step 1: Collective early exit when no rank has removals or demotions to process,
+  // while folding local_summary_mutated_ into the same 1-int MPI_BOR reduction so
+  // global_summary_dirty_ stays rank-symmetric with zero extra collectives.
+  const bool local_sum_mut = consume_local_summary_mutated();
+  int local_bits = (!local_removals.empty() ? 1 : 0) | (local_sum_mut ? 2 : 0);
+  int global_bits = local_bits;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&local_any, &global_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_bits, &global_bits, 1, MPI_INT, MPI_BOR, MPI_COMM_WORLD);
   }
 #endif
+  if ((global_bits & 3) != 0) {
+    global_summary_dirty_ = true;
+  }
+  const int global_any = (global_bits & 1);
   if (global_any == 0) {
     return SUCCESS;
   }

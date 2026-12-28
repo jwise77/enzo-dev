@@ -39,10 +39,12 @@
 #include "FastSiblingLocator.h"
 #include "Grid.h"
 #include "Hierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "TopGridData.h"
 #include "communication.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "mpi/EnzoMpiNodeShmP2P.h"
 
 namespace enzo::grav {
 
@@ -70,6 +72,8 @@ LevelPotentialExchangePlan::~LevelPotentialExchangePlan() {
   dev_cache = nullptr;
 }
 
+// Releases any cached GPU staging pack and resets all host/device overlap descriptors,
+// peer spans, and element counts so the plan can be rebuilt cleanly for a new hierarchy.
 void LevelPotentialExchangePlan::clear() {
   delete dev_cache;
   dev_cache = nullptr;
@@ -77,9 +81,11 @@ void LevelPotentialExchangePlan::clear() {
   local_dests.clear();
   local_dest_grids.clear();
   local_overlaps.clear();
+  local_overlap_src_grids.clear();
   max_local_shell = 0;
   send_spans.clear();
   send_faces.clear();
+  send_face_src_grids.clear();
   total_send_elems = 0;
   recv_spans.clear();
   recv_dests.clear();
@@ -149,6 +155,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   const int nranks = std::max(1, NumberOfProcessors);
   const int nthr = (NumberOfGrids >= 32) ? std::max(1, enzo_omp::max_threads()) : 1;
   std::vector<std::vector<PotOverlapDesc>> loc_ovs_by_g1(static_cast<std::size_t>(NumberOfGrids));
+  std::vector<std::vector<grid *>> loc_ov_src_by_g1(static_cast<std::size_t>(NumberOfGrids));
 
   const bool fast_peer_bins = (nranks <= 64);
   std::vector<std::vector<std::vector<RawRemoteFace>>> thr_send_bins;
@@ -189,6 +196,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                              dst->GetCellLeftEdge(1, dst->GetGridDimension(1) - 1),
                              dst->GetCellLeftEdge(2, dst->GetGridDimension(2) - 1)};
     auto &my_loc_ovs = loc_ovs_by_g1[static_cast<std::size_t>(g1)];
+    auto &my_loc_srcs = loc_ov_src_by_g1[static_cast<std::size_t>(g1)];
     const int nsib = SiblingList[g1].NumberOfSiblings;
 
     auto process_src = [&](grid *src) {
@@ -315,6 +323,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
               ov.odim1 = OtherDim[1];
               ov.do_avg = (fmask << 1);
               my_loc_ovs.push_back(ov);
+              my_loc_srcs.push_back(src);
             }
           });
     };
@@ -361,6 +370,9 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     loc_dests_raw.push_back(dd);
     loc_ovs_raw.push_back(std::move(ovs));
     plan.local_dest_grids.push_back(dst);
+    const auto &srcs_g1 = loc_ov_src_by_g1[static_cast<std::size_t>(g1)];
+    plan.local_overlap_src_grids.insert(plan.local_overlap_src_grids.end(), srcs_g1.begin(),
+                                        srcs_g1.end());
   }
   finalize_pot_dests(loc_dests_raw, loc_ovs_raw, plan.local_dests, plan.local_overlaps,
                      plan.max_local_shell);
@@ -379,6 +391,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     fd.d2 = rf.d2;
     fd.buf_off = plan.total_send_elems;
     plan.send_faces.push_back(fd);
+    plan.send_face_src_grids.push_back(rf.src);
     plan.total_send_elems += rf.elems;
   };
 
@@ -497,6 +510,172 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   }
   finalize_pot_dests(recv_dests_raw, recv_ovs_raw, plan.recv_dests, plan.recv_overlaps,
                      plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
+}
+
+namespace {
+
+struct CachedHostPotPlan {
+  bool valid = false;
+  int num_grids = 0;
+  std::uint64_t topo_epoch = 0;
+  int bc[6] = {};
+  std::vector<HierarchyEntry *> entries;
+  std::vector<grid *> grids;
+  std::vector<std::uint64_t> instance_ids;
+  std::vector<int> procs;
+  std::vector<grid **> sib_ptrs;
+  std::vector<int> sib_counts;
+  std::vector<int> gdims;
+  LevelPotentialExchangePlan plan;
+};
+
+CachedHostPotPlan g_cached_host_pot_plans[MAX_DEPTH_OF_HIERARCHY];
+
+}  // namespace
+
+// Purpose:
+//   Returns a per-level cached host `LevelPotentialExchangePlan` for `level`, rebuilding
+//   it only when hierarchy topology, grid identities, sibling lists, or GMF dimensions change.
+//
+// Algorithm Steps:
+//   Step 1: Fingerprint-check cached entry against `level_topology_epoch(level)`, boundary
+//           conditions, `HierarchyEntry*`, `grid*`, monotonic `GridInstanceID`, processor
+//           numbers, sibling list pointers/counts, and GMF dimensions (ABA-safe).
+//   Step 2: On cache hit, refresh live host `PotentialField` pointers on every cached
+//           destination/overlap/send descriptor and return immediately if all are allocated.
+//   Step 3: On miss, invoke `BuildLevelPotentialExchangePlan(..., use_gpu=false)` and
+//           record the new ABA-safe fingerprint.
+//
+// Invariants:
+//   Invalidated on `grid::~grid()` via `InvalidateCachedHostPotentialPlan(s)` in addition
+//   to monotonic `GridInstanceID` and `level_topology_epoch` checks. Host-only.
+LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
+                                                                    HierarchyEntry *Grids[],
+                                                                    int NumberOfGrids,
+                                                                    SiblingGridList *SiblingList,
+                                                                    TopGridData *MetaData) {
+  const int slot = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level : 0;
+  CachedHostPotPlan &entry = g_cached_host_pot_plans[slot];
+  const std::uint64_t cur_topo_epoch = enzo::mpi::level_topology_epoch(slot);
+
+  // Step 1: Validate ABA-safe topology, boundary-condition, and per-grid identity fingerprint.
+  bool hit = (entry.valid && entry.num_grids == NumberOfGrids &&
+              entry.topo_epoch == cur_topo_epoch && MetaData != nullptr && Grids != nullptr &&
+              SiblingList != nullptr && MetaData->TopGridRank == 3);
+  if (hit) {
+    for (int d = 0; d < 3; ++d) {
+      if (entry.bc[d] != static_cast<int>(MetaData->LeftFaceBoundaryCondition[d]) ||
+          entry.bc[3 + d] != static_cast<int>(MetaData->RightFaceBoundaryCondition[d])) {
+        hit = false;
+        break;
+      }
+    }
+  }
+  if (hit) {
+    for (int g = 0; g < NumberOfGrids; ++g) {
+      grid *gd = Grids[g]->GridData;
+      const std::size_t idx = static_cast<std::size_t>(g);
+      if (Grids[g] != entry.entries[idx] || gd != entry.grids[idx] ||
+          gd->GetGridInstanceID() != entry.instance_ids[idx] ||
+          gd->ReturnProcessorNumber() != entry.procs[idx] ||
+          SiblingList[g].GridList != entry.sib_ptrs[idx] ||
+          SiblingList[g].NumberOfSiblings != entry.sib_counts[idx] ||
+          gd->ReturnGravitatingMassFieldDimension(0) != entry.gdims[idx * 3u] ||
+          gd->ReturnGravitatingMassFieldDimension(1) != entry.gdims[idx * 3u + 1u] ||
+          gd->ReturnGravitatingMassFieldDimension(2) != entry.gdims[idx * 3u + 2u]) {
+        hit = false;
+        break;
+      }
+    }
+  }
+  // Step 2: Rebind current host PotentialField pointers on cache hit.
+  if (hit) {
+    LevelPotentialExchangePlan &p = entry.plan;
+    if (p.local_dests.size() == p.local_dest_grids.size() &&
+        p.local_overlaps.size() == p.local_overlap_src_grids.size() &&
+        p.send_faces.size() == p.send_face_src_grids.size() &&
+        p.recv_dests.size() == p.recv_dest_grids.size()) {
+      bool ptrs_ok = true;
+      for (std::size_t i = 0; i < p.local_dests.size(); ++i) {
+        Real *ptr = p.local_dest_grids[i]->GetPotentialFieldHost();
+        if (ptr == nullptr) {
+          ptrs_ok = false;
+          break;
+        }
+        p.local_dests[i].d_dst = ptr;
+      }
+      if (ptrs_ok) {
+        for (std::size_t i = 0; i < p.local_overlaps.size(); ++i) {
+          Real *ptr = p.local_overlap_src_grids[i]->GetPotentialFieldHost();
+          if (ptr == nullptr) {
+            ptrs_ok = false;
+            break;
+          }
+          p.local_overlaps[i].d_src = ptr;
+        }
+      }
+      // Refresh cross-rank send source and receive destination field pointers.
+      if (ptrs_ok) {
+        for (std::size_t i = 0; i < p.send_faces.size(); ++i) {
+          Real *ptr = p.send_face_src_grids[i]->GetPotentialFieldHost();
+          if (ptr == nullptr) {
+            ptrs_ok = false;
+            break;
+          }
+          p.send_faces[i].d_src = ptr;
+        }
+      }
+      if (ptrs_ok) {
+        for (std::size_t i = 0; i < p.recv_dests.size(); ++i) {
+          Real *ptr = p.recv_dest_grids[i]->GetPotentialFieldHost();
+          if (ptr == nullptr) {
+            ptrs_ok = false;
+            break;
+          }
+          p.recv_dests[i].d_dst = ptr;
+        }
+      }
+      if (ptrs_ok) {
+        return p;
+      }
+    }
+  }
+
+  // Step 3: Rebuild host potential exchange plan and snapshot its ABA-safe fingerprint.
+  BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan,
+                                  /*use_gpu=*/false);
+  entry.valid = (MetaData != nullptr && Grids != nullptr && SiblingList != nullptr &&
+                 NumberOfGrids > 0 && MetaData->TopGridRank == 3);
+  entry.num_grids = NumberOfGrids;
+  entry.topo_epoch = cur_topo_epoch;
+  if (entry.valid) {
+    for (int d = 0; d < 3; ++d) {
+      entry.bc[d] = static_cast<int>(MetaData->LeftFaceBoundaryCondition[d]);
+      entry.bc[3 + d] = static_cast<int>(MetaData->RightFaceBoundaryCondition[d]);
+    }
+    const std::size_t ng = static_cast<std::size_t>(NumberOfGrids);
+    entry.entries.resize(ng);
+    entry.grids.resize(ng);
+    entry.instance_ids.resize(ng);
+    entry.procs.resize(ng);
+    entry.sib_ptrs.resize(ng);
+    entry.sib_counts.resize(ng);
+    entry.gdims.resize(ng * 3u);
+    for (int g = 0; g < NumberOfGrids; ++g) {
+      grid *gd = Grids[g]->GridData;
+      const std::size_t idx = static_cast<std::size_t>(g);
+      entry.entries[idx] = Grids[g];
+      entry.grids[idx] = gd;
+      entry.instance_ids[idx] = gd->GetGridInstanceID();
+      entry.procs[idx] = gd->ReturnProcessorNumber();
+      entry.sib_ptrs[idx] = SiblingList[g].GridList;
+      entry.sib_counts[idx] = SiblingList[g].NumberOfSiblings;
+      entry.gdims[idx * 3u] = gd->ReturnGravitatingMassFieldDimension(0);
+      entry.gdims[idx * 3u + 1u] = gd->ReturnGravitatingMassFieldDimension(1);
+      entry.gdims[idx * 3u + 2u] = gd->ReturnGravitatingMassFieldDimension(2);
+    }
+  }
+  return entry.plan;
 }
 
 /*
@@ -965,6 +1144,8 @@ void HostPotentialExchangeSession::finalize() noexcept {
   }
   recv_reqs_.clear();
   send_reqs_.clear();
+  shm_recvs_.clear();
+  shm_sends_.clear();
 #endif
   plan_ = nullptr;
   h_send_ = nullptr;
@@ -974,46 +1155,67 @@ void HostPotentialExchangeSession::finalize() noexcept {
   recvs_started_ = false;
 }
 
-// Binds fixed host send/recv buffers to persistent MPI_Recv_init / MPI_Send_init
-// requests using irecv_init_large / isend_init_large. Callers must not resize
-// h_send or h_recv while the session remains initialized.
+// Binds caller-managed fixed host send/recv buffers (e.g., ScratchScope or SendRecvSlabPair)
+// to persistent MPI_Recv_init / MPI_Send_init requests and optional /dev/shm P2P spans.
+// Callers must keep h_send and h_recv valid until finalize() or destruction.
 void HostPotentialExchangeSession::init(LevelPotentialExchangePlan &plan,
-                                        [[maybe_unused]] int level, std::vector<Real> &h_send,
-                                        std::vector<Real> &h_recv) {
+                                        [[maybe_unused]] int level, Real *h_send, Real *h_recv) {
   finalize();
   plan_ = &plan;
-  h_send_ = &h_send;
-  h_recv_ = &h_recv;
+  h_send_ = h_send;
+  h_recv_ = h_recv;
 #ifdef USE_MPI
   has_sends_ = !plan.send_spans.empty() && plan.total_send_elems > 0;
   has_recvs_ = !plan.recv_spans.empty() && plan.total_recv_elems > 0;
-  if (has_sends_ && h_send.size() < plan.total_send_elems) {
-    h_send.resize(plan.total_send_elems);
-  }
-  if (has_recvs_ && h_recv.size() < plan.total_recv_elems) {
-    h_recv.resize(plan.total_recv_elems);
-  }
   constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kPotential);
+  shm.ensure_initialized();
+  // Route small intra-node spans over /dev/shm P2P and bind remaining spans to MPI_Recv_init.
   if (has_recvs_) {
     recv_reqs_.reserve(plan.recv_spans.size());
+    shm_recvs_.reserve(plan.recv_spans.size());
     for (const PotPeerSpan &rs : plan.recv_spans) {
       if (rs.count > 0) {
-        enzo::mpi::irecv_init_large(h_recv.data() + rs.offset, rs.count, mpi_real, rs.peer,
-                                    kPotFaceTag, MPI_COMM_WORLD, recv_reqs_);
+        if (shm.can_fit_bytes(rs.count * sizeof(Real))) {
+          shm_recvs_.push_back({rs.peer, rs.offset, rs.count});
+        } else {
+          enzo::mpi::irecv_init_large(h_recv_ + rs.offset, rs.count, mpi_real, rs.peer, kPotFaceTag,
+                                      MPI_COMM_WORLD, recv_reqs_);
+        }
       }
     }
   }
+  // Bind outbound spans to /dev/shm P2P or persistent MPI_Send_init requests.
   if (has_sends_) {
     send_reqs_.reserve(plan.send_spans.size());
+    shm_sends_.reserve(plan.send_spans.size());
     for (const PotPeerSpan &ss : plan.send_spans) {
       if (ss.count > 0) {
-        enzo::mpi::isend_init_large(h_send.data() + ss.offset, ss.count, mpi_real, ss.peer,
-                                    kPotFaceTag, MPI_COMM_WORLD, send_reqs_);
+        if (shm.can_fit_bytes(ss.count * sizeof(Real))) {
+          shm_sends_.push_back({ss.peer, ss.offset, ss.count});
+        } else {
+          enzo::mpi::isend_init_large(h_send_ + ss.offset, ss.count, mpi_real, ss.peer, kPotFaceTag,
+                                      MPI_COMM_WORLD, send_reqs_);
+        }
       }
     }
   }
 #endif
+}
+
+// Convenience overload sizing caller-owned std::vector buffers before binding persistent requests.
+void HostPotentialExchangeSession::init(LevelPotentialExchangePlan &plan, int level,
+                                        std::vector<Real> &h_send, std::vector<Real> &h_recv) {
+  if (!plan.send_spans.empty() && plan.total_send_elems > 0 &&
+      h_send.size() < plan.total_send_elems) {
+    h_send.resize(plan.total_send_elems);
+  }
+  if (!plan.recv_spans.empty() && plan.total_recv_elems > 0 &&
+      h_recv.size() < plan.total_recv_elems) {
+    h_recv.resize(plan.total_recv_elems);
+  }
+  init(plan, level, h_send.data(), h_recv.data());
 }
 
 // Pre-posts persistent inbound MPI receives prior to multigrid V-cycles so
@@ -1041,7 +1243,7 @@ int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
   }
   if (has_sends_) {
     const int nfaces = static_cast<int>(plan_->send_faces.size());
-    Real *send_base = h_send_->data();
+    Real *send_base = h_send_;
 #ifdef _OPENMP
 #pragma omp parallel for if (nfaces >= 2 && plan_->total_send_elems >= 4096u) schedule(dynamic, 1)
 #endif
@@ -1065,6 +1267,13 @@ int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
         }
       }
     }
+    // Dispatch packed payloads over /dev/shm P2P and persistent MPI_Send_init requests.
+    if (!shm_sends_.empty()) {
+      auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kPotential);
+      for (const auto &ss : shm_sends_) {
+        shm.send_bytes(ss.peer, send_base + ss.elem_offset, ss.elem_count * sizeof(Real));
+      }
+    }
     if (!send_reqs_.empty()) {
       MPI_Startall(static_cast<int>(send_reqs_.size()), send_reqs_.data());
     }
@@ -1073,12 +1282,16 @@ int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
     apply_pot_dests_host(plan_->local_dests, plan_->local_overlaps, do_avg);
   }
   // Complete receives first so inbound shell application overlaps outbound send drain.
+  if (!shm_recvs_.empty()) {
+    auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kPotential);
+    shm.wait_and_copy_recvs(shm_recvs_, h_recv_);
+  }
   if (!recv_reqs_.empty()) {
     MPI_Waitall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data(), MPI_STATUSES_IGNORE);
     recvs_started_ = false;
   }
   if (has_recvs_ && !plan_->recv_dests.empty()) {
-    apply_pot_dests_host(plan_->recv_dests, plan_->recv_overlaps, do_avg, h_recv_->data(),
+    apply_pot_dests_host(plan_->recv_dests, plan_->recv_overlaps, do_avg, h_recv_,
                          &plan_->recv_ov_buf_off);
   }
   if (!send_reqs_.empty()) {
@@ -1093,3 +1306,17 @@ int HostPotentialExchangeSession::exchange_and_apply(bool do_avg) {
 }
 
 }  // namespace enzo::grav
+
+// Invalidates all cached per-level host potential exchange plans (invoked by grid::~grid()).
+void InvalidateCachedHostPotentialPlans() noexcept {
+  for (auto &entry : enzo::grav::g_cached_host_pot_plans) {
+    entry.valid = false;
+  }
+}
+
+// Invalidates cached host potential exchange plan for `level` (invoked by grid::~grid()).
+void InvalidateCachedHostPotentialPlan(int level) noexcept {
+  if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+    enzo::grav::g_cached_host_pot_plans[level].valid = false;
+  }
+}

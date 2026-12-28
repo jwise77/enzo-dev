@@ -39,6 +39,7 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 #include "EnzoTableBroadcast.h"
+#include "particles/RankParticleStore.h"
 
 #define NO_DEBUG_PS
 
@@ -204,12 +205,40 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
 
 PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]) {
   PINT TotalNumberOfParticles = 0;
-  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    for (LevelHierarchyEntry *Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
-      if (Temp->GridData != NULL &&
-          (NumberOfProcessors <= 1 ||
-           Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)) {
-        TotalNumberOfParticles += Temp->GridData->ReturnNumberOfParticles();
+  auto &store = enzo::particles::RankParticleStore::instance();
+  bool used_store = false;
+  if (store.is_initialized() && store.grid_layout_epoch() > 0u && !store.local_grids().empty()) {
+    // Verify that the first locally owned grid in LevelArray belongs to RankParticleStore
+    // (guards standalone unit-test hierarchies created without ingest_hierarchy).
+    grid *first_owned = nullptr;
+    for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY && first_owned == nullptr; level++) {
+      for (LevelHierarchyEntry *Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
+        if (Temp->GridData != NULL &&
+            (NumberOfProcessors <= 1 ||
+             Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)) {
+          first_owned = Temp->GridData;
+          break;
+        }
+      }
+    }
+    if (first_owned != nullptr && first_owned->GetParticleStoreLocalGridIdx() >= 0) {
+      for (grid *g : store.local_grids()) {
+        if (g != nullptr &&
+            (NumberOfProcessors <= 1 || g->ReturnProcessorNumber() == MyProcessorNumber)) {
+          TotalNumberOfParticles += g->ReturnNumberOfParticles();
+        }
+      }
+      used_store = true;
+    }
+  }
+  if (!used_store) {
+    for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+      for (LevelHierarchyEntry *Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
+        if (Temp->GridData != NULL &&
+            (NumberOfProcessors <= 1 ||
+             Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)) {
+          TotalNumberOfParticles += Temp->GridData->ReturnNumberOfParticles();
+        }
       }
     }
   }

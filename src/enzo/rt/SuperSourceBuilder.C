@@ -795,10 +795,13 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
     if (enable_cell_floor) {
       const double parent_floor = 1.5 * pn.min_dx;
       const double child_floor = 1.5 * nd.min_dx;
-      // Collapse sub-resolution child splits directly into their enclosing cell-scale parent so
-      // rays never pause/regrid multiple times inside cell 0!
+      // Collapse sub-resolution child splits AND near-degenerate caterpillar chains
+      // (whose merge radius is already >= 0.78x their parent's) directly into their
+      // enclosing parent so rays never pay 10+ artificial 0.9^k global merge barriers
+      // at virtually identical radii!
       if (alpha * pn.raw_cr <= parent_floor * 1.05 ||
-          (alpha * nd.raw_cr <= child_floor && nd.eff_r_merge >= 0.92 * pn.eff_r_merge)) {
+          (alpha * nd.raw_cr <= child_floor && nd.eff_r_merge >= 0.92 * pn.eff_r_merge) ||
+          nd.eff_r_merge >= 0.78 * pn.eff_r_merge) {
         active_rep[static_cast<std::size_t>(u)] = rep_p;
         continue;
       }

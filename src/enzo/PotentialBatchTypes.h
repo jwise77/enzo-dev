@@ -24,6 +24,7 @@
 #include "EnzoHollowShell3D.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
+#include "mpi/EnzoMpiNodeShmP2P.h"
 
 struct HierarchyEntry;
 struct SiblingGridList;
@@ -84,9 +85,11 @@ struct LevelPotentialExchangePlan {
   std::vector<PotDestDesc> local_dests;
   std::vector<grid *> local_dest_grids;
   std::vector<PotOverlapDesc> local_overlaps;
+  std::vector<grid *> local_overlap_src_grids;
   int max_local_shell = 0;
   std::vector<PotPeerSpan> send_spans;
   std::vector<PotFacePackDesc> send_faces;
+  std::vector<grid *> send_face_src_grids;
   std::size_t total_send_elems = 0;
   std::vector<PotPeerSpan> recv_spans;
   std::vector<PotDestDesc> recv_dests;
@@ -197,6 +200,12 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      LevelPotentialExchangePlan &plan, bool use_gpu = true);
 
+LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
+                                                                    HierarchyEntry *Grids[],
+                                                                    int NumberOfGrids,
+                                                                    SiblingGridList *SiblingList,
+                                                                    TopGridData *MetaData);
+
 int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                          Real *h_send, Real *d_send, Real *h_recv, Real *d_recv);
 
@@ -214,6 +223,7 @@ class HostPotentialExchangeSession {
   HostPotentialExchangeSession(const HostPotentialExchangeSession &) = delete;
   HostPotentialExchangeSession &operator=(const HostPotentialExchangeSession &) = delete;
 
+  void init(LevelPotentialExchangePlan &plan, int level, Real *h_send, Real *h_recv);
   void init(LevelPotentialExchangePlan &plan, int level, std::vector<Real> &h_send,
             std::vector<Real> &h_recv);
   void start_receives();
@@ -222,14 +232,16 @@ class HostPotentialExchangeSession {
 
  private:
   LevelPotentialExchangePlan *plan_ = nullptr;
-  std::vector<Real> *h_send_ = nullptr;
-  std::vector<Real> *h_recv_ = nullptr;
+  Real *h_send_ = nullptr;
+  Real *h_recv_ = nullptr;
   bool has_sends_ = false;
   bool has_recvs_ = false;
   bool recvs_started_ = false;
 #ifdef USE_MPI
   std::vector<MPI_Request> recv_reqs_;
   std::vector<MPI_Request> send_reqs_;
+  std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs_;
+  std::vector<enzo::mpi::ShmP2PRecvSpan> shm_sends_;
 #endif
 };
 

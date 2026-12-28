@@ -62,6 +62,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "CosmologyParameters.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
@@ -228,8 +229,10 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
           FAIL) {
         ENZO_FAIL("Error in ExchangeSiblingHalosCoalesced (EvolveHierarchy L0 init).");
       }
-      for (int g1 = 0; g1 < n0; ++g1) {
-        delete[] TopSibs[g1].GridList;
+      if (!ConsumeBorrowedSiblingList(TopSibs)) {
+        for (int g1 = 0; g1 < n0; ++g1) {
+          delete[] TopSibs[g1].GridList;
+        }
       }
       delete[] TopSibs;
       delete[] TopGrids;

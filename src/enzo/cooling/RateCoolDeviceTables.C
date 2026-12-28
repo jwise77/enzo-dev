@@ -131,6 +131,106 @@ DeviceTableCache &table_cache() noexcept {
   return c;
 }
 
+struct HostPacked9SpCache {
+  std::mutex mtx;
+  TableFingerprint fp{};
+  bool valid = false;
+  int nratec = 0;
+  std::vector<Real> cool_9sp;
+  std::vector<Real> chem_9sp;
+};
+
+HostPacked9SpCache &host_packed_cache() noexcept {
+  static HostPacked9SpCache c;
+  return c;
+}
+
+// Populates or reuses the thread-safe AoS 9-species cooling (`cool_9sp`) and chemistry
+// (`chem_9sp`) host lookup tables indexed by temperature bin, attaching read-only
+// pointers onto `hv` when all required RateData/CoolData tables are non-null.
+void attach_host_packed_9sp(RateCoolTableView &hv) {
+  const TableFingerprint cur_fp = capture_fingerprint();
+  const int nr = cur_fp.nratec;
+  if (nr < 2 || hv.ceHI == nullptr || hv.ceHeI == nullptr || hv.ceHeII == nullptr ||
+      hv.ciHI == nullptr || hv.ciHeI == nullptr || hv.ciHeII == nullptr || hv.ciHeIS == nullptr ||
+      hv.reHII == nullptr || hv.reHeII1 == nullptr || hv.reHeII2 == nullptr ||
+      hv.reHeIII == nullptr || hv.brem == nullptr || hv.gaHI == nullptr || hv.gaH2 == nullptr ||
+      hv.gaHe == nullptr || hv.gaHp == nullptr || hv.gael == nullptr || hv.gphdl == nullptr ||
+      hv.k1 == nullptr || hv.k2 == nullptr || hv.k3 == nullptr || hv.k4 == nullptr ||
+      hv.k5 == nullptr || hv.k6 == nullptr || hv.k7 == nullptr || hv.k8 == nullptr ||
+      hv.k9 == nullptr || hv.k10 == nullptr || hv.k11 == nullptr || hv.k12 == nullptr ||
+      hv.k14 == nullptr || hv.k15 == nullptr || hv.k16 == nullptr || hv.k17 == nullptr ||
+      hv.k18 == nullptr || hv.k19 == nullptr || hv.k22 == nullptr || hv.ncrn == nullptr ||
+      hv.ncrd1 == nullptr || hv.ncrd2 == nullptr || hv.k13dd == nullptr) {
+    return;
+  }
+  HostPacked9SpCache &hc = host_packed_cache();
+  std::lock_guard<std::mutex> lk(hc.mtx);
+  if (!hc.valid || !(hc.fp == cur_fp) || hc.nratec != nr) {
+    const std::size_t un = static_cast<std::size_t>(nr);
+    hc.cool_9sp.assign(un * static_cast<std::size_t>(kPackedCool9SpStride), Real(0.0));
+    hc.chem_9sp.assign(un * static_cast<std::size_t>(kPackedChem9SpStride), Real(0.0));
+    for (int i = 0; i < nr; ++i) {
+      // Pack 18 primordial cooling/photoelectric entries into AoS cool_9sp[i].
+      Real *co = hc.cool_9sp.data() +
+                 static_cast<std::size_t>(i) * static_cast<std::size_t>(kPackedCool9SpStride);
+      co[0] = hv.ceHI[i];
+      co[1] = hv.ceHeI[i];
+      co[2] = hv.ceHeII[i];
+      co[3] = hv.ciHI[i];
+      co[4] = hv.ciHeI[i];
+      co[5] = hv.ciHeII[i];
+      co[6] = hv.ciHeIS[i];
+      co[7] = hv.reHII[i];
+      co[8] = hv.reHeII1[i];
+      co[9] = hv.reHeII2[i];
+      co[10] = hv.reHeIII[i];
+      co[11] = hv.brem[i];
+      co[12] = hv.gaHI[i];
+      co[13] = hv.gaH2[i];
+      co[14] = hv.gaHe[i];
+      co[15] = hv.gaHp[i];
+      co[16] = hv.gael[i];
+      co[17] = hv.gphdl[i];
+
+      // Pack 29 9-species chemistry rate entries (k1..k22, ncr*, k13dd[0..6]) into AoS chem_9sp[i].
+      Real *ch = hc.chem_9sp.data() +
+                 static_cast<std::size_t>(i) * static_cast<std::size_t>(kPackedChem9SpStride);
+      ch[0] = hv.k1[i];
+      ch[1] = hv.k2[i];
+      ch[2] = hv.k3[i];
+      ch[3] = hv.k4[i];
+      ch[4] = hv.k5[i];
+      ch[5] = hv.k6[i];
+      ch[6] = hv.k7[i];
+      ch[7] = hv.k8[i];
+      ch[8] = hv.k9[i];
+      ch[9] = hv.k10[i];
+      ch[10] = hv.k11[i];
+      ch[11] = hv.k12[i];
+      ch[12] = hv.k14[i];
+      ch[13] = hv.k15[i];
+      ch[14] = hv.k16[i];
+      ch[15] = hv.k17[i];
+      ch[16] = hv.k18[i];
+      ch[17] = hv.k19[i];
+      ch[18] = hv.k22[i];
+      ch[19] = hv.ncrn[i];
+      ch[20] = hv.ncrd1[i];
+      ch[21] = hv.ncrd2[i];
+      for (int c = 0; c < 7; ++c) {
+        ch[22 + c] = hv.k13dd[static_cast<std::size_t>(c) * un + static_cast<std::size_t>(i)];
+      }
+    }
+    hc.fp = cur_fp;
+    hc.nratec = nr;
+    hc.valid = true;
+  }
+  hv.packed_cool_9sp = hc.cool_9sp.data();
+  hv.packed_chem_9sp = hc.chem_9sp.data();
+  hv.packed_nratec = hc.nratec;
+}
+
 // Builds a non-owning host RateCoolTableView aliasing global RateData,
 // CoolData, and CloudyCoolingData arrays and precomputing uniform grid
 // spacings (cl_dpar) for 1D-5D Cloudy lookup axes.
@@ -549,7 +649,7 @@ template <int kSpecCloudyRank = 0>
 inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                   const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
                                   StiffCellWorkItem &st, bool load_initial, int iter_start,
-                                  int iter_end) noexcept {
+                                  int iter_end, const CloudyGridCache *gc = nullptr) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
@@ -563,13 +663,15 @@ inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolPar
   const Real ke_spec =
       kCloudy9Species ? Real(0.0) : rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
   const Real *d_arr = bslab + static_cast<std::size_t>(fidx.dens) * fstride;
+  const Real k31_raw = (p.iradtrans == 0) ? p.k31 : (p.k31 + rt.kdissH2I);
   const Real divrho =
-      (kCloudy9Species || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3)))
+      (k31_raw > Real(0.0) &&
+       (kCloudy9Species || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3))))
           ? rc_sobolev_divrho(d_arr, p, st.ix, st.iy, st.iz, st.d)
           : p.tiny_val;
   const bool conv = rc_advance_rate_cool_cell<kSpecCloudyRank>(
       tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I, rt.photogamma_hi,
-      rt.edot_he, divrho, iter_start, iter_end);
+      rt.edot_he, divrho, iter_start, iter_end, gc);
   if (conv || iter_end >= kMaxSubcycleIters) {
     rc_make_consistent(p, st);
     rc_store_rate_cool_state(bslab, fstride, fidx, p, st);
@@ -695,8 +797,9 @@ void free_device_tables() noexcept {
 // change replaces c.d_slab.
 RateCoolTableView get_table_view(bool for_device) {
   // Step 1: Build host view or return cached device view when fingerprint matches.
-  const RateCoolTableView hv = build_host_view();
+  RateCoolTableView hv = build_host_view();
   if (!for_device) {
+    attach_host_packed_9sp(hv);
     return hv;
   }
 
@@ -991,6 +1094,7 @@ int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std
 #endif
   constexpr std::size_t kSeg = 64;
   const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
+  const CloudyGridCache grid_cloudy_cache = rc_init_cloudy_grid_cache(tv, params);
   int stiff_total = 0;
 #ifdef _OPENMP
 #pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
@@ -1003,13 +1107,76 @@ int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std
       StiffCellWorkItem st{};
       st.cell = rc_active_cell_coords(aidx, params, ax, ay, st.ix, st.iy, st.iz);
       rc_run_rate_cool_cell<kSpecCloudyRank>(tv, params, fidx, bslab, fstride, st, true, 1,
-                                             kMaxSubcycleIters);
+                                             kMaxSubcycleIters, &grid_cloudy_cache);
       if (st.iter > kFastMaxIters) {
         stiff_total += 1;
       }
     }
   }
   return stiff_total;
+}
+
+// Executes solve_rate_cool on CPU across a multi-grid batch partitioned into
+// 32-cell segments with ONE OpenMP dynamic(1) parallel region so stiff I-front
+// or cooling-core grids never starve peer threads and CloudyGridCache / table
+// setup is amortized across the entire batch.
+template <int kSpecCloudyRank>
+void run_solve_rate_cool_batch_cpu_ranked(const RateCoolTableView &tv,
+                                          const RateCoolBatchItem *items, std::size_t n_items) {
+  constexpr std::size_t kSeg = 32;
+  std::vector<std::size_t> seg_offsets(n_items + 1, 0);
+  std::vector<std::size_t> item_nact(n_items, 0);
+  std::vector<int> item_ax(n_items, 0);
+  std::vector<int> item_ay(n_items, 0);
+  std::vector<CloudyGridCache> item_gc(n_items);
+
+  bool have_gc = false;
+  for (std::size_t i = 0; i < n_items; ++i) {
+    int ax = 0, ay = 0, az = 0;
+    const std::size_t na = rc_active_dims(items[i].params, ax, ay, az);
+    item_nact[i] = na;
+    item_ax[i] = ax;
+    item_ay[i] = ay;
+    seg_offsets[i + 1] = seg_offsets[i] + ((na + kSeg - 1) / kSeg);
+    if (na > 0) {
+      if (have_gc && items[i].params.imcool == items[i - 1].params.imcool &&
+          items[i].params.comp2 == items[i - 1].params.comp2 &&
+          items[i].params.zr == items[i - 1].params.zr) {
+        item_gc[i] = item_gc[i - 1];
+      } else {
+        item_gc[i] = rc_init_cloudy_grid_cache(tv, items[i].params);
+        have_gc = true;
+      }
+    } else {
+      have_gc = false;
+    }
+  }
+  // Dispatch 32-cell segments dynamically across OpenMP threads to balance stiff cells.
+  const std::size_t total_segs = seg_offsets[n_items];
+  if (total_segs == 0) {
+    return;
+  }
+#ifdef _OPENMP
+  const int nt = enzo_omp::in_parallel() ? 1 : enzo_omp::max_threads();
+#pragma omp parallel for if (nt > 1 && total_segs >= 4) num_threads(nt) schedule(dynamic, 1)
+#endif
+  for (std::size_t seg = 0; seg < total_segs; ++seg) {
+    const auto it_ub = std::upper_bound(seg_offsets.begin() + 1, seg_offsets.end(), seg);
+    const std::size_t gi = static_cast<std::size_t>(it_ub - seg_offsets.begin() - 1);
+    const std::size_t lseg = seg - seg_offsets[gi];
+    const std::size_t lo = lseg * kSeg;
+    const std::size_t hi = enzo::min(lo + kSeg, item_nact[gi]);
+    const RateCoolBatchItem &item = items[gi];
+    const int ax = item_ax[gi];
+    const int ay = item_ay[gi];
+    const CloudyGridCache *gc_ptr = &item_gc[gi];
+    for (std::size_t aidx = lo; aidx < hi; ++aidx) {
+      StiffCellWorkItem st{};
+      st.cell = rc_active_cell_coords(aidx, item.params, ax, ay, st.ix, st.iy, st.iz);
+      rc_run_rate_cool_cell<kSpecCloudyRank>(tv, item.params, item.fidx, item.bslab, item.fstride,
+                                             st, true, 1, kMaxSubcycleIters, gc_ptr);
+    }
+  }
 }
 
 }  // namespace
@@ -1863,11 +2030,21 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
   }
 
   if (!on_device) {
-    for (std::size_t i = 0; i < n_items; ++i) {
-      if (run_solve_rate_cool(items[i].bslab, items[i].fstride, items[i].fidx, items[i].params,
-                              false) == FAIL) {
-        return FAIL;
-      }
+    const RateCoolTableView tv = get_table_view(false);
+    const int cloudy_9species_rank = select_cloudy_9species_rank_batch(tv, items, n_items);
+    switch (cloudy_9species_rank) {
+      case 3:
+        run_solve_rate_cool_batch_cpu_ranked<3>(tv, items, n_items);
+        break;
+      case 4:
+        run_solve_rate_cool_batch_cpu_ranked<4>(tv, items, n_items);
+        break;
+      case 5:
+        run_solve_rate_cool_batch_cpu_ranked<5>(tv, items, n_items);
+        break;
+      default:
+        run_solve_rate_cool_batch_cpu_ranked<0>(tv, items, n_items);
+        break;
     }
     return SUCCESS;
   }

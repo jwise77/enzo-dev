@@ -48,6 +48,7 @@
 #include "LevelHierarchy.h"
 #include "GroupPhotonList.h"
 #include "CommunicationUtilities.h"
+#include "cooling/RateCoolTypes.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "rt/DistributedSourceLET.h"
 #include "rt/EnzoLWPhysics.h"
@@ -972,9 +973,13 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
           }
           return SUCCESS;
         };
-        // Prefer batched device offload when active; otherwise run heavy grids serially with
-        // full inner parallelism followed by concurrently scheduled light grids.
-        if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+        // Prefer unified batched solver on both GPU and CPU (flat 32-cell OpenMP segments
+        // eliminate stiff I-front thread starvation and per-grid cosmology/units overhead).
+        const bool use_ss_cpl_batch =
+            enzo::level::LevelPipeline::DeviceOffloadActive() ||
+            (MultiSpecies && RadiativeCooling && !enzo::cooling::ForceLegacyFortranCooling() &&
+             MetalCooling != CEN_METAL_COOLING);
+        if (use_ss_cpl_batch) {
           if (nrad > 0) {
             if (EnzoSolveRateAndCoolEquationsBatch(rad_grids.data(), nrad, TRUE) == FAIL)
               cpl_status = FAIL;
