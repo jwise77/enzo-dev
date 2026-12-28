@@ -908,7 +908,7 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
                                               bool zero_bdy, int tid, int actual_nth, Real &out_sq,
                                               Real &out_mn) noexcept {
   const int bot = static_cast<int>(pd.bottom);
-  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 49152 &&
+  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 131072 &&
                         (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
   Real dummy_sq = Real(0.0);
   Real dummy_mn = Real(0.0);
@@ -1119,24 +1119,30 @@ void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int o
     int epoch = enzo::device::load_coherent(&d_ctrl->barrier.bar_epoch);
 #pragma clang loop unroll(disable)
     for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
-      if (outer_it == 0 && d_ctrl->num_light > n_persist) {
-        // Dynamic atomic work-stealing across LPT-ordered patches on outer_it == 0 eliminates
-        // SM tail stragglers across varying per-patch V-cycle counts before the first barrier.
-        const int *plist = d_ctrl->light_patches;
-        const int active_light = d_ctrl->num_light;
+      const int slot = outer_it & 1;
+      const bool has_post_barrier = (!skip_last_shell || outer_it + 1 < outer_launches);
+      const int active_steal = (outer_it == 0) ? d_ctrl->num_light : d_ctrl->num_light_shell;
+      if (has_post_barrier && active_steal > n_persist) {
+        // Dynamic atomic work-stealing across LPT-ordered patches on outer_it >= 0 eliminates
+        // SM tail stragglers across varying per-patch V-cycle counts and converged skips.
+        const int *plist =
+            (outer_it == 0) ? d_ctrl->light_patches : d_ctrl->light_shell_patches;
 #pragma clang loop unroll(disable)
         for (;;) {
           if (tid == 0) {
             d_ctrl->team_cur_k[team_id] =
-                enzo::device::atomic_fetch_add_i32(&d_ctrl->work_idx[0], 1);
+                enzo::device::atomic_fetch_add_i32(&d_ctrl->work_idx[slot], 1);
           }
           mg_team_sync();
           const int k = d_ctrl->team_cur_k[team_id];
-          if (k >= active_light) {
+          if (k >= active_steal) {
             break;
           }
           const int p = plist[k];
-          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, 0, light_tpb_stride,
+          if (outer_it >= 1 && d_ctrl->descs[p].active == 0) {
+            continue;
+          }
+          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, light_tpb_stride,
                                    rhs_scale_mult);
           mg_team_sync();
         }
@@ -1154,17 +1160,14 @@ void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int o
           mg_team_sync();
         }
       }
-      if (!skip_last_shell || outer_it + 1 < outer_launches) {
-        const int slot = outer_it & 1;
+      if (has_post_barrier) {
         // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
         mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
         if (team_id == 0 && tid == 0) {
           enzo::device::store_coherent(&d_ctrl->any_shell_changed[slot ^ 1], 0);
-          if (outer_it == 0) {
-            // Reset outer_it=0 work-stealing cursor after all teams pass the first barrier so
-            // persistent VRAM-cached MGPersistentCtrl requires 0 bytes H2D on repeat calls.
-            enzo::device::store_coherent(&d_ctrl->work_idx[0], 0);
-          }
+          // Reset this iteration's work-stealing cursor after all teams pass the post-solve
+          // barrier so persistent VRAM-cached MGPersistentCtrl requires 0 bytes H2D on reuse.
+          enzo::device::store_coherent(&d_ctrl->work_idx[slot], 0);
         }
         bool team_shell_ch = false;
 #pragma clang loop unroll(disable)

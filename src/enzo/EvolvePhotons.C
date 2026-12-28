@@ -969,37 +969,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       } else
 #endif  // USE_GRACKLE
       {
-        // Split large grids (>= 16384 active cells) when they dominate total work or under-fill
-        // cpl_max_t so heavy grids receive inner OpenMP threads (1, cpl_max_t) while smaller
-        // grids run concurrently across outer threads (cpl_max_t, 1).
-        const int cpl_max_t = enzo_omp::max_threads();
-        std::vector<grid *> heavy_rad;
-        std::vector<grid *> light_rad;
-        heavy_rad.reserve(static_cast<std::size_t>(nrad));
-        light_rad.reserve(static_cast<std::size_t>(nrad));
-        for (grid *g : rad_grids) {
-          const double asz = static_cast<double>(g->GetActiveSize());
-          if (cpl_max_t > 1 && asz >= 16384.0 &&
-              (nrad < cpl_max_t || asz * static_cast<double>(cpl_max_t) > total_rad_active)) {
-            heavy_rad.push_back(g);
-          } else {
-            light_rad.push_back(g);
-          }
-        }
-        // Capture intermediate chemistry failures atomically so OpenMP regions never throw.
-        auto run_coupled = [&](grid *g) -> int {
-          if (cpl_status == FAIL)
-            return FAIL;
-          int RTCoupledSolverIntermediateStep = TRUE;
-          if (g->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-            cpl_status = FAIL;
-            return FAIL;
-          }
-          return SUCCESS;
-        };
         // Prefer unified batched solver on both GPU and CPU (flat 32-cell OpenMP segments
         // eliminate stiff I-front thread starvation and per-grid cosmology/units overhead).
         const bool use_ss_cpl_batch =
@@ -1012,6 +981,37 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
               cpl_status = FAIL;
           }
         } else {
+          // Split large grids (>= 16384 active cells) when they dominate total work or under-fill
+          // cpl_max_t so heavy grids receive inner OpenMP threads (1, cpl_max_t) while smaller
+          // grids run concurrently across outer threads (cpl_max_t, 1).
+          const int cpl_max_t = enzo_omp::max_threads();
+          std::vector<grid *> heavy_rad;
+          std::vector<grid *> light_rad;
+          heavy_rad.reserve(static_cast<std::size_t>(nrad));
+          light_rad.reserve(static_cast<std::size_t>(nrad));
+          for (grid *g : rad_grids) {
+            const double asz = static_cast<double>(g->GetActiveSize());
+            if (cpl_max_t > 1 && asz >= 16384.0 &&
+                (nrad < cpl_max_t || asz * static_cast<double>(cpl_max_t) > total_rad_active)) {
+              heavy_rad.push_back(g);
+            } else {
+              light_rad.push_back(g);
+            }
+          }
+          // Capture intermediate chemistry failures atomically so OpenMP regions never throw.
+          auto run_coupled = [&](grid *g) -> int {
+            if (cpl_status == FAIL)
+              return FAIL;
+            int RTCoupledSolverIntermediateStep = TRUE;
+            if (g->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+              cpl_status = FAIL;
+              return FAIL;
+            }
+            return SUCCESS;
+          };
           if (!heavy_rad.empty()) {
             enzo_omp::ScopedNestedGuard heavy_cpl_guard(1, cpl_max_t);
             for (grid *g : heavy_rad)
