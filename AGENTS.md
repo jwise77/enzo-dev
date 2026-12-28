@@ -9,7 +9,12 @@
   - Keep the primary repository checkout (where `.git` is a directory) clean and parked on `enzo4` so concurrent sessions, builds, and reviews never collide.
   - **Never** edit tracked files, switch the primary checkout to a feature branch (`git switch` / `git checkout`), commit, or run CMake/Make builds or test suites directly in the primary workspace root (mechanically blocked by `.agents/hooks.json`).
   - Before editing files, compiling, or running tests, create or reuse an isolated git worktree under `.worktrees/<branch-slug>` (e.g., `git worktree add -b <branch> .worktrees/<slug> origin/enzo4` or `git worktree add .worktrees/<slug> <existing-branch>`), place all build directories inside `.worktrees/<slug>/build*`, and commit from that worktree.
-  - Only read-only queries (`read_file`, `git --no-optional-locks ...`), repository/worktree management (`git fetch`, `git worktree`, `git push`, `gh pr`, `git switch enzo4`, `git merge --ff-only`), and shared untracked `reports/` artifacts are permitted in the primary workspace root.
+  - Only read-only queries (`read_file`, `git --no-optional-locks ...`), repository/worktree management (`git fetch`, `git worktree`, `git push`, `gh pr`, `git switch enzo4`, `git merge --ff-only`), and shared untracked `reports/` artifacts (excluding the tracked `reports/learned_review_rules.md`) are permitted in the primary workspace root.
+
+## Learned Review Rules (`reports/learned_review_rules.md`)
+
+- **Repository Review Memory**: [`reports/learned_review_rules.md`](reports/learned_review_rules.md) records concrete, project-specific bug patterns, GPU/OpenMP/MPI hazards, ABI/precision pitfalls, and required fixes distilled from past Enzo 4.0 code reviews and pull requests.
+- Consult `reports/learned_review_rules.md` before designing, modifying, or reviewing code in areas it covers (such as GPU residency and slab ownership, OpenMP offload/thread safety, MPI collectives, physics/EOS parity, Fortran–C++ ABI, parameter I/O, and AMR/subgrid logic), and update it when novel recurring review lessons emerge.
 
 ---
 
