@@ -604,47 +604,55 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
 endif()
 
 if (ENZO_OMP_OFFLOAD)
+    set(_enzo_direct_offload_tests
+        test_omp_target_pool_residency
+        test_multigrid_cic_device
+        test_ppm_single_source_parity
+        test_rate_cool_device
+        test_star_feedback_device
+        test_gpu_batch_abstractions
+        test_code_review_regressions
+        test_smartstar_and_ap_transfer
+        test_multi_gpu_pdf_rh_parity
+        test_mpi3_comm
+        test_rk_mhd_single_source_parity
+        test_rk_low_mach_riemann
+        test_rk_mp5_and_cma
+        test_rk_uct_mhd
+        test_rk_conservative_gravity
+        test_rk_accuracy_and_convergence
+        test_rank_particle_store
+        test_particle_true_deletion_ids
+        test_rank_particle_io
+        test_rank_particle_rebin_nbx
+        test_rank_particle_kernels
+        test_acceleration_boundary
+        test_distributed_sphere_engine
+        test_distributed_source_let
+        test_topology_load_balance
+        test_time_dump_paths
+        test_upstream_issue_fixes
+        test_monte_carlo_tracers
+        test_chemical_registry
+        test_individual_stars
+        test_fuv_pe_heating
+        test_pop3_nsm
+        test_hp_quantile_and_hot_shock
+    )
     if (ENZO_TRANSFER)
-        target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-        target_sources(test_rt_load_balance PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+        list(APPEND _enzo_direct_offload_tests
+            test_photon_soa_dda
+            test_rt_load_balance
+        )
         enzo_mark_offload_sources(
             unit/test_photon_soa_dda.C
             unit/test_rt_load_balance.C
         )
     endif()
-    target_sources(test_omp_target_pool_residency PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_multigrid_cic_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_ppm_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rate_cool_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_star_feedback_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_gpu_batch_abstractions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_code_review_regressions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_smartstar_and_ap_transfer PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_multi_gpu_pdf_rh_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_mpi3_comm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rk_mhd_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rk_low_mach_riemann PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rk_mp5_and_cma PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rk_uct_mhd PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rk_conservative_gravity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rk_accuracy_and_convergence PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rank_particle_store PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_particle_true_deletion_ids PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rank_particle_io PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rank_particle_rebin_nbx PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_rank_particle_kernels PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_acceleration_boundary PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_distributed_sphere_engine PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_distributed_source_let PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_topology_load_balance PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_time_dump_paths PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_upstream_issue_fixes PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_monte_carlo_tracers PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_chemical_registry PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_individual_stars PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_fuv_pe_heating PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_pop3_nsm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-    target_sources(test_hp_quantile_and_hot_shock PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    foreach(_t IN LISTS _enzo_direct_offload_tests)
+        target_sources(${_t} PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+        set_target_properties(${_t} PROPERTIES ENZO_HAS_DIRECT_OFFLOAD_OBJS TRUE)
+    endforeach()
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

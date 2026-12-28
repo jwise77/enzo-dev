@@ -126,7 +126,13 @@ add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES})
 add_dependencies(enzo_lib enzo_version)
 target_link_libraries(enzo_lib PUBLIC enzo_lib_deps)
 if (ENZO_OMP_OFFLOAD)
-    target_link_libraries(enzo_lib PUBLIC enzo_omp_offload_lib)
+    # Auxiliary targets (e.g., enzohop) link enzo_lib and pull offload members lazily
+    # from enzo_omp_offload_lib. Targets that attach raw $<TARGET_OBJECTS:enzo_omp_offload_objs>
+    # set ENZO_HAS_DIRECT_OFFLOAD_OBJS=TRUE so clang-linker-wrapper never receives duplicate
+    # offload archives alongside raw object files (which triggers nvlink "Internal error:
+    # reference to deleted section" on sm_90).
+    target_link_libraries(enzo_lib INTERFACE
+        $<IF:$<BOOL:$<TARGET_PROPERTY:ENZO_HAS_DIRECT_OFFLOAD_OBJS>>,enzo_omp_offload,enzo_omp_offload_lib>)
     target_link_libraries(enzo_omp_offload_lib PUBLIC enzo_lib)
 endif()
 
@@ -293,4 +299,5 @@ add_executable(enzo enzo.C)
 target_link_libraries(enzo PRIVATE enzo_lib)
 if (ENZO_OMP_OFFLOAD)
     target_sources(enzo PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    set_target_properties(enzo PROPERTIES ENZO_HAS_DIRECT_OFFLOAD_OBJS TRUE)
 endif()
