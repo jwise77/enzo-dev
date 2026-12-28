@@ -10,7 +10,9 @@
 /        depth-2 `CU_GRAPH_COND_TYPE_IF` per level.
 /      - Tier B+ (Intel Level Zero): hardware `IndirectGroupCount`
 /        (`{0,1,1}` skips inactive levels with 0 EU workgroups).
-/      - Tier B (AMD ROCm / fallback): device-predicated K-tick bursts.
+/      - Tier B (AMD ROCm / pre-12.4 CUDA): not supported by
+/        `HostFreeSubtreeEngine::build_epoch()` (returns `false` for clean
+/        host fallback).
 /
 ************************************************************************/
 

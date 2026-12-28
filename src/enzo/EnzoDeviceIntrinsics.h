@@ -60,7 +60,7 @@ struct CooperativeBarrierState {
 };
 
 #if defined(__clang__) || defined(__GNUC__)
-#define ENZO_DEV_ALWAYS_INLINE ENZO_HD [[gnu::always_inline]] inline
+#define ENZO_DEV_ALWAYS_INLINE [[gnu::always_inline]] ENZO_HD inline
 #else
 #define ENZO_DEV_ALWAYS_INLINE ENZO_HD inline
 #endif

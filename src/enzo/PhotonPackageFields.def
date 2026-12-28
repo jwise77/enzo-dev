@@ -6,9 +6,11 @@
 #if defined(ENZO_GRAPH_F64_AS_U64)
 #define ENZO_PHOTON_F64_T std::uint64_t
 #define ENZO_PHOTON_F64_ZERO std::uint64_t(0)
+#define ENZO_PHOTON_F64_ONE std::uint64_t(0x3FF0000000000000ULL)
 #else
 #define ENZO_PHOTON_F64_T double
 #define ENZO_PHOTON_F64_ZERO 0.0
+#define ENZO_PHOTON_F64_ONE 1.0
 #endif
 #endif
 

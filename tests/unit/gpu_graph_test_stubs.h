@@ -3,6 +3,7 @@
 #ifndef ENZO_TESTS_GPU_GRAPH_TEST_STUBS_H_
 #define ENZO_TESTS_GPU_GRAPH_TEST_STUBS_H_
 
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 
@@ -22,6 +23,11 @@ void add_comm_stat(int, int, double, std::uint64_t, std::uint64_t) noexcept {}
 
 void my_exit(int status) {
   std::exit(status);
+}
+
+double ReturnWallTime() {
+  using clock = std::chrono::steady_clock;
+  return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
 }
 
 #endif  // ENZO_TESTS_GPU_GRAPH_TEST_STUBS_H_

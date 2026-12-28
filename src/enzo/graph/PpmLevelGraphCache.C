@@ -28,15 +28,9 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/PpmGraphRecorder.h"
 
 namespace enzo::graph {
-
-#if defined(ENZO_GPU_GRAPHS)
-namespace blobs {
-extern const unsigned char enzo_ppm_blob[];
-extern const std::size_t enzo_ppm_blob_size;
-}  // namespace blobs
-#endif
 
 namespace {
 
@@ -68,6 +62,189 @@ inline void hash_pod(std::uint64_t &h, const T &v) noexcept {
   hash_bytes(h, &v, sizeof(T));
 }
 
+inline bool field_index_bundle_equal(const enzo::eos::FieldIndexBundle &a,
+                                     const enzo::eos::FieldIndexBundle &b) noexcept {
+  return a.dens == b.dens && a.ge == b.ge && a.te == b.te && a.vel1 == b.vel1 && a.vel2 == b.vel2 &&
+         a.vel3 == b.vel3 && a.b1 == b.b1 && a.b2 == b.b2 && a.b3 == b.b3 && a.cr == b.cr &&
+         a.de == b.de && a.hi == b.hi && a.hii == b.hii && a.hei == b.hei && a.heii == b.heii &&
+         a.heiii == b.heiii && a.h2i == b.h2i && a.h2ii == b.h2ii;
+}
+
+inline void hash_field_index_bundle(std::uint64_t &h,
+                                    const enzo::eos::FieldIndexBundle &fb) noexcept {
+  hash_pod(h, fb.dens);
+  hash_pod(h, fb.ge);
+  hash_pod(h, fb.te);
+  hash_pod(h, fb.vel1);
+  hash_pod(h, fb.vel2);
+  hash_pod(h, fb.vel3);
+  hash_pod(h, fb.b1);
+  hash_pod(h, fb.b2);
+  hash_pod(h, fb.b3);
+  hash_pod(h, fb.cr);
+  hash_pod(h, fb.de);
+  hash_pod(h, fb.hi);
+  hash_pod(h, fb.hii);
+  hash_pod(h, fb.hei);
+  hash_pod(h, fb.heii);
+  hash_pod(h, fb.heiii);
+  hash_pod(h, fb.h2i);
+  hash_pod(h, fb.h2ii);
+}
+
+inline bool eos_params_equal(const enzo::eos::EOSParams &a,
+                             const enzo::eos::EOSParams &b) noexcept {
+  return a.rank == b.rank && a.max_vel_index == b.max_vel_index &&
+         a.hydro_method == b.hydro_method && a.equation_of_state == b.equation_of_state &&
+         a.eos_type == b.eos_type && a.dual_energy == b.dual_energy && a.use_mhd == b.use_mhd &&
+         a.use_mhd_ct == b.use_mhd_ct && a.pressure_free == b.pressure_free &&
+         a.multi_species == b.multi_species && a.cr_model == b.cr_model &&
+         a.include_crs == b.include_crs && a.gamma == b.gamma && a.cr_gamma == b.cr_gamma &&
+         a.iso_cs == b.iso_cs && a.eos_cs == b.eos_cs && a.eos_gamma == b.eos_gamma &&
+         a.eos_rho_cr == b.eos_rho_cr && a.eos_pmin_coeff == b.eos_pmin_coeff &&
+         a.min_support_coeff == b.min_support_coeff && a.temp_units == b.temp_units &&
+         a.tiny_val == b.tiny_val;
+}
+
+inline void hash_eos_params(std::uint64_t &h, const enzo::eos::EOSParams &p) noexcept {
+  hash_pod(h, p.rank);
+  hash_pod(h, p.max_vel_index);
+  hash_pod(h, p.hydro_method);
+  hash_pod(h, p.equation_of_state);
+  hash_pod(h, p.eos_type);
+  hash_pod(h, p.dual_energy);
+  hash_pod(h, p.use_mhd);
+  hash_pod(h, p.use_mhd_ct);
+  hash_pod(h, p.pressure_free);
+  hash_pod(h, p.multi_species);
+  hash_pod(h, p.cr_model);
+  hash_pod(h, p.include_crs);
+  hash_pod(h, p.gamma);
+  hash_pod(h, p.cr_gamma);
+  hash_pod(h, p.iso_cs);
+  hash_pod(h, p.eos_cs);
+  hash_pod(h, p.eos_gamma);
+  hash_pod(h, p.eos_rho_cr);
+  hash_pod(h, p.eos_pmin_coeff);
+  hash_pod(h, p.min_support_coeff);
+  hash_pod(h, p.temp_units);
+  hash_pod(h, p.tiny_val);
+}
+
+inline bool ppm_sweep_params_equal(const enzo::ppm::PpmSweepParams &a,
+                                   const enzo::ppm::PpmSweepParams &b) noexcept {
+  return a.gamma == b.gamma && a.dt == b.dt && a.eta1 == b.eta1 && a.eta2 == b.eta2 &&
+         a.small_rho == b.small_rho && a.tiny_val == b.tiny_val &&
+         a.min_pressure == b.min_pressure && a.color_floor_val == b.color_floor_val &&
+         a.min_color_val == b.min_color_val && a.twoshock_tol == b.twoshock_tol &&
+         a.rank == b.rank && a.dual_energy == b.dual_energy && a.gravity_on == b.gravity_on &&
+         a.pressure_free == b.pressure_free && a.ppm_diffusion == b.ppm_diffusion &&
+         a.ppm_flattening == b.ppm_flattening && a.ppm_steepening == b.ppm_steepening &&
+         a.cons_rec == b.cons_rec && a.pos_rec == b.pos_rec &&
+         a.riemann_solver == b.riemann_solver && a.riemann_fallback == b.riemann_fallback &&
+         a.reconstruction_method == b.reconstruction_method && a.problem_type == b.problem_type &&
+         a.self_gravity == b.self_gravity;
+}
+
+inline void hash_ppm_sweep_params(std::uint64_t &h, const enzo::ppm::PpmSweepParams &p) noexcept {
+  hash_pod(h, p.gamma);
+  hash_pod(h, p.dt);
+  hash_pod(h, p.eta1);
+  hash_pod(h, p.eta2);
+  hash_pod(h, p.small_rho);
+  hash_pod(h, p.tiny_val);
+  hash_pod(h, p.min_pressure);
+  hash_pod(h, p.color_floor_val);
+  hash_pod(h, p.min_color_val);
+  hash_pod(h, p.twoshock_tol);
+  hash_pod(h, p.rank);
+  hash_pod(h, p.dual_energy);
+  hash_pod(h, p.gravity_on);
+  hash_pod(h, p.pressure_free);
+  hash_pod(h, p.ppm_diffusion);
+  hash_pod(h, p.ppm_flattening);
+  hash_pod(h, p.ppm_steepening);
+  hash_pod(h, p.cons_rec);
+  hash_pod(h, p.pos_rec);
+  hash_pod(h, p.riemann_solver);
+  hash_pod(h, p.riemann_fallback);
+  hash_pod(h, p.reconstruction_method);
+  hash_pod(h, p.problem_type);
+  hash_pod(h, p.self_gravity);
+}
+
+inline bool ppm_grid_desc_equal(const enzo::ppm::PpmGridDesc &a,
+                                const enzo::ppm::PpmGridDesc &b) noexcept {
+  if (a.baryon_slab != b.baryon_slab || a.accel_slab != b.accel_slab ||
+      a.baryon_stride != b.baryon_stride || a.accel_stride != b.accel_stride ||
+      a.cell_offset != b.cell_offset || a.total_cells != b.total_cells || a.rank != b.rank ||
+      a.gravity_on != b.gravity_on || a.ncolors != b.ncolors || a.color_offset != b.color_offset ||
+      a.dt != b.dt) {
+    return false;
+  }
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    if (a.mctp_mass_flux[d] != b.mctp_mass_flux[d] || a.cw_offset[d] != b.cw_offset[d] ||
+        a.dims[d] != b.dims[d] || a.start[d] != b.start[d] || a.end[d] != b.end[d] ||
+        a.active[d] != b.active[d] || a.subgrid_offset[d] != b.subgrid_offset[d] ||
+        a.subgrid_count[d] != b.subgrid_count[d] || a.uniform_dx[d] != b.uniform_dx[d]) {
+      return false;
+    }
+  }
+  return field_index_bundle_equal(a.fb, b.fb) && eos_params_equal(a.eos_p, b.eos_p);
+}
+
+inline void hash_ppm_grid_desc(std::uint64_t &h, const enzo::ppm::PpmGridDesc &g) noexcept {
+  hash_pod(h, g.baryon_slab);
+  hash_pod(h, g.accel_slab);
+  hash_pod(h, g.baryon_stride);
+  hash_pod(h, g.accel_stride);
+  hash_pod(h, g.cell_offset);
+  hash_pod(h, g.total_cells);
+  hash_pod(h, g.rank);
+  hash_pod(h, g.gravity_on);
+  hash_pod(h, g.ncolors);
+  hash_pod(h, g.color_offset);
+  hash_pod(h, g.dt);
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    hash_pod(h, g.mctp_mass_flux[d]);
+    hash_pod(h, g.cw_offset[d]);
+    hash_pod(h, g.dims[d]);
+    hash_pod(h, g.start[d]);
+    hash_pod(h, g.end[d]);
+    hash_pod(h, g.active[d]);
+    hash_pod(h, g.subgrid_offset[d]);
+    hash_pod(h, g.subgrid_count[d]);
+    hash_pod(h, g.uniform_dx[d]);
+  }
+  hash_field_index_bundle(h, g.fb);
+  hash_eos_params(h, g.eos_p);
+}
+
+inline bool ppm_subface_equal(const enzo::ppm::PpmSubgridFaceDesc &a,
+                              const enzo::ppm::PpmSubgridFaceDesc &b) noexcept {
+  return a.d_flux_slab == b.d_flux_slab && a.h_flux_slab == b.h_flux_slab &&
+         a.dim_offset == b.dim_offset && a.face_size == b.face_size && a.nfields == b.nfields &&
+         a.fistart == b.fistart && a.fiend == b.fiend && a.fjstart == b.fjstart &&
+         a.fjend == b.fjend && a.lface == b.lface && a.rface == b.rface &&
+         a.grid_idx == b.grid_idx && a.dim == b.dim;
+}
+
+inline void hash_ppm_subface(std::uint64_t &h, const enzo::ppm::PpmSubgridFaceDesc &sf) noexcept {
+  hash_pod(h, sf.d_flux_slab);
+  hash_pod(h, sf.h_flux_slab);
+  hash_pod(h, sf.dim_offset);
+  hash_pod(h, sf.face_size);
+  hash_pod(h, sf.nfields);
+  hash_pod(h, sf.fistart);
+  hash_pod(h, sf.fiend);
+  hash_pod(h, sf.fjstart);
+  hash_pod(h, sf.fjend);
+  hash_pod(h, sf.lface);
+  hash_pod(h, sf.rface);
+  hash_pod(h, sf.grid_idx);
+  hash_pod(h, sf.dim);
+}
+
 struct PpmTopologyKey {
   std::uint64_t hash = 0;
   enzo::ppm::PpmSweepParams base_sp{};
@@ -95,24 +272,26 @@ struct PpmTopologyKey {
         return false;
       }
     }
-    if (std::memcmp(&base_sp, &o.base_sp, sizeof(base_sp)) != 0) {
+    if (!ppm_sweep_params_equal(base_sp, o.base_sp)) {
       return false;
     }
     if (descs.size() != o.descs.size() || cell_offsets != o.cell_offsets || cw_all != o.cw_all ||
         colnum_all != o.colnum_all) {
       return false;
     }
-    if (!descs.empty() &&
-        std::memcmp(descs.data(), o.descs.data(), descs.size() * sizeof(descs[0])) != 0) {
-      return false;
+    for (std::size_t i = 0; i < descs.size(); ++i) {
+      if (!ppm_grid_desc_equal(descs[i], o.descs[i])) {
+        return false;
+      }
     }
     for (int d = 0; d < MAX_DIMENSION; ++d) {
       if (subfaces[d].size() != o.subfaces[d].size()) {
         return false;
       }
-      if (!subfaces[d].empty() && std::memcmp(subfaces[d].data(), o.subfaces[d].data(),
-                                              subfaces[d].size() * sizeof(subfaces[d][0])) != 0) {
-        return false;
+      for (std::size_t i = 0; i < subfaces[d].size(); ++i) {
+        if (!ppm_subface_equal(subfaces[d][i], o.subfaces[d][i])) {
+          return false;
+        }
       }
     }
     return true;
@@ -154,7 +333,7 @@ PpmTopologyKey make_topology_key(const PpmGraphBatchRequest &req) {
   }
 
   std::uint64_t h = 14695981039346656037ULL;
-  hash_pod(h, key.base_sp);
+  hash_ppm_sweep_params(h, key.base_sp);
   hash_pod(h, key.ng);
   hash_pod(h, key.total_cells);
   hash_pod(h, key.max_rank);
@@ -164,8 +343,8 @@ PpmTopologyKey make_topology_key(const PpmGraphBatchRequest &req) {
   for (int d = 0; d < MAX_DIMENSION; ++d) {
     hash_pod(h, key.any_active_dir[d]);
   }
-  if (!key.descs.empty()) {
-    hash_bytes(h, key.descs.data(), key.descs.size() * sizeof(key.descs[0]));
+  for (const auto &gd : key.descs) {
+    hash_ppm_grid_desc(h, gd);
   }
   if (!key.cell_offsets.empty()) {
     hash_bytes(h, key.cell_offsets.data(), key.cell_offsets.size() * sizeof(key.cell_offsets[0]));
@@ -177,130 +356,13 @@ PpmTopologyKey make_topology_key(const PpmGraphBatchRequest &req) {
     hash_bytes(h, key.colnum_all.data(), key.colnum_all.size() * sizeof(key.colnum_all[0]));
   }
   for (int d = 0; d < MAX_DIMENSION; ++d) {
-    if (!key.subfaces[d].empty()) {
-      hash_bytes(h, key.subfaces[d].data(), key.subfaces[d].size() * sizeof(key.subfaces[d][0]));
+    for (const auto &sf : key.subfaces[d]) {
+      hash_ppm_subface(h, sf);
     }
   }
   key.hash = h;
   return key;
 }
-
-struct PpmKernelTable {
-  GpuGraphBackend *backend = nullptr;
-  ModuleHandle mod{};
-  KernelHandle init_pressure{};
-  KernelHandle stage1a{};
-  KernelHandle stage1b{};
-  KernelHandle stage2_unif_clean{};
-  KernelHandle stage2_unif_full{};
-  KernelHandle stage2_general{};
-  KernelHandle stage2a_cons{};
-  KernelHandle stage2b_cons{};
-  KernelHandle stage3_twoshock{};
-  KernelHandle stage3_hllc{};
-  KernelHandle stage3_general{};
-  KernelHandle gate_fb_indirect{};
-  KernelHandle gate_fb_cond{};
-  KernelHandle stage3b_fb_direct{};
-  KernelHandle stage3b_fb_pred{};
-  KernelHandle clear_fb_flag{};
-  KernelHandle stage4_unif{};
-  KernelHandle stage4_general{};
-  KernelHandle stage4_mc_update{};
-  KernelHandle stage4_mc_subface{};
-  KernelHandle stage5{};
-  KernelHandle stage6{};
-  KernelHandle stage7_subface{};
-  bool loaded = false;
-
-  void release() noexcept {
-    if (backend == nullptr) {
-      return;
-    }
-    auto dk = [&](KernelHandle &k) {
-      if (k) {
-        backend->destroy_kernel(k);
-        k = KernelHandle{};
-      }
-    };
-    dk(init_pressure);
-    dk(stage1a);
-    dk(stage1b);
-    dk(stage2_unif_clean);
-    dk(stage2_unif_full);
-    dk(stage2_general);
-    dk(stage2a_cons);
-    dk(stage2b_cons);
-    dk(stage3_twoshock);
-    dk(stage3_hllc);
-    dk(stage3_general);
-    dk(gate_fb_indirect);
-    dk(gate_fb_cond);
-    dk(stage3b_fb_direct);
-    dk(stage3b_fb_pred);
-    dk(clear_fb_flag);
-    dk(stage4_unif);
-    dk(stage4_general);
-    dk(stage4_mc_update);
-    dk(stage4_mc_subface);
-    dk(stage5);
-    dk(stage6);
-    dk(stage7_subface);
-    if (mod) {
-      backend->unload_module(mod);
-      mod = ModuleHandle{};
-    }
-    backend = nullptr;
-    loaded = false;
-  }
-
-  bool ensure_loaded(GpuGraphBackend *be) {
-    if (loaded && backend == be) {
-      return true;
-    }
-    release();
-    if (be == nullptr || !be->is_available() || blobs::enzo_ppm_blob_size == 0) {
-      return false;
-    }
-    backend = be;
-    if (!be->load_module(blobs::enzo_ppm_blob, blobs::enzo_ppm_blob_size, mod)) {
-      release();
-      return false;
-    }
-    bool ok = true;
-    ok &= be->get_kernel(mod, "enzo_ppm_init_pressure", init_pressure);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage1a", stage1a);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage1b", stage1b);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage2_unif_clean", stage2_unif_clean);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage2_unif_full", stage2_unif_full);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage2_general", stage2_general);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage2a_cons", stage2a_cons);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage2b_cons", stage2b_cons);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage3_twoshock", stage3_twoshock);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage3_hllc", stage3_hllc);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage3_general", stage3_general);
-    ok &= be->get_kernel(mod, "enzo_ppm_gate_fallback_indirect", gate_fb_indirect);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage3b_fallback_direct", stage3b_fb_direct);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage3b_fallback_predicated", stage3b_fb_pred);
-    ok &= be->get_kernel(mod, "enzo_ppm_clear_fb_flag", clear_fb_flag);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage4_unif", stage4_unif);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage4_general", stage4_general);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage4_multichunk_update", stage4_mc_update);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage4_multichunk_subface", stage4_mc_subface);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage5", stage5);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage6", stage6);
-    ok &= be->get_kernel(mod, "enzo_ppm_stage7_subface", stage7_subface);
-    if (be->supports_conditional_nodes()) {
-      be->get_kernel(mod, "enzo_ppm_gate_fallback_cond", gate_fb_cond);
-    }
-    if (!ok) {
-      release();
-      return false;
-    }
-    loaded = true;
-    return true;
-  }
-};
 
 struct PpmPermTilePack {
   enzo::staging::StagingPack pack;
@@ -345,6 +407,8 @@ struct PpmGraphCacheEntry {
   PpmPermTilePack perm_tiles[MAX_DIMENSION];
   GraphExecHandle exec[MAX_DIMENSION];
 
+  std::size_t vram_bytes() const noexcept { return ws_bytes + col_ws_bytes; }
+
   void release(GpuGraphBackend *be) noexcept {
     if (be != nullptr) {
       for (int p = 0; p < MAX_DIMENSION; ++p) {
@@ -368,7 +432,7 @@ struct PpmGraphCacheEntry {
 };
 
 struct PpmCacheState {
-  PpmKernelTable kernels;
+  PpmGraphKernelTable kernels;
   std::vector<std::unique_ptr<PpmGraphCacheEntry>> entries;
   std::uint64_t lru_tick = 0;
   bool registered_invalidator = false;
@@ -379,9 +443,59 @@ PpmCacheState &cache_state() noexcept {
   return st;
 }
 
-inline std::uint32_t ceil_div_u32(std::uint64_t n, std::uint32_t blk) noexcept {
-  return static_cast<std::uint32_t>((n + static_cast<std::uint64_t>(blk) - 1ULL) /
-                                    static_cast<std::uint64_t>(blk));
+// Computes adaptive per-entry color-workspace cap and aggregate cache VRAM ceiling
+// from live device VRAM availability instead of fixed large-GPU constants.
+std::size_t query_ppm_color_ws_cap_bytes(std::size_t bytes_per_color) noexcept {
+  std::size_t free_b = 0;
+  std::size_t total_b = 0;
+  const std::size_t min_cap = std::size_t(4) * bytes_per_color;
+  if (enzo::device_pool::query_vram_info(&free_b, &total_b) && total_b > 0) {
+    const std::size_t dynamic_cap = std::min<std::size_t>(total_b / 8u, free_b / 4u);
+    return std::max<std::size_t>(min_cap, dynamic_cap);
+  }
+  constexpr std::size_t kFallbackCap = std::size_t(128) * 1024u * 1024u;
+  return std::max<std::size_t>(min_cap, kFallbackCap);
+}
+
+std::size_t query_ppm_cache_vram_budget_bytes(std::size_t current_cached_bytes) noexcept {
+  std::size_t free_b = 0;
+  std::size_t total_b = 0;
+  if (enzo::device_pool::query_vram_info(&free_b, &total_b) && total_b > 0) {
+    const std::size_t avail = free_b + current_cached_bytes;
+    return std::min<std::size_t>(total_b / 4u, avail / 2u);
+  }
+  return std::size_t(256) * 1024u * 1024u;
+}
+
+std::size_t total_ppm_cached_vram_bytes(const PpmCacheState &st) noexcept {
+  std::size_t total = 0;
+  for (const auto &ep : st.entries) {
+    if (ep) {
+      total += ep->vram_bytes();
+    }
+  }
+  return total;
+}
+
+void evict_ppm_cache_lru_for_budget(PpmCacheState &st, GpuGraphBackend *be,
+                                    std::size_t incoming_bytes) noexcept {
+  std::size_t cached = total_ppm_cached_vram_bytes(st);
+  const std::size_t budget = query_ppm_cache_vram_budget_bytes(cached);
+  while (!st.entries.empty() && (st.entries.size() >= kMaxPpmCacheEntries ||
+                                 (incoming_bytes > 0 && cached + incoming_bytes > budget))) {
+    auto oldest = std::min_element(st.entries.begin(), st.entries.end(),
+                                   [](const std::unique_ptr<PpmGraphCacheEntry> &a,
+                                      const std::unique_ptr<PpmGraphCacheEntry> &b) {
+                                     return a->last_used_tick < b->last_used_tick;
+                                   });
+    if (oldest == st.entries.end()) {
+      break;
+    }
+    const std::size_t freed = (*oldest)->vram_bytes();
+    (*oldest)->release(be);
+    st.entries.erase(oldest);
+    cached = (cached >= freed) ? (cached - freed) : 0;
+  }
 }
 
 bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchRequest &req) {
@@ -479,9 +593,9 @@ bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchReques
   }
 
   if (max_ncolors > 0) {
-    constexpr std::size_t kMaxColWsBytes = std::size_t(512) * 1024u * 1024u;
     const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
-    const int mem_chunk = enzo::max<int>(4, static_cast<int>(kMaxColWsBytes / bytes_per_color));
+    const std::size_t max_col_ws_bytes = query_ppm_color_ws_cap_bytes(bytes_per_color);
+    const int mem_chunk = enzo::max<int>(4, static_cast<int>(max_col_ws_bytes / bytes_per_color));
     e.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
     if (max_ncolors > 4) {
       e.col_ws_bytes = static_cast<std::size_t>(e.color_chunk) * bytes_per_color;
@@ -495,7 +609,7 @@ bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchReques
   return true;
 }
 
-bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmKernelTable &kt,
+bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmGraphKernelTable &kt,
                                 PpmGraphCacheEntry &e, int ixyz) {
   using namespace enzo::ppm;
   const PpmSweepParams &bsp = e.key.base_sp;
@@ -503,7 +617,6 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmKernelTable &kt,
   const int max_rank = e.key.max_rank;
   const int max_ncolors = e.key.max_ncolors;
   const std::size_t total_cells = e.key.total_cells;
-  const std::uint64_t total_cells_u64 = static_cast<std::uint64_t>(total_cells);
   const bool can_prune = e.key.can_prune_transverse;
 
   PpmPermTilePack &tp = e.perm_tiles[ixyz];
@@ -609,22 +722,6 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmKernelTable &kt,
     return false;
   }
   NodeHandle prev{};
-  auto deps_ptr = [&]() noexcept -> const NodeHandle * { return prev ? &prev : nullptr; };
-  auto deps_cnt = [&]() noexcept -> std::size_t { return prev ? 1u : 0u; };
-
-  auto append_kernel = [&](KernelHandle k, Dim3 grid, Dim3 block, const KernelArg *args,
-                           std::size_t nargs) -> bool {
-    if (grid.x == 0) {
-      return true;
-    }
-    NodeHandle next{};
-    if (!be->add_kernel_node(graph, k, grid, block, 0, args, nargs, deps_ptr(), deps_cnt(), next)) {
-      return false;
-    }
-    prev = next;
-    return true;
-  };
-
   bool ok = true;
 
   // Node 0: Zero dynamic per-step flags (err_flag, fb_flag, fb_used) directly on GPU.
@@ -637,327 +734,47 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmKernelTable &kt,
     prev = n_zero;
   }
 
-  // Node 1: Kernel 0 — initial 3D thermal pressure evaluation into kWsPres.
+  // Nodes 1..N: Full 3-axis PPM_DE sweep via shared single-source recorder.
   if (ok) {
-    const std::int32_t ng32 = ng;
-    const std::int32_t prob32 = bsp.problem_type;
-    const std::int32_t sg32 = bsp.self_gravity;
-    const KernelArg args[] = {
-        KernelArg::from(e.d_descs), KernelArg::from(e.d_offs),        KernelArg::from(e.d_ws),
-        KernelArg::from(ng32),      KernelArg::from(total_cells_u64), KernelArg::from(prob32),
-        KernelArg::from(sg32),
-    };
-    ok &= append_kernel(kt.init_pressure, Dim3{ceil_div_u32(total_cells_u64, 256u), 1, 1},
-                        Dim3{256, 1, 1}, args, sizeof(args) / sizeof(args[0]));
-  }
-
-  // Sweep loop across cyclic Strang directions.
-  for (int step = 0; ok && step < max_rank; ++step) {
-    const int dir = (ixyz + step) % max_rank;
-    if (!e.key.any_active_dir[dir]) {
-      continue;
+    PpmGraphSweepBindings bind{};
+    bind.base_sp = bsp;
+    bind.d_descs = e.d_descs;
+    bind.d_offs = e.d_offs;
+    bind.d_cw = e.d_cw;
+    bind.d_colnum = e.d_colnum;
+    bind.d_ws = e.d_ws;
+    bind.d_col_ws = e.d_col_ws;
+    bind.d_base_sp = e.d_base_sp;
+    bind.d_ctrl = e.d_ctrl;
+    bind.d_fb_gc = e.d_fb_gc;
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      bind.d_subfaces[d] = e.d_subfaces[d];
+      bind.d_subface_offs[d] = e.d_subface_offs[d];
+      bind.total_face_elems[d] = e.total_face_elems[d];
+      bind.subface_counts[d] = static_cast<int>(e.key.subfaces[d].size());
+      bind.d_pad1_256[d] = tp.pad1_256[d];
+      bind.n_pad1_256[d] = tp.n_pad1_256[d];
+      bind.d_iface_128[d] = tp.iface_128[d];
+      bind.n_iface_128[d] = tp.n_iface_128[d];
+      bind.d_iface_256[d] = tp.iface_256[d];
+      bind.n_iface_256[d] = tp.n_iface_256[d];
+      bind.d_s5_128[d] = tp.s5_128[d];
+      bind.n_s5_128[d] = tp.n_s5_128[d];
+      bind.d_s6_256[d] = tp.s6_256[d];
+      bind.n_s6_256[d] = tp.n_s6_256[d];
+      bind.all_unif_dir[d] = e.all_unif_dir[d];
+      bind.any_active_dir[d] = e.key.any_active_dir[d];
     }
-    const std::int32_t ng32 = ng;
-    const std::int32_t dir32 = dir;
-    const std::int32_t prune0 = (can_prune && step >= 1) ? ixyz : -1;
-    const std::int32_t prune1 = (can_prune && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
-    const std::int32_t is_last_pruned = (can_prune && step == max_rank - 1) ? 1 : 0;
-
-    // Stage 1: CW84 flattening & artificial diffusion.
-    if (bsp.ppm_flattening != 0 || bsp.ppm_diffusion != 0) {
-      if (bsp.ppm_flattening != 0 || bsp.ppm_diffusion == 2) {
-        const KernelArg args[] = {
-            KernelArg::from(e.d_descs),       KernelArg::from(e.d_offs),    KernelArg::from(e.d_cw),
-            KernelArg::from(e.d_ws),          KernelArg::from(e.d_base_sp), KernelArg::from(ng32),
-            KernelArg::from(total_cells_u64), KernelArg::from(dir32),
-        };
-        ok &= append_kernel(kt.stage1a, Dim3{ceil_div_u32(total_cells_u64, 128u), 1, 1},
-                            Dim3{128, 1, 1}, args, sizeof(args) / sizeof(args[0]));
-      }
-      if (ok) {
-        const KernelArg args[] = {
-            KernelArg::from(e.d_descs), KernelArg::from(e.d_offs),        KernelArg::from(e.d_cw),
-            KernelArg::from(e.d_ws),    KernelArg::from(e.d_base_sp),     KernelArg::from(e.d_ctrl),
-            KernelArg::from(ng32),      KernelArg::from(total_cells_u64), KernelArg::from(dir32),
-        };
-        ok &= append_kernel(kt.stage1b, Dim3{ceil_div_u32(total_cells_u64, 128u), 1, 1},
-                            Dim3{128, 1, 1}, args, sizeof(args) / sizeof(args[0]));
-      }
-    }
-
-    // Stage 2: Parabolic reconstruction.
-    if (ok) {
-      if (bsp.cons_rec == 1) {
-        const KernelArg args[] = {
-            KernelArg::from(e.d_descs), KernelArg::from(e.d_offs),        KernelArg::from(e.d_cw),
-            KernelArg::from(e.d_ws),    KernelArg::from(e.d_base_sp),     KernelArg::from(e.d_ctrl),
-            KernelArg::from(ng32),      KernelArg::from(total_cells_u64), KernelArg::from(dir32),
-        };
-        ok &= append_kernel(kt.stage2a_cons, Dim3{ceil_div_u32(total_cells_u64, 128u), 1, 1},
-                            Dim3{128, 1, 1}, args, sizeof(args) / sizeof(args[0]));
-        if (ok) {
-          ok &= append_kernel(kt.stage2b_cons, Dim3{ceil_div_u32(total_cells_u64, 128u), 1, 1},
-                              Dim3{128, 1, 1}, args, sizeof(args) / sizeof(args[0]));
-        }
-      } else if (e.all_unif_dir[dir]) {
-        const std::int32_t nt = tp.n_pad1_256[step];
-        const KernelHandle k2 = (bsp.ppm_steepening == 0 && bsp.ppm_flattening == 0)
-                                    ? kt.stage2_unif_clean
-                                    : kt.stage2_unif_full;
-        const KernelArg args[] = {
-            KernelArg::from(e.d_descs),   KernelArg::from(tp.pad1_256[step]),
-            KernelArg::from(e.d_cw),      KernelArg::from(e.d_ws),
-            KernelArg::from(e.d_base_sp), KernelArg::from(ng32),
-            KernelArg::from(nt),          KernelArg::from(total_cells_u64),
-            KernelArg::from(dir32),       KernelArg::from(prune0),
-            KernelArg::from(prune1),
-        };
-        ok &= append_kernel(k2, Dim3{static_cast<std::uint32_t>(nt), 1, 1}, Dim3{256, 1, 1}, args,
-                            sizeof(args) / sizeof(args[0]));
-      } else {
-        const KernelArg args[] = {
-            KernelArg::from(e.d_descs), KernelArg::from(e.d_offs),        KernelArg::from(e.d_cw),
-            KernelArg::from(e.d_ws),    KernelArg::from(e.d_base_sp),     KernelArg::from(e.d_ctrl),
-            KernelArg::from(ng32),      KernelArg::from(total_cells_u64), KernelArg::from(dir32),
-        };
-        ok &= append_kernel(kt.stage2_general, Dim3{ceil_div_u32(total_cells_u64, 128u), 1, 1},
-                            Dim3{128, 1, 1}, args, sizeof(args) / sizeof(args[0]));
-      }
-    }
-
-    // Stage 3a & 3b: Specialized Riemann solver + zero-host-sync HLL fallback.
-    if (ok) {
-      const std::int32_t nt3 = tp.n_iface_128[step];
-      const bool do_fb = (bsp.riemann_fallback != 0 && bsp.riemann_solver != kPpmRiemannHLL);
-      const std::int32_t do_fb_i32 = do_fb ? 1 : 0;
-      const KernelHandle k3 =
-          (bsp.riemann_solver == kPpmRiemannTwoShock)
-              ? kt.stage3_twoshock
-              : ((bsp.riemann_solver == kPpmRiemannHLLC) ? kt.stage3_hllc : kt.stage3_general);
-      const KernelArg args3[] = {
-          KernelArg::from(e.d_descs),
-          KernelArg::from(tp.iface_128[step]),
-          KernelArg::from(e.d_cw),
-          KernelArg::from(e.d_ws),
-          KernelArg::from(e.d_base_sp),
-          KernelArg::from(e.d_ctrl),
-          KernelArg::from(ng32),
-          KernelArg::from(nt3),
-          KernelArg::from(total_cells_u64),
-          KernelArg::from(dir32),
-          KernelArg::from(prune0),
-          KernelArg::from(prune1),
-          KernelArg::from(do_fb_i32),
-      };
-      ok &= append_kernel(k3, Dim3{static_cast<std::uint32_t>(nt3), 1, 1}, Dim3{128, 1, 1}, args3,
-                          sizeof(args3) / sizeof(args3[0]));
-
-      if (ok && do_fb && nt3 > 0) {
-        const KernelArg args_fb[] = {
-            KernelArg::from(e.d_descs),
-            KernelArg::from(tp.iface_128[step]),
-            KernelArg::from(e.d_cw),
-            KernelArg::from(e.d_ws),
-            KernelArg::from(e.d_base_sp),
-            KernelArg::from(e.d_ctrl),
-            KernelArg::from(ng32),
-            KernelArg::from(nt3),
-            KernelArg::from(total_cells_u64),
-            KernelArg::from(dir32),
-            KernelArg::from(prune0),
-            KernelArg::from(prune1),
-        };
-        if (be->supports_conditional_nodes() && kt.gate_fb_cond) {
-          CondHandle cond_fb{};
-          ok &= be->create_conditional_handle(graph, 0u, cond_fb);
-          if (ok) {
-            const std::uint64_t ch_val = cond_fb.value;
-            const KernelArg gate_args[] = {KernelArg::from(e.d_ctrl), KernelArg::from(ch_val)};
-            ok &= append_kernel(kt.gate_fb_cond, Dim3{1, 1, 1}, Dim3{1, 1, 1}, gate_args, 2);
-          }
-          if (ok) {
-            NodeHandle n_if{};
-            GraphHandle body{};
-            ok &= be->add_if_node(graph, cond_fb, deps_ptr(), deps_cnt(), n_if, body);
-            if (ok) {
-              NodeHandle n_fb{};
-              ok &= be->add_kernel_node(body, kt.stage3b_fb_direct,
-                                        Dim3{static_cast<std::uint32_t>(nt3), 1, 1},
-                                        Dim3{128, 1, 1}, 0, args_fb,
-                                        sizeof(args_fb) / sizeof(args_fb[0]), nullptr, 0, n_fb);
-            }
-            prev = n_if;
-          }
-        } else if (be->supports_indirect_dispatch()) {
-          IndirectGroupCount *d_gc_step = e.d_fb_gc + step;
-          const std::uint32_t nt3_u32 = static_cast<std::uint32_t>(nt3);
-          const KernelArg gate_args[] = {KernelArg::from(e.d_ctrl), KernelArg::from(d_gc_step),
-                                         KernelArg::from(nt3_u32)};
-          ok &= append_kernel(kt.gate_fb_indirect, Dim3{1, 1, 1}, Dim3{1, 1, 1}, gate_args, 3);
-          if (ok) {
-            NodeHandle n_fb{};
-            ok &= be->add_indirect_kernel_node(
-                graph, kt.stage3b_fb_direct, d_gc_step, Dim3{128, 1, 1}, 0, args_fb,
-                sizeof(args_fb) / sizeof(args_fb[0]), deps_ptr(), deps_cnt(), n_fb);
-            prev = n_fb;
-          }
-        } else {
-          ok &= append_kernel(kt.stage3b_fb_pred, Dim3{static_cast<std::uint32_t>(nt3), 1, 1},
-                              Dim3{128, 1, 1}, args_fb, sizeof(args_fb) / sizeof(args_fb[0]));
-          if (ok) {
-            const KernelArg clr_args[] = {KernelArg::from(e.d_ctrl)};
-            ok &= append_kernel(kt.clear_fb_flag, Dim3{1, 1, 1}, Dim3{1, 1, 1}, clr_args, 1);
-          }
-        }
-      }
-    }
-
-    // Stage 4: Passive colours.
-    const Real *d_fused_col_f = nullptr;
-    if (ok && max_ncolors > 0) {
-      Real *d_col_f = (e.d_col_ws != nullptr) ? e.d_col_ws : (e.d_ws + kWsP0 * total_cells);
-      for (int c0 = 0; ok && c0 < max_ncolors; c0 += e.color_chunk) {
-        const std::int32_t c0_i32 = c0;
-        const std::int32_t nchunk_i32 = enzo::min<int>(e.color_chunk, max_ncolors - c0);
-        if (e.all_unif_dir[dir]) {
-          const std::int32_t nt4 = tp.n_iface_256[step];
-          const KernelArg args4[] = {
-              KernelArg::from(e.d_descs),
-              KernelArg::from(tp.iface_256[step]),
-              KernelArg::from(e.d_cw),
-              KernelArg::from(e.d_colnum),
-              KernelArg::from(e.d_ws),
-              KernelArg::from(d_col_f),
-              KernelArg::from(e.d_base_sp),
-              KernelArg::from(e.d_ctrl),
-              KernelArg::from(ng32),
-              KernelArg::from(nt4),
-              KernelArg::from(total_cells_u64),
-              KernelArg::from(dir32),
-              KernelArg::from(prune0),
-              KernelArg::from(prune1),
-              KernelArg::from(c0_i32),
-              KernelArg::from(nchunk_i32),
-          };
-          ok &= append_kernel(kt.stage4_unif, Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
-                              Dim3{256, 1, 1}, args4, sizeof(args4) / sizeof(args4[0]));
-        } else {
-          const KernelArg args4[] = {
-              KernelArg::from(e.d_descs),       KernelArg::from(e.d_offs), KernelArg::from(e.d_cw),
-              KernelArg::from(e.d_colnum),      KernelArg::from(e.d_ws),   KernelArg::from(d_col_f),
-              KernelArg::from(e.d_base_sp),     KernelArg::from(e.d_ctrl), KernelArg::from(ng32),
-              KernelArg::from(total_cells_u64), KernelArg::from(dir32),    KernelArg::from(c0_i32),
-              KernelArg::from(nchunk_i32),
-          };
-          ok &= append_kernel(kt.stage4_general, Dim3{ceil_div_u32(total_cells_u64, 128u), 1, 1},
-                              Dim3{128, 1, 1}, args4, sizeof(args4) / sizeof(args4[0]));
-        }
-
-        if (ok && !e.fuse_col_post) {
-          const KernelArg args_u[] = {
-              KernelArg::from(e.d_descs),       KernelArg::from(e.d_offs),
-              KernelArg::from(e.d_colnum),      KernelArg::from(d_col_f),
-              KernelArg::from(e.d_base_sp),     KernelArg::from(ng32),
-              KernelArg::from(total_cells_u64), KernelArg::from(dir32),
-              KernelArg::from(prune0),          KernelArg::from(prune1),
-              KernelArg::from(c0_i32),          KernelArg::from(nchunk_i32),
-          };
-          ok &= append_kernel(kt.stage4_mc_update, Dim3{ceil_div_u32(total_cells_u64, 256u), 1, 1},
-                              Dim3{256, 1, 1}, args_u, sizeof(args_u) / sizeof(args_u[0]));
-          const std::size_t n_fe = e.total_face_elems[dir];
-          const std::int32_t n_sf = static_cast<std::int32_t>(e.key.subfaces[dir].size());
-          if (ok && n_fe > 0 && n_sf > 0) {
-            const std::uint64_t n_fe_u64 = static_cast<std::uint64_t>(n_fe);
-            const KernelArg args_sf[] = {
-                KernelArg::from(e.d_descs),
-                KernelArg::from(e.d_colnum),
-                KernelArg::from(d_col_f),
-                KernelArg::from(e.d_subfaces[dir]),
-                KernelArg::from(e.d_subface_offs[dir]),
-                KernelArg::from(n_sf),
-                KernelArg::from(n_fe_u64),
-                KernelArg::from(total_cells_u64),
-                KernelArg::from(dir32),
-                KernelArg::from(c0_i32),
-                KernelArg::from(nchunk_i32),
-            };
-            ok &= append_kernel(kt.stage4_mc_subface, Dim3{ceil_div_u32(n_fe_u64, 256u), 1, 1},
-                                Dim3{256, 1, 1}, args_sf, sizeof(args_sf) / sizeof(args_sf[0]));
-          }
-        }
-      }
-      if (e.fuse_col_post) {
-        d_fused_col_f = d_col_f;
-      }
-    }
-
-    // Stage 5: Conservative Eulerian update + gravity + fused colours.
-    if (ok) {
-      const std::int32_t nt5 = tp.n_s5_128[step];
-      const KernelArg args5[] = {
-          KernelArg::from(e.d_descs),
-          KernelArg::from(tp.s5_128[step]),
-          KernelArg::from(e.d_cw),
-          KernelArg::from(e.d_colnum),
-          KernelArg::from(e.d_ws),
-          KernelArg::from(d_fused_col_f),
-          KernelArg::from(e.d_base_sp),
-          KernelArg::from(e.d_ctrl),
-          KernelArg::from(ng32),
-          KernelArg::from(nt5),
-          KernelArg::from(total_cells_u64),
-          KernelArg::from(dir32),
-          KernelArg::from(prune0),
-          KernelArg::from(prune1),
-          KernelArg::from(is_last_pruned),
-      };
-      ok &= append_kernel(kt.stage5, Dim3{static_cast<std::uint32_t>(nt5), 1, 1}, Dim3{128, 1, 1},
-                          args5, sizeof(args5) / sizeof(args5[0]));
-    }
-
-    // Stage 6: Dual-energy synchronization (`pgas2d_dual`).
-    if (ok && bsp.dual_energy == 1) {
-      const std::int32_t nt6 = tp.n_s6_256[step];
-      const KernelArg args6[] = {
-          KernelArg::from(e.d_descs),
-          KernelArg::from(tp.s6_256[step]),
-          KernelArg::from(e.d_ws),
-          KernelArg::from(e.d_base_sp),
-          KernelArg::from(ng32),
-          KernelArg::from(nt6),
-          KernelArg::from(total_cells_u64),
-          KernelArg::from(dir32),
-          KernelArg::from(prune0),
-          KernelArg::from(prune1),
-          KernelArg::from(is_last_pruned),
-      };
-      ok &= append_kernel(kt.stage6, Dim3{static_cast<std::uint32_t>(nt6), 1, 1}, Dim3{256, 1, 1},
-                          args6, sizeof(args6) / sizeof(args6[0]));
-    }
-
-    // Stage 7: Device subgrid boundary flux recording.
-    if (ok) {
-      const std::size_t n_fe = e.total_face_elems[dir];
-      const std::int32_t n_sf = static_cast<std::int32_t>(e.key.subfaces[dir].size());
-      if (n_fe > 0 && n_sf > 0) {
-        const std::uint64_t n_fe_u64 = static_cast<std::uint64_t>(n_fe);
-        const KernelArg args7[] = {
-            KernelArg::from(e.d_descs),
-            KernelArg::from(e.d_colnum),
-            KernelArg::from(e.d_ws),
-            KernelArg::from(d_fused_col_f),
-            KernelArg::from(e.d_subfaces[dir]),
-            KernelArg::from(e.d_subface_offs[dir]),
-            KernelArg::from(e.d_base_sp),
-            KernelArg::from(n_sf),
-            KernelArg::from(n_fe_u64),
-            KernelArg::from(total_cells_u64),
-            KernelArg::from(dir32),
-        };
-        ok &= append_kernel(kt.stage7_subface, Dim3{ceil_div_u32(n_fe_u64, 256u), 1, 1},
-                            Dim3{256, 1, 1}, args7, sizeof(args7) / sizeof(args7[0]));
-      }
-    }
+    bind.ng = ng;
+    bind.total_cells = total_cells;
+    bind.max_rank = max_rank;
+    bind.max_ncolors = max_ncolors;
+    bind.color_chunk = e.color_chunk;
+    bind.fuse_col_post = e.fuse_col_post;
+    bind.can_prune = can_prune;
+    bind.ixyz = ixyz;
+    bind.allow_conditional_fallback = true;
+    ok &= append_ppm_sweep_nodes(be, graph, kt, bind, prev);
   }
 
   if (ok) {
@@ -1031,17 +848,15 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
 
   if (entry == nullptr) {
     ++ppm_cache_stats().misses;
-    if (st.entries.size() >= kMaxPpmCacheEntries) {
-      auto oldest = std::min_element(st.entries.begin(), st.entries.end(),
-                                     [](const std::unique_ptr<PpmGraphCacheEntry> &a,
-                                        const std::unique_ptr<PpmGraphCacheEntry> &b) {
-                                       return a->last_used_tick < b->last_used_tick;
-                                     });
-      if (oldest != st.entries.end()) {
-        (*oldest)->release(be);
-        st.entries.erase(oldest);
-      }
+    std::size_t est_bytes = enzo::ppm::kWsTotalFields * req.total_cells * sizeof(Real);
+    if (req.max_ncolors > 4) {
+      const std::size_t bpc = enzo::max<std::size_t>(req.total_cells, 1) * sizeof(Real);
+      const std::size_t col_cap = query_ppm_color_ws_cap_bytes(bpc);
+      const int est_chunk =
+          enzo::min<int>(req.max_ncolors, enzo::max<int>(4, static_cast<int>(col_cap / bpc)));
+      est_bytes += static_cast<std::size_t>(est_chunk) * bpc;
     }
+    evict_ppm_cache_lru_for_budget(st, be, est_bytes);
     auto fresh = std::make_unique<PpmGraphCacheEntry>();
     fresh->key = key;
     if (!init_cache_entry_resources(*fresh, req)) {

@@ -26,7 +26,6 @@
 #include <vector>
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
-#include "graph/AdaptiveHostFreeController.h"
 #include "graph/GpuGraphBackend.h"
 #include "EnzoChemicalRegistry.h"
 #include "star/IndividualStarParams.h"
@@ -1048,10 +1047,6 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
     enzo::graph::set_runtime_enabled(UseGpuGraphs != 0 ? 1 : 0);
     ret++;
   }
-  ret += enzo::read_param(line, "HostFreeAMRMode", HostFreeAMRMode);
-  ret += enzo::read_param(line, "HostFreeAMRMinLevel", HostFreeAMRMinLevel);
-  ret += enzo::read_param(line, "HostFreeAMRVramBudgetFrac", HostFreeAMRVramBudgetFrac);
-  ret += enzo::read_param(line, "HostFreeAMRTuneInterval", HostFreeAMRTuneInterval);
   if (enzo::read_param(line, "PositiveReconstruction", legacy_pos_recon) == 1) {
     deprecations.record(enzo::hydro::DeprecatedParamId::kPositiveReconstruction);
     ret++;
@@ -2606,30 +2601,6 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
 
   if (SmartStarSpin < Real(0.0) || SmartStarSpin > Real(1.0) || !(SmartStarSpin >= Real(0.0))) {
     ENZO_VFAIL("SmartStarSpin = {:g} must lie in [0.0, 1.0].\n", SmartStarSpin);
-  }
-
-  /* Validate and apply adaptive host-free deep-AMR configuration. */
-  if (HostFreeAMRMode < 0 || HostFreeAMRMode > 2) {
-    ENZO_VFAIL("HostFreeAMRMode = {} must be 0 (off), 1 (adaptive), or 2 (fixed).\n",
-               HostFreeAMRMode);
-  }
-  if (HostFreeAMRMinLevel < 1) {
-    ENZO_VFAIL("HostFreeAMRMinLevel = {} must be >= 1.\n", HostFreeAMRMinLevel);
-  }
-  if (!(HostFreeAMRVramBudgetFrac > Real(0.0)) || HostFreeAMRVramBudgetFrac > Real(0.9)) {
-    ENZO_VFAIL("HostFreeAMRVramBudgetFrac = {:g} must lie in (0.0, 0.9].\n",
-               HostFreeAMRVramBudgetFrac);
-  }
-  if (HostFreeAMRTuneInterval < 1) {
-    ENZO_VFAIL("HostFreeAMRTuneInterval = {} must be >= 1.\n", HostFreeAMRTuneInterval);
-  }
-  {
-    enzo::graph::HostFreeConfig hf_cfg{};
-    hf_cfg.mode = HostFreeAMRMode;
-    hf_cfg.min_level = HostFreeAMRMinLevel;
-    hf_cfg.vram_budget_frac = static_cast<double>(HostFreeAMRVramBudgetFrac);
-    hf_cfg.tune_interval = HostFreeAMRTuneInterval;
-    enzo::graph::global_host_free_controller().configure(hf_cfg);
   }
 
   return SUCCESS;

@@ -129,13 +129,13 @@ using enzo::device::store_coherent;
 // units. Uses L2-coherent loads/stores when `CoherentL2` is true (persistent GPU kernels).
 template <bool CoherentL2 = false>
 #if defined(__clang__) || defined(__GNUC__)
-ENZO_HD [[gnu::always_inline]]
+[[gnu::always_inline]] ENZO_HD
 #else
 ENZO_HD
 #endif
-inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverlapDesc *d_overlaps,
-                                          int idx_in, bool override_do_avg,
-                                          bool do_avg_override) noexcept {
+    inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd,
+                                              const PotOverlapDesc *d_overlaps, int idx_in,
+                                              bool override_do_avg, bool do_avg_override) noexcept {
   const int g0 = static_cast<int>(dd.gdim0);
   const int g1 = static_cast<int>(dd.gdim1);
   const int g2 = static_cast<int>(dd.gdim2);

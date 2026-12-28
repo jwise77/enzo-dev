@@ -74,7 +74,7 @@ ENZO_HD inline void ppm_atomic_store_flag(std::int32_t *ptr, std::int32_t val) n
 #if defined(ENZO_GRAPH_OPENCL_CPP)
   atomic_store_explicit(reinterpret_cast<volatile atomic_int *>(ptr), static_cast<int>(val),
                         memory_order_relaxed);
-#elif defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicExch(reinterpret_cast<int *>(ptr), static_cast<int>(val));
 #elif defined(_OPENMP)
 #pragma omp atomic write
@@ -449,7 +449,7 @@ ENZO_HD inline bool ppm_unpack_subbox(const PpmSubBox &b, std::int32_t elem, int
 }
 
 template <int kRiemann = -1>
-ENZO_HD [[gnu::always_inline]] inline void eval_interface_riemann_device(
+[[gnu::always_inline]] ENZO_HD inline void eval_interface_riemann_device(
     const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
     std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
     std::size_t s_dir, bool force_hll, bool save_df_orig, std::int32_t *d_fb_flag = nullptr,
@@ -554,7 +554,7 @@ ENZO_HD inline void write_device_subface_flux(const PpmSubgridFaceDesc &sf, std:
   sf.d_flux_slab[b + r_off] = rf_val;
 }
 
-ENZO_HD ENZO_NOINLINE inline void eval_interface_riemann_fallback_noinline(
+ENZO_NOINLINE ENZO_HD inline void eval_interface_riemann_fallback_noinline(
     const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
     std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
     std::size_t s_dir, const PpmStepControl *ctrl = nullptr) noexcept {
@@ -562,7 +562,7 @@ ENZO_HD ENZO_NOINLINE inline void eval_interface_riemann_fallback_noinline(
                                 true, false, nullptr, ctrl);
 }
 
-ENZO_HD [[gnu::always_inline]] inline PpmParabolaLR reconstruct_prim_parabola_uniform(
+[[gnu::always_inline]] ENZO_HD inline PpmParabolaLR reconstruct_prim_parabola_uniform(
     Real q_m2, Real q_m1, Real q_0, Real q_p1, Real q_p2, int steepen, Real steep_val, int flatten,
     Real flat_val) noexcept {
   constexpr Real kHalf = Real(0.5);

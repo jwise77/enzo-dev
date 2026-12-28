@@ -231,7 +231,7 @@ struct MorayStepParams {
   enzo::Coord DomainLeftEdge[3] = {0, 0, 0};
   enzo::Coord DomainRightEdge[3] = {1, 1, 1};
   enzo::Real DomainWidth[3] = {1, 1, 1};
-  RtF64Slot rp_unit_denom = ENZO_PHOTON_F64_ZERO;
+  RtF64Slot rp_unit_denom = ENZO_PHOTON_F64_ONE;
   RtF64Slot fuv_code_factor = ENZO_PHOTON_F64_ZERO;
   enzo::Real h_mass_frac = enzo::Real(0.76);
   enzo::Real RadiationPressureScale = enzo::Real(1);
@@ -310,7 +310,7 @@ ENZO_MORAY_INLINE void DeviceAtomicAdd(enzo::Real *dst, enzo::Real val) noexcept
       }
     }
   }
-#elif defined(ENZO_GPU_GRAPH_CUDA) || defined(ENZO_GPU_GRAPH_HIP)
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicAdd(dst, val);
 #else
 #ifdef _OPENMP
@@ -324,7 +324,7 @@ ENZO_MORAY_INLINE std::int32_t DeviceAtomicFetchAddInt(std::int32_t *dst,
                                                        std::int32_t delta) noexcept {
 #if defined(ENZO_GRAPH_OPENCL_CPP)
   return atomic_add(reinterpret_cast<volatile global int *>(to_global(dst)), delta);
-#elif defined(ENZO_GPU_GRAPH_CUDA) || defined(ENZO_GPU_GRAPH_HIP)
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   return atomicAdd(dst, delta);
 #else
   std::int32_t prev = 0;
@@ -342,7 +342,7 @@ ENZO_MORAY_INLINE std::int32_t DeviceAtomicFetchAddInt(std::int32_t *dst,
 ENZO_MORAY_INLINE void DeviceAtomicWriteInt(std::int32_t *dst, std::int32_t val) noexcept {
 #if defined(ENZO_GRAPH_OPENCL_CPP)
   atomic_xchg(reinterpret_cast<volatile global int *>(to_global(dst)), val);
-#elif defined(ENZO_GPU_GRAPH_CUDA) || defined(ENZO_GPU_GRAPH_HIP)
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicExch(dst, val);
 #else
 #ifdef _OPENMP
@@ -366,7 +366,7 @@ ENZO_MORAY_INLINE void DeviceAtomicAddU64(unsigned long long *dst,
   if (hi_add + carry != 0u) {
     atomic_add(&words[1], hi_add + carry);
   }
-#elif defined(ENZO_GPU_GRAPH_CUDA) || defined(ENZO_GPU_GRAPH_HIP)
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicAdd(dst, delta);
 #else
 #ifdef _OPENMP
@@ -1547,6 +1547,42 @@ struct DevicePhotonQueue {
   bool is_full_capacity_layout() const noexcept {
     return (capacity > 0 && d_slab != nullptr &&
             layout.total_bytes == ComputeLayout(capacity).total_bytes);
+  }
+
+  // Ensures the queue has at least `min_cap` capacity AND full-capacity SoA column strides
+  // while preserving existing `[0, live_count)` photon slots via device-to-device copy.
+  void grow_and_repack_full_capacity(std::size_t min_cap, std::size_t live_count) {
+    if (live_count == 0) {
+      ensure_capacity(min_cap);
+      rebind_full_capacity();
+      return;
+    }
+    if (capacity >= min_cap && is_full_capacity_layout()) {
+      return;
+    }
+    const std::size_t target_cap =
+        (capacity < min_cap) ? std::max<std::size_t>(min_cap, capacity * 2) : capacity;
+    DevicePhotonQueue grown;
+    grown.ensure_capacity(target_cap);
+    grown.rebind_full_capacity();
+    const PhotonSoAConstView old_cv = make_const_view(d_view);
+    const PhotonSoAView new_v = grown.d_view;
+    const std::uint32_t live = static_cast<std::uint32_t>(live_count);
+    if (host_backed_slab) {
+      for (std::uint32_t i = 0; i < live; ++i) {
+        copy_photon_slot(new_v, static_cast<std::size_t>(i), old_cv, static_cast<std::size_t>(i));
+      }
+    } else {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) firstprivate(old_cv, new_v, live)
+#endif
+      for (std::uint32_t i = 0; i < live; ++i) {
+        copy_photon_slot(new_v, static_cast<std::size_t>(i), old_cv, static_cast<std::size_t>(i));
+      }
+    }
+    grown.size = live_count;
+    swap_with(grown);
+    grown.release();
   }
 
   // Append count host photon slots starting at src[src_off..] into queue slots [dst_off..).

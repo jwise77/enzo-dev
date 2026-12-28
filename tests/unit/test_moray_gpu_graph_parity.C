@@ -106,6 +106,94 @@ void test_phase4a_star_bailout_scanner() {
               "accreting star clamps min_next_event_time to current_time");
 
   std::printf("  [PASS] Phase 4A SubtreeStarBailout passive timestamp & accretion checks\n");
+
+  // 3. C8 regression: MorayStepParams default rp_unit_denom must be 1.0 (never 0.0).
+  const enzo_rt::MorayStepParams def_prm{};
+  check_close(static_cast<double>(def_prm.rp_unit_denom), 1.0, 1e-12, 1e-12,
+              "MorayStepParams::rp_unit_denom default == 1.0");
+
+  // 4. C4 regression: DevicePhotonQueue::grow_and_repack_full_capacity preserves live rays
+  //    both when expanding compact upload layout and when growing slab capacity.
+  {
+    constexpr std::size_t kLive = 300;
+    enzo_rt::DevicePhotonQueue dq;
+    dq.ensure_capacity(1024);
+    // Simulate upload_from_host compact layout (capacity=1024, layout=ComputeLayout(kLive)).
+    dq.layout = enzo_rt::DevicePhotonQueue::ComputeLayout(kLive);
+    dq.d_view = enzo_rt::DevicePhotonQueue::BindView(dq.d_slab, dq.layout);
+    dq.size = kLive;
+    std::vector<Real> h_ph(kLive);
+    std::vector<Coord> h_rad(kLive);
+    std::vector<std::int64_t> h_ipix(kLive);
+    std::vector<std::int32_t> h_gfid(kLive);
+    for (std::size_t i = 0; i < kLive; ++i) {
+      h_ph[i] = static_cast<Real>(1000.0 + static_cast<double>(i));
+      h_rad[i] = static_cast<Coord>(0.01 * static_cast<double>(i + 1));
+      h_ipix[i] = static_cast<std::int64_t>(i);
+      h_gfid[i] = static_cast<std::int32_t>(i % 7);
+    }
+    if (dq.host_backed_slab) {
+      std::memcpy(dq.d_view.Photons, h_ph.data(), kLive * sizeof(Real));
+      std::memcpy(dq.d_view.Radius, h_rad.data(), kLive * sizeof(Coord));
+      std::memcpy(dq.d_view.ipix, h_ipix.data(), kLive * sizeof(std::int64_t));
+      std::memcpy(dq.d_view.GridFlatID, h_gfid.data(), kLive * sizeof(std::int32_t));
+    } else {
+      enzo::device_pool::memcpy_h2d(dq.d_view.Photons, h_ph.data(), kLive * sizeof(Real));
+      enzo::device_pool::memcpy_h2d(dq.d_view.Radius, h_rad.data(), kLive * sizeof(Coord));
+      enzo::device_pool::memcpy_h2d(dq.d_view.ipix, h_ipix.data(), kLive * sizeof(std::int64_t));
+      enzo::device_pool::memcpy_h2d(dq.d_view.GridFlatID, h_gfid.data(),
+                                    kLive * sizeof(std::int32_t));
+    }
+    check_true(!dq.is_full_capacity_layout(), "compact upload is not full-capacity layout");
+    dq.grow_and_repack_full_capacity(1024, kLive);  // Repack without growing capacity
+    check_true(dq.is_full_capacity_layout() && dq.capacity >= 1024,
+               "repack produces full-capacity layout");
+    dq.grow_and_repack_full_capacity(2048, kLive);  // Grow capacity and preserve live rays
+    check_true(dq.is_full_capacity_layout() && dq.capacity >= 2048,
+               "grow_and_repack expands capacity to >= 2048");
+    std::vector<Real> out_ph(kLive, Real(0));
+    std::vector<Coord> out_rad(kLive, Coord(0));
+    std::vector<std::int64_t> out_ipix(kLive, -1);
+    std::vector<std::int32_t> out_gfid(kLive, -1);
+    if (dq.host_backed_slab) {
+      std::memcpy(out_ph.data(), dq.d_view.Photons, kLive * sizeof(Real));
+      std::memcpy(out_rad.data(), dq.d_view.Radius, kLive * sizeof(Coord));
+      std::memcpy(out_ipix.data(), dq.d_view.ipix, kLive * sizeof(std::int64_t));
+      std::memcpy(out_gfid.data(), dq.d_view.GridFlatID, kLive * sizeof(std::int32_t));
+    } else {
+      enzo::device_pool::memcpy_d2h(out_ph.data(), dq.d_view.Photons, kLive * sizeof(Real));
+      enzo::device_pool::memcpy_d2h(out_rad.data(), dq.d_view.Radius, kLive * sizeof(Coord));
+      enzo::device_pool::memcpy_d2h(out_ipix.data(), dq.d_view.ipix, kLive * sizeof(std::int64_t));
+      enzo::device_pool::memcpy_d2h(out_gfid.data(), dq.d_view.GridFlatID,
+                                    kLive * sizeof(std::int32_t));
+    }
+    for (std::size_t i = 0; i < kLive; ++i) {
+      check_close(static_cast<double>(out_ph[i]), static_cast<double>(h_ph[i]), 1e-6, 1e-6,
+                  "grow_and_repack Photons preserved");
+      check_close(static_cast<double>(out_rad[i]), static_cast<double>(h_rad[i]), 1e-6, 1e-6,
+                  "grow_and_repack Radius preserved");
+      check_true(out_ipix[i] == h_ipix[i] && out_gfid[i] == h_gfid[i],
+                 "grow_and_repack ipix & GridFlatID preserved");
+    }
+    dq.release();
+  }
+
+  // 5. C4 regression: MorayGraphKey detects any PhotonSoAView column or block-count change.
+  {
+    Real dummy_p = Real(0);
+    Coord dummy_r0 = Coord(0), dummy_r1 = Coord(0);
+    MorayGraphKey k1{};
+    k1.q0_view.Photons = &dummy_p;
+    k1.q0_view.Radius = &dummy_r0;
+    k1.cuda_while_blocks = 256;
+    MorayGraphKey k2 = k1;
+    check_true(k1 == k2, "identical MorayGraphKey compares equal");
+    k2.q0_view.Radius = &dummy_r1;
+    check_true(!(k1 == k2), "MorayGraphKey detects secondary column pointer change");
+    k2.q0_view.Radius = &dummy_r0;
+    k2.cuda_while_blocks = 128;
+    check_true(!(k1 == k2), "MorayGraphKey detects cuda_while_blocks change");
+  }
 }
 
 // Standalone host helper populating minimal HealpixRayTableDeviceView arrays on host/GPU
@@ -573,6 +661,18 @@ void test_phase4b_moray_gpu_wavefront_graph() {
     const MorayGraphRunResult rc = mgraph.run_hi_only_hops(cfg, st_cap, /*max_launches=*/1);
     check_true(rc.ok && (rc.bailout_mask & kMorayBailoutCapacity) != 0u && rc.hops_executed == 0,
                "insufficient 1->4 headroom triggers exact kMorayBailoutCapacity with 0 hops");
+
+    // Hop-0 aux headroom check (remote_cap / finished_cap / paused_cap).
+    DeviceMorayState st_aux{};
+    st_aux.parity = 0;
+    st_aux.n_active = 12;
+    st_aux.max_hops = 32;
+    st_aux.q_cap = static_cast<std::int32_t>(kQCap);
+    st_aux.remote_cap = 20;
+    st_aux.counters[enzo_rt::kCntRemote] = 15;  // 15 + 12 > 20 -> must bail out before hop 0!
+    const MorayGraphRunResult ra = mgraph.run_hi_only_hops(cfg, st_aux, /*max_launches=*/1);
+    check_true(ra.ok && (ra.bailout_mask & kMorayBailoutCapacity) != 0u && ra.hops_executed == 0,
+               "insufficient hop-0 aux headroom triggers kMorayBailoutCapacity with 0 hops");
     std::printf("  [PASS] Live GPU Moray kMorayBailoutCapacity headroom protection\n");
   }
 

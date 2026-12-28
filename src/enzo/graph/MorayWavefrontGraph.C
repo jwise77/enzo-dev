@@ -88,17 +88,19 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     return false;
   }
   const int burst = (cfg.burst_hops > 0) ? cfg.burst_hops : 16;
+  const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : 256;
   MorayGraphKey want{};
   want.d_prm = cfg.d_prm;
   want.d_grid_ctx = cfg.d_grid_ctx;
-  want.q0_photons = cfg.q0_view.Photons;
-  want.q1_photons = cfg.q1_view.Photons;
-  want.remote_photons = cfg.remote_view.Photons;
-  want.finished_photons = cfg.finished_view.Photons;
+  want.q0_view = cfg.q0_view;
+  want.q1_view = cfg.q1_view;
+  want.remote_view = cfg.remote_view;
+  want.finished_view = cfg.finished_view;
   want.d_grid_touched = cfg.d_grid_touched;
   want.d_need_grid = cfg.d_need_grid;
   want.d_grid_ray_segments = cfg.d_grid_ray_segments;
   want.burst_hops = burst;
+  want.cuda_while_blocks = while_blocks;
 
   if (graph_ready_ && key_ == want && exec_) {
     return true;
@@ -281,7 +283,7 @@ MorayGraphRunResult MorayWavefrontGraph::run_hi_only_hops(
 MorayWavefrontGraph &global_moray_wavefront_graph() noexcept {
   static MorayWavefrontGraph s_graph;
   [[maybe_unused]] static const bool s_registered = []() {
-    register_cache_invalidator([]() noexcept { s_graph.invalidate(); });
+    register_cache_invalidator([]() noexcept { s_graph.shutdown(); });
     return true;
   }();
   return s_graph;

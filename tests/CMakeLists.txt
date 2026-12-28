@@ -862,6 +862,8 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_ppm_gpu_graph_parity.C
         unit/test_gravity_gpu_graph_parity.C
         unit/test_level_step_gpu_graph.C
+        unit/test_host_free_subtree_amr_parity.C
+        unit/test_moray_gpu_graph_parity.C
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
         unit/test_multigrid_cic_device.C

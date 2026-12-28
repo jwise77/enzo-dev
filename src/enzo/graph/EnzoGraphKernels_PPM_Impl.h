@@ -370,9 +370,13 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_general(
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_multichunk_update(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::size_t) d_offs,
     ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_CPTR(Real) d_col_f,
-    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp, std::int32_t ng, std::uint64_t total_cells,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::uint64_t total_cells,
     std::int32_t dir, std::int32_t prune0, std::int32_t prune1, std::int32_t c0,
     std::int32_t nchunk) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
   const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
                                 static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
                             static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
@@ -387,8 +391,12 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_multichunk_update(
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_multichunk_subface(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_colnum,
     ENZO_GRAPH_CPTR(Real) d_col_f, ENZO_GRAPH_CPTR(enzo::ppm::PpmSubgridFaceDesc) d_sfd,
-    ENZO_GRAPH_CPTR(std::size_t) d_sfo, std::int32_t n_sf, std::uint64_t n_fe,
-    std::uint64_t total_cells, std::int32_t dir, std::int32_t c0, std::int32_t nchunk) {
+    ENZO_GRAPH_CPTR(std::size_t) d_sfo, ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl,
+    std::int32_t n_sf, std::uint64_t n_fe, std::uint64_t total_cells, std::int32_t dir,
+    std::int32_t c0, std::int32_t nchunk) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
   const std::uint64_t eidx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
                                  static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
                              static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
@@ -408,6 +416,9 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage5(
     ENZO_GRAPH_PTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
     std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
     std::int32_t is_last_pruned) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= ntiles) {
     return;
@@ -423,9 +434,13 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage5(
 // Stage 6: Dual-energy synchronization (`pgas2d_dual`).
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage6(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
-    ENZO_GRAPH_CPTR(Real) d_ws, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp, std::int32_t ng,
-    std::int32_t ntiles, std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0,
-    std::int32_t prune1, std::int32_t is_last_pruned) {
+    ENZO_GRAPH_CPTR(Real) d_ws, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
+    std::int32_t is_last_pruned) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= ntiles) {
     return;
@@ -442,8 +457,12 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage7_subface(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_colnum,
     ENZO_GRAPH_CPTR(Real) d_ws, ENZO_GRAPH_CPTR(Real) d_fused_col_f,
     ENZO_GRAPH_CPTR(enzo::ppm::PpmSubgridFaceDesc) d_sfd, ENZO_GRAPH_CPTR(std::size_t) d_sfo,
-    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp, std::int32_t n_sf, std::uint64_t n_fe,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t n_sf, std::uint64_t n_fe,
     std::uint64_t total_cells, std::int32_t dir) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
   const std::uint64_t eidx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
                                  static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
                              static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());

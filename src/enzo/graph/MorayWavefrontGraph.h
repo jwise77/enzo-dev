@@ -35,24 +35,38 @@ struct RTDeviceGridCtx;
 
 namespace enzo::graph {
 
+inline bool photon_soa_view_equal(const PhotonSoAView &a, const PhotonSoAView &b) noexcept {
+  return a.Photons == b.Photons && a.Radius == b.Radius && a.SourcePositionX == b.SourcePositionX &&
+         a.SourcePositionY == b.SourcePositionY && a.SourcePositionZ == b.SourcePositionZ &&
+         a.ipix == b.ipix && a.level == b.level && a.Type == b.Type && a.Energy == b.Energy &&
+         a.CrossSection == b.CrossSection && a.ColumnDensity == b.ColumnDensity &&
+         a.SourcePositionDiff == b.SourcePositionDiff &&
+         a.EmissionTimeInterval == b.EmissionTimeInterval && a.EmissionTime == b.EmissionTime &&
+         a.CurrentTime == b.CurrentTime && a.SuperSourceID == b.SuperSourceID &&
+         a.GridFlatID == b.GridFlatID;
+}
+
 struct MorayGraphKey {
   const enzo_rt::MorayStepParams *d_prm = nullptr;
   const enzo_rt::RTDeviceGridCtx *d_grid_ctx = nullptr;
-  const Real *q0_photons = nullptr;
-  const Real *q1_photons = nullptr;
-  const Real *remote_photons = nullptr;
-  const Real *finished_photons = nullptr;
+  PhotonSoAView q0_view{};
+  PhotonSoAView q1_view{};
+  PhotonSoAView remote_view{};
+  PhotonSoAView finished_view{};
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
   int burst_hops = 16;
+  int cuda_while_blocks = 256;
 
   bool operator==(const MorayGraphKey &o) const noexcept {
-    return d_prm == o.d_prm && d_grid_ctx == o.d_grid_ctx && q0_photons == o.q0_photons &&
-           q1_photons == o.q1_photons && remote_photons == o.remote_photons &&
-           finished_photons == o.finished_photons && d_grid_touched == o.d_grid_touched &&
-           d_need_grid == o.d_need_grid && d_grid_ray_segments == o.d_grid_ray_segments &&
-           burst_hops == o.burst_hops;
+    return d_prm == o.d_prm && d_grid_ctx == o.d_grid_ctx &&
+           photon_soa_view_equal(q0_view, o.q0_view) && photon_soa_view_equal(q1_view, o.q1_view) &&
+           photon_soa_view_equal(remote_view, o.remote_view) &&
+           photon_soa_view_equal(finished_view, o.finished_view) &&
+           d_grid_touched == o.d_grid_touched && d_need_grid == o.d_need_grid &&
+           d_grid_ray_segments == o.d_grid_ray_segments && burst_hops == o.burst_hops &&
+           cuda_while_blocks == o.cuda_while_blocks;
   }
 };
 

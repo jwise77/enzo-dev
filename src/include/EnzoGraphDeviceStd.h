@@ -140,6 +140,7 @@ using common_type_t = typename common_type<Ts...>::type;
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 #endif  // ENZO_GPU_GRAPH_LEVEL_ZERO
@@ -183,7 +184,8 @@ inline float to_float(std::uint64_t bits) noexcept {
   const std::uint64_t frac64 = bits & 0x000FFFFFFFFFFFFFULL;
   std::uint32_t out_bits = 0u;
   if (exp64 == 0x7FF) {
-    out_bits = sign | 0x7F800000u | static_cast<std::uint32_t>(frac64 >> 29);
+    const std::uint32_t frac32 = static_cast<std::uint32_t>(frac64 >> 29);
+    out_bits = sign | 0x7F800000u | frac32 | ((frac64 != 0ULL) ? 0x00400000u : 0u);
   } else if (exp64 > 0) {
     const std::int32_t exp32 = exp64 - 1023 + 127;
     if (exp32 >= 255) {

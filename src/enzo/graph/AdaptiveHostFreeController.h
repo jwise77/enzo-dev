@@ -24,7 +24,8 @@ namespace enzo::graph {
 struct HostFreeConfig {
   int mode = 0;       // 0 = off, 1 = adaptive, 2 = fixed at min_level
   int min_level = 1;  // floor (>= 1) in adaptive mode, exact level in fixed mode
-  double vram_budget_frac = 0.25;
+  double vram_budget_frac =
+      0.25;               // Max fraction of free VRAM, clamped to (0.0, 0.8] by configure()
   int tune_interval = 1;  // root cycles between re-evaluations
   std::size_t launch_bound_cells_per_sm = 65536;
   double bw_overhead_ratio = 1.5;
@@ -87,7 +88,7 @@ class AdaptiveHostFreeController {
   int promo_streak_ = 0;
 };
 
-// Process-global controller instance used by EvolveLevel & diagnostics.
+// Process-global controller instance for subtree scheduling & diagnostics.
 AdaptiveHostFreeController &global_host_free_controller() noexcept;
 
 }  // namespace enzo::graph

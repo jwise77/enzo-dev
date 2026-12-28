@@ -122,7 +122,7 @@ inline MGFastDiv make_mg_fdiv(int d_in) noexcept {
 ENZO_BEGIN_DECLARE_TARGET
 
 #if defined(__clang__) || defined(__GNUC__)
-#define ENZO_MG_ALWAYS_INLINE ENZO_HD [[gnu::always_inline]] inline
+#define ENZO_MG_ALWAYS_INLINE [[gnu::always_inline]] ENZO_HD inline
 #else
 #define ENZO_MG_ALWAYS_INLINE ENZO_HD inline
 #endif
@@ -136,7 +136,7 @@ ENZO_BEGIN_DECLARE_TARGET
 ENZO_MG_ALWAYS_INLINE void mg_atomic_store_i32(int *ptr, int val) noexcept {
 #if defined(ENZO_GRAPH_OPENCL_CPP)
   atomic_store_explicit(reinterpret_cast<volatile atomic_int *>(ptr), val, memory_order_relaxed);
-#elif defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicExch(ptr, val);
 #elif defined(_OPENMP)
 #pragma omp atomic write

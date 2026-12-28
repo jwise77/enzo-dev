@@ -477,6 +477,127 @@ void test_live_level_step_and_ufg_graph() {
   check_close(coarse_mass, fine_mass, 1e-4, 1e-5, "UFG restriction conserves total mass exactly");
   check_close(coarse_px, fine_px, 1e-4, 1e-5, "UFG restriction conserves x-momentum exactly");
 
+  // C6.4 regression: LevelStepGraphBuilder must return false (never silently skip hydro)
+  // when in.ppm.enabled is true and the builder was initialized without PPM kernels.
+  {
+    enzo::graph::LevelStepGraphBuilder no_ppm_builder;
+    check_true(no_ppm_builder.init(be, /*load_ppm_module=*/false),
+               "LevelStepGraphBuilder::init(load_ppm_module=false) succeeded");
+    enzo::graph::GraphHandle g_fail{};
+    check_true(be->create_graph(g_fail), "create_graph for no-ppm check");
+    enzo::graph::NodeHandle t_fail{};
+    check_true(!no_ppm_builder.append_level_step_nodes(g_fail, gin, t_fail),
+               "append_level_step_nodes returns false when ppm.enabled && !ppm_loaded");
+    be->destroy_graph(g_fail);
+    no_ppm_builder.shutdown();
+  }
+
+  // C6.2 regression: numeric bailout in clock_update (dt_parent <= 0) must NOT advance
+  // time[kLevel] or overwrite OldBaryonField / BaryonField on subsequent chained nodes.
+  {
+    std::vector<Real> h_old_sentinel(static_cast<std::size_t>(kNf) * stride, Real(-777.0));
+    enzo::device_pool::memcpy_h2d(d_old, h_old_sentinel.data(), b_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    enzo::graph::DeviceSubtreeState bad_st = cur;
+    bad_st.bailout_mask = enzo::graph::kBailoutNone;
+    bad_st.dt_so_far[kLevel] = Coord(0.0);
+    bad_st.dt_parent[kLevel] = Coord(0.0);  // Triggers kBailoutNumeric in clock_update
+    const Coord t_before = bad_st.time[kLevel];
+    const int cyc_before = bad_st.level_cycle_count[kLevel];
+    pack.copy_in_scalar(sl_state, bad_st);
+    pack.upload_slice(sl_state, 0, enzo::target::FieldGroupIndex::kCount);
+    check_true(be->launch(e_step) && be->sync(), "launch+sync numeric-bailout guard test");
+    const auto after_bad = pack.download_scalar(sl_state, 0, enzo::target::FieldGroupIndex::kCount);
+    check_true((after_bad.bailout_mask & enzo::graph::kBailoutNumeric) != 0u,
+               "dt_parent=0 sets kBailoutNumeric");
+    check_close(static_cast<double>(after_bad.time[kLevel]), static_cast<double>(t_before), 1e-12,
+                1e-12, "kBailoutNumeric does not advance time[level]");
+    check_true(after_bad.level_cycle_count[kLevel] == cyc_before,
+               "kBailoutNumeric does not increment level_cycle_count");
+    std::vector<Real> h_old_after(static_cast<std::size_t>(kNf) * stride, Real(0.0));
+    enzo::device_pool::memcpy_d2h(h_old_after.data(), d_old, b_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    check_close(static_cast<double>(h_old_after[0 * stride + mid]), -777.0, 1e-6, 1e-6,
+                "kBailoutNumeric leaves OldBaryonField untouched");
+    std::vector<Real> h_bar_after(static_cast<std::size_t>(kNf) * stride, Real(0.0));
+    enzo::device_pool::memcpy_d2h(h_bar_after.data(), d_baryon, b_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    check_close(static_cast<double>(h_bar_after[0 * stride + mid]),
+                static_cast<double>(h_fine_out[0 * stride + mid]), 1e-6, 1e-6,
+                "kBailoutNumeric leaves BaryonField untouched");
+  }
+
+  // C6.3 regression: comoving expansion for Gamma = 1.4 != 5/3 must apply exact pressure-work term.
+  {
+    const Real gamma14 = Real(1.4);
+    const Real rho0 = Real(2.0);
+    const Real p0 = Real(1.0);
+    const Real vx0 = Real(0.5);
+    const Real ge0 = p0 / ((gamma14 - Real(1.0)) * rho0);
+    const Real te0 = ge0 + Real(0.5) * vx0 * vx0;
+    std::vector<Real> h_g14(static_cast<std::size_t>(kNf) * stride, Real(0.0));
+    for (int c = 0; c < kSz; ++c) {
+      h_g14[0 * stride + static_cast<std::size_t>(c)] = rho0;
+      h_g14[1 * stride + static_cast<std::size_t>(c)] = te0;
+      h_g14[2 * stride + static_cast<std::size_t>(c)] = ge0;
+      h_g14[3 * stride + static_cast<std::size_t>(c)] = vx0;
+    }
+    enzo::device_pool::memcpy_h2d(d_baryon, h_g14.data(), b_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    enzo::device_pool::memcpy_h2d(d_old, h_g14.data(), b_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    enzo::graph::LevelGridDeviceDesc h_lg14 = h_lg;
+    h_lg14.eos_p.gamma = gamma14;
+    pack.copy_in_scalar(sl_lg, h_lg14);
+    pack.upload_slice(sl_lg, 0, enzo::target::FieldGroupIndex::kCount);
+
+    enzo::graph::DeviceSubtreeState st14{};
+    st14.l_crit = kLevel;
+    st14.l_max = kLevel;
+    st14.cur_level = kLevel;
+    st14.courant_safety = Real(0.3);
+    st14.gamma = gamma14;
+    st14.dual_energy = 1;
+    st14.time[kLevel] = Coord(10.0);
+    st14.old_time[kLevel] = Coord(10.0);
+    st14.a_cur[kLevel] = Coord(1.0);
+    st14.dt_parent[kLevel] = Coord(0.01);
+    st14.dt_so_far[kLevel] = Coord(0.0);
+    pack.copy_in_scalar(sl_state, st14);
+    pack.upload_slice(sl_state, 0, enzo::target::FieldGroupIndex::kCount);
+
+    enzo::graph::LevelStepGraphInputs lin_comov = gin;
+    lin_comov.enable_copy_old = true;
+    lin_comov.enable_accel = false;
+    lin_comov.enable_comoving = true;
+    lin_comov.ppm.enabled = false;
+    enzo::graph::GraphHandle g_comov{};
+    enzo::graph::GraphExecHandle e_comov{};
+    enzo::graph::NodeHandle t_comov{};
+    check_true(be->create_graph(g_comov), "create_graph for gamma=1.4 comoving test");
+    check_true(builder.append_level_step_nodes(g_comov, lin_comov, t_comov),
+               "append_level_step_nodes for gamma=1.4 comoving test");
+    check_true(be->instantiate(g_comov, e_comov), "instantiate gamma=1.4 comoving graph");
+    be->destroy_graph(g_comov);
+    check_true(be->launch(e_comov) && be->sync(), "launch+sync gamma=1.4 comoving graph");
+    const auto st14_out = pack.download_scalar(sl_state, 0, enzo::target::FieldGroupIndex::kCount);
+    std::vector<Real> h_g14_out(static_cast<std::size_t>(kNf) * stride, Real(0.0));
+    enzo::device_pool::memcpy_d2h(h_g14_out.data(), d_baryon, b_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    const Real coef_full = static_cast<Real>(st14_out.dt[kLevel] * st14_out.dadt_half[kLevel] /
+                                             st14_out.a_half[kLevel]);
+    const Real efac = (Real(1.0) - coef_full) / (Real(1.0) + coef_full);
+    const Real gterm = Real(3.0) - Real(2.0) / (gamma14 - Real(1.0));  // = -2.0 for gamma=1.4
+    const Real exp_te =
+        enzo::max(te0 * efac - coef_full * gterm * p0 / rho0, Real(0.5) * te0 * efac);
+    const Real exp_ge = ge0 * efac;
+    check_close(static_cast<double>(h_g14_out[1 * stride + mid]), static_cast<double>(exp_te), 1e-6,
+                1e-5, "gamma=1.4 comoving TE matches exact pressure-work formula");
+    check_close(static_cast<double>(h_g14_out[2 * stride + mid]), static_cast<double>(exp_ge), 1e-6,
+                1e-5, "gamma=1.4 comoving GE matches exact efac scaling");
+    be->destroy_exec(e_comov);
+  }
+
   be->destroy_exec(e_step);
   be->destroy_exec(e_ufg);
   builder.shutdown();

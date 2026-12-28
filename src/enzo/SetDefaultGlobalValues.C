@@ -876,10 +876,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ReconstructionMethod = INT_UNDEFINED;
   ConservativeReconstruction = 0;
   UseGpuGraphs = 0;
-  HostFreeAMRMode = 0;
-  HostFreeAMRMinLevel = 1;
-  HostFreeAMRVramBudgetFrac = Real(0.25);
-  HostFreeAMRTuneInterval = 1;
   enzo::graph::set_runtime_enabled(-1);
   TimeStepping = 2;  // SSP-RK2 default
   enzo::hp::SetDefaultHPParams(HPParams);

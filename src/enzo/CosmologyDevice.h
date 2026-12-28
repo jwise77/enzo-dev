@@ -143,7 +143,7 @@ ENZO_HD inline bool cosmo_compute_units(const CosmologyDeviceTable &tbl, Coord t
   }
   const Real one_p_zi = Real(1.0) + tbl.initial_redshift;
   const Real one_p_z = static_cast<Real>(static_cast<Coord>(one_p_zi) / a);
-  const Real mpc_cm = Real(3.0857e24);
+  const Real mpc_cm = static_cast<Real>(enzo::phys::Mpc_cm);
   out.density_units = Real(1.8788e-29) * tbl.omega_matter * tbl.hubble_now * tbl.hubble_now *
                       one_p_z * one_p_z * one_p_z;
   out.length_units = mpc_cm * tbl.box_size / tbl.hubble_now / one_p_z;

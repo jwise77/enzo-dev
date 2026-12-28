@@ -181,15 +181,17 @@ class LevelZeroGraphBackend final : public GpuGraphBackend {
   }
 
   bool add_kernel_node(GraphHandle graph, KernelHandle kern, Dim3 grid, Dim3 block,
-                       std::uint32_t /*shared_mem_bytes*/, const KernelArg *args,
-                       std::size_t num_args, const NodeHandle * /*deps*/, std::size_t /*num_deps*/,
+                       std::uint32_t shared_mem_bytes, const KernelArg *args, std::size_t num_args,
+                       const NodeHandle * /*deps*/, std::size_t /*num_deps*/,
                        NodeHandle &out_node) override {
     out_node = NodeHandle{};
     auto *box = static_cast<GraphBox *>(graph.impl);
-    if (!ready_ || box == nullptr || !box->holder || box->holder->closed || kern.impl == nullptr) {
+    if (!ready_ || box == nullptr || !box->holder || box->holder->closed || kern.impl == nullptr ||
+        shared_mem_bytes > 0u) {
       return false;
     }
     auto zk = static_cast<ze_kernel_handle_t>(kern.impl);
+    std::lock_guard<std::mutex> lock(kernel_bind_mtx_);
     if (!bind_kernel_state(zk, block, args, num_args)) {
       return false;
     }
@@ -206,16 +208,17 @@ class LevelZeroGraphBackend final : public GpuGraphBackend {
 
   bool add_indirect_kernel_node(GraphHandle graph, KernelHandle kern,
                                 const IndirectGroupCount *d_group_count, Dim3 block,
-                                std::uint32_t /*shared_mem_bytes*/, const KernelArg *args,
+                                std::uint32_t shared_mem_bytes, const KernelArg *args,
                                 std::size_t num_args, const NodeHandle * /*deps*/,
                                 std::size_t /*num_deps*/, NodeHandle &out_node) override {
     out_node = NodeHandle{};
     auto *box = static_cast<GraphBox *>(graph.impl);
     if (!ready_ || box == nullptr || !box->holder || box->holder->closed || kern.impl == nullptr ||
-        d_group_count == nullptr) {
+        d_group_count == nullptr || shared_mem_bytes > 0u) {
       return false;
     }
     auto zk = static_cast<ze_kernel_handle_t>(kern.impl);
+    std::lock_guard<std::mutex> lock(kernel_bind_mtx_);
     if (!bind_kernel_state(zk, block, args, num_args)) {
       return false;
     }
@@ -512,6 +515,7 @@ class LevelZeroGraphBackend final : public GpuGraphBackend {
   omp_interop_t interop_obj_ = omp_interop_none;
   ze_context_handle_t ctx_ = nullptr;
   ze_device_handle_t zdev_ = nullptr;
+  std::mutex kernel_bind_mtx_;
   ze_command_queue_handle_t cq_ = nullptr;
   bool ready_ = false;
 

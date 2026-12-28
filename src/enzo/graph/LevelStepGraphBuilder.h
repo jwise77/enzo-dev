@@ -21,9 +21,21 @@
 #include "CosmologyDevice.h"
 #include "graph/DeviceSubtreeState.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/PpmGraphRecorder.h"
 #include "ppm/PpmStageHelpers.h"
 
 namespace enzo::graph {
+
+struct LevelClockKernelTable {
+  KernelHandle cfl{};
+  KernelHandle clock_upd{};
+  KernelHandle copy_old{};
+  KernelHandle accel{};
+  KernelHandle comoving{};
+  KernelHandle adv_clock{};
+  KernelHandle ufg_restrict{};
+  KernelHandle ufg_fin{};
+};
 
 // Optional device-staged PPM descriptors bound to a level's DeviceSubtreeState::ppm_ctrl[L].
 struct LevelPpmSubgraphInputs {
@@ -91,6 +103,11 @@ class LevelStepGraphBuilder {
   bool init(GpuGraphBackend *backend, bool load_ppm_module = true);
   void shutdown() noexcept;
   bool is_ready() const noexcept { return ready_; }
+  bool ppm_loaded() const noexcept { return ppm_kernels_.loaded; }
+
+  // Read-only kernel accessors so HostFreeSubtreeEngine reuses loaded modules with zero duplication.
+  const LevelClockKernelTable &clock_kernels() const noexcept { return clock_kernels_; }
+  const PpmGraphKernelTable &ppm_kernels() const noexcept { return ppm_kernels_; }
 
   // Appends the full single-level step pipeline onto `graph`, chaining after `io_tail`.
   bool append_level_step_nodes(GraphHandle graph, const LevelStepGraphInputs &in,
@@ -103,34 +120,8 @@ class LevelStepGraphBuilder {
  private:
   GpuGraphBackend *backend_ = nullptr;
   ModuleHandle mod_clock_{};
-  KernelHandle k_cfl_{};
-  KernelHandle k_clock_upd_{};
-  KernelHandle k_copy_old_{};
-  KernelHandle k_accel_{};
-  KernelHandle k_comoving_{};
-  KernelHandle k_adv_clock_{};
-  KernelHandle k_ufg_restrict_{};
-  KernelHandle k_ufg_fin_{};
-
-  ModuleHandle mod_ppm_{};
-  KernelHandle k_ppm_init_p_{};
-  KernelHandle k_ppm_s1a_{};
-  KernelHandle k_ppm_s1b_{};
-  KernelHandle k_ppm_s2_unif_clean_{};
-  KernelHandle k_ppm_s2_unif_full_{};
-  KernelHandle k_ppm_s2_gen_{};
-  KernelHandle k_ppm_s3_twoshock_{};
-  KernelHandle k_ppm_s3_hllc_{};
-  KernelHandle k_ppm_s3_gen_{};
-  KernelHandle k_ppm_gate_fb_ind_{};
-  KernelHandle k_ppm_s3b_dir_{};
-  KernelHandle k_ppm_s3b_pred_{};
-  KernelHandle k_ppm_clr_fb_{};
-  KernelHandle k_ppm_s4_unif_{};
-  KernelHandle k_ppm_s5_{};
-  KernelHandle k_ppm_s6_{};
-  KernelHandle k_ppm_s7_{};
-  bool ppm_loaded_ = false;
+  LevelClockKernelTable clock_kernels_{};
+  PpmGraphKernelTable ppm_kernels_{};
   bool ready_ = false;
 };
 

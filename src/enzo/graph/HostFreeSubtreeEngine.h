@@ -5,7 +5,10 @@
 /  PURPOSE:
 /    Executes recursive Berger-Colella W-cycle AMR subcycling over any
 /    runtime-selected contiguous level window `[l_crit, l_max]` inside
-/    ONE cached GPU command graph:
+/    ONE cached GPU command graph. Currently supports Tier A and Tier B+
+/    backends only (returns `false` from `build_epoch()` on Tier B
+/    backends such as AMD ROCm/HIP or pre-12.4 CUDA for clean host
+/    fallback):
 /      - Tier A (NVIDIA CUDA 12.4+): outer `CU_GRAPH_COND_TYPE_WHILE` +
 /        depth-2 `CU_GRAPH_COND_TYPE_IF` child graphs per level.
 /      - Tier B+ (Intel Level Zero): table-driven hardware indirect
@@ -34,7 +37,7 @@ namespace enzo::graph {
 struct SubtreeEpochBuildSpec {
   int l_crit = 1;
   int l_max = 1;
-  int burst_ticks = 16;  // Used by Tier B+ / Tier B burst graphs (ignored on Tier A WHILE).
+  int burst_ticks = 16;  // Used by Tier B+ burst graphs (ignored on Tier A WHILE).
   std::uint64_t topology_epoch = 0;
   // Ordered per-level inputs for `levels[0 .. (l_max - l_crit)]` (`levels[s].level == l_crit + s`).
   std::vector<LevelStepGraphInputs> levels;
@@ -82,23 +85,6 @@ class HostFreeSubtreeEngine {
 
   GpuGraphBackend *backend_ = nullptr;
   LevelStepGraphBuilder level_builder_;
-  ModuleHandle mod_clock_{};
-  KernelHandle k_cfl_{};
-  KernelHandle k_clock_upd_{};
-  KernelHandle k_copy_old_{};
-  KernelHandle k_accel_{};
-  KernelHandle k_comoving_{};
-  KernelHandle k_adv_clock_{};
-  KernelHandle k_ufg_restrict_{};
-  KernelHandle k_ufg_fin_{};
-
-  ModuleHandle mod_ppm_{};
-  KernelHandle k_ppm_init_p_{};
-  KernelHandle k_ppm_s2_unif_clean_{};
-  KernelHandle k_ppm_s3_twoshock_{};
-  KernelHandle k_ppm_s5_{};
-  KernelHandle k_ppm_s6_{};
-  bool ppm_loaded_ = false;
 
   ModuleHandle mod_sched_{};
   KernelHandle k_sched_indirect_table_{};

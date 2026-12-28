@@ -182,8 +182,7 @@ ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(int type, enzo::Real energy) n
       P = R(2.963);
       break;
     case 3:  // Lyman-Werner
-      sigma0 = R(3.71);
-      break;
+      return static_cast<enzo::Coord>(enzo::phys::sigmaH2I_LW);
     default:
       return static_cast<enzo::Coord>(R(1.0e-20));
   }

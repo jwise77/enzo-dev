@@ -13,6 +13,22 @@ set(ENZO_GPU_GRAPH_BACKEND "NONE")
 set(ENZO_GPU_GRAPHS_ENABLED FALSE)
 
 if (ENZO_OMP_OFFLOAD AND NOT _enzo_gpu_graphs_req STREQUAL "OFF")
+    # Guard against x86_64 host sizeof(long double)==16 vs device sizeof(long double)==8 ABI mismatch.
+    if ("CONFIG_PFLOAT_16" IN_LIST ENZO_COMPILE_DEFINITIONS)
+        if (_enzo_gpu_graphs_req STREQUAL "ON")
+            message(FATAL_ERROR
+                "ENZO_GPU_GRAPHS=ON is incompatible with ENZO_PARTICLES=128 (CONFIG_PFLOAT_16): "
+                "host sizeof(long double) == 16 differs from GPU device sizeof(long double) == 8, "
+                "which breaks host/device POD struct ABI.")
+        else()
+            message(STATUS
+                "GPU command graphs: disabled (incompatible with ENZO_PARTICLES=128 / CONFIG_PFLOAT_16)")
+            set(_enzo_gpu_graphs_req "OFF")
+        endif()
+    endif()
+endif()
+
+if (ENZO_OMP_OFFLOAD AND NOT _enzo_gpu_graphs_req STREQUAL "OFF")
     get_filename_component(_cxx_real "${CMAKE_CXX_COMPILER}" REALPATH)
     get_filename_component(_cxx_dir "${_cxx_real}" DIRECTORY)
 
@@ -103,14 +119,18 @@ function(enzo_add_gpu_graph_blob)
         list(APPEND _inc_flags "-I${_d}")
     endforeach()
 
-    # Forward precision ABI macros so Real/Coord match host structs byte-for-byte.
+    # Forward precision and gravity-order ABI macros so device kernels match host structs and stencils.
     set(_prec_defs "")
+    set(_has_prec_def FALSE)
     foreach(_def IN LISTS ENZO_COMPILE_DEFINITIONS)
         if (_def MATCHES "^CONFIG_[BP]FLOAT_")
             list(APPEND _prec_defs "-D${_def}")
+            set(_has_prec_def TRUE)
+        elseif (_def STREQUAL "GRAVITY_4S" OR _def STREQUAL "GRAVITY_6S")
+            list(APPEND _prec_defs "-D${_def}")
         endif()
     endforeach()
-    if (NOT _prec_defs)
+    if (NOT _has_prec_def)
         list(APPEND _prec_defs "-DCONFIG_BFLOAT_8" "-DCONFIG_PFLOAT_8")
     endif()
 

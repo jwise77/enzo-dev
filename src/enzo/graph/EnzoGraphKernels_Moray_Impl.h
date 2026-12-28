@@ -101,12 +101,27 @@ ENZO_HD inline bool moray_hop_control_tick(DeviceMorayState &st) noexcept {
       return false;
     }
   } else {
-    // First hop of this graph launch: check preconditions before running hop 0.
+    // First hop of this graph launch: check active count, hop budget, and split/aux headroom
+    // before running hop 0.
     if (st.n_active <= 0) {
       st.bailout_mask |= kMorayBailoutDone;
       return false;
     }
-    if (4 * static_cast<std::int64_t>(st.n_active) > st.q_cap) {
+    if (st.hop_count >= st.max_hops) {
+      st.bailout_mask |= kMorayBailoutMaxHops;
+      return false;
+    }
+    const std::int32_t rem = st.counters[enzo_rt::kCntRemote];
+    const std::int32_t fin = st.counters[enzo_rt::kCntFinished];
+    const std::int32_t pau = st.counters[enzo_rt::kCntPaused];
+    const bool next_short = (4 * static_cast<std::int64_t>(st.n_active) > st.q_cap);
+    const bool rem_short =
+        (st.remote_cap > 0 && static_cast<std::int64_t>(rem) + st.n_active > st.remote_cap);
+    const bool fin_short =
+        (st.finished_cap > 0 && static_cast<std::int64_t>(fin) + st.n_active > st.finished_cap);
+    const bool pau_short =
+        (st.paused_cap > 0 && static_cast<std::int64_t>(pau) + st.n_active > st.paused_cap);
+    if (next_short || rem_short || fin_short || pau_short) {
       st.bailout_mask |= kMorayBailoutCapacity;
       return false;
     }

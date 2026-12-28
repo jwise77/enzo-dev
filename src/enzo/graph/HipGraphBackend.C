@@ -154,7 +154,7 @@ class HipGraphBackend final : public GpuGraphBackend {
     std::vector<std::vector<std::uint8_t>> arg_storage(num_args);
     std::vector<void *> arg_ptrs(num_args, nullptr);
     for (std::size_t i = 0; i < num_args; ++i) {
-      if (args[i].ptr == nullptr || args[i].size == 0) {
+      if (args == nullptr || args[i].ptr == nullptr || args[i].size == 0) {
         return false;
       }
       arg_storage[i].resize(args[i].size);
@@ -164,6 +164,9 @@ class HipGraphBackend final : public GpuGraphBackend {
 
     std::vector<hipGraphNode_t> hip_deps(num_deps, nullptr);
     for (std::size_t i = 0; i < num_deps; ++i) {
+      if (deps == nullptr) {
+        return false;
+      }
       hip_deps[i] = static_cast<hipGraphNode_t>(deps[i].impl);
     }
 
@@ -350,6 +353,15 @@ class HipGraphBackend final : public GpuGraphBackend {
   }
 
   void init() noexcept {
+    if (!enzo::target::gpu_active() ||
+        enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+      return;
+    }
+    const int dev = enzo::target::target_device();
+    if (dev < 0 || dev == omp_get_initial_device()) {
+      return;
+    }
+
     lib_ = dlopen("libamdhip64.so", RTLD_LAZY | RTLD_LOCAL);
     if (lib_ == nullptr) {
       lib_ = dlopen("libamdhip64.so.6", RTLD_LAZY | RTLD_LOCAL);
@@ -386,19 +398,13 @@ class HipGraphBackend final : public GpuGraphBackend {
     }
 
     int dev_cnt = 0;
-    if (fn_dev_cnt(&dev_cnt) != kHipSuccess || dev_cnt <= 0) {
+    if (fn_dev_cnt(&dev_cnt) != kHipSuccess || dev_cnt <= 0 || dev >= dev_cnt) {
       dlclose(lib_);
       lib_ = nullptr;
       return;
     }
 
-    int target_dev = 0;
-#ifdef _OPENMP
-    const int omp_dev = omp_get_default_device();
-    if (omp_dev >= 0 && omp_dev < dev_cnt) {
-      target_dev = omp_dev;
-    }
-#endif
+    const int target_dev = dev;
     if (fn_set_device_(target_dev) != kHipSuccess) {
       dlclose(lib_);
       lib_ = nullptr;

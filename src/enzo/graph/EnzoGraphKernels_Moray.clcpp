@@ -1,10 +1,2 @@
-/***********************************************************************
-/
-/  MORAY RT GPU GRAPH KERNELS — INTEL LEVEL ZERO SPIR-V WRAPPER
-/
-************************************************************************/
-
-#define ENZO_GPU_GRAPH_DEVICE 1
-#define ENZO_GPU_GRAPH_LEVEL_ZERO 1
-
+// Intel Level Zero SPIR-V (CLC++2021) offline GPU graph module for Moray RT wavefront hops.
 #include "graph/EnzoGraphKernels_Moray_Impl.h"

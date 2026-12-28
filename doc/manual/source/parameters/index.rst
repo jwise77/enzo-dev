@@ -1710,34 +1710,6 @@ General Hydrodynamics Parameters
     * ``1``: Enabled (cache and replay per-topology GPU command graphs).
 
     Default: 0
-``HostFreeAMRMode`` (external)
-    Selects the host-free deep-AMR subtree execution engine over any
-    contiguous deep refinement tail ``[L_crit(t), L_max]`` when GPU
-    command graphs (``UseGpuGraphs = 1``) are active:
-
-    * ``0``: Disabled (default; standard host-driven ``EvolveLevel``).
-    * ``1``: Runtime-adaptive critical level ``L_crit(t)`` chosen
-      periodically by ``AdaptiveHostFreeController`` using MPI subtree
-      locality, VRAM headroom budget, SM launch-overhead amortization,
-      and physics eligibility gates with 2-cycle promotion hysteresis.
-    * ``2``: Fixed critical level pinned to ``HostFreeAMRMinLevel``
-      whenever locality, VRAM budget, and physics gates are satisfied.
-
-    Default: 0
-``HostFreeAMRMinLevel`` (external; only if ``HostFreeAMRMode`` > 0)
-    Shallowest AMR level allowed for host-free subtree execution (lower
-    floor ``>= 1`` in adaptive mode, or exact fixed critical level in
-    mode ``2``). Level 0 (root FFT gravity) is never included.
-    Default: 1
-``HostFreeAMRVramBudgetFrac`` (external; only if ``HostFreeAMRMode`` > 0)
-    Maximum fraction of currently free GPU VRAM (clamped to ``(0, 0.8]``)
-    that persistent host-free subtree workspaces and cached graphs may
-    occupy. Immediate demotion to a deeper ``L_crit`` triggers whenever
-    the tail footprint exceeds this fraction. Default: 0.25
-``HostFreeAMRTuneInterval`` (external; only if ``HostFreeAMRMode`` == 1)
-    Root-grid cycle interval between periodic re-evaluations of
-    ``L_crit(t)`` by ``AdaptiveHostFreeController`` (also triggered
-    immediately whenever ``L_max`` changes). Default: 1
 ``RiemannLowMachFix`` (external; only if ``HydroMethod`` is 3 with ``RiemannSolver`` = 4 or ``HydroMethod`` is 4 with ``RiemannSolver`` = 6)
     Controls opt-in low-Mach pressure-jump dissipation scaling for the
     Runge-Kutta HLLC (``LM-HLLC``) and HLLD (``LHLLD``) Riemann solvers,

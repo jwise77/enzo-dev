@@ -14,10 +14,6 @@ namespace enzo::graph {
 
 #if defined(ENZO_GPU_GRAPHS)
 namespace blobs {
-extern const unsigned char enzo_clock_blob[];
-extern const std::size_t enzo_clock_blob_size;
-extern const unsigned char enzo_ppm_blob[];
-extern const std::size_t enzo_ppm_blob_size;
 extern const unsigned char enzo_sched_blob[];
 extern const std::size_t enzo_sched_blob_size;
 }  // namespace blobs
@@ -30,6 +26,33 @@ inline std::uint32_t ceil_div_u32(std::uint64_t n, std::uint32_t blk) noexcept {
                                     static_cast<std::uint64_t>(blk));
 }
 
+// Validates that a level's PPM configuration is supported by Tier B+ indirect dispatch.
+// Unsupported options (flattening, diffusion, steepening, conservative reconstruction,
+// non-TwoShock Riemann, fallback, passive colors, subfaces, non-uniform dx) return false
+// so callers fall back cleanly instead of silently omitting physics.
+inline bool tier_b_plus_ppm_supported(const LevelPpmSubgraphInputs &p, bool ppm_loaded) noexcept {
+  if (!p.enabled) {
+    return true;
+  }
+  if (!ppm_loaded || p.total_cells == 0 || p.ng <= 0 || p.max_rank <= 0 ||
+      p.max_rank > MAX_DIMENSION || p.d_descs == nullptr || p.d_offs == nullptr ||
+      p.d_ws == nullptr || p.d_base_sp == nullptr) {
+    return false;
+  }
+  const auto &bsp = p.base_sp;
+  if (bsp.ppm_flattening != 0 || bsp.ppm_diffusion != 0 || bsp.ppm_steepening != 0 ||
+      bsp.cons_rec != 0 || bsp.riemann_solver != enzo::ppm::kPpmRiemannTwoShock ||
+      bsp.riemann_fallback != 0 || p.max_ncolors > 0) {
+    return false;
+  }
+  for (int d = 0; d < p.max_rank; ++d) {
+    if (!p.all_unif_dir[d] || p.subface_counts[d] > 0 || p.total_face_elems[d] > 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 bool HostFreeSubtreeEngine::init([[maybe_unused]] GpuGraphBackend *backend,
@@ -38,8 +61,7 @@ bool HostFreeSubtreeEngine::init([[maybe_unused]] GpuGraphBackend *backend,
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
 #else
-  if (backend == nullptr || !backend->is_available() || blobs::enzo_sched_blob_size == 0 ||
-      blobs::enzo_clock_blob_size == 0) {
+  if (backend == nullptr || !backend->is_available() || blobs::enzo_sched_blob_size == 0) {
     return false;
   }
   backend_ = backend;
@@ -57,30 +79,6 @@ bool HostFreeSubtreeEngine::init([[maybe_unused]] GpuGraphBackend *backend,
   ok &= backend_->get_kernel(mod_sched_, "enzo_subtree_post_step_handoff", k_post_step_handoff_);
   if (backend_->supports_conditional_nodes()) {
     backend_->get_kernel(mod_sched_, "enzo_subtree_scheduler_cond", k_sched_cond_);
-  }
-  if (!backend_->load_module(blobs::enzo_clock_blob, blobs::enzo_clock_blob_size, mod_clock_)) {
-    ok = false;
-  }
-  if (ok) {
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_cfl_reduce_level", k_cfl_);
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_clock_update_level", k_clock_upd_);
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_copy_baryon_to_old", k_copy_old_);
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_compute_accel_level", k_accel_);
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_comoving_expand_level", k_comoving_);
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_advance_clock_level", k_adv_clock_);
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_ufg_restrict_level", k_ufg_restrict_);
-    ok &= backend_->get_kernel(mod_clock_, "enzo_graph_ufg_finalize_level", k_ufg_fin_);
-  }
-  if (ok && load_ppm && blobs::enzo_ppm_blob_size > 0) {
-    if (backend_->load_module(blobs::enzo_ppm_blob, blobs::enzo_ppm_blob_size, mod_ppm_)) {
-      bool pok = true;
-      pok &= backend_->get_kernel(mod_ppm_, "enzo_ppm_init_pressure", k_ppm_init_p_);
-      pok &= backend_->get_kernel(mod_ppm_, "enzo_ppm_stage2_unif_clean", k_ppm_s2_unif_clean_);
-      pok &= backend_->get_kernel(mod_ppm_, "enzo_ppm_stage3_twoshock", k_ppm_s3_twoshock_);
-      pok &= backend_->get_kernel(mod_ppm_, "enzo_ppm_stage5", k_ppm_s5_);
-      pok &= backend_->get_kernel(mod_ppm_, "enzo_ppm_stage6", k_ppm_s6_);
-      ppm_loaded_ = pok;
-    }
   }
   if (!ok) {
     shutdown();
@@ -113,30 +111,9 @@ void HostFreeSubtreeEngine::shutdown() noexcept {
         k = KernelHandle{};
       }
     };
-    dk(k_cfl_);
-    dk(k_clock_upd_);
-    dk(k_copy_old_);
-    dk(k_accel_);
-    dk(k_comoving_);
-    dk(k_adv_clock_);
-    dk(k_ufg_restrict_);
-    dk(k_ufg_fin_);
-    dk(k_ppm_init_p_);
-    dk(k_ppm_s2_unif_clean_);
-    dk(k_ppm_s3_twoshock_);
-    dk(k_ppm_s5_);
-    dk(k_ppm_s6_);
     dk(k_sched_indirect_table_);
     dk(k_sched_cond_);
     dk(k_post_step_handoff_);
-    if (mod_ppm_) {
-      backend_->unload_module(mod_ppm_);
-      mod_ppm_ = ModuleHandle{};
-    }
-    if (mod_clock_) {
-      backend_->unload_module(mod_clock_);
-      mod_clock_ = ModuleHandle{};
-    }
     if (mod_sched_) {
       backend_->unload_module(mod_sched_);
       mod_sched_ = ModuleHandle{};
@@ -144,7 +121,6 @@ void HostFreeSubtreeEngine::shutdown() noexcept {
   }
   level_builder_.shutdown();
   backend_ = nullptr;
-  ppm_loaded_ = false;
   initialized_ = false;
 }
 
@@ -269,8 +245,19 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
   }
 
   // Tier B+ (Intel Level Zero): table-driven hardware indirect K-tick burst graph.
+  // Tier B backends (AMD ROCm/HIP, pre-12.4 CUDA) return false for clean host fallback.
   if (!backend_->supports_indirect_dispatch()) {
     return false;
+  }
+
+  const auto &ck = level_builder_.clock_kernels();
+  const auto &pk = level_builder_.ppm_kernels();
+
+  for (int s = 0; s < n_levels; ++s) {
+    const auto &lin = spec.levels[static_cast<std::size_t>(s)];
+    if (!tier_b_plus_ppm_supported(lin.ppm, pk.loaded)) {
+      return false;
+    }
   }
 
   // Pre-build the indirect node specification table across all levels in [l_crit, l_max].
@@ -309,10 +296,14 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
     if (lin.enable_accel) {
       rg.accel_idx = add_spec(lin.level, 0, static_cast<std::uint32_t>(lin.ng));
     }
-    if (lin.ppm.enabled && ppm_loaded_ && lin.ppm.total_cells > 0) {
+    if (lin.ppm.enabled) {
       rg.ppm_init_idx = add_spec(
           lin.level, 0, ceil_div_u32(static_cast<std::uint64_t>(lin.ppm.total_cells), 256u));
       for (int step = 0; step < lin.ppm.max_rank; ++step) {
+        const int dir = (lin.ppm.ixyz + step) % lin.ppm.max_rank;
+        if (!lin.ppm.any_active_dir[dir]) {
+          continue;
+        }
         rg.ppm_s2_idx[step] =
             add_spec(lin.level, 0, static_cast<std::uint32_t>(lin.ppm.n_pad1_256[step]));
         rg.ppm_s3_idx[step] =
@@ -400,24 +391,26 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
         const KernelArg args[] = {KernelArg::from(lin.d_grids),  KernelArg::from(d_state_),
                                   KernelArg::from(lin.d_wg_scr), KernelArg::from(lin.d_grid_dt),
                                   KernelArg::from(ng32),         KernelArg::from(lvl32)};
-        ok &= append_ind(k_cfl_, rg.cfl_idx, Dim3{256, 1, 1}, args, 6);
+        ok &= append_ind(ck.cfl, rg.cfl_idx, Dim3{256, 1, 1}, args, 6);
       }
       // Clock + Cosmology
       if (ok) {
         const KernelArg args[] = {KernelArg::from(d_state_), KernelArg::from(lin.d_cosmo),
                                   KernelArg::from(lin.d_grid_dt), KernelArg::from(ng32),
                                   KernelArg::from(lvl32)};
-        ok &= append_ind(k_clock_upd_, rg.clock_idx, Dim3{1, 1, 1}, args, 5);
+        ok &= append_ind(ck.clock_upd, rg.clock_idx, Dim3{1, 1, 1}, args, 5);
       }
-      // CopyOld
+      // CopyOld (guarded against kBailoutNumeric)
       if (ok && rg.copy_old_idx >= 0) {
-        const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(ng32)};
-        ok &= append_ind(k_copy_old_, rg.copy_old_idx, Dim3{256, 1, 1}, args, 2);
+        const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(d_state_),
+                                  KernelArg::from(ng32)};
+        ok &= append_ind(ck.copy_old, rg.copy_old_idx, Dim3{256, 1, 1}, args, 3);
       }
-      // Accel
+      // Accel (guarded against kBailoutNumeric)
       if (ok && rg.accel_idx >= 0) {
-        const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(ng32)};
-        ok &= append_ind(k_accel_, rg.accel_idx, Dim3{256, 1, 1}, args, 2);
+        const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(d_state_),
+                                  KernelArg::from(ng32)};
+        ok &= append_ind(ck.accel, rg.accel_idx, Dim3{256, 1, 1}, args, 3);
       }
       // 3-axis PPM sweep reading d_state_->ppm_ctrl[lvl] directly on device
       if (ok && rg.ppm_init_idx >= 0) {
@@ -432,10 +425,13 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
                                     KernelArg::from(p.d_ws),    KernelArg::from(png32),
                                     KernelArg::from(tc_u64),    KernelArg::from(prob32),
                                     KernelArg::from(sg32)};
-          ok &= append_ind(k_ppm_init_p_, rg.ppm_init_idx, Dim3{256, 1, 1}, args, 7);
+          ok &= append_ind(pk.init_pressure, rg.ppm_init_idx, Dim3{256, 1, 1}, args, 7);
         }
         for (int step = 0; ok && step < p.max_rank; ++step) {
           const std::int32_t dir32 = (p.ixyz + step) % p.max_rank;
+          if (!p.any_active_dir[dir32]) {
+            continue;
+          }
           const std::int32_t prune0 = (p.can_prune && step >= 1) ? p.ixyz : -1;
           const std::int32_t prune1 = (p.can_prune && step >= 2) ? ((p.ixyz + 1) % p.max_rank) : -1;
           const std::int32_t last_pr = (p.can_prune && step == p.max_rank - 1) ? 1 : 0;
@@ -453,7 +449,7 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
               KernelArg::from(dir32),       KernelArg::from(prune0),
               KernelArg::from(prune1),
           };
-          ok &= append_ind(k_ppm_s2_unif_clean_, rg.ppm_s2_idx[step], Dim3{256, 1, 1}, args2, 11);
+          ok &= append_ind(pk.stage2_unif_clean, rg.ppm_s2_idx[step], Dim3{256, 1, 1}, args2, 11);
 
           const KernelArg args3[] = {
               KernelArg::from(p.d_descs),   KernelArg::from(p.d_iface_128[step]),
@@ -464,7 +460,7 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
               KernelArg::from(prune0),      KernelArg::from(prune1),
               KernelArg::from(do_fb),
           };
-          ok &= append_ind(k_ppm_s3_twoshock_, rg.ppm_s3_idx[step], Dim3{128, 1, 1}, args3, 13);
+          ok &= append_ind(pk.stage3_twoshock, rg.ppm_s3_idx[step], Dim3{128, 1, 1}, args3, 13);
 
           const KernelArg args5[] = {
               KernelArg::from(p.d_descs),   KernelArg::from(p.d_s5_128[step]),
@@ -476,19 +472,19 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
               KernelArg::from(prune0),      KernelArg::from(prune1),
               KernelArg::from(last_pr),
           };
-          ok &= append_ind(k_ppm_s5_, rg.ppm_s5_idx[step], Dim3{128, 1, 1}, args5, 15);
+          ok &= append_ind(pk.stage5, rg.ppm_s5_idx[step], Dim3{128, 1, 1}, args5, 15);
 
           if (ok && rg.ppm_s6_idx[step] >= 0) {
             const std::int32_t nt6 = p.n_s6_256[step];
             const KernelArg args6[] = {
-                KernelArg::from(p.d_descs), KernelArg::from(p.d_s6_256[step]),
-                KernelArg::from(p.d_ws),    KernelArg::from(p.d_base_sp),
-                KernelArg::from(png32),     KernelArg::from(nt6),
-                KernelArg::from(tc_u64),    KernelArg::from(dir32),
-                KernelArg::from(prune0),    KernelArg::from(prune1),
-                KernelArg::from(last_pr),
+                KernelArg::from(p.d_descs),  KernelArg::from(p.d_s6_256[step]),
+                KernelArg::from(p.d_ws),     KernelArg::from(p.d_base_sp),
+                KernelArg::from(d_ppm_ctrl), KernelArg::from(png32),
+                KernelArg::from(nt6),        KernelArg::from(tc_u64),
+                KernelArg::from(dir32),      KernelArg::from(prune0),
+                KernelArg::from(prune1),     KernelArg::from(last_pr),
             };
-            ok &= append_ind(k_ppm_s6_, rg.ppm_s6_idx[step], Dim3{256, 1, 1}, args6, 11);
+            ok &= append_ind(pk.stage6, rg.ppm_s6_idx[step], Dim3{256, 1, 1}, args6, 12);
           }
         }
       }
@@ -496,12 +492,12 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
       if (ok && rg.comoving_idx >= 0) {
         const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(d_state_),
                                   KernelArg::from(ng32), KernelArg::from(lvl32)};
-        ok &= append_ind(k_comoving_, rg.comoving_idx, Dim3{256, 1, 1}, args, 4);
+        ok &= append_ind(ck.comoving, rg.comoving_idx, Dim3{256, 1, 1}, args, 4);
       }
       // AdvanceClock & Post-step handoff
       if (ok) {
         const KernelArg args[] = {KernelArg::from(d_state_), KernelArg::from(lvl32)};
-        ok &= append_ind(k_adv_clock_, rg.adv_idx, Dim3{1, 1, 1}, args, 2);
+        ok &= append_ind(ck.adv_clock, rg.adv_idx, Dim3{1, 1, 1}, args, 2);
         ok &= append_ind(k_post_step_handoff_, rg.handoff_idx, Dim3{1, 1, 1}, args, 2);
       }
 
@@ -510,11 +506,11 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
         if (rg.ufg_res_idx >= 0) {
           const std::int32_t nov32 = lin.n_ufg_ov;
           const KernelArg args[] = {KernelArg::from(lin.d_ufg_ovs), KernelArg::from(nov32)};
-          ok &= append_ind(k_ufg_restrict_, rg.ufg_res_idx, Dim3{256, 1, 1}, args, 2);
+          ok &= append_ind(ck.ufg_restrict, rg.ufg_res_idx, Dim3{256, 1, 1}, args, 2);
         }
         if (ok && rg.ufg_fin_idx >= 0) {
           const KernelArg args[] = {KernelArg::from(d_state_), KernelArg::from(lvl32)};
-          ok &= append_ind(k_ufg_fin_, rg.ufg_fin_idx, Dim3{1, 1, 1}, args, 2);
+          ok &= append_ind(ck.ufg_fin, rg.ufg_fin_idx, Dim3{1, 1, 1}, args, 2);
         }
       }
     }

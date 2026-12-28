@@ -2632,8 +2632,7 @@ struct MorayTransportPhaseAccess {
               auto &mgraph = enzo::graph::global_moray_wavefront_graph();
               if (gbe != nullptr && gbe->is_available() &&
                   (mgraph.is_initialized() || mgraph.init(gbe))) {
-                d_cur_q.ensure_capacity(next_cap);
-                d_cur_q.rebind_full_capacity();
+                d_cur_q.grow_and_repack_full_capacity(next_cap, n_active);
                 enzo::graph::MorayGraphLaunchConfig gcfg{};
                 gcfg.d_prm = d_prm;
                 gcfg.d_grid_ctx = d_grid_ctx;
@@ -2673,10 +2672,22 @@ struct MorayTransportPhaseAccess {
                   accum_rem_cnt = mst.counters[enzo_rt::kCntRemote];
                   accum_fin_cnt = mst.counters[enzo_rt::kCntFinished];
                   gpu_paused_cnt = mst.counters[enzo_rt::kCntPaused];
+                  h_cnt_pinned[enzo_rt::kCntRemote] = accum_rem_cnt;
+                  h_cnt_pinned[enzo_rt::kCntFinished] = accum_fin_cnt;
+                  h_cnt_pinned[enzo_rt::kCntPaused] = gpu_paused_cnt;
+                  h_cnt_pinned[enzo_rt::kCntNext] = 0;
+                  h_cnt_pinned[enzo_rt::kCntErr] = 0;
+                  h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
                   if (accum_rem_cnt > 0 || accum_fin_cnt > 0) {
                     aux_dirty = true;
                   }
                   n_active = static_cast<std::size_t>(mst.n_active);
+                  if (n_active > 0) {
+                    // Sync updated remote/finished/paused counters to ctrl_pack so any
+                    // subsequent fallback to RunMorayWavefrontStepDevice never overwrites
+                    // live accumulated rays.
+                    ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+                  }
                   if ((gres.bailout_mask & enzo::graph::kMorayBailoutNeedGrid) != 0u) {
                     if (!service_needed_grids()) {
                       any_err = 9;

@@ -60,6 +60,29 @@ ENZO_HD inline Real compute_cell_hydro_dt(const LevelGridDeviceDesc &gd, std::si
   return courant * dt;
 }
 
+ENZO_HD inline void clock_mark_numeric_bailout(DeviceSubtreeState &st,
+                                               std::int32_t level) noexcept {
+  st.bailout_mask |= kBailoutNumeric;
+  st.bailout_level = level;
+  st.dt[level] = Coord(0.0);
+  st.ppm_ctrl[level].dt_override = Real(0.0);
+  st.ppm_ctrl[level].use_dt_override = 1;
+  st.ppm_ctrl[level].err_flag = 1;
+  st.ppm_ctrl[level].fb_flag = 0;
+}
+
+ENZO_HD inline Real comoving_mid_field(const Real *bslab, const Real *obslab, std::size_t fs,
+                                       std::size_t ofs, int field, std::size_t c, Real c_new,
+                                       Real c_old) noexcept {
+  if (field < 0) {
+    return Real(0.0);
+  }
+  const Real v_new = bslab[static_cast<std::size_t>(field) * fs + c];
+  return c_new * v_new + ((obslab != nullptr)
+                              ? c_old * obslab[static_cast<std::size_t>(field) * ofs + c]
+                              : Real(0.0));
+}
+
 }  // namespace enzo::graph::clock_detail
 
 // Stage A: Per-grid 3D hydro CFL reduction (1 workgroup per grid -> d_grid_dt[g]).
@@ -70,7 +93,7 @@ ENZO_GRAPH_GLOBAL void enzo_graph_cfl_reduce_level(
     ENZO_GRAPH_CPTR(enzo::graph::DeviceSubtreeState) d_state, ENZO_GRAPH_PTR(Real) d_wg_scr,
     ENZO_GRAPH_PTR(Real) d_grid_dt, std::int32_t ng, std::int32_t level) {
   const std::int32_t g = ENZO_GRAPH_BID_X();
-  if (g >= ng) {
+  if (g >= ng || d_state->bailout_mask != enzo::graph::kBailoutNone) {
     return;
   }
   const std::int32_t lid = ENZO_GRAPH_LID_X();
@@ -128,15 +151,14 @@ ENZO_GRAPH_GLOBAL void enzo_graph_clock_update_level(
     ENZO_GRAPH_PTR(enzo::graph::DeviceSubtreeState) d_state,
     ENZO_GRAPH_CPTR(enzo::cosmo::CosmologyDeviceTable) d_cosmo, ENZO_GRAPH_CPTR(Real) d_grid_dt,
     std::int32_t ng, std::int32_t level) {
-  if (ENZO_GRAPH_GID_X() != 0) {
+  if (ENZO_GRAPH_GID_X() != 0 || d_state->bailout_mask != enzo::graph::kBailoutNone) {
     return;
   }
   Real dt_min = Real(1.0e20);
   for (int g = 0; g < ng; ++g) {
     const Real v = d_grid_dt[g];
     if (!(v > Real(0.0)) || !enzo::is_finite_bits(v)) {
-      d_state->bailout_mask |= enzo::graph::kBailoutNumeric;
-      d_state->bailout_level = level;
+      enzo::graph::clock_detail::clock_mark_numeric_bailout(*d_state, level);
       return;
     }
     if (v < dt_min) {
@@ -148,8 +170,7 @@ ENZO_GRAPH_GLOBAL void enzo_graph_clock_update_level(
   if (d_cosmo != nullptr && d_cosmo->comoving_coordinates != 0) {
     Real dt_exp = Real(1.0e20);
     if (!enzo::cosmo::cosmo_compute_expansion_dt(*d_cosmo, t_now, dt_exp)) {
-      d_state->bailout_mask |= enzo::graph::kBailoutNumeric;
-      d_state->bailout_level = level;
+      enzo::graph::clock_detail::clock_mark_numeric_bailout(*d_state, level);
       return;
     }
     if (dt_exp < dt_min) {
@@ -163,22 +184,20 @@ ENZO_GRAPH_GLOBAL void enzo_graph_clock_update_level(
   const Coord dt_parent = d_state->dt_parent[level];
 
   // Exact SetLevelTimeStep.C 1.05x snapping rule (avoids tiny trailing subcycles).
+  Coord dt_so_far_next = dt_so_far;
   if (dt_so_far + dt_actual * Coord(1.05) >= dt_parent) {
     dt_actual = dt_parent - dt_so_far;
-    d_state->dt_so_far[level] = dt_parent;
+    dt_so_far_next = dt_parent;
   } else {
-    d_state->dt_so_far[level] = dt_so_far + dt_actual;
+    dt_so_far_next = dt_so_far + dt_actual;
   }
 
   if (!(dt_actual > Coord(0.0))) {
-    d_state->bailout_mask |= enzo::graph::kBailoutNumeric;
-    d_state->bailout_level = level;
+    enzo::graph::clock_detail::clock_mark_numeric_bailout(*d_state, level);
     return;
   }
 
-  d_state->dt[level] = dt_actual;
-
-  // Evaluate cosmology a(t), da/dt at t_now and t_half = t_now + 0.5*dt_actual.
+  // Evaluate cosmology a(t), da/dt at t_now and t_half = t_now + 0.5*dt_actual before mutating clocks.
   Coord a_c = Coord(1.0);
   Coord dadt_c = Coord(0.0);
   Coord a_h = Coord(1.0);
@@ -187,11 +206,12 @@ ENZO_GRAPH_GLOBAL void enzo_graph_clock_update_level(
     if (!enzo::cosmo::cosmo_compute_expansion_factor(*d_cosmo, t_now, a_c, dadt_c) ||
         !enzo::cosmo::cosmo_compute_expansion_factor(*d_cosmo, t_now + Coord(0.5) * dt_actual, a_h,
                                                      dadt_h)) {
-      d_state->bailout_mask |= enzo::graph::kBailoutNumeric;
-      d_state->bailout_level = level;
+      enzo::graph::clock_detail::clock_mark_numeric_bailout(*d_state, level);
       return;
     }
   }
+  d_state->dt_so_far[level] = dt_so_far_next;
+  d_state->dt[level] = dt_actual;
   d_state->a_cur[level] = a_c;
   d_state->dadt_cur[level] = dadt_c;
   d_state->a_half[level] = a_h;
@@ -221,9 +241,10 @@ ENZO_GRAPH_GLOBAL void enzo_graph_clock_update_level(
 
 // Stage C: Batched CopyBaryonFieldToOldBaryonField on level `level`.
 ENZO_GRAPH_GLOBAL void enzo_graph_copy_baryon_to_old(
-    ENZO_GRAPH_CPTR(enzo::graph::LevelGridDeviceDesc) d_grids, std::int32_t ng) {
+    ENZO_GRAPH_CPTR(enzo::graph::LevelGridDeviceDesc) d_grids,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceSubtreeState) d_state, std::int32_t ng) {
   const std::int32_t g = ENZO_GRAPH_BID_X();
-  if (g >= ng) {
+  if (g >= ng || (d_state != nullptr && d_state->bailout_mask != enzo::graph::kBailoutNone)) {
     return;
   }
   const enzo::graph::LevelGridDeviceDesc gd = d_grids[g];
@@ -246,15 +267,23 @@ ENZO_GRAPH_GLOBAL void enzo_graph_copy_baryon_to_old(
 
 // Stage D: Batched 3D potential-gradient acceleration (`-grad(phi)`) on level `level`.
 ENZO_GRAPH_GLOBAL void enzo_graph_compute_accel_level(
-    ENZO_GRAPH_CPTR(enzo::graph::LevelGridDeviceDesc) d_grids, std::int32_t ng) {
+    ENZO_GRAPH_CPTR(enzo::graph::LevelGridDeviceDesc) d_grids,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceSubtreeState) d_state, std::int32_t ng) {
   const std::int32_t g = ENZO_GRAPH_BID_X();
-  if (g >= ng) {
+  if (g >= ng || (d_state != nullptr && d_state->bailout_mask != enzo::graph::kBailoutNone)) {
     return;
   }
   const enzo::graph::LevelGridDeviceDesc gd = d_grids[g];
   if (gd.pot_slab == nullptr || gd.accel_slab == nullptr || gd.rank != 3) {
     return;
   }
+#if defined(GRAVITY_6S)
+  constexpr int kHalo = 3;
+#elif defined(GRAVITY_4S)
+  constexpr int kHalo = 2;
+#else
+  constexpr int kHalo = 1;
+#endif
   const int nx = gd.dims[0];
   const int ny = gd.dims[1];
   const int nz = gd.dims[2];
@@ -276,8 +305,8 @@ ENZO_GRAPH_GLOBAL void enzo_graph_compute_accel_level(
     const int pi = i + gd.pot_offset[0];
     const int pj = j + gd.pot_offset[1];
     const int pk = k + gd.pot_offset[2];
-    if (pi > 0 && pi < gd.pot_dims[0] - 1 && pj > 0 && pj < gd.pot_dims[1] - 1 && pk > 0 &&
-        pk < gd.pot_dims[2] - 1) {
+    if (pi >= kHalo && pi < gd.pot_dims[0] - kHalo && pj >= kHalo && pj < gd.pot_dims[1] - kHalo &&
+        pk >= kHalo && pk < gd.pot_dims[2] - kHalo) {
       const std::size_t sidx = static_cast<std::size_t>(pk) * p_sz +
                                static_cast<std::size_t>(pj) * p_sy + static_cast<std::size_t>(pi);
       enzo::accel::compute_potential_gradient_cell(gd.pot_slab, gd.accel_slab, sidx, idx,
@@ -293,11 +322,12 @@ ENZO_GRAPH_GLOBAL void enzo_graph_compute_accel_level(
 
 // Stage E: Batched comoving Hubble expansion update (PPM_DirectEuler) reading
 // `a_half` / `dadt_half` / `dt` directly from DeviceSubtreeState (zero host sync).
+// Matches Grid_ComovingExpansionTerms.C METHOD3 including non-5/3 gamma pressure work.
 ENZO_GRAPH_GLOBAL void enzo_graph_comoving_expand_level(
     ENZO_GRAPH_CPTR(enzo::graph::LevelGridDeviceDesc) d_grids,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceSubtreeState) d_state, std::int32_t ng, std::int32_t level) {
   const std::int32_t g = ENZO_GRAPH_BID_X();
-  if (g >= ng) {
+  if (g >= ng || d_state->bailout_mask != enzo::graph::kBailoutNone) {
     return;
   }
   const Coord a_h = d_state->a_half[level];
@@ -306,20 +336,64 @@ ENZO_GRAPH_GLOBAL void enzo_graph_comoving_expand_level(
   if (!(a_h > Coord(0.0)) || dadt_h == Coord(0.0)) {
     return;
   }
-  const Real coef = static_cast<Real>(Coord(0.5) * dt_l * dadt_h / a_h);
-  const Real vfac = (Real(1.0) - coef) / (Real(1.0) + coef);
-  const Real efac = (Real(1.0) - Real(2.0) * coef) / (Real(1.0) + Real(2.0) * coef);
+  const Real coef_full = static_cast<Real>(dt_l * dadt_h / a_h);
+  const Real vfac = (Real(1.0) - Real(0.5) * coef_full) / (Real(1.0) + Real(0.5) * coef_full);
+  const Real efac = (Real(1.0) - coef_full) / (Real(1.0) + coef_full);
 
   const enzo::graph::LevelGridDeviceDesc gd = d_grids[g];
   Real *bslab = gd.baryon_slab;
+  const Real *obslab = gd.old_baryon_slab;
   const std::size_t fs = gd.baryon_stride;
+  const std::size_t ofs = gd.old_baryon_stride;
   const std::size_t ncells = static_cast<std::size_t>(gd.dims[0]) *
                              static_cast<std::size_t>(gd.dims[1]) *
                              static_cast<std::size_t>(gd.dims[2]);
+  const Real gamma = d_state->gamma;
+  const Real gm1 = gamma - Real(1.0);
+  const bool gamma_gt_one = enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon;
+  const Real gterm = gamma_gt_one ? (Real(3.0) - Real(2.0) / gm1) : Real(0.0);
+  const bool need_p = (gamma_gt_one && enzo::abs(gterm) > Real(10.0) * enzo::real_epsilon);
+  const Real c_new = (obslab != nullptr) ? Real(0.5) : Real(1.0);
+  const Real c_old = (obslab != nullptr) ? Real(0.5) : Real(0.0);
+
   const std::size_t lid = static_cast<std::size_t>(ENZO_GRAPH_LID_X());
   const std::size_t bdim = static_cast<std::size_t>(ENZO_GRAPH_BDIM_X());
 
   for (std::size_t c = lid; c < ncells; c += bdim) {
+    Real p_mid = Real(0.0);
+    Real d_now = Real(0.0);
+    if (need_p && gd.fb.dens >= 0) {
+      d_now = bslab[static_cast<std::size_t>(gd.fb.dens) * fs + c];
+      const Real rho_m = enzo::graph::clock_detail::comoving_mid_field(bslab, obslab, fs, ofs,
+                                                                       gd.fb.dens, c, c_new, c_old);
+      const Real te_m = enzo::graph::clock_detail::comoving_mid_field(bslab, obslab, fs, ofs,
+                                                                      gd.fb.te, c, c_new, c_old);
+      const Real ge_m = (d_state->dual_energy != 0)
+                            ? enzo::graph::clock_detail::comoving_mid_field(
+                                  bslab, obslab, fs, ofs, gd.fb.ge, c, c_new, c_old)
+                            : Real(0.0);
+      const Real vx_m = enzo::graph::clock_detail::comoving_mid_field(bslab, obslab, fs, ofs,
+                                                                      gd.fb.vel1, c, c_new, c_old);
+      const Real vy_m = (gd.rank > 1) ? enzo::graph::clock_detail::comoving_mid_field(
+                                            bslab, obslab, fs, ofs, gd.fb.vel2, c, c_new, c_old)
+                                      : Real(0.0);
+      const Real vz_m = (gd.rank > 2) ? enzo::graph::clock_detail::comoving_mid_field(
+                                            bslab, obslab, fs, ofs, gd.fb.vel3, c, c_new, c_old)
+                                      : Real(0.0);
+      p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, Real(0.0),
+                                               Real(0.0), Real(0.0), Real(0.0), Real(0.0),
+                                               Real(0.0), gd.eos_p);
+    }
+    if (d_state->dual_energy != 0 && gd.fb.ge >= 0) {
+      bslab[static_cast<std::size_t>(gd.fb.ge) * fs + c] *= efac;
+    }
+    if (gd.fb.te >= 0) {
+      Real e_cur = bslab[static_cast<std::size_t>(gd.fb.te) * fs + c] * efac;
+      if (need_p && d_now > Real(0.0)) {
+        e_cur = enzo::max(e_cur - coef_full * gterm * p_mid / d_now, Real(0.5) * e_cur);
+      }
+      bslab[static_cast<std::size_t>(gd.fb.te) * fs + c] = e_cur;
+    }
     if (gd.fb.vel1 >= 0) {
       bslab[static_cast<std::size_t>(gd.fb.vel1) * fs + c] *= vfac;
     }
@@ -329,25 +403,20 @@ ENZO_GRAPH_GLOBAL void enzo_graph_comoving_expand_level(
     if (gd.rank > 2 && gd.fb.vel3 >= 0) {
       bslab[static_cast<std::size_t>(gd.fb.vel3) * fs + c] *= vfac;
     }
-    if (gd.fb.te >= 0) {
-      bslab[static_cast<std::size_t>(gd.fb.te) * fs + c] *= efac;
-    }
-    if (d_state->dual_energy != 0 && gd.fb.ge >= 0) {
-      bslab[static_cast<std::size_t>(gd.fb.ge) * fs + c] *= efac;
-    }
   }
 }
 
 // Stage F: 1-thread clock advance at the end of a level step.
 ENZO_GRAPH_GLOBAL void enzo_graph_advance_clock_level(
     ENZO_GRAPH_PTR(enzo::graph::DeviceSubtreeState) d_state, std::int32_t level) {
-  if (ENZO_GRAPH_GID_X() != 0) {
+  if (ENZO_GRAPH_GID_X() != 0 || d_state->bailout_mask != enzo::graph::kBailoutNone) {
     return;
   }
   if (d_state->ppm_ctrl[level].err_flag != 0) {
     d_state->ppm_err = d_state->ppm_ctrl[level].err_flag;
     d_state->bailout_mask |= enzo::graph::kBailoutNumeric;
     d_state->bailout_level = level;
+    return;
   }
   d_state->old_time[level] = d_state->time[level];
   d_state->time[level] += d_state->dt[level];

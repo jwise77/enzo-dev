@@ -68,6 +68,45 @@ inline void hash_pod(std::uint64_t &h, const T &v) noexcept {
   hash_bytes(h, &v, sizeof(T));
 }
 
+inline bool pot_dest_equal(const enzo::grav::PotDestDesc &a,
+                           const enzo::grav::PotDestDesc &b) noexcept {
+  return a.d_dst == b.d_dst && a.gdim0 == b.gdim0 && a.gdim1 == b.gdim1 && a.gdim2 == b.gdim2 &&
+         a.n_shell == b.n_shell && a.ov_off == b.ov_off && a.ov_cnt == b.ov_cnt;
+}
+
+inline void hash_pot_dest(std::uint64_t &h, const enzo::grav::PotDestDesc &d) noexcept {
+  hash_pod(h, d.d_dst);
+  hash_pod(h, d.gdim0);
+  hash_pod(h, d.gdim1);
+  hash_pod(h, d.gdim2);
+  hash_pod(h, d.n_shell);
+  hash_pod(h, d.ov_off);
+  hash_pod(h, d.ov_cnt);
+}
+
+inline bool pot_overlap_equal(const enzo::grav::PotOverlapDesc &a,
+                              const enzo::grav::PotOverlapDesc &b) noexcept {
+  return a.d_src == b.d_src && a.s0 == b.s0 && a.s1 == b.s1 && a.s2 == b.s2 && a.d0 == b.d0 &&
+         a.d1 == b.d1 && a.d2 == b.d2 && a.so0 == b.so0 && a.so1 == b.so1 && a.so2 == b.so2 &&
+         a.odim0 == b.odim0 && a.odim1 == b.odim1 && a.do_avg == b.do_avg;
+}
+
+inline void hash_pot_overlap(std::uint64_t &h, const enzo::grav::PotOverlapDesc &o) noexcept {
+  hash_pod(h, o.d_src);
+  hash_pod(h, o.s0);
+  hash_pod(h, o.s1);
+  hash_pod(h, o.s2);
+  hash_pod(h, o.d0);
+  hash_pod(h, o.d1);
+  hash_pod(h, o.d2);
+  hash_pod(h, o.so0);
+  hash_pod(h, o.so1);
+  hash_pod(h, o.so2);
+  hash_pod(h, o.odim0);
+  hash_pod(h, o.odim1);
+  hash_pod(h, o.do_avg);
+}
+
 struct MgTopologyKey {
   std::uint64_t hash = 0;
   int num_patches = 0;
@@ -95,13 +134,15 @@ struct MgTopologyKey {
     if (pot_dests.size() != o.pot_dests.size() || pot_overlaps.size() != o.pot_overlaps.size()) {
       return false;
     }
-    if (!pot_dests.empty() && std::memcmp(pot_dests.data(), o.pot_dests.data(),
-                                          pot_dests.size() * sizeof(pot_dests[0])) != 0) {
-      return false;
+    for (std::size_t i = 0; i < pot_dests.size(); ++i) {
+      if (!pot_dest_equal(pot_dests[i], o.pot_dests[i])) {
+        return false;
+      }
     }
-    if (!pot_overlaps.empty() && std::memcmp(pot_overlaps.data(), o.pot_overlaps.data(),
-                                             pot_overlaps.size() * sizeof(pot_overlaps[0])) != 0) {
-      return false;
+    for (std::size_t i = 0; i < pot_overlaps.size(); ++i) {
+      if (!pot_overlap_equal(pot_overlaps[i], o.pot_overlaps[i])) {
+        return false;
+      }
     }
     return true;
   }
@@ -168,11 +209,11 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req) {
   if (!key.patch_has_overlap.empty()) {
     hash_bytes(h, key.patch_has_overlap.data(), key.patch_has_overlap.size());
   }
-  if (!key.pot_dests.empty()) {
-    hash_bytes(h, key.pot_dests.data(), key.pot_dests.size() * sizeof(key.pot_dests[0]));
+  for (const auto &pd : key.pot_dests) {
+    hash_pot_dest(h, pd);
   }
-  if (!key.pot_overlaps.empty()) {
-    hash_bytes(h, key.pot_overlaps.data(), key.pot_overlaps.size() * sizeof(key.pot_overlaps[0]));
+  for (const auto &po : key.pot_overlaps) {
+    hash_pot_overlap(h, po);
   }
   key.hash = h;
   return key;
@@ -280,6 +321,47 @@ struct MgCacheState {
 MgCacheState &mg_cache_state() noexcept {
   static MgCacheState st;
   return st;
+}
+
+std::size_t query_mg_cache_vram_budget_bytes(std::size_t current_cached_bytes) noexcept {
+  std::size_t free_b = 0;
+  std::size_t total_b = 0;
+  if (enzo::device_pool::query_vram_info(&free_b, &total_b) && total_b > 0) {
+    const std::size_t avail = free_b + current_cached_bytes;
+    return std::min<std::size_t>(total_b / 4u, avail / 2u);
+  }
+  return std::size_t(256) * 1024u * 1024u;
+}
+
+std::size_t total_mg_cached_vram_bytes(const MgCacheState &st) noexcept {
+  std::size_t total = 0;
+  for (const auto &ep : st.entries) {
+    if (ep) {
+      total += ep->slab_bytes;
+    }
+  }
+  return total;
+}
+
+void evict_mg_cache_lru_for_budget(MgCacheState &st, GpuGraphBackend *be,
+                                   std::size_t incoming_bytes) noexcept {
+  std::size_t cached = total_mg_cached_vram_bytes(st);
+  const std::size_t budget = query_mg_cache_vram_budget_bytes(cached);
+  while (!st.entries.empty() && (st.entries.size() >= kMaxMgCacheEntries ||
+                                 (incoming_bytes > 0 && cached + incoming_bytes > budget))) {
+    auto oldest = std::min_element(st.entries.begin(), st.entries.end(),
+                                   [](const std::unique_ptr<MgGraphCacheEntry> &a,
+                                      const std::unique_ptr<MgGraphCacheEntry> &b) {
+                                     return a->last_used_tick < b->last_used_tick;
+                                   });
+    if (oldest == st.entries.end()) {
+      break;
+    }
+    const std::size_t freed = (*oldest)->slab_bytes;
+    (*oldest)->release(be);
+    st.entries.erase(oldest);
+    cached = (cached >= freed) ? (cached - freed) : 0;
+  }
 }
 
 bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGraphCacheEntry &e,
@@ -417,6 +499,7 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
       enzo::target::align_up_elements(static_cast<std::size_t>(2 * np), sizeof(Real));
   const std::size_t total_slab_elems = total_rhs_elems + total_pyr_elems + scr_elems + nm_elems;
   e.slab_bytes = enzo::target::align_up_bytes(total_slab_elems * sizeof(Real));
+  evict_mg_cache_lru_for_budget(mg_cache_state(), be, e.slab_bytes);
   e.d_slab = static_cast<Real *>(enzo::device_pool::alloc_device_slab(e.slab_bytes));
   if (e.d_slab == nullptr) {
     return false;
@@ -639,17 +722,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       return false;
     }
     ++mg_cache_stats().misses;
-    if (st.entries.size() >= kMaxMgCacheEntries) {
-      auto oldest = std::min_element(st.entries.begin(), st.entries.end(),
-                                     [](const std::unique_ptr<MgGraphCacheEntry> &a,
-                                        const std::unique_ptr<MgGraphCacheEntry> &b) {
-                                       return a->last_used_tick < b->last_used_tick;
-                                     });
-      if (oldest != st.entries.end()) {
-        (*oldest)->release(be);
-        st.entries.erase(oldest);
-      }
-    }
+    evict_mg_cache_lru_for_budget(st, be, fresh->slab_bytes);
     entry = fresh.get();
     st.entries.push_back(std::move(fresh));
   } else {

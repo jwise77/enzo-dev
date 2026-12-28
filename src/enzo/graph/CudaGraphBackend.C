@@ -59,6 +59,7 @@ constexpr int kCuGraphCondTypeWhile = 1;
 constexpr unsigned int kCuGraphCondAssignDefault = 1u;
 
 struct CuKernelNodeParams {
+  CUfunction func;
   unsigned int func_dim_gx;
   unsigned int func_dim_gy;
   unsigned int func_dim_gz;
@@ -66,10 +67,16 @@ struct CuKernelNodeParams {
   unsigned int block_dim_y;
   unsigned int block_dim_z;
   unsigned int shared_mem_bytes;
-  CUfunction func;
   void **kernel_params;
   void **extra;
+  void *kern;
+  CUcontext ctx;
 };
+static_assert(sizeof(CuKernelNodeParams) == 72,
+              "CuKernelNodeParams must match 72-byte CUDA_KERNEL_NODE_PARAMS_v2 ABI");
+static_assert(offsetof(CuKernelNodeParams, func) == 0 &&
+                  offsetof(CuKernelNodeParams, kernel_params) == 40,
+              "CuKernelNodeParams field offsets must match CUDA Driver API");
 
 struct CuMemsetNodeParams {
   CUdeviceptr dst;
@@ -124,10 +131,12 @@ struct CuGraphNodeParams {
   int reserved0[3];
   union {
     CuGraphConditionalNodeParams conditional;
-    std::uint64_t reserved1[24];
+    std::uint64_t reserved1[29];
   };
   std::uint64_t reserved2;
 };
+static_assert(sizeof(CuGraphNodeParams) == 256 && offsetof(CuGraphNodeParams, conditional) == 16,
+              "CuGraphNodeParams must match 256-byte CUDA 12.4+ CUgraphNodeParams ABI");
 
 class CudaGraphBackend final : public GpuGraphBackend {
  public:
