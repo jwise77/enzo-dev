@@ -1915,7 +1915,9 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
   constexpr std::int32_t kWfRegCapTL =
       (IonizingOnly && SingleRankAdaptive && !TrackRaySegs) ? 512 : 128;
   const std::int32_t wf_nteams = (n_active + 127) / 128;
-#pragma omp target teams distribute parallel for num_teams(wf_nteams) num_threads(128)            \
+  volatile std::int32_t wf_nth_v = 128;
+  const std::int32_t wf_nth = wf_nth_v;
+#pragma omp target teams distribute parallel for num_teams(wf_nteams) num_threads(wf_nth)         \
     thread_limit(kWfRegCapTL) dist_schedule(static, 128)                                          \
     is_device_ptr(d_prm, d_grid_ctx, d_views, d_counters, d_grid_touched, d_kdiss_touched,        \
                       d_need_grid, d_grid_ray_segments)                                           \

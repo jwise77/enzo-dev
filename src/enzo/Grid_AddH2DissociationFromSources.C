@@ -2673,7 +2673,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
         const float dw0_f = static_cast<float>(dw0);
         const float dw1_f = static_cast<float>(dw1);
         const float dw2_f = static_cast<float>(dw2);
-        enzo::batch::for_each_tile_offsets_batch<256, 256, 1024>(
+        enzo::batch::for_each_tile_offsets_batch<256>(
             d_toffs, n_gpu_grids, total_tiles,
             [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
               const LWGridDesc gd = d_grids[grid_idx];
