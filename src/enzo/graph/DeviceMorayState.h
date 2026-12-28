@@ -58,6 +58,16 @@ struct DeviceMorayState {
   std::int32_t counters[kMorayNumCounters] = {0, 0, 0, 0, 0, 0};
 };
 
+// Runtime device pointers refreshed into persistent StagingPack before each
+// MorayWavefrontGraph launch so GraphExecHandle bakes zero ephemeral slab pointers.
+struct DeviceMorayBindings {
+  const void *d_prm = nullptr;
+  const void *d_grid_ctx = nullptr;
+  std::uint8_t *d_grid_touched = nullptr;
+  std::uint8_t *d_need_grid = nullptr;
+  unsigned long long *d_grid_ray_segments = nullptr;
+};
+
 }  // namespace enzo::graph
 
 #endif  // ENZO_GRAPH_DEVICE_MORAY_STATE_H_

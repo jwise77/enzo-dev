@@ -146,6 +146,7 @@ class MorayWavefrontGraph {
 
   std::optional<enzo::staging::StagingPack> pack_opt_;
   enzo::staging::Slice<DeviceMorayState> sl_state_{};
+  enzo::staging::Slice<DeviceMorayBindings> sl_bind_{};
   enzo::staging::Slice<PhotonSoAView> sl_views_{};
   enzo::staging::Slice<IndirectGroupCount> sl_gc_{};
   GraphExecHandle exec_{};

@@ -3217,7 +3217,14 @@ struct MorayTransportPhaseAccess {
               auto &mgraph = enzo::graph::global_moray_wavefront_graph();
               if (gbe != nullptr && gbe->is_available() &&
                   (mgraph.is_initialized() || mgraph.init(gbe))) {
-                d_cur_q.grow_and_repack_full_capacity(next_cap, n_active);
+                const std::size_t graph_q_cap =
+                    (n_active <= 16384)
+                        ? std::min<std::size_t>(kMaxRaysPerLaunch,
+                                                std::max<std::size_t>(16 * n_active, 4096))
+                        : next_cap;
+                d_nxt_q.ensure_capacity(graph_q_cap);
+                d_nxt_q.rebind_full_capacity();
+                d_cur_q.grow_and_repack_full_capacity(graph_q_cap, n_active);
                 const bool sra = (prm.RadiativeTransferAdaptiveTimestep != 0 &&
                                   accum_rem_cap == 0 && accum_fin_cap == 0);
                 enzo::graph::MorayGraphLaunchConfig gcfg{};

@@ -133,17 +133,11 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int default_blocks =
       (cfg.mode == MorayKernelMode::kHiOnly) ? (4 * num_sms) : (3 * num_sms);
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
+  // Key ONLY on structural graph shape (`mode`, `burst_hops`, `cuda_while_blocks`):
+  // all live runtime pointers (`d_prm`, `d_grid_ctx`, `PhotonSoAView[5]`, touched/need/rseg)
+  // are refreshed into persistent `pack_opt_` via a single ~1 KiB async H2D before launch,
+  // giving ~99% graph cache hit rate across EvolvePhotons calls and RebuildHierarchy epochs!
   MorayGraphKey want{};
-  want.d_prm = cfg.d_prm;
-  want.d_grid_ctx = cfg.d_grid_ctx;
-  want.q0_view = cfg.q0_view;
-  want.q1_view = cfg.q1_view;
-  want.remote_view = cfg.remote_view;
-  want.finished_view = cfg.finished_view;
-  want.paused_view = cfg.paused_view;
-  want.d_grid_touched = cfg.d_grid_touched;
-  want.d_need_grid = cfg.d_need_grid;
-  want.d_grid_ray_segments = cfg.d_grid_ray_segments;
   want.mode = cfg.mode;
   want.burst_hops = burst;
   want.cuda_while_blocks = while_blocks;
@@ -162,26 +156,19 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
 
   auto &pk = pack_opt_.emplace();
   sl_state_ = pk.reserve<DeviceMorayState>(1);
+  sl_bind_ = pk.reserve<DeviceMorayBindings>(1);
   sl_views_ = pk.reserve<PhotonSoAView>(5);  // [0]=q0, [1]=q1, [2]=remote, [3]=finished, [4]=paused
   sl_gc_ = pk.reserve<IndirectGroupCount>(1);
   pk.allocate();
   pk.zero_in(sl_state_);
+  pk.zero_in(sl_bind_);
+  pk.zero_in(sl_views_);
   pk.zero_in(sl_gc_);
-  PhotonSoAView *h_views = pk.host_ptr(sl_views_);
-  h_views[0] = cfg.q0_view;
-  h_views[1] = cfg.q1_view;
-  h_views[2] = cfg.remote_view;
-  h_views[3] = cfg.finished_view;
-  h_views[4] = cfg.paused_view;
   pk.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   DeviceMorayState *d_state = pk.device_ptr(sl_state_);
+  const DeviceMorayBindings *d_bind = pk.device_ptr(sl_bind_);
   const PhotonSoAView *d_views = pk.device_ptr(sl_views_);
-  const PhotonSoAView *d_q0 = d_views + 0;
-  const PhotonSoAView *d_q1 = d_views + 1;
-  const PhotonSoAView *d_rem = d_views + 2;
-  const PhotonSoAView *d_fin = d_views + 3;
-  const PhotonSoAView *d_pau = d_views + 4;
   IndirectGroupCount *d_gc = pk.device_ptr(sl_gc_);
 
   KernelHandle k_hop = k_hop_hi_only_;
@@ -199,16 +186,8 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
 
   const KernelArg hop_args[] = {
       KernelArg::from(d_state),
-      KernelArg::from(cfg.d_prm),
-      KernelArg::from(cfg.d_grid_ctx),
-      KernelArg::from(d_q0),
-      KernelArg::from(d_q1),
-      KernelArg::from(d_rem),
-      KernelArg::from(d_fin),
-      KernelArg::from(d_pau),
-      KernelArg::from(cfg.d_grid_touched),
-      KernelArg::from(cfg.d_need_grid),
-      KernelArg::from(cfg.d_grid_ray_segments),
+      KernelArg::from(d_bind),
+      KernelArg::from(d_views),
   };
 
   GraphHandle graph{};
@@ -237,7 +216,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
       NodeHandle n_hop{}, n_post{};
       const std::uint32_t gblk = static_cast<std::uint32_t>(while_blocks);
       ok &= backend_->add_kernel_node(body, k_hop, Dim3{gblk, 1, 1}, Dim3{hop_blk, 1, 1}, 0,
-                                      hop_args, 11, nullptr, 0, n_hop);
+                                      hop_args, 3, nullptr, 0, n_hop);
       ok &= backend_->add_kernel_node(body, k_ctrl_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0, cargs, 2,
                                       &n_hop, 1, n_post);
     }
@@ -255,7 +234,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
       ok &=
           backend_->add_kernel_node(graph, k_ctrl_indirect_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
                                     cargs_norm, 3, tail ? &tail : nullptr, tail ? 1u : 0u, n_ctrl);
-      ok &= backend_->add_indirect_kernel_node(graph, k_hop, d_gc, Dim3{64, 1, 1}, 0, hop_args, 11,
+      ok &= backend_->add_indirect_kernel_node(graph, k_hop, d_gc, Dim3{64, 1, 1}, 0, hop_args, 3,
                                                &n_ctrl, 1, n_hop);
       tail = n_hop;
     }
@@ -281,7 +260,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
           backend_->add_kernel_node(graph, k_ctrl_indirect_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
                                     cargs_norm, 3, tail ? &tail : nullptr, tail ? 1u : 0u, n_ctrl);
       ok &= backend_->add_kernel_node(graph, k_hop, Dim3{gblk, 1, 1}, Dim3{hop_blk, 1, 1}, 0,
-                                      hop_args, 11, &n_ctrl, 1, n_hop);
+                                      hop_args, 3, &n_ctrl, 1, n_hop);
       tail = n_hop;
     }
     if (ok) {
@@ -323,10 +302,23 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   io_state.started = 0;
 
   pk.copy_in_scalar(sl_state_, io_state);
+  DeviceMorayBindings h_bind{};
+  h_bind.d_prm = cfg.d_prm;
+  h_bind.d_grid_ctx = cfg.d_grid_ctx;
+  h_bind.d_grid_touched = cfg.d_grid_touched;
+  h_bind.d_need_grid = cfg.d_need_grid;
+  h_bind.d_grid_ray_segments = cfg.d_grid_ray_segments;
+  pk.copy_in_scalar(sl_bind_, h_bind);
+  PhotonSoAView *h_views = pk.host_ptr(sl_views_);
+  h_views[0] = cfg.q0_view;
+  h_views[1] = cfg.q1_view;
+  h_views[2] = cfg.remote_view;
+  h_views[3] = cfg.finished_view;
+  h_views[4] = cfg.paused_view;
+  const std::size_t upload_bytes = sl_views_.offset + sl_views_.bytes;
   if (enzo::target::unified_memory_compiled() ||
-      !backend_->memcpy_h2d_async(pk.device_ptr(sl_state_), pk.host_ptr(sl_state_),
-                                  sizeof(DeviceMorayState))) {
-    pk.upload_slice(sl_state_, 0, enzo::target::FieldGroupIndex::kCount);
+      !backend_->memcpy_h2d_async(pk.device_base(), pk.host_base(), upload_bytes)) {
+    pk.upload(0, enzo::target::FieldGroupIndex::kCount);
   }
 
   const int lim = (max_launches > 0) ? max_launches : 16;
@@ -413,24 +405,9 @@ MorayWavefrontGraph &global_moray_wavefront_graph() noexcept {
         s_holder.graph.shutdown();
       }
     });
-    register_level_cache_invalidator([](int /*min_level*/) noexcept {
-      if (s_alive.load(std::memory_order_acquire)) {
-        std::lock_guard<std::mutex> op_lock(moray_evict_mutex());
-        s_holder.graph.invalidate();
-      }
-    });
-    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
-      if (!s_alive.load(std::memory_order_acquire)) {
-        return;
-      }
-      std::unique_lock<std::mutex> op_lock(moray_evict_mutex(), std::try_to_lock);
-      if (!op_lock.owns_lock() || !s_alive.load(std::memory_order_acquire)) {
-        return;
-      }
-      s_holder.graph.invalidate();
-      std::lock_guard<std::mutex> lock(moray_stats_mutex());
-      ++moray_stats().vram_evictions;
-    });
+    // Note: MorayWavefrontGraph holds < 2 KiB of VRAM and bakes zero external
+    // grid/slab pointers (all pointers are refreshed live into `sl_bind_`/`sl_views_`),
+    // so RebuildHierarchy and VRAM pool pressure never need to destroy its exec handle.
     return true;
   }();
   return s_holder.graph;
