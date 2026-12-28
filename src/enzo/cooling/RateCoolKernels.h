@@ -752,9 +752,9 @@ inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real p
 
 /* Cold noinline helpers for ultra-dense CIE cooling (nH > 1e10) and 3-body H2 equilibrium
    limiter (nH > 1e8, edot > 0) so their pow/exp/double locals never inflate GPU registers. */
-ENZO_NOINLINE inline double rc_cie_cool_edot(const RateCoolTableView &tv, const RateCoolParams &p,
-                                             Real d, Real H2I, int idx, Real tdef,
-                                             double edot) noexcept {
+ENZO_RC_ALWAYS_INLINE double rc_cie_cool_edot(const RateCoolTableView &tv, const RateCoolParams &p,
+                                              Real d, Real H2I, int idx, Real tdef,
+                                              double edot) noexcept {
   const double cieco = static_cast<double>(rc_interp1d(tv.cieco, idx, tdef));
   Real tau1 = enzo::pow((d / Real(2.0e16)) * p.dom, Real(2.8));
   tau1 = enzo::max(tau1, Real(1.0e-5));
@@ -771,10 +771,10 @@ ENZO_NOINLINE inline double rc_cie_cool_edot(const RateCoolTableView &tv, const 
    heq(T) = (-k13 + sqrt(8*k13*k22*fh*d + k13^2)) / (4*k22) at log(T) +/- 0.1*dlogtem to
    estimate |dheq/dt| and caps dtit at 0.1 * heq / |dheq/dt|.
    ENZO_NOINLINE isolates FP64 sqrt/exp locals from the GPU fast-path register budget. */
-ENZO_NOINLINE inline Real rc_three_body_eq_dt(const RateCoolTableView &tv, const RateCoolParams &p,
-                                              Real d, Real tgas, Real p2d, Real k13, Real k22,
-                                              int r_idx, Real r_t1, Real r_t2, double edot,
-                                              Real dtit) noexcept {
+ENZO_RC_ALWAYS_INLINE Real rc_three_body_eq_dt(const RateCoolTableView &tv, const RateCoolParams &p,
+                                               Real d, Real tgas, Real p2d, Real k13, Real k22,
+                                               int r_idx, Real r_t1, Real r_t2, double edot,
+                                               Real dtit) noexcept {
   const double log_tgas =
       static_cast<double>(enzo::min(enzo::max(enzo::log(tgas), p.logtem0), p.logtem9));
   const double eqt2 =
@@ -899,6 +899,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   double edot = 0.0;
   Real gaHI = Real(0.0), gaH2 = Real(0.0), gaHe = Real(0.0), gaHp = Real(0.0);
   Real gael = Real(0.0), gphdl = Real(0.0);
+#if !defined(__NVPTX__) && !defined(__AMDGCN__)
   if (kCloudy9Species && tv.packed_cool_9sp != nullptr && idx + 1 < tv.packed_nratec) {
     const Real *r0 =
         tv.packed_cool_9sp +
@@ -931,7 +932,9 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     gaHp = cr[15];
     gael = cr[16];
     gphdl = cr[17];
-  } else {
+  } else
+#endif
+  {
     edot = -static_cast<double>(rc_interp1d(tv.ceHI, idx, tdef)) * d_HI * d_de;
     edot -=
         static_cast<double>(rc_interp1d(tv.ceHeI, idx, tdef)) * d_HeII * d_de * d_de * d_dom * 0.25;
@@ -1144,8 +1147,8 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x,
    face neighbors of (ix, iy, iz) within p.dims, initialized to p.tiny_val. Approximates
    the contracting density gradient used for the local Sobolev H2 shielding length;
    ENZO_NOINLINE keeps the 6 neighbor fetches out of the hot-path register footprint. */
-ENZO_NOINLINE inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
-                                            int iy, int iz, Real d_center) noexcept {
+ENZO_RC_ALWAYS_INLINE Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
+                                             int iy, int iz, Real d_center) noexcept {
   const int nx = p.dims[0];
   const int ny = p.dims[1];
   const int nz = p.dims[2];
@@ -1680,6 +1683,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     };
 
     if constexpr (kCloudy9Species) {
+#if !defined(__NVPTX__) && !defined(__AMDGCN__)
       if (tv.packed_chem_9sp != nullptr && r_idx + 1 < tv.packed_nratec) {
         // Host packed AoS fast path: interpolate all 29 chem + k13dd rates once from
         // two contiguous 128-byte rows instead of ~50 scattered scalar table lookups.
@@ -1718,7 +1722,9 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
           converged = true;
           break;
         }
-      } else {
+      } else
+#endif
+      {
         /* Streaming accessor for specialized 9-species + Cloudy (3D/4D/5D) path on device:
            evaluate transcendental k13 first, then stream L1-cached rate tables on demand. */
         const Real k13 = rc_eval_k13dd(tv, p, r_idx, r_tdef, cs.tgas, st.HI);

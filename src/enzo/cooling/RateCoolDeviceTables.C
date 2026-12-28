@@ -641,10 +641,12 @@ inline void rc_finalize_solve_rate_cell(Real *bslab, std::size_t fstride,
 // Loads initial state from bslab only when load_initial is true (Regime 1 /
 // CPU); writes consistent energy and species back on convergence or final cap.
 template <int kSpecCloudyRank = 0>
-inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
-                                  const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
-                                  StiffCellWorkItem &st, bool load_initial, int iter_start,
-                                  int iter_end, const CloudyGridCache *gc = nullptr) noexcept {
+ENZO_RC_ALWAYS_INLINE bool rc_run_rate_cool_cell(const RateCoolTableView &tv,
+                                                 const RateCoolParams &p,
+                                                 const RateCoolFieldIdx &fidx, Real *bslab,
+                                                 std::size_t fstride, StiffCellWorkItem &st,
+                                                 bool load_initial, int iter_start, int iter_end,
+                                                 const CloudyGridCache *gc = nullptr) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
@@ -1945,7 +1947,11 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
   enzo::batch::for_each_tile_offsets_batch<kTile>(
       d_toffs, chunk_n, ntiles,
       [d_tv, d_items, d_gc, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
-                                                          std::int32_t aidx_i32) noexcept {
+                                                          std::int32_t aidx_i32)
+#if defined(__GNUC__) || defined(__clang__)
+          __attribute__((always_inline))
+#endif
+      noexcept {
         const RateCoolBatchItem &it = d_items[li];
         const RateCoolParams &dp = it.params;
         const CloudyGridCache *gc_ptr = (d_gc != nullptr) ? &d_gc[li] : nullptr;
