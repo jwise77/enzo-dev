@@ -2767,11 +2767,25 @@ struct MorayTransportPhaseAccess {
               static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
               enzo::target::FieldGroupIndex::kCount);
         } else {
+          if (dirty_dctx_fids.size() > 1u) {
+            std::sort(dirty_dctx_fids.begin(), dirty_dctx_fids.end());
+            dirty_dctx_fids.erase(std::unique(dirty_dctx_fids.begin(), dirty_dctx_fids.end()),
+                                  dirty_dctx_fids.end());
+          }
           enzo::device_pool::ScopedBatchH2D patch_h2d;
-          for (int fid : dirty_dctx_fids) {
-            enzo::device_pool::memcpy_h2d(d_grid_ctx + fid, h_dctx_arr + fid,
-                                          sizeof(enzo_rt::RTDeviceGridCtx), 0,
+          const std::size_t nd = dirty_dctx_fids.size();
+          std::size_t i = 0;
+          while (i < nd) {
+            const int run_beg = dirty_dctx_fids[i];
+            std::size_t j = i + 1u;
+            while (j < nd && dirty_dctx_fids[j] == dirty_dctx_fids[j - 1u] + 1) {
+              ++j;
+            }
+            const std::size_t run_len = j - i;
+            enzo::device_pool::memcpy_h2d(d_grid_ctx + run_beg, h_dctx_arr + run_beg,
+                                          run_len * sizeof(enzo_rt::RTDeviceGridCtx), 0,
                                           enzo::target::FieldGroupIndex::kCount);
+            i = j;
           }
         }
       } else if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
