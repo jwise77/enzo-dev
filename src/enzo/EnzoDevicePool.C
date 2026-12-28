@@ -2717,7 +2717,8 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   bool spill_to_managed = want_managed;
 #if defined(__unix__)
   if (!spill_to_managed && !has_vram_headroom(bin)) {
-    evict_registered_vram_caches();
+    // Release idle pool free bins first so warm VRAM/graph caches are not evicted
+    // unnecessarily when DevPool itself is holding gigabytes of reusable free slabs.
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);
@@ -2725,6 +2726,17 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     {
       std::lock_guard<std::mutex> lock(pool.managed_mtx);
       pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
+    }
+    if (!has_vram_headroom(bin)) {
+      evict_registered_vram_caches();
+      {
+        std::lock_guard<std::mutex> lock(pool.native_mtx);
+        pool.release_native_locked(/*release_arenas=*/false);
+      }
+      {
+        std::lock_guard<std::mutex> lock(pool.managed_mtx);
+        pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
+      }
     }
     if (!has_vram_headroom(bin)) {
       spill_to_managed = true;
@@ -3839,8 +3851,14 @@ std::size_t vram_cache_budget_bytes(double fraction, std::size_t max_cap_bytes,
   if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
     return max_cap_bytes;
   }
+  std::size_t eff_free = free_b;
+  if (g_device_pool_alive.load(std::memory_order_acquire)) {
+    DevicePoolState &dp = device_pool_state();
+    std::lock_guard<std::mutex> lock(dp.native_mtx);
+    eff_free = std::min(total_b, free_b + dp.native_cached_bytes);
+  }
   const std::size_t floor_margin = std::min(min_free_margin_bytes, total_b / 4u);
-  if (free_b < floor_margin || free_b < total_b / 10u) {
+  if (eff_free < floor_margin || eff_free < total_b / 10u) {
     return 0u;
   }
   const double raw = static_cast<double>(total_b) * fraction;

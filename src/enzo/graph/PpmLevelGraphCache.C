@@ -98,8 +98,8 @@ inline void hash_field_index_bundle(std::uint64_t &h,
 
 inline bool eos_params_equal(const enzo::eos::EOSParams &a,
                              const enzo::eos::EOSParams &b) noexcept {
-  // Exclude time/cosmology-varying unit scalars (`temp_units`, `min_support_coeff`,
-  // `eos_pmin_coeff`); they are refreshed live into `entry->sl_descs` on cache hit.
+  // Exclude time/cosmology-varying unit scalars (`eos_rho_cr`, `temp_units`,
+  // `min_support_coeff`, `eos_pmin_coeff`); refreshed live into `entry->sl_descs` on hit.
   return a.rank == b.rank && a.max_vel_index == b.max_vel_index &&
          a.hydro_method == b.hydro_method && a.equation_of_state == b.equation_of_state &&
          a.eos_type == b.eos_type && a.dual_energy == b.dual_energy && a.use_mhd == b.use_mhd &&
@@ -107,7 +107,7 @@ inline bool eos_params_equal(const enzo::eos::EOSParams &a,
          a.multi_species == b.multi_species && a.cr_model == b.cr_model &&
          a.include_crs == b.include_crs && a.gamma == b.gamma && a.cr_gamma == b.cr_gamma &&
          a.iso_cs == b.iso_cs && a.eos_cs == b.eos_cs && a.eos_gamma == b.eos_gamma &&
-         a.eos_rho_cr == b.eos_rho_cr && a.tiny_val == b.tiny_val;
+         a.tiny_val == b.tiny_val;
 }
 
 inline void hash_eos_params(std::uint64_t &h, const enzo::eos::EOSParams &p) noexcept {
@@ -128,7 +128,6 @@ inline void hash_eos_params(std::uint64_t &h, const enzo::eos::EOSParams &p) noe
   hash_pod(h, p.iso_cs);
   hash_pod(h, p.eos_cs);
   hash_pod(h, p.eos_gamma);
-  hash_pod(h, p.eos_rho_cr);
   hash_pod(h, p.tiny_val);
 }
 
