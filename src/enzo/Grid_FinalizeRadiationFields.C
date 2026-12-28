@@ -279,16 +279,18 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   const RTFinalizeFUVParams fuv_prm = build_fuv_finalize_params(
       DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits);
 
-  std::vector<RTFinalizeGridDesc> descs;
-  std::vector<grid *> active_grids;
-  std::vector<std::int64_t> prefix;
-  descs.reserve(static_cast<std::size_t>(ngrids));
-  active_grids.reserve(static_cast<std::size_t>(ngrids));
-  prefix.reserve(static_cast<std::size_t>(ngrids) + 1);
-  prefix.push_back(0);
+  // Step 3: Collect eligible grids in parallel across host OpenMP threads, ensure baryon
+  // slabs reside on device, and resolve species and RT field indices.
+  struct FinPrepSlot {
+    std::uint8_t active = 0;
+    std::uint8_t err = 0;
+    RTFinalizeGridDesc d{};
+  };
+  std::vector<FinPrepSlot> prep(static_cast<std::size_t>(ngrids));
 
-  // Step 3: Collect local eligible grids, ensure baryon slabs reside on device
-  // for in-place read-write updates, and resolve species and RT field indices.
+#ifdef _OPENMP
+#pragma omp parallel for if (ngrids >= 64) schedule(static)
+#endif
   for (int gi = 0; gi < ngrids; gi++) {
     grid *g = grids[gi];
     if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
@@ -297,6 +299,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     if (!rad_present && !want_fuv_bg_only)
       continue;
 
+    FinPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
     int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1, HMNum = -1,
@@ -304,7 +307,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     if (MultiSpecies >= 1 || rad_present) {
       if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                    H2IINum, DINum, DIINum, HDINum) == FAIL) {
-        ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+        sl.err = 1;
+        continue;
       }
       if (MultiSpecies <= 1) {
         HMNum = H2INum = H2IINum = -1;
@@ -317,13 +321,11 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
                                          kphHMNum, kdissH2IINum);
     }
 
-    // Populate the fixed-layout POD descriptor using device baryon slab stride
-    // and active-cell extents so the kernel avoids host pointers and branches.
     Real CellVolume = Real(1.0);
     for (int dim = 0; dim < g->GridRank; dim++)
       CellVolume *= g->CellWidth[dim][0];
 
-    RTFinalizeGridDesc d;
+    RTFinalizeGridDesc &d = sl.d;
     d.d_slab = g->GetDeviceBaryonSlab();
     d.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
     d.dim0 = static_cast<std::int32_t>(g->GridDimension[0]);
@@ -335,7 +337,6 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     d.ny = static_cast<std::int32_t>(g->GridEndIndex[1] - g->GridStartIndex[1] + 1);
     d.nz = static_cast<std::int32_t>(g->GridEndIndex[2] - g->GridStartIndex[2] + 1);
     d.factor = DensityConversion * CellVolume;
-    // Record species and RT field slots plus active feature flags for the kernel.
     d.f_hi = static_cast<std::int16_t>(HINum);
     d.f_hii = static_cast<std::int16_t>(HIINum);
     d.f_hei = static_cast<std::int16_t>(HeINum);
@@ -360,8 +361,6 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     d.do_ms2 = (rad_present && MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
     d.do_kdiss = (d.do_ms2 && !RadiativeTransferUseH2Shielding) ? 1 : 0;
 
-    // Resolve optional FUV, PE, hydro, MHD, and metallicity field slots; ZEUS
-    // stores internal energy in TotalEnergy (or InternalEnergy fallback).
     if (fuv_prm.active) {
       const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
       const int f_pe = FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields);
@@ -381,7 +380,6 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
                      ? static_cast<std::int16_t>(
                            FindField(InternalEnergy, g->FieldType, g->NumberOfBaryonFields))
                      : -1;
-        // Bind velocity, optional MHD B-field, and metal slots for PE temperature and D(Z).
         d.f_vx =
             static_cast<std::int16_t>(FindField(Velocity1, g->FieldType, g->NumberOfBaryonFields));
         d.f_vy =
@@ -402,18 +400,30 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
             static_cast<std::int16_t>(FindField(SNColour, g->FieldType, g->NumberOfBaryonFields));
       }
     }
+    sl.active = 1;
+  }
 
-    descs.push_back(d);
-    active_grids.push_back(g);
-    const std::int64_t nact =
-        static_cast<std::int64_t>(d.nx) * static_cast<std::int64_t>(d.ny) * d.nz;
-    prefix.push_back(prefix.back() + nact);
+  std::vector<RTFinalizeGridDesc> descs;
+  std::vector<grid *> active_grids;
+  descs.reserve(static_cast<std::size_t>(ngrids));
+  active_grids.reserve(static_cast<std::size_t>(ngrids));
+  std::int64_t total_cells = 0;
+  for (int gi = 0; gi < ngrids; gi++) {
+    const FinPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    if (sl.err != 0) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+    }
+    if (sl.active != 0) {
+      descs.push_back(sl.d);
+      active_grids.push_back(grids[gi]);
+      total_cells +=
+          static_cast<std::int64_t>(sl.d.nx) * static_cast<std::int64_t>(sl.d.ny) * sl.d.nz;
+    }
   }
 
   // Step 4: Partition grids into 256-cell tiles and upload descriptors, tile
   // offsets, and zeroed HI scratch slots for I-front maximum rescaling.
   const std::size_t ng = descs.size();
-  const std::int64_t total_cells = prefix.back();
   if (ng == 0 || total_cells <= 0)
     return SUCCESS;
 

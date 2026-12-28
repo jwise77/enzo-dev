@@ -221,6 +221,15 @@ struct RTGridCtx {
   grid *const *subgrid_marker = nullptr;
   bool use_thr_buf = false;
   bool all_self_marker = false;
+
+  // Cached int16 field indices populated during parallel Phase 1 so GPU Phase 2 avoids
+  // repeating IdentifyPhysicalQuantities/Species/RT/RPres serially across all grids.
+  std::int16_t f_dens = -1, f_hi = -1, f_hei = -1, f_heii = -1, f_h2i = -1;
+  std::int16_t f_hii = -1, f_hm = -1, f_h2ii = -1, f_de = -1;
+  std::int16_t f_kph0 = -1, f_kph1 = -1, f_kph2 = -1, f_gamma = -1;
+  std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
+  std::int16_t f_rpres0 = -1, f_rpres1 = -1, f_rpres2 = -1;
+  std::int16_t f_ray_seg = -1, f_metal = -1, f_sn_colour = -1, f_fuv_rate = -1;
 };
 
 // 64-byte aligned uninitialized grow-only buffer for per-thread AoS RT tile arenas.
@@ -1084,7 +1093,12 @@ struct MorayTransportPhaseAccess {
   // Synchronize `NumberOfPhotonPackages` on all local primary (non-secondary-replica)
   // grids after transport and Tier-2 replica fan-in complete.
   static void SyncPrimaryGridPhotonCounts(const MorayTransportStepCtx &step) noexcept {
-    for (int fid : step.local_fids) {
+    const int nloc = static_cast<int>(step.local_fids.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc >= 256) schedule(static)
+#endif
+    for (int i = 0; i < nloc; ++i) {
+      const int fid = step.local_fids[static_cast<std::size_t>(i)];
       const RTGridCtx &ctx = step.grid_ctx[fid];
       if (!ctx.is_secondary_replica) {
         grid *g = ctx.g;
@@ -1399,6 +1413,12 @@ struct MorayTransportPhaseAccess {
         ctx.fuv_rate = nullptr;
         ctx.ray_segments = nullptr;
         ctx.subgrid_marker = nullptr;
+        ctx.f_dens = ctx.f_hi = ctx.f_hei = ctx.f_heii = ctx.f_h2i = -1;
+        ctx.f_hii = ctx.f_hm = ctx.f_h2ii = ctx.f_de = -1;
+        ctx.f_kph0 = ctx.f_kph1 = ctx.f_kph2 = ctx.f_gamma = -1;
+        ctx.f_kdissH2I = ctx.f_kphHM = ctx.f_kdissH2II = -1;
+        ctx.f_rpres0 = ctx.f_rpres1 = ctx.f_rpres2 = -1;
+        ctx.f_ray_seg = ctx.f_metal = ctx.f_sn_colour = ctx.f_fuv_rate = -1;
 
         // Bind Tier-2 secondary replica views on CPU; GPU binds device slabs in Phase 2.
         if (ctx.is_secondary_replica) {
@@ -1457,6 +1477,28 @@ struct MorayTransportPhaseAccess {
                                            kphHMNum, kdissH2IINum);
 
         // Bind read-only species pointers and rate/FUV/radiation-pressure output pointers.
+        ctx.f_dens = static_cast<std::int16_t>(DensNum);
+        ctx.f_hi = static_cast<std::int16_t>(HINum);
+        ctx.f_hei = static_cast<std::int16_t>(HeINum);
+        ctx.f_heii = static_cast<std::int16_t>(HeIINum);
+        ctx.f_h2i = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2INum) : -1;
+        ctx.f_hii = static_cast<std::int16_t>(HIINum);
+        ctx.f_hm = (MultiSpecies > 1) ? static_cast<std::int16_t>(HMNum) : -1;
+        ctx.f_h2ii = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2IINum) : -1;
+        ctx.f_de = static_cast<std::int16_t>(DeNum);
+        ctx.f_kph0 = static_cast<std::int16_t>(kphHINum);
+        ctx.f_kph1 =
+            (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeINum) : -1;
+        ctx.f_kph2 =
+            (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeIINum) : -1;
+        ctx.f_gamma = static_cast<std::int16_t>(gammaNum);
+        ctx.f_kdissH2I =
+            (MultiSpecies > 1 && kdissH2INum >= 0) ? static_cast<std::int16_t>(kdissH2INum) : -1;
+        ctx.f_kphHM =
+            (MultiSpecies > 1 && kphHMNum >= 0) ? static_cast<std::int16_t>(kphHMNum) : -1;
+        ctx.f_kdissH2II =
+            (MultiSpecies > 1 && kdissH2IINum >= 0) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
+
         ctx.density = g->BaryonField[DensNum];
         ctx.fields[HIField] = g->BaryonField[HINum];
         ctx.fields[HeIField] = g->BaryonField[HeINum];
@@ -1480,6 +1522,9 @@ struct MorayTransportPhaseAccess {
           const int f_met = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
           const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
           const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+          ctx.f_metal = (f_met >= 0) ? static_cast<std::int16_t>(f_met) : -1;
+          ctx.f_sn_colour = (f_snc >= 0) ? static_cast<std::int16_t>(f_snc) : -1;
+          ctx.f_fuv_rate = (f_fuv >= 0) ? static_cast<std::int16_t>(f_fuv) : -1;
           ctx.metal = (f_met >= 0) ? g->BaryonField[f_met] : NULL;
           ctx.sn_colour = (f_snc >= 0) ? g->BaryonField[f_snc] : NULL;
           ctx.fuv_rate = (f_fuv >= 0) ? g->BaryonField[f_fuv] : NULL;
@@ -1488,6 +1533,9 @@ struct MorayTransportPhaseAccess {
         if (RadiationPressure) {
           int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
           g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+          ctx.f_rpres0 = static_cast<std::int16_t>(RPresNum1);
+          ctx.f_rpres1 = static_cast<std::int16_t>(RPresNum2);
+          ctx.f_rpres2 = static_cast<std::int16_t>(RPresNum3);
           ctx.rpres[0] = g->BaryonField[RPresNum1];
           ctx.rpres[1] = g->BaryonField[RPresNum2];
           ctx.rpres[2] = g->BaryonField[RPresNum3];
@@ -1495,6 +1543,7 @@ struct MorayTransportPhaseAccess {
         // Bind optional ray-segment diagnostic, H2-shielding, Compton, and H2II lookup fields.
         if (RadiativeTransferOutputRaySegments) {
           const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
+          ctx.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
           ctx.ray_segments = (rs_num >= 0) ? g->BaryonField[rs_num] : NULL;
         }
         if (RadiativeTransferH2ShieldType == 1) {
@@ -1658,12 +1707,16 @@ struct MorayTransportPhaseAccess {
     auto &ctrl_pack = gpu.ctrl_pack;
 
     // Step 1: Optional H2-shielding / Compton temperature flags (eager residency only when
-    // needed).
+    // needed). Parallelize across threads when lazy_baryons is true (no H2D/alloc occurs
+    // for already device-valid grids; only per-grid mutex state update).
     const bool need_h2sh_dev =
         (RadiativeTransferH2ShieldType == 1 && MorayCanComputeTempOnDevice());
     const bool need_comp_dev = (RadiationXRayComptonHeating && MorayCanComputeTempOnDevice());
     const bool lazy_baryons = !(need_h2sh_dev || need_comp_dev);
     grid_dev_ready.assign(static_cast<std::size_t>(total_grids), 0);
+#ifdef _OPENMP
+#pragma omp parallel for if (lazy_baryons && total_grids >= 64) schedule(static)
+#endif
     for (int fid = 0; fid < total_grids; fid++) {
       if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
         continue;
@@ -2037,11 +2090,15 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Step 5: Build compact RTDeviceGridCtx descriptors (geometry & dx0 on all total_grids).
-    h_dctx.assign(static_cast<std::size_t>(total_grids), enzo_rt::RTDeviceGridCtx{});
+    // Step 5: Build compact RTDeviceGridCtx descriptors in parallel (reusing field indices
+    // already resolved during parallel Phase 1 without repeating Identify* scans).
+    h_dctx.resize(static_cast<std::size_t>(total_grids));
+#ifdef _OPENMP
+#pragma omp parallel for if (total_grids >= 64) schedule(static)
+#endif
     for (int fid = 0; fid < total_grids; fid++) {
       const RTGridCtx &ctx = grid_ctx[fid];
-      enzo_rt::RTDeviceGridCtx &dc = h_dctx[fid];
+      enzo_rt::RTDeviceGridCtx dc{};
       dc.level = static_cast<std::int32_t>(ctx.level);
       dc.grid_num = static_cast<std::int32_t>(ctx.grid_num);
       dc.proc = static_cast<std::int32_t>(ctx.proc);
@@ -2067,8 +2124,10 @@ struct MorayTransportPhaseAccess {
       dc.Area_inv = ctx.Area_inv;
       dc.MinimumPhotonFlux = ctx.MinimumPhotonFlux;
       // Bind periodic flag, Tier-2 replica view, baryon slab, lazy marker, and aux pointers.
-      if (!ctx.is_local || !ctx.valid)
+      if (!ctx.is_local || !ctx.valid) {
+        h_dctx[fid] = dc;
         continue;
+      }
 
       grid *g = ctx.g;
       dc.periodic_allowed = (g->GravityBoundaryType != SubGridIsolated && nGrids0 == 1) ? 1 : 0;
@@ -2076,6 +2135,7 @@ struct MorayTransportPhaseAccess {
         if (!rt_overlay.BindSecondaryReplicaGPU(fid, dc)) {
           dc.valid = 0;
         }
+        h_dctx[fid] = dc;
         continue;
       }
 
@@ -2094,58 +2154,30 @@ struct MorayTransportPhaseAccess {
             reinterpret_cast<const Real *>(static_cast<char *>(d_aux_temp_slab) + comp_off[fid]);
       }
 
-      // Lookup baryon, species, and RT field indices stored as compact int16 slab offsets.
-      int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-      g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
-      int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-          H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-      g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                               H2IINum, DINum, DIINum, HDINum);
-      int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
-          kdissH2IINum = 0;
-      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                         kphHMNum, kdissH2IINum);
-
-      dc.f_dens = static_cast<std::int16_t>(DensNum);
-      dc.f_hi = static_cast<std::int16_t>(HINum);
-      dc.f_hei = static_cast<std::int16_t>(HeINum);
-      dc.f_heii = static_cast<std::int16_t>(HeIINum);
-      dc.f_h2i = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2INum) : -1;
-      dc.f_hii = static_cast<std::int16_t>(HIINum);
-      dc.f_hm = (MultiSpecies > 1) ? static_cast<std::int16_t>(HMNum) : -1;
-      dc.f_h2ii = (MultiSpecies > 1) ? static_cast<std::int16_t>(H2IINum) : -1;
-      dc.f_de = static_cast<std::int16_t>(DeNum);
-      dc.f_kph0 = static_cast<std::int16_t>(kphHINum);
-      dc.f_kph1 =
-          (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeINum) : -1;
-      dc.f_kph2 =
-          (RadiativeTransferHydrogenOnly == FALSE) ? static_cast<std::int16_t>(kphHeIINum) : -1;
-      dc.f_gamma = static_cast<std::int16_t>(gammaNum);
-      dc.f_kdissH2I =
-          (MultiSpecies > 1 && kdissH2INum >= 0) ? static_cast<std::int16_t>(kdissH2INum) : -1;
-      dc.f_kphHM = (MultiSpecies > 1 && kphHMNum >= 0) ? static_cast<std::int16_t>(kphHMNum) : -1;
-      dc.f_kdissH2II =
-          (MultiSpecies > 1 && kdissH2IINum >= 0) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
-      // Bind optional radiation-pressure, ray-segment diagnostic, and metal/FUV field indices.
-      if (RadiationPressure) {
-        int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
-        g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
-        dc.f_rpres0 = static_cast<std::int16_t>(RPresNum1);
-        dc.f_rpres1 = static_cast<std::int16_t>(RPresNum2);
-        dc.f_rpres2 = static_cast<std::int16_t>(RPresNum3);
-      }
-      if (RadiativeTransferOutputRaySegments) {
-        const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
-        dc.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
-      }
-      if (fuv_ray_active) {
-        const int f_met = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
-        const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
-        const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
-        dc.f_metal = (f_met >= 0) ? static_cast<std::int16_t>(f_met) : -1;
-        dc.f_sn_colour = (f_snc >= 0) ? static_cast<std::int16_t>(f_snc) : -1;
-        dc.f_fuv_rate = (f_fuv >= 0) ? static_cast<std::int16_t>(f_fuv) : -1;
-      }
+      dc.f_dens = ctx.f_dens;
+      dc.f_hi = ctx.f_hi;
+      dc.f_hei = ctx.f_hei;
+      dc.f_heii = ctx.f_heii;
+      dc.f_h2i = ctx.f_h2i;
+      dc.f_hii = ctx.f_hii;
+      dc.f_hm = ctx.f_hm;
+      dc.f_h2ii = ctx.f_h2ii;
+      dc.f_de = ctx.f_de;
+      dc.f_kph0 = ctx.f_kph0;
+      dc.f_kph1 = ctx.f_kph1;
+      dc.f_kph2 = ctx.f_kph2;
+      dc.f_gamma = ctx.f_gamma;
+      dc.f_kdissH2I = ctx.f_kdissH2I;
+      dc.f_kphHM = ctx.f_kphHM;
+      dc.f_kdissH2II = ctx.f_kdissH2II;
+      dc.f_rpres0 = ctx.f_rpres0;
+      dc.f_rpres1 = ctx.f_rpres1;
+      dc.f_rpres2 = ctx.f_rpres2;
+      dc.f_ray_seg = ctx.f_ray_seg;
+      dc.f_metal = ctx.f_metal;
+      dc.f_sn_colour = ctx.f_sn_colour;
+      dc.f_fuv_rate = ctx.f_fuv_rate;
+      h_dctx[fid] = dc;
     }
 
     // Step 6: Pack MorayStepParams + RTDeviceGridCtx[] into 1 pinned staging slab + 1 H2D.
@@ -2663,12 +2695,9 @@ struct MorayTransportPhaseAccess {
               std::memset(h_ss_hist_pinned, 0,
                           static_cast<std::size_t>(2 * ss_count) * sizeof(std::int32_t));
               ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
-              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_cur_q.d_view),
-                                                       static_cast<std::int32_t>(n_active),
-                                                       ss_count, d_ss_hist);
-              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
-                                                       gpu_paused_cnt, ss_count,
-                                                       d_ss_hist + ss_count);
+              enzo_rt::AccumulateSuperSourceHistPairDevice(
+                  enzo_rt::make_const_view(d_cur_q.d_view), static_cast<std::int32_t>(n_active),
+                  enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count, d_ss_hist);
               ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
               if (enzo::rt::ComputeEagerReadySuperSources(ss_table, h_ss_hist_pinned,
                                                           h_ss_hist_pinned + ss_count,

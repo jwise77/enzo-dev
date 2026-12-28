@@ -2160,40 +2160,105 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       }
 
       // Pass 2: 256-cell tiled 1/r^2 kernel reading from L1-resident d_unique proxy table.
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_toffs, n_gpu_grids, h_toffs.back(),
-          [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
-            const LWGridDesc gd = d_grids[grid_idx];
-            const int aidx = static_cast<int>(aidx_i32);
-            const int nact = gd.nx * gd.ny * gd.nz;
-            if (aidx < nact) {
-              int ii = 0, jj = 0, kk = 0;
-              enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
-              const std::size_t cell =
-                  enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
-              const std::int32_t cnt = d_proxy_cnts[grid_idx];
-              if (cnt == 0) {
-                if (gd.overwrite) {
-                  gd.d_kdiss[cell] = Real(0.0);
+      // When Real is float and dil_r2/kdr2 stay safely inside FP32 normal range, keep exact
+      // FLOAT coordinate differences (preventing L12 cancellation) and compute r2 & 1/r^2
+      // division in FP32 (~5x higher throughput than FP64 divide on sm_90).
+      double max_kdr2 = 0.0;
+      for (const auto &st : h_unique) {
+        if (st.kdr2 > max_kdr2) {
+          max_kdr2 = st.kdr2;
+        }
+      }
+      const bool use_fp32_div =
+          (sizeof(Real) == 4 && active_dil_r2 >= 1.0e-30 && active_dil_r2 <= 1.0e30 &&
+           max_kdr2 <= 1.0e30 && dw0 <= FLOAT(1.0e15) && dw1 <= FLOAT(1.0e15) &&
+           dw2 <= FLOAT(1.0e15));
+      if (use_fp32_div) {
+        const float dil_r2_f = static_cast<float>(active_dil_r2);
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, n_gpu_grids, h_toffs.back(),
+            [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
+              const LWGridDesc gd = d_grids[grid_idx];
+              const int aidx = static_cast<int>(aidx_i32);
+              const int nact = gd.nx * gd.ny * gd.nz;
+              if (aidx < nact) {
+                int ii = 0, jj = 0, kk = 0;
+                enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
+                const std::size_t cell =
+                    enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0,
+                                              gd.gd1);
+                const std::int32_t cnt = d_proxy_cnts[grid_idx];
+                if (cnt == 0) {
+                  if (gd.overwrite) {
+                    gd.d_kdiss[cell] = Real(0.0);
+                  }
+                } else {
+                  const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
+                  const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
+                  const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
+                  float acc = gd.overwrite ? 0.0f : static_cast<float>(gd.d_kdiss[cell]);
+                  const std::uint16_t *pids =
+                      d_proxy_ids +
+                      static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
+                  for (std::int32_t k = 0; k < cnt; ++k) {
+                    const LWStarDesc st = d_unique[pids[k]];
+                    FLOAT dx = enzo::abs(cx - st.px);
+                    FLOAT dy = enzo::abs(cy - st.py);
+                    FLOAT dz = enzo::abs(cz - st.pz);
+                    if (p0 && dw0 - dx < dx)
+                      dx = dw0 - dx;
+                    if (p1 && dw1 - dy < dy)
+                      dy = dw1 - dy;
+                    if (p2 && dw2 - dz < dz)
+                      dz = dw2 - dz;
+                    const float fx = static_cast<float>(dx);
+                    const float fy = static_cast<float>(dy);
+                    const float fz = static_cast<float>(dz);
+                    const float r2 = fx * fx + fy * fy + fz * fz;
+                    const float r2c = (r2 < dil_r2_f) ? dil_r2_f : r2;
+                    acc += static_cast<float>(st.kdr2) / r2c;
+                  }
+                  gd.d_kdiss[cell] = static_cast<Real>(acc);
                 }
-              } else {
-                const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
-                const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
-                const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
-                Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
-                const std::uint16_t *pids =
-                    d_proxy_ids +
-                    static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
-                for (std::int32_t k = 0; k < cnt; ++k) {
-                  const LWStarDesc st = d_unique[pids[k]];
-                  const double r2 = periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1,
-                                                        dw2, p0, p1, p2);
-                  acc += lw_inv_r2_contrib(st.kdr2, r2, active_dil_r2);
-                }
-                gd.d_kdiss[cell] = acc;
               }
-            }
-          });
+            });
+      } else {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, n_gpu_grids, h_toffs.back(),
+            [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
+              const LWGridDesc gd = d_grids[grid_idx];
+              const int aidx = static_cast<int>(aidx_i32);
+              const int nact = gd.nx * gd.ny * gd.nz;
+              if (aidx < nact) {
+                int ii = 0, jj = 0, kk = 0;
+                enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
+                const std::size_t cell =
+                    enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0,
+                                              gd.gd1);
+                const std::int32_t cnt = d_proxy_cnts[grid_idx];
+                if (cnt == 0) {
+                  if (gd.overwrite) {
+                    gd.d_kdiss[cell] = Real(0.0);
+                  }
+                } else {
+                  const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
+                  const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
+                  const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
+                  Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
+                  const std::uint16_t *pids =
+                      d_proxy_ids +
+                      static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
+                  for (std::int32_t k = 0; k < cnt; ++k) {
+                    const LWStarDesc st = d_unique[pids[k]];
+                    const double r2 = periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1,
+                                                          dw2, p0, p1, p2);
+                    acc += lw_inv_r2_contrib(st.kdr2, r2, active_dil_r2);
+                  }
+                  gd.d_kdiss[cell] = acc;
+                }
+              }
+            });
+      }
 
       enzo::device_pool::free_device_slab(d_proxy_cnts, pcnt_bytes);
       enzo::device_pool::free_device_slab(d_proxy_ids, pid_bytes);

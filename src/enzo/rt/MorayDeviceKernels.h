@@ -2408,7 +2408,11 @@ inline void RunMorayWavefrontStepDevice(
   }
 }
 
-// Pure-SPMD SuperSourceID histogram over a device photon queue (STACK: 0, LOCAL: 0).
+// Pure-SPMD SuperSourceID presence flag over a device photon queue (zero global atomics!).
+// Callers (`ComputeEagerReadySuperSources`, `ComputeFrontierReadySuperSources`, and MPI
+// `MPI_Allreduce(MPI_SUM)`) only test presence (`> 0` vs `== 0`), so a read-first idempotent
+// store `if (d_hist[sid] == 0) d_hist[sid] = 1` eliminates massive L2 atomic contention across
+// hundreds of thousands of rays colliding on ~100 SuperSource bins.
 inline void AccumulateSuperSourceHistDevice(PhotonSoAConstView q_v, std::int32_t n_rays,
                                             std::int32_t n_ss, std::int32_t *d_hist) {
   if (n_rays <= 0 || n_ss <= 0 || d_hist == nullptr)
@@ -2421,11 +2425,39 @@ inline void AccumulateSuperSourceHistDevice(PhotonSoAConstView q_v, std::int32_t
 #endif
   for (std::int32_t i = 0; i < n_rays; ++i) {
     const std::int32_t sid = d_ssid[i];
-    if (sid >= 0 && sid < n_ss) {
-#ifdef _OPENMP
-#pragma omp atomic update
+    if (sid >= 0 && sid < n_ss && d_hist[sid] == 0) {
+      d_hist[sid] = 1;
+    }
+  }
+}
+
+// Fused 2-queue SuperSourceID presence kernel (active into d_hist[0..n_ss-1], paused into
+// d_hist[n_ss..2*n_ss-1]) in a single GPU launch with zero global atomics.
+inline void AccumulateSuperSourceHistPairDevice(PhotonSoAConstView act_v, std::int32_t n_act,
+                                                PhotonSoAConstView pau_v, std::int32_t n_pau,
+                                                std::int32_t n_ss, std::int32_t *d_hist) {
+  const std::int32_t total = n_act + n_pau;
+  if (total <= 0 || n_ss <= 0 || d_hist == nullptr)
+    return;
+  const std::int32_t *d_act_sid = act_v.SuperSourceID;
+  const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_act_sid, d_pau_sid, d_hist) firstprivate(n_act, n_ss, total)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
 #endif
-      d_hist[sid] += 1;
+  for (std::int32_t i = 0; i < total; ++i) {
+    if (i < n_act) {
+      const std::int32_t sid = d_act_sid[i];
+      if (sid >= 0 && sid < n_ss && d_hist[sid] == 0) {
+        d_hist[sid] = 1;
+      }
+    } else {
+      const std::int32_t sid = d_pau_sid[i - n_act];
+      if (sid >= 0 && sid < n_ss && d_hist[n_ss + sid] == 0) {
+        d_hist[n_ss + sid] = 1;
+      }
     }
   }
 }
