@@ -2281,6 +2281,14 @@ struct PpmSweepTilePlan {
       fn(s6_256[step]);
     }
   }
+
+  void clear_slots() noexcept {
+    for_each_slot(MAX_DIMENSION, [](PpmTileSlot &s) noexcept {
+      s.host.clear();
+      s.slice = {};
+      s.dev = nullptr;
+    });
+  }
 };
 
 // Lightweight view of caller-provided per-grid arguments for a PPM_DE sub-batch.
@@ -2356,7 +2364,8 @@ struct PpmGpuDeviceContext {
   enzo::staging::StagingPack meta_pack;
   enzo::staging::Slice<std::int32_t> sl_err{};
   enzo::staging::Slice<std::int32_t> sl_fb{};
-  PpmSweepTilePlan tiles;
+  PpmSweepTilePlan &tiles;
+  explicit PpmGpuDeviceContext(PpmSweepTilePlan &t) noexcept : tiles(t) { tiles.clear_slots(); }
   enzo::ppm::PpmGridDesc *d_descs = nullptr;
   std::size_t *d_offs = nullptr;
   Real *d_cw = nullptr;
@@ -3410,15 +3419,17 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
     }
   }
 
-  auto build_box_toffs = [&](int dir, int prune0, int prune1, int lo_off, int hi_off,
-                             std::int32_t kTile) -> std::vector<std::int32_t> {
-    return enzo::batch::build_tile_offsets(
-        static_cast<std::size_t>(ng),
-        [&](std::size_t g) -> std::int32_t {
-          const PpmSubBox b = ppm_sweep_subbox(h_descs[g], dir, prune0, prune1, lo_off, hi_off);
-          return b.sz[0] * b.sz[1] * b.sz[2];
-        },
-        kTile);
+  auto fill_box_toffs = [&](std::vector<std::int32_t> &out, int dir, int prune0, int prune1,
+                            int lo_off, int hi_off, std::int32_t kTile) {
+    out.clear();
+    out.reserve(static_cast<std::size_t>(ng) + 1);
+    out.push_back(0);
+    for (int g = 0; g < ng; ++g) {
+      const PpmSubBox b =
+          ppm_sweep_subbox(h_descs[static_cast<std::size_t>(g)], dir, prune0, prune1, lo_off,
+                           hi_off);
+      enzo::batch::append_tile_offset(out, b.sz[0] * b.sz[1] * b.sz[2], kTile);
+    }
   };
   // Emit per-step tile prefix sums sized to active subboxes (plus 1/3-cell stencils).
   for (int step = 0; step < max_rank; ++step) {
@@ -3430,17 +3441,17 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
     const int prune1 = (ctx.can_prune_transverse && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
     const bool is_last_pruned = (ctx.can_prune_transverse && step == max_rank - 1);
     if (base_sp.cons_rec == 0 && ctx.all_unif_dir_arr[dir]) {
-      ctx.tiles.pad1_256[step].host = build_box_toffs(dir, prune0, prune1, -1, 1, 256);
+      fill_box_toffs(ctx.tiles.pad1_256[step].host, dir, prune0, prune1, -1, 1, 256);
     }
-    ctx.tiles.iface_128[step].host = build_box_toffs(dir, prune0, prune1, 0, 1, 128);
+    fill_box_toffs(ctx.tiles.iface_128[step].host, dir, prune0, prune1, 0, 1, 128);
     if (max_ncolors > 0 && ctx.all_unif_dir_arr[dir]) {
-      ctx.tiles.iface_256[step].host = build_box_toffs(dir, prune0, prune1, 0, 1, 256);
+      fill_box_toffs(ctx.tiles.iface_256[step].host, dir, prune0, prune1, 0, 1, 256);
     }
-    ctx.tiles.s5_128[step].host =
-        build_box_toffs(dir, prune0, prune1, is_last_pruned ? 0 : -3, is_last_pruned ? 0 : 3, 128);
+    fill_box_toffs(ctx.tiles.s5_128[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
+                   is_last_pruned ? 0 : 3, 128);
     if (base_sp.dual_energy == 1) {
-      ctx.tiles.s6_256[step].host = build_box_toffs(dir, prune0, prune1, is_last_pruned ? 0 : -3,
-                                                    is_last_pruned ? 0 : 3, 256);
+      fill_box_toffs(ctx.tiles.s6_256[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
+                     is_last_pruned ? 0 : 3, 256);
     }
   }
 
@@ -4964,7 +4975,8 @@ void launch_ppm_gpu_subgrid_flux_save(const PpmBatchHostPlan &plan, PpmGpuDevice
 
 // Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch.
 int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
-  PpmGpuDeviceContext ctx;
+  thread_local PpmSweepTilePlan s_tiles_cache;
+  PpmGpuDeviceContext ctx(s_tiles_cache);
   prepare_ppm_gpu_device_context(plan, ixyz, ctx);
   launch_ppm_gpu_initial_pressure(plan, ctx);
 

@@ -36,8 +36,10 @@
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ENZO_MORAY_INLINE __attribute__((always_inline)) inline
+#define ENZO_MORAY_NOINLINE __attribute__((noinline)) inline
 #else
 #define ENZO_MORAY_INLINE inline
+#define ENZO_MORAY_NOINLINE inline
 #endif
 
 #define ENZO_MORAY_SOA_FIELDS(X)       \
@@ -318,7 +320,7 @@ ENZO_MORAY_INLINE void DevicePushPhotonSlot(
 // adaptive ray split, dividing Photons equally (0.25x) across nested children ipix*4 + [0..3]
 // at level + 1 while copying position, time, spectrum, and source metadata verbatim. Sets
 // d_counters[kCntErr] = 3 on overflow; safe for concurrent SPMD host/device threads.
-ENZO_MORAY_INLINE void DevicePushSplitChildren(
+ENZO_MORAY_NOINLINE void DevicePushSplitChildren(
     const PhotonSoAView &nxt_v, std::int32_t next_cap, std::int32_t *d_counters, enzo::Real photons,
     enzo::Coord radius, enzo::Coord sx, enzo::Coord sy, enzo::Coord sz, std::int64_t ipix,
     std::int32_t level, std::int32_t type, enzo::Real energy, double xsec, enzo::Real col,
@@ -912,7 +914,7 @@ ENZO_MORAY_INLINE RegridPixelEval DeviceEvalRegridPixelVal(const MorayStepParams
 // Residency & Invariants:
 //   Pure-value device/host inline helper (zero address escapes, maxLOCAL = 0). Positions,
 //   radii, and cell widths are code length; cur_time is code time.
-ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(
+ENZO_MORAY_NOINLINE RegridResult DeviceRegridPausedVal(
     const RTDeviceGridCtx &ctx, const RTDeviceGridCtx *d_all_grid_ctx, const MorayStepParams &prm,
     std::int32_t cur_fid, std::int32_t sid, enzo::Coord sx, enzo::Coord sy, enzo::Coord sz,
     enzo::Coord radius, double dvx, double dvy, double dvz) noexcept {
@@ -1074,7 +1076,7 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(
 }
 
 // Single-grid overload of DeviceRegridPausedVal without cross-grid dx0 lookup (unit tests).
-ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
+ENZO_MORAY_NOINLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
                                                      const MorayStepParams &prm,
                                                      std::int32_t cur_fid, std::int32_t sid,
                                                      enzo::Coord sx, enzo::Coord sy, enzo::Coord sz,
@@ -2584,5 +2586,6 @@ inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int
 
 #undef ENZO_MORAY_SOA_FIELDS
 #undef ENZO_MORAY_INLINE
+#undef ENZO_MORAY_NOINLINE
 
 #endif  // ENZO_RT_MORAY_DEVICE_KERNELS_H_

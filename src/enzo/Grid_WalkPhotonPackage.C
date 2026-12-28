@@ -1347,6 +1347,61 @@ struct MorayTransportPhaseAccess {
         }
       }
 
+      // Pre-resolve common baryon/species/RT/rpres field indices once from the first
+      // primary local grid so 37k-grid parallel setup avoids 4x linear FieldType scans per grid.
+      struct RefRTFieldLayout {
+        bool valid = false;
+        int nbf = 0;
+        int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        int DensNum = -1, DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1;
+        int HMNum = -1, H2INum = -1, H2IINum = -1;
+        int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1;
+        int kdissH2INum = -1, kphHMNum = -1, kdissH2IINum = -1;
+        int RPresNum1 = -1, RPresNum2 = -1, RPresNum3 = -1;
+        int f_met = -1, f_snc = -1, f_fuv = -1, rs_num = -1;
+      };
+      RefRTFieldLayout ref_fl;
+      if (MultiSpecies >= 1) {
+        for (int fid : step.local_fids) {
+          const RTGridCtx &c0 = grid_ctx[fid];
+          grid *g0 = c0.g;
+          if (!c0.is_local || c0.is_secondary_replica || g0 == nullptr || g0->GridRank != 3 ||
+              g0->NumberOfBaryonFields <= 0 ||
+              g0->NumberOfBaryonFields > MAX_NUMBER_OF_BARYON_FIELDS) {
+            continue;
+          }
+          int GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+          if (g0->IdentifyPhysicalQuantities(ref_fl.DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
+                                             TENum) == FAIL) {
+            break;
+          }
+          int HeIIINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+          g0->IdentifySpeciesFields(ref_fl.DeNum, ref_fl.HINum, ref_fl.HIINum, ref_fl.HeINum,
+                                    ref_fl.HeIINum, HeIIINum, ref_fl.HMNum, ref_fl.H2INum,
+                                    ref_fl.H2IINum, DINum, DIINum, HDINum);
+          g0->IdentifyRadiativeTransferFields(ref_fl.kphHINum, ref_fl.gammaNum, ref_fl.kphHeINum,
+                                              ref_fl.kphHeIINum, ref_fl.kdissH2INum,
+                                              ref_fl.kphHMNum, ref_fl.kdissH2IINum);
+          if (fuv_ray_active) {
+            ref_fl.f_met = FindField(Metallicity, g0->FieldType, g0->NumberOfBaryonFields);
+            ref_fl.f_snc = FindField(SNColour, g0->FieldType, g0->NumberOfBaryonFields);
+            ref_fl.f_fuv = FindField(FUVRate, g0->FieldType, g0->NumberOfBaryonFields);
+          }
+          if (RadiationPressure) {
+            g0->IdentifyRadiationPressureFields(ref_fl.RPresNum1, ref_fl.RPresNum2,
+                                                ref_fl.RPresNum3);
+          }
+          if (RadiativeTransferOutputRaySegments) {
+            ref_fl.rs_num = FindField(RaySegments, g0->FieldType, g0->NumberOfBaryonFields);
+          }
+          ref_fl.nbf = g0->NumberOfBaryonFields;
+          std::memcpy(ref_fl.ft, g0->FieldType,
+                      static_cast<std::size_t>(ref_fl.nbf) * sizeof(int));
+          ref_fl.valid = true;
+          break;
+        }
+      }
+
       // Populate per-grid descriptors for all grids on GPU (for device RegridPaused and
       // SubgridMarkerDeviceCache) or local/replica grids only on CPU.
       auto populate_grid_ctx = [&](int fid, std::atomic<int> &ctx_err) {
@@ -1456,25 +1511,50 @@ struct MorayTransportPhaseAccess {
           return;
         }
 
-        // Resolve physical, species, and RT baryon field indices on primary local grids.
+        // Resolve physical, species, and RT baryon field indices on primary local grids
+        // (O(1) signature match against ref_fl avoids 4x linear FieldType scans on 37k grids).
         if (g->NumberOfBaryonFields == 0) {
           return;
         }
 
-        int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-        if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-            FAIL) {
-          ctx_err.store(1, std::memory_order_relaxed);
-          return;
-        }
-        int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-            H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-        g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                 H2IINum, DINum, DIINum, HDINum);
+        const bool use_ref =
+            (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
+             std::memcmp(g->FieldType, ref_fl.ft,
+                         static_cast<std::size_t>(ref_fl.nbf) * sizeof(int)) == 0);
+        int DensNum = 0, DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0;
+        int HMNum = 0, H2INum = 0, H2IINum = 0;
         int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0,
             kphHMNum = 0, kdissH2IINum = 0;
-        g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                           kphHMNum, kdissH2IINum);
+        if (use_ref) {
+          DensNum = ref_fl.DensNum;
+          DeNum = ref_fl.DeNum;
+          HINum = ref_fl.HINum;
+          HIINum = ref_fl.HIINum;
+          HeINum = ref_fl.HeINum;
+          HeIINum = ref_fl.HeIINum;
+          HMNum = ref_fl.HMNum;
+          H2INum = ref_fl.H2INum;
+          H2IINum = ref_fl.H2IINum;
+          kphHINum = ref_fl.kphHINum;
+          gammaNum = ref_fl.gammaNum;
+          kphHeINum = ref_fl.kphHeINum;
+          kphHeIINum = ref_fl.kphHeIINum;
+          kdissH2INum = ref_fl.kdissH2INum;
+          kphHMNum = ref_fl.kphHMNum;
+          kdissH2IINum = ref_fl.kdissH2IINum;
+        } else {
+          int GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+          if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
+              FAIL) {
+            ctx_err.store(1, std::memory_order_relaxed);
+            return;
+          }
+          int HeIIINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+          g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                   H2IINum, DINum, DIINum, HDINum);
+          g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                             kphHMNum, kdissH2IINum);
+        }
 
         // Bind read-only species pointers and rate/FUV/radiation-pressure output pointers.
         ctx.f_dens = static_cast<std::int16_t>(DensNum);
@@ -1519,9 +1599,12 @@ struct MorayTransportPhaseAccess {
         ctx.kdissH2II =
             (MultiSpecies > 1 && kdissH2IINum >= 0) ? g->BaryonField[kdissH2IINum] : NULL;
         if (fuv_ray_active) {
-          const int f_met = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
-          const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
-          const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+          const int f_met =
+              use_ref ? ref_fl.f_met : FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+          const int f_snc =
+              use_ref ? ref_fl.f_snc : FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+          const int f_fuv =
+              use_ref ? ref_fl.f_fuv : FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
           ctx.f_metal = (f_met >= 0) ? static_cast<std::int16_t>(f_met) : -1;
           ctx.f_sn_colour = (f_snc >= 0) ? static_cast<std::int16_t>(f_snc) : -1;
           ctx.f_fuv_rate = (f_fuv >= 0) ? static_cast<std::int16_t>(f_fuv) : -1;
@@ -1532,7 +1615,13 @@ struct MorayTransportPhaseAccess {
 
         if (RadiationPressure) {
           int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
-          g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+          if (use_ref) {
+            RPresNum1 = ref_fl.RPresNum1;
+            RPresNum2 = ref_fl.RPresNum2;
+            RPresNum3 = ref_fl.RPresNum3;
+          } else {
+            g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+          }
           ctx.f_rpres0 = static_cast<std::int16_t>(RPresNum1);
           ctx.f_rpres1 = static_cast<std::int16_t>(RPresNum2);
           ctx.f_rpres2 = static_cast<std::int16_t>(RPresNum3);
@@ -1542,7 +1631,8 @@ struct MorayTransportPhaseAccess {
         }
         // Bind optional ray-segment diagnostic, H2-shielding, Compton, and H2II lookup fields.
         if (RadiativeTransferOutputRaySegments) {
-          const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
+          const int rs_num =
+              use_ref ? ref_fl.rs_num : FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
           ctx.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
           ctx.ray_segments = (rs_num >= 0) ? g->BaryonField[rs_num] : NULL;
         }
