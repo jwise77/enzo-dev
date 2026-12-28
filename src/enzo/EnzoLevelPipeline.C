@@ -1058,13 +1058,17 @@ void blend_rk4_particle_accel_level(const Rk4LevelGravSnap &snap, Real w0, Real 
 //
 // Governing Discretization:
 //   Queries stage count and fractional evaluation time When via enzo::rk::rk_stage_weights
-//   for TimeStepping = 1..3. Under RK2 stage 1, RK2SecondStepBaryonDeposit directs baryon
-//   deposition to average BaryonField and OldBaryonField at the midpoint epoch.
+//   for TimeStepping = 1..4 (RK1, RK2, SSP-RK3, and SSP-RK(5,4)). Under RK2 stage 1,
+//   RK2SecondStepBaryonDeposit directs baryon deposition to average BaryonField and
+//   OldBaryonField at the midpoint epoch.
 //
 // Algorithm Steps:
-//   Step 1: Collect local grids/subgrid-flux tables and bind final-stage diffusion helper.
-//   Step 2: On stage 0, snapshot OldBaryonField, compute HP orders/SN list, zero subgrid
-//           fluxes in batch, execute SolveRK2_Batch(kFull), and run diffusion if final stage.
+//   Step 1: Collect local grids/subgrid-flux tables, bind synchronized CT positivity-fallback
+//           stage solver (`kDefer` -> MPI consensus -> `ExpandTouchingGridMask` ->
+//           `kRevertAndRetry` -> `FinalizeRK2_BatchStage`), and bind final-stage diffusion.
+//   Step 2: On stage 0, snapshot OldBaryonField, run lazy level-wide HP order + CT consensus
+//           when any grid has unset order (< 0), update SN list, zero subgrid fluxes in batch,
+//           execute the synchronized stage-0 RK solve, and run diffusion if final stage.
 //   Step 3: On stage > 0, guard RK2SecondStepBaryonDeposit and check reflecting BCs,
 //           stage gravity, and VRAM headroom (<= 50% free VRAM, 64 MiB floor) for overlap.
 //   Step 4: Run overlapped kInteriorOnly + SiblingHaloSession + kBoundaryAndUpdate, or
@@ -1159,6 +1163,9 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       return FAIL;
     }
     if (any_fail == 0) {
+      if (nloc > 0) {
+        grid::FinalizeRK2_BatchStage(loc_grids.data(), nloc, cur_stage);
+      }
       return SUCCESS;
     }
 
@@ -1214,6 +1221,9 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       }
     }
 #endif
+    if (fb_rc == SUCCESS && nloc > 0) {
+      grid::FinalizeRK2_BatchStage(loc_grids.data(), nloc, cur_stage);
+    }
     return fb_rc;
   };
   // Append ambipolar diffusion, resistivity, and viscosity only after the final RK stage.
@@ -1261,8 +1271,12 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       }
 #endif
       if (any_hp_unset) {
-        if (ComputeHPOrderAndCTConsensusForLevel(all_grids.data(), NumberOfGrids, MetaData) ==
-            FAIL) {
+        LevelHierarchyEntry *fine_level =
+            (LevelArray != nullptr && level >= 0 && level < MaximumRefinementLevel)
+                ? LevelArray[level + 1]
+                : nullptr;
+        if (ComputeHPOrderAndCTConsensusForLevel(all_grids.data(), NumberOfGrids, MetaData,
+                                                 fine_level) == FAIL) {
           return FAIL;
         }
       }

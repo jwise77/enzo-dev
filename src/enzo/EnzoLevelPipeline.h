@@ -42,7 +42,8 @@ void ExpandTouchingGridMask(grid *const *grids, int num_grids, const TopGridData
 }  // namespace enzo::amr
 
 int ComputeHPOrderAndCTConsensusForLevel(grid *const *grids, int num_grids,
-                                         const TopGridData *MetaData);
+                                         const TopGridData *MetaData,
+                                         LevelHierarchyEntry *fine_level = nullptr);
 
 namespace enzo::level {
 
