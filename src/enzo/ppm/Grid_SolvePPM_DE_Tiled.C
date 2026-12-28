@@ -4552,19 +4552,27 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   }
 
   /* Stage 3b: Race-free single-pass in-place HLL fallback.
-       Skipped cleanly whenever conservative flux-positivity check (sl_fb) is 0;
-       otherwise calls noinline fallback helper so normal cells run at minimal register pressure. */
+       On non-TwoShock solvers (e.g. HLLC) with small/medium batches (ntiles_s3 <= 1024, >95%
+       of AMR sweeps), Stage 4 does not depend on run_fb_stage, so gate Stage 3b on device via
+       d_fb_flag[0] (resetting d_fb_flag[0] = 0 in Stage 5) to eliminate blocking D2H/H2D syncs! */
+  const bool device_gated_fb =
+      (do_fb_stage && base_sp.riemann_solver != kPpmRiemannTwoShock && ntiles_s3 <= 1024);
   bool run_fb_stage = false;
-  if (do_fb_stage) {
+  if (do_fb_stage && !device_gated_fb) {
     run_fb_stage =
         (meta_pack.download_scalar(sl_fb, 0, enzo::target::FieldGroupIndex::kCount) != 0);
   }
-  if (run_fb_stage) {
-    meta_pack.zero_in(sl_fb);
-    meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
+  if (run_fb_stage || device_gated_fb) {
+    if (run_fb_stage) {
+      meta_pack.zero_in(sl_fb);
+      meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
+    }
     enzo::batch::for_each_tile_offsets_batch<128>(
         tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,
         [=](std::int32_t g, std::int32_t elem) noexcept {
+          if (device_gated_fb && d_fb_flag[0] == 0) {
+            return;
+          }
           const PpmGridDesc &gd = d_descs[g];
           const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
           int ix, iy, iz;
@@ -5027,6 +5035,7 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
   int *d_colnum = ctx.d_colnum;
   Real *d_ws = ctx.d_ws;
   std::int32_t *d_err_flag = ctx.d_err_flag;
+  std::int32_t *d_fb_flag_base = ctx.d_fb_flag_base;
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
   PpmSweepTilePlan &tiles = ctx.tiles;
 
@@ -5037,6 +5046,9 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
   enzo::batch::for_each_tile_offsets_batch<128>(
       tiles.s5_128[step].dev, static_cast<std::size_t>(ng), ntiles_s5,
       [=](std::int32_t g, std::int32_t elem) noexcept {
+        if (g == 0 && elem == 0 && d_fb_flag_base != nullptr) {
+          d_fb_flag_base[0] = 0;
+        }
         const PpmGridDesc &gd = d_descs[g];
         const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s5_lo_off, s5_hi_off);
         int ix, iy, iz;
