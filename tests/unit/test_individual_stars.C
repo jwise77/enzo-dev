@@ -2080,6 +2080,219 @@ void test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine() {
   delete g_root;
 }
 
+// ============================================================================
+// 9. IndividualStarTemperatureLimit Mass-Loading Cap & MultiSpecies Parity
+// ============================================================================
+void test_apply_temperature_limit_multispecies_conservation() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  meta.Time = Coord(0.0);
+  ComovingCoordinates = FALSE;
+  GlobalDensityUnits = Real(1.0e-27);
+  GlobalLengthUnits = Real(3.08567758e20);  // 100 pc
+  GlobalTimeUnits = Real(3.15576e13);       // 1 Myr
+  GlobalMassUnits =
+      static_cast<double>(GlobalDensityUnits) * std::pow(static_cast<double>(GlobalLengthUnits), 3);
+  NumberOfGhostZones = 3;
+
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = 1;
+  MultiSpecies = 2;
+  MultiMetals = 0;
+  Gamma = Real(5.0 / 3.0);
+  CoolData.HydrogenFractionByMass = Real(0.76);
+
+  // Parameter read/write round-trip check.
+  {
+    enzo::star::IndividualStarParams prt{};
+    check(enzo::star::ReadIndividualStarParam("IndividualStarTemperatureLimit = 1.0E8\n", prt) == 1,
+          "ReadIndividualStarParam parses IndividualStarTemperatureLimit");
+    check(enzo::star::ReadIndividualStarParam("IndividualStarTemperatureLimitFactor = 100.0\n",
+                                              prt) == 1,
+          "ReadIndividualStarParam parses IndividualStarTemperatureLimitFactor");
+    check(std::fabs(static_cast<double>(prt.temperature_limit) - 1.0e8) < 1.0 &&
+              std::fabs(static_cast<double>(prt.temperature_limit_factor) - 100.0) < 1.0e-6,
+          "Parsed temperature limit parameters match expected values");
+    std::FILE *tmpf = std::tmpfile();
+    check(tmpf != nullptr, "tmpfile opened for WriteIndividualStarParams round-trip");
+    if (tmpf != nullptr) {
+      enzo::star::WriteIndividualStarParams(tmpf, prt);
+      std::rewind(tmpf);
+      enzo::star::IndividualStarParams prt2{};
+      char line[MAX_LINE_LENGTH] = {};
+      while (std::fgets(line, sizeof(line), tmpf) != nullptr) {
+        enzo::star::ReadIndividualStarParam(line, prt2);
+      }
+      std::fclose(tmpf);
+      check(std::fabs(static_cast<double>(prt2.temperature_limit) - 1.0e8) < 1.0 &&
+                std::fabs(static_cast<double>(prt2.temperature_limit_factor) - 100.0) < 1.0e-6,
+            "WriteIndividualStarParams -> ReadIndividualStarParam round-trip preserves temperature "
+            "limit");
+    }
+  }
+
+  auto &params = enzo::star::GlobalIndividualStarParams();
+  params.reset_defaults();
+  params.temperature_limit = Real(1.0e8);
+  params.temperature_limit_factor = Real(100.0);
+
+  Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+  GetUnits(&du, &lu, &tu, &time_u, &vu, Coord(0.0));
+
+  enzo::init::FieldSchema schema;
+  schema.add_hydro(3, true, true);
+  schema.add_species(2);
+  schema.add_metals(true);
+
+  int dims[MAX_DIMENSION] = {4 + 2 * NumberOfGhostZones, 4 + 2 * NumberOfGhostZones,
+                             4 + 2 * NumberOfGhostZones};
+  Coord le[MAX_DIMENSION] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+  Coord re[MAX_DIMENSION] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+  grid gd;
+  gd.SetProcessorNumber(MyProcessorNumber);
+  gd.SetGridID(91);
+  gd.PrepareGrid(3, dims, le, re, 0);
+  gd.SetTime(Coord(0.0));
+  gd.SetTimeStep(Real(0.01));
+  gd.ApplyFieldSchema(schema);
+  gd.AllocateGrids();
+
+  const int f_d = gd.FindBaryonFieldIndex(Density);
+  const int f_te = gd.FindBaryonFieldIndex(TotalEnergy);
+  const int f_ge = gd.FindBaryonFieldIndex(InternalEnergy);
+  const int f_vx = gd.FindBaryonFieldIndex(Velocity1);
+  const int f_vy = gd.FindBaryonFieldIndex(Velocity2);
+  const int f_vz = gd.FindBaryonFieldIndex(Velocity3);
+  const int f_hi = gd.FindBaryonFieldIndex(HIDensity);
+  const int f_hii = gd.FindBaryonFieldIndex(HIIDensity);
+  const int f_hei = gd.FindBaryonFieldIndex(HeIDensity);
+  const int f_heii = gd.FindBaryonFieldIndex(HeIIDensity);
+  const int f_heiii = gd.FindBaryonFieldIndex(HeIIIDensity);
+  const int f_hm = gd.FindBaryonFieldIndex(HMDensity);
+  const int f_h2i = gd.FindBaryonFieldIndex(H2IDensity);
+  const int f_h2ii = gd.FindBaryonFieldIndex(H2IIDensity);
+  const int f_de = gd.FindBaryonFieldIndex(ElectronDensity);
+  const int f_z = gd.FindBaryonFieldIndex(Metallicity);
+
+  // Fully ionized Z = 0.02 plasma: HII = 0.7448*rho, HeIII = 0.2352*rho, De = HII + 0.5*HeIII.
+  const double f_hii_frac = 0.76 * 0.98;
+  const double f_heiii_frac = 0.24 * 0.98;
+  const double f_z_frac = 0.02;
+  const double f_de_frac = f_hii_frac + 0.5 * f_heiii_frac;
+  const double n_per_rho = f_hii_frac + 0.25 * f_heiii_frac + f_de_frac + f_z_frac / 16.0;
+
+  auto set_cell = [&](int idx, double rho_cgs, double temp_k, double vx, double vy, double vz) {
+    const double rho_code = rho_cgs / static_cast<double>(du);
+    const double ge_code =
+        temp_k * n_per_rho / ((static_cast<double>(Gamma) - 1.0) * static_cast<double>(tu));
+    const double te_code = ge_code + 0.5 * (vx * vx + vy * vy + vz * vz);
+    gd.AccessBaryonField(f_d)[idx] = static_cast<Real>(rho_code);
+    gd.AccessBaryonField(f_ge)[idx] = static_cast<Real>(ge_code);
+    gd.AccessBaryonField(f_te)[idx] = static_cast<Real>(te_code);
+    gd.AccessBaryonField(f_vx)[idx] = static_cast<Real>(vx);
+    gd.AccessBaryonField(f_vy)[idx] = static_cast<Real>(vy);
+    gd.AccessBaryonField(f_vz)[idx] = static_cast<Real>(vz);
+    gd.AccessBaryonField(f_hi)[idx] = Real(0.0);
+    gd.AccessBaryonField(f_hii)[idx] = static_cast<Real>(f_hii_frac * rho_code);
+    gd.AccessBaryonField(f_hei)[idx] = Real(0.0);
+    gd.AccessBaryonField(f_heii)[idx] = Real(0.0);
+    gd.AccessBaryonField(f_heiii)[idx] = static_cast<Real>(f_heiii_frac * rho_code);
+    gd.AccessBaryonField(f_hm)[idx] = Real(0.0);
+    gd.AccessBaryonField(f_h2i)[idx] = Real(0.0);
+    gd.AccessBaryonField(f_h2ii)[idx] = Real(0.0);
+    gd.AccessBaryonField(f_de)[idx] = static_cast<Real>(f_de_frac * rho_code);
+    gd.AccessBaryonField(f_z)[idx] = static_cast<Real>(f_z_frac * rho_code);
+  };
+
+  const int sz = gd.GetGridSize();
+  for (int c = 0; c < sz; ++c) {
+    set_cell(c, 5.0e-28, 1.0e6, 0.0, 0.0, 0.0);
+  }
+
+  const int nx = dims[0];
+  const int ny = dims[1];
+  const int cell_a = (4 * ny + 4) * nx + 4;  // diffuse hot: 5e-28 g/cm^3, 5e8 K -> capped!
+  const int cell_b = (4 * ny + 4) * nx + 5;  // dense hot:   5e-25 g/cm^3, 5e8 K -> untouched
+  const int cell_c = (4 * ny + 4) * nx + 6;  // diffuse warm: 5e-28 g/cm^3, 1e6 K -> untouched
+  set_cell(cell_a, 5.0e-28, 5.0e8, 3.0, -2.0, 1.5);
+  set_cell(cell_b, 5.0e-25, 5.0e8, 1.0, 0.5, -0.5);
+  set_cell(cell_c, 5.0e-28, 1.0e6, -1.0, 2.0, 0.25);
+
+  const double rho_a0 = static_cast<double>(gd.AccessBaryonField(f_d)[cell_a]);
+  const double px_a0 = rho_a0 * static_cast<double>(gd.AccessBaryonField(f_vx)[cell_a]);
+  const double py_a0 = rho_a0 * static_cast<double>(gd.AccessBaryonField(f_vy)[cell_a]);
+  const double pz_a0 = rho_a0 * static_cast<double>(gd.AccessBaryonField(f_vz)[cell_a]);
+  const double eth_a0 = rho_a0 * static_cast<double>(gd.AccessBaryonField(f_ge)[cell_a]);
+  const Real z_a0 = gd.AccessBaryonField(f_z)[cell_a];
+  const Real rho_b0 = gd.AccessBaryonField(f_d)[cell_b];
+  const Real ge_b0 = gd.AccessBaryonField(f_ge)[cell_b];
+  const Real rho_c0 = gd.AccessBaryonField(f_d)[cell_c];
+  const Real ge_c0 = gd.AccessBaryonField(f_ge)[cell_c];
+
+  check(gd.ApplyTemperatureLimit() == SUCCESS, "ApplyTemperatureLimit succeeds on MultiSpecies=2");
+
+  std::vector<Real> temp_after(static_cast<std::size_t>(sz), Real(0.0));
+  check(gd.ComputeTemperatureField(temp_after.data()) == SUCCESS,
+        "ComputeTemperatureField succeeds after ApplyTemperatureLimit");
+
+  const double rho_a1 = static_cast<double>(gd.AccessBaryonField(f_d)[cell_a]);
+  const double vx_a1 = static_cast<double>(gd.AccessBaryonField(f_vx)[cell_a]);
+  const double vy_a1 = static_cast<double>(gd.AccessBaryonField(f_vy)[cell_a]);
+  const double vz_a1 = static_cast<double>(gd.AccessBaryonField(f_vz)[cell_a]);
+  const double ge_a1 = static_cast<double>(gd.AccessBaryonField(f_ge)[cell_a]);
+  const double te_a1 = static_cast<double>(gd.AccessBaryonField(f_te)[cell_a]);
+  const double t_a1 = static_cast<double>(temp_after[static_cast<std::size_t>(cell_a)]);
+  const double tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+
+  check(t_a1 <= 1.00001e8 && t_a1 > 0.9e8,
+        "ApplyTemperatureLimit reduces MultiSpecies diffuse hot cell to <= 1e8 K in one pass");
+  check(std::fabs(rho_a1 * vx_a1 - px_a0) / std::fabs(px_a0) < tol &&
+            std::fabs(rho_a1 * vy_a1 - py_a0) / std::fabs(py_a0) < tol &&
+            std::fabs(rho_a1 * vz_a1 - pz_a0) / std::fabs(pz_a0) < tol,
+        "ApplyTemperatureLimit conserves 3D cell momentum");
+  check(std::fabs(rho_a1 * ge_a1 - eth_a0) / eth_a0 < tol,
+        "ApplyTemperatureLimit conserves volumetric thermal energy");
+  const double te_expected = ge_a1 + 0.5 * (vx_a1 * vx_a1 + vy_a1 * vy_a1 + vz_a1 * vz_a1);
+  check(std::fabs(te_a1 - te_expected) / te_expected < tol,
+        "ApplyTemperatureLimit keeps TotalEnergy == GasEnergy + 0.5*v^2");
+  check(gd.AccessBaryonField(f_z)[cell_a] == z_a0,
+        "ApplyTemperatureLimit leaves metal density bit-identical (zero metal creation)");
+
+  const double sum_species_a1 = static_cast<double>(gd.AccessBaryonField(f_hi)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_hii)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_hei)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_heii)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_heiii)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_hm)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_h2i)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_h2ii)[cell_a]) +
+                                static_cast<double>(gd.AccessBaryonField(f_z)[cell_a]);
+  const double de_expected = static_cast<double>(gd.AccessBaryonField(f_hii)[cell_a]) +
+                             0.25 * static_cast<double>(gd.AccessBaryonField(f_heii)[cell_a]) +
+                             0.5 * static_cast<double>(gd.AccessBaryonField(f_heiii)[cell_a]);
+  check(std::fabs(sum_species_a1 - rho_a1) / rho_a1 < tol,
+        "ApplyTemperatureLimit preserves rho_H + rho_He + rho_Z == rho_new");
+  check(std::fabs(static_cast<double>(gd.AccessBaryonField(f_de)[cell_a]) - de_expected) /
+                de_expected <
+            tol,
+        "ApplyTemperatureLimit preserves electron charge neutrality");
+
+  // Second call must be an idempotent no-op.
+  check(gd.ApplyTemperatureLimit() == SUCCESS, "Second ApplyTemperatureLimit call succeeds");
+  check(std::fabs(static_cast<double>(gd.AccessBaryonField(f_d)[cell_a]) - rho_a1) == 0.0,
+        "ApplyTemperatureLimit is idempotent on a second call");
+
+  // Dense hot cell B and diffuse warm cell C must remain untouched.
+  check(gd.AccessBaryonField(f_d)[cell_b] == rho_b0 && gd.AccessBaryonField(f_ge)[cell_b] == ge_b0,
+        "ApplyTemperatureLimit leaves dense (> 1e-26 g/cm^3) hot cell untouched");
+  check(gd.AccessBaryonField(f_d)[cell_c] == rho_c0 && gd.AccessBaryonField(f_ge)[cell_c] == ge_c0,
+        "ApplyTemperatureLimit leaves warm (< 1e8 K) diffuse cell untouched");
+
+  SetDefaultGlobalValues(meta);
+  params.reset_defaults();
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -2103,6 +2316,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_individual_star_maker_on_grid();
   test_wd_mass_conservation_and_maker_rng_decorrelation();
   test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine();
+  test_apply_temperature_limit_multispecies_conservation();
 
   int global_failures = g_failures;
 #ifdef USE_MPI

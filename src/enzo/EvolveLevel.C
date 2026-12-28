@@ -117,6 +117,7 @@
 #include "lb/EnzoCostModel.h"
 #include "mctp/RankMCTracerStore.h"
 #include "mpi/EnzoMpiCollectives.h"
+#include "star/IndividualStarParams.h"
 #include "EvolveLevelHelpers.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
@@ -468,6 +469,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         enzo_omp::ScopedProfile prof_dt(enzo_omp::PROF_EL_DT, level);
         SetLevelTimeStep(Grids, NumberOfGrids, level, &dtThisLevelSoFar[level], &dtThisLevel[level],
                          dtLevelAbove);
+      }
+
+      if (enzo::star::GlobalIndividualStarParams().temperature_limit > static_cast<Real>(0)) {
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          if (Grids[grid1]->GridData->ApplyTemperatureLimit() == FAIL) {
+            ENZO_FAIL("Error in grid->ApplyTemperatureLimit.\n");
+          }
+        }
       }
 
       TimeSinceRebuildHierarchy[level] += dtThisLevel[level];
@@ -1042,6 +1051,15 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
 
+      // Cap extreme diffuse hot feedback bubble temperatures before descending to finer levels.
+      if (enzo::star::GlobalIndividualStarParams().temperature_limit > static_cast<Real>(0)) {
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          if (Grids[grid1]->GridData->ApplyTemperatureLimit() == FAIL) {
+            ENZO_FAIL("Error in grid->ApplyTemperatureLimit.\n");
+          }
+        }
+      }
+
       if (diag_on && CheckpointRestart == FALSE) {
         const double diag_step_tot = diag_step_timer.elapsed();
         const auto &topo = enzo::topo::DiscoverHardwareTopology(0, 0, 0, false);
@@ -1111,6 +1129,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     } else {  // CheckpointRestart
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
+      if (enzo::star::GlobalIndividualStarParams().temperature_limit > static_cast<Real>(0)) {
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          if (Grids[grid1]->GridData->ApplyTemperatureLimit() == FAIL) {
+            ENZO_FAIL("Error in grid->ApplyTemperatureLimit.\n");
+          }
+        }
+      }
     }
 
     // Step 6: Spill coarser ancestor (`level - 1`) old slabs to host RAM under

@@ -746,6 +746,7 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Baryons: compute the temperature. */
 
   int ComputeTemperatureField(Real *temperature, int IncludeCRs = 0);
+  int ApplyTemperatureLimit();
 
   /* Baryons: compute the temperature at the requested time using
    Gadget equilibrium cooling. */
