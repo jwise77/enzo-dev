@@ -253,6 +253,9 @@ struct MorayStepParams {
   std::int32_t RadiationFieldType = 0;
   std::int32_t geo_correction = 1;
 
+  static constexpr int kMaxMorayLevels = 64;
+  enzo::Real level_min_flux[kMaxMorayLevels] = {};
+
   HealpixRayTableDeviceView ray_table;
   SuperSourceDeviceView ss_table;
 };
@@ -1581,7 +1584,9 @@ inline void RunMorayWavefrontHIOnlyDevice(
         break;
       }
 
-      d_grid_touched[cur_fid] = 1;
+      if (d_grid_touched[cur_fid] == 0) {
+        d_grid_touched[cur_fid] = 1;
+      }
 
       // Scalar-register Amanatides-Woo 3D DDA state
       DeviceDDAState dda = DeviceInitDDAStateVal(ctx, loc, dx_dir, dy_dir, dz_dir, iux, iuy, iuz,
@@ -1592,6 +1597,12 @@ inline void RunMorayWavefrontHIOnlyDevice(
           can_split ? enzo::min(prm.SplitWithinRadius, static_cast<enzo::Coord>(ctx.dx0) *
                                                            prm.ray_table.split_unit_factor[r_lvl])
                     : HugeRayDist();
+      const enzo::Real min_flux =
+          (ctx.level >= 0 && ctx.level < MorayStepParams::kMaxMorayLevels &&
+           prm.level_min_flux[ctx.level] > enzo::Real(0))
+              ? prm.level_min_flux[ctx.level]
+              : ctx.MinimumPhotonFlux;
+      const enzo::Real min_flux_area_inv = static_cast<enzo::Real>(min_flux * ctx.Area_inv);
 
       enzo::Real *const slab = ctx.d_baryon_slab;
       const std::int64_t fs = ctx.field_stride;
@@ -1669,7 +1680,7 @@ inline void RunMorayWavefrontHIOnlyDevice(
 
           // Retire ray on flux floor, optical-depth cutoff, or end of WalkEndTime window.
           const enzo::Real sa = static_cast<enzo::Real>(s_face * s_face * rd.omega);
-          if (r_phot < ctx.MinimumPhotonFlux * (sa * ctx.Area_inv) || r_col > tau_del) {
+          if (r_phot < min_flux_area_inv * sa || r_col > tau_del) {
             alive = false;
             break;
           }
@@ -1984,7 +1995,9 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
         break;
       }
 
-      d_grid_touched[cur_fid] = 1;
+      if (d_grid_touched[cur_fid] == 0) {
+        d_grid_touched[cur_fid] = 1;
+      }
       [[maybe_unused]] bool kdiss_marked = false;
 
       // Initialize register-resident DDA state, adaptive split radius, and rad-pressure factor.
@@ -1996,12 +2009,22 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
           can_split ? enzo::min(prm.SplitWithinRadius, static_cast<enzo::Coord>(ctx.dx0) *
                                                            prm.ray_table.split_unit_factor[r_lvl])
                     : HugeRayDist();
-      const double rp_scale =
+      const enzo::Real min_flux =
+          (ctx.level >= 0 && ctx.level < MorayStepParams::kMaxMorayLevels &&
+           prm.level_min_flux[ctx.level] > enzo::Real(0))
+              ? prm.level_min_flux[ctx.level]
+              : ctx.MinimumPhotonFlux;
+      const enzo::Real min_flux_area_inv = static_cast<enzo::Real>(min_flux * ctx.Area_inv);
+      const enzo::Real rp_scale_f =
           prm.RadiationPressure
-              ? (erg_eV * static_cast<double>(f1) * static_cast<double>(ctx.Volume_inv) *
-                 static_cast<double>(prm.RadiationPressureScale) * static_cast<double>(r_energy) /
-                 prm.rp_unit_denom)
-              : 0.0;
+              ? static_cast<enzo::Real>(erg_eV * static_cast<double>(f1) *
+                                        static_cast<double>(ctx.Volume_inv) *
+                                        static_cast<double>(prm.RadiationPressureScale) *
+                                        static_cast<double>(r_energy) / prm.rp_unit_denom)
+              : enzo::Real(0.0);
+      const enzo::Real rpx_f = rp_scale_f * static_cast<enzo::Real>(rd.dir_vec[0]);
+      const enzo::Real rpy_f = rp_scale_f * static_cast<enzo::Real>(rd.dir_vec[1]);
+      const enzo::Real rpz_f = rp_scale_f * static_cast<enzo::Real>(rd.dir_vec[2]);
 
       enzo::Real *const slab = ctx.d_baryon_slab;
       const std::int64_t fs = ctx.field_stride;
@@ -2320,15 +2343,15 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
 
           if (prm.RadiationPressure && dP > enzo::Coord(0.0) && oldr >= r_sdiff &&
               ctx.f_rpres0 >= 0) {
-            const double rpb =
-                (rp_scale * static_cast<double>(dP)) /
-                static_cast<double>(slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx]);
+            const enzo::Real rpb =
+                static_cast<enzo::Real>(dP) /
+                slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx];
             DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres0) * fs + cidx],
-                            static_cast<enzo::Real>(rpb * rd.dir_vec[0]));
+                            rpb * rpx_f);
             DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres1) * fs + cidx],
-                            static_cast<enzo::Real>(rpb * rd.dir_vec[1]));
+                            rpb * rpy_f);
             DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres2) * fs + cidx],
-                            static_cast<enzo::Real>(rpb * rd.dir_vec[2]));
+                            rpb * rpz_f);
           }
 
           if (ctx.f_ray_seg >= 0) {
@@ -2370,7 +2393,7 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
 
           // Retire ray on flux floor, optical depth, UV background, or WalkEndTime cutoff.
           const enzo::Real sa = static_cast<enzo::Real>(s_face * s_face * rd.omega);
-          if (r_phot < ctx.MinimumPhotonFlux * (sa * ctx.Area_inv) || r_col > tau_del) {
+          if (r_phot < min_flux_area_inv * sa || r_col > tau_del) {
             alive = false;
             break;
           }

@@ -1337,13 +1337,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           }
         }
       }
-      if (use_host_pot_plan) {
-        pot_plan_ptr = &enzo::grav::GetCachedHostLevelPotentialExchangePlan(
-            level, Grids, NumberOfGrids, SiblingList, MetaData);
-      } else {
-        enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
-                                                    local_gpu_pot_plan, true);
-      }
+      pot_plan_ptr = &enzo::grav::GetCachedLevelPotentialExchangePlan(
+          level, Grids, NumberOfGrids, SiblingList, MetaData, use_gpu_pot_plan);
     }
     enzo::grav::LevelPotentialExchangePlan &pot_plan = *pot_plan_ptr;
     const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&

@@ -200,6 +200,10 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      LevelPotentialExchangePlan &plan, bool use_gpu = true);
 
+LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(
+    int level, HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList *SiblingList,
+    TopGridData *MetaData, bool use_gpu);
+
 LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
     int level, HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList *SiblingList,
     TopGridData *MetaData);

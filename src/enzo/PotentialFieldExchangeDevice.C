@@ -509,10 +509,10 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                      plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
 }
 
-LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
+LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(
     int level, HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList *SiblingList,
-    TopGridData *MetaData) {
-  struct CachedHostPotPlan {
+    TopGridData *MetaData, bool use_gpu) {
+  struct CachedPotPlan {
     bool valid = false;
     int num_grids = 0;
     int bc[6] = {};
@@ -523,9 +523,14 @@ LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
     std::vector<int> gdims;
     LevelPotentialExchangePlan plan;
   };
-  static CachedHostPotPlan cache[MAX_DEPTH_OF_HIERARCHY];
+  static CachedPotPlan cache[2][MAX_DEPTH_OF_HIERARCHY];
+  const int mode_slot = use_gpu ? 1 : 0;
   const int slot = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level : 0;
-  CachedHostPotPlan &entry = cache[slot];
+  CachedPotPlan &entry = cache[mode_slot][slot];
+
+  auto get_pot_ptr = [use_gpu](grid *g) noexcept -> Real * {
+    return use_gpu ? g->GetDevicePotentialField() : g->GetPotentialFieldHost();
+  };
 
   bool hit = (entry.valid && entry.num_grids == NumberOfGrids && MetaData != nullptr &&
               Grids != nullptr && SiblingList != nullptr && MetaData->TopGridRank == 3);
@@ -553,59 +558,86 @@ LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
       }
     }
   }
+  bool ptrs_ok = false;
+  bool any_ptr_changed = false;
   if (hit) {
     LevelPotentialExchangePlan &p = entry.plan;
     if (p.local_dests.size() == p.local_dest_grids.size() &&
         p.local_overlaps.size() == p.local_overlap_src_grids.size() &&
         p.send_faces.size() == p.send_face_src_grids.size() &&
         p.recv_dests.size() == p.recv_dest_grids.size()) {
-      bool ptrs_ok = true;
+      ptrs_ok = true;
       for (std::size_t i = 0; i < p.local_dests.size(); ++i) {
-        Real *ptr = p.local_dest_grids[i]->GetPotentialFieldHost();
+        Real *ptr = get_pot_ptr(p.local_dest_grids[i]);
         if (ptr == nullptr) {
           ptrs_ok = false;
           break;
         }
-        p.local_dests[i].d_dst = ptr;
+        if (p.local_dests[i].d_dst != ptr) {
+          p.local_dests[i].d_dst = ptr;
+          any_ptr_changed = true;
+        }
       }
       if (ptrs_ok) {
         for (std::size_t i = 0; i < p.local_overlaps.size(); ++i) {
-          Real *ptr = p.local_overlap_src_grids[i]->GetPotentialFieldHost();
+          Real *ptr = get_pot_ptr(p.local_overlap_src_grids[i]);
           if (ptr == nullptr) {
             ptrs_ok = false;
             break;
           }
-          p.local_overlaps[i].d_src = ptr;
+          if (p.local_overlaps[i].d_src != ptr) {
+            p.local_overlaps[i].d_src = ptr;
+            any_ptr_changed = true;
+          }
         }
       }
       if (ptrs_ok) {
         for (std::size_t i = 0; i < p.send_faces.size(); ++i) {
-          Real *ptr = p.send_face_src_grids[i]->GetPotentialFieldHost();
+          Real *ptr = get_pot_ptr(p.send_face_src_grids[i]);
           if (ptr == nullptr) {
             ptrs_ok = false;
             break;
           }
-          p.send_faces[i].d_src = ptr;
+          if (p.send_faces[i].d_src != ptr) {
+            p.send_faces[i].d_src = ptr;
+            any_ptr_changed = true;
+          }
         }
       }
       if (ptrs_ok) {
         for (std::size_t i = 0; i < p.recv_dests.size(); ++i) {
-          Real *ptr = p.recv_dest_grids[i]->GetPotentialFieldHost();
+          Real *ptr = get_pot_ptr(p.recv_dest_grids[i]);
           if (ptr == nullptr) {
             ptrs_ok = false;
             break;
           }
-          p.recv_dests[i].d_dst = ptr;
+          if (p.recv_dests[i].d_dst != ptr) {
+            p.recv_dests[i].d_dst = ptr;
+            any_ptr_changed = true;
+          }
         }
-      }
-      if (ptrs_ok) {
-        return p;
       }
     }
   }
+  bool cache_hit = hit && ptrs_ok;
+#ifdef USE_MPI
+  // Keep multi-rank GPU rebuilds collective since BuildLevelPotentialExchangePlan
+  // executes MPI_Allreduce on global_xrank_overlaps when use_gpu && NumberOfProcessors > 1.
+  if (use_gpu && NumberOfProcessors > 1) {
+    int all_hit = cache_hit ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &all_hit, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    cache_hit = (all_hit != 0);
+  }
+#endif
+  if (cache_hit) {
+    if (any_ptr_changed && entry.plan.dev_cache != nullptr) {
+      delete entry.plan.dev_cache;
+      entry.plan.dev_cache = nullptr;
+    }
+    return entry.plan;
+  }
 
-  BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan,
-                                  /*use_gpu=*/false);
+  BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan, use_gpu);
   entry.valid = (MetaData != nullptr && Grids != nullptr && SiblingList != nullptr &&
                  NumberOfGrids > 0 && MetaData->TopGridRank == 3);
   entry.num_grids = NumberOfGrids;
@@ -633,6 +665,13 @@ LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
     }
   }
   return entry.plan;
+}
+
+LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
+    int level, HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList *SiblingList,
+    TopGridData *MetaData) {
+  return GetCachedLevelPotentialExchangePlan(level, Grids, NumberOfGrids, SiblingList, MetaData,
+                                             /*use_gpu=*/false);
 }
 
 /*

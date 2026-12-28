@@ -662,6 +662,7 @@ struct SubgridMarkerDeviceCache {
   LevelCache levels[MAX_DEPTH_OF_HIERARCHY];
   int fid_start[MAX_DEPTH_OF_HIERARCHY] = {};
   int total_grids_cached = 0;
+  std::uint64_t step_sig = 0;
 
   void Release() noexcept {
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l)
@@ -736,6 +737,14 @@ struct SubgridMarkerDeviceCache {
       lc.cached_sig = sig;
       lc.cached_dev = dev;
     }
+
+    std::uint64_t csig = mix_u64(0x9e3779b97f4a7c15ull, static_cast<std::uint64_t>(total_grids));
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      csig = mix_u64(csig, static_cast<std::uint64_t>(nGrids[l]));
+      csig = mix_u64(csig, levels[l].cached_epoch);
+      csig = mix_u64(csig, levels[l].cached_sig);
+    }
+    step_sig = csig;
   }
 
   // Read-only cache lookup for flat grid fid's SubgridMarkerFlatID device state and
@@ -937,6 +946,7 @@ struct MorayTransportStepCtx {
   FLOAT SplitWithinRadius = FLOAT(2.0);
   Real DomainWidth[MAX_DIMENSION] = {};
   double rp_unit_denom = 1.0;
+  Real level_min_flux[MAX_DEPTH_OF_HIERARCHY] = {};
 
   // Feature flags and sparse tile accumulator slot layout.
   bool track_ifront = false;
@@ -1029,6 +1039,9 @@ struct MorayGpuTransportState {
   enzo::staging::Slice<enzo_rt::RTDeviceGridCtx> sl_dctx{};
   enzo_rt::MorayStepParams *d_prm = nullptr;
   enzo_rt::RTDeviceGridCtx *d_grid_ctx = nullptr;
+  enzo_rt::RTDeviceGridCtx *h_dctx_pinned_cache = nullptr;
+  bool using_cached_dctx = false;
+  bool track_ray_seg = true;
 
   enzo::staging::StagingPack ctrl_pack;
   enzo::staging::Slice<std::int32_t> sl_cnt{};
@@ -1262,6 +1275,7 @@ struct MorayTransportPhaseAccess {
                     : MinimumMassForRefinement[gmethod] *
                           enzo::pow(RefineBy, lvl * MinimumMassForRefinementLevelExponent[gmethod]);
       level_min_flux[lvl] = mf * flux_scale;
+      step.level_min_flux[lvl] = level_min_flux[lvl];
     }
 
     // Step 4: Flatten all global grids (local + remote) and precompute RTGridCtx once.
@@ -1881,6 +1895,10 @@ struct MorayTransportPhaseAccess {
 #endif
     prm.ray_table =
         enzo_rt::HealpixRayTableDeviceCache::Instance().EnsureOnDevice(ray_table, RaysPerCell);
+    for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY && lvl < enzo_rt::MorayStepParams::kMaxMorayLevels;
+         ++lvl) {
+      prm.level_min_flux[lvl] = step.level_min_flux[lvl];
+    }
 
     // Step 3: Cached or one-shot SuperSourceTable device view (0 H2D bytes on substeps 2..K_sub!)
     d_ss_slab = nullptr;
@@ -2179,15 +2197,50 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Step 5: Build compact RTDeviceGridCtx descriptors in parallel (reusing field indices
-    // already resolved during parallel Phase 1 without repeating Identify* scans).
-    h_dctx.resize(static_cast<std::size_t>(total_grids));
-#ifdef _OPENMP
-#pragma omp parallel for if (total_grids >= 64) schedule(static)
-#endif
-    for (int fid = 0; fid < total_grids; fid++) {
+    // Step 5 & 6: Persistent VRAM-resident RTDeviceGridCtx cache keyed by hierarchy epoch &
+    // topology signature. Avoids rebuilding and uploading ~12 MiB of descriptors across 37k grids
+    // on every RT substep when only MorayStepParams (and rare newly activated grids) change.
+    struct MorayDeviceGridCtxCache {
+      int cached_dev = -1;
+      int cached_total_grids = 0;
+      int cached_nGrids0 = 0;
+      std::uint64_t cached_sig = 0;
+      std::size_t slab_bytes = 0;
+      void *d_slab = nullptr;
+      void *h_slab = nullptr;
+      ~MorayDeviceGridCtxCache() = default;
+
+      void Release() noexcept {
+        if (d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(d_slab, slab_bytes);
+          d_slab = nullptr;
+        }
+        if (h_slab != nullptr) {
+          enzo::device_pool::free_host_slab(h_slab, slab_bytes);
+          h_slab = nullptr;
+        }
+        slab_bytes = 0;
+        cached_dev = -1;
+        cached_total_grids = 0;
+        cached_nGrids0 = 0;
+        cached_sig = 0;
+      }
+    };
+    static MorayDeviceGridCtxCache g_dctx_cache;
+
+    const bool can_cache_dctx =
+        (!step.overlay_active && d_ifront_slab == nullptr && d_aux_temp_slab == nullptr &&
+         total_grids > 0);
+    const int cur_dev = enzo::target::target_device();
+    const bool dctx_cache_hit =
+        (can_cache_dctx && g_dctx_cache.d_slab != nullptr && g_dctx_cache.h_slab != nullptr &&
+         g_dctx_cache.cached_dev == cur_dev && g_dctx_cache.cached_total_grids == total_grids &&
+         g_dctx_cache.cached_nGrids0 == nGrids0 &&
+         g_dctx_cache.cached_sig == g_sm_cache.step_sig);
+
+    auto populate_dctx_entry = [&](int fid, enzo_rt::RTDeviceGridCtx &dc) {
       const RTGridCtx &ctx = grid_ctx[fid];
-      enzo_rt::RTDeviceGridCtx dc{};
+      dc = enzo_rt::RTDeviceGridCtx{};
       dc.level = static_cast<std::int32_t>(ctx.level);
       dc.grid_num = static_cast<std::int32_t>(ctx.grid_num);
       dc.proc = static_cast<std::int32_t>(ctx.proc);
@@ -2212,10 +2265,8 @@ struct MorayTransportPhaseAccess {
       dc.Volume_inv = ctx.Volume_inv;
       dc.Area_inv = ctx.Area_inv;
       dc.MinimumPhotonFlux = ctx.MinimumPhotonFlux;
-      // Bind periodic flag, Tier-2 replica view, baryon slab, lazy marker, and aux pointers.
       if (!ctx.is_local || !ctx.valid) {
-        h_dctx[fid] = dc;
-        continue;
+        return;
       }
 
       grid *g = ctx.g;
@@ -2224,8 +2275,7 @@ struct MorayTransportPhaseAccess {
         if (!rt_overlay.BindSecondaryReplicaGPU(fid, dc)) {
           dc.valid = 0;
         }
-        h_dctx[fid] = dc;
-        continue;
+        return;
       }
 
       dc.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
@@ -2266,25 +2316,124 @@ struct MorayTransportPhaseAccess {
       dc.f_metal = ctx.f_metal;
       dc.f_sn_colour = ctx.f_sn_colour;
       dc.f_fuv_rate = ctx.f_fuv_rate;
-      h_dctx[fid] = dc;
+    };
+
+    if (can_cache_dctx) {
+      const std::size_t need_bytes =
+          enzo::staging::align128(static_cast<std::size_t>(total_grids) *
+                                  sizeof(enzo_rt::RTDeviceGridCtx));
+      if (!dctx_cache_hit) {
+        if (g_dctx_cache.d_slab == nullptr || g_dctx_cache.h_slab == nullptr ||
+            g_dctx_cache.slab_bytes < need_bytes || g_dctx_cache.cached_dev != cur_dev) {
+          g_dctx_cache.Release();
+          g_dctx_cache.d_slab = enzo::device_pool::alloc_device_slab(need_bytes);
+          g_dctx_cache.h_slab = enzo::device_pool::alloc_host_slab(need_bytes);
+          g_dctx_cache.slab_bytes = need_bytes;
+        }
+        auto *hc = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab);
+#ifdef _OPENMP
+#pragma omp parallel for if (total_grids >= 64) schedule(static)
+#endif
+        for (int fid = 0; fid < total_grids; fid++) {
+          populate_dctx_entry(fid, hc[fid]);
+        }
+        enzo::device_pool::memcpy_h2d(g_dctx_cache.d_slab, g_dctx_cache.h_slab,
+                                      static_cast<std::size_t>(total_grids) *
+                                          sizeof(enzo_rt::RTDeviceGridCtx),
+                                      0, enzo::target::FieldGroupIndex::kCount);
+        g_dctx_cache.cached_dev = cur_dev;
+        g_dctx_cache.cached_total_grids = total_grids;
+        g_dctx_cache.cached_nGrids0 = nGrids0;
+        g_dctx_cache.cached_sig = g_sm_cache.step_sig;
+      } else {
+        // Fast path: hierarchy unchanged; verify device slab & SubgridMarker pointers and patch
+        // only any grids whose slab residency or marker state transitioned since last substep.
+        auto *hc = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab);
+        auto *dc_dev = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab);
+        static std::vector<std::uint8_t> s_dirty_mask;
+        s_dirty_mask.assign(static_cast<std::size_t>(total_grids), 0);
+        std::uint8_t *dirty_ptr = s_dirty_mask.data();
+        int dirty_count = 0;
+#ifdef _OPENMP
+#pragma omp parallel for if (total_grids >= 64) schedule(static) reduction(+ : dirty_count)
+#endif
+        for (int fid = 0; fid < total_grids; fid++) {
+          const RTGridCtx &ctx = grid_ctx[fid];
+          if (!ctx.is_local || !ctx.valid) {
+            continue;
+          }
+          grid *g = ctx.g;
+          enzo_rt::RTDeviceGridCtx &dc = hc[fid];
+          Real *cur_slab = grid_dev_ready[fid] ? g->GetDeviceBaryonSlab() : nullptr;
+          const std::int64_t cur_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+          std::uint8_t cur_sm_st = enzo_rt::kSubgridMarkerAllSelf;
+          const std::int32_t *cur_sm_ptr = nullptr;
+          g_sm_cache.LookupGrid(fid, ctx, cur_sm_st, cur_sm_ptr);
+          if (dc.d_baryon_slab != cur_slab || dc.field_stride != cur_stride ||
+              dc.all_self_marker != cur_sm_st || dc.d_subgrid_marker != cur_sm_ptr) {
+            dc.d_baryon_slab = cur_slab;
+            dc.field_stride = cur_stride;
+            dc.all_self_marker = cur_sm_st;
+            dc.d_subgrid_marker = cur_sm_ptr;
+            dirty_ptr[fid] = 1;
+            ++dirty_count;
+          }
+        }
+        if (dirty_count > 0) {
+          if (static_cast<std::size_t>(dirty_count) * 8u >= static_cast<std::size_t>(total_grids)) {
+            enzo::device_pool::memcpy_h2d(g_dctx_cache.d_slab, g_dctx_cache.h_slab,
+                                          static_cast<std::size_t>(total_grids) *
+                                              sizeof(enzo_rt::RTDeviceGridCtx),
+                                          0, enzo::target::FieldGroupIndex::kCount);
+          } else {
+            enzo::device_pool::ScopedBatchH2D patch_h2d;
+            for (int fid = 0; fid < total_grids; fid++) {
+              if (dirty_ptr[fid] != 0) {
+                enzo::device_pool::memcpy_h2d(dc_dev + fid, hc + fid,
+                                              sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                                              enzo::target::FieldGroupIndex::kCount);
+              }
+            }
+          }
+        }
+      }
+      const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
+      meta_pack.allocate();
+      meta_pack.copy_in_scalar(sl_prm, prm);
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      gpu.d_prm = meta_pack.device_ptr(sl_prm);
+      gpu.d_grid_ctx = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab);
+      gpu.h_dctx_pinned_cache = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab);
+      gpu.using_cached_dctx = true;
+    } else {
+      h_dctx.resize(static_cast<std::size_t>(total_grids));
+#ifdef _OPENMP
+#pragma omp parallel for if (total_grids >= 64) schedule(static)
+#endif
+      for (int fid = 0; fid < total_grids; fid++) {
+        populate_dctx_entry(fid, h_dctx[fid]);
+      }
+      const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
+      const auto sl_dctx = meta_pack.reserve(h_dctx);
+      meta_pack.allocate();
+      meta_pack.copy_in_scalar(sl_prm, prm);
+      meta_pack.copy_in(sl_dctx, h_dctx);
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      gpu.sl_dctx = sl_dctx;
+      gpu.d_prm = meta_pack.device_ptr(sl_prm);
+      gpu.d_grid_ctx = meta_pack.device_ptr(sl_dctx);
+      gpu.h_dctx_pinned_cache = nullptr;
+      gpu.using_cached_dctx = false;
     }
 
-    // Step 6: Pack MorayStepParams + RTDeviceGridCtx[] into 1 pinned staging slab + 1 H2D.
-    const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
-    const auto sl_dctx = meta_pack.reserve(h_dctx);
-    meta_pack.allocate();
-    meta_pack.copy_in_scalar(sl_prm, prm);
-    meta_pack.copy_in(sl_dctx, h_dctx);
-    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-    gpu.sl_dctx = sl_dctx;
-    gpu.d_prm = meta_pack.device_ptr(sl_prm);
-    gpu.d_grid_ctx = meta_pack.device_ptr(sl_dctx);
-
-    // Control buffers (counters[6], ray_segments[N], grid_touched[N], kdiss_touched[N],
-    // need_grid[N], ss_hist[2*ss_count]).
+    // Control buffers (counters[6], optional ray_segments[N], grid_touched[N], kdiss_touched[N],
+    // need_grid[N], ss_hist[2*ss_count]). Skip ray_segments tracking on 1-rank non-LB runs to
+    // avoid millions of 64-bit device atomics and 300 KiB per-substep transfers.
+    const bool track_ray_seg = (NumberOfProcessors > 1 || RadiativeTransferLoadBalance != FALSE);
+    gpu.track_ray_seg = track_ray_seg;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
-    const auto sl_rseg =
-        ctrl_pack.reserve<unsigned long long>(static_cast<std::size_t>(total_grids));
+    const auto sl_rseg = ctrl_pack.reserve<unsigned long long>(
+        track_ray_seg ? static_cast<std::size_t>(total_grids) : 1u);
     const auto sl_gt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_kt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_need = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
@@ -2300,7 +2449,7 @@ struct MorayTransportPhaseAccess {
     gpu.sl_need = sl_need;
     gpu.sl_ss_hist = sl_ss_hist;
     gpu.d_counters = ctrl_pack.device_ptr(sl_cnt);
-    gpu.d_grid_ray_seg = ctrl_pack.device_ptr(sl_rseg);
+    gpu.d_grid_ray_seg = track_ray_seg ? ctrl_pack.device_ptr(sl_rseg) : nullptr;
     gpu.d_grid_touched = ctrl_pack.device_ptr(sl_gt);
     gpu.d_kdiss_touched = ctrl_pack.device_ptr(sl_kt);
     gpu.d_need_grid = ctrl_pack.device_ptr(sl_need);
@@ -2372,6 +2521,8 @@ struct MorayTransportPhaseAccess {
     auto *h_need_pinned = gpu.h_need_pinned;
     auto *h_ss_hist_pinned = gpu.h_ss_hist_pinned;
 
+    enzo_rt::RTDeviceGridCtx *h_dctx_arr =
+        gpu.using_cached_dctx ? gpu.h_dctx_pinned_cache : h_dctx.data();
     std::vector<int> dirty_dctx_fids;
     auto activate_grid_on_device = [&](int fid) -> bool {
       if (fid < 0 || fid >= total_grids || !grid_ctx[fid].is_local ||
@@ -2384,15 +2535,15 @@ struct MorayTransportPhaseAccess {
         g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         Real *d_slab = g->GetDeviceBaryonSlab();
         if (d_slab != nullptr) {
-          h_dctx[fid].d_baryon_slab = d_slab;
-          h_dctx[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+          h_dctx_arr[fid].d_baryon_slab = d_slab;
+          h_dctx_arr[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
           grid_dev_ready[fid] = 1;
           changed = true;
         }
       }
-      if (h_dctx[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
-        g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx[fid].all_self_marker,
-                              h_dctx[fid].d_subgrid_marker);
+      if (h_dctx_arr[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
+        g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx_arr[fid].all_self_marker,
+                              h_dctx_arr[fid].d_subgrid_marker);
         changed = true;
       }
       if (changed) {
@@ -2406,7 +2557,21 @@ struct MorayTransportPhaseAccess {
       if (dirty_dctx_fids.empty()) {
         return;
       }
-      if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+      if (gpu.using_cached_dctx) {
+        if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+          enzo::device_pool::memcpy_h2d(
+              d_grid_ctx, h_dctx_arr,
+              static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+              enzo::target::FieldGroupIndex::kCount);
+        } else {
+          enzo::device_pool::ScopedBatchH2D patch_h2d;
+          for (int fid : dirty_dctx_fids) {
+            enzo::device_pool::memcpy_h2d(d_grid_ctx + fid, h_dctx_arr + fid,
+                                          sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                                          enzo::target::FieldGroupIndex::kCount);
+          }
+        }
+      } else if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
         meta_pack.copy_in(sl_dctx, h_dctx);
         meta_pack.upload_slice(sl_dctx, 0, enzo::target::FieldGroupIndex::kCount);
       } else {
@@ -3009,17 +3174,19 @@ struct MorayTransportPhaseAccess {
     auto *h_kt = ctrl_pack.host_ptr(sl_kt);
     const auto *h_rseg = ctrl_pack.host_ptr(sl_rseg);
 
+    if (gpu.track_ray_seg) {
 #ifdef _OPENMP
 #pragma omp parallel for if (!overlay_active && total_grids >= 256) schedule(static)
 #endif
-    for (int fid = 0; fid < total_grids; fid++) {
-      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
-        continue;
-      if (grid_ctx[fid].is_secondary_replica) {
-        rt_overlay.NoteSecondaryReplicaTouched(fid, h_gt[fid] != 0, h_kt[fid] != 0,
-                                               static_cast<std::uint64_t>(h_rseg[fid]));
-      } else {
-        grid_ctx[fid].g->SetRTRaySegmentsLastStep(static_cast<std::uint64_t>(h_rseg[fid]));
+      for (int fid = 0; fid < total_grids; fid++) {
+        if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+          continue;
+        if (grid_ctx[fid].is_secondary_replica) {
+          rt_overlay.NoteSecondaryReplicaTouched(fid, h_gt[fid] != 0, h_kt[fid] != 0,
+                                                 static_cast<std::uint64_t>(h_rseg[fid]));
+        } else {
+          grid_ctx[fid].g->SetRTRaySegmentsLastStep(static_cast<std::uint64_t>(h_rseg[fid]));
+        }
       }
     }
 
@@ -3027,7 +3194,7 @@ struct MorayTransportPhaseAccess {
     // onto `primary_proc[g]` strictly BEFORE `ReduceMorayIfrontMaxDevice`!
     if (overlay_active && rt_overlay.has_tier2_replicas()) {
       if (rt_overlay.ReduceTier2ReplicasAfterTransport(Grids, nGrids, /*gpu_transport_used=*/true,
-                                                       h_gt, h_kt, h_dctx.data()) == FAIL) {
+                                                       h_gt, h_kt, h_dctx_arr) == FAIL) {
         ENZO_FAIL("Error in ReduceTier2ReplicasAfterTransport (GPU).\n");
       }
     }
@@ -3040,12 +3207,13 @@ struct MorayTransportPhaseAccess {
       if (h_gt[fid] != 0) {
         g->HasRadiation = TRUE;
         g->RTFieldsDirty = TRUE;
-        if (track_ifront && h_dctx[fid].d_ifront_mask != nullptr) {
+        if (track_ifront && h_dctx_arr[fid].d_ifront_mask != nullptr) {
           enzo_rt::IfrontReduceSlot sl;
-          sl.d_kph0 = h_dctx[fid].d_baryon_slab +
-                      static_cast<std::int64_t>(h_dctx[fid].f_kph0) * h_dctx[fid].field_stride;
-          sl.d_mask = h_dctx[fid].d_ifront_mask;
-          sl.size = h_dctx[fid].size;
+          sl.d_kph0 = h_dctx_arr[fid].d_baryon_slab +
+                      static_cast<std::int64_t>(h_dctx_arr[fid].f_kph0) *
+                          h_dctx_arr[fid].field_stride;
+          sl.d_mask = h_dctx_arr[fid].d_ifront_mask;
+          sl.size = h_dctx_arr[fid].size;
           sl.fid = static_cast<std::int32_t>(fid);
           if_slots.push_back(sl);
         }
