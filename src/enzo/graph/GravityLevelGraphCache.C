@@ -549,6 +549,14 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
       enzo::target::align_up_elements(static_cast<std::size_t>(2 * np), sizeof(Real));
   const std::size_t total_slab_elems = total_rhs_elems + total_pyr_elems + scr_elems + nm_elems;
   e.slab_bytes = enzo::target::align_up_bytes(total_slab_elems * sizeof(Real));
+  const std::size_t vram_budget = enzo::device_pool::vram_cache_budget_bytes(8);
+  if (vram_budget > 0 && e.slab_bytes > vram_budget / 2) {
+    ++mg_cache_stats().gate_skips;
+    if (req.level >= 0 && req.level < kMgGraphStatLevels) {
+      ++mg_cache_stats().lvl_gate_skips[req.level];
+    }
+    return false;
+  }
   evict_mg_cache_lru_for_budget(mg_cache_state(), be, e.slab_bytes);
   e.d_slab = static_cast<Real *>(enzo::device_pool::alloc_device_slab(e.slab_bytes));
   if (e.d_slab == nullptr) {
@@ -711,25 +719,54 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
 
 #endif  // defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 
+// Computes runtime SM-scaled launch-bound patch threshold for standalone MG
+// GPU command graphs. When `num_patches > max_patches`, MultigridSolver's
+// single-launch cooperative persistent Schwarz kernel (1024 TPB, early exit,
+// zero-copy error check) already saturates all SMs without duplicate pyramid
+// VRAM. Override with ENZO_GRAPH_MG_MAX_PATCHES_PER_SM (<= 0 disables gate).
+int query_mg_graph_max_patches() noexcept {
+  static const long long env_ppsm = []() noexcept -> long long {
+    const char *env = std::getenv("ENZO_GRAPH_MG_MAX_PATCHES_PER_SM");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long v = std::strtoll(env, &end, 10);
+      if (end != env) {
+        return v;
+      }
+    }
+    return 1LL;
+  }();
+  if (env_ppsm <= 0) {
+    return 0;
+  }
+  const int num_sms = enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
+  return static_cast<int>(env_ppsm) * num_sms;
+}
+
 void print_mg_graph_profile() noexcept {
   const auto st = get_mg_graph_cache_stats(false);
   if (st.hits > 0 || st.misses > 0 || st.launches > 0 || st.heavy_rejects > 0 ||
-      st.vram_evictions > 0) {
+      st.vram_evictions > 0 || st.gate_skips > 0) {
     auto *gbe = active_backend();
     const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
     std::printf(
-        "[OMP_GPU_GRAPH] MG  (%s): hits=%llu misses=%llu launches=%llu heavy_rej=%llu evict=%llu\n",
+        "[OMP_GPU_GRAPH] MG  (%s): hits=%llu misses=%llu launches=%llu heavy_rej=%llu evict=%llu "
+        "gate_skip=%llu\n",
         bname, static_cast<unsigned long long>(st.hits), static_cast<unsigned long long>(st.misses),
         static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.heavy_rejects),
-        static_cast<unsigned long long>(st.vram_evictions));
+        static_cast<unsigned long long>(st.vram_evictions),
+        static_cast<unsigned long long>(st.gate_skips));
     for (int lv = 0; lv < kMgGraphStatLevels; ++lv) {
-      if (st.lvl_launches[lv] > 0 || st.lvl_heavy_rej[lv] > 0) {
-        std::printf("[OMP_GPU_GRAPH_LVL] MG  L%d: hits=%llu misses=%llu launches=%llu heavy_rej=%llu\n",
-                    lv, static_cast<unsigned long long>(st.lvl_hits[lv]),
-                    static_cast<unsigned long long>(st.lvl_misses[lv]),
-                    static_cast<unsigned long long>(st.lvl_launches[lv]),
-                    static_cast<unsigned long long>(st.lvl_heavy_rej[lv]));
+      if (st.lvl_launches[lv] > 0 || st.lvl_heavy_rej[lv] > 0 || st.lvl_gate_skips[lv] > 0) {
+        std::printf(
+            "[OMP_GPU_GRAPH_LVL] MG  L%d: hits=%llu misses=%llu launches=%llu heavy_rej=%llu "
+            "gate_skip=%llu\n",
+            lv, static_cast<unsigned long long>(st.lvl_hits[lv]),
+            static_cast<unsigned long long>(st.lvl_misses[lv]),
+            static_cast<unsigned long long>(st.lvl_launches[lv]),
+            static_cast<unsigned long long>(st.lvl_heavy_rej[lv]),
+            static_cast<unsigned long long>(st.lvl_gate_skips[lv]));
       }
     }
   }
@@ -846,6 +883,15 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     return false;
   }
 
+  const int max_patches = query_mg_graph_max_patches();
+  if (max_patches > 0 && req.num_patches > max_patches) {
+    ++mg_cache_stats().gate_skips;
+    if (req.level >= 0 && req.level < kMgGraphStatLevels) {
+      ++mg_cache_stats().lvl_gate_skips[req.level];
+    }
+    return false;
+  }
+
   const MgTopologyKey key = make_mg_topology_key(req);
   MgGraphCacheEntry *entry = nullptr;
   for (auto &ep : st.entries) {
@@ -866,7 +912,6 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
       ++mg_cache_stats().lvl_misses[req.level];
     }
-    evict_mg_cache_lru_for_budget(st, be, fresh->slab_bytes);
     entry = fresh.get();
     st.entries.push_back(std::move(fresh));
   } else {

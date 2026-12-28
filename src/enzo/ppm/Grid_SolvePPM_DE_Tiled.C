@@ -5077,7 +5077,7 @@ std::int32_t *get_ppm_sticky_err_device() {
 
 // Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch
 // (delegating to the cached GPU command graph backend when enabled and available).
-int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
+int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked) {
   if (enzo::graph::graphs_enabled()) {
     enzo::graph::PpmGraphBatchRequest req{};
     req.base_sp = &plan.base_sp;
@@ -5109,6 +5109,17 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
     req.level = (!plan.active_grids.empty() && plan.active_grids[0] != nullptr)
                     ? plan.active_grids[0]->GetLevel()
                     : -1;
+    std::size_t act_cells = 0;
+    for (const auto &gd : plan.h_descs) {
+      std::size_t gc = 1;
+      for (int d = 0; d < gd.rank; ++d) {
+        const int n = gd.end[d] - gd.start[d] + 1;
+        gc *= static_cast<std::size_t>(n > 0 ? n : 0);
+      }
+      act_cells += gc;
+    }
+    req.active_cells = act_cells;
+    req.is_chunked = is_chunked;
 
     std::int32_t gpu_err = 0;
     if (enzo::graph::try_execute_ppm_graph(req, ixyz, gpu_err)) {
@@ -5164,14 +5175,16 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
 }
 
 // Validates, stages, and dispatches one PPM_DE sub-batch on CPU or GPU.
-int run_ppm_subbatch(const PpmSubbatchInput &in, int CycleNumber, bool use_gpu) {
+int run_ppm_subbatch(const PpmSubbatchInput &in, int CycleNumber, bool use_gpu,
+                     bool is_chunked = false) {
   thread_local PpmBatchHostPlan plan;
   build_ppm_subbatch_plan(in, use_gpu, plan);
   if (plan.h_descs.empty() || plan.total_cells == 0) {
     return SUCCESS;
   }
   const int ixyz = CycleNumber % plan.max_rank;
-  return use_gpu ? execute_ppm_subbatch_gpu(plan, ixyz) : execute_ppm_subbatch_cpu(plan, ixyz);
+  return use_gpu ? execute_ppm_subbatch_gpu(plan, ixyz, is_chunked)
+                 : execute_ppm_subbatch_cpu(plan, ixyz);
 }
 
 // Computes VRAM-bounded maximum cell capacity per GPU sub-batch and total local cells across
@@ -5286,7 +5299,7 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
           ++end;
         }
         // Dispatch chunk once adding the next local grid would exceed `chunk_cell_cap`.
-        if (run_ppm_subbatch(make_subbatch_slice(start, end - start), CycleNumber, use_gpu) ==
+        if (run_ppm_subbatch(make_subbatch_slice(start, end - start), CycleNumber, use_gpu, true) ==
             FAIL) {
           return FAIL;
         }

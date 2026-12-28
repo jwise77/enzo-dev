@@ -40,6 +40,8 @@ struct PpmGraphBatchRequest {
   bool uniform_level_dt = false;
   Real dt_override = Real(0.0);
   int level = -1;
+  std::size_t active_cells = 0;
+  bool is_chunked = false;
 };
 
 static constexpr int kPpmGraphStatLevels = 12;
@@ -50,10 +52,12 @@ struct PpmGraphCacheStats {
   std::uint64_t launches = 0;
   std::uint64_t fallback_triggers = 0;
   std::uint64_t vram_evictions = 0;
+  std::uint64_t gate_skips = 0;
   std::uint64_t lvl_hits[kPpmGraphStatLevels] = {};
   std::uint64_t lvl_misses[kPpmGraphStatLevels] = {};
   std::uint64_t lvl_launches[kPpmGraphStatLevels] = {};
   std::uint64_t lvl_fb[kPpmGraphStatLevels] = {};
+  std::uint64_t lvl_gate_skips[kPpmGraphStatLevels] = {};
 };
 
 // Attempts to execute the prepared PPM_DE sub-batch via the cached GPU command

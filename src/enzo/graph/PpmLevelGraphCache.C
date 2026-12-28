@@ -805,25 +805,54 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmGraphKernelTable &
 
 #endif  // defined(ENZO_GPU_GRAPHS)
 
+// Computes runtime SM-scaled launch-bound active-cell threshold for PPM GPU
+// command graphs. Levels exceeding this threshold are bandwidth-bound and run
+// faster on OpenMP target offload without persistent graph workspace VRAM.
+// Override with ENZO_GRAPH_PPM_MAX_CELLS_PER_SM (<= 0 disables the cell gate).
+std::size_t query_ppm_graph_max_active_cells() noexcept {
+  static const long long env_cpsm = []() noexcept -> long long {
+    const char *env = std::getenv("ENZO_GRAPH_PPM_MAX_CELLS_PER_SM");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long v = std::strtoll(env, &end, 10);
+      if (end != env) {
+        return v;
+      }
+    }
+    return 65536LL;
+  }();
+  if (env_cpsm <= 0) {
+    return 0;
+  }
+  const int num_sms = enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
+  return static_cast<std::size_t>(env_cpsm) * static_cast<std::size_t>(num_sms);
+}
+
 void print_ppm_graph_profile() noexcept {
   const auto st = get_ppm_graph_cache_stats(false);
-  if (st.hits > 0 || st.misses > 0 || st.launches > 0 || st.vram_evictions > 0) {
+  if (st.hits > 0 || st.misses > 0 || st.launches > 0 || st.vram_evictions > 0 ||
+      st.gate_skips > 0) {
     auto *gbe = active_backend();
     const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
     const int cond = (gbe != nullptr && gbe->supports_conditional_nodes()) ? 1 : 0;
     std::printf(
-        "[OMP_GPU_GRAPH] PPM (%s cond=%d): hits=%llu misses=%llu launches=%llu fb=%llu evict=%llu\n",
+        "[OMP_GPU_GRAPH] PPM (%s cond=%d): hits=%llu misses=%llu launches=%llu fb=%llu evict=%llu "
+        "gate_skip=%llu\n",
         bname, cond, static_cast<unsigned long long>(st.hits),
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.fallback_triggers),
-        static_cast<unsigned long long>(st.vram_evictions));
+        static_cast<unsigned long long>(st.vram_evictions),
+        static_cast<unsigned long long>(st.gate_skips));
     for (int lv = 0; lv < kPpmGraphStatLevels; ++lv) {
-      if (st.lvl_launches[lv] > 0 || st.lvl_misses[lv] > 0) {
-        std::printf("[OMP_GPU_GRAPH_LVL] PPM L%d: hits=%llu misses=%llu launches=%llu fb=%llu\n",
-                    lv, static_cast<unsigned long long>(st.lvl_hits[lv]),
-                    static_cast<unsigned long long>(st.lvl_misses[lv]),
-                    static_cast<unsigned long long>(st.lvl_launches[lv]),
-                    static_cast<unsigned long long>(st.lvl_fb[lv]));
+      if (st.lvl_launches[lv] > 0 || st.lvl_misses[lv] > 0 || st.lvl_gate_skips[lv] > 0) {
+        std::printf(
+            "[OMP_GPU_GRAPH_LVL] PPM L%d: hits=%llu misses=%llu launches=%llu fb=%llu "
+            "gate_skip=%llu\n",
+            lv, static_cast<unsigned long long>(st.lvl_hits[lv]),
+            static_cast<unsigned long long>(st.lvl_misses[lv]),
+            static_cast<unsigned long long>(st.lvl_launches[lv]),
+            static_cast<unsigned long long>(st.lvl_fb[lv]),
+            static_cast<unsigned long long>(st.lvl_gate_skips[lv]));
       }
     }
   }
@@ -939,6 +968,29 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     return false;
   }
 
+  std::size_t est_bytes = enzo::ppm::kWsTotalFields * req.total_cells * sizeof(Real);
+  if (req.max_ncolors > 4) {
+    const std::size_t bpc = enzo::max<std::size_t>(req.total_cells, 1) * sizeof(Real);
+    const std::size_t col_cap = query_ppm_color_ws_cap_bytes(bpc);
+    const int est_chunk =
+        enzo::min<int>(req.max_ncolors, enzo::max<int>(4, static_cast<int>(col_cap / bpc)));
+    est_bytes += static_cast<std::size_t>(est_chunk) * bpc;
+  }
+
+  // Runtime hardware-proportional gate: skip chunked sub-batches, bandwidth-bound
+  // coarse levels (> max_cells_per_sm * num_sms), and oversized slabs (> 50% of
+  // graph VRAM budget) that would self-evict on every call with 0% cache hit rate.
+  const std::size_t max_act = query_ppm_graph_max_active_cells();
+  const std::size_t vram_budget = enzo::device_pool::vram_cache_budget_bytes(10);
+  if (req.is_chunked || (max_act > 0 && req.active_cells > max_act) ||
+      (vram_budget > 0 && est_bytes > vram_budget / 2)) {
+    ++ppm_cache_stats().gate_skips;
+    if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
+      ++ppm_cache_stats().lvl_gate_skips[req.level];
+    }
+    return false;
+  }
+
   const PpmTopologyKey key = make_topology_key(req);
   PpmGraphCacheEntry *entry = nullptr;
   for (auto &ep : st.entries) {
@@ -952,14 +1004,6 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     ++ppm_cache_stats().misses;
     if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
       ++ppm_cache_stats().lvl_misses[req.level];
-    }
-    std::size_t est_bytes = enzo::ppm::kWsTotalFields * req.total_cells * sizeof(Real);
-    if (req.max_ncolors > 4) {
-      const std::size_t bpc = enzo::max<std::size_t>(req.total_cells, 1) * sizeof(Real);
-      const std::size_t col_cap = query_ppm_color_ws_cap_bytes(bpc);
-      const int est_chunk =
-          enzo::min<int>(req.max_ncolors, enzo::max<int>(4, static_cast<int>(col_cap / bpc)));
-      est_bytes += static_cast<std::size_t>(est_chunk) * bpc;
     }
     evict_ppm_cache_lru_for_budget(st, be, est_bytes);
     auto fresh = std::make_unique<PpmGraphCacheEntry>();
