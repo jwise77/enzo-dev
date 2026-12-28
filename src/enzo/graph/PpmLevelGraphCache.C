@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -27,6 +28,7 @@
 #include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/PpmGraphRecorder.h"
@@ -803,6 +805,21 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmGraphKernelTable &
 
 #endif  // defined(ENZO_GPU_GRAPHS)
 
+void print_ppm_graph_profile() noexcept {
+  const auto st = get_ppm_graph_cache_stats(false);
+  if (st.hits > 0 || st.misses > 0 || st.launches > 0 || st.vram_evictions > 0) {
+    auto *gbe = active_backend();
+    const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
+    const int cond = (gbe != nullptr && gbe->supports_conditional_nodes()) ? 1 : 0;
+    std::printf(
+        "[OMP_GPU_GRAPH] PPM (%s cond=%d): hits=%llu misses=%llu launches=%llu fb=%llu evict=%llu\n",
+        bname, cond, static_cast<unsigned long long>(st.hits),
+        static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
+        static_cast<unsigned long long>(st.fallback_triggers),
+        static_cast<unsigned long long>(st.vram_evictions));
+  }
+}
+
 void evict_ppm_graph_cache_entries() noexcept {
 #if defined(ENZO_GPU_GRAPHS)
   if (!g_ppm_cache_alive.load(std::memory_order_acquire)) {
@@ -880,6 +897,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     st.registered_invalidator = true;
     register_cache_invalidator(&invalidate_ppm_graph_cache);
     enzo::device_pool::register_vram_cache_evictor(&evict_ppm_graph_cache_entries);
+    enzo_omp::register_profile_reporter(&print_ppm_graph_profile);
   }
   if (!st.kernels.ensure_loaded(be)) {
     return false;

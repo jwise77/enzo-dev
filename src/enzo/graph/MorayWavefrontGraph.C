@@ -9,9 +9,11 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
 
 #include "EnzoDevicePool.h"
+#include "EnzoOpenMP.h"
 
 namespace enzo::graph {
 
@@ -324,7 +326,32 @@ MorayGraphStats get_moray_graph_stats(bool reset) noexcept {
   return out;
 }
 
+void print_moray_graph_profile() noexcept {
+  const auto st = get_moray_graph_stats(false);
+  if (st.hits > 0 || st.misses > 0 || st.launches > 0 || st.non_hi_skips > 0 ||
+      st.vram_evictions > 0) {
+    auto *gbe = active_backend();
+    const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
+    const int cond = (gbe != nullptr && gbe->supports_conditional_nodes()) ? 1 : 0;
+    std::printf(
+        "[OMP_GPU_GRAPH] RT  (%s cond=%d): hits=%llu misses=%llu launches=%llu hops=%llu "
+        "non_hi_skip=%llu evict=%llu\n",
+        bname, cond, static_cast<unsigned long long>(st.hits),
+        static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
+        static_cast<unsigned long long>(st.hops), static_cast<unsigned long long>(st.non_hi_skips),
+        static_cast<unsigned long long>(st.vram_evictions));
+  }
+}
+
+void ensure_moray_profile_registered() noexcept {
+  [[maybe_unused]] static const bool s_prof_reg = []() {
+    enzo_omp::register_profile_reporter(&print_moray_graph_profile);
+    return true;
+  }();
+}
+
 void record_moray_non_hi_skip() noexcept {
+  ensure_moray_profile_registered();
   std::lock_guard<std::mutex> lock(moray_stats_mutex());
   ++moray_stats().non_hi_skips;
 }
@@ -341,6 +368,7 @@ MorayWavefrontGraph &global_moray_wavefront_graph() noexcept {
   };
   static GlobalMorayHolder s_holder;
   [[maybe_unused]] static const bool s_registered = []() {
+    ensure_moray_profile_registered();
     register_cache_invalidator([]() noexcept {
       if (s_alive.load(std::memory_order_acquire)) {
         s_holder.graph.shutdown();

@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@
 
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/MgDeviceKernels.h"
@@ -675,6 +677,21 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
 
 #endif  // defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 
+void print_mg_graph_profile() noexcept {
+  const auto st = get_mg_graph_cache_stats(false);
+  if (st.hits > 0 || st.misses > 0 || st.launches > 0 || st.heavy_rejects > 0 ||
+      st.vram_evictions > 0) {
+    auto *gbe = active_backend();
+    const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
+    std::printf(
+        "[OMP_GPU_GRAPH] MG  (%s): hits=%llu misses=%llu launches=%llu heavy_rej=%llu evict=%llu\n",
+        bname, static_cast<unsigned long long>(st.hits), static_cast<unsigned long long>(st.misses),
+        static_cast<unsigned long long>(st.launches),
+        static_cast<unsigned long long>(st.heavy_rejects),
+        static_cast<unsigned long long>(st.vram_evictions));
+  }
+}
+
 void evict_mg_graph_cache_entries() noexcept {
 #if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
@@ -753,6 +770,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     st.registered_invalidator = true;
     register_cache_invalidator(&invalidate_mg_graph_cache);
     enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
+    enzo_omp::register_profile_reporter(&print_mg_graph_profile);
   }
   if (!st.kernels.ensure_loaded(be)) {
     return false;
