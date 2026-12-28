@@ -2116,7 +2116,7 @@ int MultigridSolverPersistentDevice(
   }
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
-  constexpr int kLightTPB = 768;
+  constexpr int kLightTPB = 1024;
   constexpr int kNormTeams = 32;
 
   // Per-level persistent VRAM cache for single-launch cooperative Schwarz multigrid:
