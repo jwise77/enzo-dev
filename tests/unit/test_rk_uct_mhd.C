@@ -57,6 +57,7 @@
 
 #include "EnzoDevicePool.h"
 #include "EnzoHydroConfig.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "FastSiblingLocator.h"
 #include "HPRefinementParameters.h"
@@ -2556,6 +2557,536 @@ void TestMultiLevelRebuildSiblingSeamProlongation() {
   delete g_root1;
 }
 
+// Regression test for synchronized MHD-CT RK positivity fallback across touching sibling grids
+// (both 1-rank and 2-rank MPI) and subsequent subgrid merge, plus non-touching component isolation.
+// Reproduces the exact failure mode from lowres_mhd where one L4 sibling hit positivity fallback
+// under SSP-RK(5,4) + MP5 + CT_FourthOrder while its touching sibling stayed on the nominal path.
+void TestCTSiblingSynchronizedFallbackAndMerge() {
+  if (MyProcessorNumber == 0) {
+    std::printf("  Running TestCTSiblingSynchronizedFallbackAndMerge (np=%d)...\n",
+                NumberOfProcessors);
+  }
+  const int rank = 3;
+  const int dims[3] = {10, 16, 10};
+  const int half[3] = {10, 8, 10};
+  TopGridData meta;
+  init_ct_meta(meta, rank, dims, CT_FourthOrder, MP5, HLLD, 4, 5);
+  DualEnergyFormalism = 0;
+  HighOrderParams.amr_high_order_time_interp = 1;
+  HPParams.use_fofc = 0;
+
+  const FLOAT le0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT re0[3] = {FLOAT(1.0), FLOAT(0.5), FLOAT(1.0)};
+  const FLOAT le1[3] = {FLOAT(0.0), FLOAT(0.5), FLOAT(0.0)};
+  const FLOAT re1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  const int p0 = 0;
+  const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+  grid g_ext, g0, g1;
+  build_ct_grid(g_ext, rank, dims, le0, re1, MyProcessorNumber, 0, true);
+  build_ct_grid(g0, rank, half, le0, re0, p0, 0, true);
+  build_ct_grid(g1, rank, half, le1, re1, p1, 0, true);
+  ExternalBoundary ext;
+  ext.Prepare(&g_ext);
+  for (int d = 0; d < 3; ++d) {
+    ext.InitializeExternalBoundaryFace(d, periodic, periodic, nullptr, nullptr);
+  }
+
+  // Initialize a smooth 3D divergence-free B = curl(A) + smooth velocity across both grids,
+  // plus a localized low-pressure high-Mach opposing jump strictly inside g0's interior so
+  // nominal MP5+HLLD triggers positivity fallback on g0 only while g1 remains smooth.
+  auto init_patch = [&](grid &g, bool inject_spike) {
+    if (g.ReturnProcessorNumber() != MyProcessorNumber) {
+      return;
+    }
+    const int d0 = g.GetGridDimension(0);
+    const int d1 = g.GetGridDimension(1);
+    const int d2 = g.GetGridDimension(2);
+    const FLOAT dx = g.GetCellWidth(0, 0);
+    const FLOAT dy = g.GetCellWidth(1, 0);
+    const FLOAT dz = g.GetCellWidth(2, 0);
+    // Populate vector potential A in ElectricField slots and curl into staggered MagneticField.
+    for (int f = 0; f < 3; ++f) {
+      Real *ef = g.GetElectricFieldHost(f);
+      const int ed0 = g.GetElectricDim(f, 0);
+      const int ed1 = g.GetElectricDim(f, 1);
+      const int ed2 = g.GetElectricDim(f, 2);
+      for (int k = 0; k < ed2; ++k) {
+        const double z = static_cast<double>(g.GetCellLeftEdge(2, 0)) +
+                         (k + ((f == 2) ? 0.5 : 0.0)) * static_cast<double>(dz);
+        for (int j = 0; j < ed1; ++j) {
+          const double y = static_cast<double>(g.GetCellLeftEdge(1, 0)) +
+                           (j + ((f == 1) ? 0.5 : 0.0)) * static_cast<double>(dy);
+          for (int i = 0; i < ed0; ++i) {
+            const double x = static_cast<double>(g.GetCellLeftEdge(0, 0)) +
+                             (i + ((f == 0) ? 0.5 : 0.0)) * static_cast<double>(dx);
+            double a_val = 0.0;
+            if (f == 0) {
+              a_val = 0.04 * std::sin(kTwoPi * y) * std::cos(kTwoPi * z);
+            } else if (f == 1) {
+              a_val = 0.03 * std::cos(kTwoPi * z) * std::sin(kTwoPi * x);
+            } else {
+              a_val = 0.05 * std::sin(kTwoPi * x) * std::sin(kTwoPi * y);
+            }
+            ef[(k * ed1 + j) * ed0 + i] = static_cast<Real>(a_val);
+          }
+        }
+      }
+    }
+    int cstart[3] = {0, 0, 0};
+    int cend[3] = {d0 - 1, d1 - 1, d2 - 1};
+    CheckTrue(g.MHD_Curl(cstart, cend, 0) != FAIL, "Fallback test MHD_Curl(0) init");
+    // Add a uniform guide field (B0 = (0.3, 0.4, 0.5)) so |B| is O(1) everywhere.
+    const Real b0[3] = {Real(0.3), Real(0.4), Real(0.5)};
+    for (int f = 0; f < 3; ++f) {
+      Real *bf = g.GetMagneticFieldHost(f);
+      const int msz = g.GetMagneticSize(f);
+      for (int idx = 0; idx < msz; ++idx) {
+        bf[idx] += b0[f];
+      }
+    }
+    CheckTrue(g.CenterMagneticField() != FAIL, "Fallback test CenterMagneticField init");
+
+    const Real gm1 = Gamma - Real(1.0);
+    Real *rho = g.AccessBaryonField(0);
+    Real *te = g.AccessBaryonField(1);
+    Real *vx = g.AccessBaryonField(2);
+    Real *vy = g.AccessBaryonField(3);
+    Real *vz = g.AccessBaryonField(4);
+    const Real *bx = g.AccessBaryonField(5);
+    const Real *by = g.AccessBaryonField(6);
+    const Real *bz = g.AccessBaryonField(7);
+    for (int k = 0; k < d2; ++k) {
+      const double z =
+          static_cast<double>(g.GetCellLeftEdge(2, 0)) + (k + 0.5) * static_cast<double>(dz);
+      for (int j = 0; j < d1; ++j) {
+        const double y =
+            static_cast<double>(g.GetCellLeftEdge(1, 0)) + (j + 0.5) * static_cast<double>(dy);
+        for (int i = 0; i < d0; ++i) {
+          const double x =
+              static_cast<double>(g.GetCellLeftEdge(0, 0)) + (i + 0.5) * static_cast<double>(dx);
+          const int idx = (k * d1 + j) * d0 + i;
+          Real r = Real(1.0);
+          Real p = Real(0.5);
+          Real u = static_cast<Real>(0.25 * std::sin(kTwoPi * y));
+          Real v = static_cast<Real>(0.20 * std::cos(kTwoPi * z));
+          Real w = static_cast<Real>(0.15 * std::sin(kTwoPi * x));
+          // Inject a sharp low-pressure vacuum-inducing spike strictly inside g0's interior
+          // (far from y=0 and y=0.5 seams) so MP5+HLLD fails positivity while ZERO+LLF succeeds.
+          if (inject_spike && i >= g.GetGridStartIndex(0) + 3 && i <= g.GetGridStartIndex(0) + 6 &&
+              j >= g.GetGridStartIndex(1) + 3 && j <= g.GetGridStartIndex(1) + 4 &&
+              k >= g.GetGridStartIndex(2) + 3 && k <= g.GetGridStartIndex(2) + 6) {
+            r = Real(0.05);
+            p = Real(1.0e-5);
+            u = (i <= g.GetGridStartIndex(0) + 4) ? Real(-4.0) : Real(4.0);
+          }
+          const Real b2 = bx[idx] * bx[idx] + by[idx] * by[idx] + bz[idx] * bz[idx];
+          const Real v2 = u * u + v * v + w * w;
+          rho[idx] = r;
+          vx[idx] = u;
+          vy[idx] = v;
+          vz[idx] = w;
+          te[idx] = p / (gm1 * r) + Real(0.5) * v2 + Real(0.5) * b2 / r;
+        }
+      }
+    }
+  };
+
+  init_patch(g0, /*inject_spike=*/true);
+  init_patch(g1, /*inject_spike=*/false);
+
+  HierarchyEntry h0, h1;
+  h0.GridData = &g0;
+  h0.NextGridThisLevel = &h1;
+  h0.NextGridNextLevel = nullptr;
+  h0.ParentGrid = nullptr;
+  h1.GridData = &g1;
+  h1.NextGridThisLevel = nullptr;
+  h1.NextGridNextLevel = nullptr;
+  h1.ParentGrid = nullptr;
+  HierarchyEntry *grids[2] = {&h0, &h1};
+  SiblingGridList sib[2];
+  sib[0].NumberOfSiblings = 2;
+  sib[0].GridList = new grid *[2]{&g0, &g1};
+  sib[1].NumberOfSiblings = 2;
+  sib[1].GridList = new grid *[2]{&g0, &g1};
+  LevelHierarchyEntry l0, l1;
+  l0.GridData = &g0;
+  l0.GridHierarchyEntry = &h0;
+  l0.NextGridThisLevel = &l1;
+  l1.GridData = &g1;
+  l1.GridHierarchyEntry = &h1;
+  l1.NextGridThisLevel = nullptr;
+  LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY] = {};
+  level_array[0] = &l0;
+  SiblingGridList *sib_storage[MAX_DEPTH_OF_HIERARCHY] = {};
+  sib_storage[0] = sib;
+
+  const Real dt = Real(0.008);
+  g0.SetTimeStep(dt);
+  g1.SetTimeStep(dt);
+  CheckTrue(SetBoundaryConditions(grids, 2, sib, 0, &meta, &ext, &l0) != FAIL,
+            "Fallback test initial SetBoundaryConditions");
+
+  std::vector<int> hydro_order = {0, 1};
+  int local_grids = 0;
+  for (int g_i = 0; g_i < 2; ++g_i) {
+    if (grids[g_i]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      ++local_grids;
+    }
+  }
+  int nsub[2] = {0, 0};
+  fluxes **sflux[2] = {nullptr, nullptr};
+  int cycle_count[MAX_DEPTH_OF_HIERARCHY] = {};
+  Real norm = Real(0.0);
+  const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  for (int st = 0; st <= final_stage; ++st) {
+    CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                  st, grids, hydro_order, 2, local_grids, 0, cycle_count, nsub, sflux, &meta, &ext,
+                  sib, &l0, level_array, sib_storage, &norm, dt,
+                  /*allow_halo_overlap=*/false) != FAIL,
+              "Fallback test AdvanceLevelRK2Stage succeeded");
+  }
+
+  // Verify fallback actually fired on BOTH touching siblings (dense output invalidated on both).
+  int g0_dense_valid = (g0.ReturnProcessorNumber() == MyProcessorNumber)
+                           ? (g0.HasValidDenseOutputSlopes() ? 1 : 0)
+                           : 0;
+  int g1_dense_valid = (g1.ReturnProcessorNumber() == MyProcessorNumber)
+                           ? (g1.HasValidDenseOutputSlopes() ? 1 : 0)
+                           : 0;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, &g0_dense_valid, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &g1_dense_valid, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  CheckTrue(g0_dense_valid == 0, "g0 triggered positivity fallback (dense slopes invalidated)");
+  CheckTrue(g1_dense_valid == 0,
+            "Touching CT sibling g1 synchronized fallback with g0 (dense slopes invalidated)");
+
+  // Compare shared-seam ByF, Ex, and Ez on y = 0.5 across g0 (+y face) and g1 (-y face).
+  const int nx = half[0];
+  const int nz = half[2];
+  std::vector<double> by0(static_cast<std::size_t>(nx * nz), 0.0);
+  std::vector<double> by1(static_cast<std::size_t>(nx * nz), 0.0);
+  std::vector<double> ex0(static_cast<std::size_t>(nx * (nz + 1)), 0.0);
+  std::vector<double> ex1(static_cast<std::size_t>(nx * (nz + 1)), 0.0);
+  std::vector<double> ez0(static_cast<std::size_t>((nx + 1) * nz), 0.0);
+  std::vector<double> ez1(static_cast<std::size_t>((nx + 1) * nz), 0.0);
+
+  auto extract_seam = [&](grid &g, bool right_y, std::vector<double> &by_out,
+                          std::vector<double> &ex_out, std::vector<double> &ez_out) {
+    if (g.ReturnProcessorNumber() != MyProcessorNumber) {
+      return;
+    }
+    g.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    const int sx = g.GetGridStartIndex(0);
+    const int sy = g.GetGridStartIndex(1);
+    const int sz = g.GetGridStartIndex(2);
+    const int jy = right_y ? (g.GetGridEndIndex(1) + 1) : sy;
+    const Real *byf = g.GetMagneticFieldHost(1);
+    const int by_d0 = g.GetMagneticDim(1, 0);
+    const int by_d1 = g.GetMagneticDim(1, 1);
+    for (int k = 0; k < nz; ++k) {
+      for (int i = 0; i < nx; ++i) {
+        by_out[static_cast<std::size_t>(k * nx + i)] =
+            static_cast<double>(byf[((sz + k) * by_d1 + jy) * by_d0 + (sx + i)]);
+      }
+    }
+    const Real *exf = g.GetElectricFieldHost(0);
+    const int ex_d0 = g.GetElectricDim(0, 0);
+    const int ex_d1 = g.GetElectricDim(0, 1);
+    for (int k = 0; k <= nz; ++k) {
+      for (int i = 0; i < nx; ++i) {
+        ex_out[static_cast<std::size_t>(k * nx + i)] =
+            static_cast<double>(exf[((sz + k) * ex_d1 + jy) * ex_d0 + (sx + i)]);
+      }
+    }
+    const Real *ezf = g.GetElectricFieldHost(2);
+    const int ez_d0 = g.GetElectricDim(2, 0);
+    const int ez_d1 = g.GetElectricDim(2, 1);
+    for (int k = 0; k < nz; ++k) {
+      for (int i = 0; i <= nx; ++i) {
+        ez_out[static_cast<std::size_t>(k * (nx + 1) + i)] =
+            static_cast<double>(ezf[((sz + k) * ez_d1 + jy) * ez_d0 + (sx + i)]);
+      }
+    }
+  };
+  extract_seam(g0, /*right_y=*/true, by0, ex0, ez0);
+  extract_seam(g1, /*right_y=*/false, by1, ex1, ez1);
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, by0.data(), static_cast<int>(by0.size()), MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, by1.data(), static_cast<int>(by1.size()), MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, ex0.data(), static_cast<int>(ex0.size()), MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, ex1.data(), static_cast<int>(ex1.size()), MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, ez0.data(), static_cast<int>(ez0.size()), MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, ez1.data(), static_cast<int>(ez1.size()), MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+  }
+#endif
+  double max_dby = 0.0, max_dex = 0.0, max_dez = 0.0;
+  for (std::size_t i = 0; i < by0.size(); ++i) {
+    max_dby = std::max(max_dby, std::fabs(by0[i] - by1[i]));
+  }
+  for (std::size_t i = 0; i < ex0.size(); ++i) {
+    max_dex = std::max(max_dex, std::fabs(ex0[i] - ex1[i]));
+  }
+  for (std::size_t i = 0; i < ez0.size(); ++i) {
+    max_dez = std::max(max_dez, std::fabs(ez0[i] - ez1[i]));
+  }
+  CheckTrue(max_dby < kDivBTol, "Shared seam ByF matches after synchronized CT fallback");
+  CheckTrue(max_dex < kDivBTol, "Shared seam Ex matches after synchronized CT fallback");
+  CheckTrue(max_dez < kDivBTol, "Shared seam Ez matches after synchronized CT fallback");
+
+  double merged_divb = 0.0;
+  if (NumberOfProcessors == 1) {
+    // Merge g0 and g1 into one grid via CopyZonesFromGrid (exact RebuildHierarchy merge path).
+    grid g_merged;
+    build_ct_grid(g_merged, rank, dims, le0, re1, 0, 0, true);
+    FLOAT zero_off[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    CheckTrue(g_merged.CopyZonesFromGrid(&g0, zero_off) != FAIL, "Merge CopyZonesFromGrid g0");
+    CheckTrue(g_merged.CopyZonesFromGrid(&g1, zero_off) != FAIL, "Merge CopyZonesFromGrid g1");
+    merged_divb = compute_max_divb(g_merged);
+    CheckTrue(merged_divb < kDivBTol,
+              "Merged single grid |div(B)|_max < tol after synchronized CT fallback");
+  }
+  if (MyProcessorNumber == 0) {
+    std::printf("  CT sync fallback (np=%d): dByF=%.3e dEx=%.3e dEz=%.3e merged_divB=%.3e\n",
+                NumberOfProcessors, max_dby, max_dex, max_dez, merged_divb);
+    std::fflush(stdout);
+  }
+  delete[] sib[0].GridList;
+  delete[] sib[1].GridList;
+
+  // On 1 rank, also verify direct SolveRK2_Batch(kInternal) synchronizes touching {g0, g1}
+  // while leaving a disjoint non-touching grid g2 on the nominal path.
+  if (NumberOfProcessors == 1) {
+    TopGridData meta3;
+    init_ct_meta(meta3, rank, dims, CT_FourthOrder, MP5, HLLD, 2, 5);
+    DualEnergyFormalism = 0;
+    HighOrderParams.amr_high_order_time_interp = 1;
+    HPParams.use_fofc = 0;
+    for (int d = 0; d < 3; ++d) {
+      meta3.LeftFaceBoundaryCondition[d] = outflow;
+      meta3.RightFaceBoundaryCondition[d] = outflow;
+    }
+    const int d_a[3] = {10, 6, 10};
+    const int d_b[3] = {10, 6, 10};
+    const int d_c[3] = {10, 2, 10};
+    const FLOAT la[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT ra[3] = {FLOAT(1.0), FLOAT(0.375), FLOAT(1.0)};
+    const FLOAT lb[3] = {FLOAT(0.0), FLOAT(0.375), FLOAT(0.0)};
+    const FLOAT rb[3] = {FLOAT(1.0), FLOAT(0.75), FLOAT(1.0)};
+    const FLOAT lc[3] = {FLOAT(0.0), FLOAT(0.875), FLOAT(0.0)};
+    const FLOAT rc[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid ga, gb, gc;
+    build_ct_grid(ga, rank, d_a, la, ra, 0, 0, true);
+    build_ct_grid(gb, rank, d_b, lb, rb, 0, 0, true);
+    build_ct_grid(gc, rank, d_c, lc, rc, 0, 0, true);
+    init_patch(ga, /*inject_spike=*/true);
+    init_patch(gb, /*inject_spike=*/false);
+    init_patch(gc, /*inject_spike=*/false);
+    const Real dt_s0 = Real(0.015);
+    ga.SetTimeStep(dt_s0);
+    gb.SetTimeStep(dt_s0);
+    gc.SetTimeStep(dt_s0);
+    grid *batch3[3] = {&ga, &gb, &gc};
+    CheckTrue(grid::CopyBaryonFieldToOldBaryonFieldBatch(batch3, 3, false) != FAIL,
+              "Direct 3-grid CopyOld");
+    int nsub3[3] = {0, 0, 0};
+    CheckTrue(grid::SolveRK2_Batch(batch3, 3, /*stage=*/0, 0, nsub3, nullptr) != FAIL,
+              "Direct SolveRK2_Batch stage 0");
+    CheckTrue(!ga.HasValidDenseOutputSlopes(), "Direct batch: failing ga fell back");
+    CheckTrue(!gb.HasValidDenseOutputSlopes(), "Direct batch: touching sibling gb fell back");
+    CheckTrue(gc.HasValidDenseOutputSlopes(), "Direct batch: disjoint gc stayed nominal");
+  }
+}
+
+// Verify lazy HP order initialization in AdvanceLevelRK2Stage (e.g., ASCII restart without
+// RebuildHierarchy) enforces same-level CT connected-component consensus across touching siblings.
+void TestCTHPLazyRestartConsensus() {
+  if (MyProcessorNumber == 0) {
+    std::printf("  Running TestCTHPLazyRestartConsensus (np=%d)...\n", NumberOfProcessors);
+  }
+  const int dims[3] = {16, 16, 1};
+  const int half[3] = {8, 16, 1};
+  TopGridData meta;
+  init_ct_meta(meta, 2, dims, CT_FourthOrder, PLM, HLLD, 2, 5);
+  HPParams.enabled = 1;
+  HPParams.min_order = enzo::hp::kOrderPLM;
+  HPParams.max_order = enzo::hp::kOrderHigh;
+  HPParams.high_scheme = MP5;
+  HPParams.use_fofc = 1;
+  HPParams.trim_active_ghosts = 1;
+
+  const FLOAT le0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT re0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+  const FLOAT le1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT re1[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  const int p0 = 0;
+  const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+  grid g_ext, g0, g1;
+  build_ct_grid(g_ext, 2, dims, le0, re1, MyProcessorNumber, 0, true);
+  build_ct_grid(g0, 2, half, le0, re0, p0, 0, true);
+  build_ct_grid(g1, 2, half, le1, re1, p1, 0, true);
+  ExternalBoundary ext;
+  ext.Prepare(&g_ext);
+  for (int d = 0; d < 2; ++d) {
+    ext.InitializeExternalBoundaryFace(d, periodic, periodic, nullptr, nullptr);
+  }
+  if (MyProcessorNumber == p0) {
+    init_field_loop_2d(g0, false, false);
+    // Inject a strong pressure/density shock in g0's interior so sensor picks kOrderPLM (1).
+    const int d0 = g0.GetGridDimension(0);
+    const int s0 = g0.GetGridStartIndex(0), s1 = g0.GetGridStartIndex(1);
+    const int e1 = g0.GetGridEndIndex(1);
+    const Real gm1 = Gamma - Real(1.0);
+    for (int j = s1; j <= e1; ++j) {
+      for (int i = s0 + 2; i <= s0 + 4; ++i) {
+        const int idx = j * d0 + i;
+        g0.AccessBaryonField(0)[idx] = Real(10.0);
+        const Real vx = g0.AccessBaryonField(2)[idx];
+        const Real vy = g0.AccessBaryonField(3)[idx];
+        const Real vz = g0.AccessBaryonField(4)[idx];
+        const Real bx = g0.AccessBaryonField(5)[idx];
+        const Real by = g0.AccessBaryonField(6)[idx];
+        const Real bz = g0.AccessBaryonField(7)[idx];
+        g0.AccessBaryonField(1)[idx] = Real(50.0) / (gm1 * Real(10.0)) +
+                                       Real(0.5) * (vx * vx + vy * vy + vz * vz) +
+                                       Real(0.5) * (bx * bx + by * by + bz * bz) / Real(10.0);
+      }
+    }
+  }
+  if (MyProcessorNumber == p1) {
+    init_field_loop_2d(g1, false, false);
+  }
+  // Simulate ASCII hierarchy restart: LocalReconstructionOrder == -1 on both grids.
+  g0.SetLocalReconstructionOrder(-1);
+  g1.SetLocalReconstructionOrder(-1);
+
+  HierarchyEntry h0, h1;
+  h0.GridData = &g0;
+  h0.NextGridThisLevel = &h1;
+  h0.NextGridNextLevel = nullptr;
+  h0.ParentGrid = nullptr;
+  h1.GridData = &g1;
+  h1.NextGridThisLevel = nullptr;
+  h1.NextGridNextLevel = nullptr;
+  h1.ParentGrid = nullptr;
+  HierarchyEntry *grids[2] = {&h0, &h1};
+  SiblingGridList sib[2];
+  sib[0].NumberOfSiblings = 2;
+  sib[0].GridList = new grid *[2]{&g0, &g1};
+  sib[1].NumberOfSiblings = 2;
+  sib[1].GridList = new grid *[2]{&g0, &g1};
+  LevelHierarchyEntry l0, l1;
+  l0.GridData = &g0;
+  l0.GridHierarchyEntry = &h0;
+  l0.NextGridThisLevel = &l1;
+  l1.GridData = &g1;
+  l1.GridHierarchyEntry = &h1;
+  l1.NextGridThisLevel = nullptr;
+  LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY] = {};
+  level_array[0] = &l0;
+  SiblingGridList *sib_storage[MAX_DEPTH_OF_HIERARCHY] = {};
+  sib_storage[0] = sib;
+
+  const Real dt = Real(0.002);
+  g0.SetTimeStep(dt);
+  g1.SetTimeStep(dt);
+  CheckTrue(SetBoundaryConditions(grids, 2, sib, 0, &meta, &ext, &l0) != FAIL,
+            "HP lazy restart SetBoundaryConditions");
+  std::vector<int> hydro_order = {0, 1};
+  int local_grids = 0;
+  for (int g_i = 0; g_i < 2; ++g_i) {
+    if (grids[g_i]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      ++local_grids;
+    }
+  }
+  int nsub[2] = {0, 0};
+  fluxes **sflux[2] = {nullptr, nullptr};
+  int cycle_count[MAX_DEPTH_OF_HIERARCHY] = {};
+  Real norm = Real(0.0);
+  CheckTrue(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                /*stage=*/0, grids, hydro_order, 2, local_grids, 0, cycle_count, nsub, sflux, &meta,
+                &ext, sib, &l0, level_array, sib_storage, &norm, dt,
+                /*allow_halo_overlap=*/false) != FAIL,
+            "HP lazy restart AdvanceLevelRK2Stage(stage=0) succeeded");
+
+  CheckTrue(g0.GetLocalReconstructionOrder() == enzo::hp::kOrderPLM,
+            "HP lazy restart shocked g0 selected kOrderPLM");
+  CheckTrue(g1.GetLocalReconstructionOrder() == g0.GetLocalReconstructionOrder(),
+            "HP lazy restart enforced CT component order consensus on smooth sibling g1");
+  CheckTrue(g1.GetEffectiveGhostZones() == g0.GetEffectiveGhostZones(),
+            "HP lazy restart enforced CT component EffectiveGhostZones consensus");
+
+  // Verify shared x = 0.5 seam BxF and Ez match to machine precision.
+  const int ny = half[1];
+  std::vector<double> bx0(static_cast<std::size_t>(ny), 0.0);
+  std::vector<double> bx1(static_cast<std::size_t>(ny), 0.0);
+  std::vector<double> ez0(static_cast<std::size_t>(ny + 1), 0.0);
+  std::vector<double> ez1(static_cast<std::size_t>(ny + 1), 0.0);
+  if (g0.ReturnProcessorNumber() == MyProcessorNumber) {
+    g0.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    const int ix = g0.GetGridEndIndex(0) + 1;
+    const int sy = g0.GetGridStartIndex(1);
+    const int bxd0 = g0.GetMagneticDim(0, 0);
+    const int ezd0 = g0.GetElectricDim(2, 0);
+    for (int j = 0; j < ny; ++j) {
+      bx0[static_cast<std::size_t>(j)] =
+          static_cast<double>(g0.GetMagneticFieldHost(0)[(sy + j) * bxd0 + ix]);
+    }
+    for (int j = 0; j <= ny; ++j) {
+      ez0[static_cast<std::size_t>(j)] =
+          static_cast<double>(g0.GetElectricFieldHost(2)[(sy + j) * ezd0 + ix]);
+    }
+  }
+  if (g1.ReturnProcessorNumber() == MyProcessorNumber) {
+    g1.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    const int ix = g1.GetGridStartIndex(0);
+    const int sy = g1.GetGridStartIndex(1);
+    const int bxd0 = g1.GetMagneticDim(0, 0);
+    const int ezd0 = g1.GetElectricDim(2, 0);
+    for (int j = 0; j < ny; ++j) {
+      bx1[static_cast<std::size_t>(j)] =
+          static_cast<double>(g1.GetMagneticFieldHost(0)[(sy + j) * bxd0 + ix]);
+    }
+    for (int j = 0; j <= ny; ++j) {
+      ez1[static_cast<std::size_t>(j)] =
+          static_cast<double>(g1.GetElectricFieldHost(2)[(sy + j) * ezd0 + ix]);
+    }
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, bx0.data(), ny, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, bx1.data(), ny, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, ez0.data(), ny + 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, ez1.data(), ny + 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  double max_dbx = 0.0, max_dez = 0.0;
+  for (int j = 0; j < ny; ++j) {
+    max_dbx = std::max(
+        max_dbx, std::fabs(bx0[static_cast<std::size_t>(j)] - bx1[static_cast<std::size_t>(j)]));
+  }
+  for (int j = 0; j <= ny; ++j) {
+    max_dez = std::max(
+        max_dez, std::fabs(ez0[static_cast<std::size_t>(j)] - ez1[static_cast<std::size_t>(j)]));
+  }
+  CheckTrue(max_dbx < kDivBTol, "HP lazy restart shared seam BxF exact");
+  CheckTrue(max_dez < kDivBTol, "HP lazy restart shared seam Ez exact");
+  delete[] sib[0].GridList;
+  delete[] sib[1].GridList;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -2588,6 +3119,8 @@ int main(int argc, char **argv) {
     TestPlanarBrioWuExactness();
   }
   TestBatchCopyAndMPISeam();
+  TestCTSiblingSynchronizedFallbackAndMerge();
+  TestCTHPLazyRestartConsensus();
 #ifdef USE_MPI
   TestCTUCTHLLDAMRParentSiblingPerimeterDivB();
 #endif

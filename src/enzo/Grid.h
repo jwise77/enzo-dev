@@ -3495,7 +3495,8 @@ iveParticles;
   static int SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                             const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
                             int region_mode = 0, std::uint8_t *dep_tok = nullptr,
-                            void *session_void = nullptr);
+                            void *session_void = nullptr, int fallback_mode = 0,
+                            int *failed_flags = nullptr);
   int TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
                                Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,
                                int SetTurbulence, int CloudType, int TurbulenceSeed, int PutSink,

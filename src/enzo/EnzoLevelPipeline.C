@@ -1089,13 +1089,19 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     return SUCCESS;
   }
 
-  // Step 1: Gather processor-local grids and their subgrid-flux arrays in hydro_order.
+  // Step 1: Gather all level grid pointers and processor-local grids/fluxes in hydro_order.
+  std::vector<grid *> all_grids(static_cast<std::size_t>(NumberOfGrids), nullptr);
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    all_grids[static_cast<std::size_t>(g1)] = Grids[g1]->GridData;
+  }
   std::vector<grid *> loc_grids;
   std::vector<int> loc_nsub;
   std::vector<fluxes *const *> loc_sflux;
+  std::vector<int> loc_g1;
   loc_grids.reserve(static_cast<std::size_t>(local_grids));
   loc_nsub.reserve(static_cast<std::size_t>(local_grids));
   loc_sflux.reserve(static_cast<std::size_t>(local_grids));
+  loc_g1.reserve(static_cast<std::size_t>(local_grids));
   for (int idx = 0; idx < NumberOfGrids; ++idx) {
     const int g1 = hydro_order[idx];
     grid *g = Grids[g1]->GridData;
@@ -1105,9 +1111,111 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     loc_grids.push_back(g);
     loc_nsub.push_back(NumberOfSubgrids[g1]);
     loc_sflux.push_back(SubgridFluxesEstimate[g1]);
+    loc_g1.push_back(g1);
   }
   const int nloc = static_cast<int>(loc_grids.size());
   const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  const bool sync_ct_fallback =
+      enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) && (NumberOfGrids > 1);
+
+  // Execute one full-region RK stage, synchronizing positivity fallback across all touching
+  // same-level MHD-CT sibling components and MPI ranks so shared-edge EMFs stay single-valued.
+  // Collective across all MPI ranks (even ranks with nloc == 0 on this level).
+  auto run_rk_stage_solve = [&](int cur_stage) -> int {
+    if (!sync_ct_fallback) {
+      if (nloc <= 0) {
+        return SUCCESS;
+      }
+      return grid::SolveRK2_Batch(loc_grids.data(), nloc, cur_stage, level, loc_nsub.data(),
+                                  loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
+                                  nullptr, nullptr);
+    }
+
+    std::vector<int> loc_fail(static_cast<std::size_t>(nloc), 0);
+    int local_rc = SUCCESS;
+    if (nloc > 0) {
+      local_rc = grid::SolveRK2_Batch(
+          loc_grids.data(), nloc, cur_stage, level, loc_nsub.data(), loc_sflux.data(),
+          static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr,
+          static_cast<int>(enzo::rk::RkFallbackMode::kDefer), loc_fail.data());
+    }
+    int any_fail = (local_rc == FAIL) ? 2 : 0;
+    if (any_fail == 0) {
+      for (int i = 0; i < nloc; ++i) {
+        if (loc_fail[static_cast<std::size_t>(i)] != 0) {
+          any_fail = 1;
+          break;
+        }
+      }
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      int global_any = any_fail;
+      MPI_Allreduce(&any_fail, &global_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+      any_fail = global_any;
+    }
+#endif
+    if (any_fail >= 2) {
+      return FAIL;
+    }
+    if (any_fail == 0) {
+      return SUCCESS;
+    }
+
+    std::vector<int> level_fail(static_cast<std::size_t>(NumberOfGrids), 0);
+    for (int i = 0; i < nloc; ++i) {
+      if (loc_fail[static_cast<std::size_t>(i)] != 0) {
+        level_fail[static_cast<std::size_t>(loc_g1[static_cast<std::size_t>(i)])] = 1;
+      }
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(MPI_IN_PLACE, level_fail.data(), NumberOfGrids, MPI_INT, MPI_MAX,
+                    MPI_COMM_WORLD);
+    }
+#endif
+    enzo::amr::ExpandTouchingGridMask(all_grids.data(), NumberOfGrids, MetaData, level_fail.data());
+    int n_fb_total = 0;
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      if (level_fail[static_cast<std::size_t>(g1)] != 0) {
+        ++n_fb_total;
+      }
+    }
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr,
+                  "SolveRK2_Batch (stage={}): Falling back to zero order ({} grid(s) in CT "
+                  "component)\n",
+                  cur_stage, n_fb_total);
+    }
+    std::vector<grid *> fb_grids;
+    std::vector<int> fb_nsub;
+    std::vector<fluxes *const *> fb_sflux;
+    for (int i = 0; i < nloc; ++i) {
+      if (level_fail[static_cast<std::size_t>(loc_g1[static_cast<std::size_t>(i)])] != 0) {
+        fb_grids.push_back(loc_grids[static_cast<std::size_t>(i)]);
+        fb_nsub.push_back(loc_nsub[static_cast<std::size_t>(i)]);
+        fb_sflux.push_back(loc_sflux[static_cast<std::size_t>(i)]);
+      }
+    }
+    int fb_rc = SUCCESS;
+    if (!fb_grids.empty()) {
+      fb_rc = grid::SolveRK2_Batch(
+          fb_grids.data(), static_cast<int>(fb_grids.size()), cur_stage, level, fb_nsub.data(),
+          fb_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr,
+          static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry), nullptr);
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      int fb_err = (fb_rc == FAIL) ? 1 : 0;
+      int global_fb_err = fb_err;
+      MPI_Allreduce(&fb_err, &global_fb_err, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+      if (global_fb_err != 0) {
+        fb_rc = FAIL;
+      }
+    }
+#endif
+    return fb_rc;
+  };
   // Append ambipolar diffusion, resistivity, and viscosity only after the final RK stage.
   auto apply_final_stage_diffusion = [&]() -> int {
     if (nloc <= 0 || stage != final_stage) {
@@ -1135,16 +1243,31 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
         Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField(false);
       }
     }
-    if (nloc > 0) {
-      if (HPParams.enabled != 0) {
-        for (int i = 0; i < nloc; ++i) {
-          if (loc_grids[i]->GetLocalReconstructionOrder() < 0) {
-            if (loc_grids[i]->ComputeHPSmoothnessAndOrder() == FAIL) {
-              return FAIL;
-            }
-          }
+    if (HPParams.enabled != 0) {
+      bool any_hp_unset = false;
+      for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+        if (all_grids[static_cast<std::size_t>(g1)] != nullptr &&
+            all_grids[static_cast<std::size_t>(g1)]->GetLocalReconstructionOrder() < 0) {
+          any_hp_unset = true;
+          break;
         }
       }
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        int loc_unset = any_hp_unset ? 1 : 0;
+        int glob_unset = loc_unset;
+        MPI_Allreduce(&loc_unset, &glob_unset, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+        any_hp_unset = (glob_unset != 0);
+      }
+#endif
+      if (any_hp_unset) {
+        if (ComputeHPOrderAndCTConsensusForLevel(all_grids.data(), NumberOfGrids, MetaData) ==
+            FAIL) {
+          return FAIL;
+        }
+      }
+    }
+    if (nloc > 0) {
       if (grid::CopyBaryonFieldToOldBaryonFieldBatch(loc_grids.data(), nloc,
                                                      level < MaximumRefinementLevel) == FAIL) {
         return FAIL;
@@ -1171,11 +1294,9 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
         snapshot_rk4_gravity_level(rk4_level_grav_cache(level), loc_grids.data(), nloc,
                                    /*reset_snap=*/true, /*baryon_slot=*/0, /*part_slot=*/0);
       }
-      if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/0, level, loc_nsub.data(),
-                               loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
-                               nullptr, nullptr) == FAIL) {
-        return FAIL;
-      }
+    }
+    if (run_rk_stage_solve(/*cur_stage=*/0) == FAIL) {
+      return FAIL;
     }
     return apply_final_stage_diffusion();
   }
@@ -1325,15 +1446,11 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
         }
       }
     }
-    if (nloc > 0) {
-      if (grid::SolveRK2_Batch(loc_grids.data(), nloc, stage, level, loc_nsub.data(),
-                               loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
-                               nullptr, nullptr) == FAIL) {
-        if (TimeStepping == 4 && need_stage1_grav) {
-          rk4_level_grav_cache(level).release();
-        }
-        return FAIL;
+    if (run_rk_stage_solve(stage) == FAIL) {
+      if (TimeStepping == 4 && need_stage1_grav) {
+        rk4_level_grav_cache(level).release();
       }
+      return FAIL;
     }
     if (stage == final_stage && TimeStepping == 4 && need_stage1_grav) {
       if (nloc > 0) {

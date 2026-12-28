@@ -35,6 +35,12 @@ enum class RkRegionMode : int {
   kBoundaryAndUpdate = 2,
 };
 
+enum class RkFallbackMode : int {
+  kInternal = 0,
+  kDefer = 1,
+  kRevertAndRetry = 2,
+};
+
 /* Core equation-slot constants packed into RkStageParams (zero device globals). */
 struct RkEqLayout {
   int is_mhd = 0;
