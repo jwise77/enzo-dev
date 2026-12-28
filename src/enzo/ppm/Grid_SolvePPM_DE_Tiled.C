@@ -4794,10 +4794,13 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                   const Real wr_arg = wcr.w_arg;
                   const Real col_sl = d_ws[kWsColSl * total_cells + idx];
                   const Real col_sr = d_ws[kWsColSr * total_cells + idx];
-                  const Real fv_m =
-                      (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx_m1] : Real(0.0);
-                  const Real fv_p =
-                      (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx] : Real(0.0);
+                  const int flat_flag = kNoFlat ? 0 : bsp.ppm_flattening;
+                  const Real fv_m = (!kNoFlat && bsp.ppm_flattening != 0)
+                                        ? d_ws[kWsFlat * total_cells + idx_m1]
+                                        : Real(0.0);
+                  const Real fv_p = (!kNoFlat && bsp.ppm_flattening != 0)
+                                        ? d_ws[kWsFlat * total_cells + idx]
+                                        : Real(0.0);
                   const std::size_t cm3 = cell - 3 * s_dir;
                   const std::size_t cm2 = cell - 2 * s_dir;
                   const std::size_t cp1 = cell + s_dir;
@@ -4812,9 +4815,9 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                     const Real c_0 = c_arr[cell];
                     const Real c_p1 = c_arr[cp1];
                     const PpmParabolaLR cp_m = reconstruct_prim_parabola_uniform(
-                        c_arr[cm3], c_m2, c_m1, c_0, c_p1, 0, Real(0.0), bsp.ppm_flattening, fv_m);
+                        c_arr[cm3], c_m2, c_m1, c_0, c_p1, 0, Real(0.0), flat_flag, fv_m);
                     const PpmParabolaLR cp_p = reconstruct_prim_parabola_uniform(
-                        c_m2, c_m1, c_0, c_p1, c_arr[cp2], 0, Real(0.0), bsp.ppm_flattening, fv_p);
+                        c_m2, c_m1, c_0, c_p1, c_arr[cp2], 0, Real(0.0), flat_flag, fv_p);
                     const Real colls_v =
                         enzo::max(ppm_char_avg_left(c_m1, cp_m.ql, cp_m.qr, wl_arg) * col_sl,
                                   bsp.color_floor_val);
@@ -4829,18 +4832,24 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               }
             });
       };
-      // Both TwoShock and HLLC (without HLL fallback) have mutually exclusive left/right upwind
-      // colour weights (sl == 0 || sr == 0); specializing kNoFlat drops REG <= 64 (4 blocks/SM).
-      if ((base_sp.riemann_solver == kPpmRiemannTwoShock ||
-           base_sp.riemann_solver == kPpmRiemannHLLC) &&
-          !run_fb_stage) {
+      // Check deferred_fb_from_stage3 FIRST so device-gated Stage 3b HLL fallback is never
+      // shadowed by the kUpwindOnly fast path (HLL fallback can produce two-sided weights).
+      // Otherwise, TwoShock and HLLC without HLL fallback have mutually exclusive upwind weights
+      // (sl == 0 || sr == 0); specializing kNoFlat drops REG <= 64 (4 blocks/SM on sm_90).
+      if (deferred_fb_from_stage3) {
+        if (base_sp.ppm_flattening == 0) {
+          launch_pass4ab_uniform(std::false_type{}, std::true_type{}, std::true_type{});
+        } else {
+          launch_pass4ab_uniform(std::false_type{}, std::true_type{}, std::false_type{});
+        }
+      } else if ((base_sp.riemann_solver == kPpmRiemannTwoShock ||
+                  base_sp.riemann_solver == kPpmRiemannHLLC) &&
+                 !run_fb_stage) {
         if (base_sp.ppm_flattening == 0) {
           launch_pass4ab_uniform(std::true_type{}, std::false_type{}, std::true_type{});
         } else {
           launch_pass4ab_uniform(std::true_type{}, std::false_type{}, std::false_type{});
         }
-      } else if (deferred_fb_from_stage3) {
-        launch_pass4ab_uniform(std::false_type{}, std::true_type{}, std::false_type{});
       } else {
         launch_pass4ab_uniform(std::false_type{}, std::false_type{}, std::false_type{});
       }
