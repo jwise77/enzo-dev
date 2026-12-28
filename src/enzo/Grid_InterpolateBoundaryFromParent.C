@@ -1008,85 +1008,88 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
       pts_i2, r0, r1, r2, off0, off1, off2);
   const int right_skip_i = (ge0 + 1 + off0) / r0;
 
-  // Fast path for the dominant 3D RefineBy=2 SecondOrderA case: uses 3-row sliding Y window
-  // (3x fewer parent loads/temporal blends vs per-j 3x3) and contiguous AVX-512 SIMD segments.
-  if (method == kMethodSecondOrderA && r0 == 2 && r1 == 2 && r2 == 2) {
-    const std::size_t gd0_s = static_cast<std::size_t>(gd0);
-    const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
-    const int base_i = ps0 + psc0;
-    const int base_j = ps1 + psc1;
-    const int base_k = ps2 + psc2;
-    int i_min = 0;
-    while (i_min < cdim0 && i_min * 2 - off0 + 1 < 0) {
-      ++i_min;
-    }
-    int i_max = cdim0;
-    while (i_max > i_min && (i_max - 1) * 2 - off0 >= gd0) {
-      --i_max;
-    }
-    int j_min = 0;
-    while (j_min < cdim1 && j_min * 2 - off1 + 1 < 0) {
-      ++j_min;
-    }
-    int j_max = cdim1;
-    while (j_max > j_min && (j_max - 1) * 2 - off1 >= gd1) {
-      --j_max;
-    }
-    if (i_min >= i_max || j_min >= j_max) {
+  // Fast path for the dominant 3D RefineBy=2 SecondOrderA case on FP32: uses 3-row sliding Y
+  // window (3x fewer parent loads/temporal blends vs per-j 3x3) and contiguous AVX-512 SIMD.
+  // FP64 retains exact corner summation order for strict bitwise answer parity.
+  if constexpr (sizeof(Real) == 4) {
+    if (method == kMethodSecondOrderA && r0 == 2 && r1 == 2 && r2 == 2) {
+      const std::size_t gd0_s = static_cast<std::size_t>(gd0);
+      const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
+      const int base_i = ps0 + psc0;
+      const int base_j = ps1 + psc1;
+      const int base_k = ps2 + psc2;
+      int i_min = 0;
+      while (i_min < cdim0 && i_min * 2 - off0 + 1 < 0) {
+        ++i_min;
+      }
+      int i_max = cdim0;
+      while (i_max > i_min && (i_max - 1) * 2 - off0 >= gd0) {
+        --i_max;
+      }
+      int j_min = 0;
+      while (j_min < cdim1 && j_min * 2 - off1 + 1 < 0) {
+        ++j_min;
+      }
+      int j_max = cdim1;
+      while (j_max > j_min && (j_max - 1) * 2 - off1 >= gd1) {
+        --j_max;
+      }
+      if (i_min >= i_max || j_min >= j_max) {
+        return;
+      }
+      // Compute interior hole bounds [hole_lo, hole_hi) and [j_hole_lo, j_hole_hi) in coarse
+      // coordinates so interior k-planes decompose into 4 disjoint exterior strips.
+      const int raw_hole_lo = (gs0 + off0 + 1) / 2;
+      const int raw_hole_hi = (ge0 + off0 >= 1) ? ((ge0 + off0 - 1) / 2 + 1) : 0;
+      const int hole_lo = enzo::max(i_min, enzo::min(i_max, raw_hole_lo));
+      const int hole_hi = enzo::max(hole_lo, enzo::min(i_max, raw_hole_hi));
+
+      const int raw_j_hole_lo = (gs1 + off1 + 1) / 2;
+      const int raw_j_hole_hi = (ge1 + off1 >= 1) ? ((ge1 + off1 - 1) / 2 + 1) : 0;
+      const int j_hole_lo = enzo::max(j_min, enzo::min(j_max, raw_j_hole_lo));
+      const int j_hole_hi = enzo::max(j_hole_lo, enzo::min(j_max, raw_j_hole_hi));
+
+      // Prolong each coarse k-plane as one full strip (k-cap) or four perimeter strips.
+      for (int k = 0; k < cdim2; ++k) {
+        const int ck_lo = k * 2 - off2;
+        if (ck_lo + 1 < 0 || ck_lo >= gd2) {
+          continue;
+        }
+        const bool k_all_in = (ck_lo >= gs2 && ck_lo + 1 <= ge2);
+        if (!k_all_in || hole_lo >= hole_hi || j_hole_lo >= j_hole_hi) {
+          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                               off0, off1, k, ck_lo, j_min, j_max, i_min, i_max,
+                                               tiny_val, eps_denom, err_out);
+        } else {
+          if (j_min < j_hole_lo) {
+            prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                                 gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                                 off0, off1, k, ck_lo, j_min, j_hole_lo, i_min,
+                                                 i_max, tiny_val, eps_denom, err_out);
+          }
+          if (i_min < hole_lo) {
+            prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                                 gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                                 off0, off1, k, ck_lo, j_hole_lo, j_hole_hi, i_min,
+                                                 hole_lo, tiny_val, eps_denom, err_out);
+          }
+          if (hole_hi < i_max) {
+            prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                                 gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                                 off0, off1, k, ck_lo, j_hole_lo, j_hole_hi,
+                                                 hole_hi, i_max, tiny_val, eps_denom, err_out);
+          }
+          if (j_hole_hi < j_max) {
+            prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
+                                                 gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
+                                                 off0, off1, k, ck_lo, j_hole_hi, j_max, i_min,
+                                                 i_max, tiny_val, eps_denom, err_out);
+          }
+        }
+      }
       return;
     }
-    // Compute interior hole bounds [hole_lo, hole_hi) and [j_hole_lo, j_hole_hi) in coarse
-    // coordinates so interior k-planes decompose into 4 disjoint exterior strips.
-    const int raw_hole_lo = (gs0 + off0 + 1) / 2;
-    const int raw_hole_hi = (ge0 + off0 >= 1) ? ((ge0 + off0 - 1) / 2 + 1) : 0;
-    const int hole_lo = enzo::max(i_min, enzo::min(i_max, raw_hole_lo));
-    const int hole_hi = enzo::max(hole_lo, enzo::min(i_max, raw_hole_hi));
-
-    const int raw_j_hole_lo = (gs1 + off1 + 1) / 2;
-    const int raw_j_hole_hi = (ge1 + off1 >= 1) ? ((ge1 + off1 - 1) / 2 + 1) : 0;
-    const int j_hole_lo = enzo::max(j_min, enzo::min(j_max, raw_j_hole_lo));
-    const int j_hole_hi = enzo::max(j_hole_lo, enzo::min(j_max, raw_j_hole_hi));
-
-    // Prolong each coarse k-plane as one full strip (k-cap) or four perimeter strips.
-    for (int k = 0; k < cdim2; ++k) {
-      const int ck_lo = k * 2 - off2;
-      if (ck_lo + 1 < 0 || ck_lo >= gd2) {
-        continue;
-      }
-      const bool k_all_in = (ck_lo >= gs2 && ck_lo + 1 <= ge2);
-      if (!k_all_in || hole_lo >= hole_hi || j_hole_lo >= j_hole_hi) {
-        prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0, gs1,
-                                             gs2, ge0, ge1, ge2, base_i, base_j, base_k, off0, off1,
-                                             k, ck_lo, j_min, j_max, i_min, i_max, tiny_val,
-                                             eps_denom, err_out);
-      } else {
-        if (j_min < j_hole_lo) {
-          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
-                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
-                                               off0, off1, k, ck_lo, j_min, j_hole_lo, i_min, i_max,
-                                               tiny_val, eps_denom, err_out);
-        }
-        if (i_min < hole_lo) {
-          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
-                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
-                                               off0, off1, k, ck_lo, j_hole_lo, j_hole_hi, i_min,
-                                               hole_lo, tiny_val, eps_denom, err_out);
-        }
-        if (hole_hi < i_max) {
-          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
-                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
-                                               off0, off1, k, ck_lo, j_hole_lo, j_hole_hi, hole_hi,
-                                               i_max, tiny_val, eps_denom, err_out);
-        }
-        if (j_hole_hi < j_max) {
-          prolong_r2_soa_shell_strip_ywin_host(load_p, dst_f, gd0_s, gplane, gd0, gd1, gd2, gs0,
-                                               gs1, gs2, ge0, ge1, ge2, base_i, base_j, base_k,
-                                               off0, off1, k, ck_lo, j_hole_hi, j_max, i_min, i_max,
-                                               tiny_val, eps_denom, err_out);
-        }
-      }
-    }
-    return;
   }
 
   // Fallback for general refinement factors or non-SecondOrderA interpolation methods.

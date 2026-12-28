@@ -391,7 +391,9 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
   if (!h_tiles1.empty()) {
     const Real tiny_val = static_cast<Real>(tiny_number);
     const Real eps_denom = static_cast<Real>(1.0e-35);
-    bool host_r2_fast = !on_device;
+    // Host fast path uses reordered yz-sum SIMD on FP32; FP64 retains exact corner summation
+    // order for strict bitwise answer parity.
+    bool host_r2_fast = (sizeof(Real) == 4) && !on_device;
     if (host_r2_fast) {
       for (const IfvSubDesc &sd : h_subs) {
         if (sd.conservative_interp || sd.r0 != 2 || sd.r1 != 2 || sd.r2 != 2) {
@@ -1659,11 +1661,11 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
     }
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kWriteOverwrite);
 
-    // Direct zero-copy AVX-512 fast path for non-conservative 3D r=2 SecondOrderA/NGP grids:
-    // eliminates ParentTemp copy3d, Fortran interpolate, and child copy3d in one pass.
+    // Direct zero-copy AVX-512 fast path for non-conservative 3D r=2 SecondOrderA/NGP grids on
+    // FP32; FP64 retains the Fortran interpolate path for strict bitwise answer parity.
     bool use_direct_r2_soa =
-        (!ConservativeInterpolation && GridRank == 3 && Refinement[0] == 2 && Refinement[1] == 2 &&
-         Refinement[2] == 2 && HydroMethod != Zeus_Hydro &&
+        ((sizeof(Real) == 4) && !ConservativeInterpolation && GridRank == 3 && Refinement[0] == 2 &&
+         Refinement[1] == 2 && Refinement[2] == 2 && HydroMethod != Zeus_Hydro &&
          (InterpolationMethod == SecondOrderA || InterpolationMethod == SecondOrderB));
     if (use_direct_r2_soa) {
       for (int f = 0; f < NumberOfBaryonFields; ++f) {

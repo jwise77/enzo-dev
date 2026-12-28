@@ -102,16 +102,28 @@ inline int compute_second_order_a_slopes_from_corners_val(Real fbar, Real w000, 
 
   // Clamp `sprime` in [0, 1] so the main-diagonal difference `delf0` matches the
   // three opposing diagonal sums; use a signed `1e-5 * tiny_val` floor if zero.
+  // FP32 multiplies by reciprocal for AVX-512 throughput; FP64 uses exact divisions
+  // to preserve strict bitwise answer parity.
   const Real dsum = delf1 + delf2 + delf3;
   const bool d0_zero = (delf0 == Real(0.0));
   const Real delf0_safe =
       d0_zero ? (Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val)) : delf0;
-  const Real inv_delf0 = Real(1.0) / delf0_safe;
-  const Real sprime =
-      d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum * inv_delf0, Real(0.0)), Real(1.0));
-  Real chi1 = (delf1 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-  Real chi2 = (delf2 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-  Real chi3 = (delf3 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+  Real sprime = Real(1.0);
+  Real chi1 = Real(1.0);
+  Real chi2 = Real(1.0);
+  Real chi3 = Real(1.0);
+  if constexpr (sizeof(Real) == 4) {
+    const Real inv_delf0 = Real(1.0) / delf0_safe;
+    sprime = d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum * inv_delf0, Real(0.0)), Real(1.0));
+    chi1 = (delf1 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi2 = (delf2 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi3 = (delf3 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+  } else {
+    sprime = d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum / delf0_safe, Real(0.0)), Real(1.0));
+    chi1 = (delf1 / delf0_safe > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi2 = (delf2 / delf0_safe > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi3 = (delf3 / delf0_safe > Real(0.0)) ? Real(0.0) : Real(1.0);
+  }
 
   chi1 = (Real(1.0) - sprime) * chi1 + sprime * (Real(1.0) - chi1);
   chi2 = (Real(1.0) - sprime) * chi2 + sprime * (Real(1.0) - chi2);

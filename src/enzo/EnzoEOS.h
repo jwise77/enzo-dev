@@ -269,7 +269,7 @@ inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma
 inline Real compute_h2_gamma1_m1(Real p, Real nd, Real nh2, Real inv_gm1,
                                  Real temp_units) noexcept {
   Real gh2_inv = static_cast<Real>(2.5);
-  if (nh2 > static_cast<Real>(1.0e-3) * nd) {
+  if (nh2 / nd > static_cast<Real>(1.0e-3)) {
     const Real temp = enzo::max(temp_units * p / (nd + nh2), static_cast<Real>(1.0));
     const Real x = static_cast<Real>(6100.0) / temp;
     if (x < static_cast<Real>(1.0e-3)) {
@@ -281,7 +281,8 @@ inline Real compute_h2_gamma1_m1(Real p, Real nd, Real nh2, Real inv_gm1,
                 (static_cast<Real>(5.0) + static_cast<Real>(2.0) * x * x * ex / (exm1 * exm1));
     }
   }
-  return (nh2 + nd) / (nh2 * gh2_inv + nd * inv_gm1);
+  const Real gamma1 = static_cast<Real>(1.0) + (nh2 + nd) / (nh2 * gh2_inv + nd * inv_gm1);
+  return gamma1 - static_cast<Real>(1.0);
 }
 
 // Evaluates Enzo's ideal-gas and barotropic equations of state (EOSType 0..7) in code
@@ -678,11 +679,11 @@ inline void compute_pressure_dual_h2_chunk(
     const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
     const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
     const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
-    if (nh2 > Real(1.0e-3) * nd) {
+    if (nh2 > Real(0.999e-3) * nd) {
       any_vib = 1;
     }
-    const Real gamma1_m1 = (nh2 + nd) / (nh2 * Real(2.5) + nd * inv_gm1);
-    pressure[i] = p * (gamma1_m1 * inv_gm1);
+    const Real gamma1 = Real(1.0) + (nh2 + nd) / (nh2 * Real(2.5) + nd * inv_gm1);
+    pressure[i] = p * ((gamma1 - Real(1.0)) / gm1);
   }
   // Pass 2: Scalar vibrational correction for chunks containing significant H2 fraction.
   if (any_vib) {
@@ -690,7 +691,7 @@ inline void compute_pressure_dual_h2_chunk(
       const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
       const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
       const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
-      if (nh2 > Real(1.0e-3) * nd) {
+      if (nh2 / nd > Real(1.0e-3)) {
         const Real d = dens[i];
         Real p = gm1 * d * ge[i];
         if (!(p >= tiny_v)) {
@@ -701,7 +702,7 @@ inline void compute_pressure_dual_h2_chunk(
           p = min_p;
         }
         const Real gamma1_m1 = compute_h2_gamma1_m1(p, nd, nh2, inv_gm1, temp_units);
-        pressure[i] = p * (gamma1_m1 * inv_gm1);
+        pressure[i] = p * (gamma1_m1 / gm1);
       }
     }
   }

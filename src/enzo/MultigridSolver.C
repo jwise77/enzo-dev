@@ -1254,41 +1254,42 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
 
-  // Contract 9 fine (y, z) rows with unit-stride SIMD into L1 stack buffer row_yz.
+  // Contract 9 fine (y, z) rows with unit-stride SIMD into L1 stack buffer row_yz on FP32;
+  // FP64 retains exact (x -> y -> z) contraction order for strict bitwise answer parity.
   constexpr int kMaxStackRow = 1024;
-  if (sd1 <= kMaxStackRow) {
-    alignas(64) Real row_yz[kMaxStackRow];
-    const Real w00 = dzm * dym;
-    const Real w01 = dzm * dy0;
-    const Real w02 = dzm * dyp;
-    const Real w10 = dz0 * dym;
-    const Real w11 = dz0 * dy0;
-    const Real w12 = dz0 * dyp;
-    const Real w20 = dzp * dym;
-    const Real w21 = dzp * dy0;
-    const Real w22 = dzp * dyp;
-    const Real *r00 = src + skm + sjm;
-    const Real *r01 = src + skm + sj0;
-    const Real *r02 = src + skm + sjp;
-    const Real *r10 = src + sk0 + sjm;
-    const Real *r11 = src + sk0 + sj0;
-    const Real *r12 = src + sk0 + sjp;
-    const Real *r20 = src + skp + sjm;
-    const Real *r21 = src + skp + sj0;
-    const Real *r22 = src + skp + sjp;
+  if constexpr (sizeof(Real) == 4) {
+    if (sd1 <= kMaxStackRow) {
+      alignas(64) Real row_yz[kMaxStackRow];
+      const Real w00 = dzm * dym;
+      const Real w01 = dzm * dy0;
+      const Real w02 = dzm * dyp;
+      const Real w10 = dz0 * dym;
+      const Real w11 = dz0 * dy0;
+      const Real w12 = dz0 * dyp;
+      const Real w20 = dzp * dym;
+      const Real w21 = dzp * dy0;
+      const Real w22 = dzp * dyp;
+      const Real *r00 = src + skm + sjm;
+      const Real *r01 = src + skm + sj0;
+      const Real *r02 = src + skm + sjp;
+      const Real *r10 = src + sk0 + sjm;
+      const Real *r11 = src + sk0 + sj0;
+      const Real *r12 = src + sk0 + sjp;
+      const Real *r20 = src + skp + sjm;
+      const Real *r21 = src + skp + sj0;
+      const Real *r22 = src + skp + sjp;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-    for (int i = 0; i < sd1; ++i) {
-      row_yz[i] = w00 * r00[i] + w01 * r01[i] + w02 * r02[i] + w10 * r10[i] + w11 * r11[i] +
-                  w12 * r12[i] + w20 * r20[i] + w21 * r21[i] + w22 * r22[i];
-    }
+      for (int i = 0; i < sd1; ++i) {
+        row_yz[i] = w00 * r00[i] + w01 * r01[i] + w02 * r02[i] + w10 * r10[i] + w11 * r11[i] +
+                    w12 * r12[i] + w20 * r20[i] + w21 * r21[i] + w22 * r22[i];
+      }
 
-    if (sd1 == 2 * dd1 - 1) {
-      const Real c0 = r_coef3 * Real(0.75);
-      const Real c1 = r_coef3 * Real(0.125);
+      if (sd1 == 2 * dd1 - 1) {
+        const Real c0 = r_coef3 * Real(0.75);
+        const Real c1 = r_coef3 * Real(0.125);
 #if defined(__AVX512F__)
-      if constexpr (sizeof(Real) == 4) {
         const __m512 vc0 = _mm512_set1_ps(c0);
         const __m512 vc1 = _mm512_set1_ps(c1);
         const __m512i idx_even =
@@ -1316,35 +1317,35 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
         dst[dbase] = src[sk0 + sj0];
         dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
         return;
-      }
 #endif
 #if defined(__clang__)
 #pragma clang loop vectorize(disable)
 #endif
-      for (int ii = 1; ii < dd1 - 1; ++ii) {
-        const int i1 = 2 * ii;
-        dst[dbase + ii] = c0 * row_yz[i1] + c1 * (row_yz[i1 - 1] + row_yz[i1 + 1]);
-      }
-      // General non-2x refinement ratio fallback along x using pre-contracted row_yz.
-    } else {
+        for (int ii = 1; ii < dd1 - 1; ++ii) {
+          const int i1 = 2 * ii;
+          dst[dbase + ii] = c0 * row_yz[i1] + c1 * (row_yz[i1 - 1] + row_yz[i1 + 1]);
+        }
+        // General non-2x refinement ratio fallback along x using pre-contracted row_yz.
+      } else {
 #if defined(__clang__)
 #pragma clang loop vectorize(disable)
 #endif
-      for (int ii = 1; ii < dd1 - 1; ++ii) {
-        const Real x = Real(ii) * fact1 + Real(0.5);
-        const int i1 = static_cast<int>(x);
-        const Real tmx = Real(i1 + 1) - x;
-        const Real tpx = x - Real(i1);
-        const Real dxm = Real(0.5) * tmx * tmx;
-        const Real dxp = Real(0.5) * tpx * tpx;
-        const Real dx0 = Real(1.0) - dxp - dxm;
-        dst[dbase + ii] =
-            r_coef3 * (row_yz[i1 - 1] * dxm + row_yz[i1] * dx0 + row_yz[i1 + 1] * dxp);
+        for (int ii = 1; ii < dd1 - 1; ++ii) {
+          const Real x = Real(ii) * fact1 + Real(0.5);
+          const int i1 = static_cast<int>(x);
+          const Real tmx = Real(i1 + 1) - x;
+          const Real tpx = x - Real(i1);
+          const Real dxm = Real(0.5) * tmx * tmx;
+          const Real dxp = Real(0.5) * tpx * tpx;
+          const Real dx0 = Real(1.0) - dxp - dxm;
+          dst[dbase + ii] =
+              r_coef3 * (row_yz[i1 - 1] * dxm + row_yz[i1] * dx0 + row_yz[i1 + 1] * dxp);
+        }
       }
+      dst[dbase] = src[sk0 + sj0];
+      dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
+      return;
     }
-    dst[dbase] = src[sk0 + sj0];
-    dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
-    return;
   }
 
   // Large-grid fallback (sd1 > kMaxStackRow) when L1 stack row cannot hold the x-line.
@@ -1440,31 +1441,32 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
   const int s10 = s00 + splane;
   const int s11 = s01 + splane;
 
-  // Contract 4 coarse (y, z) rows with unit-stride SIMD into L1 stack buffer row_yz.
+  // Contract 4 coarse (y, z) rows with unit-stride SIMD into L1 stack buffer row_yz on FP32;
+  // FP64 retains exact (x -> y -> z) trilinear contraction order for strict bitwise parity.
   constexpr int kMaxStackRow = 1024;
-  if (sd1 <= kMaxStackRow) {
-    alignas(64) Real row_yz[kMaxStackRow];
-    const Real w00 = dy * dz;
-    const Real w01 = om_dy * dz;
-    const Real w10 = dy * om_dz;
-    const Real w11 = om_dy * om_dz;
-    const Real *r00 = src + s00;
-    const Real *r01 = src + s01;
-    const Real *r10 = src + s10;
-    const Real *r11 = src + s11;
+  if constexpr (sizeof(Real) == 4) {
+    if (sd1 <= kMaxStackRow) {
+      alignas(64) Real row_yz[kMaxStackRow];
+      const Real w00 = dy * dz;
+      const Real w01 = om_dy * dz;
+      const Real w10 = dy * om_dz;
+      const Real w11 = om_dy * om_dz;
+      const Real *r00 = src + s00;
+      const Real *r01 = src + s01;
+      const Real *r10 = src + s10;
+      const Real *r11 = src + s11;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-    for (int i = 0; i < sd1; ++i) {
-      row_yz[i] = w00 * r00[i] + w01 * r01[i] + w10 * r10[i] + w11 * r11[i];
-    }
+      for (int i = 0; i < sd1; ++i) {
+        row_yz[i] = w00 * r00[i] + w01 * r01[i] + w10 * r10[i] + w11 * r11[i];
+      }
 
-    // 2x prolongation fast path: AVX-512 interleaved midpoint+copy update into fine row.
-    if (dd1 == 2 * sd1 - 1 && sd1 >= 2) {
-      dst[dbase] += row_yz[0] * Real(0.9999) + row_yz[1] * Real(0.0001);
-      int m = 0;
+      // 2x prolongation fast path: AVX-512 interleaved midpoint+copy update into fine row.
+      if (dd1 == 2 * sd1 - 1 && sd1 >= 2) {
+        dst[dbase] += row_yz[0] * Real(0.9999) + row_yz[1] * Real(0.0001);
+        int m = 0;
 #if defined(__AVX512F__)
-      if constexpr (sizeof(Real) == 4) {
         const __m512 vhalf = _mm512_set1_ps(0.5f);
         const __m512i lo_idx =
             _mm512_setr_epi32(0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
@@ -1480,29 +1482,29 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
           _mm512_storeu_ps(dptr, _mm512_add_ps(_mm512_loadu_ps(dptr), out0));
           _mm512_storeu_ps(dptr + 16, _mm512_add_ps(_mm512_loadu_ps(dptr + 16), out1));
         }
-      }
 #endif
-      for (; m < sd1 - 2; ++m) {
-        dst[dbase + 2 * m + 1] += Real(0.5) * (row_yz[m] + row_yz[m + 1]);
-        dst[dbase + 2 * m + 2] += row_yz[m + 1];
+        for (; m < sd1 - 2; ++m) {
+          dst[dbase + 2 * m + 1] += Real(0.5) * (row_yz[m] + row_yz[m + 1]);
+          dst[dbase + 2 * m + 2] += row_yz[m + 1];
+        }
+        dst[dbase + 2 * (sd1 - 2) + 1] += Real(0.5) * (row_yz[sd1 - 2] + row_yz[sd1 - 1]);
+        dst[dbase + dd1 - 1] += row_yz[sd1 - 2] * Real(0.0001) + row_yz[sd1 - 1] * Real(0.9999);
+        return;
       }
-      dst[dbase + 2 * (sd1 - 2) + 1] += Real(0.5) * (row_yz[sd1 - 2] + row_yz[sd1 - 1]);
-      dst[dbase + dd1 - 1] += row_yz[sd1 - 2] * Real(0.0001) + row_yz[sd1 - 1] * Real(0.9999);
-      return;
-    }
 
-    // General non-2x refinement ratio fallback along x using pre-contracted row_yz.
+      // General non-2x refinement ratio fallback along x using pre-contracted row_yz.
 #if defined(__clang__)
 #pragma clang loop vectorize(disable)
 #endif
-    for (int ii = 0; ii < dd1; ++ii) {
-      const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
-      const int i1 = static_cast<int>(x + Real(0.5)) - 1;
-      const Real dx = Real(i1 + 1) + Real(0.5) - x;
-      const Real om_dx = Real(1.0) - dx;
-      dst[dbase + ii] += row_yz[i1] * dx + row_yz[i1 + 1] * om_dx;
+      for (int ii = 0; ii < dd1; ++ii) {
+        const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
+        const int i1 = static_cast<int>(x + Real(0.5)) - 1;
+        const Real dx = Real(i1 + 1) + Real(0.5) - x;
+        const Real om_dx = Real(1.0) - dx;
+        dst[dbase + ii] += row_yz[i1] * dx + row_yz[i1 + 1] * om_dx;
+      }
+      return;
     }
-    return;
   }
 
   for (int ii = 0; ii < dd1; ii++) {
