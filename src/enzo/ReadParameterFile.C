@@ -867,6 +867,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "MultiSpecies", MultiSpecies);
   ret += enzo::read_param(line, "CIECooling", CIECooling);
   ret += enzo::read_param(line, "H2OpticalDepthApproximation", H2OpticalDepthApproximation);
+  ret += enzo::read_param(line, "H2ChemistryTimestepLimiter", H2ChemistryTimestepLimiter);
   ret += enzo::read_param(line, "ThreeBodyRate", ThreeBodyRate);
   ret += enzo::read_param(line, "H2FormationOnDust", H2FormationOnDust);
   if (enzo::read_param_str(line, "CloudyCoolingGridFile", dummy, MAX_LINE_LENGTH) == 1) {
@@ -2206,6 +2207,11 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
       if (InitializeGadgetEquilibriumCoolData(MetaData.Time) == FAIL) {
         ENZO_FAIL("Error in InitializeGadgetEquilibriumCoolData.");
       }
+    }
+
+    if (H2ChemistryTimestepLimiter != 0 && H2ChemistryTimestepLimiter != 1) {
+      ENZO_VFAIL("H2ChemistryTimestepLimiter must be 0 or 1; got {}.\n",
+                 H2ChemistryTimestepLimiter);
     }
 
     /* If set, initialize the RadiativeCooling and RateEquations data. */

@@ -327,6 +327,8 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
     ret += enzo::read_param(line, "MolecularCloudDensityExponent", cfg.density_exponent);
     ret += enzo::read_param(line, "MolecularCloudPhiMode", cfg.phimode);
     ret += enzo::read_param(line, "MolecularCloudDensityContrast", cfg.density_contrast);
+    ret += enzo::read_param(line, "MolecularCloudAmbientDensityExponent",
+                            cfg.ambient_density_exponent);
     if (enzo::read_param(line, "MolecularCloudTemperature", cfg.cloud_temp) == 1) {
       cfg.has_explicit_temp = true;
       ret += 1;
@@ -517,6 +519,9 @@ void ParseAndValidateMolecularCloudParams(FILE *fptr, const TopGridData &MetaDat
   }
   if (!(cfg.density_contrast >= Real(1.0))) {
     ENZO_FAIL("MolecularCloudInitialize: require DensityContrast >= 1.0.\n");
+  }
+  if (!(cfg.ambient_density_exponent <= Real(0.0))) {
+    ENZO_FAIL("MolecularCloudInitialize: require AmbientDensityExponent <= 0.0.\n");
   }
   if (!(cfg.cloud_temp > Real(0.0))) {
     ENZO_FAIL("MolecularCloudInitialize: require positive Temperature.\n");
@@ -1017,7 +1022,8 @@ int PopulateMolecularCloudGrid(grid *g, const enzo::init::FieldSchema &schema,
         double rho_cloud = 0.0;
         const double rho_d = enzo::mc::EvaluateCloudDensity(cfg, r, phi, ramp, rho_cloud);
         const double p_local_cloud = rho_cloud * c_iso_sq;
-        const double pres_d = p_amb + (p_local_cloud - p_amb) * ramp;
+        const double p_local_amb = p_amb * enzo::mc::EvaluateAmbientProfileFactor(cfg, r);
+        const double pres_d = p_local_amb + (p_local_cloud - p_local_amb) * ramp;
         const double e_int_d = (gm1 > 0.0) ? (pres_d / (gm1 * rho_d)) : 0.0;
 
         // Calibrate turbulent velocity with exact global COM shift and scale factor.
@@ -1404,6 +1410,7 @@ void WriteMolecularCloudSummaryParams(FILE *Outfptr, const MolecularCloudConfig 
   enzo::write_param(Outfptr, "MolecularCloudDensityExponent", cfg.density_exponent);
   enzo::write_param(Outfptr, "MolecularCloudPhiMode", cfg.phimode);
   enzo::write_param(Outfptr, "MolecularCloudDensityContrast", cfg.density_contrast);
+  enzo::write_param(Outfptr, "MolecularCloudAmbientDensityExponent", cfg.ambient_density_exponent);
   if (UsePhysicalUnit != 0 || cfg.has_explicit_temp) {
     enzo::write_param(Outfptr, "MolecularCloudTemperature", cfg.cloud_temp);
   }
@@ -1667,12 +1674,14 @@ int MolecularCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     const double beta_rot =
         (cfg.Egrav > 0.0) ? (kin.rot_scale * kin.rot_scale * kin.e_rot_raw / cfg.Egrav) : 0.0;
     enzo::print(
-        "# MolecularCloud: R={:.6g} M={:.6g} rho_avg={:.8g} rho_amb={:.6g} cs={:.6g} vrms={:.6g}\n"
+        "# MolecularCloud: R={:.6g} M={:.6g} rho_avg={:.8g} rho_amb={:.6g} amb_alpha={:.4g} "
+        "cs={:.6g} vrms={:.6g}\n"
         "#                 t_ff={:.8g} (Myr={:.6g}) mu_cloud={:.5f} alpha_turb={:.4f} "
         "beta_rot={:.4f} Bmag={:.6g}\n",
         static_cast<double>(cfg.radius), static_cast<double>(cfg.mass),
         static_cast<double>(cfg.rho_avg), static_cast<double>(cfg.rho_ambient),
-        static_cast<double>(cfg.cs_cloud), static_cast<double>(cfg.vrms), t_ff,
+        static_cast<double>(cfg.ambient_density_exponent), static_cast<double>(cfg.cs_cloud),
+        static_cast<double>(cfg.vrms), t_ff,
         t_ff * static_cast<double>(units.time) / enzo::phys::Myr_s,
         static_cast<double>(cfg.mu_cloud), static_cast<double>(cfg.alpha_turb), beta_rot, b_mag);
   }

@@ -2401,6 +2401,14 @@ Simple Cooling Options
     Should CIE (`Ripamonti & Abel 2004 <http://adsabs.harvard.edu/abs/2004MNRAS.348.1019R>`) cooling be included at high densities?
 ``H2OpticalDepthApproximation`` (external)
     Should the H2 cooling be attenuated? Taken from `Ripamonti & Abel 2004 <http://adsabs.harvard.edu/abs/2004MNRAS.348.1019R>`. Default: 1?
+``H2ChemistryTimestepLimiter`` (external)
+    When set to ``1``, enables an implicit-aware :math:`\mathrm{H}_2`
+    sub-cycle timestep limiter together with a collisional-dissociation
+    (:math:`k_{13}(T)`) cooling sensitivity bound in the 9/12-species
+    non-equilibrium rate/cooling solver, eliminating AMR
+    level-timestep divergence across the :math:`4000\text{--}8000\,\mathrm{K}`
+    :math:`\mathrm{H}_2` cooling onset while keeping stiff-equilibrium
+    subcycle counts bounded. Default: 0 (legacy behavior)
 ``H2FormationOnDust`` (external)
     Turns on H2 formation on dust grains and gas-grain heat transfer following `Omukai (2000) <http://adsabs.harvard.edu/abs/2000ApJ...534..809O>`. Default: 0 (OFF)
 ``NumberOfDustTemperatureBins`` (external)
@@ -7432,8 +7440,18 @@ staggered Constrained Transport faces (``MHD_Li``). Requires
     Amplitude of an :math:`m = 2` azimuthal density perturbation
     (must satisfy ``|MolecularCloudPhiMode| < 1.0``). Default: 0.0
 ``MolecularCloudDensityContrast`` (external)
-    Ratio of cloud normalization density to ambient halo density
-    (must satisfy ``>= 1.0``). Default: 200.0
+    Ratio of cloud normalization density to ambient halo density at
+    ``r = MolecularCloudRadius`` (must satisfy ``>= 1.0``). Default: 200.0
+``MolecularCloudAmbientDensityExponent`` (external)
+    Radial power-law slope :math:`\alpha_{\mathrm{amb}} \le 0` for the
+    isothermal spherical ambient envelope outside the cloud:
+    :math:`\rho_{\mathrm{amb}}(r) = \rho_{\mathrm{amb},0} (r / R)^{\alpha_{\mathrm{amb}}}`
+    and :math:`P_{\mathrm{amb}}(r) = P_{\mathrm{amb},0} (r / R)^{\alpha_{\mathrm{amb}}}`
+    for :math:`r > R`, keeping ambient temperature constant while
+    matching cloud edge pressure at :math:`r = R`. Set ``-2.0`` for an
+    isothermal :math:`1/r^2` envelope that prevents cubical ambient
+    self-gravity artifacts under isolated gravity boundaries.
+    Default: 0.0 (uniform ambient medium)
 ``MolecularCloudTemperature`` (external)
     Initial cloud gas temperature (strictly positive; in K when
     ``UsePhysicalUnit = 1``). When ``UsePhysicalUnit = 0`` and omitted,

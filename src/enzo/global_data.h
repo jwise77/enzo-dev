@@ -982,6 +982,7 @@ EXTERN int MetalCooling;
 EXTERN char *MetalCoolingTable;
 EXTERN int CIECooling;
 EXTERN int H2OpticalDepthApproximation;
+EXTERN int H2ChemistryTimestepLimiter;
 
 //   1 - Adaptive ray tracing transfer
 //   0 - none
