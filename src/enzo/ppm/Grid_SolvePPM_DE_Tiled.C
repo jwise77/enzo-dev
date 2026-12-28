@@ -18,8 +18,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <vector>
 #if defined(__AVX2__)
 #include <immintrin.h>
@@ -1229,7 +1231,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
   /* Step 4b: RiemannSolverFallback to HLL if any active cell yields dnu <= 0 */
   if (sp.riemann_fallback != 0 && sp.riemann_solver != kPpmRiemannHLL) {
     for (int i = is; i <= ie; ++i) {
-      if (sc.d[i] + sc.df[i] - sc.df[i + 1] <= Real(0.0) || sc.e[i] < Real(0.0)) {
+      if (ppm_needs_riemann_fallback(sc.d[i], sc.e[i], sc.df[i], sc.df[i + 1])) {
         for (int fi = i; fi <= i + 1; ++fi) {
           cpu_eval_interface_riemann(sc, uniform_dx ? dx0 : dx[fi],
                                      has_diff ? sc.diff[fi] : Real(0.0), fi, is, sp, true);
@@ -1387,6 +1389,38 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
         sc.df[i + 1], sc.ef[i], sc.ef[i + 1], sc.uf[i], sc.uf[i + 1], sc.vf[i], sc.vf[i + 1],
         sc.wf[i], sc.wf[i + 1], sc.gef[i], sc.gef[i + 1], sc.u_adv[i], sc.u_adv[i + 1], sp);
     if (upd.err != 0) {
+      static std::mutex s_ppm_err_mtx;
+      static int s_ppm_err_logged = 0;
+      std::lock_guard<std::mutex> lk(s_ppm_err_mtx);
+      if (s_ppm_err_logged < 4) {
+        ++s_ppm_err_logged;
+        int c3d[3] = {base_c[0], base_c[1], base_c[2]};
+        c3d[dir] = i;
+        const Real dnu_raw = ppm_updated_density(sc.d[i], sc.df[i], sc.df[i + 1]);
+        // Emit bounded failure diagnostics (first 4 cells) with full state and face fluxes.
+        std::fprintf(
+            stderr,
+            "SolvePPM_DE_Batch (CPU) cell failure #%d: rank=%d dir=%d cell=(%d,%d,%d) "
+            "dims=(%d,%d,%d) [is=%d,ie=%d] err=%d (1=dnu<=0,2=ge_new<0,3=e_old<0)\n"
+            "  dt=%.17g dx=%.17g d_old=%.17g e_old=%.17g ge_old=%.17g p_old=%.17g "
+            "u=(%.17g,%.17g,%.17g)\n"
+            "  df=(%.17g,%.17g) dnu=%.17g ef=(%.17g,%.17g) uf=(%.17g,%.17g) "
+            "gef=(%.17g,%.17g) u_adv=(%.17g,%.17g)\n"
+            "  upd: d=%.17g e=%.17g ge=%.17g\n",
+            s_ppm_err_logged, MyProcessorNumber, dir, c3d[0], c3d[1], c3d[2], gd.dims[0],
+            gd.dims[1], gd.dims[2], is, ie, static_cast<int>(upd.err), static_cast<double>(sp.dt),
+            static_cast<double>(dx[i]), static_cast<double>(sc.d[i]), static_cast<double>(sc.e[i]),
+            static_cast<double>(sc.ge[i]), static_cast<double>(sc.p[i]),
+            static_cast<double>(sc.u[i]), static_cast<double>(sc.v[i]),
+            static_cast<double>(sc.w[i]), static_cast<double>(sc.df[i]),
+            static_cast<double>(sc.df[i + 1]), static_cast<double>(dnu_raw),
+            static_cast<double>(sc.ef[i]), static_cast<double>(sc.ef[i + 1]),
+            static_cast<double>(sc.uf[i]), static_cast<double>(sc.uf[i + 1]),
+            static_cast<double>(sc.gef[i]), static_cast<double>(sc.gef[i + 1]),
+            static_cast<double>(sc.u_adv[i]), static_cast<double>(sc.u_adv[i + 1]),
+            static_cast<double>(upd.d), static_cast<double>(upd.e), static_cast<double>(upd.ge));
+        std::fflush(stderr);
+      }
       line_err = upd.err;
     }
     sc.d[i] = upd.d;
@@ -4217,14 +4251,14 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
           if (i_s > is) {
             const Real d_m = load_field_safe(bslab, fstride, gd.fb.dens, cm1);
             const Real e_m = load_field_safe(bslab, fstride, gd.fb.te, cm1);
-            if (d_m + df_orig[idx_m1] - df_c <= Real(0.0) || e_m < Real(0.0)) {
+            if (ppm_needs_riemann_fallback(d_m, e_m, df_orig[idx_m1], df_c)) {
               trigger = true;
             }
           }
           if (!trigger && i_s <= ie) {
             const Real d_p = load_field_safe(bslab, fstride, gd.fb.dens, cell);
             const Real e_p = load_field_safe(bslab, fstride, gd.fb.te, cell);
-            if (d_p + df_c - df_orig[idx + s_dir] <= Real(0.0) || e_p < Real(0.0)) {
+            if (ppm_needs_riemann_fallback(d_p, e_p, df_c, df_orig[idx + s_dir])) {
               trigger = true;
             }
           }
