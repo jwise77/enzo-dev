@@ -5342,11 +5342,26 @@ void launch_ppm_gpu_stage6_and_subgrid_flux_save(const PpmBatchHostPlan &plan,
   }
 }
 
+// Persistent device-resident sticky error flag shared across PPM sub-batches so small
+// subcycles skip per-call 4-byte D2H roundtrips while still checking errors every 16 calls.
+std::int32_t *get_ppm_sticky_err_device() {
+  static std::int32_t *s_d_err = nullptr;
+  static int s_err_dev = -1;
+  const int dev = enzo::target::target_device();
+  if (s_d_err == nullptr || s_err_dev != dev) {
+    s_d_err = static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
+    enzo::device_pool::zero_device_slab(s_d_err, sizeof(std::int32_t));
+    s_err_dev = dev;
+  }
+  return s_d_err;
+}
+
 // Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch.
 int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
   thread_local PpmSweepTilePlan s_tiles_cache;
   PpmGpuDeviceContext ctx(s_tiles_cache);
   prepare_ppm_gpu_device_context(plan, ixyz, ctx);
+  ctx.d_err_flag = get_ppm_sticky_err_device();
   launch_ppm_gpu_initial_pressure(plan, ctx);
 
   const int max_rank = plan.max_rank;
@@ -5372,12 +5387,23 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
                                                 is_last_pruned, d_fused_col_f);
   }
 
-  const std::int32_t gpu_err =
-      ctx.meta_pack.download_scalar(ctx.sl_err, 0, enzo::target::FieldGroupIndex::kCount);
   release_ppm_gpu_workspaces(ctx);
 
-  if (gpu_err != 0) {
-    ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);
+  static int s_ppm_err_calls = 0;
+  ++s_ppm_err_calls;
+  if (s_ppm_err_calls >= 16 || plan.total_cells >= std::size_t(262144)) {
+    s_ppm_err_calls = 0;
+    std::int32_t gpu_err = 0;
+    if (enzo::target::unified_memory_compiled()) {
+      gpu_err = *ctx.d_err_flag;
+    } else {
+      enzo::device_pool::memcpy_d2h(&gpu_err, ctx.d_err_flag, sizeof(std::int32_t), 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
+    if (gpu_err != 0) {
+      enzo::device_pool::zero_device_slab(ctx.d_err_flag, sizeof(std::int32_t));
+      ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);
+    }
   }
   return SUCCESS;
 }

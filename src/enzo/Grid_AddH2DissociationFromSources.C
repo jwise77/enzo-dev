@@ -2578,7 +2578,25 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                   if (raw_cnt > 0) {
                     // Wrap-free fast path (>99.9% of AMR grids): zero periodic wrap ops or dw loads.
                     const std::int32_t cnt = raw_cnt;
-                    if (dil_l > 0.0f) {
+                    if (dil_l >= 1.0e-30f) {
+                      for (std::int32_t k = 0; k < cnt; ++k) {
+                        const LWGpuRelProxy pr = rps[k];
+                        const float dx = x_rel - pr.rx;
+                        const float dy = y_rel - pr.ry;
+                        const float dz = z_rel - pr.rz;
+                        const float r2 = dx * dx + dy * dy + dz * dz;
+                        const float r2c = (r2 < dil_l) ? dil_l : r2;
+#if defined(__NVPTX__)
+                        // 1-NR rcp.approx.ftz.f32: <1 ULP IEEE FP32 accuracy in 3 ops (no slowpath).
+                        float inv_r2;
+                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_r2) : "f"(r2c));
+                        inv_r2 = fmaf(inv_r2, fmaf(-r2c, inv_r2, 1.0f), inv_r2);
+                        acc = fmaf(pr.kdr2, inv_r2, acc);
+#else
+                        acc += pr.kdr2 / r2c;
+#endif
+                      }
+                    } else if (dil_l > 0.0f) {
 #if defined(__clang__)
 #pragma clang loop unroll_count(4)
 #endif
@@ -2627,7 +2645,16 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                       }
                       const float r2 = fx * fx + fy * fy + fz * fz;
                       const float r2c = (r2 < dil_l) ? dil_l : r2;
-                      if (r2c > 0.0f) {
+                      if (r2c >= 1.0e-30f) {
+#if defined(__NVPTX__)
+                        float inv_r2;
+                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_r2) : "f"(r2c));
+                        inv_r2 = fmaf(inv_r2, fmaf(-r2c, inv_r2, 1.0f), inv_r2);
+                        acc = fmaf(pr.kdr2, inv_r2, acc);
+#else
+                        acc += pr.kdr2 / r2c;
+#endif
+                      } else if (r2c > 0.0f) {
                         acc += pr.kdr2 / r2c;
                       }
                     }

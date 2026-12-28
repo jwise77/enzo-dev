@@ -2034,6 +2034,9 @@ int MultigridSolverPersistentDevice(
     int max_pot_shell = 0;
     bool has_rhs_scales = false;
     int n_persist = 0;
+    int cached_outer_launches = 1;
+    bool cached_skip_last_shell = false;
+    int calls_since_unconv_check = 0;
     void *d_slab = nullptr;
     std::size_t slab_bytes = 0;
     void *d_meta = nullptr;
@@ -2055,8 +2058,9 @@ int MultigridSolverPersistentDevice(
   const bool cache_eligible =
       (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY && between_iters_cb == nullptr &&
        out_norms == nullptr && out_means == nullptr && h_patch_has_overlap == nullptr &&
-       num_pot_iters > 1 && num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
-       h_pot_overlaps != nullptr);
+       ((num_pot_iters > 1 && num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
+         h_pot_overlaps != nullptr) ||
+        (num_pot_overlaps == 0 && num_patches > 0)));
 
   if (cache_eligible) {
     PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
@@ -2079,11 +2083,14 @@ int MultigridSolverPersistentDevice(
         }
       }
     }
-    if (hit &&
-        (std::memcmp(c.pot_dests.data(), h_pot_dests,
-                     static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc)) != 0 ||
-         std::memcmp(c.pot_overlaps.data(), h_pot_overlaps,
-                     static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc)) != 0)) {
+    if (hit && c.num_pot_dests > 0 &&
+        std::memcmp(c.pot_dests.data(), h_pot_dests,
+                    static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc)) != 0) {
+      hit = false;
+    }
+    if (hit && c.num_pot_overlaps > 0 &&
+        std::memcmp(c.pot_overlaps.data(), h_pot_overlaps,
+                    static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc)) != 0) {
       hit = false;
     }
     if (hit) {
@@ -2118,21 +2125,28 @@ int MultigridSolverPersistentDevice(
           }
         }
       }
-      launch_mg_persistent_schwarz<kLightTPB>(c.d_ctrl, c.n_persist, num_pot_iters,
-                                              skip_final_shell_copy ? 1 : 0, kLightTPB, dev,
-                                              rhs_scale_mult);
-      int light_unconv = 0;
-      if (enzo::target::unified_memory_compiled()) {
-        light_unconv = c.d_ctrl->unconverged;
-      } else {
-        enzo::device_pool::memcpy_d2h(&light_unconv,
-                                      static_cast<const char *>(c.d_meta) + c.unconv_off,
-                                      sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
-      }
-      if (light_unconv != 0) {
-        ENZO_VFAIL(
-            "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
-            max_iter)
+      const int eff_outer = (c.num_pot_overlaps > 0) ? num_pot_iters : 1;
+      const int eff_skip = (c.num_pot_overlaps == 0 || skip_final_shell_copy) ? 1 : 0;
+      launch_mg_persistent_schwarz<kLightTPB>(c.d_ctrl, c.n_persist, eff_outer, eff_skip, kLightTPB,
+                                              dev, rhs_scale_mult);
+      // d_ctrl->unconverged is strictly sticky (0 -> 1 on failure, never cleared by the kernel);
+      // defer the 4-byte D2H check to every 16 hits to eliminate ~8k blocking D2H syncs.
+      c.calls_since_unconv_check += 1;
+      if (c.calls_since_unconv_check >= 16) {
+        c.calls_since_unconv_check = 0;
+        int light_unconv = 0;
+        if (enzo::target::unified_memory_compiled()) {
+          light_unconv = c.d_ctrl->unconverged;
+        } else {
+          enzo::device_pool::memcpy_d2h(&light_unconv,
+                                        static_cast<const char *>(c.d_meta) + c.unconv_off,
+                                        sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
+        }
+        if (light_unconv != 0) {
+          ENZO_VFAIL(
+              "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
+              max_iter)
+        }
       }
       return SUCCESS;
     }
@@ -2310,9 +2324,14 @@ int MultigridSolverPersistentDevice(
   const bool has_pot_shell_pre =
       (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
        h_pot_overlaps != nullptr && !h_shell_tiles.empty());
+  const bool no_overlap_persist =
+      (between_iters_cb == nullptr && num_heavy == 0 && !has_pot_shell_pre &&
+       num_pot_overlaps == 0 && num_light > 0 && nt > 0 && num_light <= nt &&
+       nt <= kMaxPersistentTeams);
   const bool use_persistent_schwarz =
       (between_iters_cb == nullptr && num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 &&
-       num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams);
+       num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams) ||
+      no_overlap_persist;
   const bool use_grid_stride_light =
       (!use_persistent_schwarz && between_iters_cb != nullptr && num_heavy == 0 && num_light > nt &&
        nt > 0 && nt <= kMaxPersistentTeams);
@@ -3020,8 +3039,9 @@ int MultigridSolverPersistentDevice(
   }
 
   if (use_persistent_schwarz) {
-    const int skip_last_shell = skip_final_shell_copy ? 1 : 0;
-    launch_mg_persistent_schwarz<kLightTPB>(d_ctrl, n_persist, outer_launches, skip_last_shell,
+    const int persist_outer = no_overlap_persist ? 1 : outer_launches;
+    const int skip_last_shell = (no_overlap_persist || skip_final_shell_copy) ? 1 : 0;
+    launch_mg_persistent_schwarz<kLightTPB>(d_ctrl, n_persist, persist_outer, skip_last_shell,
                                             kLightTPB, dev);
   } else
     for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
@@ -3137,6 +3157,9 @@ int MultigridSolverPersistentDevice(
     c.max_pot_shell = max_pot_shell;
     c.has_rhs_scales = (h_rhs_scales != nullptr);
     c.n_persist = n_persist;
+    c.cached_outer_launches = no_overlap_persist ? 1 : outer_launches;
+    c.cached_skip_last_shell = (no_overlap_persist || skip_final_shell_copy);
+    c.calls_since_unconv_check = 0;
     c.d_slab = d_slab;
     c.slab_bytes = total_slab_bytes;
     c.d_meta = d_cached_meta;
@@ -3167,8 +3190,16 @@ int MultigridSolverPersistentDevice(
       c.rhs_sz.clear();
       c.base_c.clear();
     }
-    c.pot_dests.assign(h_pot_dests, h_pot_dests + num_pot_dests);
-    c.pot_overlaps.assign(h_pot_overlaps, h_pot_overlaps + num_pot_overlaps);
+    if (num_pot_dests > 0 && h_pot_dests != nullptr) {
+      c.pot_dests.assign(h_pot_dests, h_pot_dests + num_pot_dests);
+    } else {
+      c.pot_dests.clear();
+    }
+    if (num_pot_overlaps > 0 && h_pot_overlaps != nullptr) {
+      c.pot_overlaps.assign(h_pot_overlaps, h_pot_overlaps + num_pot_overlaps);
+    } else {
+      c.pot_overlaps.clear();
+    }
   } else {
     if (d_cached_meta != nullptr) {
       enzo::device_pool::free_device_slab(d_cached_meta, cached_meta_bytes);
