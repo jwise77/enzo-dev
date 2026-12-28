@@ -35,7 +35,9 @@
 #ifndef ENZO_HOLLOW_SHELL_3D_H_
 #define ENZO_HOLLOW_SHELL_3D_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstdint>
+#endif
 
 #include "EnzoBoxGeometry.h"
 #include "EnzoTarget.h"
@@ -56,11 +58,13 @@ struct HollowShell3D {
 
   ENZO_BEGIN_DECLARE_TARGET
 
-  constexpr bool has_hole() const noexcept { return (hx0 <= hx1) && (hy0 <= hy1) && (hz0 <= hz1); }
+  ENZO_HD constexpr bool has_hole() const noexcept {
+    return (hx0 <= hx1) && (hy0 <= hy1) && (hz0 <= hz1);
+  }
 
   // Returns total number of cells in the outer box minus the inclusive interior hole
   // (0 if any outer dimension is non-positive).
-  constexpr std::int32_t count() const noexcept {
+  ENZO_HD constexpr std::int32_t count() const noexcept {
     if (dim0 <= 0 || dim1 <= 0 || dim2 <= 0) {
       return 0;
     }
@@ -80,7 +84,8 @@ struct HollowShell3D {
   //   bit 0 (1): -z, bit 1 (2): +z, bit 2 (4): -y,
   //   bit 3 (8): +y, bit 4 (16): -x, bit 5 (32): +x.
   // When `!has_hole()`, sets `fbit = 0x3F`.
-  inline void decode_with_face(std::int32_t idx, int &i, int &j, int &k, int &fbit) const noexcept {
+  ENZO_HD inline void decode_with_face(std::int32_t idx, int &i, int &j, int &k,
+                                       int &fbit) const noexcept {
     const int plane = dim0 * dim1;
     if (!has_hole()) {
       enzo::geo::unflatten_3d_plane(static_cast<int>(idx), dim0, plane, i, j, k);
@@ -133,7 +138,7 @@ struct HollowShell3D {
     }
   }
 
-  inline void decode(std::int32_t idx, int &i, int &j, int &k) const noexcept {
+  ENZO_HD inline void decode(std::int32_t idx, int &i, int &j, int &k) const noexcept {
     int fbit = 0;
     decode_with_face(idx, i, j, k, fbit);
   }
@@ -142,15 +147,16 @@ struct HollowShell3D {
 
   // Builds a shell covering the outermost `ghost` layers on all 6 faces of
   // `[0, dim0) x [0, dim1) x [0, dim2)`.
-  static constexpr HollowShell3D make_symmetric(int d0, int d1, int d2, int ghost = 1) noexcept {
+  ENZO_HD static constexpr HollowShell3D make_symmetric(int d0, int d1, int d2,
+                                                        int ghost = 1) noexcept {
     return HollowShell3D{
         d0, d1, d2, ghost, d0 - 1 - ghost, ghost, d1 - 1 - ghost, ghost, d2 - 1 - ghost};
   }
 
   // Builds a shell with explicit inclusive interior hole bounds.
-  static constexpr HollowShell3D make_with_hole(int d0, int d1, int d2, int hole_i0, int hole_i1,
-                                                int hole_j0, int hole_j1, int hole_k0,
-                                                int hole_k1) noexcept {
+  ENZO_HD static constexpr HollowShell3D make_with_hole(int d0, int d1, int d2, int hole_i0,
+                                                        int hole_i1, int hole_j0, int hole_j1,
+                                                        int hole_k0, int hole_k1) noexcept {
     return HollowShell3D{d0, d1, d2, hole_i0, hole_i1, hole_j0, hole_j1, hole_k0, hole_k1};
   }
 };

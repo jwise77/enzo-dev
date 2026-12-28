@@ -103,15 +103,27 @@ function(enzo_add_gpu_graph_blob)
         list(APPEND _inc_flags "-I${_d}")
     endforeach()
 
+    # Forward precision ABI macros so Real/Coord match host structs byte-for-byte.
+    set(_prec_defs "")
+    foreach(_def IN LISTS ENZO_COMPILE_DEFINITIONS)
+        if (_def MATCHES "^CONFIG_[BP]FLOAT_")
+            list(APPEND _prec_defs "-D${_def}")
+        endif()
+    endforeach()
+    if (NOT _prec_defs)
+        list(APPEND _prec_defs "-DCONFIG_BFLOAT_8" "-DCONFIG_PFLOAT_8")
+    endif()
+
     if (ENZO_GPU_GRAPH_BACKEND STREQUAL "LEVEL_ZERO")
         set(_bc_file "${_out_dir}/${ARG_SYMBOL}.bc")
         set(_bin_file "${_out_dir}/${ARG_SYMBOL}.spv")
         add_custom_command(
             OUTPUT "${_bc_file}"
             COMMAND "${ENZO_SPIRV_CLANG}"
-                -x cl -cl-std=CLC++2021 -O3 -Wall
+                -x cl -cl-std=CLC++2021 -Xclang -fdeclare-opencl-builtins -O3 -Wall
                 --target=spir64-unknown-unknown
                 -DENZO_GPU_GRAPH_DEVICE=1 -DENZO_GPU_GRAPH_LEVEL_ZERO=1
+                ${_prec_defs}
                 ${_inc_flags}
                 -emit-llvm -c "${ARG_INTEL_SRC}" -o "${_bc_file}"
             DEPENDS "${ARG_INTEL_SRC}" ${ARG_DEPENDS}
@@ -137,6 +149,7 @@ function(enzo_add_gpu_graph_blob)
                 "--cuda-path=${ENZO_CUDA_ROOT}"
                 "--offload-arch=${_arch}"
                 -DENZO_GPU_GRAPH_DEVICE=1 -DENZO_GPU_GRAPH_CUDA=1
+                ${_prec_defs}
                 ${_inc_flags}
                 -c "${ARG_CUDA_HIP_SRC}" -o "${_dev_obj}"
             DEPENDS "${ARG_CUDA_HIP_SRC}" ${ARG_DEPENDS}
@@ -165,6 +178,7 @@ function(enzo_add_gpu_graph_blob)
                 -x hip --offload-device-only -O3 -Wall
                 "--offload-arch=${_arch}"
                 -DENZO_GPU_GRAPH_DEVICE=1 -DENZO_GPU_GRAPH_HIP=1
+                ${_prec_defs}
                 ${_inc_flags}
                 "${ARG_CUDA_HIP_SRC}" -o "${_bin_file}"
             DEPENDS "${ARG_CUDA_HIP_SRC}" ${ARG_DEPENDS}

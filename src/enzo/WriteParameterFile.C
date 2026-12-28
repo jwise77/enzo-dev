@@ -487,6 +487,9 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("RiemannSolverFallback", RiemannSolverFallback);
     sec.write("ReconstructionMethod", ReconstructionMethod);
     sec.write("ConservativeReconstruction", ConservativeReconstruction);
+    if (UseGpuGraphs != 0) {
+      sec.write("UseGpuGraphs", UseGpuGraphs);
+    }
     sec.write("TimeStepping", TimeStepping);
     sec.write("Theta_Limiter", Theta_Limiter);
     // Coordinate, EOS, and floors; omit unset MHD-CT floor defaults to avoid locking them in.

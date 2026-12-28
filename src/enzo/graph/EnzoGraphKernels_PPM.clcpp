@@ -1,0 +1,2 @@
+// Intel Level Zero SPIR-V (CLC++2021) offline GPU graph module for 3D PPM_DE.
+#include "graph/EnzoGraphKernels_PPM_Impl.h"

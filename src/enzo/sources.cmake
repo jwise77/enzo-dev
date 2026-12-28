@@ -1015,6 +1015,8 @@ set(ENZO_UUID_SOURCES
     graph/GpuGraphBackend.C
     graph/LevelZeroGraphBackend.C
     graph/CudaGraphBackend.C
+    graph/PpmLevelGraphCache.C
+    graph/GravityLevelGraphCache.C
     uuid/isnull.c
     uuid/pack.c
     uuid/parse.c

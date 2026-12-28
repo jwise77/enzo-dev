@@ -36,21 +36,7 @@
 #include "EnzoTarget.h"
 #include "graph/EnzoGraphProbeCommon.h"
 #include "graph/GpuGraphBackend.h"
-
-namespace enzo::cooling {
-void free_device_tables() noexcept {}
-}  // namespace enzo::cooling
-
-namespace enzo::lb5diag {
-bool enabled() noexcept {
-  return false;
-}
-void add_comm_stat(int, int, double, std::uint64_t, std::uint64_t) noexcept {}
-}  // namespace enzo::lb5diag
-
-void my_exit(int status) {
-  std::exit(status);
-}
+#include "gpu_graph_test_stubs.h"
 
 #if defined(ENZO_GPU_GRAPHS)
 namespace enzo::graph::blobs {

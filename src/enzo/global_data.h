@@ -875,6 +875,7 @@ EXTERN int ReconstructionMethod;
 EXTERN int RiemannSolverFallback;
 EXTERN int RiemannSolver;
 EXTERN int ConservativeReconstruction;
+EXTERN int UseGpuGraphs;
 EXTERN int TimeStepping;
 EXTERN int EOSType;
 EXTERN Real EOSCriticalDensity;

@@ -167,6 +167,60 @@ enzo_add_unit_test(test_gpu_graph_runtime
 )
 target_link_libraries(test_gpu_graph_runtime PRIVATE dl)
 
+enzo_add_gpu_graph_blob(
+    OUT_SRC _enzo_test_ppm_graph_blob_src
+    SYMBOL enzo_ppm_blob
+    INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_PPM.clcpp"
+    CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_PPM.cu"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_PPM_Impl.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/ppm/PpmStageHelpers.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/ppm/PpmKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoEOS.h"
+        "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+)
+enzo_add_unit_test(test_ppm_gpu_graph_parity
+    unit/test_ppm_gpu_graph_parity.C
+    ${_enzo_test_ppm_graph_blob_src}
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/PpmLevelGraphCache.C"
+)
+target_link_libraries(test_ppm_gpu_graph_parity PRIVATE dl)
+
+enzo_add_gpu_graph_blob(
+    OUT_SRC _enzo_test_mg_graph_blob_src
+    SYMBOL enzo_mg_blob
+    INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_MG.clcpp"
+    CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_MG.cu"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_MG_Impl.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/MgDeviceKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/PotentialBatchTypes.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDeviceIntrinsics.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoHollowShell3D.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoBoxGeometry.h"
+        "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+)
+enzo_add_unit_test(test_gravity_gpu_graph_parity
+    unit/test_gravity_gpu_graph_parity.C
+    ${_enzo_test_mg_graph_blob_src}
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/GravityLevelGraphCache.C"
+)
+target_link_libraries(test_gravity_gpu_graph_parity PRIVATE dl)
+
 add_executable(test_multigrid_cic_device unit/test_multigrid_cic_device.C)
 target_link_libraries(test_multigrid_cic_device PRIVATE enzo_lib)
 add_test(NAME test_multigrid_cic_device COMMAND test_multigrid_cic_device)
@@ -713,6 +767,8 @@ if (ENZO_OMP_OFFLOAD)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_gpu_graph_runtime.C
+        unit/test_ppm_gpu_graph_parity.C
+        unit/test_gravity_gpu_graph_parity.C
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
         unit/test_multigrid_cic_device.C

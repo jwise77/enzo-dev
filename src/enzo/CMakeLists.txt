@@ -13,6 +13,38 @@ set(ENZO_AUTOGEN_SOURCES
 )
 
 set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES} ${ENZO_AUTOGEN_SOURCES})
+if (ENZO_GPU_GRAPHS_ENABLED)
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_ppm_graph_blob_src
+        SYMBOL enzo_ppm_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_ppm_graph_blob_src}")
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_mg_graph_blob_src
+        SYMBOL enzo_mg_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_mg_graph_blob_src}")
+endif()
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})
 endif()

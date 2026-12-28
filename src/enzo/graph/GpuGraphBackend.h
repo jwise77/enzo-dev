@@ -159,6 +159,19 @@ class GpuGraphBackend {
 // when GPU offloading is inactive, ENZO_GPU_GRAPHS is disabled, or no driver is available.
 GpuGraphBackend *active_backend() noexcept;
 
+// Runtime switch honoring UseGpuGraphs parameter and ENZO_USE_GPU_GRAPHS environment variable.
+// Pass `1` to enable, `0` to disable, or `-1` to defer to ENZO_USE_GPU_GRAPHS.
+void set_runtime_enabled(int mode) noexcept;
+bool graphs_enabled() noexcept;
+
+// Registers a subsystem graph-cache cleanup callback invoked before backend shutdown
+// (e.g., PpmLevelGraphCache, GravityLevelGraphCache) so handles/slabs are released
+// while the driver context is still alive.
+void register_cache_invalidator(void (*fn)() noexcept);
+
+// Invalidates all registered subsystem graph caches (e.g., on RebuildHierarchy or shutdown).
+void invalidate_all_graph_caches() noexcept;
+
 // Releases cached backend resources prior to process exit (optional; called automatically
 // at static destruction).
 void shutdown_backend() noexcept;

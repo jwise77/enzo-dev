@@ -20,14 +20,16 @@
 #ifndef ENZO_EOS_H_
 #define ENZO_EOS_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cmath>
+#endif
 
 #include "EnzoPhysConstants.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
 
-#ifndef ENZO_EOS_PURE_CORE
+#if !defined(ENZO_EOS_PURE_CORE) && !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -42,6 +44,7 @@ enum class Mode : int {
   FromInternalEnergyRho = 2,
 };
 
+#if !(defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4))
 struct UnitScale {
   double density_units = 1.0;
   double velocity_units = 1.0;
@@ -55,6 +58,7 @@ struct Params {
   double eos_critical_density = 0.0;
   UnitScale units{};
 };
+#endif
 
 struct FieldIndexBundle {
   int dens = -1;
@@ -96,7 +100,11 @@ struct EOSParams {
   Real eos_cs = static_cast<Real>(1.0);
   Real eos_gamma = static_cast<Real>(1.4);
   Real eos_rho_cr = static_cast<Real>(1.0);
+#if defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4)
+  std::uint64_t eos_pmin_coeff_bits = 0;
+#else
   double eos_pmin_coeff = 0.0;
+#endif
   Real min_support_coeff = static_cast<Real>(0.0);
   Real temp_units = static_cast<Real>(1.0);
   Real tiny_val = static_cast<Real>(1.0e-20);
@@ -109,28 +117,28 @@ struct RKEOSResult {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-constexpr bool is_barotropic(int eos_type) noexcept {
+ENZO_HD constexpr bool is_barotropic(int eos_type) noexcept {
   return (eos_type >= 1 && eos_type <= 5) || (eos_type == 7);
 }
 
-constexpr bool needs_units(int eos_type) noexcept {
+ENZO_HD constexpr bool needs_units(int eos_type) noexcept {
   return (eos_type == 1) || (eos_type == 2) || (eos_type == 6) || (eos_type == 7);
 }
 
 // NaN-safe floor: if val is NaN or < floor_val, returns floor_val.
-constexpr Real apply_floor(Real val, Real floor_val) noexcept {
+ENZO_HD constexpr Real apply_floor(Real val, Real floor_val) noexcept {
   return !(val >= floor_val) ? floor_val : val;
 }
 
-constexpr Real kinetic_specific(Real vx, Real vy = static_cast<Real>(0),
-                                Real vz = static_cast<Real>(0)) noexcept {
+ENZO_HD constexpr Real kinetic_specific(Real vx, Real vy = static_cast<Real>(0),
+                                        Real vz = static_cast<Real>(0)) noexcept {
   return static_cast<Real>(0.5) * (vx * vx + vy * vy + vz * vz);
 }
 
 // Specific kinetic energy 0.5 * |v|^2 over max_vel_idx dimensions (0 for ZEUS hydro,
 // where TotalEnergy directly stores internal energy).
-constexpr Real kinetic_energy_spec(Real vx, Real vy, Real vz, int max_vel_idx,
-                                   bool zeus_hydro) noexcept {
+ENZO_HD constexpr Real kinetic_energy_spec(Real vx, Real vy, Real vz, int max_vel_idx,
+                                           bool zeus_hydro) noexcept {
   if (zeus_hydro) {
     return static_cast<Real>(0.0);
   }
@@ -144,17 +152,18 @@ constexpr Real kinetic_energy_spec(Real vx, Real vy, Real vz, int max_vel_idx,
   return static_cast<Real>(0.5) * v2;
 }
 
-constexpr Real magnetic_specific(Real rho, Real bx, Real by, Real bz, bool is_mhd) noexcept {
+ENZO_HD constexpr Real magnetic_specific(Real rho, Real bx, Real by, Real bz,
+                                         bool is_mhd) noexcept {
   return is_mhd ? (static_cast<Real>(0.5) * (bx * bx + by * by + bz * bz) / rho)
                 : static_cast<Real>(0);
 }
 
 // Extracts specific internal energy e (code velocity^2) from total_or_gas_energy and
 // gas_energy_field, accounting for ZEUS, DualEnergyFormalism, and 0.5*B^2/rho subtraction.
-constexpr Real extract_internal_energy(Real total_or_gas_energy, Real gas_energy_field, Real rho,
-                                       Real vx, Real vy, Real vz, Real bx, Real by, Real bz,
-                                       bool dual_energy, bool is_mhd,
-                                       bool is_zeus = false) noexcept {
+ENZO_HD constexpr Real extract_internal_energy(Real total_or_gas_energy, Real gas_energy_field,
+                                               Real rho, Real vx, Real vy, Real vz, Real bx,
+                                               Real by, Real bz, bool dual_energy, bool is_mhd,
+                                               bool is_zeus = false) noexcept {
   if (is_zeus) {
     return total_or_gas_energy;
   }
@@ -167,9 +176,9 @@ constexpr Real extract_internal_energy(Real total_or_gas_energy, Real gas_energy
 
 // Composes specific total energy e + 0.5*v^2 + (0.5*B^2/rho if is_mhd) in code velocity^2,
 // returning internal_energy directly for ZEUS hydro.
-constexpr Real compose_total_energy(Real internal_energy, Real rho, Real vx, Real vy, Real vz,
-                                    Real bx, Real by, Real bz, bool is_mhd,
-                                    bool is_zeus = false) noexcept {
+ENZO_HD constexpr Real compose_total_energy(Real internal_energy, Real rho, Real vx, Real vy,
+                                            Real vz, Real bx, Real by, Real bz, bool is_mhd,
+                                            bool is_zeus = false) noexcept {
   if (is_zeus) {
     return internal_energy;
   }
@@ -181,15 +190,15 @@ constexpr Real compose_total_energy(Real internal_energy, Real rho, Real vx, Rea
 // in GasEnergy so pure-hydro DualEnergyFormalism runs do not implicitly force
 // an Eta1 = 1 resynchronization (TotalEnergy = GasEnergy + E_kin) on every
 // cooling step (matching native Enzo solve_rate_cool / RateCoolKernels).
-constexpr Real apply_dual_energy_cooling_delta(Real total_energy_old, Real gas_energy_old,
-                                               Real gas_energy_new) noexcept {
+ENZO_HD constexpr Real apply_dual_energy_cooling_delta(Real total_energy_old, Real gas_energy_old,
+                                                       Real gas_energy_new) noexcept {
   return total_energy_old + (gas_energy_new - gas_energy_old);
 }
 
 // Reconstructs specific total energy from ge by adding rank-dimensional specific kinetic
 // energy and optional specific MHD magnetic energy.
-inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, Real bx, Real by,
-                                 Real bz, int rank, bool include_mhd) noexcept {
+ENZO_HD inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, Real bx,
+                                         Real by, Real bz, int rank, bool include_mhd) noexcept {
   Real etot = ge + static_cast<Real>(0.5) * vx * vx;
   if (rank > 1) {
     etot += static_cast<Real>(0.5) * vy * vy;
@@ -206,10 +215,11 @@ inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, R
 // Reconstructs TotalEnergy (and co-updates GasEnergy under DualEnergyFormalism)
 // after gas mass, velocity, or thermal energy changes while holding volumetric
 // magnetic energy density 0.5*B^2 fixed.
-inline void update_mass_and_thermal_at_fixed_B(Real rho_new, Real vx_new, Real vy_new, Real vz_new,
-                                               Real bx, Real by, Real bz, Real ge_new,
-                                               Real &te_inout, Real *ge_ptr, bool dual_energy,
-                                               bool is_mhd, bool is_zeus = false) noexcept {
+ENZO_HD inline void update_mass_and_thermal_at_fixed_B(Real rho_new, Real vx_new, Real vy_new,
+                                                       Real vz_new, Real bx, Real by, Real bz,
+                                                       Real ge_new, Real &te_inout, Real *ge_ptr,
+                                                       bool dual_energy, bool is_mhd,
+                                                       bool is_zeus = false) noexcept {
   if (dual_energy && ge_ptr != nullptr && !is_zeus) {
     *ge_ptr = ge_new;
   }
@@ -217,7 +227,7 @@ inline void update_mass_and_thermal_at_fixed_B(Real rho_new, Real vx_new, Real v
       compose_total_energy(ge_new, rho_new, vx_new, vy_new, vz_new, bx, by, bz, is_mhd, is_zeus);
 }
 
-inline Real barotropic_internal_energy(Real poverrho, Real gamma_eff) noexcept {
+ENZO_HD inline Real barotropic_internal_energy(Real poverrho, Real gamma_eff) noexcept {
   const Real gm1 = gamma_eff - static_cast<Real>(1.0);
   return (enzo::abs(gm1) > static_cast<Real>(10.0) * enzo::real_epsilon) ? (poverrho / gm1)
                                                                          : poverrho;
@@ -226,8 +236,8 @@ inline Real barotropic_internal_energy(Real poverrho, Real gamma_eff) noexcept {
 // Computes code-unit Jeans minimum-pressure-support energy coefficient
 // G/(4*pi^2 * gamma*(gamma-1)) * (support_param / a) * dx^2 (0 when gamma == 1), where
 // cell_width matches the coordinate frame of grav_const_code.
-inline Real minimum_support_energy_coeff(Real grav_const_code, Real gamma, Real cosmo_a,
-                                         Real support_param, Coord cell_width) noexcept {
+ENZO_HD inline Real minimum_support_energy_coeff(Real grav_const_code, Real gamma, Real cosmo_a,
+                                                 Real support_param, Coord cell_width) noexcept {
   const Real gm1 = gamma - static_cast<Real>(1.0);
   if (enzo::abs(gm1) <= static_cast<Real>(10.0) * enzo::real_epsilon) {
     return static_cast<Real>(0.0);
@@ -240,7 +250,7 @@ inline Real minimum_support_energy_coeff(Real grav_const_code, Real gamma, Real 
 }
 
 // Effective adiabatic index gamma1 accounting for H2 rotational-vibrational excitation.
-inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma) noexcept {
+ENZO_HD inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma) noexcept {
   const Real gm1 = gamma - static_cast<Real>(1.0);
   if (enzo::abs(gm1) <= static_cast<Real>(10.0) * enzo::real_epsilon) {
     return static_cast<Real>(1.0);
@@ -266,8 +276,8 @@ inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma
 
 // Evaluates H2 rovibrational (gamma1 - 1) given pre-floored ideal pressure p,
 // non-H2 number density nd, H2 number density nh2, inv_gm1 = 1 / (gamma - 1), and temp_units.
-inline Real compute_h2_gamma1_m1(Real p, Real nd, Real nh2, Real inv_gm1,
-                                 Real temp_units) noexcept {
+ENZO_HD inline Real compute_h2_gamma1_m1(Real p, Real nd, Real nh2, Real inv_gm1,
+                                         Real temp_units) noexcept {
   Real gh2_inv = static_cast<Real>(2.5);
   if (nh2 / nd > static_cast<Real>(1.0e-3)) {
     const Real temp = enzo::max(temp_units * p / (nd + nh2), static_cast<Real>(1.0));
@@ -298,8 +308,9 @@ inline Real compute_h2_gamma1_m1(Real p, Real nd, Real nh2, Real inv_gm1,
 // Step 3: Zero-initialize outputs for unrecognized eostype values.
 //
 // Target-offloadable pure-value kernel (ENZO_BEGIN_DECLARE_TARGET); reads no globals.
-inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde, Mode mode,
-                 const Params &params) noexcept {
+#if !(defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4))
+ENZO_HD inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde,
+                         Mode mode, const Params &params) noexcept {
   Real poverrho = static_cast<Real>(0.0);
   const int eostype = params.eos_type;
 
@@ -457,11 +468,12 @@ inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
   dpdrho = static_cast<Real>(0.0);
   dpde = static_cast<Real>(0.0);
 }
+#endif  // !(defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4))
 
 // Evaluates code-unit pressure and sound speed from (rho, eint) for RK hydro/MHD solvers
 // across eos_type 0..7 using pre-normalized EOSParams (eos_rho_cr, eos_pmin_coeff).
 // Target-offloadable pure kernel (ENZO_BEGIN_DECLARE_TARGET); reads no globals.
-inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexcept {
+ENZO_HD inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexcept {
   RKEOSResult res{static_cast<Real>(0.0), static_cast<Real>(0.0)};
   const Real gm1 = enzo::max(p.gamma - static_cast<Real>(1.0), p.tiny_val);
   if (p.eos_type == 0) {
@@ -509,9 +521,13 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
   }
   // Ideal gas with 10^4 K rho^2 floor (type 6) and piecewise collapse polytrope (type 7).
   if (p.eos_type == 6) {
+#if defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4)
+    res.pressure = gm1 * rho * eint;
+#else
     const double ratio_d = static_cast<double>(rho) / static_cast<double>(p.eos_rho_cr);
     const double pmin_d = p.eos_pmin_coeff * ratio_d * ratio_d;
     res.pressure = gm1 * rho * eint + static_cast<Real>(pmin_d);
+#endif
     const Real poverrho = enzo::max(res.pressure / rho, p.tiny_val);
     res.cs = enzo::sqrt(p.gamma * poverrho);
     return res;
@@ -532,8 +548,8 @@ inline RKEOSResult compute_rk_eos_mode2(Real rho, Real eint, EOSParams p) noexce
   return res;
 }
 
-inline void eval_rk_eos_mode2(Real rho, Real eint, const EOSParams &p, Real &pressure,
-                              Real &cs) noexcept {
+ENZO_HD inline void eval_rk_eos_mode2(Real rho, Real eint, const EOSParams &p, Real &pressure,
+                                      Real &cs) noexcept {
   const RKEOSResult res = compute_rk_eos_mode2(rho, eint, p);
   pressure = res.pressure;
   cs = res.cs;
@@ -542,8 +558,8 @@ inline void eval_rk_eos_mode2(Real rho, Real eint, const EOSParams &p, Real &pre
 #ifndef ENZO_EOS_PURE_CORE
 // Extracts specific internal energy from (etot, ge) using EOSParams flags (dual_energy,
 // Zeus_Hydro, and MHD magnetic energy subtraction). Target-offloadable pure kernel.
-inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, Real vz, Real bx,
-                               Real by, Real bz, EOSParams p) noexcept {
+ENZO_HD inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, Real vz,
+                                       Real bx, Real by, Real bz, EOSParams p) noexcept {
   if (p.dual_energy != 0) {
     return ge;
   }
@@ -558,9 +574,9 @@ inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, R
 // Computes total cell pressure in code units from conservative state and EOSParams,
 // handling isothermal EOS, barotropic eos_type, Jeans minimum support, MultiSpecies > 1
 // H2 rotational-vibrational gamma1, and cosmic-ray pressure. Target-offloadable kernel.
-inline Real compute_cell_pressure(Real rho, Real etot, Real ge, Real vx, Real vy, Real vz, Real bx,
-                                  Real by, Real bz, Real cr_dens, Real num_dens, Real n_h2,
-                                  EOSParams p) noexcept {
+ENZO_HD inline Real compute_cell_pressure(Real rho, Real etot, Real ge, Real vx, Real vy, Real vz,
+                                          Real bx, Real by, Real bz, Real cr_dens, Real num_dens,
+                                          Real n_h2, EOSParams p) noexcept {
   Real pres = p.tiny_val;
   if (p.equation_of_state == 1) {
     pres = p.iso_cs * p.iso_cs * rho;
@@ -594,9 +610,9 @@ inline Real compute_cell_pressure(Real rho, Real etot, Real ge, Real vx, Real vy
 }
 #endif  // ENZO_EOS_PURE_CORE
 
-inline Real volumetric_pressure_mhd(Real rho, Real etot_vol, Real ge, Real vx, Real vy, Real vz,
-                                    Real bx, Real by, Real bz, Real gamma, Real iso_cs, int eos_eq,
-                                    bool dual_energy) noexcept {
+ENZO_HD inline Real volumetric_pressure_mhd(Real rho, Real etot_vol, Real ge, Real vx, Real vy,
+                                            Real vz, Real bx, Real by, Real bz, Real gamma,
+                                            Real iso_cs, int eos_eq, bool dual_energy) noexcept {
   if (eos_eq != 0) {
     return rho * iso_cs * iso_cs;
   }
@@ -609,7 +625,7 @@ inline Real volumetric_pressure_mhd(Real rho, Real etot_vol, Real ge, Real vx, R
   return gm1 * (etot_vol - ke_vol - me_vol);
 }
 
-inline Real compute_cell_sound_speed(Real rho, Real pres, EOSParams p) noexcept {
+ENZO_HD inline Real compute_cell_sound_speed(Real rho, Real pres, EOSParams p) noexcept {
   if (p.pressure_free != 0) {
     return p.tiny_val;
   }
@@ -627,15 +643,15 @@ ENZO_BEGIN_DECLARE_TARGET
 
 // Squared fast magnetosonic speed c_f^2 from squared directional Alfven speed va_comp2,
 // total (v_A^2 + c_s^2), and squared adiabatic sound speed cs2.
-inline Real fast_magnetosonic_speed2_from_va2(Real va_comp2, Real total_va2_plus_cs2,
-                                              Real cs2) noexcept {
+ENZO_HD inline Real fast_magnetosonic_speed2_from_va2(Real va_comp2, Real total_va2_plus_cs2,
+                                                      Real cs2) noexcept {
   const Real disc =
       enzo::max(total_va2_plus_cs2 * total_va2_plus_cs2 - static_cast<Real>(4.0) * cs2 * va_comp2,
                 static_cast<Real>(0.0));
   return static_cast<Real>(0.5) * (total_va2_plus_cs2 + enzo::sqrt(disc));
 }
 
-inline Real fast_magnetosonic_speed2(Real bcomp, Real b2, Real rho, Real cs2) noexcept {
+ENZO_HD inline Real fast_magnetosonic_speed2(Real bcomp, Real b2, Real rho, Real cs2) noexcept {
   return fast_magnetosonic_speed2_from_va2(bcomp * bcomp / rho, cs2 + b2 / rho, cs2);
 }
 
@@ -643,6 +659,7 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::mhd
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #ifndef ENZO_EOS_PURE_CORE
 #include "EnzoHydroConfig.h"
 #endif
@@ -859,5 +876,6 @@ inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho, Re
   enzo::eos::eval(p, rho, e, h, cs, dpdrho, dpde, static_cast<enzo::eos::Mode>(mode), params);
 }
 #endif  // ENZO_EOS_PURE_CORE
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 #endif  // ENZO_EOS_H_

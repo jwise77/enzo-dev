@@ -37,6 +37,7 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoBoundaryTarget.h"
 #include "EnzoTarget.h"
+#include "graph/GpuGraphBackend.h"
 
 namespace enzo::stars {
 void InvalidateStarCache() noexcept;
@@ -1415,6 +1416,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
        coarser levels <= `level`). */
     enzo::mpi::invalidate_level_neighborhood_plans(0);
   }
+  // Invalidate cached GPU command graphs so recycled device pool slabs never alias stale handles.
+  enzo::graph::invalidate_all_graph_caches();
   ReportMemoryUsage("Rebuild pos 4");
   TIMER_STOP("RebuildHierarchy");
   LCAPERF_STOP("RebuildHierarchy");

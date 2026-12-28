@@ -12,6 +12,7 @@
 #ifndef ENZO_POTENTIAL_BATCH_TYPES_H_
 #define ENZO_POTENTIAL_BATCH_TYPES_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -19,12 +20,15 @@
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
+#endif
 
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoHollowShell3D.h"
 #include "EnzoTarget.h"
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "macros_and_parameters.h"
 #include "mpi/EnzoMpiNodeShmP2P.h"
+#endif
 
 struct HierarchyEntry;
 struct SiblingGridList;
@@ -78,6 +82,7 @@ struct PotDestDesc {
   int ov_cnt = 0;
 };
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 struct LevelPotentialExchangePlan {
   struct DeviceCache;
 
@@ -106,6 +111,7 @@ struct LevelPotentialExchangePlan {
   LevelPotentialExchangePlan &operator=(const LevelPotentialExchangePlan &) = delete;
   void clear();
 };
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 struct MGRhsScaleDesc {
   Real *gmf = nullptr;
@@ -123,7 +129,9 @@ using enzo::device::store_coherent;
 // units. Uses L2-coherent loads/stores when `CoherentL2` is true (persistent GPU kernels).
 template <bool CoherentL2 = false>
 #if defined(__clang__) || defined(__GNUC__)
-[[gnu::always_inline]]
+ENZO_HD [[gnu::always_inline]]
+#else
+ENZO_HD
 #endif
 inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverlapDesc *d_overlaps,
                                           int idx_in, bool override_do_avg,
@@ -177,6 +185,7 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
 }
 ENZO_END_DECLARE_TARGET
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 bool compute_potential_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
                                    bool only_boundary, int Start[MAX_DIMENSION],
                                    int Dim[MAX_DIMENSION], int StartOther[MAX_DIMENSION],
@@ -261,6 +270,7 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
                                                 int (*between_iters_cb)(void *, int),
                                                 void *between_iters_ctx,
                                                 const std::uint8_t *h_patch_has_overlap);
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 }  // namespace enzo::grav
 

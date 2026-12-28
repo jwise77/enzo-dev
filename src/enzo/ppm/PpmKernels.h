@@ -24,17 +24,21 @@
 #ifndef ENZO_PPM_KERNELS_H_
 #define ENZO_PPM_KERNELS_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
+#endif
 
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
 #include "ppm/PpmTypes.h"
+#endif
 
 namespace enzo::ppm {
 
@@ -176,14 +180,14 @@ inline constexpr int kPpmRiemannTwoShock = 0;
 inline constexpr int kPpmRiemannHLL = 1;
 inline constexpr int kPpmRiemannHLLC = 2;
 
-inline Real fortran_sign(Real mag, Real s) noexcept {
+ENZO_HD inline Real fortran_sign(Real mag, Real s) noexcept {
   return (s >= Real(0.0)) ? enzo::abs(mag) : -enzo::abs(mag);
 }
 
 // Builds PPM parabolic interpolation and CFL coefficients for a uniform cell
 // spacing `dx` (code length) and timestep `dt` (code time).
 // Pure-value device-offloadable helper; no host globals or allocations.
-inline PpmInterpCoeff ppm_uniform_interp_coeff(Real dx, Real dt) noexcept {
+ENZO_HD inline PpmInterpCoeff ppm_uniform_interp_coeff(Real dx, Real dt) noexcept {
   PpmInterpCoeff c{};
   c.c1 = Real(0.5);
   c.c2 = Real(0.5);
@@ -200,8 +204,8 @@ inline PpmInterpCoeff ppm_uniform_interp_coeff(Real dx, Real dt) noexcept {
 // Builds Colella & Woodward (1984) eqs. 1.7-1.9 parabolic interpolation
 // coefficients on a non-uniform 4-cell stencil (`dx_m2..dx_p1`, code length)
 // with timestep `dt` (code time). Pure-value device-offloadable helper.
-inline PpmInterpCoeff ppm_compute_interp_coeff(Real dx_m2, Real dx_m1, Real dx_0, Real dx_p1,
-                                               Real dt) noexcept {
+ENZO_HD inline PpmInterpCoeff ppm_compute_interp_coeff(Real dx_m2, Real dx_m1, Real dx_0,
+                                                       Real dx_p1, Real dt) noexcept {
   PpmInterpCoeff c{};
   const Real qa1 = dx_0 / (dx_m1 + dx_0 + dx_p1);
   c.c1 = qa1 * (Real(2.0) * dx_m1 + dx_0) / (dx_p1 + dx_0);
@@ -225,10 +229,11 @@ inline PpmInterpCoeff ppm_compute_interp_coeff(Real dx_m2, Real dx_m1, Real dx_0
 // SoA baryon slab `bslab` with field stride `fstride`, delegating EOS logic to
 // enzo::eos::compute_cell_pressure. Pure-value device-offloadable helper;
 // caller guarantees `bslab` resides on the active execution space.
-inline Real ppm_compute_pressure_cell(const Real *bslab, std::size_t fstride, std::size_t cell,
-                                      const enzo::eos::FieldIndexBundle &fb,
-                                      const enzo::eos::EOSParams &ep, int problem_type,
-                                      int self_gravity) noexcept {
+ENZO_HD inline Real ppm_compute_pressure_cell(const Real *bslab, std::size_t fstride,
+                                              std::size_t cell,
+                                              const enzo::eos::FieldIndexBundle &fb,
+                                              const enzo::eos::EOSParams &ep, int problem_type,
+                                              int self_gravity) noexcept {
   // Gather density, energies, and active velocity/B/CR slots into registers so
   // the EOS helper stays scalarized with zero per-cell scratch allocations.
   const Real rho = bslab[static_cast<std::size_t>(fb.dens) * fstride + cell];
@@ -294,7 +299,7 @@ struct PpmFlatTempOut {
   Real kappa;
 };
 
-inline Real ppm_wflag(Real p_m1, Real p_p1, Real u_m1, Real u_p1) noexcept {
+ENZO_HD inline Real ppm_wflag(Real p_m1, Real p_p1, Real u_m1, Real u_p1) noexcept {
   const Real qb = enzo::abs(p_p1 - p_m1) / enzo::min(p_p1, p_m1);
   return (qb > Real(0.33) && u_m1 > u_p1) ? Real(1.0) : Real(0.0);
 }
@@ -304,12 +309,10 @@ inline Real ppm_wflag(Real p_m1, Real p_p1, Real u_m1, Real u_p1) noexcept {
 // 5-cell stencil density, pressure, total energy, and normal velocity in code
 // units (`d_ism`/`d_isp`, `p_is`/`p_isp`, `u_ism`/`u_isp` are shifted shock
 // upwind/downwind samples). Pure-value device-offloadable kernel.
-inline PpmFlatTempOut ppm_calcdiss_flattemp_cell(Real d_m2, Real d_p2, Real d_ism, Real d_isp,
-                                                 Real p_m2, Real p_m1, Real p_p1, Real p_p2,
-                                                 Real p_is, Real p_isp, Real e_m2, Real e_m1,
-                                                 Real e_p1, Real e_p2, Real u_m1, Real u_p1,
-                                                 Real u_ism, Real u_isp, Real gamma, Real tiny_val,
-                                                 int iflatten, int idiff) noexcept {
+ENZO_HD inline PpmFlatTempOut ppm_calcdiss_flattemp_cell(
+    Real d_m2, Real d_p2, Real d_ism, Real d_isp, Real p_m2, Real p_m1, Real p_p1, Real p_p2,
+    Real p_is, Real p_isp, Real e_m2, Real e_m1, Real e_p1, Real e_p2, Real u_m1, Real u_p1,
+    Real u_ism, Real u_isp, Real gamma, Real tiny_val, int iflatten, int idiff) noexcept {
   // CW84 Appendix eq. A.1-A.2 dimensionless shock-detection thresholds.
   constexpr Real kEpsilon = Real(0.33);
   constexpr Real kKappa1 = Real(2.0);
@@ -382,7 +385,8 @@ inline PpmFlatTempOut ppm_calcdiss_flattemp_cell(Real d_m2, Real d_p2, Real d_is
 
 /* ---------- PPM Scalar Parabolic Reconstruction (intvarC.C) ---------- */
 
-inline Real ppm_monotonized_slope(Real q_m1, Real q_0, Real q_p1, Real c1, Real c2) noexcept {
+ENZO_HD inline Real ppm_monotonized_slope(Real q_m1, Real q_0, Real q_p1, Real c1,
+                                          Real c2) noexcept {
   const Real qplus = q_p1 - q_0;
   const Real qmnus = q_0 - q_m1;
   if (qplus * qmnus > Real(0.0)) {
@@ -400,8 +404,8 @@ inline Real ppm_monotonized_slope(Real q_m1, Real q_0, Real q_p1, Real c1, Real 
 // `flat_val` in [0, 1], and Athena-style neighbor-interval clamping to the
 // cell edge states `(ql, qr)` around cell average `q_0` (code units).
 // Pure-value device-offloadable helper.
-inline PpmParabolaLR ppm_mono_flat_check(Real q_m1, Real q_0, Real q_p1, Real ql, Real qr,
-                                         int iflatten, Real flat_val) noexcept {
+ENZO_HD inline PpmParabolaLR ppm_mono_flat_check(Real q_m1, Real q_0, Real q_p1, Real ql, Real qr,
+                                                 int iflatten, Real flat_val) noexcept {
   const Real temp1 = (qr - q_0) * (q_0 - ql);
   const Real temp2 = qr - ql;
   const Real temp3 = Real(6.0) * (q_0 - Real(0.5) * (qr + ql));
@@ -434,9 +438,9 @@ inline PpmParabolaLR ppm_mono_flat_check(Real q_m1, Real q_0, Real q_p1, Real ql
 // (code units). Triggers only where density changes curvature across a steep
 // jump while relative pressure jump stays below `0.1 * gamma * |dd|/d_min`.
 // Pure-value device-offloadable helper.
-inline Real ppm_steepen_coeff(Real d_m2, Real d_m1, Real d_0, Real d_p1, Real d_p2, Real p_m1,
-                              Real p_p1, Real dx_m2, Real dx_m1, Real dx_0, Real dx_p1, Real dx_p2,
-                              Real gamma, Real tiny_val) noexcept {
+ENZO_HD inline Real ppm_steepen_coeff(Real d_m2, Real d_m1, Real d_0, Real d_p1, Real d_p2,
+                                      Real p_m1, Real p_p1, Real dx_m2, Real dx_m1, Real dx_0,
+                                      Real dx_p1, Real dx_p2, Real gamma, Real tiny_val) noexcept {
   const Real qa_m1 = dx_m2 + dx_m1 + dx_0;
   Real d2d_m1 = (d_0 - d_m1) / (dx_0 + dx_m1);
   d2d_m1 = (d2d_m1 - (d_m1 - d_m2) / (dx_m1 + dx_m2)) / qa_m1;
@@ -468,13 +472,11 @@ inline Real ppm_steepen_coeff(Real d_m2, Real d_m1, Real d_0, Real d_p1, Real d_
 // 5-cell CW84 parabolic interpolation with precomputed stencil coefficients
 // `c1..c6`, optional contact steepening (`isteep`), and flattening/monotone
 // limiting via ppm_mono_flat_check. Pure-value device-offloadable helper.
-inline PpmParabolaLR ppm_reconstruct_scalar_cell(Real q_m2, Real q_m1, Real q_0, Real q_p1,
-                                                 Real q_p2, Real c1_m1, Real c2_m1, Real c1_0,
-                                                 Real c2_0, Real c1_p1, Real c2_p1, Real c3_0,
-                                                 Real c4_0, Real c5_0, Real c6_0, Real c3_p1,
-                                                 Real c4_p1, Real c5_p1, Real c6_p1, int isteep,
-                                                 Real steep_val, int iflatten,
-                                                 Real flat_val) noexcept {
+ENZO_HD inline PpmParabolaLR ppm_reconstruct_scalar_cell(
+    Real q_m2, Real q_m1, Real q_0, Real q_p1, Real q_p2, Real c1_m1, Real c2_m1, Real c1_0,
+    Real c2_0, Real c1_p1, Real c2_p1, Real c3_0, Real c4_0, Real c5_0, Real c6_0, Real c3_p1,
+    Real c4_p1, Real c5_p1, Real c6_p1, int isteep, Real steep_val, int iflatten,
+    Real flat_val) noexcept {
   const Real dq_m1 = ppm_monotonized_slope(q_m2, q_m1, q_0, c1_m1, c2_m1);
   const Real dq_0 = ppm_monotonized_slope(q_m1, q_0, q_p1, c1_0, c2_0);
   const Real dq_p1 = ppm_monotonized_slope(q_0, q_p1, q_p2, c1_p1, c2_p1);
@@ -497,7 +499,7 @@ struct PpmPrimSlope5 {
 // Applies TVD slope limiting to a single characteristic difference using
 // one-sided (`qm`, `qp`), centered (`qc`), and van Leer harmonic (`qv`)
 // slopes, returning zero across extrema. Pure-value device-offloadable helper.
-inline Real ppm_mono_char(Real qm, Real qp, Real qc, Real qv) noexcept {
+ENZO_HD inline Real ppm_mono_char(Real qm, Real qp, Real qc, Real qv) noexcept {
   if (qm * qp > Real(0.0)) {
     const Real t1 = enzo::min(enzo::abs(qm), enzo::abs(qp));
     const Real t2 = enzo::min(enzo::abs(qc), enzo::abs(qv));
@@ -513,11 +515,12 @@ inline Real ppm_mono_char(Real qm, Real qp, Real qc, Real qv) noexcept {
 // primitive slopes `(dd, du, dv, dw, dp)` in code units. `c1, c2` are
 // non-uniform stencil weights and `dxdt2 = 0.5 * dt / dx` (from interp coeff).
 // Pure-value device-offloadable kernel; zero heap or scratch allocations.
-inline PpmPrimSlope5 ppm_char_slope_cell(Real d_m1, Real d_0, Real d_p1, Real u_m1, Real u_0,
-                                         Real u_p1, Real v_m1, Real v_0, Real v_p1, Real w_m1,
-                                         Real w_0, Real w_p1, Real p_m1, Real p_0, Real p_p1,
-                                         Real c1, Real c2, Real dxdt2, Real gamma, Real tiny_val,
-                                         int ipresfree, int iposrec) noexcept {
+ENZO_HD inline PpmPrimSlope5 ppm_char_slope_cell(Real d_m1, Real d_0, Real d_p1, Real u_m1,
+                                                 Real u_0, Real u_p1, Real v_m1, Real v_0,
+                                                 Real v_p1, Real w_m1, Real w_0, Real w_p1,
+                                                 Real p_m1, Real p_0, Real p_p1, Real c1, Real c2,
+                                                 Real dxdt2, Real gamma, Real tiny_val,
+                                                 int ipresfree, int iposrec) noexcept {
   // One-sided, centered, and van Leer harmonic primitive differences.
   const Real dp_p = d_p1 - d_0;
   const Real dp_m = d_0 - d_m1;
@@ -601,21 +604,21 @@ inline PpmPrimSlope5 ppm_char_slope_cell(Real d_m1, Real d_0, Real d_p1, Real u_
 
 /* ---------- Characteristic Domain-of-Dependence & Wave Correction (inteuler.F) ---------- */
 
-inline Real ppm_char_avg_left(Real q_cell, Real ql, Real qr, Real wave_c) noexcept {
+ENZO_HD inline Real ppm_char_avg_left(Real q_cell, Real ql, Real qr, Real wave_c) noexcept {
   constexpr Real kFt = Real(4.0) / Real(3.0);
   const Real dq = qr - ql;
   const Real q6 = Real(6.0) * (q_cell - Real(0.5) * (ql + qr));
   return qr - wave_c * (dq - (Real(1.0) - kFt * wave_c) * q6);
 }
 
-inline Real ppm_char_avg_right(Real q_cell, Real ql, Real qr, Real wave_c) noexcept {
+ENZO_HD inline Real ppm_char_avg_right(Real q_cell, Real ql, Real qr, Real wave_c) noexcept {
   constexpr Real kFt = Real(4.0) / Real(3.0);
   const Real dq = qr - ql;
   const Real q6 = Real(6.0) * (q_cell - Real(0.5) * (ql + qr));
   return ql - wave_c * (dq + (Real(1.0) + kFt * wave_c) * q6);
 }
 
-inline Real ppm_char_avg_right_pos(Real q_cell, Real ql, Real qr, Real char2) noexcept {
+ENZO_HD inline Real ppm_char_avg_right_pos(Real q_cell, Real ql, Real qr, Real char2) noexcept {
   constexpr Real kFt = Real(4.0) / Real(3.0);
   const Real dq = qr - ql;
   const Real q6 = Real(6.0) * (q_cell - Real(0.5) * (ql + qr));
@@ -629,8 +632,8 @@ inline Real ppm_char_avg_right_pos(Real q_cell, Real ql, Real qr, Real char2) no
 //   left:      qr - w*(qr - ql - (1 - 4/3*w)*q6) = 6*c6*c + (w - 3*c6)*ql + (1 - w - 3*c6)*qr
 //   right_pos: ql + w*(qr - ql + (1 - 4/3*w)*q6) = 6*c6*c + (1 - w - 3*c6)*ql + (w - 3*c6)*qr
 //   right:     ql - w*(qr - ql + (1 + 4/3*w)*q6) = 6*c6*c + (1 + w - 3*c6)*ql + (-w - 3*c6)*qr
-inline void ppm_upwind_char_weights(bool need_l, bool use_cs, Real w_arg, Real col_s, Real &b_q,
-                                    Real &b_l, Real &b_r) noexcept {
+ENZO_HD inline void ppm_upwind_char_weights(bool need_l, bool use_cs, Real w_arg, Real col_s,
+                                            Real &b_q, Real &b_l, Real &b_r) noexcept {
   constexpr Real kFt = Real(4.0) / Real(3.0);
   Real a_q = Real(0.0);
   Real a_l = Real(0.0);
@@ -682,7 +685,7 @@ inline void ppm_upwind_char_weights(bool need_l, bool use_cs, Real w_arg, Real c
 //   Pure-value ENZO_BEGIN_DECLARE_TARGET kernel; returns POD by value with
 //   zero scratch or heap allocation. `col_scale_{l,r}` preserves exact
 //   inteuler.F passive-colour scaling across dual-energy fallback reversions.
-inline PpmInterfaceHydro ppm_compute_interface_states(
+ENZO_HD inline PpmInterfaceHydro ppm_compute_interface_states(
     /* Cell i-1 */
     Real d_m, Real p_m, Real u_m, Real v_m, Real w_m, Real ge_m, Real gr_m, Real dx2i_m,
     const PpmHydroParabolas &pm,
@@ -896,10 +899,11 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
 // conserved fluxes, advection velocity `u_adv`, and passive-colour upwind
 // weights `col_wl`/`col_wr` (code units); adds Lapidus diffusion `diffc`
 // when `ppm_diffusion != 0`. Pure-value device-offloadable kernel.
-inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
-                                          Real e_p, Real u_m, Real u_p, Real v_m, Real v_p,
-                                          Real w_m, Real w_p, Real ge_m, Real ge_p, Real diffc,
-                                          Real dx_i, const PpmSweepParams &sp) noexcept {
+ENZO_HD inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m, Real d_p,
+                                                  Real e_m, Real e_p, Real u_m, Real u_p, Real v_m,
+                                                  Real v_p, Real w_m, Real w_p, Real ge_m,
+                                                  Real ge_p, Real diffc, Real dx_i,
+                                                  const PpmSweepParams &sp) noexcept {
   const Real qa = (sp.gamma + Real(1.0)) / (Real(2.0) * sp.gamma);
   const Real pmin = sp.min_pressure;
 
@@ -1050,10 +1054,11 @@ inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m,
 // Returns dt/dx-scaled conserved fluxes, advection speed `u_adv` (dual-energy
 // mode only), and passive-colour weights `col_wl`/`col_wr` (code units);
 // optionally adds CW84 diffusion `diffc`. Pure-value device-offloadable kernel.
-inline PpmRiemannOut ppm_riemann_hll(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
-                                     Real e_p, Real u_m, Real u_p, Real v_m, Real v_p, Real w_m,
-                                     Real w_p, Real ge_m, Real ge_p, Real diffc, Real dx_i,
-                                     const PpmSweepParams &sp) noexcept {
+ENZO_HD inline PpmRiemannOut ppm_riemann_hll(const PpmInterfaceHydro &st, Real d_m, Real d_p,
+                                             Real e_m, Real e_p, Real u_m, Real u_p, Real v_m,
+                                             Real v_p, Real w_m, Real w_p, Real ge_m, Real ge_p,
+                                             Real diffc, Real dx_i,
+                                             const PpmSweepParams &sp) noexcept {
   // Roe-averaged velocity and enthalpy yielding Einfeldt signal speeds.
   const Real g1 = sp.gamma - Real(1.0);
   const Real g1i = Real(1.0) / g1;
@@ -1141,10 +1146,11 @@ inline PpmRiemannOut ppm_riemann_hll(const PpmInterfaceHydro &st, Real d_m, Real
 // Returns dt/dx-scaled conserved fluxes, advection speed `u_adv` (dual-energy
 // mode only), and passive-colour weights `col_wl`/`col_wr` (code units);
 // optionally adds CW84 diffusion `diffc`. Pure-value device-offloadable kernel.
-inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
-                                      Real e_p, Real u_m, Real u_p, Real v_m, Real v_p, Real w_m,
-                                      Real w_p, Real ge_m, Real ge_p, Real diffc, Real dx_i,
-                                      const PpmSweepParams &sp) noexcept {
+ENZO_HD inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Real d_p,
+                                              Real e_m, Real e_p, Real u_m, Real u_p, Real v_m,
+                                              Real v_p, Real w_m, Real w_p, Real ge_m, Real ge_p,
+                                              Real diffc, Real dx_i,
+                                              const PpmSweepParams &sp) noexcept {
   // Roe-averaged state and Einfeldt bounding acoustic wave speeds.
   const Real g1 = sp.gamma - Real(1.0);
   const Real g1i = Real(1.0) / g1;
@@ -1248,10 +1254,11 @@ inline PpmRiemannOut ppm_riemann_hllc(const PpmInterfaceHydro &st, Real d_m, Rea
 // Dispatches interface flux evaluation to TwoShock, HLL, or HLLC according to
 // `sp.riemann_solver`, returning zero fluxes for unrecognized enum values.
 // Pure-value device-offloadable wrapper.
-inline PpmRiemannOut ppm_solve_riemann(const PpmInterfaceHydro &st, Real d_m, Real d_p, Real e_m,
-                                       Real e_p, Real u_m, Real u_p, Real v_m, Real v_p, Real w_m,
-                                       Real w_p, Real ge_m, Real ge_p, Real diffc, Real dx_i,
-                                       const PpmSweepParams &sp) noexcept {
+ENZO_HD inline PpmRiemannOut ppm_solve_riemann(const PpmInterfaceHydro &st, Real d_m, Real d_p,
+                                               Real e_m, Real e_p, Real u_m, Real u_p, Real v_m,
+                                               Real v_p, Real w_m, Real w_p, Real ge_m, Real ge_p,
+                                               Real diffc, Real dx_i,
+                                               const PpmSweepParams &sp) noexcept {
   if (sp.riemann_solver == kPpmRiemannTwoShock) {
     return ppm_riemann_twoshock(st, d_m, d_p, e_m, e_p, u_m, u_p, v_m, v_p, w_m, w_p, ge_m, ge_p,
                                 diffc, dx_i, sp);
@@ -1270,12 +1277,11 @@ inline PpmRiemannOut ppm_solve_riemann(const PpmInterfaceHydro &st, Real d_m, Re
 
 /* ---------- Conservative Update (euler.F) & Dual-Energy Sync (pgas2d_dual.F) ---------- */
 
-inline PpmCellUpdateOut ppm_euler_update_cell(Real d_old, Real e_old, Real u_old, Real v_old,
-                                              Real w_old, Real ge_old, Real gr_val, Real dx_i,
-                                              Real df_l, Real df_r, Real ef_l, Real ef_r, Real uf_l,
-                                              Real uf_r, Real vf_l, Real vf_r, Real wf_l, Real wf_r,
-                                              Real gef_l, Real gef_r, Real u_adv_l, Real u_adv_r,
-                                              const PpmSweepParams &sp) noexcept {
+ENZO_HD inline PpmCellUpdateOut ppm_euler_update_cell(
+    Real d_old, Real e_old, Real u_old, Real v_old, Real w_old, Real ge_old, Real gr_val, Real dx_i,
+    Real df_l, Real df_r, Real ef_l, Real ef_r, Real uf_l, Real uf_r, Real vf_l, Real vf_r,
+    Real wf_l, Real wf_r, Real gef_l, Real gef_r, Real u_adv_l, Real u_adv_r,
+    const PpmSweepParams &sp) noexcept {
   PpmCellUpdateOut out{};
   out.err = 0;
   Real dnu = d_old + (df_l - df_r);
@@ -1322,9 +1328,9 @@ inline PpmCellUpdateOut ppm_euler_update_cell(Real d_old, Real e_old, Real u_old
 // neighbor total-energy densities `de_m1`/`de_p1` (port of pgas2d_dual.F).
 // Floors specific internal energy at `min_pressure` and returns consistent
 // `(e_out, ge_c, p_out)` in code units. Pure-value device-offloadable helper.
-inline PpmDualSyncOut ppm_dual_energy_sync_cell(Real d_c, Real e_c, Real ge_c, Real u_c, Real v_c,
-                                                Real w_c, Real de_m1, Real de_p1,
-                                                const PpmSweepParams &sp) noexcept {
+ENZO_HD inline PpmDualSyncOut ppm_dual_energy_sync_cell(Real d_c, Real e_c, Real ge_c, Real u_c,
+                                                        Real v_c, Real w_c, Real de_m1, Real de_p1,
+                                                        const PpmSweepParams &sp) noexcept {
   const Real ke = Real(0.5) * (u_c * u_c + v_c * v_c + w_c * w_c);
   const Real ge1 = e_c - ke;
   const Real demax = enzo::max(d_c * e_c, enzo::max(de_m1, de_p1));

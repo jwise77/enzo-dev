@@ -1,7 +1,11 @@
 #ifndef ENZO_INCLUDE_ENZO_COMPILER_ATTRIBUTES_H_
 #define ENZO_INCLUDE_ENZO_COMPILER_ATTRIBUTES_H_
 
+#if defined(ENZO_GPU_GRAPH_DEVICE)
+#include "EnzoGraphDeviceStd.h"
+#else
 #include <cstddef>
+#endif
 
 // ---------------------------------------------------------------------------
 // Portable Compiler Function & Pointer Attributes

@@ -142,6 +142,15 @@ class LevelZeroGraphBackend final : public GpuGraphBackend {
         kern == nullptr) {
       return false;
     }
+    // Enable indirect USM access so kernels can dereference device pointers stored inside
+    // descriptor structs (e.g., PpmGridDesc::baryon_slab, MGDevicePatchDesc::sol[]).
+    if (fn_kern_set_indirect_ != nullptr) {
+      constexpr std::uint32_t kIndirectAll = (1u << 0) | (1u << 1) | (1u << 2);
+      if (fn_kern_set_indirect_(kern, kIndirectAll) != kZeResultSuccess) {
+        fn_kern_destroy_(kern);
+        return false;
+      }
+    }
     out_kern.impl = kern;
     return true;
   }
@@ -333,6 +342,7 @@ class LevelZeroGraphBackend final : public GpuGraphBackend {
                                       std::uint32_t);
   using FnKernSetArg = ze_result_t (*)(ze_kernel_handle_t, std::uint32_t, std::size_t,
                                        const void *);
+  using FnKernSetIndirect = ze_result_t (*)(ze_kernel_handle_t, std::uint32_t);
   using FnCqCreate = ze_result_t (*)(ze_context_handle_t, ze_device_handle_t,
                                      const ZeCommandQueueDesc *, ze_command_queue_handle_t *);
   using FnCqDestroy = ze_result_t (*)(ze_command_queue_handle_t);
@@ -458,6 +468,8 @@ class LevelZeroGraphBackend final : public GpuGraphBackend {
 #pragma omp interop destroy(obj)
       return;
     }
+    // Optional on minimal loaders; enables indirect USM pointer dereferencing inside structs.
+    resolve("zeKernelSetIndirectAccess", fn_kern_set_indirect_);
 
     ZeCommandQueueDesc cqd{};
     ze_command_queue_handle_t cq = nullptr;
@@ -509,6 +521,7 @@ class LevelZeroGraphBackend final : public GpuGraphBackend {
   FnKernDestroy fn_kern_destroy_ = nullptr;
   FnKernSetGs fn_kern_set_gs_ = nullptr;
   FnKernSetArg fn_kern_set_arg_ = nullptr;
+  FnKernSetIndirect fn_kern_set_indirect_ = nullptr;
   FnCqCreate fn_cq_create_ = nullptr;
   FnCqDestroy fn_cq_destroy_ = nullptr;
   FnCqExec fn_cq_exec_ = nullptr;

@@ -6,13 +6,15 @@
 
 namespace enzo::phys {
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_GPU_GRAPH_DEVICE)
 #if _OPENMP >= 202011
 #pragma omp begin declare target
 #else
 #pragma omp declare target
 #endif
 #endif
+
+#if !(defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4))
 
 // Fundamental physics constants
 inline constexpr double h_planck = 6.6260693e-27;     // Planck's constant [erg s]
@@ -74,7 +76,11 @@ inline constexpr double PopII_FUV_to_ionizing_photon_ratio = 3.40;  // Schaerer 
 inline constexpr double sigma_dust_fuv_cm2 = 1.87e-21;
 inline constexpr double sigma_dust_pe_cell_cm2 = 1.33e-21;
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#else
+inline constexpr float pi = 3.14159265358979323846f;
+#endif  // !(defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4))
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_GPU_GRAPH_DEVICE)
 #pragma omp end declare target
 #endif
 
