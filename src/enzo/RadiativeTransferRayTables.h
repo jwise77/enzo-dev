@@ -166,6 +166,17 @@ ENZO_RT_INLINE enzo::Real FastRecipReal(enzo::Real x) noexcept {
   return enzo::Real(1.0) / x;
 }
 
+// Fast 1-NR FP32 division on NVPTX; exact IEEE division on CPU and FP64 targets
+// so host and double-precision solvers keep bitwise parity with gold-standard answers.
+ENZO_RT_INLINE enzo::Real FastDivReal(enzo::Real num, enzo::Real den) noexcept {
+#if defined(__NVPTX__)
+  if constexpr (sizeof(enzo::Real) == 4) {
+    return num * FastRecipReal(den);
+  }
+#endif
+  return num / den;
+}
+
 // Inline FP32 a^b for strictly positive normal a (0 libm CALLs, ~2 ULP FP32 accuracy).
 ENZO_RT_INLINE float FastPowPosF32(float a, float b) noexcept {
   if (!(a > 0.0f)) {
@@ -239,7 +250,7 @@ ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(int type, enzo::Real energy) n
   }
   R fy = R(1.0);
   if (type != 3) {
-    const R x = energy * FastRecipReal(e0) - y0;
+    const R x = FastDivReal(energy, e0) - y0;
     const R y = enzo::sqrt(x * x + y1 * y1);
 #if defined(__NVPTX__)
     if constexpr (sizeof(R) == 4) {

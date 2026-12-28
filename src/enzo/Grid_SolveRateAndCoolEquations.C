@@ -527,12 +527,15 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
 #pragma omp parallel for if (par_prep) schedule(static)
 #endif
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
+    CoolPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    sl.kind = 0;
+    sl.err = 0;
+    sl.missing_metal = 0;
     const int ep_idx = grid_epoch[static_cast<std::size_t>(gi)];
     if (ep_idx < 0) {
       continue;
     }
     grid *g = Grids[gi];
-    CoolPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
 
     if (on_dev) {
       g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
