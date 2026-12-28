@@ -4338,18 +4338,18 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
               }
             }
 
-            // Reconstruct density, pressure, and normal velocity without live coeff structs.
-            PpmHydroParabolas out{};
+            // Reconstruct density, pressure, and velocities and store directly to d_ws
+            // to keep live register pressure <= 80 regs/thread (+50% SM occupancy on sm_90).
             const PpmParabolaLR dp_lr = reconstruct_prim_parabola_uniform(
                 d_m2, d_m1, d_0, d_p1, d_p2, steep_flag, stv, flat_flag, fv);
-            out.dl = dp_lr.ql;
-            out.dr = dp_lr.qr;
+            d_ws[kWsP0 * total_cells + idx] = dp_lr.ql;
+            d_ws[kWsP1 * total_cells + idx] = dp_lr.qr;
 
             const PpmParabolaLR pp_lr = reconstruct_prim_parabola_uniform(
                 pres_g[cm2], pres_g[cm1], pres_g[cell], pres_g[cp1], pres_g[cp2], 0, Real(0.0),
                 flat_flag, fv);
-            out.pl = pp_lr.ql;
-            out.pr = pp_lr.qr;
+            d_ws[kWsP2 * total_cells + idx] = pp_lr.ql;
+            d_ws[kWsP3 * total_cells + idx] = pp_lr.qr;
 
             const PpmParabolaLR up_lr = reconstruct_prim_parabola_uniform(
                 load_field_safe(bslab, fstride, u_f, cm2),
@@ -4357,8 +4357,8 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                 load_field_safe(bslab, fstride, u_f, cell),
                 load_field_safe(bslab, fstride, u_f, cp1),
                 load_field_safe(bslab, fstride, u_f, cp2), 0, Real(0.0), flat_flag, fv);
-            out.ul = up_lr.ql;
-            out.ur = up_lr.qr;
+            d_ws[kWsP4 * total_cells + idx] = up_lr.ql;
+            d_ws[kWsP5 * total_cells + idx] = up_lr.qr;
 
             // Reconstruct active transverse velocities `v` and `w`.
             if (v_on) {
@@ -4368,8 +4368,11 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                   load_field_safe(bslab, fstride, v_f, cell),
                   load_field_safe(bslab, fstride, v_f, cp1),
                   load_field_safe(bslab, fstride, v_f, cp2), 0, Real(0.0), flat_flag, fv);
-              out.vl = vp_lr.ql;
-              out.vr = vp_lr.qr;
+              d_ws[kWsP6 * total_cells + idx] = vp_lr.ql;
+              d_ws[kWsP7 * total_cells + idx] = vp_lr.qr;
+            } else {
+              d_ws[kWsP6 * total_cells + idx] = Real(0.0);
+              d_ws[kWsP7 * total_cells + idx] = Real(0.0);
             }
             if (w_on) {
               const PpmParabolaLR wp_lr = reconstruct_prim_parabola_uniform(
@@ -4378,10 +4381,13 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                   load_field_safe(bslab, fstride, w_f, cell),
                   load_field_safe(bslab, fstride, w_f, cp1),
                   load_field_safe(bslab, fstride, w_f, cp2), 0, Real(0.0), flat_flag, fv);
-              out.wl = wp_lr.ql;
-              out.wr = wp_lr.qr;
+              d_ws[kWsP8 * total_cells + idx] = wp_lr.ql;
+              d_ws[kWsP9 * total_cells + idx] = wp_lr.qr;
+            } else {
+              d_ws[kWsP8 * total_cells + idx] = Real(0.0);
+              d_ws[kWsP9 * total_cells + idx] = Real(0.0);
             }
-            // Reconstruct dual-energy `ge` parabola and write all 12 slots to `d_ws`.
+            // Reconstruct dual-energy `ge` parabola directly into `kWsP10..kWsP11`.
             if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
               const PpmParabolaLR gep = reconstruct_prim_parabola_uniform(
                   load_field_safe(bslab, fstride, gd.fb.ge, cm2),
@@ -4389,10 +4395,12 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                   load_field_safe(bslab, fstride, gd.fb.ge, cell),
                   load_field_safe(bslab, fstride, gd.fb.ge, cp1),
                   load_field_safe(bslab, fstride, gd.fb.ge, cp2), 0, Real(0.0), flat_flag, fv);
-              out.gel = gep.ql;
-              out.ger = gep.qr;
+              d_ws[kWsP10 * total_cells + idx] = gep.ql;
+              d_ws[kWsP11 * total_cells + idx] = gep.qr;
+            } else {
+              d_ws[kWsP10 * total_cells + idx] = Real(0.0);
+              d_ws[kWsP11 * total_cells + idx] = Real(0.0);
             }
-            store_parabolas(d_ws, total_cells, idx, out);
           });
     };
     if (base_sp.ppm_steepening == 0 && base_sp.ppm_flattening == 0) {
@@ -4679,9 +4687,11 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
            When kUpwindOnly is true (TwoShock Riemann without HLL fallback), col_wl and
            col_wr are mutually exclusive so the dead two-sided HLL/HLLC branch is omitted
            at compile time to slash register count and maximize SM occupancy. */
-      auto launch_pass4ab_uniform = [&](auto upwind_only_tag, auto deferred_fb_tag) {
+      auto launch_pass4ab_uniform = [&](auto upwind_only_tag, auto deferred_fb_tag,
+                                        auto no_flat_tag) {
         constexpr bool kUpwindOnly = decltype(upwind_only_tag)::value;
         constexpr bool kDeferredFb = decltype(deferred_fb_tag)::value;
+        constexpr bool kNoFlat = decltype(no_flat_tag)::value;
         constexpr std::int32_t kTile4 = kDeferredFb ? 128 : 256;
         const auto &tile_slot = kDeferredFb ? tiles.iface_128[step] : tiles.iface_256[step];
         const std::int32_t ntiles_4ab = tile_slot.ntiles();
@@ -4735,7 +4745,6 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               // Single-sided upwind fast path: compute char weights once across all colours.
               if (kUpwindOnly || (need_l != need_r)) {
                 const std::size_t q_cell = need_l ? (cell - s_dir) : cell;
-                const std::size_t q_idx = need_l ? (idx - s_dir) : idx;
                 const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
                 const Real u_q = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, q_cell);
                 const PpmColourWaveCfl wc =
@@ -4747,24 +4756,23 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                 Real b_l = Real(0.0);
                 Real b_r = Real(0.0);
                 ppm_upwind_char_weights(need_l, wc.use_cs, wc.w_arg, col_s, b_q, b_l, b_r);
-                const Real fv_q =
-                    (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + q_idx] : Real(0.0);
-                const std::size_t qm2 = q_cell - 2 * s_dir;
-                const std::size_t qm1 = q_cell - s_dir;
-                const std::size_t qp1 = q_cell + s_dir;
-                const std::size_t qp2 = q_cell + 2 * s_dir;
+                const int flat_flag = kNoFlat ? 0 : bsp.ppm_flattening;
+                const Real fv_q = (!kNoFlat && bsp.ppm_flattening != 0)
+                                      ? d_ws[kWsFlat * total_cells + (need_l ? (idx - s_dir) : idx)]
+                                      : Real(0.0);
+                const std::ptrdiff_t sd = static_cast<std::ptrdiff_t>(s_dir);
+                const Real floor_v = bsp.color_floor_val;
 
                 // Apply shared characteristic weights across each colour field in this chunk.
                 for (int lc = 0; lc < lc_end; ++lc) {
                   const int cf = d_colnum[gd.color_offset + c0 + lc];
-                  const Real *c_arr =
-                      gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
-                  const Real cq = c_arr[q_cell];
+                  const Real *cq_ptr =
+                      gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride + q_cell;
+                  const Real cq = cq_ptr[0];
                   const PpmParabolaLR cp = reconstruct_prim_parabola_uniform(
-                      c_arr[qm2], c_arr[qm1], cq, c_arr[qp1], c_arr[qp2], 0, Real(0.0),
-                      bsp.ppm_flattening, fv_q);
-                  const Real col_v =
-                      enzo::max(b_q * cq + b_l * cp.ql + b_r * cp.qr, bsp.color_floor_val);
+                      cq_ptr[-2 * sd], cq_ptr[-sd], cq, cq_ptr[sd], cq_ptr[2 * sd], 0, Real(0.0),
+                      flat_flag, fv_q);
+                  const Real col_v = enzo::max(b_q * cq + b_l * cp.ql + b_r * cp.qr, floor_v);
                   d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = col_w * col_v;
                 }
               } else {
@@ -4822,15 +4830,19 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
             });
       };
       // Both TwoShock and HLLC (without HLL fallback) have mutually exclusive left/right upwind
-      // colour weights (sl == 0 || sr == 0), enabling the register-lean REG:77 3-blocks/SM kernel.
+      // colour weights (sl == 0 || sr == 0); specializing kNoFlat drops REG <= 64 (4 blocks/SM).
       if ((base_sp.riemann_solver == kPpmRiemannTwoShock ||
            base_sp.riemann_solver == kPpmRiemannHLLC) &&
           !run_fb_stage) {
-        launch_pass4ab_uniform(std::true_type{}, std::false_type{});
+        if (base_sp.ppm_flattening == 0) {
+          launch_pass4ab_uniform(std::true_type{}, std::false_type{}, std::true_type{});
+        } else {
+          launch_pass4ab_uniform(std::true_type{}, std::false_type{}, std::false_type{});
+        }
       } else if (deferred_fb_from_stage3) {
-        launch_pass4ab_uniform(std::false_type{}, std::true_type{});
+        launch_pass4ab_uniform(std::false_type{}, std::true_type{}, std::false_type{});
       } else {
-        launch_pass4ab_uniform(std::false_type{}, std::false_type{});
+        launch_pass4ab_uniform(std::false_type{}, std::false_type{}, std::false_type{});
       }
     } else {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -5084,113 +5096,125 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
   const int s5_lo_off = is_last_pruned ? 0 : -3;
   const int s5_hi_off = is_last_pruned ? 0 : 3;
   const std::int32_t ntiles_s5 = tiles.s5_128[step].ntiles();
-  enzo::batch::for_each_tile_offsets_batch<128>(
-      tiles.s5_128[step].dev, static_cast<std::size_t>(ng), ntiles_s5,
-      [=](std::int32_t g, std::int32_t elem) noexcept {
-        if (g == 0 && elem == 0 && d_fb_flag_base != nullptr) {
-          d_fb_flag_base[0] = 0;
-        }
-        const PpmGridDesc &gd = d_descs[g];
-        const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s5_lo_off, s5_hi_off);
-        int ix, iy, iz;
-        if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
-          return;
-        }
-        const PpmSweepParams &bsp = *d_base_sp;
-        const int nx = gd.dims[0];
-        const int ny = gd.dims[1];
-        const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
-        const std::size_t idx = gd.cell_offset + cell;
-        const int i_s = coord_along(dir, ix, iy, iz);
-        Real *bslab = gd.baryon_slab;
-        const std::size_t fstride = gd.baryon_stride;
+  auto launch_s5 = [&](auto has_mctp_tag) {
+    constexpr bool kHasMctp = decltype(has_mctp_tag)::value;
+    enzo::batch::for_each_tile_offsets_batch<128>(
+        tiles.s5_128[step].dev, static_cast<std::size_t>(ng), ntiles_s5,
+        [=](std::int32_t g, std::int32_t elem) noexcept {
+          if (g == 0 && elem == 0 && d_fb_flag_base != nullptr) {
+            d_fb_flag_base[0] = 0;
+          }
+          const PpmGridDesc &gd = d_descs[g];
+          const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s5_lo_off, s5_hi_off);
+          int ix, iy, iz;
+          if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
+            return;
+          }
+          const PpmSweepParams &bsp = *d_base_sp;
+          const int nx = gd.dims[0];
+          const int ny = gd.dims[1];
+          const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
+          const std::size_t idx = gd.cell_offset + cell;
+          const int i_s = coord_along(dir, ix, iy, iz);
+          Real *bslab = gd.baryon_slab;
+          const std::size_t fstride = gd.baryon_stride;
 
-        Real d_cur = load_field_safe(bslab, fstride, gd.fb.dens, cell);
-        Real e_cur = load_field_safe(bslab, fstride, gd.fb.te, cell);
+          Real d_cur = load_field_safe(bslab, fstride, gd.fb.dens, cell);
+          Real e_cur = load_field_safe(bslab, fstride, gd.fb.te, cell);
 
-        // Update active cells conservatively; padded ghost cells only cache `d*e` below.
-        if (i_s >= gd_start(gd, dir) && i_s <= gd_end(gd, dir)) {
-          const std::size_t s_dir = axis_stride(dir, nx, ny);
-          const std::size_t idx_p1 = idx + s_dir;
-          const int u_f = dir_vel_field(gd.fb, dir, 0);
-          const int v_f = dir_vel_field(gd.fb, dir, 1);
-          const int w_f = dir_vel_field(gd.fb, dir, 2);
-          const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
-          const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
-          const Real u_old = load_field_safe(bslab, fstride, u_f, cell);
-          const Real v_old = v_on ? load_field_safe(bslab, fstride, v_f, cell) : Real(0.0);
-          const Real w_old = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
-          const Real ge_old = (bsp.dual_energy == 1 && gd.fb.ge >= 0)
-                                  ? load_field_safe(bslab, fstride, gd.fb.ge, cell)
-                                  : Real(0.0);
-          const Real gr_v =
-              (gd.gravity_on == 1 && gd.accel_slab != nullptr)
-                  ? gd.accel_slab[static_cast<std::size_t>(dir) * gd.accel_stride + cell]
-                  : Real(0.0);
-          const Real dx_i = d_cw[gd_cw_offset(gd, dir) + i_s];
-          const PpmSweepParams sp = make_grid_sweep_params(bsp, gd.dt, gd.rank, gd.gravity_on);
-          // Apply Eulerian flux divergence + gravity source and record any negative error.
-          const PpmCellUpdateOut upd = ppm_euler_update_cell(
-              d_cur, e_cur, u_old, v_old, w_old, ge_old, gr_v, dx_i,
-              d_ws[kWsDf * total_cells + idx], d_ws[kWsDf * total_cells + idx_p1],
-              d_ws[kWsEf * total_cells + idx], d_ws[kWsEf * total_cells + idx_p1],
-              d_ws[kWsUf * total_cells + idx], d_ws[kWsUf * total_cells + idx_p1],
-              d_ws[kWsVf * total_cells + idx], d_ws[kWsVf * total_cells + idx_p1],
-              d_ws[kWsWf * total_cells + idx], d_ws[kWsWf * total_cells + idx_p1],
-              d_ws[kWsGef * total_cells + idx], d_ws[kWsGef * total_cells + idx_p1],
-              d_ws[kWsUadv * total_cells + idx], d_ws[kWsUadv * total_cells + idx_p1], sp);
-          if (upd.err != 0) {
+          // Update active cells conservatively; padded ghost cells only cache `d*e` below.
+          if (i_s >= gd_start(gd, dir) && i_s <= gd_end(gd, dir)) {
+            const std::size_t s_dir = axis_stride(dir, nx, ny);
+            const std::size_t idx_p1 = idx + s_dir;
+            const int u_f = dir_vel_field(gd.fb, dir, 0);
+            const int v_f = dir_vel_field(gd.fb, dir, 1);
+            const int w_f = dir_vel_field(gd.fb, dir, 2);
+            const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
+            const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
+            const Real u_old = load_field_safe(bslab, fstride, u_f, cell);
+            const Real v_old = v_on ? load_field_safe(bslab, fstride, v_f, cell) : Real(0.0);
+            const Real w_old = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
+            const Real ge_old = (bsp.dual_energy == 1 && gd.fb.ge >= 0)
+                                    ? load_field_safe(bslab, fstride, gd.fb.ge, cell)
+                                    : Real(0.0);
+            const Real gr_v =
+                (gd.gravity_on == 1 && gd.accel_slab != nullptr)
+                    ? gd.accel_slab[static_cast<std::size_t>(dir) * gd.accel_stride + cell]
+                    : Real(0.0);
+            const Real dx_i = d_cw[gd_cw_offset(gd, dir) + i_s];
+            const PpmSweepParams sp = make_grid_sweep_params(bsp, gd.dt, gd.rank, gd.gravity_on);
+            // Apply Eulerian flux divergence + gravity source and record any negative error.
+            const PpmCellUpdateOut upd = ppm_euler_update_cell(
+                d_cur, e_cur, u_old, v_old, w_old, ge_old, gr_v, dx_i,
+                d_ws[kWsDf * total_cells + idx], d_ws[kWsDf * total_cells + idx_p1],
+                d_ws[kWsEf * total_cells + idx], d_ws[kWsEf * total_cells + idx_p1],
+                d_ws[kWsUf * total_cells + idx], d_ws[kWsUf * total_cells + idx_p1],
+                d_ws[kWsVf * total_cells + idx], d_ws[kWsVf * total_cells + idx_p1],
+                d_ws[kWsWf * total_cells + idx], d_ws[kWsWf * total_cells + idx_p1],
+                d_ws[kWsGef * total_cells + idx], d_ws[kWsGef * total_cells + idx_p1],
+                d_ws[kWsUadv * total_cells + idx], d_ws[kWsUadv * total_cells + idx_p1], sp);
+            if (upd.err != 0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            d_err_flag[0] = upd.err;
-          }
-          d_cur = upd.d;
-          e_cur = upd.e;
-          bslab[static_cast<std::size_t>(gd.fb.dens) * fstride + cell] = upd.d;
-          bslab[static_cast<std::size_t>(gd.fb.te) * fstride + cell] = upd.e;
-          bslab[static_cast<std::size_t>(u_f) * fstride + cell] = upd.u;
-          if (v_on) {
-            bslab[static_cast<std::size_t>(v_f) * fstride + cell] = upd.v;
-          }
-          if (w_on) {
-            bslab[static_cast<std::size_t>(w_f) * fstride + cell] = upd.w;
-          }
-          if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
-            bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = upd.ge;
-          }
+              d_err_flag[0] = upd.err;
+            }
+            d_cur = upd.d;
+            e_cur = upd.e;
+            bslab[static_cast<std::size_t>(gd.fb.dens) * fstride + cell] = upd.d;
+            bslab[static_cast<std::size_t>(gd.fb.te) * fstride + cell] = upd.e;
+            bslab[static_cast<std::size_t>(u_f) * fstride + cell] = upd.u;
+            if (v_on) {
+              bslab[static_cast<std::size_t>(v_f) * fstride + cell] = upd.v;
+            }
+            if (w_on) {
+              bslab[static_cast<std::size_t>(w_f) * fstride + cell] = upd.w;
+            }
+            if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
+              bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = upd.ge;
+            }
 
-          // Record active-bounding interface density fluxes for Monte Carlo tracers.
-          if (gd.mctp_mass_flux[dir] != nullptr) {
-            const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
-            const bool y_ok = (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
-            const bool z_ok = (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
-            if (x_ok && y_ok && z_ok) {
-              gd.mctp_mass_flux[dir][cell] = d_ws[kWsDf * total_cells + idx];
-              if (i_s == gd_end(gd, dir)) {
-                gd.mctp_mass_flux[dir][cell + s_dir] = d_ws[kWsDf * total_cells + idx_p1];
+            // Record active-bounding interface density fluxes for Monte Carlo tracers.
+            if constexpr (kHasMctp) {
+              if (gd.mctp_mass_flux[dir] != nullptr) {
+                const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
+                const bool y_ok =
+                    (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
+                const bool z_ok =
+                    (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
+                if (x_ok && y_ok && z_ok) {
+                  gd.mctp_mass_flux[dir][cell] = d_ws[kWsDf * total_cells + idx];
+                  if (i_s == gd_end(gd, dir)) {
+                    gd.mctp_mass_flux[dir][cell + s_dir] = d_ws[kWsDf * total_cells + idx_p1];
+                  }
+                }
+              }
+            }
+
+            // Fuse single-chunk passive colour update to avoid an extra full-grid HBM pass.
+            if (d_fused_col_f != nullptr) {
+              for (int lc = 0; lc < gd.ncolors; ++lc) {
+                const int cf = d_colnum[gd.color_offset + lc];
+                Real *c_arr = bslab + static_cast<std::size_t>(cf) * fstride;
+                const std::size_t base_c = static_cast<std::size_t>(lc) * total_cells;
+                const Real cn =
+                    c_arr[cell] + (d_fused_col_f[base_c + idx] - d_fused_col_f[base_c + idx_p1]);
+                c_arr[cell] = enzo::max(cn, bsp.min_color_val);
               }
             }
           }
 
-          // Fuse single-chunk passive colour update to avoid an extra full-grid HBM pass.
-          if (d_fused_col_f != nullptr) {
-            for (int lc = 0; lc < gd.ncolors; ++lc) {
-              const int cf = d_colnum[gd.color_offset + lc];
-              Real *c_arr = bslab + static_cast<std::size_t>(cf) * fstride;
-              const std::size_t base_c = static_cast<std::size_t>(lc) * total_cells;
-              const Real cn =
-                  c_arr[cell] + (d_fused_col_f[base_c + idx] - d_fused_col_f[base_c + idx_p1]);
-              c_arr[cell] = enzo::max(cn, bsp.min_color_val);
-            }
+          if (bsp.dual_energy == 1) {
+            /* Store d*e in kWsDfOrig (never aliases d_col_f_base!) for Stage 6 pgas2d_dual. */
+            d_ws[kWsDfOrig * total_cells + idx] = d_cur * e_cur;
           }
-        }
-
-        if (bsp.dual_energy == 1) {
-          /* Store d*e in kWsDfOrig (never aliases d_col_f_base!) for Stage 6 pgas2d_dual. */
-          d_ws[kWsDfOrig * total_cells + idx] = d_cur * e_cur;
-        }
-      });
+        });
+  };
+  if (MCTracerParams.Enabled) {
+    launch_s5(std::true_type{});
+  } else {
+    launch_s5(std::false_type{});
+  }
 }
 
 // GPU Sweep Stage 6 + SubgridFluxes fused single-launch kernel:

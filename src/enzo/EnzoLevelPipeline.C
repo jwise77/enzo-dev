@@ -179,8 +179,6 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
                                         bool copy_potential_to_baryon, bool call_problem_specific) {
   enzo_omp::ScopedProfile prof_grav(enzo_omp::PROF_EL_GRAV, level);
   const int grav_max_t = static_cast<int>(enzo_omp::max_threads());
-  const WorkPartition grav_part =
-      WorkPartition::PartitionByWork(Grids, hydro_order, local_grids, 8.0, 0.45, 8192.0);
 
   // Batch potential solves on GPU (always for local_grids >= 1) or CPU when grid count is below
   // max threads so all threads collaborate inside SolveForPotentialBatch instead of starving.
@@ -262,6 +260,8 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
       (UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity);
   if (!(use_grav_pot_batch && batched_grav_accel && !copy_potential_to_baryon && !any_ext_grav &&
         local_grids == NumberOfGrids)) {
+    const WorkPartition grav_part =
+        WorkPartition::PartitionByWork(Grids, hydro_order, local_grids, 8.0, 0.45, 8192.0);
     grav_part.Execute(run_grav_grid, false);
   }
 }
