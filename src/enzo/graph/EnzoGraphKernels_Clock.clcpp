@@ -1,0 +1,2 @@
+// Intel Level Zero SPIR-V (CLC++2021) offline GPU graph module for Clock/Cosmo/CFL/UFG.
+#include "graph/EnzoGraphKernels_Clock_Impl.h"

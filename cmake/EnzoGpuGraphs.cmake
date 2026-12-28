@@ -131,7 +131,8 @@ function(enzo_add_gpu_graph_blob)
             VERBATIM)
         add_custom_command(
             OUTPUT "${_bin_file}"
-            COMMAND "${ENZO_LLVM_SPIRV}" "${_bc_file}" -o "${_bin_file}"
+            COMMAND "${ENZO_LLVM_SPIRV}" --spirv-ext=+SPV_INTEL_arbitrary_precision_integers
+                "${_bc_file}" -o "${_bin_file}"
             DEPENDS "${_bc_file}"
             COMMENT "Translating SPIR-V binary for GPU graph module ${ARG_SYMBOL}"
             VERBATIM)

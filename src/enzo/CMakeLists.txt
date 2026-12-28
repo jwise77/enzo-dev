@@ -44,6 +44,23 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_mg_graph_blob_src}")
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_clock_graph_blob_src
+        SYMBOL enzo_clock_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/CosmologyDevice.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_clock_graph_blob_src}")
 endif()
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})

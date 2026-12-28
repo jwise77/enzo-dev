@@ -1017,6 +1017,7 @@ set(ENZO_UUID_SOURCES
     graph/CudaGraphBackend.C
     graph/PpmLevelGraphCache.C
     graph/GravityLevelGraphCache.C
+    graph/LevelStepGraphBuilder.C
     uuid/isnull.c
     uuid/pack.c
     uuid/parse.c

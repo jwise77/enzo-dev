@@ -221,6 +221,36 @@ enzo_add_unit_test(test_gravity_gpu_graph_parity
 )
 target_link_libraries(test_gravity_gpu_graph_parity PRIVATE dl)
 
+enzo_add_gpu_graph_blob(
+    OUT_SRC _enzo_test_clock_graph_blob_src
+    SYMBOL enzo_clock_blob
+    INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Clock.clcpp"
+    CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Clock.cu"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Clock_Impl.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceSubtreeState.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/CosmologyDevice.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoAccelKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoEOS.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDeviceIntrinsics.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/ppm/PpmStageHelpers.h"
+        "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+)
+enzo_add_unit_test(test_level_step_gpu_graph
+    unit/test_level_step_gpu_graph.C
+    ${_enzo_test_clock_graph_blob_src}
+    ${_enzo_test_ppm_graph_blob_src}
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelStepGraphBuilder.C"
+)
+target_link_libraries(test_level_step_gpu_graph PRIVATE dl)
+
 add_executable(test_multigrid_cic_device unit/test_multigrid_cic_device.C)
 target_link_libraries(test_multigrid_cic_device PRIVATE enzo_lib)
 add_test(NAME test_multigrid_cic_device COMMAND test_multigrid_cic_device)
@@ -769,6 +799,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_gpu_graph_runtime.C
         unit/test_ppm_gpu_graph_parity.C
         unit/test_gravity_gpu_graph_parity.C
+        unit/test_level_step_gpu_graph.C
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
         unit/test_multigrid_cic_device.C
