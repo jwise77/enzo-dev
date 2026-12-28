@@ -46,6 +46,13 @@ inline bool photon_soa_view_equal(const PhotonSoAView &a, const PhotonSoAView &b
          a.GridFlatID == b.GridFlatID;
 }
 
+enum class MorayKernelMode : std::uint8_t {
+  kHiOnly = 0,
+  kIonizingSra = 1,
+  kIonizingSraNoSeg = 2,
+  kIonizingGeneral = 3,
+};
+
 struct MorayGraphKey {
   const enzo_rt::MorayStepParams *d_prm = nullptr;
   const enzo_rt::RTDeviceGridCtx *d_grid_ctx = nullptr;
@@ -53,9 +60,11 @@ struct MorayGraphKey {
   PhotonSoAView q1_view{};
   PhotonSoAView remote_view{};
   PhotonSoAView finished_view{};
+  PhotonSoAView paused_view{};
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
+  MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
   int cuda_while_blocks = 256;
 
@@ -64,9 +73,10 @@ struct MorayGraphKey {
            photon_soa_view_equal(q0_view, o.q0_view) && photon_soa_view_equal(q1_view, o.q1_view) &&
            photon_soa_view_equal(remote_view, o.remote_view) &&
            photon_soa_view_equal(finished_view, o.finished_view) &&
+           photon_soa_view_equal(paused_view, o.paused_view) &&
            d_grid_touched == o.d_grid_touched && d_need_grid == o.d_need_grid &&
-           d_grid_ray_segments == o.d_grid_ray_segments && burst_hops == o.burst_hops &&
-           cuda_while_blocks == o.cuda_while_blocks;
+           d_grid_ray_segments == o.d_grid_ray_segments && mode == o.mode &&
+           burst_hops == o.burst_hops && cuda_while_blocks == o.cuda_while_blocks;
   }
 };
 
@@ -77,11 +87,13 @@ struct MorayGraphLaunchConfig {
   PhotonSoAView q1_view{};
   PhotonSoAView remote_view{};
   PhotonSoAView finished_view{};
+  PhotonSoAView paused_view{};
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
+  MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
-  int cuda_while_blocks = 256;  // Fixed grid-stride block count for Tier A CUDA WHILE
+  int cuda_while_blocks = 0;  // 0 => auto SM-scaled grid-stride block count
 };
 
 struct MorayGraphRunResult {
@@ -101,11 +113,17 @@ class MorayWavefrontGraph {
   bool init(GpuGraphBackend *backend);
   bool is_initialized() const noexcept { return initialized_; }
 
-  // Executes ping-pong HI-only wavefront hops completely on GPU until an exact
-  // completion/bailout triggers. Reuses the cached GraphExecHandle across calls
-  // whenever slab pointers match.
+  // Executes ping-pong wavefront hops (HI-only or multi-species ionizing)
+  // completely on GPU until an exact completion/bailout triggers. Reuses the
+  // cached GraphExecHandle across calls whenever slab pointers & mode match.
+  MorayGraphRunResult run_wavefront_hops(const MorayGraphLaunchConfig &cfg,
+                                         DeviceMorayState &io_state, int max_launches = 16);
+
+  // Compatibility wrapper forwarding HI-only calls to `run_wavefront_hops`.
   MorayGraphRunResult run_hi_only_hops(const MorayGraphLaunchConfig &cfg,
-                                       DeviceMorayState &io_state, int max_launches = 16);
+                                       DeviceMorayState &io_state, int max_launches = 16) {
+    return run_wavefront_hops(cfg, io_state, max_launches);
+  }
 
   void invalidate() noexcept;
   void shutdown() noexcept;
@@ -116,6 +134,9 @@ class MorayWavefrontGraph {
   GpuGraphBackend *backend_ = nullptr;
   ModuleHandle mod_moray_{};
   KernelHandle k_hop_hi_only_{};
+  KernelHandle k_hop_ion_sra_{};
+  KernelHandle k_hop_ion_sra_noseg_{};
+  KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
   KernelHandle k_ctrl_cond_{};
 

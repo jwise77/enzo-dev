@@ -3201,18 +3201,25 @@ struct MorayTransportPhaseAccess {
               }
             }
 
-            // Fast multi-hop GPU Command Graph path for HI-only local wavefront loops:
-            // runs multiple ping-pong hops inside VRAM without per-hop CPU counter round-trips.
+            // Fast multi-hop GPU Command Graph path for HI-only and multi-species ionizing
+            // (HI/HeI/HeII) local wavefront loops: runs ping-pong hops completely inside VRAM
+            // without per-hop CPU counter round-trips.
             bool ran_moray_graph = false;
-            if (!hi_only_rays && enzo::graph::graphs_enabled()) {
+            const bool graph_fast_hi = hi_only_rays && prm.RadiativeTransferHydrogenOnly &&
+                                       !prm.RadiativeTransferSourceClustering &&
+                                       !prm.RadiationPressure;
+            const bool graph_moray_ok = (graph_fast_hi || ionizing_only_rays);
+            if (!graph_moray_ok && enzo::graph::graphs_enabled()) {
               enzo::graph::record_moray_non_hi_skip();
             }
-            if (hi_only_rays && enzo::graph::graphs_enabled()) {
+            if (graph_moray_ok && enzo::graph::graphs_enabled()) {
               auto *gbe = enzo::graph::active_backend();
               auto &mgraph = enzo::graph::global_moray_wavefront_graph();
               if (gbe != nullptr && gbe->is_available() &&
                   (mgraph.is_initialized() || mgraph.init(gbe))) {
                 d_cur_q.grow_and_repack_full_capacity(next_cap, n_active);
+                const bool sra = (prm.RadiativeTransferAdaptiveTimestep != 0 &&
+                                  accum_rem_cap == 0 && accum_fin_cap == 0);
                 enzo::graph::MorayGraphLaunchConfig gcfg{};
                 gcfg.d_prm = d_prm;
                 gcfg.d_grid_ctx = d_grid_ctx;
@@ -3220,9 +3227,16 @@ struct MorayTransportPhaseAccess {
                 gcfg.q1_view = d_nxt_q.d_view;
                 gcfg.remote_view = d_remote_q.d_view;
                 gcfg.finished_view = d_finished_q.d_view;
+                gcfg.paused_view = d_paused_q.d_view;
                 gcfg.d_grid_touched = d_grid_touched;
                 gcfg.d_need_grid = d_need_grid;
                 gcfg.d_grid_ray_segments = d_grid_ray_seg;
+                gcfg.mode = graph_fast_hi
+                                ? enzo::graph::MorayKernelMode::kHiOnly
+                                : (sra ? ((d_grid_ray_seg == nullptr)
+                                              ? enzo::graph::MorayKernelMode::kIonizingSraNoSeg
+                                              : enzo::graph::MorayKernelMode::kIonizingSra)
+                                       : enzo::graph::MorayKernelMode::kIonizingGeneral);
                 gcfg.burst_hops = 16;
 
                 enzo::graph::DeviceMorayState mst{};
@@ -3235,13 +3249,20 @@ struct MorayTransportPhaseAccess {
                 mst.finished_cap = accum_fin_cap;
                 mst.paused_cap = accum_pau_cap;
                 mst.source_clustering = RadiativeTransferSourceClustering ? 1 : 0;
+                mst.paused_flush_threshold = (NumberOfProcessors > 1)
+                                                 ? (last_eager_paused + 131072)
+                                                 : (last_eager_paused + 2097152);
+                mst.eager_hop_limit = (NumberOfProcessors > 1) ? 8 : 0;
                 mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
                 mst.counters[enzo_rt::kCntFinished] = accum_fin_cnt;
                 mst.counters[enzo_rt::kCntPaused] = gpu_paused_cnt;
 
-                const auto gres = mgraph.run_hi_only_hops(gcfg, mst, /*max_launches=*/16);
+                const auto gres = mgraph.run_wavefront_hops(gcfg, mst, /*max_launches=*/16);
                 if (gres.ok) {
                   ran_moray_graph = true;
+                  if (gres.hops_executed > 1) {
+                    wf_hop_idx += (gres.hops_executed - 1);
+                  }
                   if (mst.parity != 0) {
                     d_cur_q.swap_with(d_nxt_q);
                   }

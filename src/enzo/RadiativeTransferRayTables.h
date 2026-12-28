@@ -38,7 +38,11 @@
 #endif
 
 #if defined(ENZO_GPU_GRAPH_DEVICE)
+#if defined(__clang__) || defined(__GNUC__)
+#define ENZO_RT_INLINE [[gnu::always_inline]] ENZO_HD inline
+#else
 #define ENZO_RT_INLINE ENZO_HD inline
+#endif
 #elif defined(__GNUC__) || defined(__clang__)
 #define ENZO_RT_INLINE __attribute__((always_inline)) inline
 #else

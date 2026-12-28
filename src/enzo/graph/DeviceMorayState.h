@@ -50,6 +50,8 @@ struct DeviceMorayState {
   std::int32_t source_clustering = 0;
   std::int32_t started = 0;  // 0 before first hop of a launch, 1 after hop 0 ran
   std::uint32_t bailout_mask = kMorayBailoutNone;
+  std::int32_t paused_flush_threshold = 1;  // Bail out for SuperSource merge once pau >= threshold
+  std::int32_t eager_hop_limit = 0;         // Optional hop interval for multi-rank eager probes
   std::int32_t pad0 = 0;
 
   // Live atomic counters shared directly with the Moray wavefront kernel!

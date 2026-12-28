@@ -58,6 +58,10 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   }
   bool ok = true;
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_hi_only_hop", k_hop_hi_only_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_sra_hop", k_hop_ion_sra_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_sra_noseg_hop",
+                             k_hop_ion_sra_noseg_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_hop", k_hop_ion_gen_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_indirect", k_ctrl_indirect_);
   if (backend_->supports_conditional_nodes()) {
     backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
@@ -88,6 +92,18 @@ void MorayWavefrontGraph::shutdown() noexcept {
       backend_->destroy_kernel(k_hop_hi_only_);
       k_hop_hi_only_ = KernelHandle{};
     }
+    if (k_hop_ion_sra_) {
+      backend_->destroy_kernel(k_hop_ion_sra_);
+      k_hop_ion_sra_ = KernelHandle{};
+    }
+    if (k_hop_ion_sra_noseg_) {
+      backend_->destroy_kernel(k_hop_ion_sra_noseg_);
+      k_hop_ion_sra_noseg_ = KernelHandle{};
+    }
+    if (k_hop_ion_gen_) {
+      backend_->destroy_kernel(k_hop_ion_gen_);
+      k_hop_ion_gen_ = KernelHandle{};
+    }
     if (k_ctrl_indirect_) {
       backend_->destroy_kernel(k_ctrl_indirect_);
       k_ctrl_indirect_ = KernelHandle{};
@@ -113,7 +129,10 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     return false;
   }
   const int burst = (cfg.burst_hops > 0) ? cfg.burst_hops : 16;
-  const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : 256;
+  const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+  const int default_blocks =
+      (cfg.mode == MorayKernelMode::kHiOnly) ? (4 * num_sms) : (3 * num_sms);
+  const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   MorayGraphKey want{};
   want.d_prm = cfg.d_prm;
   want.d_grid_ctx = cfg.d_grid_ctx;
@@ -121,9 +140,11 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   want.q1_view = cfg.q1_view;
   want.remote_view = cfg.remote_view;
   want.finished_view = cfg.finished_view;
+  want.paused_view = cfg.paused_view;
   want.d_grid_touched = cfg.d_grid_touched;
   want.d_need_grid = cfg.d_need_grid;
   want.d_grid_ray_segments = cfg.d_grid_ray_segments;
+  want.mode = cfg.mode;
   want.burst_hops = burst;
   want.cuda_while_blocks = while_blocks;
 
@@ -141,7 +162,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
 
   auto &pk = pack_opt_.emplace();
   sl_state_ = pk.reserve<DeviceMorayState>(1);
-  sl_views_ = pk.reserve<PhotonSoAView>(4);  // [0]=q0, [1]=q1, [2]=remote, [3]=finished
+  sl_views_ = pk.reserve<PhotonSoAView>(5);  // [0]=q0, [1]=q1, [2]=remote, [3]=finished, [4]=paused
   sl_gc_ = pk.reserve<IndirectGroupCount>(1);
   pk.allocate();
   pk.zero_in(sl_state_);
@@ -151,6 +172,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   h_views[1] = cfg.q1_view;
   h_views[2] = cfg.remote_view;
   h_views[3] = cfg.finished_view;
+  h_views[4] = cfg.paused_view;
   pk.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   DeviceMorayState *d_state = pk.device_ptr(sl_state_);
@@ -159,7 +181,21 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const PhotonSoAView *d_q1 = d_views + 1;
   const PhotonSoAView *d_rem = d_views + 2;
   const PhotonSoAView *d_fin = d_views + 3;
+  const PhotonSoAView *d_pau = d_views + 4;
   IndirectGroupCount *d_gc = pk.device_ptr(sl_gc_);
+
+  KernelHandle k_hop = k_hop_hi_only_;
+  std::uint32_t hop_blk = 64u;
+  if (cfg.mode == MorayKernelMode::kIonizingSra) {
+    k_hop = k_hop_ion_sra_;
+    hop_blk = 128u;
+  } else if (cfg.mode == MorayKernelMode::kIonizingSraNoSeg) {
+    k_hop = k_hop_ion_sra_noseg_;
+    hop_blk = 128u;
+  } else if (cfg.mode == MorayKernelMode::kIonizingGeneral) {
+    k_hop = k_hop_ion_gen_;
+    hop_blk = 128u;
+  }
 
   const KernelArg hop_args[] = {
       KernelArg::from(d_state),
@@ -169,6 +205,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
       KernelArg::from(d_q1),
       KernelArg::from(d_rem),
       KernelArg::from(d_fin),
+      KernelArg::from(d_pau),
       KernelArg::from(cfg.d_grid_touched),
       KernelArg::from(cfg.d_need_grid),
       KernelArg::from(cfg.d_grid_ray_segments),
@@ -198,10 +235,9 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     }
     if (ok) {
       NodeHandle n_hop{}, n_post{};
-      const std::uint32_t gblk =
-          static_cast<std::uint32_t>((cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : 256);
-      ok &= backend_->add_kernel_node(body, k_hop_hi_only_, Dim3{gblk, 1, 1}, Dim3{64, 1, 1}, 0,
-                                      hop_args, 10, nullptr, 0, n_hop);
+      const std::uint32_t gblk = static_cast<std::uint32_t>(while_blocks);
+      ok &= backend_->add_kernel_node(body, k_hop, Dim3{gblk, 1, 1}, Dim3{hop_blk, 1, 1}, 0,
+                                      hop_args, 11, nullptr, 0, n_hop);
       ok &= backend_->add_kernel_node(body, k_ctrl_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0, cargs, 2,
                                       &n_hop, 1, n_post);
     }
@@ -219,8 +255,8 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
       ok &=
           backend_->add_kernel_node(graph, k_ctrl_indirect_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
                                     cargs_norm, 3, tail ? &tail : nullptr, tail ? 1u : 0u, n_ctrl);
-      ok &= backend_->add_indirect_kernel_node(graph, k_hop_hi_only_, d_gc, Dim3{64, 1, 1}, 0,
-                                               hop_args, 10, &n_ctrl, 1, n_hop);
+      ok &= backend_->add_indirect_kernel_node(graph, k_hop, d_gc, Dim3{64, 1, 1}, 0, hop_args, 11,
+                                               &n_ctrl, 1, n_hop);
       tail = n_hop;
     }
     // Final trailing control tick commits hop `burst - 1` and resets `started = 0`.
@@ -238,15 +274,14 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
                                     KernelArg::from(kNormal)};
     const KernelArg cargs_fin[] = {KernelArg::from(d_state), KernelArg::from(d_gc),
                                    KernelArg::from(kFinalize)};
-    const std::uint32_t gblk =
-        static_cast<std::uint32_t>((cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : 256);
+    const std::uint32_t gblk = static_cast<std::uint32_t>(while_blocks);
     for (int h = 0; ok && h < burst; ++h) {
       NodeHandle n_ctrl{}, n_hop{};
       ok &=
           backend_->add_kernel_node(graph, k_ctrl_indirect_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
                                     cargs_norm, 3, tail ? &tail : nullptr, tail ? 1u : 0u, n_ctrl);
-      ok &= backend_->add_kernel_node(graph, k_hop_hi_only_, Dim3{gblk, 1, 1}, Dim3{64, 1, 1}, 0,
-                                      hop_args, 10, &n_ctrl, 1, n_hop);
+      ok &= backend_->add_kernel_node(graph, k_hop, Dim3{gblk, 1, 1}, Dim3{hop_blk, 1, 1}, 0,
+                                      hop_args, 11, &n_ctrl, 1, n_hop);
       tail = n_hop;
     }
     if (ok) {
@@ -271,7 +306,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
 #endif
 }
 
-MorayGraphRunResult MorayWavefrontGraph::run_hi_only_hops(
+MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
     [[maybe_unused]] const MorayGraphLaunchConfig &cfg, [[maybe_unused]] DeviceMorayState &io_state,
     [[maybe_unused]] int max_launches) {
   MorayGraphRunResult res{};
@@ -288,7 +323,11 @@ MorayGraphRunResult MorayWavefrontGraph::run_hi_only_hops(
   io_state.started = 0;
 
   pk.copy_in_scalar(sl_state_, io_state);
-  pk.upload_slice(sl_state_, 0, enzo::target::FieldGroupIndex::kCount);
+  if (enzo::target::unified_memory_compiled() ||
+      !backend_->memcpy_h2d_async(pk.device_ptr(sl_state_), pk.host_ptr(sl_state_),
+                                  sizeof(DeviceMorayState))) {
+    pk.upload_slice(sl_state_, 0, enzo::target::FieldGroupIndex::kCount);
+  }
 
   const int lim = (max_launches > 0) ? max_launches : 16;
   for (int li = 0; li < lim; ++li) {
