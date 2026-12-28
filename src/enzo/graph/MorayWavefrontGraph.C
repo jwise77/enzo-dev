@@ -6,6 +6,7 @@
 
 #include "graph/MorayWavefrontGraph.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -281,12 +282,25 @@ MorayGraphRunResult MorayWavefrontGraph::run_hi_only_hops(
 }
 
 MorayWavefrontGraph &global_moray_wavefront_graph() noexcept {
-  static MorayWavefrontGraph s_graph;
+  static std::atomic<bool> s_alive{false};
+  struct GlobalMorayHolder {
+    MorayWavefrontGraph graph;
+    GlobalMorayHolder() noexcept { s_alive.store(true, std::memory_order_release); }
+    ~GlobalMorayHolder() noexcept {
+      s_alive.store(false, std::memory_order_release);
+      graph.shutdown();
+    }
+  };
+  static GlobalMorayHolder s_holder;
   [[maybe_unused]] static const bool s_registered = []() {
-    register_cache_invalidator([]() noexcept { s_graph.shutdown(); });
+    register_cache_invalidator([]() noexcept {
+      if (s_alive.load(std::memory_order_acquire)) {
+        s_holder.graph.shutdown();
+      }
+    });
     return true;
   }();
-  return s_graph;
+  return s_holder.graph;
 }
 
 }  // namespace enzo::graph

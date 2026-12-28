@@ -14,6 +14,7 @@
 #include "graph/GravityLevelGraphCache.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -311,11 +312,27 @@ struct MgGraphCacheEntry {
   }
 };
 
+std::atomic<bool> g_mg_cache_alive{false};
+
 struct MgCacheState {
   MgKernelTable kernels;
   std::vector<std::unique_ptr<MgGraphCacheEntry>> entries;
   std::uint64_t lru_tick = 0;
   bool registered_invalidator = false;
+
+  MgCacheState() noexcept { g_mg_cache_alive.store(true, std::memory_order_release); }
+
+  ~MgCacheState() {
+    g_mg_cache_alive.store(false, std::memory_order_release);
+    GpuGraphBackend *be = kernels.backend;
+    for (auto &ep : entries) {
+      if (ep) {
+        ep->release(be);
+      }
+    }
+    entries.clear();
+    kernels.release();
+  }
 };
 
 MgCacheState &mg_cache_state() noexcept {
@@ -657,7 +674,13 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
 
 void invalidate_mg_graph_cache() noexcept {
 #if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
   std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
   auto &st = mg_cache_state();
   GpuGraphBackend *be = st.kernels.backend;
   for (auto &ep : st.entries) {

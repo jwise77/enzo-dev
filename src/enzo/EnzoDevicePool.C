@@ -1114,6 +1114,10 @@ struct HostSlabRec {
   bool pinning_in_flight = false;
 };
 
+std::atomic<bool> g_host_pool_alive{false};
+std::atomic<bool> g_device_pool_alive{false};
+std::atomic<bool> g_staging_pool_alive{false};
+
 struct HostPoolState {
   std::mutex mtx;
   std::condition_variable pin_cv;
@@ -1122,7 +1126,12 @@ struct HostPoolState {
   std::unordered_map<const void *, HostSlabRec> live_slabs;
   std::size_t cached_bytes = 0;
 
-  ~HostPoolState() { release_all_locked(/*unregister_cuda=*/false); }
+  HostPoolState() noexcept { g_host_pool_alive.store(true, std::memory_order_release); }
+
+  ~HostPoolState() {
+    g_host_pool_alive.store(false, std::memory_order_release);
+    release_all_locked(/*unregister_cuda=*/false);
+  }
 
   // Releases all cached pinned and pageable host slabs back to the OS heap.
   // Caller must hold HostPoolState::mtx; pass unregister_cuda=false only during
@@ -1203,7 +1212,10 @@ struct DevicePoolState {
 
   LiveSlabShard live_shards[kLiveShards];
 
+  DevicePoolState() noexcept { g_device_pool_alive.store(true, std::memory_order_release); }
+
   ~DevicePoolState() {
+    g_device_pool_alive.store(false, std::memory_order_release);
     release_native_locked(/*release_arenas=*/true);
     release_managed_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false);
   }
@@ -1430,7 +1442,12 @@ struct StagingPoolState {
   std::mutex mtx;
   std::vector<StagingSlot> slots;
 
-  ~StagingPoolState() { release_all(/*unregister_cuda=*/false); }
+  StagingPoolState() noexcept { g_staging_pool_alive.store(true, std::memory_order_release); }
+
+  ~StagingPoolState() {
+    g_staging_pool_alive.store(false, std::memory_order_release);
+    release_all(/*unregister_cuda=*/false);
+  }
 
   // Frees all cached staging device/host pairs under StagingPoolState::mtx;
   // pass unregister_cuda=false only during static destructor teardown.
@@ -2454,6 +2471,9 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     std::free(ptr);
     return;
   }
+  if (!g_host_pool_alive.load(std::memory_order_acquire)) {
+    return;
+  }
   HostPoolState &pool = host_pool();
   std::size_t actual_bin = round_up_pool_bin(bytes);
 #if !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD))
@@ -2836,6 +2856,9 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
   const int dev = enzo::target::target_device();
   if (bytes == 0) {
     omp_target_free(d_ptr, dev);
+    return;
+  }
+  if (!g_device_pool_alive.load(std::memory_order_acquire)) {
     return;
   }
   const std::size_t max_cached = device_pool_max_cached_bytes();
@@ -3513,7 +3536,7 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
 // Releases the acquired staging slot back to the idle pool (in_use=false)
 // while retaining its host/device buffers and pinning state for reuse.
 ScopedStagingBuffer::~ScopedStagingBuffer() noexcept {
-  if (slot_id_ < 0) {
+  if (slot_id_ < 0 || !g_staging_pool_alive.load(std::memory_order_acquire)) {
     return;
   }
   StagingPoolState &sp = staging_pool();

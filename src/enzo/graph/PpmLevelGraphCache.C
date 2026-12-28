@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -431,11 +432,27 @@ struct PpmGraphCacheEntry {
   }
 };
 
+std::atomic<bool> g_ppm_cache_alive{false};
+
 struct PpmCacheState {
   PpmGraphKernelTable kernels;
   std::vector<std::unique_ptr<PpmGraphCacheEntry>> entries;
   std::uint64_t lru_tick = 0;
   bool registered_invalidator = false;
+
+  PpmCacheState() noexcept { g_ppm_cache_alive.store(true, std::memory_order_release); }
+
+  ~PpmCacheState() {
+    g_ppm_cache_alive.store(false, std::memory_order_release);
+    GpuGraphBackend *be = kernels.backend;
+    for (auto &ep : entries) {
+      if (ep) {
+        ep->release(be);
+      }
+    }
+    entries.clear();
+    kernels.release();
+  }
 };
 
 PpmCacheState &cache_state() noexcept {
@@ -790,7 +807,13 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmGraphKernelTable &
 
 void invalidate_ppm_graph_cache() noexcept {
 #if defined(ENZO_GPU_GRAPHS)
+  if (!g_ppm_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
   std::lock_guard<std::mutex> lock(ppm_cache_mutex());
+  if (!g_ppm_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
   auto &st = cache_state();
   GpuGraphBackend *be = st.kernels.backend;
   for (auto &ep : st.entries) {

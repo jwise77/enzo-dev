@@ -60,6 +60,7 @@
 #endif
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
+#include "graph/GpuGraphBackend.h"
 #include "lb/EnzoCostModel.h"
 #include "lb/EnzoKalmanWarmStart.h"
 #include "lb/EnzoLoadBalanceConfig.h"
@@ -917,6 +918,7 @@ void my_exit(int status) {
     }
 
     enzo::particles::RankParticleStore::instance().shutdown();
+    enzo::graph::shutdown_backend();
     CommunicationFinalize();
 
     exit(status);
