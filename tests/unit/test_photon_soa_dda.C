@@ -1314,7 +1314,8 @@ int main(int argc, char **argv) {
     const enzo::Coord big_w[3] = {enzo::Coord(24.0), enzo::Coord(24.0), enzo::Coord(24.0)};
     const enzo::Coord rect_w[3] = {enzo::Coord(10.0), enzo::Coord(24.0), enzo::Coord(8.0)};
     const enzo::Coord zero_w[3] = {enzo::Coord(0.0), enzo::Coord(0.0), enzo::Coord(0.0)};
-    const double rtol_len = (sizeof(enzo::Coord) == 4) ? 1.0e-5 : 1.0e-12;
+    const double rtol_len =
+        (sizeof(enzo::Real) == 4 || sizeof(enzo::Coord) == 4) ? 1.0e-5 : 1.0e-12;
     REQUIRE(std::fabs(static_cast<double>(
                           enzo_rt::ComputeMaxRayLengthCode(enzo::Real(1.7320508), unit_w)) -
                       1.7320508) < rtol_len * 2.0);

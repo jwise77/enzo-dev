@@ -62,9 +62,13 @@ inline constexpr enzo::Real kEnergyThresholds[6] = {enzo::Real(13.6),  enzo::Rea
 // Convert RadiativeTransferRayMaximumLength (in domain-width box units) to code length.
 // Scaling by max_d (DomainRightEdge[d] - DomainLeftEdge[d]) preserves exact 1:1 behavior
 // for [0, 1]^3 domains while avoiding premature truncation in non-unit boxes.
+template <typename WidthT>
 ENZO_RT_INLINE enzo::Coord ComputeMaxRayLengthCode(enzo::Real ray_max_length_box_units,
-                                                   const enzo::Coord domain_width[3]) noexcept {
-  const enzo::Coord max_w = enzo::max(domain_width[0], enzo::max(domain_width[1], domain_width[2]));
+                                                   const WidthT domain_width[3]) noexcept {
+  const enzo::Coord w0 = static_cast<enzo::Coord>(domain_width[0]);
+  const enzo::Coord w1 = static_cast<enzo::Coord>(domain_width[1]);
+  const enzo::Coord w2 = static_cast<enzo::Coord>(domain_width[2]);
+  const enzo::Coord max_w = enzo::max(w0, enzo::max(w1, w2));
   const enzo::Coord scale = (max_w > enzo::Coord(0.0)) ? max_w : enzo::Coord(1.0);
   return static_cast<enzo::Coord>(ray_max_length_box_units) * scale;
 }
