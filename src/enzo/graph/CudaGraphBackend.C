@@ -370,6 +370,19 @@ class CudaGraphBackend final : public GpuGraphBackend {
     }
   }
 
+  bool memcpy_h2d_async(void *d_dst, const void *h_src, std::size_t bytes) override {
+    if (bytes == 0) {
+      return true;
+    }
+    if (!ready_ || d_dst == nullptr || h_src == nullptr || fn_memcpy_htod_async_ == nullptr ||
+        !bind_context()) {
+      return false;
+    }
+    std::lock_guard<std::mutex> lock(stream_mtx_);
+    return fn_memcpy_htod_async_(reinterpret_cast<CUdeviceptr>(d_dst), h_src, bytes, stream_) ==
+           kCudaSuccess;
+  }
+
   bool launch(GraphExecHandle exec) override {
     if (!ready_ || exec.impl == nullptr || !bind_context()) {
       return false;
@@ -410,6 +423,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
   using FnGraphInstantiate = CUresult (*)(CUgraphExec *, CUgraph, std::uint64_t);
   using FnGraphLaunch = CUresult (*)(CUgraphExec, CUstream);
   using FnGraphExecDestroy = CUresult (*)(CUgraphExec);
+  using FnMemcpyHtoDAsync = CUresult (*)(CUdeviceptr, const void *, std::size_t, CUstream);
   using FnCondHandleCreate = CUresult (*)(CUgraphConditionalHandle *, CUgraph, CUcontext,
                                           unsigned int, unsigned int);
   using FnGraphAddNode = CUresult (*)(CUgraphNode *, CUgraph, const CUgraphNode *, std::size_t,
@@ -500,6 +514,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
         resolve("cuGraphInstantiateWithFlags", fn_graph_instantiate_) &&
         resolve("cuGraphLaunch", fn_graph_launch_) &&
         resolve("cuGraphExecDestroy", fn_graph_exec_destroy_);
+    resolve("cuMemcpyHtoDAsync_v2", fn_memcpy_htod_async_, "cuMemcpyHtoDAsync");
     if (!ok || fn_init(0u) != kCudaSuccess) {
       dlclose(lib_);
       lib_ = nullptr;
@@ -586,6 +601,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
   FnGraphInstantiate fn_graph_instantiate_ = nullptr;
   FnGraphLaunch fn_graph_launch_ = nullptr;
   FnGraphExecDestroy fn_graph_exec_destroy_ = nullptr;
+  FnMemcpyHtoDAsync fn_memcpy_htod_async_ = nullptr;
   FnCondHandleCreate fn_cond_handle_create_ = nullptr;
   FnGraphAddNode fn_graph_add_node_ = nullptr;
 };

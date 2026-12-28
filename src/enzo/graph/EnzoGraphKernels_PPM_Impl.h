@@ -266,6 +266,9 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_indirect(
   const bool active = (d_ctrl->fb_flag != 0);
   if (active) {
     d_ctrl->fb_used = 1;
+    if (d_ctrl->d_fb_used_ext != nullptr) {
+      *d_ctrl->d_fb_used_ext = 1;
+    }
   }
   d_ctrl->fb_flag = 0;
   d_gc->gx = active ? ntiles : 0u;
@@ -284,6 +287,9 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_
   const unsigned int active = (d_ctrl->fb_flag != 0) ? 1u : 0u;
   if (active != 0u) {
     d_ctrl->fb_used = 1;
+    if (d_ctrl->d_fb_used_ext != nullptr) {
+      *d_ctrl->d_fb_used_ext = 1;
+    }
   }
   d_ctrl->fb_flag = 0;
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cond_handle), active);
@@ -338,8 +344,32 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_clear_fb_flag(ENZO_GRAPH_PTR(enzo::ppm::PpmStepC
   }
   if (d_ctrl->fb_flag != 0) {
     d_ctrl->fb_used = 1;
+    if (d_ctrl->d_fb_used_ext != nullptr) {
+      *d_ctrl->d_fb_used_ext = 1;
+    }
     d_ctrl->fb_flag = 0;
   }
+}
+
+// Stage 4: Passive-colour advection (uniform tiled upwind-only fast path, REG<=64 4 blk/SM).
+ENZO_PPM_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_unif_upwind(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_CPTR(Real) d_ws,
+    ENZO_GRAPH_PTR(Real) d_col_f, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
+    std::int32_t c0, std::int32_t nchunk) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 256, g, elem);
+  enzo::ppm::ppm_body_stage4_unif_elem<true>(d_descs[g], *d_bsp, d_cw, d_colnum, d_ws, d_col_f,
+                                             static_cast<std::size_t>(total_cells), dir, prune0,
+                                             prune1, c0, nchunk, d_ctrl, elem);
 }
 
 // Stage 4: Passive-colour advection (uniform tiled general upwind/two-sided, plus non-uniform).

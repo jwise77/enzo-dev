@@ -19,6 +19,8 @@
 
 // Executes all V-cycles (plus optional fused RHS scaling on outer_it == 0) for
 // each light patch using 1 workgroup per patch (L1-resident, zero cross-SM spinlock).
+// When `outer_it < 0`, reads the live Schwarz iteration index from `d_ctrl->any_shell_changed[1]`
+// (used inside Tier A CUDA 12.4+ WHILE graphs).
 #if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(512, 1)
 #endif
@@ -29,14 +31,15 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
   if (bid >= n_launch) {
     return;
   }
+  const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
   const std::int32_t lid = ENZO_GRAPH_LID_X();
   const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
   const int p =
       (use_shell_list != 0) ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
-  if (outer_it >= 1 && d_ctrl->descs[p].active == 0) {
+  if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
     return;
   }
-  enzo::grav::mg_light_patch_team_body(d_ctrl, p, bid, lid, bdim, outer_it, scr_stride);
+  enzo::grav::mg_light_patch_team_body(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
   enzo::grav::mg_team_sync();
   if (lid == 0) {
     d_ctrl->descs[p].active = 0;
@@ -46,6 +49,8 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
 // Copies or averages overlapping sibling/self potential boundary shells between
 // Schwarz multigrid iterations (CoherentL2=false since the GPU command graph barrier
 // guarantees full L2 visibility between enzo_mg_light_patches and enzo_mg_pot_shell_copy).
+// When `do_avg < 0`, behaves as `do_avg = true` with `skip_final_shell_copy` honoring
+// `d_ctrl->any_shell_changed[1] + 1 >= d_ctrl->num_pot_iters`.
 ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy(ENZO_GRAPH_CPTR(enzo::grav::PotDestDesc) d_pot_dests,
                                               ENZO_GRAPH_CPTR(enzo::grav::PotOverlapDesc)
                                                   d_pot_overlaps,
@@ -54,6 +59,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy(ENZO_GRAPH_CPTR(enzo::grav::PotDes
                                               ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
                                               ENZO_GRAPH_CPTR(std::int32_t) d_dest_to_patch,
                                               std::int32_t n_tiles, std::int32_t do_avg) {
+  if (do_avg < 0 && d_ctrl != nullptr &&
+      d_ctrl->any_shell_changed[1] + 1 >= d_ctrl->num_pot_iters) {
+    return;
+  }
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_tiles) {
     return;
@@ -68,10 +77,31 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy(ENZO_GRAPH_CPTR(enzo::grav::PotDes
         const int p = d_dest_to_patch[tile.dest_idx];
         if (p >= 0) {
           d_ctrl->descs[p].active = 1;
+          d_ctrl->any_shell_changed[0] = 1;
         }
       }
     }
   }
 }
+
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+#if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040)
+// Tier A (NVIDIA CUDA 12.4+) 1-thread Schwarz early-exit controller driving
+// `CU_GRAPH_COND_TYPE_WHILE`. Advances `any_shell_changed[1]` (`outer_it`) and
+// halts immediately once no boundary shell cell changed or `num_pot_iters` reached.
+ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond(enzo::grav::MGPersistentCtrl *d_ctrl,
+                                                 unsigned long long while_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const int next_it = d_ctrl->any_shell_changed[1] + 1;
+  d_ctrl->any_shell_changed[1] = next_it;
+  const unsigned int cont =
+      (d_ctrl->any_shell_changed[0] != 0 && next_it < d_ctrl->num_pot_iters) ? 1u : 0u;
+  d_ctrl->any_shell_changed[0] = 0;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), cont);
+}
+#endif
+#endif
 
 #endif  // ENZO_GRAPH_KERNELS_MG_IMPL_H_

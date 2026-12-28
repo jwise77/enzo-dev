@@ -27,6 +27,8 @@ struct PpmStepControl {
   std::int32_t err_flag = 0;
   std::int32_t fb_flag = 0;
   std::int32_t fb_used = 0;
+  std::int32_t *d_err_ext = nullptr;
+  std::int32_t *d_fb_used_ext = nullptr;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
@@ -1593,6 +1595,9 @@ ENZO_HD inline void ppm_body_stage4_multichunk_subface_elem(
         d_ws[kWsUadv * total_cells + idx_p1], sp);
     if (upd.err != 0 && d_err_flag != nullptr) {
       ppm_atomic_store_flag(d_err_flag, upd.err);
+      if (ctrl != nullptr && ctrl->d_err_ext != nullptr) {
+        ppm_atomic_store_flag(ctrl->d_err_ext, upd.err);
+      }
     }
     d_cur = upd.d;
     e_cur = upd.e;

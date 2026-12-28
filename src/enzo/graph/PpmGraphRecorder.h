@@ -54,6 +54,7 @@ struct PpmGraphKernelTable {
   KernelHandle stage3b_fb_pred{};
   KernelHandle clear_fb_flag{};
   KernelHandle stage4_unif{};
+  KernelHandle stage4_unif_upwind{};
   KernelHandle stage4_general{};
   KernelHandle stage4_mc_update{};
   KernelHandle stage4_mc_subface{};
@@ -89,6 +90,7 @@ struct PpmGraphKernelTable {
     dk(stage3b_fb_pred);
     dk(clear_fb_flag);
     dk(stage4_unif);
+    dk(stage4_unif_upwind);
     dk(stage4_general);
     dk(stage4_mc_update);
     dk(stage4_mc_subface);
@@ -136,6 +138,7 @@ struct PpmGraphKernelTable {
     ok &= be->get_kernel(mod, "enzo_ppm_stage3b_fallback_predicated", stage3b_fb_pred);
     ok &= be->get_kernel(mod, "enzo_ppm_clear_fb_flag", clear_fb_flag);
     ok &= be->get_kernel(mod, "enzo_ppm_stage4_unif", stage4_unif);
+    ok &= be->get_kernel(mod, "enzo_ppm_stage4_unif_upwind", stage4_unif_upwind);
     ok &= be->get_kernel(mod, "enzo_ppm_stage4_general", stage4_general);
     ok &= be->get_kernel(mod, "enzo_ppm_stage4_multichunk_update", stage4_mc_update);
     ok &= be->get_kernel(mod, "enzo_ppm_stage4_multichunk_subface", stage4_mc_subface);
@@ -325,14 +328,26 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
       }
     }
 
-    // Stage 3a & 3b: Specialized Riemann solver + zero-host-sync HLL fallback.
+    // Stage 3a, Stage 3b, & Stage 4: Specialized Riemann solver, zero-host-sync HLL
+    // fallback, and passive-colour advection. When TwoShock/HLLC runs with fused dedicated
+    // `d_col_ws` on uniform grids under Tier A CUDA IF, launch the low-register 4-blk/SM
+    // `stage4_unif_upwind` first and repair both Stage 3b fluxes and 2-sided Stage 4 inside
+    // the hardware-skipped `IF (fb_flag != 0)` branch.
+    const Real *d_fused_col_f = nullptr;
+    const bool riemann_upwind_only =
+        (bsp.riemann_solver == kPpmRiemannTwoShock || bsp.riemann_solver == kPpmRiemannHLLC);
+    const bool do_fb_dir = (bsp.riemann_fallback != 0 && bsp.riemann_solver != kPpmRiemannHLL);
+    const bool use_upwind_before_if =
+        (do_fb_dir && riemann_upwind_only && b.max_ncolors > 0 && eff_fuse_col &&
+         b.d_col_ws != nullptr && b.all_unif_dir[dir] && b.allow_conditional_fallback &&
+         be->supports_conditional_nodes() && kt.gate_fb_cond);
+
     if (ok) {
       const std::int32_t nt3 = b.n_iface_128[step];
       if (nt3 > 0 && b.d_iface_128[step] == nullptr) {
         return false;
       }
-      const bool do_fb = (bsp.riemann_fallback != 0 && bsp.riemann_solver != kPpmRiemannHLL);
-      const std::int32_t do_fb_i32 = do_fb ? 1 : 0;
+      const std::int32_t do_fb_i32 = do_fb_dir ? 1 : 0;
       const KernelHandle k3 =
           (bsp.riemann_solver == kPpmRiemannTwoShock)
               ? kt.stage3_twoshock
@@ -349,7 +364,29 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
       ok &= append_kernel(k3, Dim3{static_cast<std::uint32_t>(nt3), 1, 1}, Dim3{128, 1, 1}, args3,
                           sizeof(args3) / sizeof(args3[0]));
 
-      if (ok && do_fb && nt3 > 0) {
+      if (ok && use_upwind_before_if) {
+        const std::int32_t nt4 = b.n_iface_256[step];
+        if (nt4 > 0 && b.d_iface_256[step] == nullptr) {
+          return false;
+        }
+        const std::int32_t c0_i32 = 0;
+        const std::int32_t nchunk_i32 = b.max_ncolors;
+        const KernelArg args4[] = {
+            KernelArg::from(b.d_descs),   KernelArg::from(b.d_iface_256[step]),
+            KernelArg::from(b.d_cw),      KernelArg::from(b.d_colnum),
+            KernelArg::from(b.d_ws),      KernelArg::from(b.d_col_ws),
+            KernelArg::from(b.d_base_sp), KernelArg::from(b.d_ctrl),
+            KernelArg::from(ng32),        KernelArg::from(nt4),
+            KernelArg::from(tc_u64),      KernelArg::from(dir32),
+            KernelArg::from(prune0),      KernelArg::from(prune1),
+            KernelArg::from(c0_i32),      KernelArg::from(nchunk_i32),
+        };
+        ok &= append_kernel(kt.stage4_unif_upwind, Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
+                            Dim3{256, 1, 1}, args4, sizeof(args4) / sizeof(args4[0]));
+        d_fused_col_f = b.d_col_ws;
+      }
+
+      if (ok && do_fb_dir && nt3 > 0) {
         const KernelArg args_fb[] = {
             KernelArg::from(b.d_descs),   KernelArg::from(b.d_iface_128[step]),
             KernelArg::from(b.d_cw),      KernelArg::from(b.d_ws),
@@ -377,6 +414,27 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
                                         Dim3{static_cast<std::uint32_t>(nt3), 1, 1},
                                         Dim3{128, 1, 1}, 0, args_fb,
                                         sizeof(args_fb) / sizeof(args_fb[0]), nullptr, 0, n_fb);
+              if (ok && use_upwind_before_if) {
+                const std::int32_t nt4 = b.n_iface_256[step];
+                const std::int32_t c0_i32 = 0;
+                const std::int32_t nchunk_i32 = b.max_ncolors;
+                const KernelArg args4_fix[] = {
+                    KernelArg::from(b.d_descs),   KernelArg::from(b.d_iface_256[step]),
+                    KernelArg::from(b.d_cw),      KernelArg::from(b.d_colnum),
+                    KernelArg::from(b.d_ws),      KernelArg::from(b.d_col_ws),
+                    KernelArg::from(b.d_base_sp), KernelArg::from(b.d_ctrl),
+                    KernelArg::from(ng32),        KernelArg::from(nt4),
+                    KernelArg::from(tc_u64),      KernelArg::from(dir32),
+                    KernelArg::from(prune0),      KernelArg::from(prune1),
+                    KernelArg::from(c0_i32),      KernelArg::from(nchunk_i32),
+                };
+                NodeHandle n_s4fix{};
+                ok &= be->add_kernel_node(body, kt.stage4_unif,
+                                          Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
+                                          Dim3{256, 1, 1}, 0, args4_fix,
+                                          sizeof(args4_fix) / sizeof(args4_fix[0]), &n_fb, 1,
+                                          n_s4fix);
+              }
             }
             io_tail = n_if;
           }
@@ -406,9 +464,10 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
     }
 
     // Stage 4: Passive colours (uniform or general, single-chunk fused or multi-chunk).
-    const Real *d_fused_col_f = nullptr;
-    if (ok && b.max_ncolors > 0) {
+    if (ok && b.max_ncolors > 0 && !use_upwind_before_if) {
       Real *d_col_f = (b.d_col_ws != nullptr) ? b.d_col_ws : (b.d_ws + kWsP0 * b.total_cells);
+      const KernelHandle k4_unif =
+          (riemann_upwind_only && !do_fb_dir) ? kt.stage4_unif_upwind : kt.stage4_unif;
       for (int c0 = 0; ok && c0 < b.max_ncolors; c0 += eff_color_chunk) {
         const std::int32_t c0_i32 = c0;
         const std::int32_t nchunk_i32 = enzo::min<int>(eff_color_chunk, b.max_ncolors - c0);
@@ -427,7 +486,7 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
               KernelArg::from(prune0),      KernelArg::from(prune1),
               KernelArg::from(c0_i32),      KernelArg::from(nchunk_i32),
           };
-          ok &= append_kernel(kt.stage4_unif, Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
+          ok &= append_kernel(k4_unif, Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
                               Dim3{256, 1, 1}, args4, sizeof(args4) / sizeof(args4[0]));
         } else {
           const KernelArg args4[] = {

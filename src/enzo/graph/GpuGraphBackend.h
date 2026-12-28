@@ -150,6 +150,13 @@ class GpuGraphBackend {
   virtual bool instantiate(GraphHandle graph, GraphExecHandle &out_exec) = 0;
   virtual void destroy_exec(GraphExecHandle exec) noexcept = 0;
 
+  // Optional stream-ordered async H2D copy on the backend's execution stream
+  // (strictly ordered before subsequent launch()). Returns false if unsupported
+  // so callers fall back cleanly to synchronous StagingPack::upload_slice().
+  virtual bool memcpy_h2d_async(void * /*d_dst*/, const void * /*h_src*/, std::size_t /*bytes*/) {
+    return false;
+  }
+
   // Submit `exec` to the backend's dedicated execution queue and wait for completion.
   virtual bool launch(GraphExecHandle exec) = 0;
   virtual bool sync() = 0;
