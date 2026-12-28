@@ -51,10 +51,12 @@ BackendRegistry &registry() noexcept {
   return reg;
 }
 
+#if defined(ENZO_GPU_GRAPHS)
 bool env_graphs_enabled() noexcept {
   const char *env = std::getenv("ENZO_USE_GPU_GRAPHS");
   return (env != nullptr && env[0] != '\0' && env[0] != '0');
 }
+#endif
 
 }  // namespace
 

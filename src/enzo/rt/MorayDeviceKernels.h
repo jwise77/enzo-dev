@@ -980,8 +980,10 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayHIOnly(
   const std::int32_t dz_dir = static_cast<std::int32_t>(rd.dir[2]);
 
   const enzo::Coord sig0 = static_cast<enzo::Coord>(r_xsec) * prm.LengthUnits;
-  const enzo::Real min_tau_if = static_cast<enzo::Real>(static_cast<RtMathT>(kMinTauIfront) / r_xsec);
-  const enzo::Real tau_del = static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) / r_xsec);
+  const enzo::Real min_tau_if =
+      static_cast<enzo::Real>(static_cast<RtMathT>(kMinTauIfront) / r_xsec);
+  const enzo::Real tau_del =
+      static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) / r_xsec);
   const enzo::Coord f1 = enzo::Coord(1.0) / r_edti;
   const enzo::Coord ex0 = f1 * (r_energy - kEnergyThresholds[0]);
   const enzo::Real half_dt = enzo::Real(0.5) * static_cast<enzo::Real>(rd.dtheta);
@@ -1059,8 +1061,8 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayHIOnly(
 
     d_grid_touched[cur_fid] = 1;
 
-    DeviceDDAState dda = DeviceInitDDAStateVal(ctx, loc, dx_dir, dy_dir, dz_dir, iux, iuy, iuz,
-                                               aux, auy, auz, s0, s1, s2, r_rad);
+    DeviceDDAState dda = DeviceInitDDAStateVal(ctx, loc, dx_dir, dy_dir, dz_dir, iux, iuy, iuz, aux,
+                                               auy, auz, s0, s1, s2, r_rad);
 
     const bool can_split = (r_lvl < kMaxHealpixLevel);
     const enzo::Coord s_split =

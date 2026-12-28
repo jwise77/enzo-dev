@@ -76,7 +76,9 @@ ENZO_RT_INLINE constexpr std::int64_t HealpixNpix(std::int32_t lvl) noexcept {
 #if defined(ENZO_GRAPH_F64_AS_U64)
 using RtF64Slot = std::uint64_t;
 using RtMathT = float;
-ENZO_RT_INLINE float RtSlotToMath(RtF64Slot s) noexcept { return enzo::graph_f64::to_float(s); }
+ENZO_RT_INLINE float RtSlotToMath(RtF64Slot s) noexcept {
+  return enzo::graph_f64::to_float(s);
+}
 ENZO_RT_INLINE enzo::Real RtSlotToReal(RtF64Slot s) noexcept {
   return static_cast<enzo::Real>(enzo::graph_f64::to_float(s));
 }
@@ -86,7 +88,9 @@ ENZO_RT_INLINE enzo::Coord RtSlotToCoord(RtF64Slot s) noexcept {
 #else
 using RtF64Slot = double;
 using RtMathT = double;
-ENZO_RT_INLINE double RtSlotToMath(RtF64Slot s) noexcept { return s; }
+ENZO_RT_INLINE double RtSlotToMath(RtF64Slot s) noexcept {
+  return s;
+}
 ENZO_RT_INLINE enzo::Real RtSlotToReal(RtF64Slot s) noexcept {
   return static_cast<enzo::Real>(s);
 }
@@ -292,9 +296,9 @@ ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) n
     jp += nl4;
 
   const RtMathT halfpi = static_cast<RtMathT>(1.570796326794896619231321691639751442099);
-  const RtMathT phi = (static_cast<RtMathT>(jp) -
-                       static_cast<RtMathT>(kshift + 1) * static_cast<RtMathT>(0.5)) *
-                      (halfpi / static_cast<RtMathT>(nr));
+  const RtMathT phi =
+      (static_cast<RtMathT>(jp) - static_cast<RtMathT>(kshift + 1) * static_cast<RtMathT>(0.5)) *
+      (halfpi / static_cast<RtMathT>(nr));
   const RtMathT stheta =
       (s < static_cast<RtMathT>(-2.0))
           ? enzo::sqrt((static_cast<RtMathT>(1.0) - z) * (static_cast<RtMathT>(1.0) + z))
@@ -463,8 +467,7 @@ ENZO_RT_INLINE bool LocateGridCell(const enzo::Coord pos[3], const enzo::Coord l
                                    const int grid_dim[3], int gidx_out[3]) noexcept {
   bool in_bounds = true;
   for (int d = 0; d < 3; d++) {
-    gidx_out[d] =
-        start_idx[d] + static_cast<int>(RtFloor((pos[d] - left_edge[d]) * inv_dx[d]));
+    gidx_out[d] = start_idx[d] + static_cast<int>(RtFloor((pos[d] - left_edge[d]) * inv_dx[d]));
     if (gidx_out[d] < 0 || gidx_out[d] >= grid_dim[d])
       in_bounds = false;
   }
@@ -482,8 +485,7 @@ ENZO_RT_INLINE bool LocateInitialDDACell(const enzo::Coord s0[3], const RayDirDa
                                          enzo::Coord cell_left_out[3]) noexcept {
   for (int d = 0; d < 3; d++) {
     r_out[d] = s0[d] + radius * rd.u[d];
-    gidx_out[d] =
-        start_idx[d] + static_cast<int>(RtFloor((r_out[d] - left_edge[d]) * inv_dx[d]));
+    gidx_out[d] = start_idx[d] + static_cast<int>(RtFloor((r_out[d] - left_edge[d]) * inv_dx[d]));
     if (gidx_out[d] < 0 || gidx_out[d] >= grid_dim[d])
       return false;
     cell_left_out[d] = left_edge[d] + static_cast<enzo::Coord>(gidx_out[d] - start_idx[d]) * dx[d];

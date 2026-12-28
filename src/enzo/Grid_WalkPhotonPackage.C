@@ -2651,8 +2651,7 @@ struct MorayTransportPhaseAccess {
                 mst.n_active = static_cast<std::int32_t>(n_active);
                 mst.hop_count = 0;
                 mst.max_hops = 256;
-                mst.q_cap = static_cast<std::int32_t>(
-                    std::min(d_cur_q.capacity, d_nxt_q.capacity));
+                mst.q_cap = static_cast<std::int32_t>(std::min(d_cur_q.capacity, d_nxt_q.capacity));
                 mst.remote_cap = accum_rem_cap;
                 mst.finished_cap = accum_fin_cap;
                 mst.paused_cap = accum_pau_cap;
