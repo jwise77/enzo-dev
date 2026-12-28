@@ -793,16 +793,13 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
   const int max_step = nz + 3 * (nsweeps - 1) + 1 + extra_tail;
   ENZO_MG_NO_UNROLL
   for (int step_k = 1; step_k <= max_step; ++step_k) {
-    // Phase 0 (Red): update planes k = step_k - 3*s in [1, nz] simultaneously (L1-resident).
-    int ks_r[4];
-    int n_r = 0;
-    for (int s = 0; s < nsweeps; ++s) {
-      const int k = step_k - 3 * s;
-      if (k >= 1 && k <= nz) {
-        ks_r[n_r++] = k;
-      }
-    }
+    // Phase 0 (Red): update planes k = step_k - 3*s in [1, nz] simultaneously (0 stack arrays).
+    const int sr_lo = (step_k > nz) ? ((step_k - nz + 2) / 3) : 0;
+    const int sr_hi_raw = (step_k >= 1) ? ((step_k - 1) / 3) : -1;
+    const int sr_hi = (sr_hi_raw < nsweeps - 1) ? sr_hi_raw : (nsweeps - 1);
+    const int n_r = sr_hi - sr_lo + 1;
     if (n_r > 0) {
+      const int k0_r = step_k - 3 * sr_lo;
       const int tot_r = n_r * hxy;
       ENZO_MG_NO_UNROLL
       for (int c = tid; c < tot_r; c += stride) {
@@ -812,7 +809,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
           c2d -= hxy;
           ++pslot;
         }
-        const int k = ks_r[pslot];
+        const int k = k0_r - 3 * pslot;
         const int jj = mg_fdiv_q(c2d, fhx);
         const int ih = c2d - jj * hx;
         const int j = jj + 1;
@@ -825,15 +822,13 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
     }
 
     // Phase 1 (Black): update planes k = (step_k - 1) - 3*s in [1, nz] simultaneously.
-    int ks_b[4];
-    int n_b = 0;
-    for (int s = 0; s < nsweeps; ++s) {
-      const int k = (step_k - 1) - 3 * s;
-      if (k >= 1 && k <= nz) {
-        ks_b[n_b++] = k;
-      }
-    }
+    const int sb_k = step_k - 1;
+    const int sb_lo = (sb_k > nz) ? ((sb_k - nz + 2) / 3) : 0;
+    const int sb_hi_raw = (sb_k >= 1) ? ((sb_k - 1) / 3) : -1;
+    const int sb_hi = (sb_hi_raw < nsweeps - 1) ? sb_hi_raw : (nsweeps - 1);
+    const int n_b = sb_hi - sb_lo + 1;
     if (n_b > 0) {
+      const int k0_b = sb_k - 3 * sb_lo;
       const int tot_b = n_b * hxy;
       ENZO_MG_NO_UNROLL
       for (int c = tid; c < tot_b; c += stride) {
@@ -843,7 +838,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
           c2d -= hxy;
           ++pslot;
         }
-        const int k = ks_b[pslot];
+        const int k = k0_b - 3 * pslot;
         const int jj = mg_fdiv_q(c2d, fhx);
         const int ih = c2d - jj * hx;
         const int j = jj + 1;
@@ -913,7 +908,7 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
                                               bool zero_bdy, int tid, int actual_nth, Real &out_sq,
                                               Real &out_mn) noexcept {
   const int bot = static_cast<int>(pd.bottom);
-  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 16384 &&
+  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 49152 &&
                         (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
   Real dummy_sq = Real(0.0);
   Real dummy_mn = Real(0.0);

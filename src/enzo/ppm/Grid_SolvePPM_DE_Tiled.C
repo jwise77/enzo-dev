@@ -590,12 +590,46 @@ inline void write_device_subface_flux(const PpmSubgridFaceDesc &sf, std::size_t 
   sf.d_flux_slab[b + r_off] = rf_val;
 }
 
-ENZO_NOINLINE void eval_interface_riemann_fallback_noinline(
+inline void eval_interface_riemann_fallback_noinline(
     const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
     std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
     std::size_t s_dir) noexcept {
-  eval_interface_riemann_device(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s, is, s_dir,
-                                true, false, nullptr);
+  eval_interface_riemann_device<kPpmRiemannHLL>(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir,
+                                                i_s, is, s_dir, true, false, nullptr);
+}
+
+// Checks whether either cell adjacent to interface `idx` fails positivity under unmodified primary
+// mass flux `kWsDfOrig` and applies in-place HLL fallback at `idx` when triggered.
+inline void maybe_apply_interface_hll_fallback_device(
+    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
+    std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is, int ie,
+    std::size_t s_dir) noexcept {
+  const std::size_t cm1 = cell - s_dir;
+  const std::size_t idx_m1 = idx - s_dir;
+  const Real *bslab = gd.baryon_slab;
+  const std::size_t fstride = gd.baryon_stride;
+  const Real *df_orig = d_ws + kWsDfOrig * total_cells;
+  const Real df_c = df_orig[idx];
+
+  bool trigger = false;
+  if (i_s > is) {
+    const Real d_m = load_field_safe(bslab, fstride, gd.fb.dens, cm1);
+    const Real e_m = load_field_safe(bslab, fstride, gd.fb.te, cm1);
+    if (d_m + df_orig[idx_m1] - df_c <= Real(0.0) || e_m < Real(0.0)) {
+      trigger = true;
+    }
+  }
+  if (!trigger && i_s <= ie) {
+    const Real d_p = load_field_safe(bslab, fstride, gd.fb.dens, cell);
+    const Real e_p = load_field_safe(bslab, fstride, gd.fb.te, cell);
+    if (d_p + df_c - df_orig[idx + s_dir] <= Real(0.0) || e_p < Real(0.0)) {
+      trigger = true;
+    }
+  }
+  if (trigger) {
+    eval_interface_riemann_fallback_noinline(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s,
+                                             is, s_dir);
+  }
 }
 
 /* Reconstruct a single scalar parabola on a uniform grid (c1=c2=c3=c4=0.5, c5=1/6, c6=-1/6)
@@ -4500,7 +4534,9 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
 // Returns true if the HLL fallback pass triggered on this directional sweep.
 bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
                                                 PpmGpuDeviceContext &ctx, int step, int dir,
-                                                int prune0, int prune1) {
+                                                int prune0, int prune1,
+                                                bool &deferred_fb_to_stage4_out) {
+  deferred_fb_to_stage4_out = false;
   using namespace enzo::ppm;
   const PpmSweepParams &base_sp = plan.base_sp;
   const int ng = static_cast<int>(plan.h_descs.size());
@@ -4557,6 +4593,15 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
        d_fb_flag[0] (resetting d_fb_flag[0] = 0 in Stage 5) to eliminate blocking D2H/H2D syncs! */
   const bool device_gated_fb =
       (do_fb_stage && base_sp.riemann_solver != kPpmRiemannTwoShock && ntiles_s3 <= 1024);
+  // Fuse device-gated Stage 3b directly into Stage 4's uniform single-chunk interface pass
+  // (exact same interface subbox, 0 cross-thread dependencies on `kWsDfOrig`) to eliminate
+  // 3 synchronous GPU kernel launches per PPM call!
+  const bool fuse_fb_into_s4 = (device_gated_fb && ctx.fuse_col_post && ctx.all_unif_dir_arr[dir] &&
+                                plan.max_ncolors > 0);
+  if (fuse_fb_into_s4) {
+    deferred_fb_to_stage4_out = true;
+    return false;
+  }
   bool run_fb_stage = false;
   if (do_fb_stage && !device_gated_fb) {
     run_fb_stage =
@@ -4587,36 +4632,8 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
           const int is = gd_start(gd, dir);
           const int ie = gd_end(gd, dir);
           const std::size_t s_dir = axis_stride(dir, nx, ny);
-          // Load unmodified primary mass flux snapshot from `kWsDfOrig` for positivity test.
-          const std::size_t cm1 = cell - s_dir;
-          const std::size_t idx_m1 = idx - s_dir;
-          const Real *bslab = gd.baryon_slab;
-          const std::size_t fstride = gd.baryon_stride;
-          const Real *df_orig = d_ws + kWsDfOrig * total_cells;
-          const Real df_c = df_orig[idx];
-
-          // Trigger HLL fallback if either adjacent cell yields non-positive density or e < 0.
-          bool trigger = false;
-          if (i_s > is) {
-            const Real d_m = load_field_safe(bslab, fstride, gd.fb.dens, cm1);
-            const Real e_m = load_field_safe(bslab, fstride, gd.fb.te, cm1);
-            if (d_m + df_orig[idx_m1] - df_c <= Real(0.0) || e_m < Real(0.0)) {
-              trigger = true;
-            }
-          }
-          if (!trigger && i_s <= ie) {
-            const Real d_p = load_field_safe(bslab, fstride, gd.fb.dens, cell);
-            const Real e_p = load_field_safe(bslab, fstride, gd.fb.te, cell);
-            if (d_p + df_c - df_orig[idx + s_dir] <= Real(0.0) || e_p < Real(0.0)) {
-              trigger = true;
-            }
-          }
-          if (!trigger) {
-            return;
-          }
-
-          eval_interface_riemann_fallback_noinline(gd, *d_base_sp, d_cw, d_ws, total_cells, idx,
-                                                   cell, dir, i_s, is, s_dir);
+          maybe_apply_interface_hll_fallback_device(gd, *d_base_sp, d_cw, d_ws, total_cells, idx,
+                                                    cell, dir, i_s, is, ie, s_dir);
         });
   }
   return run_fb_stage;
@@ -4627,7 +4644,8 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
 // fusion.
 const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                                                   PpmGpuDeviceContext &ctx, int step, int dir,
-                                                  int prune0, int prune1, bool run_fb_stage) {
+                                                  int prune0, int prune1, bool run_fb_stage,
+                                                  bool deferred_fb_from_stage3) {
   using namespace enzo::ppm;
   const PpmSweepParams &base_sp = plan.base_sp;
   const int ng = static_cast<int>(plan.h_descs.size());
@@ -4643,6 +4661,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
   Real *d_ws = ctx.d_ws;
   Real *d_col_ws = ctx.d_col_ws;
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
+  std::int32_t *d_fb_flag = ctx.d_fb_flag_base;
   PpmSweepTilePlan &tiles = ctx.tiles;
   const std::size_t *total_face_elems = ctx.total_face_elems;
   const auto &h_subfaces = plan.h_subfaces;
@@ -4660,14 +4679,19 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
            When kUpwindOnly is true (TwoShock Riemann without HLL fallback), col_wl and
            col_wr are mutually exclusive so the dead two-sided HLL/HLLC branch is omitted
            at compile time to slash register count and maximize SM occupancy. */
-      auto launch_pass4ab_uniform = [&](auto upwind_only_tag) {
+      auto launch_pass4ab_uniform = [&](auto upwind_only_tag, auto deferred_fb_tag) {
         constexpr bool kUpwindOnly = decltype(upwind_only_tag)::value;
-        const std::int32_t ntiles_4ab = tiles.iface_256[step].ntiles();
-        enzo::batch::for_each_tile_offsets_batch<256>(
-            tiles.iface_256[step].dev, static_cast<std::size_t>(ng), ntiles_4ab,
+        constexpr bool kDeferredFb = decltype(deferred_fb_tag)::value;
+        constexpr std::int32_t kTile4 = kDeferredFb ? 128 : 256;
+        const auto &tile_slot = kDeferredFb ? tiles.iface_128[step] : tiles.iface_256[step];
+        const std::int32_t ntiles_4ab = tile_slot.ntiles();
+        enzo::batch::for_each_tile_offsets_batch<kTile4>(
+            tile_slot.dev, static_cast<std::size_t>(ng), ntiles_4ab,
             [=](std::int32_t g, std::int32_t elem) noexcept {
               const PpmGridDesc &gd = d_descs[g];
-              if (c0 >= gd.ncolors) {
+              const bool run_fb_here =
+                  (kDeferredFb && !kUpwindOnly && d_fb_flag != nullptr && d_fb_flag[0] != 0);
+              if (!run_fb_here && c0 >= gd.ncolors) {
                 return;
               }
               const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
@@ -4675,12 +4699,24 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
                 return;
               }
-              // Zero flux for all chunk colours when both Riemann upwind weights vanish.
               const PpmSweepParams &bsp = *d_base_sp;
               const int nx = gd.dims[0];
               const int ny = gd.dims[1];
               const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
               const std::size_t idx = gd.cell_offset + cell;
+              if constexpr (kDeferredFb && !kUpwindOnly) {
+                if (run_fb_here) {
+                  const int i_s = coord_along(dir, ix, iy, iz);
+                  const std::size_t s_dir_fb = axis_stride(dir, nx, ny);
+                  maybe_apply_interface_hll_fallback_device(gd, bsp, d_cw, d_ws, total_cells, idx,
+                                                            cell, dir, i_s, gd_start(gd, dir),
+                                                            gd_end(gd, dir), s_dir_fb);
+                }
+              }
+              if (c0 >= gd.ncolors) {
+                return;
+              }
+              // Zero flux for all chunk colours when both Riemann upwind weights vanish.
               const int lc_end = enzo::min<int>(nchunk, gd.ncolors - c0);
               const Real col_wl = d_ws[kWsColWl * total_cells + idx];
               const Real col_wr = d_ws[kWsColWr * total_cells + idx];
@@ -4787,9 +4823,11 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
       };
       // TwoShock without HLL fallback has mutually exclusive left/right upwind weights.
       if (base_sp.riemann_solver == kPpmRiemannTwoShock && !run_fb_stage) {
-        launch_pass4ab_uniform(std::true_type{});
+        launch_pass4ab_uniform(std::true_type{}, std::false_type{});
+      } else if (deferred_fb_from_stage3) {
+        launch_pass4ab_uniform(std::false_type{}, std::true_type{});
       } else {
-        launch_pass4ab_uniform(std::false_type{});
+        launch_pass4ab_uniform(std::false_type{}, std::false_type{});
       }
     } else {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -5323,10 +5361,11 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
 
     launch_ppm_gpu_stage1_dissipation(plan, ctx, dir);
     launch_ppm_gpu_stage2_reconstruction(plan, ctx, step, dir, prune0, prune1);
-    const bool run_fb_stage =
-        launch_ppm_gpu_stage3_riemann_and_fallback(plan, ctx, step, dir, prune0, prune1);
-    const Real *d_fused_col_f =
-        launch_ppm_gpu_stage4_passive_colours(plan, ctx, step, dir, prune0, prune1, run_fb_stage);
+    bool deferred_fb_to_stage4 = false;
+    const bool run_fb_stage = launch_ppm_gpu_stage3_riemann_and_fallback(
+        plan, ctx, step, dir, prune0, prune1, deferred_fb_to_stage4);
+    const Real *d_fused_col_f = launch_ppm_gpu_stage4_passive_colours(
+        plan, ctx, step, dir, prune0, prune1, run_fb_stage, deferred_fb_to_stage4);
     launch_ppm_gpu_stage5_conservative_update(plan, ctx, step, dir, prune0, prune1, is_last_pruned,
                                               d_fused_col_f);
     launch_ppm_gpu_stage6_and_subgrid_flux_save(plan, ctx, step, dir, prune0, prune1,
