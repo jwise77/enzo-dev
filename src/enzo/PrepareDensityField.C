@@ -1303,9 +1303,9 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     // On CPU, MultigridSolverBatch incurs 16 OpenMP barriers per V-cycle; only use it when
     // nloc_pot == 2 with large total work (>= 131072 cells) where outer parallelism would leave
     // most threads idle. For nloc_pot >= 3, outer-grid parallel fused RB-GS has 0 inner barriers.
-    const bool use_pot_batch =
-        (use_gpu_pdf && nloc_pot >= 1 && MetaData->TopGridRank == 3) ||
-        (pot_max_t > 2 && nloc_pot == 2 && pot_total_work >= 131072.0 && MetaData->TopGridRank == 3);
+    const bool use_pot_batch = (use_gpu_pdf && nloc_pot >= 1 && MetaData->TopGridRank == 3) ||
+                               (pot_max_t > 2 && nloc_pot == 2 && pot_total_work >= 131072.0 &&
+                                MetaData->TopGridRank == 3);
     std::vector<grid *> batch_pot_ptrs;
     if (use_pot_batch) {
       batch_pot_ptrs.reserve(nloc_pot);
@@ -1511,9 +1511,7 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
 
       // Precompute scaled Poisson RHS once across PotentialIterations using pooled scratch
       // and drive halo exchanges through persistent MPI_Recv_init / MPI_Send_init requests
-      // backed by grow-only host buffers (avoiding 1k+ mmap/zero-fill/munmap cycles per step).
-      static std::vector<Real> pot_send_buf;
-      static std::vector<Real> pot_recv_buf;
+      // backed by ScratchScope slabs (avoiding mmap/zero-fill/munmap cycles per step).
       enzo::ScratchScope rhs_scratch;
       std::vector<int> g1_to_loc(static_cast<std::size_t>(NumberOfGrids), -1);
       std::vector<std::size_t> pot_rhs_off(static_cast<std::size_t>(nloc_pot), 0);
@@ -1572,8 +1570,14 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         }
       }
 
+      Real *pot_send_ptr = (pot_plan.total_send_elems > 0)
+                               ? rhs_scratch.alloc<Real>(pot_plan.total_send_elems)
+                               : nullptr;
+      Real *pot_recv_ptr = (pot_plan.total_recv_elems > 0)
+                               ? rhs_scratch.alloc<Real>(pot_plan.total_recv_elems)
+                               : nullptr;
       enzo::grav::HostPotentialExchangeSession pot_session;
-      pot_session.init(pot_plan, level, pot_send_buf, pot_recv_buf);
+      pot_session.init(pot_plan, level, pot_send_ptr, pot_recv_ptr);
 
       for (iterate = 0; iterate < PotentialIterations; ++iterate) {
         const bool do_avg = (iterate > 0);

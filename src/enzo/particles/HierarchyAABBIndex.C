@@ -302,13 +302,31 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
       const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(l);
       LevelTree &tree = levels_[l];
       // O(1) epoch fast-path when RankParticleStore manages this hierarchy and neither
-      // topology epoch, store layout epoch, nor level head changed (grid destruction
-      // invalidates `tree.valid` directly in grid::~grid()).
-      if (store_ep > 0u && tree.valid && tree.built_topology_epoch == topo_ep &&
+      // topology epoch, store layout epoch, nor level head identity changed (grid destruction
+      // invalidates `tree.valid` directly in grid::~grid()). Uses a locally-owned witness
+      // grid so all N MPI ranks hit O(1) while rejecting synthetic non-store LevelArrays.
+      const std::uint64_t head_inst_id =
+          (head->GridData != nullptr) ? head->GridData->GetGridInstanceID() : 0u;
+      bool level_in_store = false;
+      if (store_ep > 0u && tree.valid) {
+        if (tree.built_local_grid != nullptr) {
+          level_in_store =
+              (tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+               tree.built_local_grid->GetGridInstanceID() == tree.built_local_instance_id);
+        } else if (tree.built_has_no_local_grids) {
+          level_in_store =
+              (!pstore.local_grids().empty() && levels_[0].built_local_grid != nullptr &&
+               levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+               levels_[0].built_local_grid->GetGridInstanceID() ==
+                   levels_[0].built_local_instance_id);
+        }
+      }
+      if (level_in_store && tree.built_topology_epoch == topo_ep &&
           tree.built_store_epoch == store_ep && tree.built_head == head &&
-          tree.built_head_grid == head->GridData) {
+          tree.built_head_grid == head->GridData && tree.built_head_instance_id == head_inst_id) {
         continue;
       }
+      // Fast-path miss: compute full geometry fingerprint and rebuild LBVH if changed.
       int count = 0;
       int lvl_ndim = ndim_;
       const std::uint64_t fp = compute_level_fingerprint(head, count, lvl_ndim);
@@ -318,9 +336,16 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
         tree.built_topology_epoch = topo_ep;
         tree.geometry_fingerprint = fp;
       }
-      tree.built_store_epoch = store_ep;
+      const bool built_store_ok =
+          (store_ep > 0u && ((tree.built_local_grid != nullptr &&
+                              tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0) ||
+                             (tree.built_has_no_local_grids && !pstore.local_grids().empty() &&
+                              levels_[0].built_local_grid != nullptr &&
+                              levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0)));
+      tree.built_store_epoch = built_store_ok ? store_ep : 0u;
       tree.built_head = head;
       tree.built_head_grid = head->GridData;
+      tree.built_head_instance_id = head_inst_id;
     }
   }
 
@@ -344,6 +369,9 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
   tree.nodes.clear();
   tree.num_grids = 0;
   tree.dx0 = static_cast<Coord>(0);
+  tree.built_local_grid = nullptr;
+  tree.built_local_instance_id = 0;
+  tree.built_has_no_local_grids = false;
   tree.valid = true;
 
   if (head == nullptr) {
@@ -406,6 +434,10 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
     leaf.level_order_idx = order_idx;
     leaf.owner_proc = g->ReturnProcessorNumber();
     if (leaf.owner_proc == MyProcessorNumber) {
+      if (tree.built_local_grid == nullptr) {
+        tree.built_local_grid = g;
+        tree.built_local_instance_id = g->GetGridInstanceID();
+      }
       leaf.local_grid_idx =
           g->IsStoreBackedParticleSlice() ? g->GetParticleStoreLocalGridIdx() : local_counter;
       ++local_counter;
@@ -418,6 +450,7 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
     tree.leaves.push_back(leaf);
   }
 
+  tree.built_has_no_local_grids = (tree.built_local_grid == nullptr);
   tree.num_grids = static_cast<int>(tree.leaves.size());
   if (tree.num_grids == 0) {
     return;

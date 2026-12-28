@@ -200,9 +200,11 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      LevelPotentialExchangePlan &plan, bool use_gpu = true);
 
-LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(
-    int level, HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList *SiblingList,
-    TopGridData *MetaData);
+LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
+                                                                    HierarchyEntry *Grids[],
+                                                                    int NumberOfGrids,
+                                                                    SiblingGridList *SiblingList,
+                                                                    TopGridData *MetaData);
 
 int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                          Real *h_send, Real *d_send, Real *h_recv, Real *d_recv);
@@ -221,6 +223,7 @@ class HostPotentialExchangeSession {
   HostPotentialExchangeSession(const HostPotentialExchangeSession &) = delete;
   HostPotentialExchangeSession &operator=(const HostPotentialExchangeSession &) = delete;
 
+  void init(LevelPotentialExchangePlan &plan, int level, Real *h_send, Real *h_recv);
   void init(LevelPotentialExchangePlan &plan, int level, std::vector<Real> &h_send,
             std::vector<Real> &h_recv);
   void start_receives();
@@ -229,8 +232,8 @@ class HostPotentialExchangeSession {
 
  private:
   LevelPotentialExchangePlan *plan_ = nullptr;
-  std::vector<Real> *h_send_ = nullptr;
-  std::vector<Real> *h_recv_ = nullptr;
+  Real *h_send_ = nullptr;
+  Real *h_recv_ = nullptr;
   bool has_sends_ = false;
   bool has_recvs_ = false;
   bool recvs_started_ = false;

@@ -159,7 +159,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
 
   if ((StaticLevelZero == 1 && level != 0) || StaticLevelZero == 0) {
     const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
-    if (use_cache && g_level_sib_cache[static_cast<std::size_t>(level)].active_borrows == 0) {
+    if (use_cache) {
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
       bool hit = ce.valid && ce.rank == MetaData->TopGridRank &&
                  static_cast<int>(ce.grids.size()) == NumberOfGrids;

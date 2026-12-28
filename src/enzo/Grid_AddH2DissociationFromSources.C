@@ -56,20 +56,21 @@
 
 namespace {
 
+// Accumulates separable 1/r^2 Lyman-Werner dissociation flux across one active x-row
+// from `n_prx` radiative proxies using precomputed 1D squared offsets (`dx2`, `dy2`, `dz2`),
+// clamping squared radius at `dil_r2` to prevent self-cell singularities.
 template <typename CalcT>
 #if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
 __attribute__((noinline, min_vector_width(512)))
 #endif
 void accumulate_lw_row_simd(int nx_act, int n_prx, int jj, int kk, std::size_t nx_s,
-                            std::size_t ny_s, std::size_t nz_s,
-                            enzo::RestrictPtr<const CalcT> dx2,
-                            enzo::RestrictPtr<const CalcT> dy2,
-                            enzo::RestrictPtr<const CalcT> dz2,
+                            std::size_t ny_s, std::size_t nz_s, enzo::RestrictPtr<const CalcT> dx2,
+                            enzo::RestrictPtr<const CalcT> dy2, enzo::RestrictPtr<const CalcT> dz2,
                             enzo::RestrictPtr<const CalcT> kdr2, CalcT dil_r2,
                             enzo::RestrictPtr<Real> row_acc) noexcept {
   for (int p = 0; p < n_prx; ++p) {
-    const CalcT r2_yz = dy2[static_cast<std::size_t>(p) * ny_s + jj] +
-                        dz2[static_cast<std::size_t>(p) * nz_s + kk];
+    const CalcT r2_yz =
+        dy2[static_cast<std::size_t>(p) * ny_s + jj] + dz2[static_cast<std::size_t>(p) * nz_s + kk];
     const CalcT k_val = kdr2[p];
     const CalcT *__restrict px_row = dx2 + static_cast<std::size_t>(p) * nx_s;
     for (int ii = 0; ii < nx_act; ++ii) {

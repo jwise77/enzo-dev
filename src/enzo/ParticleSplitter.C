@@ -223,8 +223,8 @@ PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]) {
     }
     if (first_owned != nullptr && first_owned->GetParticleStoreLocalGridIdx() >= 0) {
       for (grid *g : store.local_grids()) {
-        if (g != nullptr && (NumberOfProcessors <= 1 ||
-                             g->ReturnProcessorNumber() == MyProcessorNumber)) {
+        if (g != nullptr &&
+            (NumberOfProcessors <= 1 || g->ReturnProcessorNumber() == MyProcessorNumber)) {
           TotalNumberOfParticles += g->ReturnNumberOfParticles();
         }
       }

@@ -717,6 +717,7 @@ inline void cpu_reconstruct_scalar_line_uniform(enzo::RestrictPtr<const Real> q,
   for (int i = is - 2; i <= ie + 2; ++i) {
     dq[i] = ppm_monotonized_slope(q[i - 1], q[i], q[i + 1], kHalf, kHalf);
   }
+  // Build left/right parabola edges with optional shock flattening over [is-1, ie+1].
   if (ppm_flattening == 0) {
 #ifdef _OPENMP
 #pragma omp simd
@@ -782,8 +783,8 @@ inline void cpu_reconstruct_scalar_line_general(
 // Evaluates characteristic interface states and Riemann fluxes at interface `i` (between
 // cells `i-1` and `i`) within thread-local pencil scratch `sc`, saving hydro fluxes,
 // `u_adv`, and passive-colour scaling/weights. `force_hll=true` runs HLL for fallback.
-inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, Real dx_i, Real diff_i, int i,
-                                       int is, const PpmSweepParams &sp, bool force_hll) noexcept {
+inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, Real dx_i, Real diff_i, int i, int is,
+                                       const PpmSweepParams &sp, bool force_hll) noexcept {
   const PpmHydroParabolas pm{sc.dl[i - 1], sc.dr[i - 1], sc.pl[i - 1],  sc.pr[i - 1],
                              sc.ul[i - 1], sc.ur[i - 1], sc.vl[i - 1],  sc.vr[i - 1],
                              sc.wl[i - 1], sc.wr[i - 1], sc.gel[i - 1], sc.ger[i - 1]};
@@ -1446,6 +1447,7 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       std::memcpy(ge_dst + w_lo, sc.ge + w_lo, n_w_bytes);
     }
   } else {
+    // Strided y/z scatter: write active [is..ie] plus dual-energy ghost margins [w_lo..w_hi].
     for (int i = is; i <= ie; ++i) {
       const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
       d_dst[off] = sc.d[i];
@@ -1591,6 +1593,8 @@ inline void cpu_reconstruct_scalar_xstrip(enzo::RestrictPtr<const Real> q,
 }
 
 #if defined(__AVX2__)
+// In-register AVX2 8x8 FP32 matrix transpose used by x-sweep AoSoA gather/scatter
+// to convert between row-major BaryonSlab lines and `[i * W + v]` SIMD strips.
 inline void avx2_transpose_8x8_f32(const float *s0, const float *s1, const float *s2,
                                    const float *s3, const float *s4, const float *s5,
                                    const float *s6, const float *s7, float *d0,
@@ -1651,7 +1655,8 @@ inline void ppm_xstrip_gather(const Real *src, int dir, int nx, std::size_t stri
                                  base + 2 * row_stride, base + 3 * row_stride,
                                  base + 4 * row_stride, base + 5 * row_stride,
                                  base + 6 * row_stride, base + 7 * row_stride,
-                                 dst + static_cast<std::size_t>(i0 * W + vb),
+                                 dst + static_cast<std::size_t>(i0) * static_cast<std::size_t>(W) +
+                                     static_cast<std::size_t>(vb),
                                  static_cast<std::size_t>(W));
         }
       }
@@ -1660,13 +1665,14 @@ inline void ppm_xstrip_gather(const Real *src, int dir, int nx, std::size_t stri
     for (int v = 0; v < W; ++v) {
       const Real *row = src + static_cast<std::size_t>(v) * row_stride;
       for (int i = i0; i < nline; ++i) {
-        dst[static_cast<std::size_t>(i * W + v)] = row[i];
+        dst[static_cast<std::size_t>(i) * static_cast<std::size_t>(W) +
+            static_cast<std::size_t>(v)] = row[i];
       }
     }
   } else {
     constexpr std::size_t kStripBytes = static_cast<std::size_t>(W) * sizeof(Real);
     for (int i = 0; i < nline; ++i) {
-      std::memcpy(dst + static_cast<std::size_t>(i * W),
+      std::memcpy(dst + static_cast<std::size_t>(i) * static_cast<std::size_t>(W),
                   src + static_cast<std::size_t>(i) * stride_dir, kStripBytes);
     }
   }
@@ -1686,7 +1692,8 @@ inline void ppm_xstrip_scatter(const Real *src, int dir, int nx, std::size_t str
     if constexpr (sizeof(Real) == 4 && (W == 8 || W == 16)) {
       for (; i0 + 8 <= i_hi + 1; i0 += 8) {
         for (int vb = 0; vb < W; vb += 8) {
-          const float *sbase = src + static_cast<std::size_t>(i0 * W + vb);
+          const float *sbase = src + static_cast<std::size_t>(i0) * static_cast<std::size_t>(W) +
+                               static_cast<std::size_t>(vb);
           avx2_transpose_8x8_f32(sbase + 0 * W, sbase + 1 * W, sbase + 2 * W, sbase + 3 * W,
                                  sbase + 4 * W, sbase + 5 * W, sbase + 6 * W, sbase + 7 * W,
                                  dst + static_cast<std::size_t>(vb) * row_stride + i0, row_stride);
@@ -1697,14 +1704,15 @@ inline void ppm_xstrip_scatter(const Real *src, int dir, int nx, std::size_t str
     for (int v = 0; v < W; ++v) {
       Real *row = dst + static_cast<std::size_t>(v) * row_stride;
       for (int i = i0; i <= i_hi; ++i) {
-        row[i] = src[static_cast<std::size_t>(i * W + v)];
+        row[i] = src[static_cast<std::size_t>(i) * static_cast<std::size_t>(W) +
+                     static_cast<std::size_t>(v)];
       }
     }
   } else {
     constexpr std::size_t kStripBytes = static_cast<std::size_t>(W) * sizeof(Real);
     for (int i = i_lo; i <= i_hi; ++i) {
       std::memcpy(dst + static_cast<std::size_t>(i) * stride_dir,
-                  src + static_cast<std::size_t>(i * W), kStripBytes);
+                  src + static_cast<std::size_t>(i) * static_cast<std::size_t>(W), kStripBytes);
     }
   }
 }
@@ -1745,10 +1753,10 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
   // dir == 0 (x-sweep): x0 = y0, other_coord = z;
   // dir == 1 (y-sweep): x0 = x0, other_coord = z;
   // dir == 2 (z-sweep): x0 = x0, other_coord = y.
-  const std::size_t base_cell0 =
-      (dir == 0) ? cell_index_3d(0, x0, other_coord, nx, ny)
-                 : ((dir == 1) ? cell_index_3d(x0, 0, other_coord, nx, ny)
-                               : cell_index_3d(x0, other_coord, 0, nx, ny));
+  const std::size_t base_cell0 = (dir == 0)
+                                     ? cell_index_3d(0, x0, other_coord, nx, ny)
+                                     : ((dir == 1) ? cell_index_3d(x0, 0, other_coord, nx, ny)
+                                                   : cell_index_3d(x0, other_coord, 0, nx, ny));
 
   const std::size_t strip_total = static_cast<std::size_t>(nline) * static_cast<std::size_t>(W);
   sc.ensure(static_cast<std::size_t>(nline + 4) * static_cast<std::size_t>(W));
@@ -1826,10 +1834,9 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
             sc.d[im], sc.p[im], sc.u[im], sc.v[im], sc.w[im], sc.ge[im], sc.gr[im], dx2i_u, pm,
             sc.d[ip], sc.p[ip], sc.u[ip], sc.v[ip], sc.w[ip], sc.ge[ip], sc.gr[ip], dx2i_u, dxdt2_u,
             pp, i, is, sp);
-        const PpmRiemannOut r =
-            ppm_riemann_hllc(st, sc.d[im], sc.d[ip], sc.e[im], sc.e[ip], sc.u[im], sc.u[ip],
-                             sc.v[im], sc.v[ip], sc.w[im], sc.w[ip], sc.ge[im], sc.ge[ip],
-                             Real(0.0), dx0, sp);
+        const PpmRiemannOut r = ppm_riemann_hllc(
+            st, sc.d[im], sc.d[ip], sc.e[im], sc.e[ip], sc.u[im], sc.u[ip], sc.v[im], sc.v[ip],
+            sc.w[im], sc.w[ip], sc.ge[im], sc.ge[ip], Real(0.0), dx0, sp);
         sc.df[ip] = r.df;
         sc.ef[ip] = r.ef;
         sc.uf[ip] = r.uf;
@@ -1844,6 +1851,7 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
       }
     }
   } else {
+    // General Riemann solver path (TwoShock / HLL / exact) across all W lanes.
     for (int i = is; i <= ie + 1; ++i) {
       const int bm = (i - 1) * W;
       const int bp = i * W;
@@ -1860,10 +1868,9 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
             sc.d[im], sc.p[im], sc.u[im], sc.v[im], sc.w[im], sc.ge[im], sc.gr[im], dx2i_u, pm,
             sc.d[ip], sc.p[ip], sc.u[ip], sc.v[ip], sc.w[ip], sc.ge[ip], sc.gr[ip], dx2i_u, dxdt2_u,
             pp, i, is, sp);
-        const PpmRiemannOut r =
-            ppm_solve_riemann(st, sc.d[im], sc.d[ip], sc.e[im], sc.e[ip], sc.u[im], sc.u[ip],
-                              sc.v[im], sc.v[ip], sc.w[im], sc.w[ip], sc.ge[im], sc.ge[ip],
-                              Real(0.0), dx0, sp);
+        const PpmRiemannOut r = ppm_solve_riemann(
+            st, sc.d[im], sc.d[ip], sc.e[im], sc.e[ip], sc.u[im], sc.u[ip], sc.v[im], sc.v[ip],
+            sc.w[im], sc.w[ip], sc.ge[im], sc.ge[ip], Real(0.0), dx0, sp);
         sc.df[ip] = r.df;
         sc.ef[ip] = r.ef;
         sc.uf[ip] = r.uf;
@@ -1886,11 +1893,13 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
       const int bp1 = (i + 1) * W;
       bool any_bad = false;
       for (int v = 0; v < W; ++v) {
-        if (sc.d[b0 + v] + sc.df[b0 + v] - sc.df[bp1 + v] <= Real(0.0) || sc.e[b0 + v] < Real(0.0)) {
+        if (sc.d[b0 + v] + sc.df[b0 + v] - sc.df[bp1 + v] <= Real(0.0) ||
+            sc.e[b0 + v] < Real(0.0)) {
           any_bad = true;
           break;
         }
       }
+      // Re-solve both flanking interfaces of any failed lane with diffusive HLL flux.
       if (any_bad) {
         for (int v = 0; v < W; ++v) {
           if (sc.d[b0 + v] + sc.df[b0 + v] - sc.df[bp1 + v] <= Real(0.0) ||
@@ -1908,10 +1917,9 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
                   sc.d[im], sc.p[im], sc.u[im], sc.v[im], sc.w[im], sc.ge[im], sc.gr[im], dx2i_u,
                   pm, sc.d[ip], sc.p[ip], sc.u[ip], sc.v[ip], sc.w[ip], sc.ge[ip], sc.gr[ip],
                   dx2i_u, dxdt2_u, pp, fi, is, sp);
-              const PpmRiemannOut r =
-                  ppm_riemann_hll(st, sc.d[im], sc.d[ip], sc.e[im], sc.e[ip], sc.u[im], sc.u[ip],
-                                  sc.v[im], sc.v[ip], sc.w[im], sc.w[ip], sc.ge[im], sc.ge[ip],
-                                  Real(0.0), dx0, sp);
+              const PpmRiemannOut r = ppm_riemann_hll(
+                  st, sc.d[im], sc.d[ip], sc.e[im], sc.e[ip], sc.u[im], sc.u[ip], sc.v[im],
+                  sc.v[ip], sc.w[im], sc.w[ip], sc.ge[im], sc.ge[ip], Real(0.0), dx0, sp);
               sc.df[ip] = r.df;
               sc.ef[ip] = r.ef;
               sc.uf[ip] = r.uf;
@@ -1939,7 +1947,8 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
   bool hit_sf_overflow = false;
   for (int s = 0; s < n_subfaces; ++s) {
     const PpmSubgridFaceDesc &sf = subfaces[s];
-    if (c_jdim >= sf.fjstart && c_jdim <= sf.fjend && x0 <= sf.fiend && (x0 + W - 1) >= sf.fistart) {
+    if (c_jdim >= sf.fjstart && c_jdim <= sf.fjend && x0 <= sf.fiend &&
+        (x0 + W - 1) >= sf.fistart) {
       if (n_hit_sf < 32) {
         hit_sf_idx[n_hit_sf] = s;
         hit_sf_vlo[n_hit_sf] = enzo::max(0, sf.fistart - x0);
@@ -1979,6 +1988,7 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
                 .w_arg;
       }
     }
+    // Advect each passive color field across all W lanes using precomputed wave CFLs.
     for (int c = 0; c < gd.ncolors; ++c) {
       const int cf = colnum_all[gd.color_offset + c];
       Real *c_ptr = bslab + static_cast<std::size_t>(cf) * fstride + base_cell0;
@@ -2004,6 +2014,7 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
           sc.colf[ip] = sc.col_wl[ip] * colls_v + sc.col_wr[ip] * colrs_v;
         }
       }
+      // Scatter updated color values back to BaryonSlab (transposing when dir == 0).
       if (dir == 0) {
         for (int i = is; i <= ie; ++i) {
           const int b0 = i * W;
@@ -2012,8 +2023,8 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
 #pragma omp simd
 #endif
           for (int v = 0; v < W; ++v) {
-            sc.col[b0 + v] = enzo::max(sc.col[b0 + v] + (sc.colf[b0 + v] - sc.colf[bp + v]),
-                                       sp.min_color_val);
+            sc.col[b0 + v] =
+                enzo::max(sc.col[b0 + v] + (sc.colf[b0 + v] - sc.colf[bp + v]), sp.min_color_val);
           }
         }
         ppm_xstrip_scatter<W>(sc.col, 0, nx, stride_dir, is, ie, c_ptr);
@@ -2026,24 +2037,26 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
 #pragma omp simd
 #endif
           for (int v = 0; v < W; ++v) {
-            cdst[v] = enzo::max(sc.col[b0 + v] + (sc.colf[b0 + v] - sc.colf[bp + v]),
-                                sp.min_color_val);
+            cdst[v] =
+                enzo::max(sc.col[b0 + v] + (sc.colf[b0 + v] - sc.colf[bp + v]), sp.min_color_val);
           }
         }
       }
+      // Record intersecting subgrid face fluxes for coarse-fine flux correction.
       if (n_subfaces > 0 && (n_hit_sf > 0 || hit_sf_overflow)) {
         auto save_col_sf = [&](int s, int vlo, int vhi) {
           const PpmSubgridFaceDesc &sf = subfaces[s];
-          const std::size_t nfi = static_cast<std::size_t>(sf.fiend - sf.fistart + 1);
+          const std::size_t nfi =
+              static_cast<std::size_t>(sf.fiend) - static_cast<std::size_t>(sf.fistart) + 1u;
           const std::size_t joff = static_cast<std::size_t>(c_jdim - sf.fjstart) * nfi;
           const std::size_t base_l = sf.dim_offset + static_cast<std::size_t>(cf) * sf.face_size;
           const std::size_t base_r = base_l + static_cast<std::size_t>(sf.nfields) * sf.face_size;
-          const int lf_b = sf.lface * W;
-          const int rf_b = sf.rface * W;
+          const std::size_t lf_b = static_cast<std::size_t>(sf.lface) * static_cast<std::size_t>(W);
+          const std::size_t rf_b = static_cast<std::size_t>(sf.rface) * static_cast<std::size_t>(W);
           for (int v = vlo; v <= vhi; ++v) {
             const std::size_t foff = joff + static_cast<std::size_t>(x0 + v - sf.fistart);
-            sf.h_flux_slab[base_l + foff] = sc.colf[lf_b + v];
-            sf.h_flux_slab[base_r + foff] = sc.colf[rf_b + v];
+            sf.h_flux_slab[base_l + foff] = sc.colf[lf_b + static_cast<std::size_t>(v)];
+            sf.h_flux_slab[base_r + foff] = sc.colf[rf_b + static_cast<std::size_t>(v)];
           }
         };
         if (!hit_sf_overflow) {
@@ -2150,18 +2163,19 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
   if (n_subfaces > 0 && (n_hit_sf > 0 || hit_sf_overflow)) {
     auto save_hydro_sf = [&](int s, int vlo, int vhi) {
       const PpmSubgridFaceDesc &sf = subfaces[s];
-      const std::size_t nfi = static_cast<std::size_t>(sf.fiend - sf.fistart + 1);
+      const std::size_t nfi =
+          static_cast<std::size_t>(sf.fiend) - static_cast<std::size_t>(sf.fistart) + 1u;
       const std::size_t joff = static_cast<std::size_t>(c_jdim - sf.fjstart) * nfi;
       const std::size_t l_stride = sf.face_size;
       const std::size_t r_off = static_cast<std::size_t>(sf.nfields) * sf.face_size;
-      const int lf_b = sf.lface * W;
-      const int rf_b = sf.rface * W;
+      const std::size_t lf_b = static_cast<std::size_t>(sf.lface) * static_cast<std::size_t>(W);
+      const std::size_t rf_b = static_cast<std::size_t>(sf.rface) * static_cast<std::size_t>(W);
       auto write_strip = [&](int field_idx, const Real *arr) {
         const std::size_t b = sf.dim_offset + static_cast<std::size_t>(field_idx) * l_stride + joff;
         for (int v = vlo; v <= vhi; ++v) {
           const std::size_t foff = static_cast<std::size_t>(x0 + v - sf.fistart);
-          sf.h_flux_slab[b + foff] = arr[lf_b + v];
-          sf.h_flux_slab[b + r_off + foff] = arr[rf_b + v];
+          sf.h_flux_slab[b + foff] = arr[lf_b + static_cast<std::size_t>(v)];
+          sf.h_flux_slab[b + r_off + foff] = arr[rf_b + static_cast<std::size_t>(v)];
         }
       };
       write_strip(gd.fb.dens, sc.df);
@@ -2178,6 +2192,7 @@ int cpu_run_ppm_xstrip(const PpmGridDesc &gd, const Real *cw_all, const int *col
         write_strip(gd.fb.ge, sc.gef);
       }
     };
+    // Emit hydro face fluxes for cached subface hits (or full scan on overflow).
     if (!hit_sf_overflow) {
       for (int h = 0; h < n_hit_sf; ++h) {
         save_hydro_sf(hit_sf_idx[h], hit_sf_vlo[h], hit_sf_vhi[h]);
@@ -2641,89 +2656,10 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
   }
 }
 
-// Vectorized 256-cell chunked DualEnergy ideal-gas + MultiSpecies > 1 H2 pressure kernel
-// matching Grid_ComputePressure.C and ppm_compute_pressure_cell without loading unused te/v*.
-#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
-__attribute__((noinline, min_vector_width(512)))
-#endif
-void ppm_pressure_dual_h2_chunk(
-    int n, enzo::RestrictPtr<Real> pressure, enzo::RestrictPtr<const Real> dens,
-    enzo::RestrictPtr<const Real> ge, enzo::RestrictPtr<const Real> de,
-    enzo::RestrictPtr<const Real> hi, enzo::RestrictPtr<const Real> hii,
-    enzo::RestrictPtr<const Real> he1, enzo::RestrictPtr<const Real> he2,
-    enzo::RestrictPtr<const Real> he3, enzo::RestrictPtr<const Real> h2i,
-    enzo::RestrictPtr<const Real> h2ii, Real gm1, Real inv_gm1, Real tiny_v, Real min_sup_gm1,
-    Real temp_units) noexcept {
-  int any_vib = 0;
-  for (int i = 0; i < n; ++i) {
-    const Real d = dens[i];
-    Real p = gm1 * d * ge[i];
-    if (!(p >= tiny_v)) {
-      p = tiny_v;
-    }
-    const Real min_p = min_sup_gm1 * d * d;
-    if (!(p >= min_p)) {
-      p = min_p;
-    }
-    const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
-    const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
-    const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
-    if (nh2 > Real(1.0e-3) * nd) {
-      any_vib = 1;
-    }
-    const Real gamma1_m1 = (nh2 + nd) / (nh2 * Real(2.5) + nd * inv_gm1);
-    pressure[i] = p * (gamma1_m1 * inv_gm1);
-  }
-  if (any_vib) {
-    for (int i = 0; i < n; ++i) {
-      const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
-      const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
-      const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
-      if (nh2 > Real(1.0e-3) * nd) {
-        const Real d = dens[i];
-        Real p = gm1 * d * ge[i];
-        if (!(p >= tiny_v)) {
-          p = tiny_v;
-        }
-        const Real min_p = min_sup_gm1 * d * d;
-        if (!(p >= min_p)) {
-          p = min_p;
-        }
-        const Real temp = enzo::max(temp_units * p / (nd + nh2), Real(1.0));
-        const Real x = Real(6100.0) / temp;
-        if (x < Real(10.0)) {
-          const Real ex = enzo::exp(x);
-          const Real exm1 = ex - Real(1.0);
-          const Real gh2_inv = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
-          const Real gamma1_m1 = (nh2 + nd) / (nh2 * gh2_inv + nd * inv_gm1);
-          pressure[i] = p * (gamma1_m1 * inv_gm1);
-        }
-      }
-    }
-  }
-}
-
-#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
-__attribute__((noinline, min_vector_width(512)))
-#endif
-void ppm_pressure_dual_ideal_chunk(int n, enzo::RestrictPtr<Real> pressure,
-                                   enzo::RestrictPtr<const Real> dens,
-                                   enzo::RestrictPtr<const Real> ge, Real gm1, Real tiny_v,
-                                   Real min_sup_gm1) noexcept {
-  for (int i = 0; i < n; ++i) {
-    const Real d = dens[i];
-    Real p = gm1 * d * ge[i];
-    if (!(p >= tiny_v)) {
-      p = tiny_v;
-    }
-    const Real min_p = min_sup_gm1 * d * d;
-    if (!(p >= min_p)) {
-      p = min_p;
-    }
-    pressure[i] = p;
-  }
-}
-
+// Evaluates initial 3D cell pressure for a single grid descriptor `gd` on the CPU,
+// dispatching DualEnergy ideal-gas (with or without MultiSpecies > 1 H2 rovibrational
+// gamma) through centralized `enzo::eos::compute_pressure_dual_*_chunk` SIMD helpers
+// and falling back to `ppm_compute_pressure_cell` for general EOS / MHD / CR modes.
 inline void ppm_compute_pressure_grid_host(const enzo::ppm::PpmGridDesc &gd, Real *dst,
                                            std::size_t gcells, int problem_type, int self_gravity,
                                            [[maybe_unused]] int par_nt = 1) noexcept {
@@ -2737,6 +2673,7 @@ inline void ppm_compute_pressure_grid_host(const enzo::ppm::PpmGridDesc &gd, Rea
        !((problem_type == 60 || problem_type == 61) && self_gravity == 1) && fb.dens >= 0 &&
        fb.ge >= 0);
 
+  // Fast path A: DualEnergy ideal gas with MultiSpecies > 1 H2 rovibrational EOS.
   if (fast_dual_ideal && ep.multi_species > 1 &&
       enzo::abs(ep.gamma - Real(1.0)) > Real(10.0) * enzo::real_epsilon && fb.de >= 0 &&
       fb.hi >= 0 && fb.hii >= 0 && fb.hei >= 0 && fb.heii >= 0 && fb.heiii >= 0 && fb.h2i >= 0 &&
@@ -2764,13 +2701,15 @@ inline void ppm_compute_pressure_grid_host(const enzo::ppm::PpmGridDesc &gd, Rea
     for (std::size_t ch = 0; ch < nchunks; ++ch) {
       const std::size_t c0 = ch * kChunk;
       const int n = static_cast<int>(enzo::min(kChunk, gcells - c0));
-      ppm_pressure_dual_h2_chunk(n, dst + c0, dens_p + c0, ge_p + c0, de_p + c0, hi_p + c0,
-                                 hii_p + c0, he1_p + c0, he2_p + c0, he3_p + c0, h2i_p + c0,
-                                 h2ii_p + c0, gm1, inv_gm1, tiny_v, min_sup_gm1, temp_units);
+      enzo::eos::compute_pressure_dual_h2_chunk(n, dst + c0, dens_p + c0, ge_p + c0, de_p + c0,
+                                                hi_p + c0, hii_p + c0, he1_p + c0, he2_p + c0,
+                                                he3_p + c0, h2i_p + c0, h2ii_p + c0, gm1, inv_gm1,
+                                                tiny_v, min_sup_gm1, temp_units);
     }
     return;
   }
 
+  // Fast path B: DualEnergy ideal gas without H2 rovibrational species.
   if (fast_dual_ideal && ep.multi_species <= 1) {
     const Real gm1 = ep.gamma - Real(1.0);
     const Real tiny_v = ep.tiny_val;
@@ -2785,10 +2724,13 @@ inline void ppm_compute_pressure_grid_host(const enzo::ppm::PpmGridDesc &gd, Rea
     for (std::size_t ch = 0; ch < nchunks; ++ch) {
       const std::size_t c0 = ch * kChunk;
       const int n = static_cast<int>(enzo::min(kChunk, gcells - c0));
-      ppm_pressure_dual_ideal_chunk(n, dst + c0, dens_p + c0, ge_p + c0, gm1, tiny_v, min_sup_gm1);
+      enzo::eos::compute_pressure_dual_ideal_chunk(n, dst + c0, dens_p + c0, ge_p + c0, gm1, tiny_v,
+                                                   min_sup_gm1);
     }
     return;
   }
+
+  // General fallback for non-dual, MHD, polytropic, or CR equations of state.
 
 #ifdef _OPENMP
 #pragma omp parallel for if (par_nt > 1 && gcells >= 32768u) num_threads(par_nt) schedule(static)
@@ -2816,8 +2758,8 @@ void compute_ppm_cpu_initial_pressure(const PpmBatchHostPlan &plan, Real *pres_a
   if (ng == 1) {
     const PpmGridDesc &gd = pres_descs_ptr[0];
     const std::size_t gcells = pres_offs_ptr[1] - pres_offs_ptr[0];
-    ppm_compute_pressure_grid_host(gd, pres_all, gcells, base_sp.problem_type,
-                                   base_sp.self_gravity, pres_nt);
+    ppm_compute_pressure_grid_host(gd, pres_all, gcells, base_sp.problem_type, base_sp.self_gravity,
+                                   pres_nt);
   } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (pres_nt > 1 && ng >= 2) num_threads(pres_nt) schedule(dynamic, 1)
@@ -3018,10 +2960,10 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
       grid_order[static_cast<std::size_t>(g)] = g;
     }
     if (ng > 1 && nt_max > 1) {
-      std::sort(grid_order.begin(), grid_order.end(), [&](int a, int b) {
-        return descs_ptr[a].total_cells > descs_ptr[b].total_cells;
-      });
+      std::sort(grid_order.begin(), grid_order.end(),
+                [&](int a, int b) { return descs_ptr[a].total_cells > descs_ptr[b].total_cells; });
     }
+    // Sort grids largest-first for dynamic(1) LPT scheduling and launch per-grid fused team.
     thread_local std::vector<std::vector<Real>> pres_tls;
     if (pres_tls.size() < nt_alloc) {
       pres_tls.resize(nt_alloc);
@@ -3052,6 +2994,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
         if (pres_vec.size() < gcells) {
           pres_vec.resize(gcells);
         }
+        // Compute per-grid pressure once into thread-local L2 buffer, then run directional sweeps.
         Real *const pres_grid = pres_vec.data();
         ppm_compute_pressure_grid_host(gd, pres_grid, gcells, base_sp.problem_type,
                                        base_sp.self_gravity, 1);
@@ -3072,10 +3015,11 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
           const int t1_hi = prune_t1 ? gd.end[t1_axis] : (gd.dims[t1_axis] - 1);
           const int t2_lo = prune_t2 ? gd.start[t2_axis] : 0;
           const int t2_hi = prune_t2 ? gd.end[t2_axis] : (gd.dims[t2_axis] - 1);
-          const PpmSubgridFaceDesc *sf_ptr =
-              (gd.subgrid_count[dir] > 0) ? (h_subfaces[dir].data() + gd.subgrid_offset[dir])
-                                          : nullptr;
+          const PpmSubgridFaceDesc *sf_ptr = (gd.subgrid_count[dir] > 0)
+                                                 ? (h_subfaces[dir].data() + gd.subgrid_offset[dir])
+                                                 : nullptr;
           bool grid_failed = false;
+          // Traverse transverse planes with 16/8/4-lane SIMD x-strips plus scalar tail.
           const bool use_strip = can_use_ppm_xstrip(gd, dir, sp);
           if (dir == 1) {
             for (int t1 = t1_lo; t1 <= t1_hi && !grid_failed; ++t1) {
@@ -3116,6 +3060,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
               }
             }
           } else if (use_strip) {
+            // x- and z-sweeps group contiguous t1 lanes into 16/8/4-wide AoSoA strips.
             for (int t2 = t2_lo; t2 <= t2_hi && !grid_failed; ++t2) {
               int t1 = t1_lo;
               for (; t1 + 16 <= t1_hi + 1; t1 += 16) {
@@ -3152,6 +3097,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
               }
             }
           } else {
+            // Fallback scalar 1D pencil sweep for non-uniform grids or unsupported options.
             for (int t2 = t2_lo; t2 <= t2_hi && !grid_failed; ++t2) {
               for (int t1 = t1_lo; t1 <= t1_hi; ++t1) {
                 if (cpu_run_ppm_line(gd, cw_ptr, colnum_ptr, pres_grid, nullptr, sf_ptr,
@@ -3163,6 +3109,7 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
               }
             }
           }
+          // Record first sweep failure safely outside OpenMP critical path.
           if (grid_failed) {
 #ifdef _OPENMP
 #pragma omp critical(ppm_cpu_grid_fail)
@@ -3325,9 +3272,9 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
         if (tk.width == 16) {
           const int x0 = (dir == 1) ? tk.t2 : tk.t1;
           const int other = (dir == 1) ? tk.t1 : tk.t2;
-          rc = cpu_run_ppm_xstrip<16>(gd, cw_ptr, colnum_ptr, pres_all + gd.cell_offset, sf_ptr,
-                                      gd.subgrid_count[dir], dir, x0, other, sp, sc,
-                                      is_last_pruned);
+          rc =
+              cpu_run_ppm_xstrip<16>(gd, cw_ptr, colnum_ptr, pres_all + gd.cell_offset, sf_ptr,
+                                     gd.subgrid_count[dir], dir, x0, other, sp, sc, is_last_pruned);
         } else if (tk.width == 8) {
           const int x0 = (dir == 1) ? tk.t2 : tk.t1;
           const int other = (dir == 1) ? tk.t1 : tk.t2;
@@ -4952,6 +4899,7 @@ void launch_ppm_gpu_subgrid_flux_save(const PpmBatchHostPlan &plan, PpmGpuDevice
     }
 
     if (d_fused_col_f != nullptr) {
+      // Save passive color subgrid face fluxes from the fused device flux slab.
       for (int c = 0; c < gd.ncolors; ++c) {
         const int cf = d_colnum[gd.color_offset + c];
         const std::size_t base_c = static_cast<std::size_t>(c) * total_cells;

@@ -2551,6 +2551,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
                    Time) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
       }
+      // Memoize density units per timestamp and scan active cells for OverDensityThreshold.
       Real OverDensityThreshold = 0;
       bool req_div = false;
       ComputeStarCandidateFilterCriteria(DensityUnits, OverDensityThreshold, req_div);
@@ -2624,7 +2625,8 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     if (!(this->MakeStars || !StarFormationOncePerRootGridTimeStep)) {
       return SUCCESS;
     }
-    int DensNum = (FieldType[0] == Density) ? 0 : FindField(Density, FieldType, NumberOfBaryonFields);
+    int DensNum =
+        (FieldType[0] == Density) ? 0 : FindField(Density, FieldType, NumberOfBaryonFields);
     if (DensNum >= 0 && BaryonField[DensNum] != NULL) {
       struct StarFilterUnitsMemo {
         bool valid = false;
@@ -2641,6 +2643,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         units_memo.time = Time;
         units_memo.valid = true;
       }
+      // Memoize density units per timestamp and scan active cells for OverDensityThreshold.
       Real OverDensityThreshold = 0;
       bool req_div = false;
       ComputeStarCandidateFilterCriteria(units_memo.dens_units, OverDensityThreshold, req_div);

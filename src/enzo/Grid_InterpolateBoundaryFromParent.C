@@ -811,7 +811,7 @@ inline void propagate_parent_rt_dirty_flags([[maybe_unused]] grid *child,
     if (remote || parent->ReturnRTFieldsDirty() || parent->RadiationPresent()) {
       child->MarkRTFieldsDirty();
     }
-    if (remote || parent->ReturnKdissH2IDirty()) {
+    if (remote || parent->ReturnKdissH2IDirty() || parent->ReturnKdissH2IActiveNonZero()) {
       child->MarkKdissH2IDirty();
     }
   }
@@ -859,6 +859,20 @@ bool check_subgrid_gpu_eligible(int grid_rank, int nbf, enzo::amr::BoundaryField
          check_subgrid_shell_eligible(grid_rank, nbf, target, field_types, SecondOrderBFlag);
 }
 
+// Purpose:
+//   Host-side 3D RefineBy=2 SecondOrderA prolongation over a rectangular coarse strip
+//   `[j_lo, j_hi) x [seg_lo, seg_hi)` at plane `k`, writing only ghost cells of `dst_f`.
+//
+// Algorithm Steps:
+//   Step 1: Partition `[seg_lo, seg_hi)` into 128-cell aligned chunks to stay L1-resident.
+//   Step 2: Maintain a 3-row rolling Y window (`r_prev`, `r_cur`, `r_next`) so each `j`
+//           loads only row `j + 1` (cutting parent loads and temporal blends by 3x).
+//   Step 3: Evaluate limited quarter-cell slopes and write exterior rows via SIMD
+//           `write_r2_soa_row_fast_host` while masking interior rows `[gs0..ge0]`.
+//
+// Invariants:
+//   Pure host kernel (`min_vector_width(512)`). Preserves interior child cells unmodified
+//   and latches the first non-zero limiter error into `err_out`.
 template <typename LoaderT>
 #if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
 __attribute__((min_vector_width(512)))
@@ -886,8 +900,8 @@ inline void prolong_r2_soa_shell_strip_ywin_host(
     int r_prev = 0, r_cur = 1, r_next = 2;
     enzo::prolong::build_second_order_a_zpair_row(load_p, x0, base_j + j_lo - 1, pz, len,
                                                   a0_buf[r_prev], a1_buf[r_prev], m_buf[r_prev]);
-    enzo::prolong::build_second_order_a_zpair_row(load_p, x0, base_j + j_lo, pz, len,
-                                                  a0_buf[r_cur], a1_buf[r_cur], m_buf[r_cur]);
+    enzo::prolong::build_second_order_a_zpair_row(load_p, x0, base_j + j_lo, pz, len, a0_buf[r_cur],
+                                                  a1_buf[r_cur], m_buf[r_cur]);
 
     const int t_fast_lo = (c_lo * 2 - off0 < 0) ? 1 : 0;
     const int t_fast_hi = ((c_lo + n - 1) * 2 - off0 + 1 >= gd0) ? (n - 1) : n;
@@ -897,6 +911,7 @@ inline void prolong_r2_soa_shell_strip_ywin_host(
                                                     a0_buf[r_next], a1_buf[r_next], m_buf[r_next]);
       const int cj_lo = j * 2 - off1;
       if (cj_lo + 1 >= 0 && cj_lo < gd1) {
+        // Step 2: Combine rolling Y-window z-pairs into 3x3 face sums and compute slopes.
         const Real *p_a0 = a0_buf[r_prev];
         const Real *c_a0 = a0_buf[r_cur];
         const Real *n_a0 = a0_buf[r_next];
@@ -914,6 +929,7 @@ inline void prolong_r2_soa_shell_strip_ywin_host(
         if (err != 0 && err_out == 0) {
           err_out = err;
         }
+        // Step 3: Scatter 2x2x2 child cells; use branchless SIMD writes on exterior rows.
         for (int k1 = 0; k1 < 2; ++k1) {
           const int ck = ck_lo + k1;
           if (ck < 0 || ck >= gd2) {
@@ -951,6 +967,7 @@ inline void prolong_r2_soa_shell_strip_ywin_host(
                 }
               }
             } else {
+              // Interior (j, k) row: write only left/right ghost margins outside [gs0, ge0].
               for (int t = 0; t < n; ++t) {
                 const int ci0 = (c_lo + t) * 2 - off0;
                 const Real base = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t];
@@ -1018,6 +1035,8 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
     if (i_min >= i_max || j_min >= j_max) {
       return;
     }
+    // Compute interior hole bounds [hole_lo, hole_hi) and [j_hole_lo, j_hole_hi) in coarse
+    // coordinates so interior k-planes decompose into 4 disjoint exterior strips.
     const int raw_hole_lo = (gs0 + off0 + 1) / 2;
     const int raw_hole_hi = (ge0 + off0 >= 1) ? ((ge0 + off0 - 1) / 2 + 1) : 0;
     const int hole_lo = enzo::max(i_min, enzo::min(i_max, raw_hole_lo));
@@ -1028,6 +1047,7 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
     const int j_hole_lo = enzo::max(j_min, enzo::min(j_max, raw_j_hole_lo));
     const int j_hole_hi = enzo::max(j_hole_lo, enzo::min(j_max, raw_j_hole_hi));
 
+    // Prolong each coarse k-plane as one full strip (k-cap) or four perimeter strips.
     for (int k = 0; k < cdim2; ++k) {
       const int ck_lo = k * 2 - off2;
       if (ck_lo + 1 < 0 || ck_lo >= gd2) {
@@ -1069,6 +1089,7 @@ inline void prolong_shell_field_host_3d(const LoaderT &load_p, enzo::RestrictPtr
     return;
   }
 
+  // Fallback for general refinement factors or non-SecondOrderA interpolation methods.
   for (int k = 0; k < cdim2; ++k) {
     const int ck_lo = k * r2 - off2;
     const int ck_hi = ck_lo + r2 - 1;
@@ -1180,6 +1201,7 @@ int run_interp_boundary_host_shell_only(
   }
   const int fb = enzo::max(0, f_begin);
   const int fe = (f_end < 0 || f_end > nbf) ? nbf : f_end;
+  // Skip zero-valued RT rate/kdiss fields when neither parent nor child carries radiation.
 #ifdef TRANSFER
   const bool skip_rt_rates =
       (direct_recv_buf == nullptr && !accel_mode && !parent->RadiationPresent() &&
@@ -1187,24 +1209,38 @@ int run_interp_boundary_host_shell_only(
        !child->RadiationPresent() && !child->ReturnRTFieldsDirty());
   const bool skip_kdiss =
       (direct_recv_buf == nullptr && !accel_mode && !parent->ReturnKdissH2IDirty() &&
-       (same_time || !parent->ReturnOldKdissH2IDirty()) && !child->ReturnKdissH2IDirty());
+       !parent->ReturnKdissH2IActiveNonZero() && (same_time || !parent->ReturnOldKdissH2IDirty()) &&
+       !child->ReturnKdissH2IDirty() && !child->ReturnKdissH2IActiveNonZero());
 #endif
+  // Launch OpenMP field loop; allocate per-thread hollow-shell unpack slabs outside the
+  // parallel region via ScratchScope (avoids TLS inside outlined OpenMP offload TUs).
   const bool unpack_hollow =
       (direct_recv_buf != nullptr && recv_is_preblended && hollow_in_lo != nullptr &&
        hollow_in_hi != nullptr && recv_field_stride > 0);
 #ifdef _OPENMP
   const bool par_fields = (inner_nt > 1 && (fe - fb) > 1 && cdim0 * cdim1 * cdim2 >= 256);
+  const int hollow_nt = par_fields ? inner_nt : 1;
+#else
+  const int hollow_nt = 1;
 #endif
+  enzo::ScratchScope hollow_scratch;
+  Real *const hollow_pool =
+      unpack_hollow ? hollow_scratch.alloc<Real>(static_cast<std::size_t>(hollow_nt) * ptsz_s)
+                    : nullptr;
   int failed_field = -1;
 
 #ifdef _OPENMP
 #pragma omp parallel if (par_fields) num_threads(inner_nt)
 #endif
   {
-    thread_local std::vector<Real> hollow_tmp;
-    if (unpack_hollow && hollow_tmp.size() < ptsz_s) {
-      hollow_tmp.resize(ptsz_s);
-    }
+#ifdef _OPENMP
+    const int h_tid = par_fields ? omp_get_thread_num() : 0;
+#else
+    const int h_tid = 0;
+#endif
+    Real *const hollow_tmp_ptr =
+        unpack_hollow ? (hollow_pool + static_cast<std::size_t>(h_tid) * ptsz_s) : nullptr;
+    // Process each target field in [fb, fe), skipping zero-valued RT fields when clean.
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
@@ -1227,12 +1263,13 @@ int run_interp_boundary_host_shell_only(
         continue;
       }
 
+      // Resolve source parent pointers, unpacking hollow-shell MPI buffers into a full slice.
       const Real *pnew_f = nullptr;
       const Real *pold_f = nullptr;
       if (unpack_hollow) {
-        const Real *src_s =
-            direct_recv_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(recv_field_stride);
-        Real *dst_s = hollow_tmp.data();
+        const Real *src_s = direct_recv_buf + static_cast<std::size_t>(f) *
+                                                  static_cast<std::size_t>(recv_field_stride);
+        Real *dst_s = hollow_tmp_ptr;
         const int ptd0 = ParentDim[0];
         const int ptd1 = ParentDim[1];
         const int ptd2 = ParentDim[2];
@@ -1253,7 +1290,8 @@ int run_interp_boundary_host_shell_only(
                 std::memcpy(dst_s + row, src_s + in_off, pd0_s * sizeof(Real));
                 in_off += pd0_s;
               } else {
-                std::memcpy(dst_s + row, src_s + in_off, static_cast<std::size_t>(il0) * sizeof(Real));
+                std::memcpy(dst_s + row, src_s + in_off,
+                            static_cast<std::size_t>(il0) * sizeof(Real));
                 in_off += static_cast<std::size_t>(il0);
                 std::memcpy(dst_s + row + static_cast<std::size_t>(ih0 + 1), src_s + in_off,
                             static_cast<std::size_t>(rcnt) * sizeof(Real));
@@ -1265,15 +1303,15 @@ int run_interp_boundary_host_shell_only(
         pnew_f = dst_s;
         pold_f = dst_s;
       } else {
+        // Direct full-subbox receive buffer or rank-local parent field pointers.
         pnew_f = (direct_recv_buf != nullptr)
                      ? (direct_recv_buf + static_cast<std::size_t>(f) * ptsz_s)
                      : parent->GetBoundaryTargetFieldHost(target, f);
-        pold_f =
-            (direct_recv_buf != nullptr)
-                ? ((same_time || recv_is_preblended)
-                       ? pnew_f
-                       : (direct_recv_buf + static_cast<std::size_t>(nbf + f) * ptsz_s))
-                : (same_time ? pnew_f : parent->GetBoundaryTargetOldFieldHost(target, f));
+        pold_f = (direct_recv_buf != nullptr)
+                     ? ((same_time || recv_is_preblended)
+                            ? pnew_f
+                            : (direct_recv_buf + static_cast<std::size_t>(nbf + f) * ptsz_s))
+                     : (same_time ? pnew_f : parent->GetBoundaryTargetOldFieldHost(target, f));
       }
       if (accel_mode && pold_f == nullptr) {
         pold_f = pnew_f;
@@ -3535,6 +3573,7 @@ bool can_exchange_parent_boundaries(HierarchyEntry *Grids[], int NumberOfGrids,
     return false;
   }
 
+  // Inspect first valid child grid on this level to validate rank, field count, and methods.
   grid *probe_g = nullptr;
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] != nullptr && Grids[g1]->GridData != nullptr &&
@@ -3557,9 +3596,8 @@ bool can_exchange_parent_boundaries(HierarchyEntry *Grids[], int NumberOfGrids,
   if (for_gpu) {
     return probe_rank == 3 && check_subgrid_gpu_eligible(3, probe_nbf, target, probe_ft, probe_s2b);
   }
-  const bool shell_ok =
-      (accel_mode || ConservativeInterpolation == FALSE) && probe_rank == 3 &&
-      check_subgrid_shell_eligible(3, probe_nbf, target, probe_ft, probe_s2b);
+  const bool shell_ok = (accel_mode || ConservativeInterpolation == FALSE) && probe_rank == 3 &&
+                        check_subgrid_shell_eligible(3, probe_nbf, target, probe_ft, probe_s2b);
   if (out_shell_eligible != nullptr) {
     *out_shell_eligible = shell_ok;
   }
@@ -3659,6 +3697,7 @@ void partition_host_parent_boundary_items(HierarchyEntry *Grids[], int NumberOfG
     recv_by_peer.resize(static_cast<std::size_t>(nranks));
   }
 
+  // Partition each grid into local, outgoing-send, or incoming-recv peer buckets.
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     grid *child = Grids[g1]->GridData;
     grid *parent = Grids[g1]->ParentGrid->GridData;
@@ -3713,10 +3752,8 @@ void pack_and_post_remote_parent_slices_mpi(
     std::size_t offset = 0;
     std::size_t count = 0;
   };
-  static std::vector<PeerSpan> send_spans;
-  static std::vector<RemoteParentItem> flat_sends;
-  send_spans.clear();
-  flat_sends.clear();
+  std::vector<PeerSpan> send_spans;
+  std::vector<RemoteParentItem> flat_sends;
   std::size_t total_send_elems = 0;
   send_spans.reserve(send_peers.size());
   for (int p : send_peers) {
@@ -3732,8 +3769,7 @@ void pack_and_post_remote_parent_slices_mpi(
   }
 
   // Lay out incoming peer spans and claim uninitialized scratch slices.
-  static std::vector<PeerSpan> recv_spans;
-  recv_spans.clear();
+  std::vector<PeerSpan> recv_spans;
   flat_recvs.clear();
   std::size_t total_recv_elems = 0;
   recv_spans.reserve(recv_peers.size());
@@ -3781,8 +3817,7 @@ void pack_and_post_remote_parent_slices_mpi(
       int f1;
     };
     const bool split_s = (sbc_max_t > 1 && n_sends < 2 * sbc_max_t);
-    static std::vector<SendSlice> sslices;
-    sslices.clear();
+    std::vector<SendSlice> sslices;
     sslices.reserve(static_cast<std::size_t>(n_sends) * (split_s ? 6 : 1));
     for (int idx = 0; idx < n_sends; ++idx) {
       const RemoteParentItem &it = flat_sends[static_cast<std::size_t>(idx)];
@@ -3852,6 +3887,7 @@ void pack_and_post_remote_parent_slices_mpi(
       const std::size_t ds_stride =
           use_sl ? static_cast<std::size_t>(parent->GetDenseOutputSlopeStride()) : 0u;
 
+      // Resolve per-field parent slices and pack each field in [sl.f0, sl.f1).
       for (int f = sl.f0; f < sl.f1; ++f) {
         Real *dst_f = dst_base + static_cast<std::size_t>(f) * f_stride_s;
         const Real *pnew = parent->GetBoundaryTargetFieldHost(target, f);
@@ -3874,7 +3910,8 @@ void pack_and_post_remote_parent_slices_mpi(
               const std::size_t row =
                   kbase + static_cast<std::size_t>(ps1 + j) * pd0_s + static_cast<std::size_t>(ps0);
               if (k_mid && j >= il1 && j <= ih1) {
-                std::memcpy(dst_f + out_off, pnew + row, static_cast<std::size_t>(il0) * sizeof(Real));
+                std::memcpy(dst_f + out_off, pnew + row,
+                            static_cast<std::size_t>(il0) * sizeof(Real));
                 out_off += static_cast<std::size_t>(il0);
                 std::memcpy(dst_f + out_off, pnew + row + static_cast<std::size_t>(ih0 + 1),
                             static_cast<std::size_t>(rcnt) * sizeof(Real));
@@ -3924,6 +3961,7 @@ void pack_and_post_remote_parent_slices_mpi(
             }
           }
         } else {
+          // Linear temporal blend (c1 * Old + c2 * New) packed as full box or hollow shell.
           for (int k = 0; k < ptd2; ++k) {
             const std::size_t kbase = static_cast<std::size_t>(ps2 + k) * pplane_s;
             const bool k_mid = hollow && (k >= il2 && k <= ih2);
@@ -3961,6 +3999,7 @@ void pack_and_post_remote_parent_slices_mpi(
     }
   }
 
+  // Dispatch packed peer spans via /dev/shm P2P when within slot size, else MPI_Isend.
   for (const PeerSpan &ss : send_spans) {
     if (shm.can_fit_bytes(ss.count * sizeof(Real))) {
       shm.send_bytes(ss.peer, send_buf_ptr + ss.offset, ss.count * sizeof(Real));
@@ -4144,11 +4183,11 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     return false;
   }
 
-  static std::vector<RemoteParentItem> local_items;
-  static std::vector<std::vector<RemoteParentItem>> send_by_peer;
-  static std::vector<std::vector<RemoteParentItem>> recv_by_peer;
-  static std::vector<int> send_peers;
-  static std::vector<int> recv_peers;
+  std::vector<RemoteParentItem> local_items;
+  std::vector<std::vector<RemoteParentItem>> send_by_peer;
+  std::vector<std::vector<RemoteParentItem>> recv_by_peer;
+  std::vector<int> send_peers;
+  std::vector<int> recv_peers;
   partition_host_parent_boundary_items(Grids, NumberOfGrids, target, local_items, send_by_peer,
                                        recv_by_peer, send_peers, recv_peers, allow_hollow_shell);
 
@@ -4158,10 +4197,10 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   enzo::ScratchScope mpi_scratch;
   Real *parent_send_ptr = nullptr;
   Real *parent_recv_ptr = nullptr;
-  static std::vector<RemoteParentItem> flat_recvs;
-  static std::vector<MPI_Request> recv_reqs;
-  static std::vector<MPI_Request> send_reqs;
-  static std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs;
+  std::vector<RemoteParentItem> flat_recvs;
+  std::vector<MPI_Request> recv_reqs;
+  std::vector<MPI_Request> send_reqs;
+  std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs;
   pack_and_post_remote_parent_slices_mpi(target, sbc_max_t, send_by_peer, recv_by_peer, send_peers,
                                          recv_peers, flat_recvs, mpi_scratch, parent_send_ptr,
                                          parent_recv_ptr, recv_reqs, send_reqs, shm_recvs);
@@ -4224,6 +4263,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 
   std::vector<int> local_grids;
   local_grids.reserve(local_items.size());
+  // Collect grid indices whose parent and child are both owned by MyProcessorNumber.
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
         Grids[g1]->ParentGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -4491,6 +4531,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     }
 
     send_slab.sync_d2h(level, xfer_grp);
+    // Post non-blocking MPI sends for each packed peer span from the GPU staging slab.
     for (const PeerSpan &ss : send_spans) {
       enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
                              MPI_COMM_WORLD, send_reqs);

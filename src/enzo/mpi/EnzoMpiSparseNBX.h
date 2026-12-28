@@ -266,6 +266,7 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
       if (MPI_Mrecv(slot.multi_buf.data(), count, dtype, &msg, MPI_STATUS_IGNORE) != MPI_SUCCESS) {
         ENZO_FAIL("known_peer_exchange_p2p: MPI_Mrecv failed.\n");
       }
+      // Multi-chunk continuation path when payload exceeds the per-message chunk ceiling.
       while (static_cast<std::size_t>(count) == eff_limit) {
         MPI_Message cmsg = MPI_MESSAGE_NULL;
         MPI_Status cstatus;
@@ -287,6 +288,7 @@ inline void known_peer_exchange_p2p(const std::map<int, std::vector<T>> &peer_se
     received.push_back(std::move(slot));
   }
 
+  // Complete all outbound sends, then deliver received payloads in ascending src rank order.
   if (!send_reqs.empty()) {
     if (MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE) !=
         MPI_SUCCESS) {

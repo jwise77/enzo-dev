@@ -115,33 +115,40 @@ class NodeShmP2PChannel {
     if (P <= 1 || P > kMaxRanks || topo.node_size() != P || topo.node_comm() == MPI_COMM_NULL) {
       return false;
     }
-    if (access("/dev/shm", R_OK | W_OK | X_OK) != 0) {
-      return false;
-    }
 
-    // Choose per-pair slot size based on host RAM and rank count (lazy page-faulted
-    // on first send so only active neighbor pairs consume physical RAM).
+    // Fold per-rank /dev/shm permissions and host-RAM slot sizing into a globally
+    // symmetric MPI_Allreduce(MPI_MIN) pre-flight so every rank agrees before MPI_Bcast.
+    const bool shm_accessible = (access("/dev/shm", R_OK | W_OK | X_OK) == 0);
     std::size_t host_ram = 0;
     const long pages = sysconf(_SC_PHYS_PAGES);
     const long psize = sysconf(_SC_PAGE_SIZE);
     if (pages > 0 && psize > 0) {
       host_ram = static_cast<std::size_t>(pages) * static_cast<std::size_t>(psize);
     }
-    const std::size_t max_budget =
-        (host_ram >= (std::size_t(128) << 30)) ? (std::size_t(1280) << 20) : (std::size_t(64) << 20);
+    const std::size_t max_budget = (host_ram >= (std::size_t(128) << 30))
+                                       ? (std::size_t(1280) << 20)
+                                       : (std::size_t(64) << 20);
     const std::size_t pairs = static_cast<std::size_t>(P) * static_cast<std::size_t>(P);
-    std::size_t sb = std::size_t(256) << 10;
-    while (sb > (std::size_t(16) << 10) && pairs * kNumSlots * sb > max_budget) {
-      sb >>= 1;
+    std::size_t local_sb = std::size_t(256) << 10;
+    while (local_sb > (std::size_t(16) << 10) && pairs * kNumSlots * local_sb > max_budget) {
+      local_sb >>= 1;
     }
-    if (pairs * kNumSlots * sb > max_budget) {
+    const int local_preflight_sb = (shm_accessible && pairs * kNumSlots * local_sb <= max_budget)
+                                       ? static_cast<int>(local_sb)
+                                       : 0;
+    int global_sb = 0;
+    MPI_Allreduce(&local_preflight_sb, &global_sb, 1, MPI_INT, MPI_MIN, topo.world());
+    if (global_sb <= 0) {
       return false;
     }
+    const std::size_t sb = static_cast<std::size_t>(global_sb);
 
     const std::size_t ctrl_bytes = align_up(pairs * sizeof(PeerCtrl), 4096u);
     const std::size_t data_bytes = pairs * kNumSlots * sb;
     const std::size_t total_bytes = ctrl_bytes + data_bytes;
 
+    // Rank 0 creates and sizes the POSIX /dev/shm region, broadcasts its name, and unlinks
+    // after every peer maps it so the region cleans up automatically on process exit.
     char shm_name[96] = {};
     if (topo.node_rank() == 0) {
       std::snprintf(shm_name, sizeof(shm_name), "/enzo_p2p_%d_%ld_%d", channel_id_,
@@ -169,6 +176,7 @@ class NodeShmP2PChannel {
     }
     MPI_Bcast(&create_ok, 1, MPI_INT, 0, topo.node_comm());
 
+    // Non-root ranks open and mmap the same /dev/shm region before rank 0 unlinks the name.
     int local_ok = (topo.node_rank() == 0) ? create_ok : 0;
     if (create_ok != 0 && topo.node_rank() != 0) {
       const int fd = shm_open(shm_name, O_RDWR, 0600);
@@ -185,6 +193,7 @@ class NodeShmP2PChannel {
       shm_unlink(shm_name);
     }
 
+    // Verify all ranks mapped successfully before activating the shared-memory channel.
     int all_ok = local_ok;
     MPI_Allreduce(&local_ok, &all_ok, 1, MPI_INT, MPI_MIN, topo.world());
     if (all_ok == 0 || mapped == MAP_FAILED) {
@@ -235,46 +244,53 @@ class NodeShmP2PChannel {
 
   // Round-robin waits for all listed peer receives without head-of-line blocking,
   // copies each payload into `dst_base + span.elem_offset`, and releases `done_seq`.
+  // Processes spans in chunks of up to `kMaxRanks` so callers with > kMaxRanks spans
+  // never overflow the fixed stack arrays.
   template <typename T>
   void wait_and_copy_recvs(const std::vector<ShmP2PRecvSpan> &spans, T *dst_base) noexcept {
     const std::size_t n = spans.size();
     if (n == 0) {
       return;
     }
-    // Small stack bitmask/array of remaining indices (at most kMaxRanks peers).
-    std::uint8_t done_flag[kMaxRanks];
-    std::uint64_t want_seq[kMaxRanks];
-    for (std::size_t i = 0; i < n; ++i) {
-      done_flag[i] = 0;
-      const int p = spans[i].peer;
-      const std::uint64_t nxt = recv_seq_[static_cast<std::size_t>(p)] + 1u;
-      recv_seq_[static_cast<std::size_t>(p)] = nxt;
-      want_seq[i] = nxt;
-    }
-
-    std::size_t remaining = n;
-    unsigned idle_spins = 0;
-    while (remaining > 0) {
-      bool progressed = false;
-      for (std::size_t i = 0; i < n; ++i) {
-        if (done_flag[i]) {
-          continue;
-        }
-        const ShmP2PRecvSpan &sp = spans[i];
-        PeerCtrl &c = ctrl_at(sp.peer, my_rank_);
-        if (c.ready_seq.load(std::memory_order_acquire) >= want_seq[i]) {
-          const std::size_t nbytes = sp.elem_count * sizeof(T);
-          std::memcpy(dst_base + sp.elem_offset, slot_ptr(sp.peer, my_rank_, want_seq[i]), nbytes);
-          c.done_seq.store(want_seq[i], std::memory_order_release);
-          done_flag[i] = 1;
-          --remaining;
-          progressed = true;
-        }
+    for (std::size_t base = 0; base < n; base += static_cast<std::size_t>(kMaxRanks)) {
+      const std::size_t chunk =
+          std::min<std::size_t>(static_cast<std::size_t>(kMaxRanks), n - base);
+      std::uint8_t done_flag[kMaxRanks];
+      std::uint64_t want_seq[kMaxRanks];
+      for (std::size_t i = 0; i < chunk; ++i) {
+        done_flag[i] = 0;
+        const int p = spans[base + i].peer;
+        const std::uint64_t nxt = recv_seq_[static_cast<std::size_t>(p)] + 1u;
+        recv_seq_[static_cast<std::size_t>(p)] = nxt;
+        want_seq[i] = nxt;
       }
-      if (!progressed && remaining > 0) {
-        pause_or_yield(idle_spins);
-      } else {
-        idle_spins = 0;
+
+      // Spin/yield round-robin across ready_seq until every peer in this chunk completes.
+      std::size_t remaining = chunk;
+      unsigned idle_spins = 0;
+      while (remaining > 0) {
+        bool progressed = false;
+        for (std::size_t i = 0; i < chunk; ++i) {
+          if (done_flag[i]) {
+            continue;
+          }
+          const ShmP2PRecvSpan &sp = spans[base + i];
+          PeerCtrl &c = ctrl_at(sp.peer, my_rank_);
+          if (c.ready_seq.load(std::memory_order_acquire) >= want_seq[i]) {
+            const std::size_t nbytes = sp.elem_count * sizeof(T);
+            std::memcpy(dst_base + sp.elem_offset, slot_ptr(sp.peer, my_rank_, want_seq[i]),
+                        nbytes);
+            c.done_seq.store(want_seq[i], std::memory_order_release);
+            done_flag[i] = 1;
+            --remaining;
+            progressed = true;
+          }
+        }
+        if (!progressed && remaining > 0) {
+          pause_or_yield(idle_spins);
+        } else {
+          idle_spins = 0;
+        }
       }
     }
   }
@@ -317,9 +333,8 @@ class NodeShmP2PChannel {
   }
 
   inline std::uint8_t *slot_ptr(int src, int dst, std::uint64_t seq) noexcept {
-    const std::size_t pair_idx =
-        static_cast<std::size_t>(src) * static_cast<std::size_t>(nranks_) +
-        static_cast<std::size_t>(dst);
+    const std::size_t pair_idx = static_cast<std::size_t>(src) * static_cast<std::size_t>(nranks_) +
+                                 static_cast<std::size_t>(dst);
     const std::size_t slot_idx = pair_idx * kNumSlots + static_cast<std::size_t>(seq & 1u);
     return data_base_ + slot_idx * slot_bytes_;
   }

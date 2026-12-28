@@ -143,6 +143,9 @@ void MarkRTFieldsDirty(void) {
 int ReturnKdissH2IDirty(void) const {
   return kdissH2IDirty;
 }
+int ReturnKdissH2IActiveNonZero(void) const {
+  return kdissH2IActiveNonZero;
+}
 int ReturnOldKdissH2IDirty(void) const {
   return OldKdissH2IDirty;
 }

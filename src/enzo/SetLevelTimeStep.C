@@ -83,12 +83,13 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
         }
       }
       const int nloc = static_cast<int>(local_grids.size());
+      // Memoize level-wide unit conversions and cosmology expansion once across local grids.
       enzo::hydro::LevelTimeStepCache lvl_cache{};
       if (nloc > 0) {
         lvl_cache.time = local_grids[0]->ReturnTime();
         if (GetUnits(&lvl_cache.density_units, &lvl_cache.length_units,
-                     &lvl_cache.temperature_units, &lvl_cache.time_units,
-                     &lvl_cache.velocity_units, lvl_cache.time) == SUCCESS) {
+                     &lvl_cache.temperature_units, &lvl_cache.time_units, &lvl_cache.velocity_units,
+                     lvl_cache.time) == SUCCESS) {
           bool cosmo_ok = true;
           if (ComovingCoordinates) {
             if (CosmologyComputeExpansionFactor(lvl_cache.time, &lvl_cache.a, &lvl_cache.dadt) ==

@@ -401,6 +401,9 @@ class RTLoadBalanceOverlay {
   std::vector<int> tier1_shm_slot_by_fid_;
   std::vector<std::vector<grid *>> tier1_sm_pool_;
   bool tier1_shm_active_ = false;
+  std::size_t tier1_shm_max_fields_ = 0;
+  std::size_t tier1_shm_max_setup_fields_ = 0;
+  std::size_t tier1_shm_max_td_fields_ = 0;
   int cached_shm_avail_ = -1;
   NodeSharedArena cpu_node_arena_;
   NodeSharedArena tier1_shm_arena_;
@@ -409,6 +412,15 @@ class RTLoadBalanceOverlay {
   RTRankTimingSample pending_kalman_send_sample_{};
   std::vector<RTRankTimingSample> pending_kalman_samples_;
 #endif
+  struct SparseSegEntry {
+    std::int32_t fid = 0;
+    std::uint32_t pack = 0;
+  };
+
+  std::vector<SparseSegEntry> loc_sparse_seg_;
+  std::vector<SparseSegEntry> glb_sparse_seg_;
+  std::vector<int> seg_cnts_;
+  std::vector<int> seg_displs_;
   double measured_overlay_overhead_sec_ = 0.0;
   double last_setup_wall_sec_ = 0.0;
 };

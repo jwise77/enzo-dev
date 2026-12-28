@@ -66,7 +66,8 @@ std::size_t host_pool_max_cached_bytes() noexcept {
         return static_cast<std::size_t>(mb) * kMiB;
       }
     }
-#if defined(__linux__) && !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY))
+#if defined(__linux__) && \
+    !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY))
     const long pages = sysconf(_SC_PHYS_PAGES);
     const long psize = sysconf(_SC_PAGE_SIZE);
     if (pages > 0 && psize > 0) {

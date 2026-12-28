@@ -57,7 +57,7 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
   OldTime = Time;
 #ifdef TRANSFER
   OldRTFieldsDirty = (HasRadiation || RTFieldsDirty) ? TRUE : FALSE;
-  OldKdissH2IDirty = kdissH2IDirty;
+  OldKdissH2IDirty = (kdissH2IDirty || kdissH2IActiveNonZero) ? TRUE : FALSE;
 #endif
 
   /* Return if this doesn't concern us. */
@@ -393,7 +393,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
         g->OldTime = g->Time;
 #ifdef TRANSFER
         g->OldRTFieldsDirty = (g->HasRadiation || g->RTFieldsDirty) ? TRUE : FALSE;
-        g->OldKdissH2IDirty = g->kdissH2IDirty;
+        g->OldKdissH2IDirty = (g->kdissH2IDirty || g->kdissH2IActiveNonZero) ? TRUE : FALSE;
 #endif
         if (g->ProcessorNumber != MyProcessorNumber) {
           continue;
@@ -407,17 +407,17 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
             ENZO_FAIL("BaryonField missing.\n");
           }
         }
+        // Prepare OldBaryonSlab serially on host thread and queue contiguous or per-field spans.
         g->EnsureOldBaryonSlab(g->NumberOfBaryonFields, size);
         g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
         g->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
         if (g->NumberOfBaryonFields > 0) {
           if (g->BaryonSlab_ != NULL && g->OldBaryonSlab_ != NULL &&
-              g->BaryonFieldStride_ == g->OldBaryonFieldStride_ &&
-              g->BaryonFieldStride_ >= size) {
-            spans.push_back(HostCopySpan{
-                g->OldBaryonSlab_, g->BaryonSlab_,
-                static_cast<std::size_t>(g->NumberOfBaryonFields) *
-                    static_cast<std::size_t>(g->BaryonFieldStride_) * sizeof(Real)});
+              g->BaryonFieldStride_ == g->OldBaryonFieldStride_ && g->BaryonFieldStride_ >= size) {
+            spans.push_back(HostCopySpan{g->OldBaryonSlab_, g->BaryonSlab_,
+                                         static_cast<std::size_t>(g->NumberOfBaryonFields) *
+                                             static_cast<std::size_t>(g->BaryonFieldStride_) *
+                                             sizeof(Real)});
           } else {
             const std::size_t fbytes = static_cast<std::size_t>(size) * sizeof(Real);
             for (int f = 0; f < g->NumberOfBaryonFields; ++f) {
@@ -425,6 +425,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
             }
           }
         }
+        // Queue OldAccelerationField copy spans whenever gravity sources are active.
         if (copy_old_accel && any_grav && g->NumberOfBaryonFields > 0) {
           for (int f = 0; f < g->GridRank; ++f) {
             if (g->AccelerationField[f] == NULL) {
@@ -436,10 +437,10 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
           g->RequireOnHost(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
           if (g->AccelSlab_ != NULL && g->OldAccelSlab_ != NULL &&
               g->AccelFieldStride_ == g->OldAccelFieldStride_ && g->AccelFieldStride_ >= size) {
-            spans.push_back(HostCopySpan{
-                g->OldAccelSlab_, g->AccelSlab_,
-                static_cast<std::size_t>(g->GridRank) *
-                    static_cast<std::size_t>(g->AccelFieldStride_) * sizeof(Real)});
+            spans.push_back(HostCopySpan{g->OldAccelSlab_, g->AccelSlab_,
+                                         static_cast<std::size_t>(g->GridRank) *
+                                             static_cast<std::size_t>(g->AccelFieldStride_) *
+                                             sizeof(Real)});
           } else {
             const std::size_t fbytes = static_cast<std::size_t>(size) * sizeof(Real);
             for (int f = 0; f < g->GridRank; ++f) {
@@ -450,6 +451,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
         }
       }
 
+      // Stream all queued baryon and acceleration memcpy spans in parallel across threads.
       const std::size_t nspans = spans.size();
       const HostCopySpan *const spans_ptr = spans.data();
       const int copy_nt = enzo::min(nt, static_cast<int>(nspans));

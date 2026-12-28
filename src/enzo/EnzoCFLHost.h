@@ -192,6 +192,7 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
           }
         }
       }
+      // Cold diagnostic path: emit per-cell NaN report matching legacy Fortran calc_dt output.
       if (any_nan) {
         for (int k = k1; k <= k2; ++k) {
           const std::size_t slice = static_cast<std::size_t>(k) * plane;
@@ -200,7 +201,8 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
             for (int i = i1; i <= i2; ++i) {
               const std::size_t idx = row + static_cast<std::size_t>(i);
               if (d[idx] != d[idx] || p[idx] != p[idx]) {
-                enzo::print(stdout, "calc_dt {} {} {} {} {}\n", d[idx], p[idx], i + 1, j + 1, k + 1);
+                enzo::print(stdout, "calc_dt {} {} {} {} {}\n", d[idx], p[idx], i + 1, j + 1,
+                            k + 1);
               }
             }
           }
@@ -211,6 +213,7 @@ inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2,
       }
       return;
     }
+    // General path for non-uniform grids, split hydro schemes, or pressure-free runs.
     for (int k = k1; k <= k2; ++k) {
       const std::size_t slice = static_cast<std::size_t>(k) * plane;
       for (int j = j1; j <= j2; ++j) {

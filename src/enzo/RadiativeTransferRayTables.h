@@ -355,10 +355,8 @@ ENZO_RT_INLINE enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
     const float r = (z - kf * kLn2Hi) - kf * kLn2Lo;
     const float p =
         1.0f +
-        r * (1.0f +
-             r * (0.5f +
-                  r * (0.16666667f +
-                       r * (0.041666668f + r * (0.008333334f + r * 0.0013888889f)))));
+        r * (1.0f + r * (0.5f + r * (0.16666667f +
+                                     r * (0.041666668f + r * (0.008333334f + r * 0.0013888889f)))));
     const std::uint32_t scale_bits = static_cast<std::uint32_t>(127 + k) << 23;
     float scale = 0.0f;
     std::memcpy(&scale, &scale_bits, sizeof(float));

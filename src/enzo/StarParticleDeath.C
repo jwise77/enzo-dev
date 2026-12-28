@@ -104,11 +104,10 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
     } else {
       // Surviving active star (may have transitioned PopIII -> BlackHole or advanced binary stage
       // / NSBinary inside HitEndpoint).
-      const bool summary_changed =
-          (static_cast<int>(s.ReturnType()) != orig_type) ||
-          (s.ReturnLifetime() != orig_life) ||
-          ((pre_mass_msun > static_cast<Real>(1.0e-9)) !=
-           (s.ReturnMass() > static_cast<Real>(1.0e-9)));
+      const bool summary_changed = (static_cast<int>(s.ReturnType()) != orig_type) ||
+                                   (s.ReturnLifetime() != orig_life) ||
+                                   ((pre_mass_msun > static_cast<Real>(1.0e-9)) !=
+                                    (s.ReturnMass() > static_cast<Real>(1.0e-9)));
       if (summary_changed) {
         table.mark_local_summary_mutated();
       }

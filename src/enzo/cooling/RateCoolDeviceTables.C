@@ -145,6 +145,9 @@ HostPacked9SpCache &host_packed_cache() noexcept {
   return c;
 }
 
+// Populates or reuses the thread-safe AoS 9-species cooling (`cool_9sp`) and chemistry
+// (`chem_9sp`) host lookup tables indexed by temperature bin, attaching read-only
+// pointers onto `hv` when all required RateData/CoolData tables are non-null.
 void attach_host_packed_9sp(RateCoolTableView &hv) {
   const TableFingerprint cur_fp = capture_fingerprint();
   const int nr = cur_fp.nratec;
@@ -168,6 +171,7 @@ void attach_host_packed_9sp(RateCoolTableView &hv) {
     hc.cool_9sp.assign(un * static_cast<std::size_t>(kPackedCool9SpStride), Real(0.0));
     hc.chem_9sp.assign(un * static_cast<std::size_t>(kPackedChem9SpStride), Real(0.0));
     for (int i = 0; i < nr; ++i) {
+      // Pack 18 primordial cooling/photoelectric entries into AoS cool_9sp[i].
       Real *co = hc.cool_9sp.data() +
                  static_cast<std::size_t>(i) * static_cast<std::size_t>(kPackedCool9SpStride);
       co[0] = hv.ceHI[i];
@@ -189,6 +193,7 @@ void attach_host_packed_9sp(RateCoolTableView &hv) {
       co[16] = hv.gael[i];
       co[17] = hv.gphdl[i];
 
+      // Pack 29 9-species chemistry rate entries (k1..k22, ncr*, k13dd[0..6]) into AoS chem_9sp[i].
       Real *ch = hc.chem_9sp.data() +
                  static_cast<std::size_t>(i) * static_cast<std::size_t>(kPackedChem9SpStride);
       ch[0] = hv.k1[i];
@@ -1146,6 +1151,7 @@ void run_solve_rate_cool_batch_cpu_ranked(const RateCoolTableView &tv,
       have_gc = false;
     }
   }
+  // Dispatch 32-cell segments dynamically across OpenMP threads to balance stiff cells.
   const std::size_t total_segs = seg_offsets[n_items];
   if (total_segs == 0) {
     return;

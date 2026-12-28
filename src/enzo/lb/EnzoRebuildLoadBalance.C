@@ -167,62 +167,21 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
     return;
   }
 
-  // Cache per-level local owned memory bytes keyed on O(1) (LevelArray[l], topology_epoch,
-  // store_layout_epoch) with fallback to (grid_count, instance_id_hash) when store is inactive.
-  static std::array<const LevelHierarchyEntry *, MAX_DEPTH_OF_HIERARCHY> s_lvl_head{};
-  static std::array<std::uint64_t, MAX_DEPTH_OF_HIERARCHY> s_lvl_topo_ep{};
-  static std::array<std::uint64_t, MAX_DEPTH_OF_HIERARCHY> s_lvl_store_ep{};
-  static std::array<int, MAX_DEPTH_OF_HIERARCHY> s_lvl_count{};
-  static std::array<std::uint64_t, MAX_DEPTH_OF_HIERARCHY> s_lvl_id_hash{};
-  static std::array<double, MAX_DEPTH_OF_HIERARCHY> s_lvl_my_mem{};
-  const auto &pstore = enzo::particles::RankParticleStore::instance();
-  const std::uint64_t cur_store_ep = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0ull;
+  // Sum live mesh and particle memory across locally owned grids on coarse levels 0..max_coarse_level.
+  // Computed directly each call (zero function-static cache) so particle migration, star formation,
+  // and on-demand field allocations are always reflected accurately.
   const double part_bytes = static_cast<double>(PerParticleStoreBytes());
   double my_mem = 0.0;
   for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    const std::size_t lu = static_cast<std::size_t>(l);
-    const std::uint64_t cur_topo_ep = enzo::mpi::level_topology_epoch(l);
-    if (l < max_coarse_level && cur_store_ep > 0ull && s_lvl_head[lu] == LevelArray[l] &&
-        s_lvl_topo_ep[lu] == cur_topo_ep && s_lvl_store_ep[lu] == cur_store_ep) {
-      my_mem += s_lvl_my_mem[lu];
-      continue;
-    }
-    int lvl_count = 0;
-    std::uint64_t id_hash = 14695981039346656037ull;
-    if (cur_store_ep == 0ull || l < max_coarse_level) {
-      for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr;
-           tmp = tmp->NextGridThisLevel) {
-        grid *g = tmp->GridData;
-        ++lvl_count;
-        const std::uint64_t gid = (g != nullptr) ? g->GetGridInstanceID() : 0ull;
-        id_hash ^= gid;
-        id_hash *= 1099511628211ull;
-      }
-      if (l < max_coarse_level && s_lvl_head[lu] == LevelArray[l] && s_lvl_count[lu] == lvl_count &&
-          s_lvl_id_hash[lu] == id_hash) {
-        s_lvl_topo_ep[lu] = cur_topo_ep;
-        s_lvl_store_ep[lu] = cur_store_ep;
-        my_mem += s_lvl_my_mem[lu];
-        continue;
-      }
-    }
-    double lvl_mem = 0.0;
     for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
       grid *g = tmp->GridData;
       if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
         continue;
       }
-      lvl_mem += EstimateLiveGridMeshBytes(g);
+      my_mem += EstimateLiveGridMeshBytes(g);
       const int np = std::max<int>(0, g->ReturnNumberOfParticles());
-      lvl_mem += static_cast<double>(np) * part_bytes;
+      my_mem += static_cast<double>(np) * part_bytes;
     }
-    s_lvl_head[lu] = LevelArray[l];
-    s_lvl_topo_ep[lu] = cur_topo_ep;
-    s_lvl_store_ep[lu] = cur_store_ep;
-    s_lvl_count[lu] = lvl_count;
-    s_lvl_id_hash[lu] = id_hash;
-    s_lvl_my_mem[lu] = lvl_mem;
-    my_mem += lvl_mem;
   }
   // Symmetrically exchange rank byte totals and sum them into node-level totals.
 #ifdef USE_MPI
@@ -310,6 +269,7 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
     });
   }
 
+  // Locate covering subgrid via sorted-X interval binary search when no chaining mesh exists.
   auto locate_covering_sg = [&](const Coord pos[3]) -> int {
     if (num_subgrids <= 32 || chaining_mesh == nullptr || ptr_to_sg == nullptr) {
       if (!x_sorted.empty()) {
@@ -1755,6 +1715,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     const int nthr_old =
         (n_loc_old >= 8 && enzo_omp::max_threads() > 1) ? enzo_omp::max_threads() : 1;
     if (nthr_old == 1) {
+      // Serial path for small old-grid counts: accumulate directly into local_dyn.
       for (int oi = 0; oi < n_loc_old; ++oi) {
         grid *og = local_old_grids[static_cast<std::size_t>(oi)];
         int orank = rank_ndim;
@@ -1790,6 +1751,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
         delete[] sib_list.GridList;
       }
     } else {
+      // Parallel OpenMP overlap collection into per-old-grid hit lists, merged deterministically.
       std::vector<std::vector<OldOverlapHit>> per_old_hits(static_cast<std::size_t>(n_loc_old));
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(nthr_old) schedule(dynamic, 4)

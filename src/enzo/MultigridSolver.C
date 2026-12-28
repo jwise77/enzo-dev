@@ -1254,6 +1254,7 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
 
+  // Contract 9 fine (y, z) rows with unit-stride SIMD into L1 stack buffer row_yz.
   constexpr int kMaxStackRow = 1024;
   if (sd1 <= kMaxStackRow) {
     alignas(64) Real row_yz[kMaxStackRow];
@@ -1324,6 +1325,7 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
         const int i1 = 2 * ii;
         dst[dbase + ii] = c0 * row_yz[i1] + c1 * (row_yz[i1 - 1] + row_yz[i1 + 1]);
       }
+      // General non-2x refinement ratio fallback along x using pre-contracted row_yz.
     } else {
 #if defined(__clang__)
 #pragma clang loop vectorize(disable)
@@ -1345,6 +1347,7 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
     return;
   }
 
+  // Large-grid fallback (sd1 > kMaxStackRow) when L1 stack row cannot hold the x-line.
   for (int ii = 1; ii < dd1 - 1; ii++) {
     const Real x = Real(ii) * fact1 + Real(0.5);
     const int i1 = static_cast<int>(x);
@@ -1437,6 +1440,7 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
   const int s10 = s00 + splane;
   const int s11 = s01 + splane;
 
+  // Contract 4 coarse (y, z) rows with unit-stride SIMD into L1 stack buffer row_yz.
   constexpr int kMaxStackRow = 1024;
   if (sd1 <= kMaxStackRow) {
     alignas(64) Real row_yz[kMaxStackRow];
@@ -1455,6 +1459,7 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
       row_yz[i] = w00 * r00[i] + w01 * r01[i] + w10 * r10[i] + w11 * r11[i];
     }
 
+    // 2x prolongation fast path: AVX-512 interleaved midpoint+copy update into fine row.
     if (dd1 == 2 * sd1 - 1 && sd1 >= 2) {
       dst[dbase] += row_yz[0] * Real(0.9999) + row_yz[1] * Real(0.0001);
       int m = 0;
@@ -1486,6 +1491,7 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
       return;
     }
 
+    // General non-2x refinement ratio fallback along x using pre-contracted row_yz.
 #if defined(__clang__)
 #pragma clang loop vectorize(disable)
 #endif
@@ -1530,6 +1536,7 @@ inline void mg_rbgs_row_host(enzo::RestrictPtr<Real> sol, enzo::RestrictPtr<cons
       s = _mm512_fnmadd_ps(vh3, _mm512_loadu_ps(&rhs[idx]), s);
       _mm512_mask_storeu_ps(&sol[idx], kmask, _mm512_mul_ps(vcoef3, s));
     }
+    // Masked scalar-tail vector update for trailing < 16 interior cells.
     const int rem = (d1 - 1) - ii;
     if (rem > 0) {
       const __mmask16 tmask = kmask & static_cast<__mmask16>((1u << rem) - 1u);
@@ -1579,6 +1586,7 @@ inline void mg_rbgs_fused2_row_host(enzo::RestrictPtr<Real> sol, enzo::RestrictP
       const __m512 vnew_k = _mm512_mul_ps(vcoef3, sk);
       _mm512_mask_storeu_ps(&sol[ik], kmask, vnew_k);
 
+      // Forward freshly updated vnew_k directly in register to plane k - 1 black cells.
       const int ikm1 = base_km1 + ii;
       __m512 sm = _mm512_add_ps(_mm512_loadu_ps(&sol[ikm1 - 1]), _mm512_loadu_ps(&sol[ikm1 + 1]));
       sm = _mm512_add_ps(sm, _mm512_loadu_ps(&sol[ikm1 - d1]));
@@ -1588,6 +1596,7 @@ inline void mg_rbgs_fused2_row_host(enzo::RestrictPtr<Real> sol, enzo::RestrictP
       sm = _mm512_fnmadd_ps(vh3, _mm512_loadu_ps(&rhs[ikm1]), sm);
       _mm512_mask_storeu_ps(&sol[ikm1], kmask, _mm512_mul_ps(vcoef3, sm));
     }
+    // Masked scalar-tail vector update for trailing < 16 interior cells.
     const int rem = (d1 - 1) - ii;
     if (rem > 0) {
       const __mmask16 tmask = kmask & static_cast<__mmask16>((1u << rem) - 1u);

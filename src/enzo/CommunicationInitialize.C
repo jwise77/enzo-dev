@@ -195,9 +195,10 @@ int CommunicationInitialize(int *argc, char **argv[]) {
                 enzo::mpi::Topology::instance().node_size());
 #ifdef __linux__
     if (ucx_xpmem_guarded) {
-      enzo::print("MPI_Init: Guarded UCX_TLS={} (excluding leaky /dev/xpmem VMA cache; "
-                  "set ENZO_ALLOW_UCX_XPMEM=1 to disable)\n",
-                  guarded_ucx_tls);
+      enzo::print(
+          "MPI_Init: Guarded UCX_TLS={} (excluding leaky /dev/xpmem VMA cache; "
+          "set ENZO_ALLOW_UCX_XPMEM=1 to disable)\n",
+          guarded_ucx_tls);
     }
 #endif
   }

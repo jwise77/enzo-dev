@@ -256,8 +256,7 @@ class AsyncRTTermBackend {
 
   inline GroupPhotonList *shm_ring_slots(int dst_nr, int src_nr) const noexcept {
     char *base = peer_rx_base_[static_cast<std::size_t>(dst_nr)] +
-                 static_cast<std::size_t>(src_nr) * shm_ring_stride_bytes_ +
-                 sizeof(ShmSpscRingHdr);
+                 static_cast<std::size_t>(src_nr) * shm_ring_stride_bytes_ + sizeof(ShmSpscRingHdr);
     return reinterpret_cast<GroupPhotonList *>(base);
   }
 
@@ -303,19 +302,24 @@ class AsyncRTTermBackend {
     // to Linux POSIX /dev/shm (shm_open + mmap + immediate shm_unlink after
     // node barrier) when MPI_Win_allocate_shared is unsupported or node_comm
     // was grouped by hostname (e.g. OpenMPI 4.1.x + osc/ucx).
-    const bool has_posix_shm =
+    int local_posix_shm =
 #ifdef __linux__
-        (access("/dev/shm", R_OK | W_OK | X_OK) == 0);
+        (access("/dev/shm", R_OK | W_OK | X_OK) == 0) ? 1 : 0;
 #else
-        false;
+        0;
 #endif
-    const bool want_shm =
-        (topo.node_comm_is_shared() || has_posix_shm) && node_size_ > 1 &&
-        (use_hier_term_ || leader_size_ == 1);
+    int node_posix_shm = local_posix_shm;
+    if (topo.node_comm() != MPI_COMM_NULL && node_size_ > 1) {
+      MPI_Allreduce(&local_posix_shm, &node_posix_shm, 1, MPI_INT, MPI_MIN, topo.node_comm());
+    }
+    const bool has_posix_shm = (node_posix_shm != 0);
+    const bool want_shm = (topo.node_comm_is_shared() || has_posix_shm) && node_size_ > 1 &&
+                          (use_hier_term_ || leader_size_ == 1);
     int win_ok = (use_hier_term_ && node_size_ == 1) ? 1 : 0;
     void *base_ptr = nullptr;
     const std::size_t term_total_bytes =
         sizeof(ShmTermHeader) + static_cast<std::size_t>(node_size_) * sizeof(ShmTermSlot);
+    // Try MPI_Win_allocate_shared first on shared node_comm before POSIX /dev/shm fallback.
     if (want_shm && topo.node_comm() != MPI_COMM_NULL) {
       if (topo.node_comm_is_shared()) {
         const MPI_Aint alloc_bytes =
@@ -345,6 +349,7 @@ class AsyncRTTermBackend {
         }
       }
 #ifdef __linux__
+      // Fallback: POSIX /dev/shm mmap when MPI_Win_allocate_shared is unavailable or unsupported.
       if (win_ok == 0 && has_posix_shm) {
         if (shm_win_ != MPI_WIN_NULL) {
           if (win_locked_) {
@@ -367,8 +372,7 @@ class AsyncRTTermBackend {
           shm_unlink(shm_name);
           fd = shm_open(shm_name, O_CREAT | O_RDWR | O_EXCL, 0600);
           if (fd >= 0 && ftruncate(fd, static_cast<off_t>(term_total_bytes)) == 0) {
-            mapped =
-                mmap(nullptr, term_total_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            mapped = mmap(nullptr, term_total_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
             if (mapped != MAP_FAILED) {
               std::memset(mapped, 0, term_total_bytes);
               create_ok = 1;
@@ -379,12 +383,12 @@ class AsyncRTTermBackend {
           }
         }
         MPI_Bcast(&create_ok, 1, MPI_INT, 0, topo.node_comm());
+        // Non-root node ranks open and mmap the shared termination block before rank 0 unlinks it.
         int local_map_ok = (node_rank_ == 0) ? create_ok : 0;
         if (create_ok != 0 && node_rank_ != 0) {
           fd = shm_open(shm_name, O_RDWR, 0600);
           if (fd >= 0) {
-            mapped =
-                mmap(nullptr, term_total_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            mapped = mmap(nullptr, term_total_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
             close(fd);
             if (mapped != MAP_FAILED) {
               local_map_ok = 1;
@@ -408,6 +412,7 @@ class AsyncRTTermBackend {
       }
 #endif
     }
+    // Activate SHM node termination only when every rank on MPI_COMM_WORLD succeeded.
     int all_ok = win_ok;
     MPI_Allreduce(&win_ok, &all_ok, 1, MPI_INT, MPI_MIN, topo.world());
     if (all_ok != 0 && want_shm) {
@@ -482,7 +487,8 @@ class AsyncRTTermBackend {
         }
       }
 #ifdef __linux__
-      if (pkt_ok == 0 && access("/dev/shm", R_OK | W_OK | X_OK) == 0) {
+      // Fallback: allocate lock-free SPSC photon rings in POSIX /dev/shm when MPI_Win fails.
+      if (pkt_ok == 0 && has_posix_shm) {
         if (shm_pkt_win_ != MPI_WIN_NULL) {
           if (pkt_win_locked_) {
             MPI_Win_unlock_all(shm_pkt_win_);
@@ -514,6 +520,7 @@ class AsyncRTTermBackend {
           }
         }
         MPI_Bcast(&create_ok, 1, MPI_INT, 0, topo.node_comm());
+        // Non-root node ranks open and mmap the shared photon ring before rank 0 unlinks it.
         int local_map_ok = (node_rank_ == 0) ? create_ok : 0;
         if (create_ok != 0 && node_rank_ != 0) {
           const int fd = shm_open(shm_name, O_RDWR, 0600);
@@ -550,6 +557,7 @@ class AsyncRTTermBackend {
         }
       }
 #endif
+      // Enable the intra-node SPSC photon ring only if every rank on the node succeeded.
       int node_pkt_ok = pkt_ok;
       MPI_Allreduce(&pkt_ok, &node_pkt_ok, 1, MPI_INT, MPI_MIN, topo.node_comm());
       if (node_pkt_ok != 0) {
@@ -616,6 +624,7 @@ class AsyncRTTermBackend {
     shm_pkt_win_ = MPI_WIN_NULL;
     shm_win_ = MPI_WIN_NULL;
 #ifdef __linux__
+    // Unmap POSIX /dev/shm fallback regions and clear all host-side tracking state.
     if (pkt_posix_mmap_ != nullptr) {
       munmap(pkt_posix_mmap_, pkt_posix_bytes_);
       pkt_posix_mmap_ = nullptr;
@@ -797,6 +806,7 @@ class PhotonAsyncSession {
       std::size_t off = 0;
       const int dst_nr = use_shm_ring_ ? backend_->world_to_node_rank(dst) : -1;
       if (dst_nr >= 0) {
+        // Fast path: push as many packets as fit into peer's lock-free SPSC /dev/shm ring.
         auto *hdr = backend_->shm_ring_hdr(dst_nr, backend_->node_rank_);
         GroupPhotonList *slots = backend_->shm_ring_slots(dst_nr, backend_->node_rank_);
         const std::int64_t cap = backend_->shm_ring_cap_;
@@ -825,6 +835,7 @@ class PhotonAsyncSession {
           continue;
         }
       }
+      // Inter-node peers or intra-node ring overflow: transmit via non-blocking MPI_Isend.
       if (off == 0 && vec.size() <= kMaxPacketsPerSend) {
         std::vector<GroupPhotonList> send_buf = pop_send_buf();
         send_buf.swap(vec);
@@ -931,6 +942,7 @@ class PhotonAsyncSession {
         total_recvd += shm_got;
       }
     }
+    // Probe MPI only for inter-node jobs or when intra-node SHM overflow sends are in flight.
     const bool need_mpi_probe =
         !use_shm_ring_ || (backend_->leader_size_ > 1) ||
         (detail::shm_atomic_load_acquire(backend_->shm_hdr_->mpi_overflow_sends) !=
@@ -1167,6 +1179,7 @@ class PhotonAsyncSession {
           ENZO_FAIL("PhotonAsyncSession: MPI_Test on leader Iallreduce failed.\n");
         }
       }
+      // Broadcast global leader sum back to intra-node peers via SHM or MPI_Ibcast.
       if (done) {
         if (use_shm) {
           for (int k = 0; k < 3; ++k) {
@@ -1254,6 +1267,7 @@ class PhotonAsyncSession {
         launch_leader_exchange();
       }
     } else if (use_hier || use_p2p) {
+      // Hierarchical MPI_Ireduce on node_comm or direct leader exchange when node_size == 1.
       if (backend_->node_size_ == 1) {
         for (int k = 0; k < 3; ++k) {
           node_counts_[k] = send_counts_[k];

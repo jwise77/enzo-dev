@@ -78,16 +78,17 @@ Real max_abs_contiguous(int n, enzo::RestrictPtr<const Real> data) noexcept {
 #if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
 __attribute__((noinline, min_vector_width(512)))
 #endif
-Real cfl_ppm_dual_h2_row(
-    int nx, enzo::RestrictPtr<const Real> dens, enzo::RestrictPtr<const Real> ge,
-    enzo::RestrictPtr<const Real> u, enzo::RestrictPtr<const Real> v,
-    enzo::RestrictPtr<const Real> w, enzo::RestrictPtr<const Real> de,
-    enzo::RestrictPtr<const Real> hi, enzo::RestrictPtr<const Real> hii,
-    enzo::RestrictPtr<const Real> he1, enzo::RestrictPtr<const Real> he2,
-    enzo::RestrictPtr<const Real> he3, enzo::RestrictPtr<const Real> h2i,
-    enzo::RestrictPtr<const Real> h2ii, Real gamma_v, Real gm1, Real inv_gm1, Real tiny_v,
-    Real temp_units, Real vgx, Real vgy, Real vgz, Real inv_dx, Real inv_dy, Real inv_dz,
-    Real inv_dsum, int &any_nan) noexcept {
+Real cfl_ppm_dual_h2_row(int nx, enzo::RestrictPtr<const Real> dens,
+                         enzo::RestrictPtr<const Real> ge, enzo::RestrictPtr<const Real> u,
+                         enzo::RestrictPtr<const Real> v, enzo::RestrictPtr<const Real> w,
+                         enzo::RestrictPtr<const Real> de, enzo::RestrictPtr<const Real> hi,
+                         enzo::RestrictPtr<const Real> hii, enzo::RestrictPtr<const Real> he1,
+                         enzo::RestrictPtr<const Real> he2, enzo::RestrictPtr<const Real> he3,
+                         enzo::RestrictPtr<const Real> h2i, enzo::RestrictPtr<const Real> h2ii,
+                         Real gamma_v, Real gm1, Real inv_gm1, Real tiny_v, Real temp_units,
+                         Real vgx, Real vgy, Real vgz, Real inv_dx, Real inv_dy, Real inv_dz,
+                         Real inv_dsum, int &any_nan) noexcept {
+  // Pass 1: Vectorized rigid-rotor H2 evaluation (gh2_inv = 2.5), flagging warm H2 cells.
   Real row_max = Real(0.0);
   int any_vib = 0;
   int row_nan = 0;
@@ -115,6 +116,7 @@ Real cfl_ppm_dual_h2_row(
       row_max = rate;
     }
   }
+  // Pass 2: Re-evaluate row max with full H2 rovibrational gamma1 via EnzoEOS when needed.
   if (any_vib) {
     row_max = Real(0.0);
     for (int i = 0; i < nx; ++i) {
@@ -126,17 +128,7 @@ Real cfl_ppm_dual_h2_row(
       const Real nd_raw = Real(0.25) * (he1[i] + he2[i] + he3[i]) + hi[i] + hii[i] + de[i];
       const Real nd = (nd_raw == Real(0.0)) ? tiny_v : nd_raw;
       const Real nh2 = Real(0.5) * (h2i[i] + h2ii[i]);
-      Real gh2_inv = Real(2.5);
-      if (nh2 > Real(1.0e-3) * nd) {
-        const Real temp = enzo::max(temp_units * p / (nd + nh2), Real(1.0));
-        const Real x = Real(6100.0) / temp;
-        if (x < Real(10.0)) {
-          const Real ex = enzo::exp(x);
-          const Real exm1 = ex - Real(1.0);
-          gh2_inv = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / (exm1 * exm1));
-        }
-      }
-      const Real gamma1_m1 = (nh2 + nd) / (nh2 * gh2_inv + nd * inv_gm1);
+      const Real gamma1_m1 = enzo::eos::compute_h2_gamma1_m1(p, nd, nh2, inv_gm1, temp_units);
       const Real p_eff = p * (gamma1_m1 * inv_gm1);
       if (p_eff != p_eff) {
         row_nan = 1;
@@ -160,11 +152,12 @@ Real cfl_ppm_dual_h2_row(
 #if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
 __attribute__((noinline, min_vector_width(512)))
 #endif
-Real cfl_ppm_dual_ideal_row(
-    int nx, enzo::RestrictPtr<const Real> dens, enzo::RestrictPtr<const Real> ge,
-    enzo::RestrictPtr<const Real> u, enzo::RestrictPtr<const Real> v,
-    enzo::RestrictPtr<const Real> w, Real gamma_v, Real gm1, Real tiny_v, Real vgx, Real vgy,
-    Real vgz, Real inv_dx, Real inv_dy, Real inv_dz, Real inv_dsum, int &any_nan) noexcept {
+Real cfl_ppm_dual_ideal_row(int nx, enzo::RestrictPtr<const Real> dens,
+                            enzo::RestrictPtr<const Real> ge, enzo::RestrictPtr<const Real> u,
+                            enzo::RestrictPtr<const Real> v, enzo::RestrictPtr<const Real> w,
+                            Real gamma_v, Real gm1, Real tiny_v, Real vgx, Real vgy, Real vgz,
+                            Real inv_dx, Real inv_dy, Real inv_dz, Real inv_dsum,
+                            int &any_nan) noexcept {
   Real row_max = Real(0.0);
   int row_nan = 0;
   for (int i = 0; i < nx; ++i) {
@@ -961,6 +954,7 @@ Real grid::ComputeTimeStep() {
           species_ok = false;
         }
       }
+      // Hoist uniform-grid inverse cell widths and field base pointers before the OpenMP scan.
       if (species_ok) {
         ran_fused_ppm_cfl = true;
         this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
@@ -996,6 +990,7 @@ Real grid::ComputeTimeStep() {
         const Real *he3_p = (MultiSpecies > 1) ? BaryonField[HeIIINum] : nullptr;
         const Real *h2i_p = (MultiSpecies > 1) ? BaryonField[H2INum] : nullptr;
         const Real *h2ii_p = (MultiSpecies > 1) ? BaryonField[H2IINum] : nullptr;
+        // Reduce maximum 3D unsplit crossing rate across active (kk, jj) rows in parallel.
         Real max_rate = Real(0.0);
         int any_nan = 0;
         [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
@@ -1016,9 +1011,9 @@ Real grid::ComputeTimeStep() {
                                           he1_p + base, he2_p + base, he3_p + base, h2i_p + base,
                                           h2ii_p + base, Gamma, gm1, inv_gm1, tiny_v, temp_units,
                                           vgx, vgy, vgz, inv_dx, inv_dy, inv_dz, inv_dsum, any_nan)
-                    : cfl_ppm_dual_ideal_row(nx, dens_p + base, ge_p + base, u_p + base,
-                                             v_p + base, w_p + base, Gamma, gm1, tiny_v, vgx, vgy,
-                                             vgz, inv_dx, inv_dy, inv_dz, inv_dsum, any_nan);
+                    : cfl_ppm_dual_ideal_row(nx, dens_p + base, ge_p + base, u_p + base, v_p + base,
+                                             w_p + base, Gamma, gm1, tiny_v, vgx, vgy, vgz, inv_dx,
+                                             inv_dy, inv_dz, inv_dsum, any_nan);
             if (rmax > max_rate) {
               max_rate = rmax;
             }
@@ -1082,9 +1077,12 @@ Real grid::ComputeTimeStep() {
               const Real bza = (bz * dinv) * (bz * dinv);
               const Real cs2 = Gamma * pressure_field[idx] / rho;
               const Real mx = cs2 + bxa + bya + bza;
-              const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bxa, mx, cs2));
-              const Real cfy = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bya, mx, cs2));
-              const Real cfz = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bza, mx, cs2));
+              const Real cfx =
+                  enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bxa, mx, cs2));
+              const Real cfy =
+                  enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bya, mx, cs2));
+              const Real cfz =
+                  enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2_from_va2(bza, mx, cs2));
               const Real dtx = (cfx + enzo::abs(BaryonField[Vel1Num][idx])) / dx_eff;
               const Real dty = (cfy + enzo::abs(BaryonField[Vel2Num][idx])) / dy_eff;
               const Real dtz = (cfz + enzo::abs(BaryonField[Vel3Num][idx])) / dz_eff;

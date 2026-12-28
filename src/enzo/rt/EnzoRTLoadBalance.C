@@ -278,11 +278,7 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   std::vector<int> cand_primary = out_plan.primary_proc;
   if (n_act >= 2) {
     // Build CSR adjacency directly into a flat array (zero per-grid heap allocations).
-    static std::vector<int> csr_deg;
-    static std::vector<int> csr_off;
-    static std::vector<int> csr_cur;
-    static std::vector<enzo::lb::SiblingCommEdge> flat_edges;
-    csr_deg.assign(static_cast<std::size_t>(n_act), 0);
+    std::vector<int> csr_deg(static_cast<std::size_t>(n_act), 0);
 
     if (edges != nullptr && num_edges > 0) {
       for (int e = 0; e < num_edges; ++e) {
@@ -310,15 +306,16 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
       }
     }
 
-    csr_off.resize(static_cast<std::size_t>(n_act) + 1u);
+    // Prefix-sum vertex degrees into CSR row offsets and populate undirected sibling edges.
+    std::vector<int> csr_off(static_cast<std::size_t>(n_act) + 1u);
     int total_dir_edges = 0;
     for (int a = 0; a < n_act; ++a) {
       csr_off[static_cast<std::size_t>(a)] = total_dir_edges;
       total_dir_edges += csr_deg[static_cast<std::size_t>(a)];
     }
     csr_off[static_cast<std::size_t>(n_act)] = total_dir_edges;
-    csr_cur.assign(csr_off.begin(), csr_off.begin() + n_act);
-    flat_edges.resize(static_cast<std::size_t>(total_dir_edges));
+    std::vector<int> csr_cur(csr_off.begin(), csr_off.begin() + n_act);
+    std::vector<enzo::lb::SiblingCommEdge> flat_edges(static_cast<std::size_t>(total_dir_edges));
 
     if (edges != nullptr && num_edges > 0) {
       for (int e = 0; e < num_edges; ++e) {

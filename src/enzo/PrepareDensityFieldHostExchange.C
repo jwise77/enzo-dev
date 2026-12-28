@@ -165,18 +165,10 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
     HostMassOverlapBox box;
   };
   const int nranks = std::max(1, NumberOfProcessors);
-  static std::vector<std::vector<RawSend>> send_by_peer;
-  static std::vector<std::vector<RawRecv>> recv_by_peer;
-  static std::vector<int> send_peers;
-  static std::vector<int> recv_peers;
-  if (static_cast<int>(send_by_peer.size()) < nranks) {
-    send_by_peer.resize(static_cast<std::size_t>(nranks));
-  }
-  if (static_cast<int>(recv_by_peer.size()) < nranks) {
-    recv_by_peer.resize(static_cast<std::size_t>(nranks));
-  }
-  send_peers.clear();
-  recv_peers.clear();
+  std::vector<std::vector<RawSend>> send_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<std::vector<RawRecv>> recv_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<int> send_peers;
+  std::vector<int> recv_peers;
 
   // Step 1: Collect cross-rank periodic overlap boxes grouped by peer rank.
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
@@ -235,10 +227,8 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
     std::size_t off = 0;
     std::size_t count = 0;
   };
-  static std::vector<RawSend> flat_sends;
-  static std::vector<PeerSpan> send_spans;
-  flat_sends.clear();
-  send_spans.clear();
+  std::vector<RawSend> flat_sends;
+  std::vector<PeerSpan> send_spans;
   send_spans.reserve(send_peers.size());
   for (int p : send_peers) {
     const std::size_t peer_off = total_send_elems_;
@@ -255,8 +245,7 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
   // Group inbound overlaps by destination grid so OpenMP unpacking is conflict-free.
   std::unordered_map<grid *, std::size_t> dst_idx;
   std::vector<std::vector<RecvItem>> items_by_dst;
-  static std::vector<PeerSpan> recv_spans;
-  recv_spans.clear();
+  std::vector<PeerSpan> recv_spans;
   recv_spans.reserve(recv_peers.size());
   for (int p : recv_peers) {
     const std::size_t peer_off = total_recv_elems_;
@@ -296,30 +285,21 @@ void HostMassOverlapExchange::build_and_start([[maybe_unused]] HierarchyEntry *G
     recv_dests_[d].end = recv_items_.size();
   }
 
-  // Step 3: Borrow grow-only persistent host slabs, post irecv_large, pack, and post isend_large.
+  // Step 3: Allocate pooled SendRecvSlabPair host slabs (recycled via EnzoDevicePool
+  // without zero-fill page faults), post irecv_large, pack, and post isend_large.
   // Keep MPI P2P here so UCX progresses concurrent non-blocking DepositBaryons sends cleanly.
-  static std::vector<Real> g_mass_send_pool;
-  static std::vector<Real> g_mass_recv_pool;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-  // Borrow persistent slabs and launch non-blocking receives before packing sends.
   if (total_recv_elems_ > 0) {
-    if (g_mass_recv_pool.size() < total_recv_elems_) {
-      g_mass_recv_pool.resize(total_recv_elems_);
-    }
-    recv_slab_ = enzo::mpi::SendRecvSlabPair<Real>::borrow(g_mass_recv_pool.data(), nullptr,
-                                                           total_recv_elems_, /*on_dev=*/false);
+    recv_slab_ = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems_, /*on_dev=*/false);
     recv_reqs_.reserve(recv_spans.size());
     for (const PeerSpan &sp : recv_spans) {
       enzo::mpi::irecv_large(recv_slab_.host_ptr() + sp.off, sp.count, mpi_real, sp.peer, mpi_tag,
                              MPI_COMM_WORLD, recv_reqs_);
     }
   }
+  // Pack outbound 3D overlap sub-boxes in parallel and post non-blocking sends per peer.
   if (total_send_elems_ > 0) {
-    if (g_mass_send_pool.size() < total_send_elems_) {
-      g_mass_send_pool.resize(total_send_elems_);
-    }
-    send_slab_ = enzo::mpi::SendRecvSlabPair<Real>::borrow(g_mass_send_pool.data(), nullptr,
-                                                           total_send_elems_, /*on_dev=*/false);
+    send_slab_ = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems_, /*on_dev=*/false);
     Real *send_base = send_slab_.host_ptr();
     const int nsend = static_cast<int>(flat_sends.size());
 #ifdef _OPENMP

@@ -71,9 +71,11 @@ ENZO_BEGIN_DECLARE_TARGET
 // Branchless value-returning core of monotonic SecondOrderA 3D slope limiting
 // from the 8 cell-corner averages (w000..w111) and cell-centered mean `fbar`.
 // Returns 0 on success, 1 on NaN `fbar`, or 2 on NaN slope sum.
-inline int compute_second_order_a_slopes_from_corners_val(
-    Real fbar, Real w000, Real w100, Real w010, Real w110, Real w001, Real w101, Real w011,
-    Real w111, Real tiny_val, Real eps_denom, Real &fx, Real &fy, Real &fz) noexcept {
+inline int compute_second_order_a_slopes_from_corners_val(Real fbar, Real w000, Real w100,
+                                                          Real w010, Real w110, Real w001,
+                                                          Real w101, Real w011, Real w111,
+                                                          Real tiny_val, Real eps_denom, Real &fx,
+                                                          Real &fy, Real &fz) noexcept {
   Real delf0 = enzo::min(enzo::abs(fbar - w000), enzo::abs(fbar - w111)) *
                ((fbar - w000 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
   if ((w111 - fbar) * (fbar - w000) <= Real(0.0)) {
@@ -105,7 +107,8 @@ inline int compute_second_order_a_slopes_from_corners_val(
   const Real delf0_safe =
       d0_zero ? (Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val)) : delf0;
   const Real inv_delf0 = Real(1.0) / delf0_safe;
-  const Real sprime = d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum * inv_delf0, Real(0.0)), Real(1.0));
+  const Real sprime =
+      d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum * inv_delf0, Real(0.0)), Real(1.0));
   Real chi1 = (delf1 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
   Real chi2 = (delf2 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
   Real chi3 = (delf3 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
@@ -666,6 +669,7 @@ inline void prolong_r2_soa_full_host_3d(const ParentLoaderT &load_p, enzo::Restr
   alignas(64) Real mid[kChunk + 2];
   alignas(64) Real fbar_b[kChunk], qx_b[kChunk], qy_b[kChunk], qz_b[kChunk];
 
+  // Clamp coarse x-range [i_min, i_max) to cells that project into [0, gd0).
   int i_min = 0;
   while (i_min < cdim0 && i_min * 2 - off0 + 1 < 0) {
     ++i_min;
@@ -697,6 +701,8 @@ inline void prolong_r2_soa_full_host_3d(const ParentLoaderT &load_p, enzo::Restr
         if (err != 0 && err_out == 0) {
           err_out = err;
         }
+        // Compute limited quarter-cell slopes on 128-cell cache-resident x-chunks, then
+        // scatter all 4 (j1, k1) child rows using SIMD interior writes plus boundary peels.
         const int t_fast_lo = (c_lo * 2 - off0 < 0) ? 1 : 0;
         const int t_fast_hi = ((c_lo + n - 1) * 2 - off0 + 1 >= gd0) ? (n - 1) : n;
         for (int k1 = 0; k1 < 2; ++k1) {
@@ -720,10 +726,9 @@ inline void prolong_r2_soa_full_host_3d(const ParentLoaderT &load_p, enzo::Restr
               }
             }
             if (t_fast_hi > t_fast_lo) {
-              write_r2_soa_row_fast_host(t_fast_hi - t_fast_lo,
-                                         dst_row + (c_lo + t_fast_lo) * 2 - off0,
-                                         fbar_b + t_fast_lo, qx_b + t_fast_lo, qy_b + t_fast_lo,
-                                         qz_b + t_fast_lo, sy, sz);
+              write_r2_soa_row_fast_host(
+                  t_fast_hi - t_fast_lo, dst_row + (c_lo + t_fast_lo) * 2 - off0,
+                  fbar_b + t_fast_lo, qx_b + t_fast_lo, qy_b + t_fast_lo, qz_b + t_fast_lo, sy, sz);
             }
             if (t_fast_hi < n && t_fast_hi >= t_fast_lo) {
               const int t = n - 1;
