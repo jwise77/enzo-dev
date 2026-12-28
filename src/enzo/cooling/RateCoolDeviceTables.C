@@ -1937,7 +1937,11 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
                                       std::uint32_t *d_wsub, enzo::staging::StagingPack &meta_pack,
                                       const enzo::staging::Slice<std::int32_t> &sl_cnt) {
   constexpr std::int32_t kTile = 128;
-  /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
+  // Compact stiff cells after 4 subcycles instead of 16 so 31 converged threads in a warp
+  // do not stall for 12 idle Cloudy/BDF iterations waiting on 1 moderately stiff cell;
+  // unconverged cells resume bit-identically in compacted Regime 2.
+  constexpr int kBatchFastMaxIters = 4;
+  /* Regime 1: up to kBatchFastMaxIters = 4 subcycles over all tiled active cells */
   enzo::batch::for_each_tile_offsets_batch<kTile>(
       d_toffs, chunk_n, ntiles,
       [d_tv, d_items, d_gc, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
@@ -1953,7 +1957,7 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
           st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
                                           st.iy, st.iz);
           const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
-              *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kFastMaxIters, gc_ptr);
+              *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kBatchFastMaxIters, gc_ptr);
           lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
           if (!conv) {
             const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
@@ -1985,9 +1989,10 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
         const CloudyGridCache *gc_ptr = (d_gc != nullptr) ? &d_gc[li] : nullptr;
         StiffCellWorkItem st = d_queue[sidx].st;
         rc_run_rate_cool_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st,
-                                               false, kFastMaxIters + 1, kMaxSubcycleIters, gc_ptr);
-        if (st.iter > kFastMaxIters) {
-          extra_iters = static_cast<std::uint32_t>(st.iter - kFastMaxIters);
+                                               false, kBatchFastMaxIters + 1, kMaxSubcycleIters,
+                                               gc_ptr);
+        if (st.iter > kBatchFastMaxIters) {
+          extra_iters = static_cast<std::uint32_t>(st.iter - kBatchFastMaxIters);
         }
       }
       rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
