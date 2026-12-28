@@ -221,7 +221,7 @@ struct MorayStepParams {
   enzo::Coord dtPhoton = enzo::Coord(0);
   enzo::Coord TransportEndTime = enzo::Coord(0);
   enzo::Coord WalkEndTime = enzo::Coord(0);
-  enzo::Coord SplitWithinRadius = enzo::Coord(2);
+  enzo::Coord SplitWithinRadius = HugeRayDist();
   enzo::Coord DomainLeftEdge[3] = {0, 0, 0};
   enzo::Coord DomainRightEdge[3] = {1, 1, 1};
   enzo::Real DomainWidth[3] = {1, 1, 1};
@@ -1818,22 +1818,25 @@ inline void RunMorayWavefrontGeneralDevice(
     if (type == kPhotonHI) {
       sig0 = static_cast<enzo::Coord>(r_xsec) * prm.LengthUnits;
       min_tau_if = static_cast<enzo::Real>(kMinTauIfront / r_xsec);
-      tau_del = static_cast<enzo::Real>(kTauDeletePhoton / r_xsec);
+      tau_del = ComputeTauDeleteColumn(type, r_xsec, false);
     } else if (type == kPhotonHeI) {
       sig0 = FindCrossSectionInline(0, r_energy) * prm.LengthUnits;
       sig1 = static_cast<enzo::Coord>(r_xsec) * prm.LengthUnits;
-      tau_del = static_cast<enzo::Real>(kTauDeletePhoton / r_xsec);
+      tau_del = ComputeTauDeleteColumn(type, r_xsec, false);
     } else if (type == kPhotonHeII) {
       sig0 = FindCrossSectionInline(0, r_energy) * prm.LengthUnits;
       sig1 = FindCrossSectionInline(1, r_energy) * prm.LengthUnits;
       sig2 = static_cast<enzo::Coord>(r_xsec) * prm.LengthUnits;
-      tau_del = static_cast<enzo::Real>(kTauDeletePhoton / r_xsec);
+      tau_del = ComputeTauDeleteColumn(type, r_xsec, false);
     } else if (type == kPhotonLW) {
       sig_lw = static_cast<enzo::Coord>(static_cast<enzo::Real>(sigmaH2I_LW) * prm.LengthUnits);
       sig_h2ii = DeviceComputeH2IICrossSection(r_energy, prm.LengthUnits);
+      tau_del = ComputeTauDeleteColumn(type, sigmaH2I_LW, prm.RadiativeTransferUseH2Shielding != 0);
     } else if (type == kPhotonIR) {
-      sig_ir = static_cast<enzo::Coord>(ComputeIRCrossSectionCGS(r_energy) * prm.LengthUnits);
+      const double sig_ir_cm2 = static_cast<double>(ComputeIRCrossSectionCGS(r_energy));
+      sig_ir = static_cast<enzo::Coord>(sig_ir_cm2 * static_cast<double>(prm.LengthUnits));
       sig_h2ii = DeviceComputeH2IICrossSection(r_energy, prm.LengthUnits);
+      tau_del = ComputeTauDeleteColumn(type, sig_ir_cm2, false);
     } else if (type == kPhotonXRay) {
       // X-ray rays track primary ionization plus secondary-ion ratios nSecHII / nSecHeII.
       sig0 = FindCrossSectionInline(0, r_energy) * prm.LengthUnits;
@@ -1845,10 +1848,10 @@ inline void RunMorayWavefrontGeneralDevice(
           static_cast<double>(enzo::min(sig0, enzo::min(sig1, sig2))) / prm.LengthUnits;
       if (ms_cm2 > 0.0) {
         min_tau_if = static_cast<enzo::Real>(kMinTauIfront / ms_cm2);
-        tau_del = static_cast<enzo::Real>(kTauDeletePhoton / ms_cm2);
       }
+      tau_del = ComputeTauDeleteColumn(type, ms_cm2, false);
     } else if (type == kPhotonFUV) {
-      tau_del = enzo::Real(2.0) * kTauDeletePhoton;
+      tau_del = ComputeTauDeleteColumn(type, 0.0, false);
     } else {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -2051,6 +2054,7 @@ inline void RunMorayWavefrontGeneralDevice(
           // Species-specific optical depth attenuation and atomic rate deposition.
           const std::int32_t cidx = dda.cidx;
           enzo::Coord dP = enzo::Coord(0.0);
+          bool lw_shield_dead = false;
           if (type == kPhotonHI) {
             const DepositHIResult dep = DeviceDepositHIAndHeat(
                 &slab[static_cast<std::int64_t>(ctx.f_kph0) * fs + cidx],
@@ -2127,6 +2131,9 @@ inline void RunMorayWavefrontGeneralDevice(
                 }
                 dP_raw = thin ? enzo::Coord(0.0) : (r_phot * (enzo::Real(1.0) - sh2 / sh1));
                 dP = dP_raw;
+                if (!thin && sh2 < kMinH2ShieldDelete) {
+                  lw_shield_dead = true;
+                }
                 const enzo::Real dkd = enzo::max<enzo::Real>(
                     static_cast<enzo::Real>(sf2 * r_phot * drate), enzo::Real(1.0e-20));
                 DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_kdissH2I) * fs + cidx], dkd);
@@ -2194,6 +2201,7 @@ inline void RunMorayWavefrontGeneralDevice(
                               static_cast<enzo::Real>(dP * f1));
               DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_gamma) * fs + cidx],
                               static_cast<enzo::Real>(dP * ex_ir));
+              r_col += static_cast<enzo::Real>(td * ddr * prm.LengthUnits);
               if (prm.RadiativeTransferH2IIDiss && ctx.f_h2ii >= 0 && ctx.f_kdissH2II >= 0) {
                 DeviceDepositH2IIDiss(&slab[static_cast<std::int64_t>(ctx.f_kdissH2II) * fs + cidx],
                                       slab[static_cast<std::int64_t>(ctx.f_h2ii) * fs + cidx],
@@ -2350,7 +2358,9 @@ inline void RunMorayWavefrontGeneralDevice(
 
           // Retire ray on flux floor, optical depth, UV background, or WalkEndTime cutoff.
           const enzo::Real sa = static_cast<enzo::Real>(s_face * s_face * rd.omega);
-          if (r_phot < ctx.MinimumPhotonFlux * (sa * ctx.Area_inv) || r_col > tau_del) {
+          const bool below_min_flux = UsesMinimumPhotonFluxFloor(type) &&
+                                      (r_phot < ctx.MinimumPhotonFlux * (sa * ctx.Area_inv));
+          if (below_min_flux || r_col > tau_del || lw_shield_dead) {
             alive = false;
             break;
           }

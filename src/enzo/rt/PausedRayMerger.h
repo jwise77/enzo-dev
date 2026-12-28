@@ -97,6 +97,9 @@ class FlatMergeHashTable {
   std::vector<double> sum_photons_;
   std::vector<double> sum_w_edti_;
   std::vector<double> sum_w_col_;
+  std::vector<double> sum_w_rad_;
+  std::vector<double> sum_w_ct_;
+  std::vector<double> sum_w_et_;
 };
 
 // Pre-combines outbound remote paused rays (`PausedPhoton != FALSE`) sharing
