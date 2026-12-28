@@ -509,11 +509,12 @@ struct PpmGraphCacheEntry {
   std::int32_t n_copy_old = 0;
   std::int32_t n_copy_old_tiles = 0;
 
-  // Non-owning views into PpmCacheState's shared high-water scratch workspaces.
+  // Non-owning views into PpmCacheState's two-tier shared scratch workspaces.
   Real *d_ws = nullptr;
   std::size_t ws_bytes = 0;
   Real *d_col_ws = nullptr;
   std::size_t col_ws_bytes = 0;
+  bool uses_coarse_ws = false;
   int color_chunk = 0;
   bool fuse_col_post = false;
 
@@ -547,27 +548,54 @@ struct PpmCacheState {
   bool registered_invalidator = false;
   enzo::device_pool::MappedDeviceErrorFlag err_flag{};
   enzo::device_pool::MappedDeviceErrorFlag fb_flag{};
-  // Single shared high-water scratch slabs reused across all cached AMR levels
-  // (only one PPM graph executes at a time), avoiding per-level VRAM duplication
-  // and cudaMalloc churn across RebuildHierarchy topology changes.
-  Real *shared_ws = nullptr;
-  std::size_t shared_ws_cap = 0;
-  Real *shared_col_ws = nullptr;
-  std::size_t shared_col_ws_cap = 0;
+  // Two-tier shared scratch slabs reused across cached AMR levels (only one PPM
+  // graph executes at a time):
+  //   - Fine tier (<= 128 MiB): stays warm across L1 VRAM pressure (L4..L8).
+  //   - Coarse tier (> 128 MiB): evicted first on VRAM pressure to keep L1 unchunked.
+  Real *fine_ws = nullptr;
+  std::size_t fine_ws_cap = 0;
+  Real *fine_col_ws = nullptr;
+  std::size_t fine_col_ws_cap = 0;
+  Real *coarse_ws = nullptr;
+  std::size_t coarse_ws_cap = 0;
+  Real *coarse_col_ws = nullptr;
+  std::size_t coarse_col_ws_cap = 0;
 
   PpmCacheState() noexcept { g_ppm_cache_alive.store(true, std::memory_order_release); }
 
+  std::size_t total_shared_bytes() const noexcept {
+    return fine_ws_cap + fine_col_ws_cap + coarse_ws_cap + coarse_col_ws_cap;
+  }
+
+  void release_coarse_workspaces() noexcept {
+    if (coarse_col_ws != nullptr) {
+      enzo::device_pool::free_device_slab(coarse_col_ws, coarse_col_ws_cap);
+      coarse_col_ws = nullptr;
+      coarse_col_ws_cap = 0;
+    }
+    if (coarse_ws != nullptr) {
+      enzo::device_pool::free_device_slab(coarse_ws, coarse_ws_cap);
+      coarse_ws = nullptr;
+      coarse_ws_cap = 0;
+    }
+  }
+
+  void release_fine_workspaces() noexcept {
+    if (fine_col_ws != nullptr) {
+      enzo::device_pool::free_device_slab(fine_col_ws, fine_col_ws_cap);
+      fine_col_ws = nullptr;
+      fine_col_ws_cap = 0;
+    }
+    if (fine_ws != nullptr) {
+      enzo::device_pool::free_device_slab(fine_ws, fine_ws_cap);
+      fine_ws = nullptr;
+      fine_ws_cap = 0;
+    }
+  }
+
   void release_shared_workspaces() noexcept {
-    if (shared_col_ws != nullptr) {
-      enzo::device_pool::free_device_slab(shared_col_ws, shared_col_ws_cap);
-      shared_col_ws = nullptr;
-      shared_col_ws_cap = 0;
-    }
-    if (shared_ws != nullptr) {
-      enzo::device_pool::free_device_slab(shared_ws, shared_ws_cap);
-      shared_ws = nullptr;
-      shared_ws_cap = 0;
-    }
+    release_coarse_workspaces();
+    release_fine_workspaces();
   }
 
   ~PpmCacheState() {
@@ -662,62 +690,67 @@ inline std::size_t round_up_gran(std::size_t bytes, std::size_t gran) noexcept {
 }
 
 bool ensure_shared_ppm_workspaces(PpmCacheState &st, GpuGraphBackend *be, std::size_t need_ws,
-                                  std::size_t need_col, std::size_t vram_budget) noexcept {
+                                  std::size_t need_col, std::size_t vram_budget,
+                                  bool &out_uses_coarse, Real *&out_ws,
+                                  Real *&out_col_ws) noexcept {
   if (vram_budget > 0 && (need_ws + need_col > vram_budget)) {
     return false;
   }
-  const bool grow_ws = (need_ws > st.shared_ws_cap);
-  const bool grow_col = (need_col > st.shared_col_ws_cap);
-  if (!grow_ws && !grow_col) {
-    return true;
-  }
-  for (auto &ep : st.entries) {
-    if (ep) {
-      ep->release(be);
-    }
-  }
-  st.entries.clear();
+  constexpr std::size_t kFineTierMax = std::size_t(128) * 1024u * 1024u;
+  const bool use_coarse = ((need_ws + need_col) > kFineTierMax);
+  out_uses_coarse = use_coarse;
 
-  constexpr std::size_t kWsGran = std::size_t(16) * 1024u * 1024u;
-  constexpr std::size_t kColGran = std::size_t(8) * 1024u * 1024u;
-  if (grow_ws) {
-    if (st.shared_ws != nullptr) {
-      enzo::device_pool::free_device_slab(st.shared_ws, st.shared_ws_cap);
-      st.shared_ws = nullptr;
-      st.shared_ws_cap = 0;
+  Real *&tier_ws = use_coarse ? st.coarse_ws : st.fine_ws;
+  std::size_t &tier_ws_cap = use_coarse ? st.coarse_ws_cap : st.fine_ws_cap;
+  Real *&tier_col = use_coarse ? st.coarse_col_ws : st.fine_col_ws;
+  std::size_t &tier_col_cap = use_coarse ? st.coarse_col_ws_cap : st.fine_col_ws_cap;
+
+  const bool grow_ws = (need_ws > tier_ws_cap);
+  const bool grow_col = (need_col > tier_col_cap);
+  if (grow_ws || grow_col) {
+    // Only invalidate cached entries sharing the tier whose pointer is changing.
+    st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
+                                    [&](std::unique_ptr<PpmGraphCacheEntry> &ep) {
+                                      if (!ep || ep->uses_coarse_ws == use_coarse) {
+                                        if (ep) {
+                                          ep->release(be);
+                                        }
+                                        return true;
+                                      }
+                                      return false;
+                                    }),
+                     st.entries.end());
+
+    constexpr std::size_t kGran = std::size_t(4) * 1024u * 1024u;
+    if (grow_ws) {
+      if (tier_ws != nullptr) {
+        enzo::device_pool::free_device_slab(tier_ws, tier_ws_cap);
+        tier_ws = nullptr;
+        tier_ws_cap = 0;
+      }
+      const std::size_t target = round_up_gran(need_ws, kGran);
+      tier_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
+      if (tier_ws == nullptr) {
+        return false;
+      }
+      tier_ws_cap = target;
     }
-    std::size_t target = round_up_gran(need_ws + need_ws / 4u, kWsGran);
-    if (vram_budget > 0) {
-      const std::size_t max_ws =
-          (vram_budget > std::max(need_col, st.shared_col_ws_cap))
-              ? (vram_budget - std::max(need_col, st.shared_col_ws_cap))
-              : need_ws;
-      target = std::max(need_ws, std::min(target, max_ws));
+    if (grow_col) {
+      if (tier_col != nullptr) {
+        enzo::device_pool::free_device_slab(tier_col, tier_col_cap);
+        tier_col = nullptr;
+        tier_col_cap = 0;
+      }
+      const std::size_t target = round_up_gran(need_col, kGran);
+      tier_col = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
+      if (tier_col == nullptr) {
+        return false;
+      }
+      tier_col_cap = target;
     }
-    st.shared_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
-    if (st.shared_ws == nullptr) {
-      return false;
-    }
-    st.shared_ws_cap = target;
   }
-  if (grow_col) {
-    if (st.shared_col_ws != nullptr) {
-      enzo::device_pool::free_device_slab(st.shared_col_ws, st.shared_col_ws_cap);
-      st.shared_col_ws = nullptr;
-      st.shared_col_ws_cap = 0;
-    }
-    std::size_t target = round_up_gran(need_col + need_col / 4u, kColGran);
-    if (vram_budget > 0) {
-      const std::size_t max_col =
-          (vram_budget > st.shared_ws_cap) ? (vram_budget - st.shared_ws_cap) : need_col;
-      target = std::max(need_col, std::min(target, max_col));
-    }
-    st.shared_col_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
-    if (st.shared_col_ws == nullptr) {
-      return false;
-    }
-    st.shared_col_ws_cap = target;
-  }
+  out_ws = tier_ws;
+  out_col_ws = (need_col > 0) ? tier_col : nullptr;
   return true;
 }
 
@@ -766,12 +799,17 @@ bool init_cache_entry_resources(PpmCacheState &st, GpuGraphBackend *be, PpmGraph
     }
     e.fuse_col_post = (e.color_chunk == max_ncolors);
   }
-  if (!ensure_shared_ppm_workspaces(st, be, need_ws, need_col, vram_budget)) {
+  Real *ws_ptr = nullptr;
+  Real *col_ws_ptr = nullptr;
+  bool uses_coarse = false;
+  if (!ensure_shared_ppm_workspaces(st, be, need_ws, need_col, vram_budget, uses_coarse, ws_ptr,
+                                    col_ws_ptr)) {
     return false;
   }
-  e.d_ws = st.shared_ws;
+  e.uses_coarse_ws = uses_coarse;
+  e.d_ws = ws_ptr;
   e.ws_bytes = need_ws;
-  e.d_col_ws = (need_col > 0) ? st.shared_col_ws : nullptr;
+  e.d_col_ws = col_ws_ptr;
   e.col_ws_bytes = need_col;
 
   std::vector<std::int32_t> h_copy_toffs;
@@ -1141,17 +1179,35 @@ void evict_ppm_graph_cache_entries() noexcept {
     return;
   }
   auto &st = cache_state();
-  if (st.entries.empty() && st.shared_ws == nullptr && st.shared_col_ws == nullptr) {
+  if (st.entries.empty() && st.total_shared_bytes() == 0) {
     return;
   }
   GpuGraphBackend *be = st.kernels.backend;
-  for (auto &ep : st.entries) {
-    if (ep) {
-      ep->release(be);
+  // Pass 1: Evict coarse tier (> 128 MiB, L2/L3) first so L4..L8 fine graphs stay warm
+  // while immediately returning large VRAM headroom to L1.
+  if (st.coarse_ws != nullptr || st.coarse_col_ws != nullptr) {
+    st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
+                                    [&](std::unique_ptr<PpmGraphCacheEntry> &ep) {
+                                      if (!ep || ep->uses_coarse_ws) {
+                                        if (ep) {
+                                          ep->release(be);
+                                        }
+                                        return true;
+                                      }
+                                      return false;
+                                    }),
+                     st.entries.end());
+    st.release_coarse_workspaces();
+  } else {
+    // Pass 2: Under sustained pressure (e.g. tight pool), release fine tier as well.
+    for (auto &ep : st.entries) {
+      if (ep) {
+        ep->release(be);
+      }
     }
+    st.entries.clear();
+    st.release_fine_workspaces();
   }
-  st.entries.clear();
-  st.release_shared_workspaces();
   ++ppm_cache_stats().vram_evictions;
 #endif
 }
@@ -1208,7 +1264,7 @@ bool ppm_graph_eligible([[maybe_unused]] std::size_t active_cells,
     est_bytes += static_cast<std::size_t>(est_chunk) * bpc;
   }
   const std::size_t vram_budget = query_ppm_cache_vram_budget_bytes(0);
-  if (vram_budget > 0 && est_bytes > vram_budget) {
+  if (vram_budget > 0 && est_bytes > vram_budget / 2) {
     return false;
   }
   return true;
@@ -1265,10 +1321,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   // coarse levels (> max_cells_per_sm * num_sms), and oversized slabs (> 50% of
   // graph VRAM budget) that would self-evict on every call with 0% cache hit rate.
   const std::size_t max_act = query_ppm_graph_max_active_cells();
-  const std::size_t vram_budget =
-      query_ppm_cache_vram_budget_bytes(st.shared_ws_cap + st.shared_col_ws_cap);
+  const std::size_t vram_budget = query_ppm_cache_vram_budget_bytes(st.total_shared_bytes());
   if (req.is_chunked || (max_act > 0 && req.active_cells > max_act) ||
-      (vram_budget > 0 && est_bytes > vram_budget)) {
+      (vram_budget > 0 && est_bytes > vram_budget / 2)) {
     ++ppm_cache_stats().gate_skips;
     if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
       ++ppm_cache_stats().lvl_gate_skips[req.level];

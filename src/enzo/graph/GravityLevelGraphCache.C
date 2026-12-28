@@ -675,7 +675,7 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
   const std::size_t total_slab_elems = total_rhs_elems + total_pyr_elems + scr_elems + nm_elems;
   e.slab_bytes = enzo::target::align_up_bytes(total_slab_elems * sizeof(Real));
   const std::size_t vram_budget = query_mg_cache_vram_budget_bytes(mg_cache_state().shared_slab_cap);
-  if (vram_budget > 0 && e.slab_bytes > vram_budget) {
+  if (vram_budget > 0 && e.slab_bytes > vram_budget / 2) {
     ++mg_cache_stats().gate_skips;
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
       ++mg_cache_stats().lvl_gate_skips[req.level];
@@ -692,11 +692,8 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
     }
     st_mg.entries.clear();
     st_mg.release_shared_slab();
-    constexpr std::size_t kMgGran = std::size_t(4) * 1024u * 1024u;
-    std::size_t target = (e.slab_bytes + e.slab_bytes / 4u + kMgGran - 1u) & ~(kMgGran - 1u);
-    if (vram_budget > 0) {
-      target = std::max(e.slab_bytes, std::min(target, vram_budget));
-    }
+    constexpr std::size_t kMgGran = std::size_t(2) * 1024u * 1024u;
+    const std::size_t target = (e.slab_bytes + kMgGran - 1u) & ~(kMgGran - 1u);
     st_mg.shared_slab = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
     if (st_mg.shared_slab == nullptr) {
       return false;
