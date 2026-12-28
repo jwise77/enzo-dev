@@ -1406,7 +1406,7 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
 
   bool use_grackle_flag = false;
 #ifdef USE_GRACKLE
-  use_grackle_flag = (grackle_data->use_grackle == TRUE);
+  use_grackle_flag = (grackle_data != nullptr && grackle_data->use_grackle == TRUE);
 #endif
   // Batch non-equilibrium rate/cool solves on GPU and CPU (skip ProblemType 62, Grackle, Gadget).
   if (!use_grackle_flag && MultiSpecies && RadiativeCooling && GadgetEquilibriumCooling == 0 &&
