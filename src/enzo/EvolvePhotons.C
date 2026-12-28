@@ -384,7 +384,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       tot_n += nGrids[lvl];
     AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
     AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
-    for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+    // On GPU offload, tiled RT batches are order-independent: populate coarse-to-fine
+    // (L0 -> Lmax) so fine-level RebuildHierarchy mutations only perturb the tiny tail of
+    // AllLocalGridsNotTop, keeping >97% of LWGpuGridGeomCache prefix-resident in VRAM.
+    const bool gpu_order = enzo::level::LevelPipeline::DeviceOffloadActive();
+    for (int step_l = 0; step_l < MAX_DEPTH_OF_HIERARCHY; step_l++) {
+      lvl = gpu_order ? step_l : (MAX_DEPTH_OF_HIERARCHY - 1 - step_l);
       const bool keep_lw = enzo::rt::is_evolve_photons_lw_level(lvl);
       for (i = 0; i < nGrids[lvl]; i++) {
         grid *g = Grids[lvl][i]->GridData;
@@ -395,7 +400,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         }
       }
     }
-    if (!enzo::level::LevelPipeline::DeviceOffloadActive()) {
+    if (!gpu_order) {
       auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
       std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
       std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);

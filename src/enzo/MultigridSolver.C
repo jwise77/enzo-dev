@@ -328,7 +328,44 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
 template <bool CoherentL2 = false>
 ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
                                                int sd3, const Real *fact, int i, int j,
-                                               int k) noexcept {
+                                               int k, int dd1 = 0, int dd2 = 0,
+                                               int dd3 = 0) noexcept {
+  const int splane = sd1 * sd2;
+  // Exact 2:1 interior fast path (dd == 2*sd - 1 -> fact == 0.5, strictly inside [1, sd-1] so
+  // clamping never triggers): uses 1/2/4/8 loads instead of 8 and skips all float coord math.
+  if (dd1 == 2 * sd1 - 1 && dd2 == 2 * sd2 - 1 && dd3 == 2 * sd3 - 1 && i > 0 && i < dd1 - 1 &&
+      j > 0 && j < dd2 - 1 && k > 0 && k < dd3 - 1) {
+    const int i1 = i >> 1;
+    const int j1 = j >> 1;
+    const int k1 = k >> 1;
+    const int oi = i & 1;
+    const int oj = j & 1;
+    const int ok = k & 1;
+    const int s00 = k1 * splane + j1 * sd1 + i1;
+    const auto ld = [&](int idx) noexcept -> Real { return mg_load_val<CoherentL2>(&src[idx]); };
+    if (ok == 0) {
+      if (oj == 0) {
+        return (oi == 0) ? ld(s00) : Real(0.5) * (ld(s00) + ld(s00 + 1));
+      }
+      if (oi == 0) {
+        return Real(0.5) * (ld(s00) + ld(s00 + sd1));
+      }
+      return Real(0.25) * (ld(s00) + ld(s00 + 1) + ld(s00 + sd1) + ld(s00 + sd1 + 1));
+    }
+    const int s10 = s00 + splane;
+    if (oj == 0) {
+      if (oi == 0) {
+        return Real(0.5) * (ld(s00) + ld(s10));
+      }
+      return Real(0.25) * (ld(s00) + ld(s00 + 1) + ld(s10) + ld(s10 + 1));
+    }
+    if (oi == 0) {
+      return Real(0.25) * (ld(s00) + ld(s00 + sd1) + ld(s10) + ld(s10 + sd1));
+    }
+    return Real(0.125) * (ld(s00) + ld(s00 + 1) + ld(s00 + sd1) + ld(s00 + sd1 + 1) + ld(s10) +
+                          ld(s10 + 1) + ld(s10 + sd1) + ld(s10 + sd1 + 1));
+  }
+
   const Real p_half = Real(0.5001);
   const Real fact1 = fact[0];
   const Real fact2 = fact[1];
@@ -352,7 +389,6 @@ ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src
   const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
   const Real om_dx = Real(1.0) - dx;
 
-  const int splane = sd1 * sd2;
   const int s00 = k1 * splane + j1 * sd1 + i1;
   const int s01 = s00 + sd1;
   const int s10 = s00 + splane;
@@ -699,6 +735,7 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
   const int sd3 = static_cast<int>(pd.dims[dep + 1][2]);
   const int dd1 = static_cast<int>(pd.dims[dep][0]);
   const int dd2 = static_cast<int>(pd.dims[dep][1]);
+  const int dd3 = static_cast<int>(pd.dims[dep][2]);
   const int dplane = dd1 * dd2;
   const int dsz = static_cast<int>(pd.size[dep]);
   const int c_lo = mg_frac_idx(dsz, flo);
@@ -712,9 +749,9 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
   for (int c = c_lo + tid; c < c_hi; c += stride) {
     int i = 0, j = 0, k = 0;
     mg_fdiv_unflatten_3d(c, dd1, dplane, fd1, fpl, i, j, k);
-    mg_store_val<CoherentL2>(
-        &dst[c], mg_load_val<CoherentL2>(&dst[c]) +
-                     mg_prolong_point_3d<CoherentL2>(src, sd1, sd2, sd3, fact, i, j, k));
+    mg_store_val<CoherentL2>(&dst[c], mg_load_val<CoherentL2>(&dst[c]) +
+                                          mg_prolong_point_3d<CoherentL2>(src, sd1, sd2, sd3, fact,
+                                                                          i, j, k, dd1, dd2, dd3));
   }
 }
 

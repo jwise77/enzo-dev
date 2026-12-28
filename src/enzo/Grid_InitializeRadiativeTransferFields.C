@@ -189,12 +189,79 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
     int extra_fnums[12] = {};
     int extra_cnt = 0;
   };
-  std::vector<RTInitPrepSlot> prep(static_cast<std::size_t>(ngrids));
+  static std::vector<RTInitPrepSlot> prep;
+  prep.resize(static_cast<std::size_t>(ngrids));
+
+  // Memoize RT field-index bitmasks on the first owned grid's FieldType layout to eliminate
+  // ~11 linear FieldType scans per dirty grid (~37k grids x 179 RT steps).
+  int ref_nbf = 0;
+  int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  std::uint64_t ref_ray_mask = 0ull;
+  std::uint64_t ref_lw_mask = 0ull;
+  int ref_ray_extra[12] = {};
+  int ref_ray_extra_cnt = 0;
+  int ref_lw_extra = -1;
+  for (int gi = 0; gi < ngrids; ++gi) {
+    grid *g0 = grids[gi];
+    if (g0 != nullptr && MyProcessorNumber == g0->ProcessorNumber &&
+        g0->NumberOfBaryonFields > 0 && g0->NumberOfBaryonFields <= MAX_NUMBER_OF_BARYON_FIELDS) {
+      ref_nbf = g0->NumberOfBaryonFields;
+      std::memcpy(ref_ft, g0->FieldType, static_cast<std::size_t>(ref_nbf) * sizeof(int));
+      int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
+          kdissH2IINum = 0;
+      g0->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                          kphHMNum, kdissH2IINum);
+      auto add_ref_ray = [&](int fnum) {
+        if (fnum >= 0) {
+          if (fnum < 64) {
+            ref_ray_mask |= (1ull << fnum);
+          } else if (ref_ray_extra_cnt < 12) {
+            ref_ray_extra[ref_ray_extra_cnt++] = fnum;
+          }
+        }
+      };
+      add_ref_ray(kphHINum);
+      add_ref_ray(gammaNum);
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        add_ref_ray(kphHeINum);
+        add_ref_ray(kphHeIINum);
+      }
+      if (MultiSpecies > 1 && !RadiativeTransferFLD) {
+        add_ref_ray(kphHMNum);
+        add_ref_ray(kdissH2IINum);
+      }
+      if (RadiationPressure) {
+        int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
+        g0->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+        add_ref_ray(RPresNum1);
+        add_ref_ray(RPresNum2);
+        add_ref_ray(RPresNum3);
+      }
+      if (RadiativeTransferOutputRaySegments) {
+        add_ref_ray(FindField(RaySegments, g0->FieldType, g0->NumberOfBaryonFields));
+      }
+      if (want_fuv_zero) {
+        add_ref_ray(FindField(FUVRate, g0->FieldType, g0->NumberOfBaryonFields));
+        add_ref_ray(FindField(PeHeatingRate, g0->FieldType, g0->NumberOfBaryonFields));
+      }
+      if (kdissH2INum >= 0) {
+        if (kdissH2INum < 64) {
+          ref_lw_mask = (1ull << kdissH2INum);
+        } else {
+          ref_lw_extra = kdissH2INum;
+        }
+      }
+      break;
+    }
+  }
 
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
 #endif
   for (int gi = 0; gi < ngrids; gi++) {
+    RTInitPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    sl.kind = 0;
+    sl.extra_cnt = 0;
     grid *g = grids[gi];
     if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
       continue;
@@ -210,7 +277,6 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
       continue;
     }
 
-    RTInitPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
     if (!g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
       sl.kind = 2;
       continue;
@@ -220,61 +286,85 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
     Real *const d_slab = g->GetDeviceBaryonSlab();
     const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
 
-    int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
-        kdissH2IINum = 0;
-    g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                       kphHMNum, kdissH2IINum);
-
     std::int32_t sz = 1;
     for (int dim = 0; dim < g->GridRank; dim++)
       sz *= static_cast<std::int32_t>(g->GridDimension[dim]);
 
     std::uint64_t mask = 0ull;
-    auto add_slot = [&](int fnum) {
-      if (fnum >= 0 && d_slab != nullptr) {
-        if (fnum < 64) {
-          mask |= (1ull << fnum);
-        } else if (sl.extra_cnt < 12) {
-          sl.extra_fnums[sl.extra_cnt++] = fnum;
+    const bool layout_match =
+        (ref_nbf > 0 && g->NumberOfBaryonFields == ref_nbf &&
+         std::memcmp(g->FieldType, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int)) == 0);
+    if (layout_match && d_slab != nullptr) {
+      if (need_ray_zero) {
+        mask |= ref_ray_mask;
+        for (int ei = 0; ei < ref_ray_extra_cnt; ++ei) {
+          sl.extra_fnums[sl.extra_cnt++] = ref_ray_extra[ei];
+        }
+        g->RTFieldsDirty = FALSE;
+      }
+      if (need_lw_zero) {
+        mask |= ref_lw_mask;
+        if (ref_lw_extra >= 0 && sl.extra_cnt < 12) {
+          sl.extra_fnums[sl.extra_cnt++] = ref_lw_extra;
+        }
+        if (fused_lw_allstars) {
+          g->kdissH2IDirty = FALSE;
+          g->kdissH2IActiveNonZero = FALSE;
+          g->kdissH2ICacheGen = 0;
         }
       }
-    };
+    } else {
+      int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
+          kdissH2IINum = 0;
+      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                         kphHMNum, kdissH2IINum);
 
-    if (need_ray_zero) {
-      add_slot(kphHINum);
-      add_slot(gammaNum);
-      if (RadiativeTransferHydrogenOnly == FALSE) {
-        add_slot(kphHeINum);
-        add_slot(kphHeIINum);
-      }
-      if (MultiSpecies > 1 && !RadiativeTransferFLD) {
-        add_slot(kphHMNum);
-        add_slot(kdissH2IINum);
-      }
-      if (RadiationPressure) {
-        int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
-        g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
-        add_slot(RPresNum1);
-        add_slot(RPresNum2);
-        add_slot(RPresNum3);
-      }
-      if (RadiativeTransferOutputRaySegments) {
-        const int RaySegNum = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
-        add_slot(RaySegNum);
-      }
-      if (want_fuv_zero) {
-        add_slot(FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields));
-        add_slot(FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields));
-      }
-      g->RTFieldsDirty = FALSE;
-    }
+      auto add_slot = [&](int fnum) {
+        if (fnum >= 0 && d_slab != nullptr) {
+          if (fnum < 64) {
+            mask |= (1ull << fnum);
+          } else if (sl.extra_cnt < 12) {
+            sl.extra_fnums[sl.extra_cnt++] = fnum;
+          }
+        }
+      };
 
-    if (need_lw_zero) {
-      add_slot(kdissH2INum);
-      if (fused_lw_allstars) {
-        g->kdissH2IDirty = FALSE;
-        g->kdissH2IActiveNonZero = FALSE;
-        g->kdissH2ICacheGen = 0;
+      if (need_ray_zero) {
+        add_slot(kphHINum);
+        add_slot(gammaNum);
+        if (RadiativeTransferHydrogenOnly == FALSE) {
+          add_slot(kphHeINum);
+          add_slot(kphHeIINum);
+        }
+        if (MultiSpecies > 1 && !RadiativeTransferFLD) {
+          add_slot(kphHMNum);
+          add_slot(kdissH2IINum);
+        }
+        if (RadiationPressure) {
+          int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
+          g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
+          add_slot(RPresNum1);
+          add_slot(RPresNum2);
+          add_slot(RPresNum3);
+        }
+        if (RadiativeTransferOutputRaySegments) {
+          const int RaySegNum = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
+          add_slot(RaySegNum);
+        }
+        if (want_fuv_zero) {
+          add_slot(FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields));
+          add_slot(FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields));
+        }
+        g->RTFieldsDirty = FALSE;
+      }
+
+      if (need_lw_zero) {
+        add_slot(kdissH2INum);
+        if (fused_lw_allstars) {
+          g->kdissH2IDirty = FALSE;
+          g->kdissH2IActiveNonZero = FALSE;
+          g->kdissH2ICacheGen = 0;
+        }
       }
     }
 
@@ -289,9 +379,12 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
   }
 
   // Step 3: Compact jobs and launch one coalesced GPU kernel, then zero host-only grids.
-  std::vector<RTZeroGridJob> grid_jobs;
-  std::vector<RTZeroFieldJob> extra_jobs;
-  std::vector<grid *> host_grids;
+  static std::vector<RTZeroGridJob> grid_jobs;
+  static std::vector<RTZeroFieldJob> extra_jobs;
+  static std::vector<grid *> host_grids;
+  grid_jobs.clear();
+  extra_jobs.clear();
+  host_grids.clear();
   grid_jobs.reserve(static_cast<std::size_t>(ngrids));
   for (int gi = 0; gi < ngrids; gi++) {
     const RTInitPrepSlot &sl = prep[static_cast<std::size_t>(gi)];

@@ -1215,21 +1215,24 @@ struct LWGpuGridGeomCache {
   int dev = -1;
   int num_input_grids = 0;
   std::size_t n_gpu_grids = 0;
+  std::size_t cap_grids = 0;
   std::int32_t total_tiles = 0;
   int ref_nbf = 0;
   int ref_kdiss_num = -1;
   int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  void *d_slab = nullptr;
-  std::size_t slab_bytes = 0;
-  const LWGridDesc *d_grids = nullptr;
-  const LWGpuGridBox *d_boxes = nullptr;
-  const std::int32_t *d_toffs = nullptr;
+  LWGridDesc *d_grids = nullptr;
+  std::size_t grids_cap_bytes = 0;
+  LWGpuGridBox *d_boxes = nullptr;
+  std::size_t boxes_cap_bytes = 0;
+  std::int32_t *d_toffs = nullptr;
+  std::size_t toffs_cap_bytes = 0;
   std::uint8_t *d_ow = nullptr;
-  std::size_t ow_bytes = 0;
+  std::size_t ow_cap_bytes = 0;
   std::vector<grid *> input_grids;
   std::vector<const Real *> input_d_kdiss;
   std::vector<std::uint8_t> input_ow;
   std::vector<int> input_dims;
+  std::vector<std::int32_t> host_toffs;
 };
 
 static LWGpuGridGeomCache g_lw_grid_geom_cache;
@@ -1776,80 +1779,206 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   const std::uint64_t current_gen =
       !any_luminous_sources ? 0u : (use_gpu_tree_csr ? 0u : let.generation());
 
-  // Tier-1 persistent VRAM grid-geometry cache hit check (octree GPU LET mode):
-  // skips 37k-grid host prep and ~5.5 MiB/step H2D regardless of star luminosity evolution.
+  // Tier-1 persistent VRAM grid-geometry cache with prefix incremental tail-patching:
+  // skips 37k-grid host prep and ~6.7 MiB/step H2D on exact hits AND on fine-level rebuilds
+  // where >= 50% of coarse grids match the cached prefix (patching only the changed tail).
   bool lw_geom_cache_hit = false;
   if (can_use_gpu_let_shared && let_has_octree && NumberOfGrids > 0) {
     const int dev = enzo::target::target_device();
     LWGpuGridGeomCache &gc = g_lw_grid_geom_cache;
-    if (gc.valid && gc.dev == dev && gc.num_input_grids == NumberOfGrids && gc.ref_nbf > 0 &&
-        gc.ref_kdiss_num >= 0 && gc.n_gpu_grids == static_cast<std::size_t>(NumberOfGrids)) {
-      int grids_ok = 1;
-      int ow_changed = 0;
+    if (gc.valid && gc.dev == dev && gc.ref_nbf > 0 && gc.ref_kdiss_num >= 0 &&
+        static_cast<std::size_t>(NumberOfGrids) <= gc.cap_grids &&
+        gc.n_gpu_grids == static_cast<std::size_t>(gc.num_input_grids)) {
+      const int common_n = std::min(NumberOfGrids, gc.num_input_grids);
+      int first_diff = common_n;
       const int rnbf = gc.ref_nbf;
       const int rkd = gc.ref_kdiss_num;
       const int *rft = gc.ref_ft;
       grid *const *cg = gc.input_grids.data();
       const Real *const *cdk = gc.input_d_kdiss.data();
-      std::uint8_t *cow = gc.input_ow.data();
       const int *cdim = gc.input_dims.data();
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids >= 64) schedule(static) \
-    reduction(&& : grids_ok) reduction(| : ow_changed)
+#pragma omp parallel for if (common_n >= 64) schedule(static) reduction(min : first_diff)
 #endif
-      for (int gi = 0; gi < NumberOfGrids; ++gi) {
-        if (!grids_ok) {
+      for (int gi = 0; gi < common_n; ++gi) {
+        if (gi >= first_diff) {
           continue;
         }
         grid *g = Grids[gi];
         if (g != cg[gi] || g == NULL || g->ProcessorNumber != MyProcessorNumber ||
             g->NumberOfBaryonFields != rnbf ||
             std::memcmp(g->FieldType, rft, static_cast<std::size_t>(rnbf) * sizeof(int)) != 0) {
-          grids_ok = 0;
+          first_diff = gi;
           continue;
         }
         const bool can_ow =
             (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
-        const std::uint8_t ow_u8 = can_ow ? 1u : 0u;
         if ((can_ow && current_gen > 0u && g->kdissH2IActiveNonZero == TRUE &&
              g->kdissH2ICacheGen == current_gen) ||
             g->GridDimension[0] != cdim[gi * 3 + 0] ||
             g->GridDimension[1] != cdim[gi * 3 + 1] ||
             g->GridDimension[2] != cdim[gi * 3 + 2] ||
             !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
-          grids_ok = 0;
+          first_diff = gi;
           continue;
         }
         const Real *d_slab = g->GetDeviceBaryonSlab();
         const std::size_t fs = g->GetBaryonFieldStride();
         if (d_slab == nullptr || d_slab + static_cast<std::size_t>(rkd) * fs != cdk[gi]) {
-          grids_ok = 0;
+          first_diff = gi;
           continue;
         }
-        if (cow[gi] != ow_u8) {
-          ow_changed = 1;
-        }
       }
-      if (grids_ok) {
-        lw_geom_cache_hit = true;
-#ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
-#endif
-        for (int gi = 0; gi < NumberOfGrids; ++gi) {
-          grid *g = Grids[gi];
-          const bool can_ow =
-              (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
-          cow[gi] = can_ow ? 1u : 0u;
-          g->kdissH2IActiveNonZero = TRUE;
-          g->kdissH2ICacheGen = (can_ow && current_gen > 0u) ? current_gen : 0u;
-          g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
+      if (first_diff > 0 && first_diff >= (NumberOfGrids / 2)) {
+        const int tail_n = NumberOfGrids - first_diff;
+        bool tail_ok = true;
+        static std::vector<LWGridDesc> tail_grids;
+        static std::vector<LWGpuGridBox> tail_boxes;
+        static std::vector<std::int32_t> tail_toffs;
+        static std::vector<std::uint8_t> tail_ow;
+        tail_grids.clear();
+        tail_boxes.clear();
+        tail_toffs.clear();
+        tail_ow.clear();
+        if (tail_n > 0) {
+          tail_grids.reserve(static_cast<std::size_t>(tail_n));
+          tail_boxes.reserve(static_cast<std::size_t>(tail_n));
+          tail_toffs.reserve(static_cast<std::size_t>(tail_n));
+          tail_ow.reserve(static_cast<std::size_t>(tail_n));
+          std::int32_t running_tiles = gc.host_toffs[static_cast<std::size_t>(first_diff)];
+          for (int gi = first_diff; gi < NumberOfGrids; ++gi) {
+            grid *g = Grids[gi];
+            if (g == NULL || g->ProcessorNumber != MyProcessorNumber ||
+                g->NumberOfBaryonFields != rnbf ||
+                std::memcmp(g->FieldType, rft, static_cast<std::size_t>(rnbf) * sizeof(int)) != 0 ||
+                !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+              tail_ok = false;
+              break;
+            }
+            const bool can_ow =
+                (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
+            if (can_ow && current_gen > 0u && g->kdissH2IActiveNonZero == TRUE &&
+                g->kdissH2ICacheGen == current_gen) {
+              tail_ok = false;
+              break;
+            }
+            Real *d_slab = g->GetDeviceBaryonSlab();
+            const std::size_t fs = g->GetBaryonFieldStride();
+            if (d_slab == nullptr) {
+              tail_ok = false;
+              break;
+            }
+            const int gs0 = g->GridStartIndex[0];
+            const int gs1 = g->GridStartIndex[1];
+            const int gs2 = g->GridStartIndex[2];
+            const int nx = g->GridEndIndex[0] - gs0 + 1;
+            const int ny = g->GridEndIndex[1] - gs1 + 1;
+            const int nz = g->GridEndIndex[2] - gs2 + 1;
+            const int nact = nx * ny * nz;
+            if (nact <= 0) {
+              tail_ok = false;
+              break;
+            }
+            const FLOAT cw0 = g->CellWidth[0][0];
+            const FLOAT cw1 = g->CellWidth[1][0];
+            const FLOAT cw2 = g->CellWidth[2][0];
+            LWGridDesc gd{};
+            gd.d_kdiss = d_slab + static_cast<std::size_t>(rkd) * fs;
+            gd.gs0 = gs0;
+            gd.gs1 = gs1;
+            gd.gs2 = gs2;
+            gd.nx = nx;
+            gd.ny = ny;
+            gd.nz = nz;
+            gd.gd0 = g->GridDimension[0];
+            gd.gd1 = g->GridDimension[1];
+            gd.cw0 = cw0;
+            gd.cw1 = cw1;
+            gd.cw2 = cw2;
+            gd.c0 = g->CellLeftEdge[0][gs0] + FLOAT(0.5) * cw0;
+            gd.c1 = g->CellLeftEdge[1][gs1] + FLOAT(0.5) * cw1;
+            gd.c2 = g->CellLeftEdge[2][gs2] + FLOAT(0.5) * cw2;
+            gd.overwrite = can_ow ? 1 : 0;
+            tail_grids.push_back(gd);
+            tail_boxes.push_back(LWGpuGridBox{g->GridLeftEdge[0], g->GridLeftEdge[1],
+                                              g->GridLeftEdge[2], g->GridRightEdge[0],
+                                              g->GridRightEdge[1], g->GridRightEdge[2]});
+            running_tiles += static_cast<std::int32_t>((static_cast<std::int64_t>(nact) + 255) / 256);
+            tail_toffs.push_back(running_tiles);
+            tail_ow.push_back(can_ow ? 1u : 0u);
+          }
         }
-        if (ow_changed != 0) {
-          if (enzo::target::unified_memory_compiled()) {
-            std::memcpy(gc.d_ow, cow, gc.ow_bytes);
-          } else {
-            enzo::device_pool::memcpy_h2d(gc.d_ow, cow, gc.ow_bytes, 0,
-                                          enzo::target::FieldGroupIndex::kCount);
+
+        if (tail_ok) {
+          lw_geom_cache_hit = true;
+          gc.input_grids.resize(static_cast<std::size_t>(NumberOfGrids));
+          gc.input_d_kdiss.resize(static_cast<std::size_t>(NumberOfGrids));
+          gc.input_ow.resize(static_cast<std::size_t>(NumberOfGrids));
+          gc.input_dims.resize(static_cast<std::size_t>(NumberOfGrids) * 3u);
+          gc.host_toffs.resize(static_cast<std::size_t>(NumberOfGrids) + 1u);
+          std::uint8_t *cow = gc.input_ow.data();
+          int prefix_ow_changed = 0;
+#ifdef _OPENMP
+#pragma omp parallel for if (first_diff >= 64) schedule(static) reduction(| : prefix_ow_changed)
+#endif
+          for (int gi = 0; gi < first_diff; ++gi) {
+            grid *g = Grids[gi];
+            const bool can_ow =
+                (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
+            const std::uint8_t ow_u8 = can_ow ? 1u : 0u;
+            if (cow[gi] != ow_u8) {
+              cow[gi] = ow_u8;
+              prefix_ow_changed = 1;
+            }
+            g->kdissH2IActiveNonZero = TRUE;
+            g->kdissH2ICacheGen = (can_ow && current_gen > 0u) ? current_gen : 0u;
+            g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+          }
+          for (int ti = 0; ti < tail_n; ++ti) {
+            const int gi = first_diff + ti;
+            const std::size_t gu = static_cast<std::size_t>(gi);
+            grid *g = Grids[gi];
+            const bool can_ow = (tail_ow[static_cast<std::size_t>(ti)] != 0u);
+            g->kdissH2IActiveNonZero = TRUE;
+            g->kdissH2ICacheGen = (can_ow && current_gen > 0u) ? current_gen : 0u;
+            g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+            gc.input_grids[gu] = g;
+            gc.input_d_kdiss[gu] = tail_grids[static_cast<std::size_t>(ti)].d_kdiss;
+            gc.input_ow[gu] = tail_ow[static_cast<std::size_t>(ti)];
+            gc.input_dims[gu * 3u + 0u] = g->GridDimension[0];
+            gc.input_dims[gu * 3u + 1u] = g->GridDimension[1];
+            gc.input_dims[gu * 3u + 2u] = g->GridDimension[2];
+            gc.host_toffs[gu + 1u] = tail_toffs[static_cast<std::size_t>(ti)];
+          }
+          gc.num_input_grids = NumberOfGrids;
+          gc.n_gpu_grids = static_cast<std::size_t>(NumberOfGrids);
+          gc.total_tiles = gc.host_toffs[static_cast<std::size_t>(NumberOfGrids)];
+
+          auto upload_slice = [](void *dst, const void *src, std::size_t nbytes) {
+            if (nbytes == 0) {
+              return;
+            }
+            if (enzo::target::unified_memory_compiled()) {
+              std::memcpy(dst, src, nbytes);
+            } else {
+              enzo::device_pool::memcpy_h2d(dst, src, nbytes, 0,
+                                            enzo::target::FieldGroupIndex::kCount);
+            }
+          };
+          if (tail_n > 0) {
+            const std::size_t fd = static_cast<std::size_t>(first_diff);
+            const std::size_t tn = static_cast<std::size_t>(tail_n);
+            upload_slice(gc.d_grids + fd, tail_grids.data(), tn * sizeof(LWGridDesc));
+            upload_slice(gc.d_boxes + fd, tail_boxes.data(), tn * sizeof(LWGpuGridBox));
+            upload_slice(gc.d_toffs + fd + 1u, tail_toffs.data(), tn * sizeof(std::int32_t));
+            if (prefix_ow_changed != 0) {
+              upload_slice(gc.d_ow, gc.input_ow.data(), static_cast<std::size_t>(NumberOfGrids));
+            } else {
+              upload_slice(gc.d_ow + fd, tail_ow.data(), tn);
+            }
+          } else if (prefix_ow_changed != 0) {
+            upload_slice(gc.d_ow, gc.input_ow.data(), static_cast<std::size_t>(NumberOfGrids));
           }
         }
       }
@@ -2284,61 +2413,59 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
         }
         if (can_pop_geom) {
           LWGpuGridGeomCache &gc = g_lw_grid_geom_cache;
-          if (gc.d_slab != nullptr) {
-            enzo::device_pool::free_device_slab(gc.d_slab, gc.slab_bytes);
+          const int cur_dev = enzo::target::target_device();
+          const std::size_t req_n = static_cast<std::size_t>(NumberOfGrids);
+          if (gc.dev != cur_dev || req_n > gc.cap_grids || gc.d_grids == nullptr) {
+            if (gc.d_grids != nullptr) {
+              enzo::device_pool::free_device_slab(gc.d_grids, gc.grids_cap_bytes);
+              enzo::device_pool::free_device_slab(gc.d_boxes, gc.boxes_cap_bytes);
+              enzo::device_pool::free_device_slab(gc.d_toffs, gc.toffs_cap_bytes);
+              enzo::device_pool::free_device_slab(gc.d_ow, gc.ow_cap_bytes);
+            }
+            const std::size_t new_cap = std::max(req_n + 2048u, (req_n * 5u) / 4u);
+            gc.cap_grids = new_cap;
+            gc.grids_cap_bytes = new_cap * sizeof(LWGridDesc);
+            gc.boxes_cap_bytes = new_cap * sizeof(LWGpuGridBox);
+            gc.toffs_cap_bytes = (new_cap + 1u) * sizeof(std::int32_t);
+            gc.ow_cap_bytes = new_cap * sizeof(std::uint8_t);
+            gc.d_grids =
+                static_cast<LWGridDesc *>(enzo::device_pool::alloc_device_slab(gc.grids_cap_bytes));
+            gc.d_boxes = static_cast<LWGpuGridBox *>(
+                enzo::device_pool::alloc_device_slab(gc.boxes_cap_bytes));
+            gc.d_toffs = static_cast<std::int32_t *>(
+                enzo::device_pool::alloc_device_slab(gc.toffs_cap_bytes));
+            gc.d_ow =
+                static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(gc.ow_cap_bytes));
           }
-          if (gc.d_ow != nullptr) {
-            enzo::device_pool::free_device_slab(gc.d_ow, gc.ow_bytes);
-          }
-          enzo::staging::StagingPack gpack;
-          const auto gs_grids = gpack.reserve<LWGridDesc>(h_grids);
-          const auto gs_boxes = gpack.reserve<LWGpuGridBox>(h_boxes);
-          const auto gs_toffs = gpack.reserve<std::int32_t>(h_toffs);
-          gpack.allocate();
-          gpack.copy_in(gs_grids, h_grids);
-          gpack.copy_in(gs_boxes, h_boxes);
-          gpack.copy_in(gs_toffs, h_toffs);
-          const std::size_t gbytes = gpack.total_bytes();
-          void *d_raw = enzo::device_pool::alloc_device_slab(gbytes);
-          if (enzo::target::unified_memory_compiled()) {
-            std::memcpy(d_raw, gpack.host_base(), gbytes);
-          } else {
-            enzo::device_pool::memcpy_h2d(d_raw, gpack.host_base(), gbytes, 0,
-                                          enzo::target::FieldGroupIndex::kCount);
-          }
-          gc.input_ow.resize(static_cast<std::size_t>(NumberOfGrids));
+          gc.input_ow.resize(req_n);
           for (int gi = 0; gi < NumberOfGrids; ++gi) {
             gc.input_ow[static_cast<std::size_t>(gi)] =
                 static_cast<std::uint8_t>(h_grids[static_cast<std::size_t>(gi)].overwrite);
           }
-          const std::size_t ow_bytes = static_cast<std::size_t>(NumberOfGrids);
-          auto *d_ow_buf =
-              static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(ow_bytes));
-          if (enzo::target::unified_memory_compiled()) {
-            std::memcpy(d_ow_buf, gc.input_ow.data(), ow_bytes);
-          } else {
-            enzo::device_pool::memcpy_h2d(d_ow_buf, gc.input_ow.data(), ow_bytes, 0,
-                                          enzo::target::FieldGroupIndex::kCount);
-          }
-          auto *gb = static_cast<char *>(d_raw);
+          auto upload_buf = [](void *dst, const void *src, std::size_t nbytes) {
+            if (enzo::target::unified_memory_compiled()) {
+              std::memcpy(dst, src, nbytes);
+            } else {
+              enzo::device_pool::memcpy_h2d(dst, src, nbytes, 0,
+                                            enzo::target::FieldGroupIndex::kCount);
+            }
+          };
+          upload_buf(gc.d_grids, h_grids.data(), req_n * sizeof(LWGridDesc));
+          upload_buf(gc.d_boxes, h_boxes.data(), req_n * sizeof(LWGpuGridBox));
+          upload_buf(gc.d_toffs, h_toffs.data(), (req_n + 1u) * sizeof(std::int32_t));
+          upload_buf(gc.d_ow, gc.input_ow.data(), req_n);
           gc.valid = true;
-          gc.dev = enzo::target::target_device();
+          gc.dev = cur_dev;
           gc.num_input_grids = NumberOfGrids;
           gc.n_gpu_grids = n_gpu_grids;
           gc.total_tiles = total_tiles;
           gc.ref_nbf = c_ref_nbf;
           gc.ref_kdiss_num = c_ref_kdiss;
           std::memcpy(gc.ref_ft, c_ref_ft, static_cast<std::size_t>(c_ref_nbf) * sizeof(int));
-          gc.d_slab = d_raw;
-          gc.slab_bytes = gbytes;
-          gc.d_grids = reinterpret_cast<const LWGridDesc *>(gb + gs_grids.offset);
-          gc.d_boxes = reinterpret_cast<const LWGpuGridBox *>(gb + gs_boxes.offset);
-          gc.d_toffs = reinterpret_cast<const std::int32_t *>(gb + gs_toffs.offset);
-          gc.d_ow = d_ow_buf;
-          gc.ow_bytes = ow_bytes;
           gc.input_grids.assign(Grids, Grids + NumberOfGrids);
-          gc.input_d_kdiss.resize(static_cast<std::size_t>(NumberOfGrids));
-          gc.input_dims.resize(static_cast<std::size_t>(NumberOfGrids) * 3u);
+          gc.input_d_kdiss.resize(req_n);
+          gc.input_dims.resize(req_n * 3u);
+          gc.host_toffs = h_toffs;
           for (int gi = 0; gi < NumberOfGrids; ++gi) {
             const std::size_t gu = static_cast<std::size_t>(gi);
             gc.input_d_kdiss[gu] = h_grids[gu].d_kdiss;
@@ -2434,7 +2561,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
           const double hdw2 = 0.5 * dw2_d;
           bool needs_wrap = false;
           std::int32_t cnt = 0;
-          std::int32_t stk[256];
+          std::int32_t stk[64];
           int sp = 0;
           stk[sp++] = 0;
           while (sp > 0) {
@@ -2534,7 +2661,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
               continue;
             }
             for (int c = 7; c >= 0; --c) {
-              if (nd.children[c] >= 0 && sp < 256) {
+              if (nd.children[c] >= 0 && sp < 64) {
                 stk[sp++] = nd.children[c];
               }
             }
@@ -2723,7 +2850,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
           std::uint16_t *out_ids =
               d_proxy_ids + static_cast<std::size_t>(gi) * static_cast<std::size_t>(mpg_i32);
           std::int32_t cnt = 0;
-          std::int32_t stk[256];
+          std::int32_t stk[64];
           int sp = 0;
           stk[sp++] = 0;
           while (sp > 0) {
@@ -2752,7 +2879,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
               continue;
             }
             for (int c = 7; c >= 0; --c) {
-              if (nd.children[c] >= 0 && sp < 256) {
+              if (nd.children[c] >= 0 && sp < 64) {
                 stk[sp++] = nd.children[c];
               }
             }
