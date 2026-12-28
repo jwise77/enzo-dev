@@ -2722,7 +2722,7 @@ void TestCTSiblingSynchronizedFallbackAndMerge() {
   SiblingGridList *sib_storage[MAX_DEPTH_OF_HIERARCHY] = {};
   sib_storage[0] = sib;
 
-  const Real dt = Real(0.008);
+  const Real dt = Real(0.004);
   g0.SetTimeStep(dt);
   g1.SetTimeStep(dt);
   CheckTrue(SetBoundaryConditions(grids, 2, sib, 0, &meta, &ext, &l0) != FAIL,
