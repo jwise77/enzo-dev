@@ -770,6 +770,119 @@ struct SubgridMarkerDeviceCache {
         (st == enzo_rt::kSubgridMarkerHasSlab) ? lc.d_ptr[static_cast<std::size_t>(k)] : nullptr;
   }
 
+  // Coalesced batch materialization for multiple lazily-requested grids: scans self-only grids
+  // in parallel across host cores, packs all non-self grids per level into ONE contiguous host
+  // staging buffer, and uploads ONE contiguous device slab per level instead of N per-grid H2Ds.
+  void EnsureGridsBatch(const std::vector<int> &fids, const std::vector<RTGridCtx> &grid_ctx,
+                        enzo_rt::RTDeviceGridCtx *h_dctx_arr) {
+    if (fids.empty()) {
+      return;
+    }
+    if (fids.size() == 1u) {
+      const int fid = fids[0];
+      EnsureGrid(fid, grid_ctx[fid], h_dctx_arr[fid].all_self_marker,
+                 h_dctx_arr[fid].d_subgrid_marker);
+      return;
+    }
+
+    const int nf = static_cast<int>(fids.size());
+    std::vector<std::uint8_t> need_slab(static_cast<std::size_t>(nf), 0u);
+
+#ifdef _OPENMP
+#pragma omp parallel for if (nf >= 16) schedule(dynamic, 4)
+#endif
+    for (int i = 0; i < nf; ++i) {
+      const int fid = fids[static_cast<std::size_t>(i)];
+      const RTGridCtx &ctx = grid_ctx[fid];
+      if (total_grids_cached <= 1 || !ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
+          ctx.subgrid_marker == nullptr || ctx.level < 0 || ctx.level >= MAX_DEPTH_OF_HIERARCHY) {
+        continue;
+      }
+      const LevelCache &lc = levels[ctx.level];
+      const int k = fid - fid_start[ctx.level];
+      if (k < 0 || k >= static_cast<int>(lc.cached_state.size()) ||
+          lc.cached_state[static_cast<std::size_t>(k)] != enzo_rt::kSubgridMarkerUnknownLazy) {
+        continue;
+      }
+      grid *const g = ctx.g;
+      grid *const *const sm = ctx.subgrid_marker;
+      bool self_only = true;
+      for (int c = 0; c < ctx.size; ++c) {
+        if (sm[c] != g) {
+          self_only = false;
+          break;
+        }
+      }
+      need_slab[static_cast<std::size_t>(i)] = self_only ? 1u : 2u;
+    }
+
+    struct PendingSmUpload {
+      int fid = 0;
+      int k = 0;
+      std::size_t byte_off = 0;
+      int size = 0;
+    };
+    std::vector<PendingSmUpload> by_level[MAX_DEPTH_OF_HIERARCHY];
+    std::size_t level_bytes[MAX_DEPTH_OF_HIERARCHY] = {};
+
+    for (int i = 0; i < nf; ++i) {
+      const int fid = fids[static_cast<std::size_t>(i)];
+      const RTGridCtx &ctx = grid_ctx[fid];
+      const std::uint8_t tag = need_slab[static_cast<std::size_t>(i)];
+      if (tag == 0u) {
+        LookupGrid(fid, ctx, h_dctx_arr[fid].all_self_marker, h_dctx_arr[fid].d_subgrid_marker);
+        continue;
+      }
+      LevelCache &lc = levels[ctx.level];
+      const int k = fid - fid_start[ctx.level];
+      if (tag == 1u) {
+        lc.cached_state[static_cast<std::size_t>(k)] = enzo_rt::kSubgridMarkerAllSelf;
+        lc.d_ptr[static_cast<std::size_t>(k)] = nullptr;
+        h_dctx_arr[fid].all_self_marker = enzo_rt::kSubgridMarkerAllSelf;
+        h_dctx_arr[fid].d_subgrid_marker = nullptr;
+      } else {
+        const std::size_t off = enzo::staging::align128(level_bytes[ctx.level]);
+        by_level[ctx.level].push_back(PendingSmUpload{fid, k, off, ctx.size});
+        level_bytes[ctx.level] = off + static_cast<std::size_t>(ctx.size) * sizeof(std::int32_t);
+      }
+    }
+
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      const auto &items = by_level[l];
+      if (items.empty()) {
+        continue;
+      }
+      const std::size_t total_bytes = enzo::staging::align128(level_bytes[l]);
+      auto *h_slab = static_cast<char *>(enzo::device_pool::alloc_host_slab(total_bytes));
+      const int ni = static_cast<int>(items.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (ni >= 8) schedule(dynamic, 4)
+#endif
+      for (int ii = 0; ii < ni; ++ii) {
+        const PendingSmUpload &it = items[static_cast<std::size_t>(ii)];
+        grid *const *const sm = grid_ctx[it.fid].subgrid_marker;
+        auto *dst = reinterpret_cast<std::int32_t *>(h_slab + it.byte_off);
+        for (int c = 0; c < it.size; ++c) {
+          dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
+        }
+      }
+      void *d_slab = enzo::device_pool::alloc_device_slab(total_bytes);
+      enzo::device_pool::memcpy_h2d(d_slab, h_slab, total_bytes, l,
+                                    enzo::target::FieldGroupIndex::kRtFields);
+      enzo::device_pool::free_host_slab(h_slab, total_bytes);
+      LevelCache &lc = levels[l];
+      lc.slabs.emplace_back(d_slab, total_bytes);
+      auto *d_base = static_cast<char *>(d_slab);
+      for (const PendingSmUpload &it : items) {
+        const auto *d_typed = reinterpret_cast<const std::int32_t *>(d_base + it.byte_off);
+        lc.cached_state[static_cast<std::size_t>(it.k)] = enzo_rt::kSubgridMarkerHasSlab;
+        lc.d_ptr[static_cast<std::size_t>(it.k)] = d_typed;
+        h_dctx_arr[it.fid].all_self_marker = enzo_rt::kSubgridMarkerHasSlab;
+        h_dctx_arr[it.fid].d_subgrid_marker = d_typed;
+      }
+    }
+  }
+
   // Lazily scan flat grid fid's host SubgridMarker array on first photon entry; marks
   // self-only grids without allocating VRAM, otherwise packs int32 flat IDs into a
   // staging buffer and uploads once to a persistent device-pool slab.
@@ -2618,17 +2731,44 @@ struct MorayTransportPhaseAccess {
       dirty_dctx_fids.clear();
     };
 
-    // Service device d_need_grid flags between launches for lazily materialized slabs.
+    // Service device d_need_grid flags between launches for lazily materialized slabs,
+    // coalescing all newly needed SubgridMarker uploads into 1 H2D per level.
+    std::vector<int> need_sm_fids;
     auto service_needed_grids = [&]() -> bool {
       ctrl_pack.download_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
+      need_sm_fids.clear();
       bool activated_any = false;
       for (int fid = 0; fid < total_grids; fid++) {
         if (h_need_pinned[fid] != 0) {
           h_need_pinned[fid] = 0;
-          if (activate_grid_on_device(fid)) {
+          if (fid < 0 || fid >= total_grids || !grid_ctx[fid].is_local ||
+              grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid) {
+            continue;
+          }
+          bool changed = false;
+          if (!grid_dev_ready[fid]) {
+            grid *g = grid_ctx[fid].g;
+            g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+            Real *d_slab = g->GetDeviceBaryonSlab();
+            if (d_slab != nullptr) {
+              h_dctx_arr[fid].d_baryon_slab = d_slab;
+              h_dctx_arr[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+              grid_dev_ready[fid] = 1;
+              changed = true;
+            }
+          }
+          if (h_dctx_arr[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
+            need_sm_fids.push_back(fid);
+            changed = true;
+          }
+          if (changed) {
+            dirty_dctx_fids.push_back(fid);
             activated_any = true;
           }
         }
+      }
+      if (!need_sm_fids.empty()) {
+        g_sm_cache.EnsureGridsBatch(need_sm_fids, grid_ctx, h_dctx_arr);
       }
       ctrl_pack.upload_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
       if (activated_any) {
