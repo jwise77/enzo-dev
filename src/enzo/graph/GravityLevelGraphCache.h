@@ -37,12 +37,15 @@ struct MgGraphBatchRequest {
   int num_pot_overlaps = 0;
   int max_pot_shell = 0;
   const std::uint8_t *h_patch_has_overlap = nullptr;
+  bool skip_final_shell_copy = false;
 };
 
 struct MgGraphCacheStats {
   std::uint64_t hits = 0;
   std::uint64_t misses = 0;
   std::uint64_t launches = 0;
+  std::uint64_t heavy_rejects = 0;
+  std::uint64_t vram_evictions = 0;
 };
 
 // Attempts to execute the batched light-patch 3D multigrid Poisson + Schwarz

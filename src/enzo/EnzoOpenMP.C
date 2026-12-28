@@ -13,6 +13,10 @@
 #include "fortran.def"
 #include "EnzoDevicePool.h"
 #include "EnzoOpenMP.h"
+#include "graph/GpuGraphBackend.h"
+#include "graph/GravityLevelGraphCache.h"
+#include "graph/MorayWavefrontGraph.h"
+#include "graph/PpmLevelGraphCache.h"
 #include "lb/EnzoLB5Diag.h"
 
 double ReturnWallTime(void);
@@ -245,6 +249,41 @@ void profile_report() {
         static_cast<double>(g_prof_bytes[PROF_DEV_ALLOC]) * kInvMiB, alloc_calls);
   }
   enzo::device_pool::print_transfer_report(grand_tot);
+  {
+    const auto ppm_st = enzo::graph::get_ppm_graph_cache_stats(false);
+    const auto mg_st = enzo::graph::get_mg_graph_cache_stats(false);
+    const auto rt_st = enzo::graph::get_moray_graph_stats(false);
+    const bool any_graph_activity =
+        enzo::graph::graphs_enabled() || ppm_st.launches > 0 || ppm_st.misses > 0 ||
+        mg_st.launches > 0 || mg_st.misses > 0 || mg_st.heavy_rejects > 0 ||
+        rt_st.launches > 0 || rt_st.misses > 0 || rt_st.non_hi_skips > 0;
+    if (any_graph_activity) {
+      auto *gbe = enzo::graph::active_backend();
+      const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
+      const int cond = (gbe != nullptr && gbe->supports_conditional_nodes()) ? 1 : 0;
+      std::printf(
+          "[OMP_GPU_GRAPH] Backend=%s cond=%d | PPM: hits=%llu misses=%llu launches=%llu "
+          "fb=%llu evict=%llu | MG: hits=%llu misses=%llu launches=%llu heavy_rej=%llu "
+          "evict=%llu | Moray: hits=%llu misses=%llu launches=%llu hops=%llu non_hi_skip=%llu "
+          "evict=%llu\n",
+          bname, cond, static_cast<unsigned long long>(ppm_st.hits),
+          static_cast<unsigned long long>(ppm_st.misses),
+          static_cast<unsigned long long>(ppm_st.launches),
+          static_cast<unsigned long long>(ppm_st.fallback_triggers),
+          static_cast<unsigned long long>(ppm_st.vram_evictions),
+          static_cast<unsigned long long>(mg_st.hits),
+          static_cast<unsigned long long>(mg_st.misses),
+          static_cast<unsigned long long>(mg_st.launches),
+          static_cast<unsigned long long>(mg_st.heavy_rejects),
+          static_cast<unsigned long long>(mg_st.vram_evictions),
+          static_cast<unsigned long long>(rt_st.hits),
+          static_cast<unsigned long long>(rt_st.misses),
+          static_cast<unsigned long long>(rt_st.launches),
+          static_cast<unsigned long long>(rt_st.hops),
+          static_cast<unsigned long long>(rt_st.non_hi_skips),
+          static_cast<unsigned long long>(rt_st.vram_evictions));
+    }
+  }
   std::fflush(stdout);
 }
 }  // namespace enzo_omp

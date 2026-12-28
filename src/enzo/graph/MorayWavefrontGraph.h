@@ -130,8 +130,21 @@ class MorayWavefrontGraph {
   GraphExecHandle exec_{};
 };
 
+struct MorayGraphStats {
+  std::uint64_t hits = 0;
+  std::uint64_t misses = 0;
+  std::uint64_t launches = 0;
+  std::uint64_t hops = 0;
+  std::uint64_t non_hi_skips = 0;
+  std::uint64_t vram_evictions = 0;
+};
+
 // Process-global cached Moray wavefront graph (registered with invalidate_all_graph_caches).
 MorayWavefrontGraph &global_moray_wavefront_graph() noexcept;
+
+// Returns diagnostic counters for Moray GPU command graph usage.
+MorayGraphStats get_moray_graph_stats(bool reset = false) noexcept;
+void record_moray_non_hi_skip() noexcept;
 
 }  // namespace enzo::graph
 

@@ -1220,6 +1220,7 @@ int MultigridSolverPersistentDevice(
     greq.num_pot_overlaps = num_pot_overlaps;
     greq.max_pot_shell = max_pot_shell;
     greq.h_patch_has_overlap = h_patch_has_overlap;
+    greq.skip_final_shell_copy = skip_final_shell_copy;
     int g_unconverged = 0;
     if (enzo::graph::try_execute_mg_graph(greq, g_unconverged, out_norms, out_means)) {
       if (g_unconverged != 0) {

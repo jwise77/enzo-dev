@@ -46,6 +46,7 @@ struct PpmGraphCacheStats {
   std::uint64_t misses = 0;
   std::uint64_t launches = 0;
   std::uint64_t fallback_triggers = 0;
+  std::uint64_t vram_evictions = 0;
 };
 
 // Attempts to execute the prepared PPM_DE sub-batch via the cached GPU command

@@ -114,6 +114,7 @@ struct MgTopologyKey {
   int max_iter = 0;
   int num_pot_iters = 1;
   bool has_rhs_scales = false;
+  bool skip_final_shell_copy = false;
   std::vector<Real *> sol_ptrs;
   std::vector<Real *> src_ptrs;  // gmf ptrs when has_rhs_scales, else d_rhs_in ptrs
   std::vector<int> dims_flat;
@@ -125,7 +126,8 @@ struct MgTopologyKey {
 
   bool operator==(const MgTopologyKey &o) const noexcept {
     if (hash != o.hash || num_patches != o.num_patches || max_iter != o.max_iter ||
-        num_pot_iters != o.num_pot_iters || has_rhs_scales != o.has_rhs_scales) {
+        num_pot_iters != o.num_pot_iters || has_rhs_scales != o.has_rhs_scales ||
+        skip_final_shell_copy != o.skip_final_shell_copy) {
       return false;
     }
     if (sol_ptrs != o.sol_ptrs || src_ptrs != o.src_ptrs || dims_flat != o.dims_flat ||
@@ -155,6 +157,7 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req) {
   key.max_iter = req.max_iter;
   key.num_pot_iters = req.num_pot_iters;
   key.has_rhs_scales = (req.h_rhs_scales != nullptr);
+  key.skip_final_shell_copy = req.skip_final_shell_copy;
 
   const std::size_t np = static_cast<std::size_t>(req.num_patches);
   key.sol_ptrs.assign(req.d_sol_in, req.d_sol_in + np);
@@ -192,6 +195,7 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req) {
   hash_pod(h, key.max_iter);
   hash_pod(h, key.num_pot_iters);
   hash_pod(h, key.has_rhs_scales);
+  hash_pod(h, key.skip_final_shell_copy);
   if (!key.sol_ptrs.empty()) {
     hash_bytes(h, key.sol_ptrs.data(), key.sol_ptrs.size() * sizeof(key.sol_ptrs[0]));
   }
@@ -410,6 +414,7 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
                                  req.top_dims[p], req.tol_in[p], total_pyr_elems, max_fine_bottom);
     if (pd.size[0] > heavy_cell_threshold && pd.fine_bottom > 0) {
       // Heavy patches use multi-SM tiled fine passes in MultigridSolverPersistentDevice.
+      ++mg_cache_stats().heavy_rejects;
       return false;
     }
     e.patch_size0[static_cast<std::size_t>(p)] = pd.size[0];
@@ -644,7 +649,7 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
           sizeof(args_lp) / sizeof(args_lp[0]), prev ? &prev : nullptr, prev ? 1u : 0u, n_lp);
       prev = n_lp;
     }
-    if (ok && e.has_pot_shell) {
+    if (ok && e.has_pot_shell && (!req.skip_final_shell_copy || outer_it + 1 < e.outer_launches)) {
       const std::int32_t n_st = e.num_shell_tiles;
       const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
       const KernelArg args_sh[] = {
@@ -669,6 +674,30 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
 }
 
 #endif  // defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+
+void evict_mg_graph_cache_entries() noexcept {
+#if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  std::unique_lock<std::mutex> lock(mg_cache_mutex(), std::try_to_lock);
+  if (!lock.owns_lock() || !g_mg_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  auto &st = mg_cache_state();
+  if (st.entries.empty()) {
+    return;
+  }
+  GpuGraphBackend *be = st.kernels.backend;
+  for (auto &ep : st.entries) {
+    if (ep) {
+      ep->release(be);
+    }
+  }
+  st.entries.clear();
+  ++mg_cache_stats().vram_evictions;
+#endif
+}
 
 }  // namespace
 
@@ -723,6 +752,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
   if (!st.registered_invalidator) {
     st.registered_invalidator = true;
     register_cache_invalidator(&invalidate_mg_graph_cache);
+    enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
   }
   if (!st.kernels.ensure_loaded(be)) {
     return false;

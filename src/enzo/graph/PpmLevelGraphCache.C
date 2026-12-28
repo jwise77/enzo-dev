@@ -803,6 +803,30 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmGraphKernelTable &
 
 #endif  // defined(ENZO_GPU_GRAPHS)
 
+void evict_ppm_graph_cache_entries() noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!g_ppm_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  std::unique_lock<std::mutex> lock(ppm_cache_mutex(), std::try_to_lock);
+  if (!lock.owns_lock() || !g_ppm_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  auto &st = cache_state();
+  if (st.entries.empty()) {
+    return;
+  }
+  GpuGraphBackend *be = st.kernels.backend;
+  for (auto &ep : st.entries) {
+    if (ep) {
+      ep->release(be);
+    }
+  }
+  st.entries.clear();
+  ++ppm_cache_stats().vram_evictions;
+#endif
+}
+
 }  // namespace
 
 void invalidate_ppm_graph_cache() noexcept {
@@ -855,6 +879,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   if (!st.registered_invalidator) {
     st.registered_invalidator = true;
     register_cache_invalidator(&invalidate_ppm_graph_cache);
+    enzo::device_pool::register_vram_cache_evictor(&evict_ppm_graph_cache_entries);
   }
   if (!st.kernels.ensure_loaded(be)) {
     return false;

@@ -3204,6 +3204,9 @@ struct MorayTransportPhaseAccess {
             // Fast multi-hop GPU Command Graph path for HI-only local wavefront loops:
             // runs multiple ping-pong hops inside VRAM without per-hop CPU counter round-trips.
             bool ran_moray_graph = false;
+            if (!hi_only_rays && enzo::graph::graphs_enabled()) {
+              enzo::graph::record_moray_non_hi_skip();
+            }
             if (hi_only_rays && enzo::graph::graphs_enabled()) {
               auto *gbe = enzo::graph::active_backend();
               auto &mgraph = enzo::graph::global_moray_wavefront_graph();

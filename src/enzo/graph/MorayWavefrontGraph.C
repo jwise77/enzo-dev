@@ -9,8 +9,30 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
+
+#include "EnzoDevicePool.h"
 
 namespace enzo::graph {
+
+namespace {
+
+std::mutex &moray_stats_mutex() noexcept {
+  static std::mutex mtx;
+  return mtx;
+}
+
+std::mutex &moray_evict_mutex() noexcept {
+  static std::mutex mtx;
+  return mtx;
+}
+
+MorayGraphStats &moray_stats() noexcept {
+  static MorayGraphStats st{};
+  return st;
+}
+
+}  // namespace
 
 #if defined(ENZO_GPU_GRAPHS)
 namespace blobs {
@@ -104,9 +126,15 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   want.cuda_while_blocks = while_blocks;
 
   if (graph_ready_ && key_ == want && exec_) {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().hits;
     return true;
   }
 
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().misses;
+  }
   invalidate();
 
   auto &pk = pack_opt_.emplace();
@@ -248,6 +276,7 @@ MorayGraphRunResult MorayWavefrontGraph::run_hi_only_hops(
 #if !defined(ENZO_GPU_GRAPHS)
   return res;
 #else
+  std::lock_guard<std::mutex> op_lock(moray_evict_mutex());
   if (!ensure_graph_built(cfg) || !pack_opt_.has_value()) {
     return res;
   }
@@ -277,8 +306,27 @@ MorayGraphRunResult MorayWavefrontGraph::run_hi_only_hops(
   res.ok = true;
   res.bailout_mask = io_state.bailout_mask;
   res.hops_executed = io_state.hop_count - hops_before;
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    moray_stats().launches += static_cast<std::uint64_t>(res.graph_launches);
+    moray_stats().hops += static_cast<std::uint64_t>(res.hops_executed);
+  }
   return res;
 #endif
+}
+
+MorayGraphStats get_moray_graph_stats(bool reset) noexcept {
+  std::lock_guard<std::mutex> lock(moray_stats_mutex());
+  MorayGraphStats out = moray_stats();
+  if (reset) {
+    moray_stats() = MorayGraphStats{};
+  }
+  return out;
+}
+
+void record_moray_non_hi_skip() noexcept {
+  std::lock_guard<std::mutex> lock(moray_stats_mutex());
+  ++moray_stats().non_hi_skips;
 }
 
 MorayWavefrontGraph &global_moray_wavefront_graph() noexcept {
@@ -297,6 +345,18 @@ MorayWavefrontGraph &global_moray_wavefront_graph() noexcept {
       if (s_alive.load(std::memory_order_acquire)) {
         s_holder.graph.shutdown();
       }
+    });
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      if (!s_alive.load(std::memory_order_acquire)) {
+        return;
+      }
+      std::unique_lock<std::mutex> op_lock(moray_evict_mutex(), std::try_to_lock);
+      if (!op_lock.owns_lock() || !s_alive.load(std::memory_order_acquire)) {
+        return;
+      }
+      s_holder.graph.invalidate();
+      std::lock_guard<std::mutex> lock(moray_stats_mutex());
+      ++moray_stats().vram_evictions;
     });
     return true;
   }();
