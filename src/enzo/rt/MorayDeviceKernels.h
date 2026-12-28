@@ -536,7 +536,7 @@ ENZO_MORAY_INLINE enzo::Real DeviceEvalGeoCorrection(enzo::Coord oldr, enzo::Coo
   const enzo::Real hc = half_dt * static_cast<enzo::Real>(enzo::max(s_face, eps));
   enzo::Real sf2 = enzo::Real(1.0);
   if (em < hc) {
-    const enzo::Real sf = enzo::Real(0.5) + enzo::Real(0.5) * (em / hc);
+    const enzo::Real sf = enzo::Real(0.5) + enzo::Real(0.5) * (em * FastRecipReal(hc));
     sf2 = sf * sf;
   }
   return sf2;
@@ -2469,8 +2469,8 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
             if (prm.RadiationPressure && dP > RateT(0.0) &&
                 oldr >= cur_v.SourcePositionDiff[ridx] && ctx.f_rpres0 >= 0) {
               const enzo::Real rpb =
-                  static_cast<enzo::Real>(dP) * rp_scale_f /
-                  slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx];
+                  static_cast<enzo::Real>(dP) * rp_scale_f *
+                  FastRecipReal(slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx]);
               DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres0) * fs + cidx],
                               rpb * static_cast<enzo::Real>(ux));
               DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres1) * fs + cidx],
