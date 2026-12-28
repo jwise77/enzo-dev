@@ -39,6 +39,7 @@ struct PpmGraphBatchRequest {
   bool any_active_dir[MAX_DIMENSION] = {false, false, false};
   bool uniform_level_dt = false;
   Real dt_override = Real(0.0);
+  int level = -1;
 };
 
 struct PpmGraphCacheStats {

@@ -2966,6 +2966,50 @@ void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDevic
 
 // Builds GPU subgrid-face prefix sums, pruned active-subbox tile plans, coalesced metadata H2D
 // staging, and pooled 3D hydro/colour workspace allocations.
+// Computes runtime VRAM-proportional transient PPM workspace and passive-colour
+// budgets from detected GPU VRAM (total and live free), with optional ENZO_PPM_WS_MAX_MB.
+void query_ppm_runtime_ws_budgets(std::size_t &ws_budget_out,
+                                  std::size_t &col_budget_out) noexcept {
+  constexpr std::size_t kMiB = std::size_t(1024) * 1024u;
+  constexpr std::size_t kMinBudget = std::size_t(128) * kMiB;
+  static const long long env_ws_mb = []() noexcept -> long long {
+    const char *env = std::getenv("ENZO_PPM_WS_MAX_MB");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long mb = std::strtoll(env, &end, 10);
+      if (end != env && mb > 0) {
+        return mb;
+      }
+    }
+    return -1;
+  }();
+  std::size_t ws_budget =
+      (env_ws_mb > 0) ? (static_cast<std::size_t>(env_ws_mb) * kMiB) : (std::size_t(4096) * kMiB);
+  std::size_t col_budget =
+      (env_ws_mb > 0) ? std::max<std::size_t>(kMinBudget, ws_budget / 2u)
+                      : (std::size_t(2048) * kMiB);
+  std::size_t free_vram = 0;
+  std::size_t total_vram = 0;
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && total_vram > 0) {
+    if (env_ws_mb <= 0) {
+      ws_budget = enzo::min<std::size_t>(ws_budget, total_vram / 12u);
+      col_budget = enzo::min<std::size_t>(col_budget, total_vram / 24u);
+    }
+    if (free_vram > 0) {
+      const std::size_t avail_ws = free_vram / 3u;
+      if (avail_ws < ws_budget) {
+        ws_budget = enzo::max<std::size_t>(kMinBudget, avail_ws);
+      }
+      const std::size_t avail_col = free_vram / 4u;
+      if (avail_col < col_budget) {
+        col_budget = enzo::max<std::size_t>(kMinBudget, avail_col);
+      }
+    }
+  }
+  ws_budget_out = enzo::max<std::size_t>(kMinBudget, ws_budget);
+  col_budget_out = enzo::max<std::size_t>(kMinBudget, col_budget);
+}
+
 void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDeviceContext &ctx) {
   using namespace enzo::ppm;
   const PpmSweepParams &base_sp = plan.base_sp;
@@ -3340,9 +3384,11 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   ctx.d_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ctx.ws_bytes));
 
   if (max_ncolors > 0) {
-    constexpr std::size_t kMaxColWsBytes = std::size_t(2048) * 1024u * 1024u;
+    std::size_t ws_budget_unused = 0;
+    std::size_t max_col_ws_bytes = 0;
+    query_ppm_runtime_ws_budgets(ws_budget_unused, max_col_ws_bytes);
     const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
-    const int mem_chunk = enzo::max<int>(4, static_cast<int>(kMaxColWsBytes / bytes_per_color));
+    const int mem_chunk = enzo::max<int>(4, static_cast<int>(max_col_ws_bytes / bytes_per_color));
     ctx.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
     if (max_ncolors > 4) {
       ctx.col_ws_bytes = static_cast<std::size_t>(ctx.color_chunk) * bytes_per_color;
@@ -5060,6 +5106,9 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
     }
     req.uniform_level_dt = same_dt;
     req.dt_override = dt0;
+    req.level = (!plan.active_grids.empty() && plan.active_grids[0] != nullptr)
+                    ? plan.active_grids[0]->GetGridLevel()
+                    : -1;
 
     std::int32_t gpu_err = 0;
     if (enzo::graph::try_execute_ppm_graph(req, ixyz, gpu_err)) {
@@ -5131,22 +5180,9 @@ std::size_t compute_ppm_gpu_subbatch_cell_cap(grid *const *AllGrids, int AllNumb
                                               const int *AllNumberOfColoursPerGrid,
                                               std::size_t &all_cells_out) {
   using namespace enzo::ppm;
-  constexpr std::size_t kMaxWsBytes = std::size_t(4096) * 1024u * 1024u;
-  constexpr std::size_t kMaxColBytes = std::size_t(2048) * 1024u * 1024u;
-  std::size_t ws_budget = kMaxWsBytes;
-  std::size_t col_budget = kMaxColBytes;
-  std::size_t free_vram = 0;
-  std::size_t total_vram = 0;
-  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && free_vram > 0) {
-    const std::size_t avail_ws = free_vram / 3u;
-    if (avail_ws < ws_budget) {
-      ws_budget = enzo::max<std::size_t>(std::size_t(128) * 1024u * 1024u, avail_ws);
-    }
-    const std::size_t avail_col = free_vram / 4u;
-    if (avail_col < col_budget) {
-      col_budget = enzo::max<std::size_t>(std::size_t(128) * 1024u * 1024u, avail_col);
-    }
-  }
+  std::size_t ws_budget = 0;
+  std::size_t col_budget = 0;
+  query_ppm_runtime_ws_budgets(ws_budget, col_budget);
   const std::size_t ws_cell_cap =
       enzo::max<std::size_t>(1, ws_budget / (kWsTotalFields * sizeof(Real)));
 

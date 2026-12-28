@@ -169,8 +169,17 @@ bool graphs_enabled() noexcept;
 // while the driver context is still alive.
 void register_cache_invalidator(void (*fn)() noexcept);
 
-// Invalidates all registered subsystem graph caches (e.g., on RebuildHierarchy or shutdown).
+// Registers a level-scoped cache invalidator invoked on RebuildHierarchy(level)
+// so only entries at levels >= min_level (or untagged level < 0) are evicted
+// without unloading immutable compiled device modules or evicting coarser levels.
+void register_level_cache_invalidator(void (*fn)(int min_level) noexcept);
+
+// Invalidates all registered subsystem graph caches (full cleanup + module unload).
 void invalidate_all_graph_caches() noexcept;
+
+// Invalidates cached graph entries at AMR levels >= min_level while keeping
+// coarser levels warm and compiled GPU modules loaded.
+void invalidate_graph_caches_from_level(int min_level) noexcept;
 
 // Releases cached backend resources prior to process exit (optional; called automatically
 // at static destruction).

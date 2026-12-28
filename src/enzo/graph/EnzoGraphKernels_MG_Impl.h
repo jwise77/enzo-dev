@@ -19,6 +19,9 @@
 
 // Executes all V-cycles (plus optional fused RHS scaling on outer_it == 0) for
 // each light patch using 1 workgroup per patch (L1-resident, zero cross-SM spinlock).
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(512, 1)
+#endif
 ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
                                              std::int32_t outer_it, std::int32_t n_launch,
                                              std::int32_t use_shell_list, std::int32_t scr_stride) {

@@ -38,6 +38,7 @@ struct MgGraphBatchRequest {
   int max_pot_shell = 0;
   const std::uint8_t *h_patch_has_overlap = nullptr;
   bool skip_final_shell_copy = false;
+  int level = -1;
 };
 
 struct MgGraphCacheStats {

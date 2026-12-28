@@ -33,6 +33,7 @@ struct BackendRegistry {
   bool initialized = false;
   std::unique_ptr<GpuGraphBackend> backend;
   std::vector<void (*)() noexcept> invalidators;
+  std::vector<void (*)(int) noexcept> level_invalidators;
   std::atomic<int> runtime_mode{-1};  // -1 = env default, 0 = off, 1 = on
 
   ~BackendRegistry() {
@@ -95,6 +96,20 @@ void register_cache_invalidator(void (*fn)() noexcept) {
   reg.invalidators.push_back(fn);
 }
 
+void register_level_cache_invalidator(void (*fn)(int min_level) noexcept) {
+  if (fn == nullptr) {
+    return;
+  }
+  auto &reg = registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  for (auto existing : reg.level_invalidators) {
+    if (existing == fn) {
+      return;
+    }
+  }
+  reg.level_invalidators.push_back(fn);
+}
+
 void invalidate_all_graph_caches() noexcept {
   std::vector<void (*)() noexcept> callbacks;
   {
@@ -105,6 +120,20 @@ void invalidate_all_graph_caches() noexcept {
   for (auto fn : callbacks) {
     if (fn != nullptr) {
       fn();
+    }
+  }
+}
+
+void invalidate_graph_caches_from_level(int min_level) noexcept {
+  std::vector<void (*)(int) noexcept> callbacks;
+  {
+    auto &reg = registry();
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    callbacks = reg.level_invalidators;
+  }
+  for (auto fn : callbacks) {
+    if (fn != nullptr) {
+      fn(min_level);
     }
   }
 }

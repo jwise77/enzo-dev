@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -55,7 +56,11 @@ MgGraphCacheStats &mg_cache_stats() noexcept {
 #if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 
 constexpr std::size_t kMaxMgCacheEntries = 16;
+#if defined(ENZO_GPU_GRAPH_CUDA)
+constexpr int kGraphMgTpb = 512;
+#else
 constexpr int kGraphMgTpb = 256;
+#endif
 constexpr int kGraphShellTile = 256;
 
 inline void hash_bytes(std::uint64_t &h, const void *data, std::size_t n) noexcept {
@@ -73,12 +78,12 @@ inline void hash_pod(std::uint64_t &h, const T &v) noexcept {
 
 inline bool pot_dest_equal(const enzo::grav::PotDestDesc &a,
                            const enzo::grav::PotDestDesc &b) noexcept {
-  return a.d_dst == b.d_dst && a.gdim0 == b.gdim0 && a.gdim1 == b.gdim1 && a.gdim2 == b.gdim2 &&
+  // Exclude ephemeral `d_dst` pointer (refreshed live into `entry->sl_pd` on hit).
+  return a.gdim0 == b.gdim0 && a.gdim1 == b.gdim1 && a.gdim2 == b.gdim2 &&
          a.n_shell == b.n_shell && a.ov_off == b.ov_off && a.ov_cnt == b.ov_cnt;
 }
 
 inline void hash_pot_dest(std::uint64_t &h, const enzo::grav::PotDestDesc &d) noexcept {
-  hash_pod(h, d.d_dst);
   hash_pod(h, d.gdim0);
   hash_pod(h, d.gdim1);
   hash_pod(h, d.gdim2);
@@ -89,13 +94,13 @@ inline void hash_pot_dest(std::uint64_t &h, const enzo::grav::PotDestDesc &d) no
 
 inline bool pot_overlap_equal(const enzo::grav::PotOverlapDesc &a,
                               const enzo::grav::PotOverlapDesc &b) noexcept {
-  return a.d_src == b.d_src && a.s0 == b.s0 && a.s1 == b.s1 && a.s2 == b.s2 && a.d0 == b.d0 &&
-         a.d1 == b.d1 && a.d2 == b.d2 && a.so0 == b.so0 && a.so1 == b.so1 && a.so2 == b.so2 &&
+  // Exclude ephemeral `d_src` pointer (refreshed live into `entry->sl_po` on hit).
+  return a.s0 == b.s0 && a.s1 == b.s1 && a.s2 == b.s2 && a.d0 == b.d0 && a.d1 == b.d1 &&
+         a.d2 == b.d2 && a.so0 == b.so0 && a.so1 == b.so1 && a.so2 == b.so2 &&
          a.odim0 == b.odim0 && a.odim1 == b.odim1 && a.do_avg == b.do_avg;
 }
 
 inline void hash_pot_overlap(std::uint64_t &h, const enzo::grav::PotOverlapDesc &o) noexcept {
-  hash_pod(h, o.d_src);
   hash_pod(h, o.s0);
   hash_pod(h, o.s1);
   hash_pod(h, o.s2);
@@ -112,28 +117,28 @@ inline void hash_pot_overlap(std::uint64_t &h, const enzo::grav::PotOverlapDesc 
 
 struct MgTopologyKey {
   std::uint64_t hash = 0;
+  int level = -1;
   int num_patches = 0;
   int max_iter = 0;
   int num_pot_iters = 1;
   bool has_rhs_scales = false;
   bool skip_final_shell_copy = false;
-  std::vector<Real *> sol_ptrs;
-  std::vector<Real *> src_ptrs;  // gmf ptrs when has_rhs_scales, else d_rhs_in ptrs
   std::vector<int> dims_flat;
   std::vector<int> rhs_sizes;
   std::vector<Real> tols;
   std::vector<std::uint8_t> patch_has_overlap;
+  std::vector<int> pot_dest_patch_idx;
   std::vector<enzo::grav::PotDestDesc> pot_dests;
   std::vector<enzo::grav::PotOverlapDesc> pot_overlaps;
 
   bool operator==(const MgTopologyKey &o) const noexcept {
-    if (hash != o.hash || num_patches != o.num_patches || max_iter != o.max_iter ||
-        num_pot_iters != o.num_pot_iters || has_rhs_scales != o.has_rhs_scales ||
-        skip_final_shell_copy != o.skip_final_shell_copy) {
+    if (hash != o.hash || level != o.level || num_patches != o.num_patches ||
+        max_iter != o.max_iter || num_pot_iters != o.num_pot_iters ||
+        has_rhs_scales != o.has_rhs_scales || skip_final_shell_copy != o.skip_final_shell_copy) {
       return false;
     }
-    if (sol_ptrs != o.sol_ptrs || src_ptrs != o.src_ptrs || dims_flat != o.dims_flat ||
-        rhs_sizes != o.rhs_sizes || tols != o.tols || patch_has_overlap != o.patch_has_overlap) {
+    if (dims_flat != o.dims_flat || rhs_sizes != o.rhs_sizes || tols != o.tols ||
+        patch_has_overlap != o.patch_has_overlap || pot_dest_patch_idx != o.pot_dest_patch_idx) {
       return false;
     }
     if (pot_dests.size() != o.pot_dests.size() || pot_overlaps.size() != o.pot_overlaps.size()) {
@@ -155,6 +160,7 @@ struct MgTopologyKey {
 
 MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req) {
   MgTopologyKey key{};
+  key.level = req.level;
   key.num_patches = req.num_patches;
   key.max_iter = req.max_iter;
   key.num_pot_iters = req.num_pot_iters;
@@ -162,19 +168,12 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req) {
   key.skip_final_shell_copy = req.skip_final_shell_copy;
 
   const std::size_t np = static_cast<std::size_t>(req.num_patches);
-  key.sol_ptrs.assign(req.d_sol_in, req.d_sol_in + np);
-  key.src_ptrs.resize(np);
   key.dims_flat.resize(np * MAX_DIMENSION);
   key.tols.assign(req.tol_in, req.tol_in + np);
   if (key.has_rhs_scales) {
     key.rhs_sizes.resize(np);
     for (std::size_t p = 0; p < np; ++p) {
-      key.src_ptrs[p] = req.h_rhs_scales[p].gmf;
       key.rhs_sizes[p] = req.h_rhs_scales[p].sz;
-    }
-  } else {
-    for (std::size_t p = 0; p < np; ++p) {
-      key.src_ptrs[p] = req.d_rhs_in[p];
     }
   }
   for (std::size_t p = 0; p < np; ++p) {
@@ -187,23 +186,30 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req) {
   }
   if (req.num_pot_dests > 0 && req.h_pot_dests != nullptr) {
     key.pot_dests.assign(req.h_pot_dests, req.h_pot_dests + req.num_pot_dests);
+    std::unordered_map<const Real *, int> sol_to_patch;
+    sol_to_patch.reserve(np * 2u);
+    for (std::size_t p = 0; p < np; ++p) {
+      sol_to_patch[req.d_sol_in[p]] = static_cast<int>(p);
+    }
+    key.pot_dest_patch_idx.resize(static_cast<std::size_t>(req.num_pot_dests), -1);
+    for (int d = 0; d < req.num_pot_dests; ++d) {
+      auto it = sol_to_patch.find(req.h_pot_dests[d].d_dst);
+      if (it != sol_to_patch.end()) {
+        key.pot_dest_patch_idx[static_cast<std::size_t>(d)] = it->second;
+      }
+    }
   }
   if (req.num_pot_overlaps > 0 && req.h_pot_overlaps != nullptr) {
     key.pot_overlaps.assign(req.h_pot_overlaps, req.h_pot_overlaps + req.num_pot_overlaps);
   }
 
   std::uint64_t h = 14695981039346656037ULL;
+  hash_pod(h, key.level);
   hash_pod(h, key.num_patches);
   hash_pod(h, key.max_iter);
   hash_pod(h, key.num_pot_iters);
   hash_pod(h, key.has_rhs_scales);
   hash_pod(h, key.skip_final_shell_copy);
-  if (!key.sol_ptrs.empty()) {
-    hash_bytes(h, key.sol_ptrs.data(), key.sol_ptrs.size() * sizeof(key.sol_ptrs[0]));
-  }
-  if (!key.src_ptrs.empty()) {
-    hash_bytes(h, key.src_ptrs.data(), key.src_ptrs.size() * sizeof(key.src_ptrs[0]));
-  }
   if (!key.dims_flat.empty()) {
     hash_bytes(h, key.dims_flat.data(), key.dims_flat.size() * sizeof(key.dims_flat[0]));
   }
@@ -215,6 +221,10 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req) {
   }
   if (!key.patch_has_overlap.empty()) {
     hash_bytes(h, key.patch_has_overlap.data(), key.patch_has_overlap.size());
+  }
+  if (!key.pot_dest_patch_idx.empty()) {
+    hash_bytes(h, key.pot_dest_patch_idx.data(),
+               key.pot_dest_patch_idx.size() * sizeof(key.pot_dest_patch_idx[0]));
   }
   for (const auto &pd : key.pot_dests) {
     hash_pot_dest(h, pd);
@@ -284,7 +294,11 @@ struct MgGraphCacheEntry {
 
   enzo::staging::StagingPack meta_pack;
   enzo::staging::Slice<enzo::grav::MGPersistentCtrl> sl_ctrl{};
+  enzo::staging::Slice<enzo::grav::MGDevicePatchDesc> sl_descs{};
+  enzo::staging::Slice<enzo::grav::MGRhsScaleDesc> sl_rhs_scales{};
   enzo::staging::Slice<Real> sl_rhs_c{};
+  enzo::staging::Slice<enzo::grav::PotDestDesc> sl_pd{};
+  enzo::staging::Slice<enzo::grav::PotOverlapDesc> sl_po{};
   enzo::grav::MGPersistentCtrl *d_ctrl = nullptr;
   enzo::grav::PotDestDesc *d_pot_dests = nullptr;
   enzo::grav::PotOverlapDesc *d_pot_overlaps = nullptr;
@@ -346,14 +360,23 @@ MgCacheState &mg_cache_state() noexcept {
   return st;
 }
 
-std::size_t query_mg_cache_vram_budget_bytes(std::size_t current_cached_bytes) noexcept {
-  std::size_t free_b = 0;
-  std::size_t total_b = 0;
-  if (enzo::device_pool::query_vram_info(&free_b, &total_b) && total_b > 0) {
-    const std::size_t avail = free_b + current_cached_bytes;
-    return std::min<std::size_t>(total_b / 4u, avail / 2u);
+std::size_t query_mg_cache_vram_budget_bytes(std::size_t /*current_cached_bytes*/) noexcept {
+  static const long long env_mb = []() noexcept -> long long {
+    const char *env = std::getenv("ENZO_GRAPH_CACHE_MAX_MB");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long mb = std::strtoll(env, &end, 10);
+      if (end != env && mb >= 0) {
+        return mb;
+      }
+    }
+    return -1;
+  }();
+  if (env_mb >= 0) {
+    return static_cast<std::size_t>(env_mb) * 1024u * 1024u;
   }
-  return std::size_t(256) * 1024u * 1024u;
+  return enzo::device_pool::vram_cache_budget_bytes(
+      0.08, std::size_t(4096) * 1024u * 1024u, std::size_t(2048) * 1024u * 1024u);
 }
 
 std::size_t total_mg_cached_vram_bytes(const MgCacheState &st) noexcept {
@@ -559,29 +582,26 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
   // Pack all metadata into one StagingPack.
   auto &mp = e.meta_pack;
   e.sl_ctrl = mp.reserve<MGPersistentCtrl>(1);
-  const auto sl_descs = mp.reserve(h_descs);
+  e.sl_descs = mp.reserve(h_descs);
   const auto sl_light = mp.reserve(h_light);
   enzo::staging::Slice<int> sl_light_sh{};
   if (!h_light_shell.empty()) {
     sl_light_sh = mp.reserve(h_light_shell);
   }
-  enzo::staging::Slice<MGRhsScaleDesc> sl_rhs_scales{};
   if (e.has_rhs_scales) {
-    sl_rhs_scales = mp.reserve(h_rhs_scales_owned);
+    e.sl_rhs_scales = mp.reserve(h_rhs_scales_owned);
     e.sl_rhs_c = mp.reserve(h_rhs_c);
   }
-  enzo::staging::Slice<PotDestDesc> sl_pd{};
-  enzo::staging::Slice<PotOverlapDesc> sl_po{};
   enzo::staging::Slice<PotShellTile> sl_st{};
   if (e.has_pot_shell) {
-    sl_pd = mp.reserve<PotDestDesc>(static_cast<std::size_t>(req.num_pot_dests));
-    sl_po = mp.reserve<PotOverlapDesc>(static_cast<std::size_t>(req.num_pot_overlaps));
+    e.sl_pd = mp.reserve<PotDestDesc>(static_cast<std::size_t>(req.num_pot_dests));
+    e.sl_po = mp.reserve<PotOverlapDesc>(static_cast<std::size_t>(req.num_pot_overlaps));
     sl_st = mp.reserve(h_shell_tiles);
   }
 
   mp.allocate();
   e.d_ctrl = mp.device_ptr(e.sl_ctrl);
-  h_ctrl.descs = mp.device_ptr(sl_descs);
+  h_ctrl.descs = mp.device_ptr(e.sl_descs);
   h_ctrl.team_scr = d_team_scr;
   h_ctrl.nm = e.d_nm;
   h_ctrl.light_patches = mp.device_ptr(sl_light);
@@ -589,30 +609,30 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
     h_ctrl.light_shell_patches = mp.device_ptr(sl_light_sh);
   }
   if (e.has_rhs_scales) {
-    h_ctrl.rhs_scales = mp.device_ptr(sl_rhs_scales);
+    h_ctrl.rhs_scales = mp.device_ptr(e.sl_rhs_scales);
     h_ctrl.rhs_c_override = mp.device_ptr(e.sl_rhs_c);
   }
   if (e.has_pot_shell) {
-    e.d_pot_dests = mp.device_ptr(sl_pd);
-    e.d_pot_overlaps = mp.device_ptr(sl_po);
+    e.d_pot_dests = mp.device_ptr(e.sl_pd);
+    e.d_pot_overlaps = mp.device_ptr(e.sl_po);
     e.d_shell_tiles = mp.device_ptr(sl_st);
     h_ctrl.pot_dests = e.d_pot_dests;
     h_ctrl.pot_overlaps = e.d_pot_overlaps;
   }
 
   mp.copy_in_scalar(e.sl_ctrl, h_ctrl);
-  mp.copy_in(sl_descs, h_descs);
+  mp.copy_in(e.sl_descs, h_descs);
   mp.copy_in(sl_light, h_light);
   if (!sl_light_sh.empty()) {
     mp.copy_in(sl_light_sh, h_light_shell);
   }
   if (e.has_rhs_scales) {
-    mp.copy_in(sl_rhs_scales, h_rhs_scales_owned);
+    mp.copy_in(e.sl_rhs_scales, h_rhs_scales_owned);
     mp.copy_in(e.sl_rhs_c, h_rhs_c);
   }
   if (e.has_pot_shell) {
-    mp.copy_in(sl_pd, req.h_pot_dests, static_cast<std::size_t>(req.num_pot_dests));
-    mp.copy_in(sl_po, req.h_pot_overlaps, static_cast<std::size_t>(req.num_pot_overlaps));
+    mp.copy_in(e.sl_pd, req.h_pot_dests, static_cast<std::size_t>(req.num_pot_dests));
+    mp.copy_in(e.sl_po, req.h_pot_overlaps, static_cast<std::size_t>(req.num_pot_overlaps));
     mp.copy_in(sl_st, h_shell_tiles);
   }
   mp.upload(0, enzo::target::FieldGroupIndex::kCount);
@@ -692,6 +712,32 @@ void print_mg_graph_profile() noexcept {
   }
 }
 
+void invalidate_mg_graph_cache_from_level(int min_level) noexcept {
+#if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  auto &st = mg_cache_state();
+  GpuGraphBackend *be = st.kernels.backend;
+  st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
+                                  [&](std::unique_ptr<MgGraphCacheEntry> &ep) {
+                                    if (!ep) {
+                                      return true;
+                                    }
+                                    if (ep->key.level < 0 || ep->key.level >= min_level) {
+                                      ep->release(be);
+                                      return true;
+                                    }
+                                    return false;
+                                  }),
+                   st.entries.end());
+#endif
+}
+
 void evict_mg_graph_cache_entries() noexcept {
 #if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
@@ -769,6 +815,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
   if (!st.registered_invalidator) {
     st.registered_invalidator = true;
     register_cache_invalidator(&invalidate_mg_graph_cache);
+    register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
     enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
     enzo_omp::register_profile_reporter(&print_mg_graph_profile);
   }
@@ -798,14 +845,69 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     st.entries.push_back(std::move(fresh));
   } else {
     ++mg_cache_stats().hits;
-    // Update dynamic per-patch RHS scaling constants (4/8 bytes per patch) for changing a(t).
-    if (entry->has_rhs_scales) {
-      std::vector<Real> h_rhs_c(static_cast<std::size_t>(req.num_patches));
-      for (int p = 0; p < req.num_patches; ++p) {
-        h_rhs_c[static_cast<std::size_t>(p)] = req.h_rhs_scales[p].c;
+    // Refresh any changed live device pointers (`sol[0]`, `rhs[0]`, `gmf`, shell `d_dst`/`d_src`)
+    // and dynamic per-patch RHS scaling constants `c` for changing a(t).
+    auto *h_descs = entry->meta_pack.host_ptr(entry->sl_descs);
+    bool descs_dirty = false;
+    for (int p = 0; p < req.num_patches; ++p) {
+      if (h_descs[p].sol[0] != req.d_sol_in[p]) {
+        h_descs[p].sol[0] = req.d_sol_in[p];
+        descs_dirty = true;
       }
-      entry->meta_pack.copy_in(entry->sl_rhs_c, h_rhs_c);
-      entry->meta_pack.upload_slice(entry->sl_rhs_c, 0, enzo::target::FieldGroupIndex::kCount);
+      if (!entry->has_rhs_scales && h_descs[p].rhs[0] != req.d_rhs_in[p]) {
+        h_descs[p].rhs[0] = req.d_rhs_in[p];
+        descs_dirty = true;
+      }
+    }
+    if (descs_dirty) {
+      entry->meta_pack.upload_slice(entry->sl_descs, 0, enzo::target::FieldGroupIndex::kCount);
+    }
+    if (entry->has_rhs_scales) {
+      auto *h_rs = entry->meta_pack.host_ptr(entry->sl_rhs_scales);
+      Real *h_rc = entry->meta_pack.host_ptr(entry->sl_rhs_c);
+      bool rs_dirty = false;
+      bool rc_dirty = false;
+      for (int p = 0; p < req.num_patches; ++p) {
+        if (h_rs[p].gmf != req.h_rhs_scales[p].gmf) {
+          h_rs[p].gmf = req.h_rhs_scales[p].gmf;
+          rs_dirty = true;
+        }
+        if (h_rc[p] != req.h_rhs_scales[p].c) {
+          h_rc[p] = req.h_rhs_scales[p].c;
+          rc_dirty = true;
+        }
+      }
+      if (rs_dirty) {
+        entry->meta_pack.upload_slice(entry->sl_rhs_scales, 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+      }
+      if (rc_dirty) {
+        entry->meta_pack.upload_slice(entry->sl_rhs_c, 0, enzo::target::FieldGroupIndex::kCount);
+      }
+    }
+    if (entry->has_pot_shell) {
+      auto *h_pd = entry->meta_pack.host_ptr(entry->sl_pd);
+      bool pd_dirty = false;
+      for (int d = 0; d < req.num_pot_dests; ++d) {
+        if (h_pd[d].d_dst != req.h_pot_dests[d].d_dst) {
+          h_pd[d].d_dst = req.h_pot_dests[d].d_dst;
+          pd_dirty = true;
+        }
+      }
+      if (pd_dirty) {
+        entry->meta_pack.upload_slice(entry->sl_pd, 0, enzo::target::FieldGroupIndex::kCount);
+      }
+      auto *h_po = entry->meta_pack.host_ptr(entry->sl_po);
+      bool po_dirty = false;
+      for (int o = 0; o < req.num_pot_overlaps; ++o) {
+        if (h_po[o].d_src != req.h_pot_overlaps[o].d_src) {
+          h_po[o].d_src = req.h_pot_overlaps[o].d_src;
+          po_dirty = true;
+        }
+      }
+      if (po_dirty) {
+        entry->meta_pack.upload_slice(entry->sl_po, 0, enzo::target::FieldGroupIndex::kCount);
+      }
     }
   }
 

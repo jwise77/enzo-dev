@@ -374,6 +374,12 @@ MorayWavefrontGraph &global_moray_wavefront_graph() noexcept {
         s_holder.graph.shutdown();
       }
     });
+    register_level_cache_invalidator([](int /*min_level*/) noexcept {
+      if (s_alive.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> op_lock(moray_evict_mutex());
+        s_holder.graph.invalidate();
+      }
+    });
     enzo::device_pool::register_vram_cache_evictor([]() noexcept {
       if (!s_alive.load(std::memory_order_acquire)) {
         return;
