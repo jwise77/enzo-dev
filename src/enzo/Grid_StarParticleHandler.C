@@ -2751,6 +2751,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   FLOAT units_time = FLOAT(0.0);
   Real OverDensityThreshold = PopIIIOverDensityThreshold;
   bool require_div = false;
+  int cached_nbf = -1;
+  int cached_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int c_DensNum = 0, c_Vel1Num = 0, c_Vel2Num = 0, c_Vel3Num = 0;
 
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == NULL || Grids[g1]->GridData == NULL)
@@ -2782,11 +2785,34 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
       have_units = true;
     }
 
-    int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-    int B1Num = 0, B2Num = 0, B3Num = 0;
-    if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                      B2Num, B3Num) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+    int DensNum = c_DensNum, Vel1Num = c_Vel1Num, Vel2Num = c_Vel2Num, Vel3Num = c_Vel3Num;
+    const int nbf = g->ReturnNumberOfBaryonFields();
+    bool ft_match = (cached_nbf == nbf && nbf > 0 && nbf <= MAX_NUMBER_OF_BARYON_FIELDS);
+    if (ft_match) {
+      for (int f = 0; f < nbf; ++f) {
+        if (g->getField(f) != cached_ft[f]) {
+          ft_match = false;
+          break;
+        }
+      }
+    }
+    if (!ft_match) {
+      int GENum = 0, TENum = 0, B1Num = 0, B2Num = 0, B3Num = 0;
+      DensNum = Vel1Num = Vel2Num = Vel3Num = 0;
+      if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                        B2Num, B3Num) == FAIL) {
+        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+      }
+      if (nbf > 0 && nbf <= MAX_NUMBER_OF_BARYON_FIELDS) {
+        cached_nbf = nbf;
+        for (int f = 0; f < nbf; ++f) {
+          cached_ft[f] = g->getField(f);
+        }
+        c_DensNum = DensNum;
+        c_Vel1Num = Vel1Num;
+        c_Vel2Num = Vel2Num;
+        c_Vel3Num = Vel3Num;
+      }
     }
 
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);

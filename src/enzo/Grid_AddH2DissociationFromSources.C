@@ -2579,6 +2579,55 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                     // Wrap-free fast path (>99.9% of AMR grids): zero periodic wrap ops or dw loads.
                     const std::int32_t cnt = raw_cnt;
                     if (dil_l >= 1.0e-30f) {
+#if defined(__NVPTX__)
+                      // Manual 4-way ILP unroll overlaps 4 LDG.128 + 4 MUFU.RCP SFU ops + 4 NR FMAs.
+                      float acc0 = acc, acc1 = 0.0f, acc2 = 0.0f, acc3 = 0.0f;
+                      std::int32_t k = 0;
+                      for (; k + 3 < cnt; k += 4) {
+                        const LWGpuRelProxy p0_v = rps[k];
+                        const LWGpuRelProxy p1_v = rps[k + 1];
+                        const LWGpuRelProxy p2_v = rps[k + 2];
+                        const LWGpuRelProxy p3_v = rps[k + 3];
+                        const float dx0 = x_rel - p0_v.rx, dy0 = y_rel - p0_v.ry, dz0 = z_rel - p0_v.rz;
+                        const float dx1 = x_rel - p1_v.rx, dy1 = y_rel - p1_v.ry, dz1 = z_rel - p1_v.rz;
+                        const float dx2 = x_rel - p2_v.rx, dy2 = y_rel - p2_v.ry, dz2 = z_rel - p2_v.rz;
+                        const float dx3 = x_rel - p3_v.rx, dy3 = y_rel - p3_v.ry, dz3 = z_rel - p3_v.rz;
+                        const float r20 = fmaf(dx0, dx0, fmaf(dy0, dy0, dz0 * dz0));
+                        const float r21 = fmaf(dx1, dx1, fmaf(dy1, dy1, dz1 * dz1));
+                        const float r22 = fmaf(dx2, dx2, fmaf(dy2, dy2, dz2 * dz2));
+                        const float r23 = fmaf(dx3, dx3, fmaf(dy3, dy3, dz3 * dz3));
+                        const float c0 = (r20 < dil_l) ? dil_l : r20;
+                        const float c1 = (r21 < dil_l) ? dil_l : r21;
+                        const float c2 = (r22 < dil_l) ? dil_l : r22;
+                        const float c3 = (r23 < dil_l) ? dil_l : r23;
+                        float i0, i1, i2, i3;
+                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i0) : "f"(c0));
+                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i1) : "f"(c1));
+                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i2) : "f"(c2));
+                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i3) : "f"(c3));
+                        i0 = fmaf(i0, fmaf(-c0, i0, 1.0f), i0);
+                        i1 = fmaf(i1, fmaf(-c1, i1, 1.0f), i1);
+                        i2 = fmaf(i2, fmaf(-c2, i2, 1.0f), i2);
+                        i3 = fmaf(i3, fmaf(-c3, i3, 1.0f), i3);
+                        acc0 = fmaf(p0_v.kdr2, i0, acc0);
+                        acc1 = fmaf(p1_v.kdr2, i1, acc1);
+                        acc2 = fmaf(p2_v.kdr2, i2, acc2);
+                        acc3 = fmaf(p3_v.kdr2, i3, acc3);
+                      }
+                      acc = (acc0 + acc1) + (acc2 + acc3);
+                      for (; k < cnt; ++k) {
+                        const LWGpuRelProxy pr = rps[k];
+                        const float dx = x_rel - pr.rx;
+                        const float dy = y_rel - pr.ry;
+                        const float dz = z_rel - pr.rz;
+                        const float r2 = fmaf(dx, dx, fmaf(dy, dy, dz * dz));
+                        const float r2c = (r2 < dil_l) ? dil_l : r2;
+                        float inv_r2;
+                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_r2) : "f"(r2c));
+                        inv_r2 = fmaf(inv_r2, fmaf(-r2c, inv_r2, 1.0f), inv_r2);
+                        acc = fmaf(pr.kdr2, inv_r2, acc);
+                      }
+#else
                       for (std::int32_t k = 0; k < cnt; ++k) {
                         const LWGpuRelProxy pr = rps[k];
                         const float dx = x_rel - pr.rx;
@@ -2586,16 +2635,9 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                         const float dz = z_rel - pr.rz;
                         const float r2 = dx * dx + dy * dy + dz * dz;
                         const float r2c = (r2 < dil_l) ? dil_l : r2;
-#if defined(__NVPTX__)
-                        // 1-NR rcp.approx.ftz.f32: <1 ULP IEEE FP32 accuracy in 3 ops (no slowpath).
-                        float inv_r2;
-                        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_r2) : "f"(r2c));
-                        inv_r2 = fmaf(inv_r2, fmaf(-r2c, inv_r2, 1.0f), inv_r2);
-                        acc = fmaf(pr.kdr2, inv_r2, acc);
-#else
                         acc += pr.kdr2 / r2c;
-#endif
                       }
+#endif
                     } else if (dil_l > 0.0f) {
 #if defined(__clang__)
 #pragma clang loop unroll_count(4)

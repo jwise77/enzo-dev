@@ -3651,7 +3651,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
                      is_last_pruned ? 0 : 3, 128);
       if (base_sp.dual_energy == 1) {
         fill_box_toffs(ctx.tiles.s6_256[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
-                       is_last_pruned ? 0 : 3, 256);
+                       is_last_pruned ? 0 : 3, 128);
       }
     }
 
@@ -4821,8 +4821,11 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               }
             });
       };
-      // TwoShock without HLL fallback has mutually exclusive left/right upwind weights.
-      if (base_sp.riemann_solver == kPpmRiemannTwoShock && !run_fb_stage) {
+      // Both TwoShock and HLLC (without HLL fallback) have mutually exclusive left/right upwind
+      // colour weights (sl == 0 || sr == 0), enabling the register-lean REG:77 3-blocks/SM kernel.
+      if ((base_sp.riemann_solver == kPpmRiemannTwoShock ||
+           base_sp.riemann_solver == kPpmRiemannHLLC) &&
+          !run_fb_stage) {
         launch_pass4ab_uniform(std::true_type{}, std::false_type{});
       } else if (deferred_fb_from_stage3) {
         launch_pass4ab_uniform(std::false_type{}, std::true_type{});
@@ -5205,7 +5208,7 @@ void launch_ppm_gpu_stage6_and_subgrid_flux_save(const PpmBatchHostPlan &plan,
   const std::size_t n_fe = ctx.total_face_elems[dir];
   const int n_sf = static_cast<int>(plan.h_subfaces[dir].size());
   const bool run_sf = (n_fe > 0 && n_sf > 0);
-  const std::int32_t ntiles_sf = run_sf ? static_cast<std::int32_t>((n_fe + 255u) / 256u) : 0;
+  const std::int32_t ntiles_sf = run_sf ? static_cast<std::int32_t>((n_fe + 127u) / 128u) : 0;
   const std::int32_t total_tiles = ntiles_s6 + ntiles_sf;
   if (total_tiles <= 0) {
     return;
@@ -5223,24 +5226,24 @@ void launch_ppm_gpu_stage6_and_subgrid_flux_save(const PpmBatchHostPlan &plan,
   const std::int32_t *d_s6_toffs = run_s6 ? ctx.tiles.s6_256[step].dev : nullptr;
   PpmSubgridFaceDesc *d_sfd = run_sf ? ctx.d_subfaces[dir] : nullptr;
   std::size_t *d_sfo = run_sf ? ctx.d_subface_offs[dir] : nullptr;
-  const std::size_t nthr = static_cast<std::size_t>(total_tiles) * 256u;
+  const std::size_t nthr = static_cast<std::size_t>(total_tiles) * 128u;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   const int dev = enzo::target::target_device();
-#pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(256) \
-    dist_schedule(static, 256) device(dev)                                                \
+#pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(128) \
+    dist_schedule(static, 128) device(dev)                                                \
     is_device_ptr(d_descs, d_colnum, d_ws, d_base_sp, d_s6_toffs, d_fused_col_f, d_sfd, d_sfo) \
     firstprivate(ntiles_s6, ng_sz, total_cells, dir, prune0, prune1, s6_lo_off, s6_hi_off, \
                  is_last_pruned, n_sf, n_fe, nthr)
 #endif
   for (std::size_t wi = 0; wi < nthr; ++wi) {
-    const std::int32_t bid = static_cast<std::int32_t>(wi >> 8);
-    const std::int32_t lane = static_cast<std::int32_t>(wi & 255u);
+    const std::int32_t bid = static_cast<std::int32_t>(wi >> 7);
+    const std::int32_t lane = static_cast<std::int32_t>(wi & 127u);
     if (bid < ntiles_s6) {
       const std::int32_t g =
           static_cast<std::int32_t>(enzo::batch::upper_bound_segment(d_s6_toffs, ng_sz, bid));
       const std::int32_t elem = static_cast<std::int32_t>(
-          static_cast<std::int64_t>(bid - d_s6_toffs[g]) * 256LL + lane);
+          static_cast<std::int64_t>(bid - d_s6_toffs[g]) * 128LL + lane);
       const PpmGridDesc &gd = d_descs[g];
       if (gd.fb.ge < 0) {
         continue;
@@ -5297,7 +5300,7 @@ void launch_ppm_gpu_stage6_and_subgrid_flux_save(const PpmBatchHostPlan &plan,
       bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = ds.ge;
     } else {
       const std::size_t eidx =
-          static_cast<std::size_t>(bid - ntiles_s6) * 256u + static_cast<std::size_t>(lane);
+          static_cast<std::size_t>(bid - ntiles_s6) * 128u + static_cast<std::size_t>(lane);
       if (eidx >= n_fe) {
         continue;
       }

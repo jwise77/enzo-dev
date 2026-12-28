@@ -438,6 +438,8 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
   bool uniform_valid = false;
   bool all_uniform = true;
   AdvGridParamPOD uniform_prm{};
+  bool have_cosmo = false;
+  FLOAT cached_cosmo_t = FLOAT(0.0), cached_a = FLOAT(1.0), cached_dadt = FLOAT(0.0);
 
   // Step 1: Collect per-grid KDK parameters and validate store-backed slice bindings.
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
@@ -490,8 +492,18 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
     const Real half_dt = Real(0.5) * dt;
     FLOAT a = FLOAT(1.0), dadt = FLOAT(0.0);
     if (ComovingCoordinates) {
-      if (CosmologyComputeExpansionFactor(g->ReturnTime() + half_dt, &a, &dadt) == FAIL) {
-        ENZO_FAIL("AdvanceRankParticlesLevel: Error in CosmologyComputeExpansionFactors.");
+      const FLOAT t_eval = g->ReturnTime() + half_dt;
+      if (have_cosmo && t_eval == cached_cosmo_t) {
+        a = cached_a;
+        dadt = cached_dadt;
+      } else {
+        if (CosmologyComputeExpansionFactor(t_eval, &a, &dadt) == FAIL) {
+          ENZO_FAIL("AdvanceRankParticlesLevel: Error in CosmologyComputeExpansionFactors.");
+        }
+        cached_cosmo_t = t_eval;
+        cached_a = a;
+        cached_dadt = dadt;
+        have_cosmo = true;
       }
     }
     AdvGridParamPOD prm{};
@@ -925,9 +937,19 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     if (time_diff != Real(0.0)) {
       FLOAT a = FLOAT(1.0), dadt = FLOAT(0.0);
       if (ComovingCoordinates) {
-        if (CosmologyComputeExpansionFactor(src->ReturnTime() + Real(0.5) * std::fabs(time_diff),
-                                            &a, &dadt) == FAIL) {
-          ENZO_FAIL("DepositRankParticlesToLevel: CosmologyComputeExpansionFactor failed.");
+        const FLOAT t_eval = src->ReturnTime() + Real(0.5) * std::fabs(time_diff);
+        thread_local bool tl_have_a = false;
+        thread_local FLOAT tl_t = FLOAT(0.0);
+        thread_local FLOAT tl_a = FLOAT(1.0);
+        if (tl_have_a && t_eval == tl_t) {
+          a = tl_a;
+        } else {
+          if (CosmologyComputeExpansionFactor(t_eval, &a, &dadt) == FAIL) {
+            ENZO_FAIL("DepositRankParticlesToLevel: CosmologyComputeExpansionFactor failed.");
+          }
+          tl_t = t_eval;
+          tl_a = a;
+          tl_have_a = true;
         }
       }
       drift_coef = time_diff / static_cast<Real>(a);
