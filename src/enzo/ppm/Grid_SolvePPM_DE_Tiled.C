@@ -3436,11 +3436,13 @@ struct PpmStaticMetaCache {
   void *d_static = nullptr;
   std::size_t static_bytes = 0;
   std::size_t *d_offs = nullptr;
+  Real *d_cw = nullptr;
   int *d_colnum = nullptr;
   std::size_t *d_subface_offs[MAX_DIMENSION] = {};
   const std::int32_t *d_tiles[15] = {};
   std::int32_t tile_ntiles[15] = {};
   std::vector<int> grid_geom;  // per grid: dims[3], start[3], end[3], uniform_dx[3]
+  std::vector<Real> cw_all;
   std::vector<int> colnum_all;
   std::vector<int> subface_extents[MAX_DIMENSION];  // per subface: fistart, fiend, fjstart, fjend
 };
@@ -3501,7 +3503,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
                 c.ng == ng && c.total_cells == total_cells && c.max_rank == max_rank &&
                 c.max_ncolors == max_ncolors && c.ppm_diffusion == base_sp.ppm_diffusion &&
                 c.cons_rec == base_sp.cons_rec && c.dual_energy == base_sp.dual_energy &&
-                c.colnum_all.size() == h_colnum_all.size());
+                c.cw_all.size() == h_cw_all.size() && c.colnum_all.size() == h_colnum_all.size());
     for (int d = 0; d < MAX_DIMENSION && hit; ++d) {
       if (c.any_active_dir[d] != any_active_dir[d] ||
           c.subface_extents[d].size() != h_subfaces[d].size() * 4u) {
@@ -3534,6 +3536,10 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         }
       }
     }
+    if (hit && !h_cw_all.empty() &&
+        std::memcmp(c.cw_all.data(), h_cw_all.data(), h_cw_all.size() * sizeof(Real)) != 0) {
+      hit = false;
+    }
     if (hit && !h_colnum_all.empty() &&
         std::memcmp(c.colnum_all.data(), h_colnum_all.data(), h_colnum_all.size() * sizeof(int)) !=
             0) {
@@ -3550,6 +3556,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         ctx.d_subface_offs[d] = c.d_subface_offs[d];
       }
       ctx.d_offs = c.d_offs;
+      ctx.d_cw = c.d_cw;
       ctx.d_colnum = c.d_colnum;
       int ti = 0;
       ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) {
@@ -3558,10 +3565,9 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         ++ti;
       });
 
-      // Stage ONLY the dynamic slices (descs, cw, err, fb, base_sp, subfaces) in 1 H2D.
+      // Stage ONLY the dynamic slices (descs, err, fb, base_sp, subfaces) in 1 H2D.
       auto &meta_pack = ctx.meta_pack;
       const auto sl_descs = meta_pack.reserve(h_descs);
-      const auto sl_cw = meta_pack.reserve(h_cw_all);
       ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
       ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
       const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
@@ -3573,7 +3579,6 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       }
       meta_pack.allocate();
       meta_pack.copy_in(sl_descs, h_descs);
-      meta_pack.copy_in(sl_cw, h_cw_all);
       meta_pack.zero_in(ctx.sl_err);
       meta_pack.zero_in(ctx.sl_fb);
       meta_pack.copy_in_scalar(sl_sp, base_sp);
@@ -3584,7 +3589,6 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       }
       meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       ctx.d_descs = meta_pack.device_ptr(sl_descs);
-      ctx.d_cw = meta_pack.device_ptr(sl_cw);
       ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
       ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
       ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
@@ -3659,6 +3663,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       // Pack geometry-invariant slices into persistent VRAM slab (<= 64 MiB cap) for future hits.
       enzo::staging::StagingPack spack;
       const auto sl_offs = spack.reserve(h_cell_offsets);
+      const auto sl_cw = spack.reserve(h_cw_all);
       const auto sl_col = spack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
       enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
       for (int d = 0; d < MAX_DIMENSION; ++d) {
@@ -3671,6 +3676,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       if (sbytes > 0 && sbytes <= std::size_t(64) * 1024u * 1024u) {
         spack.allocate();
         spack.copy_in(sl_offs, h_cell_offsets);
+        spack.copy_in(sl_cw, h_cw_all);
         if (!h_colnum_all.empty()) {
           spack.copy_in(sl_col, h_colnum_all);
         } else {
@@ -3711,6 +3717,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         c.d_static = d_stat;
         c.static_bytes = sbytes;
         c.d_offs = reinterpret_cast<std::size_t *>(sb + sl_offs.offset);
+        c.d_cw = reinterpret_cast<Real *>(sb + sl_cw.offset);
         c.d_colnum = reinterpret_cast<int *>(sb + sl_col.offset);
         for (int d = 0; d < MAX_DIMENSION; ++d) {
           c.any_active_dir[d] = any_active_dir[d];
@@ -3743,6 +3750,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
           cg[10] = gd.uniform_dx[1];
           cg[11] = gd.uniform_dx[2];
         }
+        c.cw_all = h_cw_all;
         c.colnum_all = h_colnum_all;
         int ti = 0;
         ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) {
@@ -3755,15 +3763,15 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         });
 
         ctx.d_offs = c.d_offs;
+        ctx.d_cw = c.d_cw;
         ctx.d_colnum = c.d_colnum;
         for (int d = 0; d < MAX_DIMENSION; ++d) {
           ctx.d_subface_offs[d] = c.d_subface_offs[d];
         }
 
-        // Upload dynamic slices (descs, cw, err, fb, base_sp, subfaces) into ctx.meta_pack.
+        // Upload dynamic slices (descs, err, fb, base_sp, subfaces) into ctx.meta_pack.
         auto &meta_pack = ctx.meta_pack;
         const auto sl_descs = meta_pack.reserve(h_descs);
-        const auto sl_cw = meta_pack.reserve(h_cw_all);
         ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
         ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
         const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
@@ -3775,7 +3783,6 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         }
         meta_pack.allocate();
         meta_pack.copy_in(sl_descs, h_descs);
-        meta_pack.copy_in(sl_cw, h_cw_all);
         meta_pack.zero_in(ctx.sl_err);
         meta_pack.zero_in(ctx.sl_fb);
         meta_pack.copy_in_scalar(sl_sp, base_sp);
@@ -3786,7 +3793,6 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         }
         meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
         ctx.d_descs = meta_pack.device_ptr(sl_descs);
-        ctx.d_cw = meta_pack.device_ptr(sl_cw);
         ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
         ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
         ctx.d_base_sp = meta_pack.device_ptr(sl_sp);

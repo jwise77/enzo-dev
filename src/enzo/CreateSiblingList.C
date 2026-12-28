@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <math.h>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -59,12 +60,18 @@ struct LevelSiblingCacheEntry {
 
 static std::array<LevelSiblingCacheEntry, MAX_DEPTH_OF_HIERARCHY> g_level_sib_cache;
 static std::vector<std::pair<SiblingGridList *, int>> g_borrowed_sib_lists;
+static std::atomic<std::uint64_t> g_hierarchy_sibling_epoch{1u};
 
 }  // namespace
+
+std::uint64_t GetHierarchySiblingEpoch() noexcept {
+  return g_hierarchy_sibling_epoch.load(std::memory_order_acquire);
+}
 
 // Invalidates all cached per-level sibling adjacency CSR tables; invoked by
 // grid::~grid() for level-0 or uninitialized-level grids.
 void InvalidateCachedSiblingLists() noexcept {
+  g_hierarchy_sibling_epoch.fetch_add(1u, std::memory_order_acq_rel);
   for (auto &ce : g_level_sib_cache) {
     ce.valid = false;
   }
@@ -72,6 +79,7 @@ void InvalidateCachedSiblingLists() noexcept {
 
 // Invalidates cached sibling adjacency CSR table for a single AMR level.
 void InvalidateCachedSiblingList(int level) noexcept {
+  g_hierarchy_sibling_epoch.fetch_add(1u, std::memory_order_acq_rel);
   if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
     g_level_sib_cache[static_cast<std::size_t>(level)].valid = false;
   }

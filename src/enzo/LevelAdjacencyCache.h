@@ -11,11 +11,14 @@
 #ifndef ENZO_LEVEL_ADJACENCY_CACHE_H_
 #define ENZO_LEVEL_ADJACENCY_CACHE_H_
 
+#include <cstdint>
+
 struct LevelHierarchyEntry;
 struct SiblingGridList;
 
 void InvalidateCachedSiblingLists() noexcept;
 void InvalidateCachedSiblingList(int level) noexcept;
+std::uint64_t GetHierarchySiblingEpoch() noexcept;
 bool ConsumeBorrowedSiblingList(SiblingGridList *sibling_list) noexcept;
 void InvalidateCachedSublingLists() noexcept;
 bool ConsumeBorrowedSublingList(LevelHierarchyEntry **subling_list) noexcept;
