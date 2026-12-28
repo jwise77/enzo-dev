@@ -614,7 +614,7 @@ inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Rea
   const Real denom = rho_ds - Bx * Bx;
   const Real denom_scale = enzo::max(enzo::abs(rho_ds), Bx * Bx);
   /* Guard switch-on / parallel-shock degeneracies where rho*(S-vx)*(S-S_M) approaches Bx^2. */
-  if ((enzo::abs(denom) <= Real(1.0e2) * enzo::real_epsilon * enzo::max(denom_scale, Real(1.0))) ||
+  if ((enzo::abs(denom) <= Real(1.0e2) * enzo::real_epsilon * denom_scale) ||
       ((enzo::abs(S_M - side.vx) <= enzo::real_epsilon) &&
        (enzo::abs(side.By) <= enzo::real_epsilon) && (enzo::abs(side.Bz) <= enzo::real_epsilon) &&
        (Bx * Bx >= cs2_p) &&
@@ -3761,6 +3761,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
 
   /* Renormalize species mass fractions to unity when sum > 0; colours stay un-renormalized. */
   if (eq.nspecies > 0) {
+    // Clamp mass fractions to [small_x, 1] and renormalize species densities to D_new.
     Real sum = Real(0.0);
     for (int s = 0; s < eq.nspecies; ++s) {
       const int f = eq.neq + s;
@@ -3985,6 +3986,7 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
   Real *dU_base = dU_all + gd.du_offset + cell_active_idx;
 
   /* Step 1: Load field indices, local primitive state, and grid metrics (code/comoving). */
+  // Convert conserved stage increment dU to primitive/specific dq via quotient rule.
   const int f_d = gd.bf_map[eq.iden];
   const int f_te = gd.bf_map[eq.ietot];
   const int f_ge = eq.dual_energy ? gd.bf_map[eq.ieint] : -1;
@@ -4287,6 +4289,101 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
   }
 }
 
+/* ---------- Dense-Output Endpoint Slope Accumulation (AMRHighOrderTimeInterp) ---------- */
+// Accumulates dt_c * dq_f / dt from the post-source, post-FOFC conserved increment `dU_all`
+// into parent endpoint slope slabs (`dense_s0_slab`, `dense_s1_slab`) in the exact same field
+// representation as `BaryonField` (primitive specific v, E, eint; volumetric rho, B, Phi, CR,
+// species/colors). Must execute BEFORE CT re-centering and `update_prim_cell` overwrite `slab`.
+inline void accumulate_dense_output_cell(const RkGridDesc &gd, std::size_t igrid,
+                                         std::size_t cell_active_idx, const RkStageParams &sp,
+                                         const Real *dU_all) noexcept {
+  if (sp.record_dense_output == 0 || gd.dense_s0_slab == nullptr || gd.dense_s1_slab == nullptr ||
+      gd.dense_stride == 0) {
+    return;
+  }
+  const Real d0 = sp.dense_d0;
+  const Real d1 = sp.dense_d1;
+  if (d0 == Real(0.0) && d1 == Real(0.0)) {
+    return;
+  }
+  const auto &eq = sp.eq;
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const std::size_t ds = gd.dense_stride;
+  const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
+  const Real *du_base = dU_all + gd.du_offset + cell_active_idx;
+  const bool init_stage = (sp.stage == 0);
+
+  auto accum_slot = [&](int bf, Real dq) noexcept {
+    if (bf < 0) {
+      return;
+    }
+    const std::size_t idx = static_cast<std::size_t>(bf) * ds + igrid;
+    if (init_stage) {
+      gd.dense_s0_slab[idx] = d0 * dq;
+      gd.dense_s1_slab[idx] = d1 * dq;
+    } else {
+      if (d0 != Real(0.0)) {
+        gd.dense_s0_slab[idx] += d0 * dq;
+      }
+      if (d1 != Real(0.0)) {
+        gd.dense_s1_slab[idx] += d1 * dq;
+      }
+    }
+  };
+
+  // Convert conserved stage increment dU to primitive/specific dq via quotient rule.
+  const int f_d = gd.bf_map[eq.iden];
+  const int f_v1 = gd.bf_map[eq.ivx];
+  const int f_v2 = gd.bf_map[eq.ivy];
+  const int f_v3 = gd.bf_map[eq.ivz];
+  const int f_te = gd.bf_map[eq.ietot];
+  const int f_ge = eq.dual_energy ? gd.bf_map[eq.ieint] : -1;
+
+  const Real rho = slab[static_cast<std::size_t>(f_d) * fs + igrid];
+  const Real inv_rho = (rho > Real(0.0)) ? (Real(1.0) / rho) : Real(0.0);
+  const Real vx = slab[static_cast<std::size_t>(f_v1) * fs + igrid];
+  const Real vy = (f_v2 >= 0) ? slab[static_cast<std::size_t>(f_v2) * fs + igrid] : Real(0.0);
+  const Real vz = (f_v3 >= 0) ? slab[static_cast<std::size_t>(f_v3) * fs + igrid] : Real(0.0);
+  const Real etot = slab[static_cast<std::size_t>(f_te) * fs + igrid];
+  const Real eint = eq.dual_energy ? slab[static_cast<std::size_t>(f_ge) * fs + igrid] : Real(0.0);
+
+  const Real du_d = du_base[static_cast<std::size_t>(eq.iD) * du_stride];
+  const Real du_s1 = du_base[static_cast<std::size_t>(eq.iS1) * du_stride];
+  const Real du_s2 = du_base[static_cast<std::size_t>(eq.iS2) * du_stride];
+  const Real du_s3 = du_base[static_cast<std::size_t>(eq.iS3) * du_stride];
+  const Real du_et = du_base[static_cast<std::size_t>(eq.iEtot) * du_stride];
+
+  accum_slot(f_d, du_d);
+  accum_slot(f_v1, (du_s1 - vx * du_d) * inv_rho);
+  if (f_v2 >= 0) {
+    accum_slot(f_v2, (du_s2 - vy * du_d) * inv_rho);
+  }
+  if (f_v3 >= 0) {
+    accum_slot(f_v3, (du_s3 - vz * du_d) * inv_rho);
+  }
+  accum_slot(f_te, (du_et - etot * du_d) * inv_rho);
+  if (eq.dual_energy && f_ge >= 0) {
+    const Real du_ge = du_base[static_cast<std::size_t>(eq.iEint) * du_stride];
+    accum_slot(f_ge, (du_ge - eint * du_d) * inv_rho);
+  }
+  // Accumulate volumetric MHD, Dedner Phi, cosmic-ray, and passive species/color slopes.
+  if (eq.is_mhd) {
+    accum_slot(gd.bf_map[eq.iBx], du_base[static_cast<std::size_t>(eq.iBx) * du_stride]);
+    accum_slot(gd.bf_map[eq.iBy], du_base[static_cast<std::size_t>(eq.iBy) * du_stride]);
+    accum_slot(gd.bf_map[eq.iBz], du_base[static_cast<std::size_t>(eq.iBz) * du_stride]);
+    if (!eq.is_mhd_ct && eq.iPhi >= 0) {
+      accum_slot(gd.bf_map[eq.iPhi], du_base[static_cast<std::size_t>(eq.iPhi) * du_stride]);
+    }
+    if (eq.cr_model && eq.iCR >= 0) {
+      accum_slot(gd.bf_map[eq.iCR], du_base[static_cast<std::size_t>(eq.iCR) * du_stride]);
+    }
+  }
+  for (int f = eq.neq; f < eq.ntotal; ++f) {
+    accum_slot(gd.bf_map[f], du_base[static_cast<std::size_t>(f) * du_stride]);
+  }
+}
+
 /* ---------- Primitive Update + 1-Pass Species Renorm + Electron Density ---------- */
 /* Returns 0 = OK, 1 = fallback required (D_new < 0/NaN, or MHD eint < 0). */
 inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t cell_active_idx,
@@ -4298,7 +4395,14 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   const std::size_t ofs = gd.old_baryon_stride;
   const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
   const Real *du_base = dU_all + gd.du_offset + cell_active_idx;
+  Real *acc_base = (gd.u_acc_slab != nullptr) ? (gd.u_acc_slab + cell_active_idx) : nullptr;
+  const bool use_acc = (sp.use_acc_as_base != 0 && acc_base != nullptr);
+  const bool do_acc_init = (sp.acc_init_u != Real(0.0) && acc_base != nullptr);
+  const bool do_acc_add =
+      ((sp.acc_add_u != Real(0.0) || sp.acc_add_du != Real(0.0)) && acc_base != nullptr);
+  const bool do_acc_set_new = (sp.acc_set_new != Real(0.0) && acc_base != nullptr);
 
+  // Convert conserved stage increment dU to primitive/specific dq via quotient rule.
   const int f_d = gd.bf_map[eq.iden];
   const int f_v1 = gd.bf_map[eq.ivx];
   const int f_v2 = gd.bf_map[eq.ivy];
@@ -4323,29 +4427,51 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   const Real etot = slab[static_cast<std::size_t>(f_te) * fs + igrid];
   const Real eint = eq.dual_energy ? slab[static_cast<std::size_t>(f_ge) * fs + igrid] : Real(0.0);
 
-  /* Shu-Osher SSP-RK convex combination; bail out (return 1) on non-positive or NaN D_new. */
+  const Real S1_cur = rho * vx;
+  const Real S2_cur = rho * vy;
+  const Real S3_cur = rho * vz;
+  const Real Tau_cur = rho * etot;
+  const Real Eint_cur = eq.dual_energy ? (rho * eint) : Real(0.0);
+
+  /* Shu-Osher / Spiteri-Ruuth SSP-RK convex combination; bail out on non-positive or NaN D_new. */
   const Real c1 = sp.c1;
-  const Real omc1 = Real(1.0) - c1;
+  const Real omc1 = sp.u_cur_coef;
   const Real c2 = sp.c2;
 
-  const Real D_new =
-      c1 * rho_old + omc1 * rho + c2 * du_base[static_cast<std::size_t>(eq.iD) * du_stride];
+  const Real du_D = du_base[static_cast<std::size_t>(eq.iD) * du_stride];
+  const Real du_S1 = du_base[static_cast<std::size_t>(eq.iS1) * du_stride];
+  const Real du_S2 = du_base[static_cast<std::size_t>(eq.iS2) * du_stride];
+  const Real du_S3 = du_base[static_cast<std::size_t>(eq.iS3) * du_stride];
+  const Real du_Tau = du_base[static_cast<std::size_t>(eq.iEtot) * du_stride];
+  const Real du_Eint =
+      eq.dual_energy ? du_base[static_cast<std::size_t>(eq.iEint) * du_stride] : Real(0.0);
+
+  const Real D_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iD) * du_stride] : rho_old;
+  const Real S1_base =
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS1) * du_stride] : (rho_old * vx_old);
+  const Real S2_base =
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS2) * du_stride] : (rho_old * vy_old);
+  const Real S3_base =
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS3) * du_stride] : (rho_old * vz_old);
+  const Real Tau_base =
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iEtot) * du_stride] : (rho_old * etot_old);
+  const Real Eint_base = eq.dual_energy
+                             ? (use_acc ? acc_base[static_cast<std::size_t>(eq.iEint) * du_stride]
+                                        : (rho_old * eint_old))
+                             : Real(0.0);
+
+  // Compute provisional post-stage conserved hydrodynamic state and validate finiteness.
+  const Real D_new = c1 * D_base + omc1 * rho + c2 * du_D;
   if (!enzo::is_finite_bits(D_new) || !(D_new > Real(0.0))) {
     return 1;
   }
 
-  const Real S1_new = c1 * rho_old * vx_old + omc1 * rho * vx +
-                      c2 * du_base[static_cast<std::size_t>(eq.iS1) * du_stride];
-  const Real S2_new = c1 * rho_old * vy_old + omc1 * rho * vy +
-                      c2 * du_base[static_cast<std::size_t>(eq.iS2) * du_stride];
-  const Real S3_new = c1 * rho_old * vz_old + omc1 * rho * vz +
-                      c2 * du_base[static_cast<std::size_t>(eq.iS3) * du_stride];
-  const Real Tau_new = c1 * rho_old * etot_old + omc1 * rho * etot +
-                       c2 * du_base[static_cast<std::size_t>(eq.iEtot) * du_stride];
-  const Real Eint_new = eq.dual_energy
-                            ? (c1 * rho_old * eint_old + omc1 * rho * eint +
-                               c2 * du_base[static_cast<std::size_t>(eq.iEint) * du_stride])
-                            : Real(0.0);
+  const Real S1_new = c1 * S1_base + omc1 * S1_cur + c2 * du_S1;
+  const Real S2_new = c1 * S2_base + omc1 * S2_cur + c2 * du_S2;
+  const Real S3_new = c1 * S3_base + omc1 * S3_cur + c2 * du_S3;
+  const Real Tau_new = c1 * Tau_base + omc1 * Tau_cur + c2 * du_Tau;
+  const Real Eint_new =
+      eq.dual_energy ? (c1 * Eint_base + omc1 * Eint_cur + c2 * du_Eint) : Real(0.0);
 
   if (!enzo::is_finite_bits(S1_new) || !enzo::is_finite_bits(S2_new) ||
       !enzo::is_finite_bits(S3_new) || !enzo::is_finite_bits(Tau_new) ||
@@ -4361,6 +4487,17 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
       !enzo::is_finite_bits(vz_new) || !enzo::is_finite_bits(etot_new)) {
     return 1;
   }
+
+  auto update_acc_slot = [&](int slot, Real u_c, Real du_val, Real u_n) noexcept {
+    if (do_acc_init) {
+      acc_base[static_cast<std::size_t>(slot) * du_stride] = sp.acc_init_u * u_c;
+    } else if (do_acc_add) {
+      acc_base[static_cast<std::size_t>(slot) * du_stride] +=
+          sp.acc_add_u * u_c + sp.acc_add_du * du_val;
+    } else if (do_acc_set_new) {
+      acc_base[static_cast<std::size_t>(slot) * du_stride] = sp.acc_set_new * u_n;
+    }
+  };
 
   /* Update MHD induction fields (MHD_RK) or read already-recentered CT B fields. */
   Real bx_new = Real(0.0), by_new = Real(0.0), bz_new = Real(0.0);
@@ -4379,38 +4516,56 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
       }
     } else {
       const int f_phi = gd.bf_map[eq.iPhi];
-      bx_new = c1 * old_slab[static_cast<std::size_t>(f_b1) * ofs + igrid] +
-               omc1 * slab[static_cast<std::size_t>(f_b1) * fs + igrid] +
-               c2 * du_base[static_cast<std::size_t>(eq.iBx) * du_stride];
-      by_new = c1 * old_slab[static_cast<std::size_t>(f_b2) * ofs + igrid] +
-               omc1 * slab[static_cast<std::size_t>(f_b2) * fs + igrid] +
-               c2 * du_base[static_cast<std::size_t>(eq.iBy) * du_stride];
-      bz_new = c1 * old_slab[static_cast<std::size_t>(f_b3) * ofs + igrid] +
-               omc1 * slab[static_cast<std::size_t>(f_b3) * fs + igrid] +
-               c2 * du_base[static_cast<std::size_t>(eq.iBz) * du_stride];
-      const Real phi_new = c1 * old_slab[static_cast<std::size_t>(f_phi) * ofs + igrid] +
-                           omc1 * slab[static_cast<std::size_t>(f_phi) * fs + igrid] +
-                           c2 * du_base[static_cast<std::size_t>(eq.iPhi) * du_stride];
+      const Real bx_c = slab[static_cast<std::size_t>(f_b1) * fs + igrid];
+      const Real by_c = slab[static_cast<std::size_t>(f_b2) * fs + igrid];
+      const Real bz_c = slab[static_cast<std::size_t>(f_b3) * fs + igrid];
+      const Real phi_c = slab[static_cast<std::size_t>(f_phi) * fs + igrid];
+      const Real du_bx = du_base[static_cast<std::size_t>(eq.iBx) * du_stride];
+      const Real du_by = du_base[static_cast<std::size_t>(eq.iBy) * du_stride];
+      const Real du_bz = du_base[static_cast<std::size_t>(eq.iBz) * du_stride];
+      const Real du_phi = du_base[static_cast<std::size_t>(eq.iPhi) * du_stride];
+      const Real bx_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iBx) * du_stride]
+                                   : old_slab[static_cast<std::size_t>(f_b1) * ofs + igrid];
+      const Real by_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iBy) * du_stride]
+                                   : old_slab[static_cast<std::size_t>(f_b2) * ofs + igrid];
+      const Real bz_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iBz) * du_stride]
+                                   : old_slab[static_cast<std::size_t>(f_b3) * ofs + igrid];
+      const Real phi_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iPhi) * du_stride]
+                                    : old_slab[static_cast<std::size_t>(f_phi) * ofs + igrid];
+      // Advance Dedner MHD_RK B1..B3 and Phi with SSP-RK / RK4 accumulator update.
+      bx_new = c1 * bx_base + omc1 * bx_c + c2 * du_bx;
+      by_new = c1 * by_base + omc1 * by_c + c2 * du_by;
+      bz_new = c1 * bz_base + omc1 * bz_c + c2 * du_bz;
+      const Real phi_new = c1 * phi_base + omc1 * phi_c + c2 * du_phi;
       if (!enzo::is_finite_bits(bx_new) || !enzo::is_finite_bits(by_new) ||
           !enzo::is_finite_bits(bz_new) || !enzo::is_finite_bits(phi_new)) {
         return 1;
       }
+      const Real phi_damped = phi_new * gd.phi_damp;
+      update_acc_slot(eq.iBx, bx_c, du_bx, bx_new);
+      update_acc_slot(eq.iBy, by_c, du_by, by_new);
+      update_acc_slot(eq.iBz, bz_c, du_bz, bz_new);
+      update_acc_slot(eq.iPhi, phi_c, du_phi, phi_damped);
       slab[static_cast<std::size_t>(f_b1) * fs + igrid] = bx_new;
       slab[static_cast<std::size_t>(f_b2) * fs + igrid] = by_new;
       slab[static_cast<std::size_t>(f_b3) * fs + igrid] = bz_new;
-      slab[static_cast<std::size_t>(f_phi) * fs + igrid] = phi_new * gd.phi_damp;
+      slab[static_cast<std::size_t>(f_phi) * fs + igrid] = phi_damped;
     }
     b2_over_rho = (bx_new * bx_new + by_new * by_new + bz_new * bz_new) / D_new;
 
     /* Floor cosmic-ray energy density on NaN or underflow below `cr_dens_floor`. */
     if (eq.cr_model) {
       const int f_cr = gd.bf_map[eq.iCR];
-      const Real ecr_new = c1 * old_slab[static_cast<std::size_t>(f_cr) * ofs + igrid] +
-                           omc1 * slab[static_cast<std::size_t>(f_cr) * fs + igrid] +
-                           c2 * du_base[static_cast<std::size_t>(eq.iCR) * du_stride];
-      slab[static_cast<std::size_t>(f_cr) * fs + igrid] =
-          (!enzo::is_finite_bits(ecr_new) || ecr_new < sp.cr_dens_floor) ? sp.cr_dens_floor
-                                                                         : ecr_new;
+      const Real ecr_c = slab[static_cast<std::size_t>(f_cr) * fs + igrid];
+      const Real du_cr = du_base[static_cast<std::size_t>(eq.iCR) * du_stride];
+      const Real ecr_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iCR) * du_stride]
+                                    : old_slab[static_cast<std::size_t>(f_cr) * ofs + igrid];
+      const Real ecr_new = c1 * ecr_base + omc1 * ecr_c + c2 * du_cr;
+      const Real ecr_clamped = (!enzo::is_finite_bits(ecr_new) || ecr_new < sp.cr_dens_floor)
+                                   ? sp.cr_dens_floor
+                                   : ecr_new;
+      update_acc_slot(eq.iCR, ecr_c, du_cr, ecr_clamped);
+      slab[static_cast<std::size_t>(f_cr) * fs + igrid] = ecr_clamped;
     }
   }
 
@@ -4423,15 +4578,24 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
       if (bf < 0) {
         continue;
       }
-      const Real val = c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
-                       omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
-                       c2 * du_base[static_cast<std::size_t>(f) * du_stride];
+      const Real v_c = slab[static_cast<std::size_t>(bf) * fs + igrid];
+      const Real du_f = du_base[static_cast<std::size_t>(f) * du_stride];
+      const Real v_base = use_acc ? acc_base[static_cast<std::size_t>(f) * du_stride]
+                                  : old_slab[static_cast<std::size_t>(bf) * ofs + igrid];
+      const Real val = c1 * v_base + omc1 * v_c + c2 * du_f;
       if (!enzo::is_finite_bits(val) || (sp.use_species_fofc != 0 && val < Real(0.0))) {
         return 1;
+      }
+      if (do_acc_init) {
+        acc_base[static_cast<std::size_t>(f) * du_stride] = sp.acc_init_u * v_c;
+      } else if (do_acc_add) {
+        acc_base[static_cast<std::size_t>(f) * du_stride] +=
+            sp.acc_add_u * v_c + sp.acc_add_du * du_f;
       }
       slab[static_cast<std::size_t>(bf) * fs + igrid] = val;
       D_sum += val;
     }
+    // Clamp mass fractions to [small_x, 1] and renormalize species densities to D_new.
     Real sum = Real(0.0);
     for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
       const int bf = gd.bf_map[f];
@@ -4453,7 +4617,11 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
       if (sum > Real(0.0)) {
         v /= sum;
       }
-      slab[static_cast<std::size_t>(bf) * fs + igrid] = v * D_new;
+      const Real renorm_val = v * D_new;
+      slab[static_cast<std::size_t>(bf) * fs + igrid] = renorm_val;
+      if (do_acc_set_new) {
+        acc_base[static_cast<std::size_t>(f) * du_stride] = sp.acc_set_new * renorm_val;
+      }
     }
     /* Renormalized fields updated above; keep un-renormalized passive/colour fields updated
        conservatively below without multiplying density-valued colours by D_new. */
@@ -4464,12 +4632,15 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     if (bf < 0) {
       continue;
     }
-    const Real val = c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
-                     omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
-                     c2 * du_base[static_cast<std::size_t>(f) * du_stride];
+    const Real v_c = slab[static_cast<std::size_t>(bf) * fs + igrid];
+    const Real du_f = du_base[static_cast<std::size_t>(f) * du_stride];
+    const Real v_base = use_acc ? acc_base[static_cast<std::size_t>(f) * du_stride]
+                                : old_slab[static_cast<std::size_t>(bf) * ofs + igrid];
+    const Real val = c1 * v_base + omc1 * v_c + c2 * du_f;
     if (!enzo::is_finite_bits(val) || (sp.use_species_fofc != 0 && val < Real(0.0))) {
       return 1;
     }
+    update_acc_slot(f, v_c, du_f, val);
     slab[static_cast<std::size_t>(bf) * fs + igrid] = val;
   }
 
@@ -4492,6 +4663,8 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   }
   slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_new;
 
+  Real tau_final = D_new * etot_new;
+  Real eint_final_cons = Eint_new;
   if (eq.dual_energy) {
     const Real eint_du = Eint_new / D_new;
     const Real eint1 = etot_new - Real(0.5) * v2 - Real(0.5) * b2_over_rho;
@@ -4519,6 +4692,8 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     /* Write synchronized energies; trigger MHD fallback (or revert HD) if eint_sync < 0. */
     slab[static_cast<std::size_t>(f_ge) * fs + igrid] = eint_sync;
     slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_sync;
+    tau_final = D_new * etot_sync;
+    eint_final_cons = D_new * eint_sync;
 
     if (eq.is_mhd && sp.problem_type == 251) {
       slab[static_cast<std::size_t>(f_v1) * fs + igrid] = Real(0.0);
@@ -4531,7 +4706,19 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
       }
       slab[static_cast<std::size_t>(f_ge) * fs + igrid] = eint_old;
       slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_old;
+      tau_final = D_new * etot_old;
+      eint_final_cons = D_new * eint_old;
     }
+  }
+
+  // Update core conserved accumulator slots after all positivity checks pass.
+  update_acc_slot(eq.iD, rho, du_D, D_new);
+  update_acc_slot(eq.iS1, S1_cur, du_S1, S1_new);
+  update_acc_slot(eq.iS2, S2_cur, du_S2, S2_new);
+  update_acc_slot(eq.iS3, S3_cur, du_S3, S3_new);
+  update_acc_slot(eq.iEtot, Tau_cur, du_Tau, tau_final);
+  if (eq.dual_energy) {
+    update_acc_slot(eq.iEint, Eint_cur, du_Eint, eint_final_cons);
   }
 
   /* Update electron density on this active cell if MultiSpecies > 0. */

@@ -905,25 +905,47 @@ inline bool cell_shock_plm_triggered(T rm2, T rm1, T r0, T rp1, T rp2, T pm2, T 
 
 // Build 5-point hydrostatic pressure-perturbation stencil dp5_out[0..4] around center cell m = 2
 // (Kappeli & Mishra 2016, A&A 587, A94) for uniform physical cell width h_phys = a * dx.
-// Sets dp5_out[2] = 0 identically and outputs peq_plus_rface = p[2] + 0.5*rho[2]*g[2]*h_phys
-// (right face of cell 2) and peq_minus_lface = p[2] - 0.5*rho[2]*g[2]*h_phys (left face).
+// Sets dp5_out[2] = 0 identically and outputs peq_plus_rface = p[2] + phi*0.5*rho[2]*g[2]*h_phys
+// (right face of cell 2) and peq_minus_lface = p[2] - phi*0.5*rho[2]*g[2]*h_phys (left face).
+// Applies a smooth C0 unresolved-scale-height positivity limiter phi in [0, 1] so strongly
+// magnetized or radiatively cooled cells with dx >> H_P never extrapolate negative equilibrium
+// pressures (preserving exact phi = 1 equilibrium whenever resolved).
 template <typename T>
 inline void build_hydrostatic_dp_stencil(const T rho5[5], const T p5[5], const T g5[5], T h_phys,
                                          T dp5_out[5], T &peq_plus_rface,
                                          T &peq_minus_lface) noexcept {
   const T half_h = T(0.5) * h_phys;
   const T peq2 = p5[2];
-  const T peq3 = peq2 + half_h * (rho5[2] * g5[2] + rho5[3] * g5[3]);
-  const T peq4 = peq3 + half_h * (rho5[3] * g5[3] + rho5[4] * g5[4]);
-  const T peq1 = peq2 - half_h * (rho5[1] * g5[1] + rho5[2] * g5[2]);
-  const T peq0 = peq1 - half_h * (rho5[0] * g5[0] + rho5[1] * g5[1]);
-  dp5_out[0] = p5[0] - peq0;
-  dp5_out[1] = p5[1] - peq1;
+  const T d3 = half_h * (rho5[2] * g5[2] + rho5[3] * g5[3]);
+  const T d4 = d3 + half_h * (rho5[3] * g5[3] + rho5[4] * g5[4]);
+  const T d1 = -half_h * (rho5[1] * g5[1] + rho5[2] * g5[2]);
+  const T d0 = d1 - half_h * (rho5[0] * g5[0] + rho5[1] * g5[1]);
+  const T df = half_h * rho5[2] * g5[2];
+  const T d_face = enzo::abs(df);
+  const T min_d = enzo::min(T(0.0), enzo::min(enzo::min(d0, d1), enzo::min(d3, d4)));
+
+  T phi = T(1.0);
+  if (!(peq2 > T(0.0)) || !enzo::is_finite_bits(d0) || !enzo::is_finite_bits(d4) ||
+      !enzo::is_finite_bits(d_face)) {
+    phi = T(0.0);
+  } else {
+    const T r_face = d_face / (T(0.5) * peq2);
+    const T r_sten = (-min_d) / (T(0.75) * peq2);
+    const T r = enzo::max(r_face, r_sten);
+    if (r >= T(2.0)) {
+      phi = T(0.0);
+    } else if (r > T(1.0)) {
+      phi = T(2.0) - r;
+    }
+  }
+
+  dp5_out[0] = p5[0] - (peq2 + phi * d0);
+  dp5_out[1] = p5[1] - (peq2 + phi * d1);
   dp5_out[2] = T(0.0);
-  dp5_out[3] = p5[3] - peq3;
-  dp5_out[4] = p5[4] - peq4;
-  peq_plus_rface = peq2 + half_h * rho5[2] * g5[2];
-  peq_minus_lface = peq2 - half_h * rho5[2] * g5[2];
+  dp5_out[3] = p5[3] - (peq2 + phi * d3);
+  dp5_out[4] = p5[4] - (peq2 + phi * d4);
+  peq_plus_rface = peq2 + phi * df;
+  peq_minus_lface = peq2 - phi * df;
 }
 
 ENZO_END_DECLARE_TARGET

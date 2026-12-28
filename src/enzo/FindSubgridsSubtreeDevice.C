@@ -28,6 +28,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "FindSubgridsDeviceInternal.h"
+#include "ProperNesting.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -499,6 +500,7 @@ inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8
       int *const sz = my_sig + dim0 + dim1;
       const std::uint8_t *const act_base =
           d_act + cur.act_off + static_cast<std::size_t>(cur.lo[0]);
+      // Scan 32-cell X chunks using warp_ballot_nz popcounts for Y/Z totals.
       for (int dz = 0; dz < dim2; ++dz) {
         int z_acc = 0;
         const std::size_t z_off =
@@ -713,12 +715,14 @@ void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuPro
   }
 }
 
-// Emits leaf subgrids in exact serial ProtoSubgrid queue order and constructs
+// Emits leaf subgrids in exact serial ProtoSubgrid queue order, post-clips any
+// leaf intersecting a non-convex proper-nesting forbidden notch, and constructs
 // child HierarchyEntry + grid objects in parallel on the host.
-void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
-                               const std::vector<int> &child_ids,
+void create_subgrids_from_tree(std::vector<HostSplitNode> &nodes, const std::vector<int> &child_ids,
                                const std::vector<int> &flagged_idx,
-                               const std::vector<HierarchyEntry *> &local_entries) {
+                               const std::vector<HierarchyEntry *> &local_entries,
+                               const std::uint8_t *d_act, const std::vector<FlagGridDesc> &h_grids,
+                               const enzo::amr::LevelFlaggingAndNestingPlan &plan, int level) {
   // Step 1: Linearize tree leaves in exact serial ProtoSubgrid in-place queue
   // order (child 0 replaces slot qi; children 1..n-1 append to tail).
   const int nflag = static_cast<int>(flagged_idx.size());
@@ -728,7 +732,6 @@ void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
   std::vector<int> serial_q;
   serial_q.reserve(256);
 
-  // Step 3: Wire NextGridNextLevel and sibling NextGridThisLevel chains per parent.
   for (int k = 0; k < nflag; ++k) {
     serial_q.assign(1u, k);
     for (std::size_t qi = 0; qi < serial_q.size(); ++qi) {
@@ -742,6 +745,73 @@ void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
         serial_q[qi] = cur;
       }
       flat_leaf_nodes.push_back(cur);
+    }
+
+    // Post-clip leaves against forbidden notches (downloads 1-byte mask only on hit).
+    const int gi = flagged_idx[static_cast<std::size_t>(k)];
+    const int k_beg = parent_leaf_offs[static_cast<std::size_t>(k)];
+    const int k_end = static_cast<int>(flat_leaf_nodes.size());
+    const auto &forb = plan.local_forbidden[static_cast<std::size_t>(gi)];
+    if (!forb.empty() && k_end > k_beg) {
+      bool any_hit = false;
+      std::vector<enzo::amr::LocalBox3D> boxes;
+      boxes.reserve(static_cast<std::size_t>(k_end - k_beg));
+      for (int li = k_beg; li < k_end; ++li) {
+        const HostSplitNode &ln =
+            nodes[static_cast<std::size_t>(flat_leaf_nodes[static_cast<std::size_t>(li)])];
+        enzo::amr::LocalBox3D bx;
+        for (int d = 0; d < 3; ++d) {
+          bx.lo[d] = ln.lo[d];
+          bx.hi[d] = ln.lo[d] + ln.dim[d] - 1;
+        }
+        boxes.push_back(bx);
+        if (!any_hit) {
+          for (const auto &fb : forb) {
+            if (bx.lo[0] <= fb.hi[0] && bx.hi[0] >= fb.lo[0] && bx.lo[1] <= fb.hi[1] &&
+                bx.hi[1] >= fb.lo[1] && bx.lo[2] <= fb.hi[2] && bx.hi[2] >= fb.lo[2]) {
+              any_hit = true;
+              break;
+            }
+          }
+        }
+      }
+      if (any_hit) {
+        // Download 1-byte mask only when a leaf hits a forbidden notch, then clip.
+        const FlagGridDesc &gd = h_grids[static_cast<std::size_t>(gi)];
+        const int adims[3] = {gd.nx, gd.ny, gd.nz};
+        std::vector<std::uint8_t> h_mask(static_cast<std::size_t>(gd.nact), 0);
+        if (enzo::target::unified_memory_compiled()) {
+          std::memcpy(h_mask.data(), d_act + gd.act_off, static_cast<std::size_t>(gd.nact));
+        } else {
+          enzo::device_pool::memcpy_d2h(h_mask.data(), d_act + gd.act_off,
+                                        static_cast<std::size_t>(gd.nact), level,
+                                        enzo::target::FieldGroupIndex::kCount);
+        }
+        enzo::amr::ClipSubgridBoxesAgainstForbiddenRegions(forb, h_mask.data(), adims, plan.rank,
+                                                           boxes);
+        // Replace parent's leaf range with the clipped/split active-relative boxes.
+        grid *pg = local_entries[static_cast<std::size_t>(gi)]->GridData;
+        flat_leaf_nodes.resize(static_cast<std::size_t>(k_beg));
+        for (const auto &bx : boxes) {
+          HostSplitNode nn{};
+          nn.parent_k = k;
+          for (int d = 0; d < 3; ++d) {
+            nn.lo[d] = bx.lo[d];
+            nn.dim[d] = bx.hi[d] - bx.lo[d] + 1;
+            nn.start_idx[d] = pg->GetGridStartIndex(d) + bx.lo[d];
+            nn.end_idx[d] = pg->GetGridStartIndex(d) + bx.hi[d];
+            const FLOAT ple = pg->GetGridLeftEdge(d);
+            const FLOAT pre = pg->GetGridRightEdge(d);
+            const FLOAT cw = (pre - ple) / static_cast<FLOAT>(adims[d]);
+            nn.left[d] = (bx.lo[d] == 0) ? ple : (ple + static_cast<FLOAT>(bx.lo[d]) * cw);
+            nn.right[d] =
+                (bx.hi[d] == adims[d] - 1) ? pre : (ple + static_cast<FLOAT>(bx.hi[d] + 1) * cw);
+          }
+          const int nid = static_cast<int>(nodes.size());
+          nodes.push_back(nn);
+          flat_leaf_nodes.push_back(nid);
+        }
+      }
     }
     parent_leaf_offs[static_cast<std::size_t>(k) + 1u] = static_cast<int>(flat_leaf_nodes.size());
   }
@@ -775,6 +845,7 @@ void create_subgrids_from_tree(const std::vector<HostSplitNode> &nodes,
         right_edge[d] = leaf.right[d];
       }
 
+      // Allocate and prepare child grid inheriting parent hydro/solver parameters.
       HierarchyEntry *ThisGrid = new HierarchyEntry;
       ThisGrid->NextGridNextLevel = NULL;
       ThisGrid->NextGridThisLevel = NULL;
@@ -851,6 +922,7 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
                                       const std::vector<FlagGridDesc> &h_grids,
                                       const std::vector<int> &flagged_idx,
                                       const std::vector<HierarchyEntry *> &local_entries,
+                                      const enzo::amr::LevelFlaggingAndNestingPlan &plan,
                                       int level) {
   const int nflag = static_cast<int>(flagged_idx.size());
   if (nflag <= 0) {
@@ -1049,6 +1121,7 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
       bd.sig_off2 = total_sig_ints;
       total_sig_ints += bd.dim2;
 
+      // Size team count (~1 per 16,384 cells, capped at 256) and track signature zeroing.
       const int n_rows = bd.dim1 * bd.dim2;
       const std::int64_t vol =
           static_cast<std::int64_t>(bd.dim0) * static_cast<std::int64_t>(n_rows);
@@ -1129,6 +1202,7 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
         zr_s.resize(static_cast<std::size_t>(max_dim));
         zr_e.resize(static_cast<std::size_t>(max_dim));
       }
+      // Compute zero-crossing / inflection split and push resulting child nodes.
       int split_dim = -1;
       int n_zr = 0;
       if (!compute_br_split_decision(u, sig_ptr, prm, d2_buf.data(), max_dim, split_dim,
@@ -1152,7 +1226,8 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
   }
 
   // Step 3: Materialize child HierarchyEntry + grid objects in parallel.
-  create_subgrids_from_tree(nodes, child_ids, flagged_idx, local_entries);
+  create_subgrids_from_tree(nodes, child_ids, flagged_idx, local_entries, d_act, h_grids, plan,
+                            level);
 }
 
 }  // namespace enzo::amr::subgrid_detail

@@ -268,6 +268,8 @@ common convention of 0 meaning false or off and 1 for true or on.
 
     * `Chemical Evolution Test (260)`_
 
+    * `Turbulent Molecular Cloud Collapse (261)`_
+
     * `Poisson Solver Test (300)`_
 
     * `Radiation-Hydrodynamics Test 1 - Constant Fields (400)`_
@@ -1246,6 +1248,31 @@ Hierarchy Control Parameters
     leaving the refined region before the next regrid. This integer
     parameter controls the number required, which should almost always
     be one. Default: 1
+``ProperNestingBufferZones`` (external)
+    Controls the proper-nesting margin (in parent level-*l* active
+    cells) separating every level-*(l+1)* subgrid from exposed
+    level-*l* coarse-fine boundaries, preventing level jumps of 2 or
+    more across internal grid seams and keeping non-convex sibling
+    corners properly nested. Non-periodic physical domain boundaries
+    are treated as covered so refinement can still reach external
+    walls. Setting ``-1`` (default) selects the automatic
+    *p*-order-coupled prolongation-stencil width
+    ``max(1, ceil(g_req / RefineBy) + N_slope)`` (for ``RefineBy = 2``:
+    4 parent cells for 5th-order prolongation, 3 for PPM/WENO3 with
+    ``SecondOrderA``, 2 for RK PLM without FOFC, and 1 for RK ZERO
+    with ``FirstOrderA`` or ``NoHydro``). Setting ``0`` restores full
+    legacy AMR refinement behavior (disabling proper-nesting margins,
+    staircase buffer padding, cross-sibling flagging halo dilation,
+    ghost-stripped mass flagging, and post-restriction sibling boundary
+    refresh) for exact answer-bank reproducibility, and setting a
+    positive integer specifies an explicit margin in parent cells.
+    When enabled, coarse levels automatically apply a geometric-series
+    buffer staircase floor so compact peaks are not choked off by the
+    nesting inset, flagging buffer zones propagate seamlessly across
+    level-*l* sibling and MPI seams, and nested cosmology runs with
+    more than two initial grids (or multi-level static refinement
+    regions) verify initial padding before loading initial-condition
+    files. Default: -1
 ``MinimumSubgridEdge`` (external)
     The minimum length of the edge of a subgrid.  See :ref:`running_large_simulations`. Default: 6
 ``MaximumSubgridSize`` (external)
@@ -1706,19 +1733,39 @@ General Hydrodynamics Parameters
     cold hypersonic or magnetically dominated cells. Non-self-gravity
     accelerations remain handled by subtracting the self-gravity
     potential gradient. Default: 0
-``WellBalancedGravity`` (external; only if ``HydroMethod`` is 3 or 4)
+``WellBalancedGravity`` (external; only if ``HydroMethod`` is 3, 4, or RK-UCT 6)
     Enables well-balanced hydrostatic pressure reconstruction following
-    Kappeli & Mishra (2016, A&A 587, A94) for ``HD_RK`` and ``MHD_RK``
-    (``0`` = off, ``1`` = on). Decomposes stencil pressures around a
-    local trapezoidal hydrostatic equilibrium profile before limiting
-    and characteristic projection, preserving smooth and discrete
-    hydrostatic atmospheres with orders-of-magnitude smaller spurious
-    velocities. When enabled, ``WellBalancedGravity = 1`` takes
+    Kappeli & Mishra (2016, A&A 587, A94) for ``HD_RK``, ``MHD_RK``,
+    and RK-UCT ``MHD_Li`` (``0`` = off, ``1`` = on). Decomposes stencil
+    pressures around a local trapezoidal hydrostatic equilibrium profile
+    before limiting and characteristic projection, preserving smooth and
+    discrete hydrostatic atmospheres with orders-of-magnitude smaller
+    spurious velocities. When enabled, ``WellBalancedGravity = 1`` takes
     precedence over conserved-variable reconstruction options
     (``HPUseTransverseLaplacian = 1`` and
     ``ConservativeReconstruction = 1``) so smooth and shocked faces use
     a consistent well-balanced primitive reconstruction. Zero extra
     memory loads when ``0``. Default: 0
+``RK4GravityPerStage`` (external; only if ``HydroMethod`` is 3, 4, or RK-UCT 6)
+    Controls self-gravity Poisson solve scheduling under
+    ``TimeStepping = 4`` (``SSP-RK(5,4)``). When ``0`` (default), uses
+    a 2-solve predictor/interpolated schedule: stage 0 solves at
+    ``t^n``, stage 1 solves one predictor at ``t^{n+1}``, and stages
+    1 through 4 linearly interpolate both ``AccelerationField`` and
+    ``PotentialField`` to ``(1 - c_s) * Field^n + c_s * Field^{pred}``,
+    keeping ``ConservativeGravityEnergyFlux = 1`` coherent with zero
+    extra Poisson solves on stages 2 through 4. When ``1``, runs a full
+    self-gravity Poisson solve at every stage abscissa ``c_s``.
+    Default: 0
+``AMRHighOrderTimeInterp`` (external; only if ``HydroMethod`` is 3, 4, or RK-UCT 6)
+    Enables continuous Runge-Kutta dense-output monotone cubic Hermite
+    temporal interpolation of parent-grid boundaries during AMR
+    subcycling (``0`` = standard linear temporal interpolation,
+    ``1`` = smoothness-aware Fritsch-Carlson monotone cubic Hermite
+    using dense-output endpoint derivatives at ``t^n`` and ``t^{n+1}``
+    for ``TimeStepping = 2, 3, 4``). Allocates transient parent slope
+    slabs only on non-leaf levels and releases them once finer
+    subcycles finish. Default: 0
 ``ReconstructionMethod`` (external; only if ``HydroMethod`` is 3 or 4)
     This integer specifies the reconstruction method for the MUSCL solver. Choice of
 
@@ -2004,10 +2051,14 @@ with Enzo version 4.1.
     ``UsePhysicalUnit = 1``). Default: 1e-10 (``MHD_Li`` keeps internal
     csmin = 1e-13 unless explicitly set).
 ``TimeStepping`` (external)
-    Explicit Runge-Kutta time-integration scheme for ``HD_RK`` and
-    ``MHD_RK`` (1 - Forward Euler, 2 - SSP-RK2, 3 - two-slab Shu-Osher
-    SSPRK3). Using ``UseHPRefinement = 1`` with ``HPMaxOrder >= 2``
-    requires ``TimeStepping = 2`` or ``3``. Default: 2
+    Explicit Runge-Kutta time-integration scheme for ``HD_RK``,
+    ``MHD_RK``, and RK-UCT ``MHD_Li`` (``MHD_CT_Method`` in 6, 7, 8):
+    1 - Forward Euler, 2 - SSP-RK2, 3 - two-slab Shu-Osher SSPRK3,
+    4 - 5-stage 4th-order low-storage Spiteri-Ruuth / Ketcheson
+    ``SSP-RK(5,4)`` (effective SSP CFL multiplier 1.50818 capped at
+    ``max(CourantSafetyNumber, 0.95)``). Using ``UseHPRefinement = 1``
+    with ``HPMaxOrder >= 2`` requires ``TimeStepping = 2``, ``3``, or
+    ``4``. Default: 2
 ``Theta_Limiter`` (external)
     Generalized minmod slope-limiter parameter shared across ``HD_RK``,
     ``MHD_RK``, and ``MHD_Li`` (1.0 = minmod, 2.0 = MC). Default: 1.5
@@ -2066,8 +2117,9 @@ legacy uniform-order behavior and are omitted from parameter dumps.
 
 ``UseHPRefinement`` (external)
     Enables dynamic per-patch polynomial-order adaptation (0 - off,
-    1 - on). Requires ``HydroMethod = 3`` or ``4`` and, when
-    ``HPMaxOrder >= 2``, ``TimeStepping = 2`` or ``3``. Default: 0
+    1 - on). Requires ``HydroMethod = 3``, ``4``, or RK-UCT ``6`` and,
+    when ``HPMaxOrder >= 2``, ``TimeStepping = 2``, ``3``, or ``4``.
+    Default: 0
 ``HPMinOrder`` (external)
     Minimum polynomial reconstruction order assigned to smooth
     quiescent patches (0 - ``ZERO``, 1 - ``PLM``, 2 -
@@ -4798,6 +4850,7 @@ Problem Type Description and Parameter List
 251          :ref:`cr_transport_param`
 252          :ref:`teststarparticle_param`
 260          :ref:`chemical_evolution_test_param`
+261          :ref:`molecular_cloud_param`
 300          :ref:`poissonsolver_param`
 400          :ref:`rhdtest1_param`
 401          :ref:`rhdtest2_param`
@@ -7320,6 +7373,197 @@ registered with birth chemical abundance tags in ``RankStarChemicalTable``.
     Optional explicit stellar lifetime override in Myr when ``ChemicalEvolutionTestNumberOfStars = 1``; values ``<= 0`` compute the lifetime automatically from PARSEC ZAMS tables, Population III mass-lifetime fits, or the neutron-star merger delay-time distribution according to ``ChemicalEvolutionTestStarType``. Default: -1.0
 ``ChemicalEvolutionTestStarFile`` (external)
     Path to the ASCII star catalog read on the root MPI rank and broadcast when ``ChemicalEvolutionTestNumberOfStars > 1``. Each non-comment line supplies 9 to 11 whitespace-separated columns: ``x y z vx_kms vy_kms vz_kms mass_Msun Z particle_type [lifetime_Myr [secondary_mass_Msun]]``. Default: ``ChemicalEvolutionTest.inits``
+
+.. _molecular_cloud_param:
+
+Turbulent Molecular Cloud Collapse (261)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a 3D turbulent, rotating, and optionally magnetized spherical
+molecular cloud in thermal pressure equilibrium with a tenuous ambient
+halo, reproducing MakeCloud and Pasta AMR cloud setups. Turbulent
+velocities are synthesized exclusively via Enzo's built-in 3D
+``FastFourierTransform`` solver on the root MPI rank using a
+Helmholtz-projected power-law spectrum (Federrath et al. 2010), cropped
+around the cloud, broadcast once, and trilinearly interpolated onto AMR
+grids. Magnetic fields are initialized uniformly across cell centers and
+staggered Constrained Transport faces (``MHD_Li``). Requires
+``TopGridRank = 3``.
+
+``MolecularCloudUnitSystem`` (external)
+    Input unit convention for ``MolecularCloud*`` dimensional parameters:
+    ``code`` (or ``0``; Enzo code units, with temperature in K when
+    ``UsePhysicalUnit = 1``), ``astro`` (or ``1``; pc, :math:`M_\odot`,
+    km/s, Myr, G, :math:`M_\odot/\mathrm{pc}^3`), or
+    ``starforge_classic`` (or ``2``; pc, :math:`M_\odot`, m/s,
+    pc/(m/s), G, :math:`M_\odot/\mathrm{pc}^3`). Both ``astro`` and
+    ``starforge_classic`` require ``UsePhysicalUnit = 1``. Default: ``code``
+``MolecularCloudCenter`` (external)
+    Three-element cloud center coordinates in the active
+    ``MolecularCloudUnitSystem`` length units. Default: domain midpoint
+``MolecularCloudRadius`` (external)
+    Cloud radius :math:`R` (strictly positive) in active length units.
+    Default: 3.0
+``MolecularCloudMass`` (external)
+    Total cloud gas mass :math:`M` (strictly positive) in active mass
+    units. Overridden by ``MolecularCloudNH`` when
+    ``MolecularCloudNH > 0`` and ``MolecularCloudMass`` is omitted.
+    Default: 3.5e4
+``MolecularCloudNH`` (external)
+    Optional mean hydrogen number density :math:`\bar{n}_{\mathrm{H}}` in
+    :math:`\mathrm{cm}^{-3}` (requires ``UsePhysicalUnit = 1``). When
+    ``> 0``, derives ``MolecularCloudRadius`` from ``MolecularCloudMass``
+    (if ``MolecularCloudMass`` was set) or derives ``MolecularCloudMass``
+    from ``MolecularCloudRadius``. Default: -1.0 (disabled)
+``MolecularCloudEdgeWidth`` (external)
+    Width :math:`w` of the smooth :math:`\tanh` cloud-ambient transition
+    layer (``0`` selects a sharp step). Negative values default to
+    ``0.02 * MolecularCloudRadius``. Default: -1.0
+``MolecularCloudCoreRadius`` (external)
+    Inner softening core radius for power-law density and differential
+    rotation profiles (must satisfy ``<= MolecularCloudRadius``).
+    Negative values default to ``0.02 * MolecularCloudRadius``.
+    Default: -1.0
+``MolecularCloudDensityExponent`` (external)
+    Radial power-law density slope :math:`\rho(r) \propto r^\alpha`
+    inside the cloud (must satisfy ``> -2.5`` for finite gravitational
+    binding energy). Default: 0.0
+``MolecularCloudPhiMode`` (external)
+    Amplitude of an :math:`m = 2` azimuthal density perturbation
+    (must satisfy ``|MolecularCloudPhiMode| < 1.0``). Default: 0.0
+``MolecularCloudDensityContrast`` (external)
+    Ratio of cloud normalization density to ambient halo density
+    (must satisfy ``>= 1.0``). Default: 200.0
+``MolecularCloudTemperature`` (external)
+    Initial cloud gas temperature (strictly positive; in K when
+    ``UsePhysicalUnit = 1``). When ``UsePhysicalUnit = 0`` and omitted,
+    uses unit isothermal sound speed squared :math:`c_s^2 = 1.0`.
+    Default: 1000.0
+``MolecularCloudAmbientTemperature`` (external)
+    Optional ambient halo temperature (in K when ``UsePhysicalUnit = 1``).
+    Values ``<= 0`` set the ambient medium in thermal pressure balance
+    with the cloud edge. Default: -1.0
+``MolecularCloudMu`` (external)
+    Optional explicit mean molecular weight :math:`\mu` applied to both
+    cloud and halo. Values ``<= 0`` compute :math:`\mu` self-consistently
+    from ``MultiSpecies`` composition (or fall back to global ``Mu`` /
+    2.33 when ``MultiSpecies = 0``). Default: -1.0
+``MolecularCloudSpin`` (external)
+    Dimensionless rotational energy parameter
+    :math:`\beta_{\mathrm{rot}} = E_{\mathrm{rot}} / |E_{\mathrm{grav}}|`
+    (must be ``>= 0``). Overridden by ``MolecularCloudFKepler`` when
+    ``MolecularCloudFKepler >= 0``. Default: 0.0
+``MolecularCloudFKepler`` (external)
+    Optional fraction of Keplerian rotation velocity overriding
+    ``MolecularCloudSpin`` when ``>= 0``. Default: -1.0 (disabled)
+``MolecularCloudOmegaExponent`` (external)
+    Power-law exponent controlling radial angular-velocity profile
+    :math:`\Omega(R_{\mathrm{cyl}})`. Default: 0.0 (solid body)
+``MolecularCloudRotationAxis`` (external)
+    Cartesian rotation axis token: ``0``/``x``, ``1``/``y``, or
+    ``2``/``z``. Default: ``z``
+``MolecularCloudAlphaTurb`` (external)
+    Turbulent virial parameter
+    :math:`\alpha_{\mathrm{turb}} = 2 E_{\mathrm{turb}} / |E_{\mathrm{grav}}|`
+    (must be ``>= 0``). Overridden by ``MolecularCloudMachTurb`` when
+    ``MolecularCloudMachTurb >= 0``. Default: 2.0
+``MolecularCloudMachTurb`` (external)
+    Optional 3D RMS turbulent Mach number overriding
+    ``MolecularCloudAlphaTurb`` when ``>= 0``. Default: -1.0 (disabled)
+``MolecularCloudTurbSlope`` (external)
+    Slope :math:`p` of the turbulent power spectrum
+    :math:`E(k) \propto k^{-p}`. Default: 2.0
+``MolecularCloudTurbSolenoidal`` (external)
+    Solenoidal Helmholtz projection weight :math:`w_{\mathrm{sol}} \in [0, 1]`
+    (``1`` = purely solenoidal, ``0`` = purely compressive). Default: 0.5
+``MolecularCloudTurbMinMode`` (external)
+    Minimum integer FFT wavenumber mode :math:`k_{\min} \ge 1`.
+    Default: 2
+``MolecularCloudTurbMaxMode`` (external)
+    Maximum integer FFT wavenumber mode :math:`k_{\max} \ge k_{\min}`
+    controlling the exponential cutoff. Default: 64
+``MolecularCloudTurbResolution`` (external)
+    Side length :math:`N` (even integer in ``[16, 1024]``) of the 3D FFT
+    box spanning :math:`[-2R, +2R]^3`. Default: 256
+``MolecularCloudTurbSeed`` (external)
+    Integer PRNG seed for turbulent Fourier mode generation. Default: 42
+``MolecularCloudBTurb`` (external)
+    Uniform magnetic field strength parameterized by
+    :math:`E_{\mathrm{mag}} / |E_{\mathrm{grav}}| = B_{\mathrm{turb}}`
+    along ``MolecularCloudBAxis`` (must be ``>= 0``; requires an MHD
+    ``HydroMethod``). Overridden by ``MolecularCloudBFixed`` when
+    non-zero. Default: 0.0
+``MolecularCloudBFixed`` (external)
+    Three-element uniform magnetic field vector in active magnetic field
+    units overriding ``MolecularCloudBTurb`` when non-zero (requires an
+    MHD ``HydroMethod``). Default: ``0.0 0.0 0.0``
+``MolecularCloudBAxis`` (external)
+    Cartesian axis token (``0``/``x``, ``1``/``y``, or ``2``/``z``) for
+    the uniform field generated by ``MolecularCloudBTurb``. Default: ``z``
+``MolecularCloudH2Fraction`` (external)
+    Initial cloud molecular hydrogen number fraction
+    :math:`f_{\mathrm{H}_2} = n_{\mathrm{H}_2}/n_{\mathrm{H}} \in [0, 0.5]`
+    (stored in ``H2I_Density`` as mass density
+    :math:`2 f_{\mathrm{H}_2} \rho_{\mathrm{H}}`). Default: 1.0e-3
+``MolecularCloudHIIFraction`` (external)
+    Initial cloud ionized hydrogen fraction
+    :math:`n_{\mathrm{H\,II}}/n_{\mathrm{H}} \in [0, 1]`. Default: 1.0e-4
+``MolecularCloudAmbientHIIFraction`` (external)
+    Initial ambient halo ionized hydrogen fraction
+    :math:`n_{\mathrm{H\,II}}/n_{\mathrm{H}} \in [0, 1]`. Default: 0.9999
+``MolecularCloudUseMetals`` (external)
+    If non-zero, allocates and initializes the ``Metal_Density`` field
+    (also enabled automatically when ``MultiMetals > 0`` or
+    ``TestProblemUseMetallicityField != 0``). Default: 0
+``MolecularCloudMetallicity`` (external)
+    Gas and default initial star metallicity in solar units
+    :math:`Z / Z_\odot` (must be ``>= 0``). Default: 1.0
+``MolecularCloudStarMass`` (external)
+    Mass of a single embedded initial star or sink particle in active
+    mass units (disabled when ``<= 0`` or when ``MolecularCloudStarFile``
+    is set). Default: 0.0
+``MolecularCloudStarPosition`` (external)
+    Three-element position of the single embedded initial star in active
+    length units. Default: ``MolecularCloudCenter``
+``MolecularCloudStarVelocity`` (external)
+    Three-element velocity vector of the single embedded initial star in
+    active velocity units. Default: ``0.0 0.0 0.0``
+``MolecularCloudStarAge`` (external)
+    Initial age of the single embedded star in active time units.
+    Default: 0.0
+``MolecularCloudStarType`` (external)
+    Integer Enzo particle type for embedded stars; values ``< 0``
+    auto-select an enabled active particle type (or
+    ``PARTICLE_TYPE_MUST_REFINE``). Default: -1
+``MolecularCloudStarFile`` (external)
+    Optional path to an ASCII star catalog read on the root MPI rank and
+    broadcast to all ranks. Each non-comment line supplies
+    ``mass age x y z [vx vy vz [type [Z_solar]]]`` in active units.
+    Default: empty
+``MolecularCloudRefineAtStart`` (external)
+    If non-zero and ``MaximumRefinementLevel > 0``, refines the AMR
+    hierarchy at initialization using exact analytic subgrid evaluation
+    (with ``MHD_ProjectB = TRUE`` temporarily for CT MHD) and re-deposits
+    initial stars onto leaf grids. Default: 1
+``MolecularCloudMinRefinementLevel`` (external)
+    When ``> 0``, enables ``CellFlaggingMethod = 12``
+    (``MustRefineRegion``) up to this level around the cloud unless
+    explicit ``MustRefineRegionLeftEdge`` / ``MustRefineRegionRightEdge``
+    bounds are supplied in the deck. Set to ``0`` to refine purely with
+    density and Jeans criteria. Default: 0
+``MolecularCloudAMRJeansCells`` (external)
+    When ``> 0``, enables Jeans-length refinement
+    (``CellFlaggingMethod = 6``) with
+    ``RefineByJeansLengthSafetyFactor`` set to this cell count.
+    Default: 0 (disabled)
+``MolecularCloudAMRThreshold`` (external)
+    When ``> 0``, enables Lagrangian baryon-mass refinement
+    (``CellFlaggingMethod = 2``) using a density threshold in active
+    density units. Default: -1.0 (disabled)
+``MolecularCloudStopAtMaxLevel`` (external)
+    If non-zero, aborts initialization with an error when startup
+    refinement at :math:`t = 0` already reaches
+    ``MaximumRefinementLevel``. Default: 0
 
 .. _poissonsolver_param:
 

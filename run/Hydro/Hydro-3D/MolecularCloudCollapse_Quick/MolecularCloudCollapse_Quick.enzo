@@ -1,0 +1,73 @@
+#======================================================================
+# Quick 32^3 + 2-level AMR verification deck for ProblemType = 261
+# (MolecularCloudInitialize, 9-species primordial chemistry + self-gravity)
+#======================================================================
+
+ProblemType                = 261
+TopGridRank                = 3
+TopGridDimensions          = 32 32 32
+DomainLeftEdge             = -8.0 -8.0 -8.0
+DomainRightEdge            =  8.0  8.0  8.0
+
+LeftFaceBoundaryCondition  = 1 1 1   // outflow
+RightFaceBoundaryCondition = 1 1 1
+
+# Units: 1 pc, 1 km/s, 1 Msun/pc^3
+UsePhysicalUnit            = 1
+ComovingCoordinates        = 0
+LengthUnits                = 3.0856775809623245e18
+DensityUnits               = 6.7679054264627982e-23
+TimeUnits                  = 3.0856775809623245e13
+
+SelfGravity                = 1
+TopGridGravityBoundary     = 1
+ComputePotential           = 1
+WritePotential             = 1
+
+HydroMethod                = 3
+RiemannSolver              = 4
+ReconstructionMethod       = 0
+TimeStepping               = 2
+DualEnergyFormalism        = 1
+Gamma                      = 1.6666666666666667
+CourantSafetyNumber        = 0.3
+FluxCorrection             = 1
+DensityFloor               = 6.7679054264627982e-27
+
+MultiSpecies               = 2
+RadiativeCooling           = 1
+CMBTemperatureFloor        = 1
+
+StaticHierarchy            = 0
+MaximumRefinementLevel     = 2
+RefineBy                   = 2
+MinimumEfficiency          = 0.3
+
+MolecularCloudUnitSystem           = code
+MolecularCloudRadius               = 3.0
+MolecularCloudMass                 = 3.5e4
+MolecularCloudTemperature          = 1000.0
+MolecularCloudDensityExponent      = 0.0
+MolecularCloudDensityContrast      = 200.0
+MolecularCloudFKepler              = 0.3333333333333333
+MolecularCloudOmegaExponent        = -1.0
+MolecularCloudCoreRadius           = 0.3
+MolecularCloudMachTurb             = 0.6666666666666667
+MolecularCloudTurbSlope            = 2.0
+MolecularCloudTurbSolenoidal       = 0.5
+MolecularCloudTurbSeed             = 42
+MolecularCloudTurbResolution       = 128
+MolecularCloudH2Fraction           = 1.0e-3
+MolecularCloudHIIFraction          = 1.0e-4
+MolecularCloudAmbientHIIFraction   = 0.9999
+MolecularCloudRefineAtStart        = 1
+MolecularCloudMinRefinementLevel   = 0
+MolecularCloudAMRThreshold         = 150.0
+MolecularCloudAMRJeansCells        = 4
+MolecularCloudStopAtMaxLevel       = 1
+
+StopTime                   = 0.5
+StopCycle                  = 4
+dtDataDump                 = 0.1
+DataDumpName               = DD
+OutputTemperature          = 1

@@ -100,17 +100,21 @@ struct InterpFieldMeta {
   std::uint8_t is_conservative = 0;
   std::uint8_t method = 0;
   std::uint8_t posflag = 0;
+  std::uint8_t is_pos_field = 0;
 };
 
 struct InterpSubDesc {
   Real *d_child = nullptr;
   const Real *d_pnew = nullptr;
   const Real *d_pold = nullptr;
+  const Real *d_ps0 = nullptr;
+  const Real *d_ps1 = nullptr;
   Real *d_ptemp = nullptr;
   Real *d_work = nullptr;
   int child_stride = 0;
   int pnew_stride = 0;
   int pold_stride = 0;
+  int ps_stride = 0;
   int gd0 = 1;
   int gd1 = 1;
   int gd2 = 1;
@@ -180,12 +184,16 @@ struct InterpSubDesc {
 };
 
 ENZO_BEGIN_DECLARE_TARGET
-inline Real interp_load_parent_3d(const Real *pold_f, const Real *pnew_f, Real coef1, Real coef2,
+inline Real interp_load_parent_3d(const Real *pold_f, const Real *pnew_f, const Real *ps0_f,
+                                  const Real *ps1_f, Real coef1, Real coef2, bool is_pos_field,
                                   std::size_t pd0_s, std::size_t pplane_s, int px, int py,
                                   int pz) noexcept {
   const std::size_t pidx = static_cast<std::size_t>(pz) * pplane_s +
                            static_cast<std::size_t>(py) * pd0_s + static_cast<std::size_t>(px);
-  return coef1 * pold_f[pidx] + coef2 * pnew_f[pidx];
+  const bool has_slopes = (ps0_f != nullptr && ps1_f != nullptr);
+  return enzo::prolong::eval_temporal_parent_cell(
+      pold_f[pidx], pnew_f[pidx], has_slopes ? ps0_f[pidx] : Real(0.0),
+      has_slopes ? ps1_f[pidx] : Real(0.0), has_slopes, coef1, coef2, is_pos_field);
 }
 
 inline void decode_coarse_shell_3d(const InterpSubDesc &sd, int sh, int &i, int &j,
@@ -199,13 +207,17 @@ inline void decode_coarse_shell_3d(const InterpSubDesc &sd, int sh, int &i, int 
 struct InterpTemporalParentLoader {
   const Real *pold_f;
   const Real *pnew_f;
+  const Real *ps0_f;
+  const Real *ps1_f;
   Real coef1;
   Real coef2;
+  bool is_pos_field;
   std::size_t pd0_s;
   std::size_t pplane_s;
 
   inline Real operator()(int px, int py, int pz) const noexcept {
-    return interp_load_parent_3d(pold_f, pnew_f, coef1, coef2, pd0_s, pplane_s, px, py, pz);
+    return interp_load_parent_3d(pold_f, pnew_f, ps0_f, ps1_f, coef1, coef2, is_pos_field, pd0_s,
+                                 pplane_s, px, py, pz);
   }
 };
 
@@ -529,6 +541,16 @@ inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
   const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
   const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
 
+  const bool has_slopes =
+      (!OnlyNew && sd.d_ps0 != nullptr && sd.d_ps1 != nullptr && sd.ps_stride > 0);
+  const Real *ps0_f =
+      has_slopes ? (sd.d_ps0 + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ps_stride))
+                 : nullptr;
+  const Real *ps1_f =
+      has_slopes ? (sd.d_ps1 + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ps_stride))
+                 : nullptr;
+  const bool is_pos = (d_metas[sd.meta_off + f].is_pos_field != 0);
+
   // Handle `FieldTypeNoInterpolate` (NGP) fields directly with pure-new/pure-old fast paths.
   if (method == kMethodNGP) {
     const Real *pold_f =
@@ -537,7 +559,8 @@ inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
             : (sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride));
     const bool use_only_new = OnlyNew || (sd.coef1 == Real(0.0) && sd.coef2 == Real(1.0));
     const bool use_only_old = !OnlyNew && (sd.coef2 == Real(0.0) && sd.coef1 == Real(1.0));
-    const InterpTemporalParentLoader load_p{pold_f, pnew_f, sd.coef1, sd.coef2, pd0_s, pplane_s};
+    const InterpTemporalParentLoader load_p{pold_f,   pnew_f, ps0_f, ps1_f,   sd.coef1,
+                                            sd.coef2, is_pos, pd0_s, pplane_s};
     for (int k1 = 0; k1 < 2; ++k1) {
       const int ck = ck_lo + k1;
       if (ck < 0 || ck >= sd.gd2) {
@@ -581,7 +604,8 @@ inline void prolong_r2_soa_field_shell_item(const InterpSubDesc *d_subs,
   } else {
     const Real *pold_f =
         sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride);
-    const InterpTemporalParentLoader load_p{pold_f, pnew_f, sd.coef1, sd.coef2, pd0_s, pplane_s};
+    const InterpTemporalParentLoader load_p{pold_f,   pnew_f, ps0_f, ps1_f,   sd.coef1,
+                                            sd.coef2, is_pos, pd0_s, pplane_s};
     enzo::prolong::compute_second_order_a_slopes_3d(load_p, sd.ps0 + sd.psc0 + i,
                                                     sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
                                                     tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
@@ -1142,6 +1166,18 @@ int run_interp_boundary_host_shell_only(
   const Real eps_denom = static_cast<Real>(1.0e-35);
 
   // Step 2: Parallelize over `[fb, fe)` and resolve direct-recv or parent host field pointers.
+  const bool use_dense_slopes = (!accel_mode && !same_time && direct_recv_buf == nullptr &&
+                                 HighOrderParams.amr_high_order_time_interp != 0 &&
+                                 parent != nullptr && parent->HasValidDenseOutputSlopes());
+  const Real *parent_s0_slab = nullptr;
+  const Real *parent_s1_slab = nullptr;
+  std::size_t parent_ds_stride = 0;
+  if (use_dense_slopes) {
+    parent->EnsureDenseOutputSlopesOnHost();
+    parent_s0_slab = parent->GetDenseOutputSlope0Host();
+    parent_s1_slab = parent->GetDenseOutputSlope1Host();
+    parent_ds_stride = static_cast<std::size_t>(parent->GetDenseOutputSlopeStride());
+  }
   const int fb = enzo::max(0, f_begin);
   const int fe = (f_end < 0 || f_end > nbf) ? nbf : f_end;
 #ifdef TRANSFER
@@ -1277,7 +1313,18 @@ int run_interp_boundary_host_shell_only(
                                     pts_i2, cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2,
                                     tiny_val, eps_denom, loc_err);
       } else {
-        const InterpTemporalParentLoader load_p{pold_f, pnew_f, coef1, coef2, pd0_s, pplane_s};
+        // Temporal-blend loader: attach dense-output slopes when present for cubic Hermite.
+        const Real *ps0_f =
+            (parent_s0_slab != nullptr && parent_s1_slab != nullptr && parent_ds_stride > 0)
+                ? (parent_s0_slab + static_cast<std::size_t>(f) * parent_ds_stride)
+                : nullptr;
+        const Real *ps1_f =
+            (parent_s0_slab != nullptr && parent_s1_slab != nullptr && parent_ds_stride > 0)
+                ? (parent_s1_slab + static_cast<std::size_t>(f) * parent_ds_stride)
+                : nullptr;
+        const bool is_pos = enzo::prolong::is_positive_baryon_field_type(static_cast<int>(ft));
+        const InterpTemporalParentLoader load_p{pold_f, pnew_f, ps0_f, ps1_f,   coef1,
+                                                coef2,  is_pos, pd0_s, pplane_s};
         prolong_shell_field_host_3d(load_p, dst_f, method, pflag, gd0, gd1, gd2, gs0, gs1, gs2, ge0,
                                     ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1,
                                     pts_i2, cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2,
@@ -1462,6 +1509,13 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
     sd.d_pold = sd.d_pnew;
     sd.pold_stride = sd.pnew_stride;
   }
+  if (!same_time && HighOrderParams.amr_high_order_time_interp != 0 &&
+      parent->HasValidDenseOutputSlopes()) {
+    parent->EnsureDenseOutputSlopesOnDevice();
+    sd.d_ps0 = parent->GetDeviceDenseOutputSlope0();
+    sd.d_ps1 = parent->GetDeviceDenseOutputSlope1();
+    sd.ps_stride = parent->GetDenseOutputSlopeStride();
+  }
 }
 
 // Populates child/parent dimensions, coarse/corner extents, fine ghost-shell count (`n_shell`),
@@ -1619,6 +1673,7 @@ void build_gpu_interp_batch_plan(const InterpPrepInput *inputs, int nsub,
       fm.valid_ptr = (in.has_new[f] && in.has_old[f]) ? 1 : 0;
       fm.is_conservative = (sd.conservative_interp && MakeFieldConservative(ft)) ? 1 : 0;
       fm.posflag = static_cast<std::uint8_t>(in.SecondOrderBFlag[f]);
+      fm.is_pos_field = enzo::prolong::is_positive_baryon_field_type(static_cast<int>(ft)) ? 1 : 0;
       fm.method = static_cast<std::uint8_t>(enzo::prolong::classify_prolong_method(
           ft == DebugField, FieldTypeNoInterpolate(ft) == TRUE, ft == RaySegments,
           HydroMethod == Zeus_Hydro, InterpolationMethod, in.SecondOrderBFlag[f]));
@@ -1893,6 +1948,14 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
               Real *dst_f = sd.d_child + static_cast<std::size_t>(f) * cstr;
               const Real *pold_f = sd.d_pold + static_cast<std::size_t>(f) * pold_s;
               const Real *pnew_f = sd.d_pnew + static_cast<std::size_t>(f) * pnew_s;
+              const bool has_sl = (sd.d_ps0 != nullptr && sd.d_ps1 != nullptr && sd.ps_stride > 0);
+              const Real *ps0_f = has_sl ? (sd.d_ps0 + static_cast<std::size_t>(f) *
+                                                           static_cast<std::size_t>(sd.ps_stride))
+                                         : nullptr;
+              const Real *ps1_f = has_sl ? (sd.d_ps1 + static_cast<std::size_t>(f) *
+                                                           static_cast<std::size_t>(sd.ps_stride))
+                                         : nullptr;
+              const bool is_pos = (d_metas[sd.meta_off + f].is_pos_field != 0);
 
               if (fm.method == kMethodSecondOrderA) {
                 Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
@@ -1901,8 +1964,8 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                   enzo::prolong::compute_second_order_a_slopes_3d(
                       single_p, pi_c, pj_c, pk_c, tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
                 } else {
-                  const InterpTemporalParentLoader load_p{pold_f,   pnew_f, sd.coef1,
-                                                          sd.coef2, pd0_s,  pplane_s};
+                  const InterpTemporalParentLoader load_p{
+                      pold_f, pnew_f, ps0_f, ps1_f, sd.coef1, sd.coef2, is_pos, pd0_s, pplane_s};
                   enzo::prolong::compute_second_order_a_slopes_3d(
                       load_p, pi_c, pj_c, pk_c, tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
                 }
@@ -1927,8 +1990,8 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                 }
               } else {
                 /* kMethodNGP (FirstOrderA) with r=2 */
-                const InterpTemporalParentLoader load_p{pold_f,   pnew_f, sd.coef1,
-                                                        sd.coef2, pd0_s,  pplane_s};
+                const InterpTemporalParentLoader load_p{pold_f,   pnew_f, ps0_f, ps1_f,   sd.coef1,
+                                                        sd.coef2, is_pos, pd0_s, pplane_s};
                 for (int k1 = 0; k1 < 2; ++k1) {
                   const int kp = sd.ps2 + (sd.pts_i2 + (k << 1) + k1) / 2;
                   const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
@@ -2016,11 +2079,19 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                 continue;
               }
               Real *dst_f = sd.d_child + static_cast<std::size_t>(f) * cstr;
+              const bool has_sl = (sd.d_ps0 != nullptr && sd.d_ps1 != nullptr && sd.ps_stride > 0);
               const InterpTemporalParentLoader load_p{
                   sd.d_pold + static_cast<std::size_t>(f) * pold_s,
                   sd.d_pnew + static_cast<std::size_t>(f) * pnew_s,
+                  has_sl ? (sd.d_ps0 +
+                            static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ps_stride))
+                         : nullptr,
+                  has_sl ? (sd.d_ps1 +
+                            static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.ps_stride))
+                         : nullptr,
                   sd.coef1,
                   sd.coef2,
+                  fm.is_pos_field != 0,
                   pd0_s,
                   pplane_s};
               prolong_coarse_cell_to_ghost_shell_3d(load_p, dst_f, fm.method, fm.posflag,
@@ -2091,6 +2162,8 @@ void launch_gpu_conservative_blend_and_mult(const InterpSubDesc *d_subs,
         enzo::geo::grid_offset_3d(i + sd.ps0, j + sd.ps1, k + sd.ps2, sd.pd0, sd.pd1);
     const std::size_t pold_s = static_cast<std::size_t>(sd.pold_stride);
     const std::size_t pnew_s = static_cast<std::size_t>(sd.pnew_stride);
+    const std::size_t ps_s = static_cast<std::size_t>(sd.ps_stride);
+    const bool has_sl = (sd.d_ps0 != nullptr && sd.d_ps1 != nullptr && sd.ps_stride > 0);
     const std::size_t ptsz_s = static_cast<std::size_t>(sd.ptsz);
     // Blend parent density first so conservative fields multiply by time-interpolated `rho_p`.
     Real rho_p = Real(1.0);
@@ -2098,7 +2171,11 @@ void launch_gpu_conservative_blend_and_mult(const InterpSubDesc *d_subs,
       const InterpFieldMeta dfm = d_metas[sd.meta_off + sd.dens_f];
       if (dfm.valid_ptr) {
         const std::size_t df = static_cast<std::size_t>(sd.dens_f);
-        rho_p = sd.coef1 * sd.d_pold[df * pold_s + pidx] + sd.coef2 * sd.d_pnew[df * pnew_s + pidx];
+        rho_p = enzo::prolong::eval_temporal_parent_cell(
+            sd.d_pold[df * pold_s + pidx], sd.d_pnew[df * pnew_s + pidx],
+            has_sl ? sd.d_ps0[df * ps_s + pidx] : Real(0.0),
+            has_sl ? sd.d_ps1[df * ps_s + pidx] : Real(0.0), has_sl, sd.coef1, sd.coef2,
+            dfm.is_pos_field != 0);
       } else {
         rho_p = Real(0.0);
       }
@@ -2111,7 +2188,11 @@ void launch_gpu_conservative_blend_and_mult(const InterpSubDesc *d_subs,
       Real val = Real(0.0);
       if (fm.valid_ptr) {
         const std::size_t ff = static_cast<std::size_t>(f);
-        val = sd.coef1 * sd.d_pold[ff * pold_s + pidx] + sd.coef2 * sd.d_pnew[ff * pnew_s + pidx];
+        val = enzo::prolong::eval_temporal_parent_cell(
+            sd.d_pold[ff * pold_s + pidx], sd.d_pnew[ff * pnew_s + pidx],
+            has_sl ? sd.d_ps0[ff * ps_s + pidx] : Real(0.0),
+            has_sl ? sd.d_ps1[ff * ps_s + pidx] : Real(0.0), has_sl, sd.coef1, sd.coef2,
+            fm.is_pos_field != 0);
         if (fm.is_conservative) {
           val *= rho_p;
         }
@@ -2652,9 +2733,9 @@ void run_host_temp_prolongation_pipeline(
     int ParentTempEndIndex[MAX_DIMENSION], int TempDim[MAX_DIMENSION],
     int Refinement[MAX_DIMENSION], const int Offset[MAX_DIMENSION], int ParentTempSize,
     int TempSize, int WorkSize, int densfield, int nbf, const int TargetFieldTypes[],
-    int SecondOrderBFlag[], Real coef1, Real coef2) {
+    int SecondOrderBFlag[], Real coef1, Real coef2, bool recv_is_preblended = false) {
   const bool accel_mode = enzo::amr::is_accel_target(target);
-  const bool same_time = (child->ReturnTime() == parent->ReturnTime());
+  const bool same_time = recv_is_preblended || (child->ReturnTime() == parent->ReturnTime());
   int GridRank = child->GetGridRank();
   const int child_dim[3] = {child->GetGridDimension(0), child->GetGridDimension(1),
                             child->GetGridDimension(2)};
@@ -2716,11 +2797,24 @@ void run_host_temp_prolongation_pipeline(
     DensInterpolationMethod = (SecondOrderBFlag[densfield] == 0) ? SecondOrderA : SecondOrderC;
   }
 
+  const bool use_host_dense_slopes = (!accel_mode && !same_time && direct_recv_buf == NULL &&
+                                      HighOrderParams.amr_high_order_time_interp != 0 &&
+                                      parent != NULL && parent->HasValidDenseOutputSlopes());
+  const Real *host_s0_slab = nullptr;
+  const Real *host_s1_slab = nullptr;
+  std::size_t host_ds_stride = 0;
+  if (use_host_dense_slopes) {
+    parent->EnsureDenseOutputSlopesOnHost();
+    host_s0_slab = parent->GetDenseOutputSlope0Host();
+    host_s1_slab = parent->GetDenseOutputSlope1Host();
+    host_ds_stride = static_cast<std::size_t>(parent->GetDenseOutputSlopeStride());
+  }
+
 #ifdef _OPENMP
 #pragma omp parallel if (parallel_fields) num_threads(inner_nt)
 #endif
   {
-    /* Step 1: combine3d temporal blend for every field in parallel. */
+    /* Step 1: temporal blend for every field in parallel (cubic Hermite when slopes present). */
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
@@ -2737,11 +2831,36 @@ void run_host_temp_prolongation_pipeline(
       }
 
       if (ParentOld != NULL && ParentNew != NULL) {
-        FORTRAN_NAME(combine3d)(ParentOld, &coef1, ParentNew, &coef2, ParentTemp[f], ParentDim,
-                                ParentDim + 1, ParentDim + 2, ParentTempDim, ParentTempDim + 1,
-                                ParentTempDim + 2, &Zero, &Zero, &Zero, ParentStartIndex,
-                                ParentStartIndex + 1, ParentStartIndex + 2, &VelocityShiftFlag,
-                                Refinement);
+        if (use_host_dense_slopes && host_s0_slab != nullptr && host_s1_slab != nullptr &&
+            host_ds_stride > 0 && coef1 > Real(0.0) && coef2 > Real(0.0)) {
+          // Evaluate monotone cubic Hermite temporal blend from parent dense-output slopes.
+          const Real *ps0_f = host_s0_slab + static_cast<std::size_t>(f) * host_ds_stride;
+          const Real *ps1_f = host_s1_slab + static_cast<std::size_t>(f) * host_ds_stride;
+          const bool is_pos = enzo::prolong::is_positive_baryon_field_type(TargetFieldTypes[f]);
+          const std::size_t pd0_s = static_cast<std::size_t>(ParentDim[0]);
+          const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(ParentDim[1]);
+          std::size_t out_off = 0;
+          for (int kk = 0; kk < ParentTempDim[2]; ++kk) {
+            const std::size_t kbase = static_cast<std::size_t>(ParentStartIndex[2] + kk) * pplane_s;
+            for (int jj = 0; jj < ParentTempDim[1]; ++jj) {
+              const std::size_t row = kbase +
+                                      static_cast<std::size_t>(ParentStartIndex[1] + jj) * pd0_s +
+                                      static_cast<std::size_t>(ParentStartIndex[0]);
+              for (int ii = 0; ii < ParentTempDim[0]; ++ii) {
+                const std::size_t pidx = row + static_cast<std::size_t>(ii);
+                ParentTemp[f][out_off++] = enzo::prolong::eval_temporal_parent_cell(
+                    ParentOld[pidx], ParentNew[pidx], ps0_f[pidx], ps1_f[pidx], true, coef1, coef2,
+                    is_pos);
+              }
+            }
+          }
+        } else {
+          FORTRAN_NAME(combine3d)(ParentOld, &coef1, ParentNew, &coef2, ParentTemp[f], ParentDim,
+                                  ParentDim + 1, ParentDim + 2, ParentTempDim, ParentTempDim + 1,
+                                  ParentTempDim + 2, &Zero, &Zero, &Zero, ParentStartIndex,
+                                  ParentStartIndex + 1, ParentStartIndex + 2, &VelocityShiftFlag,
+                                  Refinement);
+        }
       } else {
         std::fill_n(ParentTemp[f], u_ptemp, Real(0));
       }
@@ -2763,8 +2882,9 @@ void run_host_temp_prolongation_pipeline(
 
     /* Step 3: interpolate density field on one thread (must precede div3d on other fields). */
     if (!accel_mode) {
-      const bool use_hp_dens = (DensInterpolationMethod == FourthOrderPPM5 ||
-                                DensInterpolationMethod == FifthOrderWENOZ);
+      const bool use_hp_dens =
+          !enzo::hydro::is_mhd_ct(HydroMethod) && (DensInterpolationMethod == FourthOrderPPM5 ||
+                                                   DensInterpolationMethod == FifthOrderWENOZ);
 #ifdef _OPENMP
 #pragma omp single
 #endif
@@ -2823,7 +2943,8 @@ void run_host_temp_prolongation_pipeline(
         if (ft == DebugField) {
           std::fill_n(LocalTempField, u_temp, Real(0));
         } else if (accel_mode || ft != Density) {
-          if (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ) {
+          if (!enzo::hydro::is_mhd_ct(HydroMethod) &&
+              (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ)) {
             int p_sub[3] = {0, 0, 0};
             for (int d = 0; d < GridRank; ++d) {
               p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;
@@ -2893,11 +3014,12 @@ void run_host_temp_prolongation_pipeline(
 }
 
 // Prolongs face-centered `MHD_CT` magnetic fields from `parent` onto `child`'s magnetic ghost
-// faces.
+// faces, using un-limited linear cubic Hermite in time when divergence-free staggered slopes
+// `(S0_B, S1_B)` are present (preserving discrete div(B) = 0 to machine precision).
 void run_host_mhd_ct_boundary_prolongation(
     grid *child, grid *parent, int ParentDim[MAX_DIMENSION], int ParentStartIndex[MAX_DIMENSION],
     int ParentTempDim[MAX_DIMENSION], int TempDim[MAX_DIMENSION], int Refinement[MAX_DIMENSION],
-    const int Offset[MAX_DIMENSION], Real coef1, Real coef2) {
+    const int Offset[MAX_DIMENSION], Real coef1, Real coef2, bool recv_is_preblended = false) {
   Real *MHDChildTemp[3] = {NULL, NULL, NULL};
   Real dummy_val = 1.0;
   int ZeroVector[MAX_DIMENSION] = {0, 0, 0};
@@ -2919,7 +3041,11 @@ void run_host_mhd_ct_boundary_prolongation(
   child->ParentDz = resolve_parent_cw(2);
 
   // Sync parent and child `MHD_CT` face-centered slabs to host when GPU offload is active.
-  const bool same_time = (child->ReturnTime() == parent->ReturnTime());
+  const bool same_time = recv_is_preblended || (child->ReturnTime() == parent->ReturnTime());
+  const bool use_mag_slopes =
+      (!same_time && HighOrderParams.amr_high_order_time_interp != 0 &&
+       parent->ReturnProcessorNumber() == MyProcessorNumber && parent->HasValidDenseMagSlopes() &&
+       coef1 > Real(0.0) && coef2 > Real(0.0));
   if (enzo::target::gpu_active()) {
     if (parent->ReturnProcessorNumber() == MyProcessorNumber) {
       const std::uint32_t mhd_pmask =
@@ -2928,6 +3054,18 @@ void run_host_mhd_ct_boundary_prolongation(
     }
     child->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
   }
+  if (use_mag_slopes) {
+    parent->EnsureDenseOutputSlopesOnHost();
+  }
+
+  // Precompute cubic Hermite temporal basis weights at theta = coef2 for staggered CT faces.
+  const Real th = coef2;
+  const Real th2 = th * th;
+  const Real th3 = th2 * th;
+  const Real h00 = Real(1.0) - Real(3.0) * th2 + Real(2.0) * th3;
+  const Real h01 = Real(3.0) * th2 - Real(2.0) * th3;
+  const Real h10 = th - Real(2.0) * th2 + th3;
+  const Real h11 = -th2 + th3;
 
   for (int field = 0; field < 3; ++field) {
     for (int dim = 0; dim < 3; ++dim) {
@@ -2942,15 +3080,40 @@ void run_host_mhd_ct_boundary_prolongation(
 
     delete[] child->MHDParentTemp[field];
     child->MHDParentTemp[field] = new Real[MHDParentTempSize[field]];
-    MHDChildTemp[field] = new Real[MHDChildTempSize[field]];
+    MHDChildTemp[field] = new Real[MHDChildTempSize[field]]();
     std::fill_n(child->MHDParentTemp[field], MHDParentTempSize[field], Real(-10000000.0));
 
+    // Blend staggered face field in time via un-limited cubic Hermite (div-free) or combine3d.
     Real *ParentOld = same_time ? parent->MagneticField[field] : parent->OldMagneticField[field];
-    FORTRAN_NAME(combine3d)(
-        ParentOld, &coef1, parent->MagneticField[field], &coef2, child->MHDParentTemp[field],
-        MHDParentDims[field], MHDParentDims[field] + 1, MHDParentDims[field] + 2,
-        MHDParentTempDims[field], MHDParentTempDims[field] + 1, MHDParentTempDims[field] + 2, &Zero,
-        &Zero, &Zero, ParentStartIndex, ParentStartIndex + 1, ParentStartIndex + 2, &Zero, &Zero);
+    const Real *ms0 = use_mag_slopes ? parent->GetDenseMagSlope0Host(field) : nullptr;
+    const Real *ms1 = use_mag_slopes ? parent->GetDenseMagSlope1Host(field) : nullptr;
+    if (use_mag_slopes && ParentOld != NULL && parent->MagneticField[field] != NULL &&
+        ms0 != nullptr && ms1 != nullptr) {
+      const Real *pnew = parent->MagneticField[field];
+      const std::size_t md0 = static_cast<std::size_t>(MHDParentDims[field][0]);
+      const std::size_t mplane = md0 * static_cast<std::size_t>(MHDParentDims[field][1]);
+      Real *dst = child->MHDParentTemp[field];
+      std::size_t out_off = 0;
+      for (int kk = 0; kk < MHDParentTempDims[field][2]; ++kk) {
+        const std::size_t kbase = static_cast<std::size_t>(ParentStartIndex[2] + kk) * mplane;
+        for (int jj = 0; jj < MHDParentTempDims[field][1]; ++jj) {
+          const std::size_t row = kbase + static_cast<std::size_t>(ParentStartIndex[1] + jj) * md0 +
+                                  static_cast<std::size_t>(ParentStartIndex[0]);
+          for (int ii = 0; ii < MHDParentTempDims[field][0]; ++ii) {
+            const std::size_t pidx = row + static_cast<std::size_t>(ii);
+            dst[out_off++] =
+                h00 * ParentOld[pidx] + h01 * pnew[pidx] + h10 * ms0[pidx] + h11 * ms1[pidx];
+          }
+        }
+      }
+    } else {
+      FORTRAN_NAME(combine3d)(ParentOld, &coef1, parent->MagneticField[field], &coef2,
+                              child->MHDParentTemp[field], MHDParentDims[field],
+                              MHDParentDims[field] + 1, MHDParentDims[field] + 2,
+                              MHDParentTempDims[field], MHDParentTempDims[field] + 1,
+                              MHDParentTempDims[field] + 2, &Zero, &Zero, &Zero, ParentStartIndex,
+                              ParentStartIndex + 1, ParentStartIndex + 2, &Zero, &Zero);
+    }
   }
 
   // Two-step divergence-free `mhd_interpolate` face prolongation across the sub-box.
@@ -3171,6 +3334,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
     int ParentTempEndIndex[MAX_DIMENSION], TempDim[MAX_DIMENSION];
     int ParentTempSize = 1, TempSize = 1, WorkSize = 1, bad_dim = 0;
     const bool use_hp_prolong =
+        !enzo::hydro::is_mhd_ct(HydroMethod) &&
         (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
     if (!compute_parent_temp_geometry(this, ParentGrid, Refinement, use_hp_prolong, Offset,
                                       ParentStartIndex, ParentTempDim, ParentDim,
@@ -3197,8 +3361,14 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
 #endif /* USE_MPI */
 
     Real *direct_recv_buf = NULL;
+    bool recv_is_preblended = false;
     if (ProcessorNumber != ParentGrid->ProcessorNumber) {
-      const int NewOrOld = (Time == ParentGrid->Time) ? NEW_ONLY : NEW_AND_OLD;
+      // Pre-blend on the parent's owner rank when high-order AMR time interpolation is active
+      // so cross-rank MHD-CT and direct-recv children match 1-rank cubic Hermite identically.
+      const bool use_ho_preblend =
+          (!accel_mode && HighOrderParams.amr_high_order_time_interp != 0 &&
+           Time != ParentGrid->Time);
+      const int NewOrOld = (Time == ParentGrid->Time || use_ho_preblend) ? NEW_ONLY : NEW_AND_OLD;
       const int send_field = accel_mode ? ACCELERATION_FIELDS : ALL_FIELDS;
 #ifdef USE_MPI
       if (can_direct_recv && CommunicationDirection == COMMUNICATION_RECEIVE) {
@@ -3207,11 +3377,17 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
 #endif
       {
         ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, send_field, NewOrOld,
-                                            ParentStartIndex, ParentTempDim);
+                                            ParentStartIndex, ParentTempDim, use_ho_preblend, coef1,
+                                            coef2);
         if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
             CommunicationDirection == COMMUNICATION_SEND) {
           return SUCCESS;
         }
+      }
+      if (use_ho_preblend) {
+        coef1 = Real(0.0);
+        coef2 = Real(1.0);
+        recv_is_preblended = true;
       }
       for (int dim = 0; dim < GridRank; ++dim) {
         ParentDim[dim] = ParentTempDim[dim];
@@ -3231,6 +3407,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
                                  ParentTempStartIndex, ParentTempEndIndex, ParentTempDim, ParentDim,
                                  Refinement, Offset, ParentTempSize, WorkSize, densfield, nbf,
                                  coef1, coef2, TargetFieldTypes, SecondOrderBFlag, prep);
+      prep.preblended_recv = recv_is_preblended;
       return run_interp_boundary_batch_gpu(&prep, 1);
     }
 
@@ -3240,10 +3417,11 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
         (ParentGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL) &&
         check_subgrid_shell_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag)) {
       if (run_interp_boundary_host_shell_only(
-              this, ParentGrid, direct_recv_buf, /*recv_is_preblended=*/false, target,
-              ParentStartIndex, ParentTempStartIndex, ParentTempEndIndex, ParentDim, Refinement,
-              Offset, ParentTempSize, nbf, TargetFieldTypes, SecondOrderBFlag, coef1, coef2,
-              (Time == ParentGrid->Time), enzo_omp::inner_threads()) == FAIL) {
+              this, ParentGrid, direct_recv_buf, recv_is_preblended, target, ParentStartIndex,
+              ParentTempStartIndex, ParentTempEndIndex, ParentDim, Refinement, Offset,
+              ParentTempSize, nbf, TargetFieldTypes, SecondOrderBFlag, coef1, coef2,
+              (Time == ParentGrid->Time || recv_is_preblended),
+              enzo_omp::inner_threads()) == FAIL) {
         return FAIL;
       }
       propagate_parent_rt_dirty_flags(this, ParentGrid, target);
@@ -3257,12 +3435,29 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
     run_host_temp_prolongation_pipeline(
         this, ParentGrid, direct_recv_buf, target, ParentDim, ParentStartIndex, ParentTempDim,
         ParentTempStartIndex, ParentTempEndIndex, TempDim, Refinement, Offset, ParentTempSize,
-        TempSize, WorkSize, densfield, nbf, TargetFieldTypes, SecondOrderBFlag, coef1, coef2);
+        TempSize, WorkSize, densfield, nbf, TargetFieldTypes, SecondOrderBFlag, coef1, coef2,
+        recv_is_preblended);
 
     if (!accel_mode && enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
       run_host_mhd_ct_boundary_prolongation(this, ParentGrid, ParentDim, ParentStartIndex,
                                             ParentTempDim, TempDim, Refinement, Offset, coef1,
-                                            coef2);
+                                            coef2, recv_is_preblended);
+      // Sync ghost cell-centered B1..B3 with prolonged staggered MagneticField before sibling
+      // copies, shifting specific TotalEnergy so parent-prolonged low-beta ghost cells preserve
+      // thermal pressure when DualEnergyFormalism == 0 (skipped for legacy
+      // ProperNestingBufferZones == 0 non-RK-UCT decks to preserve gold-standard-v18 parity).
+      const bool is_rk_uct = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+      if (ProperNestingBufferZones != 0 || is_rk_uct) {
+        const bool preserve_te = is_rk_uct || (MHDCTUseSpecificEnergy != FALSE);
+        if (this->CenterMagneticFieldGhostOnly(preserve_te) == FAIL) {
+          ENZO_FAIL("Error in grid->CenterMagneticFieldGhostOnly.");
+        }
+        if (DualEnergyFormalism) {
+          if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
+            ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
+          }
+        }
+      }
     }
   }
 
@@ -3297,9 +3492,12 @@ struct RemoteParentItem {
   int ParentTempEndIndex[MAX_DIMENSION] = {0, 0, 0};
   int ParentTempDim[MAX_DIMENSION] = {1, 1, 1};
   int ParentDim[MAX_DIMENSION] = {1, 1, 1};
+  int TempDim[MAX_DIMENSION] = {1, 1, 1};
   int Refinement[MAX_DIMENSION] = {1, 1, 1};
   int Offset[MAX_DIMENSION] = {0, 0, 0};
   int ParentTempSize = 1;
+  int TempSize = 1;
+  int WorkSize = 1;
   int shell_elems = 1;
   int hollow_in_lo[MAX_DIMENSION] = {0, 0, 0};
   int hollow_in_hi[MAX_DIMENSION] = {-1, -1, -1};
@@ -3313,20 +3511,27 @@ struct RemoteParentItem {
 
 // Probes global hydro/interpolation configuration and level grids for batch eligibility.
 bool can_exchange_parent_boundaries(HierarchyEntry *Grids[], int NumberOfGrids,
-                                    BoundaryFieldTarget target, bool for_gpu) {
+                                    BoundaryFieldTarget target, bool for_gpu,
+                                    bool *out_shell_eligible = nullptr) {
+  if (out_shell_eligible != nullptr) {
+    *out_shell_eligible = false;
+  }
   if (NumberOfGrids <= 0) {
     return false;
   }
+  const bool accel_mode = is_accel_target(target);
+  const bool ho_time_host_fallback =
+      (!for_gpu && !accel_mode && HighOrderParams.amr_high_order_time_interp != 0 &&
+       !enzo::hydro::is_mhd_ct(HydroMethod));
   if (for_gpu) {
     if (NumberOfProcessors <= 1 || !enzo::target::gpu_active()) {
       return false;
     }
-  } else if (enzo::target::gpu_active()) {
+  } else if (enzo::target::gpu_active() && !(ho_time_host_fallback && NumberOfProcessors > 1)) {
     return false;
   }
-  const bool accel_mode = is_accel_target(target);
-  if (!accel_mode &&
-      (enzo::hydro::is_mhd_ct(HydroMethod) || (!for_gpu && ConservativeInterpolation != FALSE))) {
+  if (!accel_mode && (enzo::hydro::is_mhd_ct(HydroMethod) ||
+                      (!for_gpu && !ho_time_host_fallback && ConservativeInterpolation != FALSE))) {
     return false;
   }
 
@@ -3338,9 +3543,10 @@ bool can_exchange_parent_boundaries(HierarchyEntry *Grids[], int NumberOfGrids,
       break;
     }
   }
-  if (probe_g == nullptr || probe_g->GetGridRank() != 3) {
+  if (probe_g == nullptr) {
     return false;
   }
+  const int probe_rank = probe_g->GetGridRank();
   const int probe_nbf = probe_g->GetBoundaryTargetNumFields(target);
   if (probe_g->ReturnNumberOfBaryonFields() <= 0 || probe_nbf <= 0) {
     return false;
@@ -3348,8 +3554,25 @@ bool can_exchange_parent_boundaries(HierarchyEntry *Grids[], int NumberOfGrids,
   int probe_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   int probe_s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   populate_target_fields_and_s2b_flags(probe_g, target, 0, probe_nbf, probe_ft, probe_s2b);
-  return for_gpu ? check_subgrid_gpu_eligible(3, probe_nbf, target, probe_ft, probe_s2b)
-                 : check_subgrid_shell_eligible(3, probe_nbf, target, probe_ft, probe_s2b);
+  if (for_gpu) {
+    return probe_rank == 3 && check_subgrid_gpu_eligible(3, probe_nbf, target, probe_ft, probe_s2b);
+  }
+  const bool shell_ok =
+      (accel_mode || ConservativeInterpolation == FALSE) && probe_rank == 3 &&
+      check_subgrid_shell_eligible(3, probe_nbf, target, probe_ft, probe_s2b);
+  if (out_shell_eligible != nullptr) {
+    *out_shell_eligible = shell_ok;
+  }
+  if (ho_time_host_fallback) {
+    // When GPU is active, let rank-local 3D GPU-eligible batches stay on the GPU batch path;
+    // handle all other cases (1D/2D, PPM5/WENOZ, conservative, CPU) via pre-blended host path.
+    if (enzo::target::gpu_active() && probe_rank == 3 &&
+        check_subgrid_gpu_eligible(3, probe_nbf, target, probe_ft, probe_s2b)) {
+      return false;
+    }
+    return true;
+  }
+  return shell_ok;
 }
 
 // Computes parent sub-box geometry and time-interpolation weights for a host batch item.
@@ -3371,12 +3594,14 @@ bool compute_remote_parent_item_geom(grid *child, grid *parent, int peer_proc,
     ENZO_FAIL("ParentGrid fields are at the same time or worse.\n");
   }
 
-  int TempDim[MAX_DIMENSION] = {1, 1, 1};
-  int dummy_tsz = 1, dummy_wsz = 1, bad_dim = 0;
+  int bad_dim = 0;
+  const bool use_hp_prolong =
+      (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
   if (!compute_parent_temp_geometry(
-          child, parent, item.Refinement, /*allow_hp_pad2=*/false, item.Offset,
+          child, parent, item.Refinement, /*allow_hp_pad2=*/use_hp_prolong, item.Offset,
           item.ParentStartIndex, item.ParentTempDim, item.ParentDim, item.ParentTempStartIndex,
-          item.ParentTempEndIndex, TempDim, item.ParentTempSize, dummy_tsz, dummy_wsz, &bad_dim)) {
+          item.ParentTempEndIndex, item.TempDim, item.ParentTempSize, item.TempSize, item.WorkSize,
+          &bad_dim)) {
     ENZO_VFAIL(
         "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
         "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
@@ -3570,6 +3795,25 @@ void pack_and_post_remote_parent_slices_mpi(
         sslices.push_back({idx, 0, it.nbf});
       }
     }
+    // Ensure source parent fields and dense-output slopes are host-coherent before OpenMP packing.
+    for (int idx = 0; idx < n_sends; ++idx) {
+      const RemoteParentItem &it = flat_sends[static_cast<std::size_t>(idx)];
+      if (it.parent == nullptr) {
+        continue;
+      }
+      if (enzo::target::gpu_active()) {
+        const std::uint32_t pmask =
+            accel_mode ? (it.same_time ? enzo::target::kAccel
+                                       : (enzo::target::kAccel | enzo::target::kOldAccel))
+                       : (it.same_time ? enzo::target::kBaryons
+                                       : (enzo::target::kBaryons | enzo::target::kOldBaryons));
+        it.parent->RequireOnHost(pmask, enzo::target::AccessMode::kReadOnly);
+      }
+      if (!accel_mode && HighOrderParams.amr_high_order_time_interp != 0 && !it.same_time &&
+          it.parent->HasValidDenseOutputSlopes()) {
+        it.parent->EnsureDenseOutputSlopesOnHost();
+      }
+    }
     // Parallel OpenMP pack of time-blended (or same-time `memcpy`) parent sub-boxes.
     const int nss = static_cast<int>(sslices.size());
     const SendSlice *sslices_ptr = sslices.data();
@@ -3600,6 +3844,13 @@ void pack_and_post_remote_parent_slices_mpi(
       const int il1 = it.hollow_in_lo[1], ih1 = it.hollow_in_hi[1];
       const int il2 = it.hollow_in_lo[2], ih2 = it.hollow_in_hi[2];
       const int rcnt = ptd0 - 1 - ih0;
+      const bool use_sl =
+          (!accel_mode && !it.same_time && HighOrderParams.amr_high_order_time_interp != 0 &&
+           parent->HasValidDenseOutputSlopes() && c1 > Real(0.0) && c2 > Real(0.0));
+      const Real *ps0_slab = use_sl ? parent->GetDenseOutputSlope0Host() : nullptr;
+      const Real *ps1_slab = use_sl ? parent->GetDenseOutputSlope1Host() : nullptr;
+      const std::size_t ds_stride =
+          use_sl ? static_cast<std::size_t>(parent->GetDenseOutputSlopeStride()) : 0u;
 
       for (int f = sl.f0; f < sl.f1; ++f) {
         Real *dst_f = dst_base + static_cast<std::size_t>(f) * f_stride_s;
@@ -3612,7 +3863,8 @@ void pack_and_post_remote_parent_slices_mpi(
           std::fill_n(dst_f, f_stride_s, Real(0.0));
           continue;
         }
-        // Copy contiguous x-rows (or hollow-shell strips) directly or SIMD-blend `c1*old + c2*new`.
+        // Copy contiguous x-rows (or hollow-shell strips) directly when `pold == pnew`,
+        // else blend linearly or via monotone cubic Hermite.
         std::size_t out_off = 0;
         if (pold == pnew) {
           for (int k = 0; k < ptd2; ++k) {
@@ -3629,6 +3881,44 @@ void pack_and_post_remote_parent_slices_mpi(
                 out_off += static_cast<std::size_t>(rcnt);
               } else {
                 std::memcpy(dst_f + out_off, pnew + row, ptd0_s * sizeof(Real));
+                out_off += ptd0_s;
+              }
+            }
+          }
+        } else if (ps0_slab != nullptr && ps1_slab != nullptr && ds_stride > 0) {
+          // Pack monotone cubic Hermite pre-blended parent sub-box (or hollow shell) on source rank.
+          const Real *ps0_f = ps0_slab + static_cast<std::size_t>(f) * ds_stride;
+          const Real *ps1_f = ps1_slab + static_cast<std::size_t>(f) * ds_stride;
+          const bool is_pos = enzo::prolong::is_positive_baryon_field_type(
+              static_cast<int>(parent->GetBoundaryTargetFieldType(target, f)));
+          for (int k = 0; k < ptd2; ++k) {
+            const std::size_t kbase = static_cast<std::size_t>(ps2 + k) * pplane_s;
+            const bool k_mid = hollow && (k >= il2 && k <= ih2);
+            for (int j = 0; j < ptd1; ++j) {
+              const std::size_t row =
+                  kbase + static_cast<std::size_t>(ps1 + j) * pd0_s + static_cast<std::size_t>(ps0);
+              if (k_mid && j >= il1 && j <= ih1) {
+                for (int i = 0; i < il0; ++i) {
+                  const std::size_t pidx = row + static_cast<std::size_t>(i);
+                  dst_f[out_off + static_cast<std::size_t>(i)] =
+                      enzo::prolong::eval_temporal_parent_cell(pold[pidx], pnew[pidx], ps0_f[pidx],
+                                                               ps1_f[pidx], true, c1, c2, is_pos);
+                }
+                out_off += static_cast<std::size_t>(il0);
+                for (int i = 0; i < rcnt; ++i) {
+                  const std::size_t pidx = row + static_cast<std::size_t>(ih0 + 1 + i);
+                  dst_f[out_off + static_cast<std::size_t>(i)] =
+                      enzo::prolong::eval_temporal_parent_cell(pold[pidx], pnew[pidx], ps0_f[pidx],
+                                                               ps1_f[pidx], true, c1, c2, is_pos);
+                }
+                out_off += static_cast<std::size_t>(rcnt);
+              } else {
+                for (int i = 0; i < ptd0; ++i) {
+                  const std::size_t pidx = row + static_cast<std::size_t>(i);
+                  dst_f[out_off + static_cast<std::size_t>(i)] =
+                      enzo::prolong::eval_temporal_parent_cell(pold[pidx], pnew[pidx], ps0_f[pidx],
+                                                               ps1_f[pidx], true, c1, c2, is_pos);
+                }
                 out_off += ptd0_s;
               }
             }
@@ -3682,11 +3972,11 @@ void pack_and_post_remote_parent_slices_mpi(
 }
 #endif  // USE_MPI
 
-// Runs field-sliced OpenMP shell-only prolongation, boundary dual-energy restore, and RT dirty
+// Runs field-sliced OpenMP shell-only prolongation (or general host temporary-buffer prolongation
+// for 1D/2D, PPM5/WENOZ, or conservative host fallback), boundary dual-energy restore, and RT dirty
 // flags.
-void prolong_host_parent_boundary_items(const std::vector<RemoteParentItem> &items,
-                                        const Real *recv_base, bool is_remote,
-                                        BoundaryFieldTarget target, int sbc_max_t) {
+void prolong_host_parent_boundary_items(const std::vector<RemoteParentItem> &items, Real *recv_base,
+                                        bool is_remote, BoundaryFieldTarget target, int sbc_max_t) {
   const int n_it = static_cast<int>(items.size());
   if (n_it <= 0) {
     return;
@@ -3699,6 +3989,57 @@ void prolong_host_parent_boundary_items(const std::vector<RemoteParentItem> &ite
         child->AllocateAccelSlab(child->GetGridSize(), true);
       }
     }
+  }
+
+  // Check whether this batch can use the 3D non-conservative shell-only fast path.
+  bool use_shell_fast_path = !(!accel_mode && ConservativeInterpolation != FALSE);
+  if (use_shell_fast_path) {
+    const RemoteParentItem &first = items[0];
+    int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    populate_target_fields_and_s2b_flags(first.child, target, 0, first.nbf, ft, s2b);
+    use_shell_fast_path =
+        check_subgrid_shell_eligible(first.child->GetGridRank(), first.nbf, target, ft, s2b);
+  }
+  if (!use_shell_fast_path) {
+    for (int idx = 0; idx < n_it; ++idx) {
+      const RemoteParentItem &it = items[static_cast<std::size_t>(idx)];
+      int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+      int s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+      populate_target_fields_and_s2b_flags(it.child, target, 0, it.nbf, ft, s2b);
+      int densfield = -1;
+      if (!accel_mode) {
+        for (int f = 0; f < it.nbf; ++f) {
+          if (ft[f] == Density) {
+            densfield = f;
+            break;
+          }
+        }
+        if (densfield < 0) {
+          ENZO_FAIL("No density field in prolong_host_parent_boundary_items!\n");
+        }
+      }
+      Real *recv_ptr = is_remote ? (recv_base + it.buf_offset) : nullptr;
+      int pdim[MAX_DIMENSION], pstart[MAX_DIMENSION], ptdim[MAX_DIMENSION];
+      int ptstart[MAX_DIMENSION], ptend[MAX_DIMENSION], tdim[MAX_DIMENSION], ref[MAX_DIMENSION];
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        pdim[d] = is_remote ? it.ParentTempDim[d] : it.ParentDim[d];
+        pstart[d] = is_remote ? 0 : it.ParentStartIndex[d];
+        ptdim[d] = it.ParentTempDim[d];
+        ptstart[d] = it.ParentTempStartIndex[d];
+        ptend[d] = it.ParentTempEndIndex[d];
+        tdim[d] = it.TempDim[d];
+        ref[d] = it.Refinement[d];
+      }
+      require_host_residency_for_parent_interp(it.child, it.parent, recv_ptr, accel_mode);
+      run_host_temp_prolongation_pipeline(
+          it.child, it.parent, recv_ptr, target, pdim, pstart, ptdim, ptstart, ptend, tdim, ref,
+          it.Offset, it.ParentTempSize, it.TempSize, it.WorkSize, densfield, it.nbf, ft, s2b,
+          is_remote ? Real(0.0) : it.coef1, is_remote ? Real(1.0) : it.coef2,
+          /*recv_is_preblended=*/is_remote);
+      propagate_parent_rt_dirty_flags(it.child, it.parent, target, /*force_remote=*/is_remote);
+    }
+    return;
   }
 
   // Build field-chunked LPT-sorted prolongation tasks for balanced OpenMP execution.
@@ -3797,7 +4138,9 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
 #if defined(BITWISE_IDENTICALITY) || defined(FORCE_MSG_PROGRESS)
   return false;
 #else
-  if (!can_exchange_parent_boundaries(Grids, NumberOfGrids, target, /*for_gpu=*/false)) {
+  bool allow_hollow_shell = false;
+  if (!can_exchange_parent_boundaries(Grids, NumberOfGrids, target, /*for_gpu=*/false,
+                                      &allow_hollow_shell)) {
     return false;
   }
 
@@ -3807,8 +4150,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   static std::vector<int> send_peers;
   static std::vector<int> recv_peers;
   partition_host_parent_boundary_items(Grids, NumberOfGrids, target, local_items, send_by_peer,
-                                       recv_by_peer, send_peers, recv_peers,
-                                       /*allow_hollow_shell=*/true);
+                                       recv_by_peer, send_peers, recv_peers, allow_hollow_shell);
 
   const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
 
@@ -3908,8 +4250,11 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
   struct ParentPackDesc {
     const Real *d_pnew = nullptr;
     const Real *d_pold = nullptr;
+    const Real *d_ps0 = nullptr;
+    const Real *d_ps1 = nullptr;
     int pnew_stride = 0;
     int pold_stride = 0;
+    int ps_stride = 0;
     int pd0 = 1, pd1 = 1;
     int ps0 = 0, ps1 = 0, ps2 = 0;
     int ptd0 = 1, ptd1 = 1, ptd2 = 1;
@@ -3918,6 +4263,8 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     int nbf = 0;
     Real coef1 = Real(0.0);
     Real coef2 = Real(1.0);
+    std::uint64_t pos_field_mask0 = 0u;
+    std::uint64_t pos_field_mask1 = 0u;
     std::size_t buf_offset = 0;
   };
   struct PeerSpan {
@@ -4031,6 +4378,27 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
       pd.d_pold = d_pold;
       pd.pnew_stride = pnew_stride;
       pd.pold_stride = pold_stride;
+      if (!accel_mode && !it.same_time && HighOrderParams.amr_high_order_time_interp != 0 &&
+          parent->HasValidDenseOutputSlopes() && c1 > Real(0.0) && c2 > Real(0.0)) {
+        parent->EnsureDenseOutputSlopesOnDevice();
+        pd.d_ps0 = parent->GetDeviceDenseOutputSlope0();
+        pd.d_ps1 = parent->GetDeviceDenseOutputSlope1();
+        pd.ps_stride = parent->GetDenseOutputSlopeStride();
+        std::uint64_t pmask_bits0 = 0u;
+        std::uint64_t pmask_bits1 = 0u;
+        for (int ff = 0; ff < it.nbf && ff < 128; ++ff) {
+          if (enzo::prolong::is_positive_baryon_field_type(
+                  static_cast<int>(parent->GetBoundaryTargetFieldType(target, ff)))) {
+            if (ff < 64) {
+              pmask_bits0 |= (std::uint64_t(1) << static_cast<unsigned>(ff));
+            } else {
+              pmask_bits1 |= (std::uint64_t(1) << static_cast<unsigned>(ff - 64));
+            }
+          }
+        }
+        pd.pos_field_mask0 = pmask_bits0;
+        pd.pos_field_mask1 = pmask_bits1;
+      }
       pd.pd0 = it.ParentDim[0];
       pd.pd1 = it.ParentDim[1];
       pd.ps0 = it.ParentStartIndex[0];
@@ -4094,10 +4462,28 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
               if (pd.coef1 == Real(0.0)) {
                 val = vnew;
               } else {
+                // Blend parent cell temporally on GPU (cubic Hermite when slopes are valid).
                 const Real vold = pd.d_pold[static_cast<std::size_t>(f) *
                                                 static_cast<std::size_t>(pd.pold_stride) +
                                             p_idx];
-                val = pd.coef1 * vold + pd.coef2 * vnew;
+                const bool has_sl =
+                    (pd.d_ps0 != nullptr && pd.d_ps1 != nullptr && pd.ps_stride > 0);
+                const Real s0 = has_sl ? pd.d_ps0[static_cast<std::size_t>(f) *
+                                                      static_cast<std::size_t>(pd.ps_stride) +
+                                                  p_idx]
+                                       : Real(0.0);
+                const Real s1 = has_sl ? pd.d_ps1[static_cast<std::size_t>(f) *
+                                                      static_cast<std::size_t>(pd.ps_stride) +
+                                                  p_idx]
+                                       : Real(0.0);
+                const bool is_pos =
+                    (f < 64)
+                        ? (((pd.pos_field_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) !=
+                           0u)
+                        : ((f < 128) && (((pd.pos_field_mask1 >> static_cast<unsigned>(f - 64)) &
+                                          std::uint64_t(1)) != 0u));
+                val = enzo::prolong::eval_temporal_parent_cell(vold, vnew, s0, s1, has_sl, pd.coef1,
+                                                               pd.coef2, is_pos);
               }
             }
             d_send[pd.buf_offset + static_cast<std::size_t>(lin)] = val;

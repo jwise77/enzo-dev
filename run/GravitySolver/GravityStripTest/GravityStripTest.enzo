@@ -53,6 +53,7 @@ HydroMethod                 = 0
 #
 StaticHierarchy           = 0    // dynamic hierarchy
 MaximumRefinementLevel    = 3    // use up to 2 levels
+ProperNestingBufferZones  = 0
 RefineBy                  = 2    // refinement factor
 CellFlaggingMethod        = 2    // use baryon mass for refinement 
 MinimumEfficiency         = 0.3  // fraction efficiency

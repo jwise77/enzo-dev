@@ -67,6 +67,9 @@ enzo_add_unit_test(test_table_bcast_and_param_roundtrip
 enzo_add_unit_test(test_problem_init_helpers
     unit/test_problem_init_helpers.C
 )
+add_executable(test_molecular_cloud_init unit/test_molecular_cloud_init.C)
+target_link_libraries(test_molecular_cloud_init PRIVATE enzo_lib)
+add_test(NAME test_molecular_cloud_init COMMAND test_molecular_cloud_init)
 add_executable(test_time_dump_paths unit/test_time_dump_paths.C)
 target_link_libraries(test_time_dump_paths PRIVATE enzo_lib)
 add_test(NAME test_time_dump_paths COMMAND test_time_dump_paths)
@@ -96,6 +99,15 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
                 ${MPIEXEC_POSTFLAGS}
     )
     set_tests_properties(test_table_bcast_and_param_roundtrip_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_molecular_cloud_init_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_molecular_cloud_init>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_molecular_cloud_init_mpi2 PROPERTIES
         ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
     )
 endif()
@@ -176,6 +188,20 @@ endif()
 add_executable(test_multi_gpu_pdf_rh_parity unit/test_multi_gpu_pdf_rh_parity.C)
 target_link_libraries(test_multi_gpu_pdf_rh_parity PRIVATE enzo_lib)
 add_test(NAME test_multi_gpu_pdf_rh_parity COMMAND test_multi_gpu_pdf_rh_parity)
+add_executable(test_amr_proper_nesting unit/test_amr_proper_nesting.C)
+target_link_libraries(test_amr_proper_nesting PRIVATE enzo_lib)
+add_test(NAME test_amr_proper_nesting COMMAND test_amr_proper_nesting)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_amr_proper_nesting_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_amr_proper_nesting>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_amr_proper_nesting_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_multi_gpu_pdf_rh_parity_mpi2
@@ -603,6 +629,21 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+add_executable(test_rk4_and_subcycle_time_interp unit/test_rk4_and_subcycle_time_interp.C)
+target_link_libraries(test_rk4_and_subcycle_time_interp PRIVATE enzo_lib)
+add_test(NAME test_rk4_and_subcycle_time_interp COMMAND test_rk4_and_subcycle_time_interp)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_rk4_and_subcycle_time_interp_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rk4_and_subcycle_time_interp>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rk4_and_subcycle_time_interp_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
+
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -621,12 +662,14 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_code_review_regressions PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_smartstar_and_ap_transfer PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_multi_gpu_pdf_rh_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_amr_proper_nesting PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_mpi3_comm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_mhd_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_low_mach_riemann PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_mp5_and_cma PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_uct_mhd PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_conservative_gravity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rk4_and_subcycle_time_interp PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_accuracy_and_convergence PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rank_particle_store PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_particle_true_deletion_ids PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -645,6 +688,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_fuv_pe_heating PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_pop3_nsm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_hp_quantile_and_hot_shock PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_molecular_cloud_init PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
@@ -660,7 +704,9 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_rk_mp5_and_cma.C
         unit/test_rk_uct_mhd.C
         unit/test_rk_conservative_gravity.C
+        unit/test_rk4_and_subcycle_time_interp.C
         unit/test_rk_accuracy_and_convergence.C
         unit/test_hp_quantile_and_hot_shock.C
+        unit/test_molecular_cloud_init.C
     )
 endif()

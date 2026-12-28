@@ -47,6 +47,7 @@
 
 /* function prototypes */
 extern int RK2SecondStepBaryonDeposit;
+extern FLOAT RK4BaryonDepositStageWhen;
 
 namespace {
 
@@ -1479,17 +1480,24 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       ENZO_FAIL("PrepareGMF2aLevelDevice: invalid baryon deposit geometry.\n");
     }
 
-    // Compute target-epoch midpoint drift dt = (TimeMidStep - src->Time) / a for self grids.
+    // Compute target-epoch midpoint drift dt = (TimeMidStep - eff_time) / a for self grids.
     const FLOAT TimeMidStep = target->Time + When * target->dtFixed;
     Real dt = Real(0.0);
     if (is_self && HydroMethod >= 3 && RK2SecondStepBaryonDeposit == 0) {
+      FLOAT eff_time = src->Time;
+      if (TimeStepping == 4 && RK4BaryonDepositStageWhen > FLOAT(0.0)) {
+        eff_time = src->Time + RK4BaryonDepositStageWhen * src->dtFixed;
+      }
       FLOAT a = 1.0, dadt = 0.0;
       if (ComovingCoordinates) {
-        if (CosmologyComputeExpansionFactor(0.5 * (src->Time + TimeMidStep), &a, &dadt) == FAIL) {
+        if (CosmologyComputeExpansionFactor(0.5 * (eff_time + TimeMidStep), &a, &dadt) == FAIL) {
           ENZO_FAIL("Error in CosmologyComputeExpansionFactors.\n");
         }
       }
-      dt = static_cast<Real>((TimeMidStep - src->Time) / a);
+      dt = static_cast<Real>((TimeMidStep - eff_time) / a);
+      if (TimeStepping == 4 && RK4BaryonDepositStageWhen > FLOAT(0.0) && dt < Real(0.0)) {
+        dt = Real(0.0);
+      }
     }
 
     const bool use_old = (RK2SecondStepBaryonDeposit == 1 && src->OldBaryonField[DensNum] != NULL);

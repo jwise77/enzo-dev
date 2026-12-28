@@ -80,6 +80,7 @@
 #include "LevelAdjacencyCache.h"
 #include "PotentialBatchTypes.h"
 #include "PrepareDensityFieldHostExchange.h"
+#include "ProperNesting.h"
 #include "Star.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
@@ -1269,8 +1270,10 @@ void TestGpuFindSubgridsAndParticleRebinParity() {
     HierarchyEntry *arr[1] = {&e0};
     std::int64_t flagged_cells = 0;
     int flagged_grids = 0;
+    enzo::amr::LevelFlaggingAndNestingPlan pn_plan;
+    enzo::amr::BuildLevelFlaggingAndNestingPlan(arr, 1, 0, &md, pn_plan);
     const bool ran_dev = enzo::level::LevelPipeline::FindSubgridsLevelDevice(
-        arr, 1, 0, flagged_cells, flagged_grids);
+        arr, 1, 0, &md, pn_plan, flagged_cells, flagged_grids);
     if (ran_dev) {
       REQUIRE(flagged_cells >= 0);
       // Clean up any child subgrids created by FindSubgridsLevelDevice.

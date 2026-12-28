@@ -35,6 +35,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
+#include "EnzoBoundaryTarget.h"
 #include "EnzoTarget.h"
 
 namespace enzo::stars {
@@ -51,6 +52,7 @@ void InvalidateStarCache() noexcept;
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 #include "LevelAdjacencyCache.h"
+#include "ProperNesting.h"
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
@@ -72,8 +74,6 @@ void InvalidateStarCache() noexcept;
 /* function prototypes */
 
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level);
-int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCells,
-                 int &FlaggedGrids);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 int ReportMemoryUsage(const char *header = NULL);
 int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int level, bool AllLocal);
@@ -89,6 +89,9 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
                             int MoveParticles = TRUE, int level = -1);
 int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
                                 int MaximumStaticSubgridLevel);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
@@ -102,6 +105,50 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 void MarkSubgridMarkerDirtyFromLevel(int level) noexcept;
 #endif
 double ReturnWallTime(void);
+
+namespace {
+
+// Populates parent and sibling ghost zones on a newly rebuilt intermediate AMR level
+// before flagging it or prolonging `fine_level + 1` across its sibling seams.
+// Invalidates cached MPI neighborhood plans from `fine_level` upward and frees temporary
+// grid/sibling arrays on both success and failure.
+void PopulateRebuiltIntermediateLevelHalos(LevelHierarchyEntry *LevelArray[], int fine_level,
+                                           TopGridData *MetaData) {
+  enzo::mpi::invalidate_level_neighborhood_plans(fine_level);
+  HierarchyEntry **FineGrids = NULL;
+  const int n_fine = GenerateGridArray(LevelArray, fine_level, &FineGrids);
+  if (n_fine > 0) {
+    for (int fg = 0; fg < n_fine; ++fg) {
+      FineGrids[fg]->GridData->SetLevel(fine_level);
+      if (HPParams.enabled != 0) {
+        FineGrids[fg]->GridData->SetEffectiveGhostZones(NumberOfGhostZones);
+      }
+    }
+    SiblingGridList *FineSiblingList = new SiblingGridList[n_fine]();
+    auto cleanup = [&]() {
+      for (int fg = 0; fg < n_fine; ++fg) {
+        delete[] FineSiblingList[fg].GridList;
+      }
+      delete[] FineSiblingList;
+      delete[] FineGrids;
+    };
+    if (CreateSiblingList(FineGrids, n_fine, FineSiblingList, /*StaticLevelZero=*/0, MetaData,
+                          fine_level) == FAIL) {
+      cleanup();
+      ENZO_FAIL("Error in CreateSiblingList during multi-level RebuildHierarchy.\n");
+    }
+    if (SetBoundaryConditions(FineGrids, n_fine, FineSiblingList, fine_level, MetaData, nullptr,
+                              LevelArray[fine_level]) == FAIL) {
+      cleanup();
+      ENZO_FAIL("Error in SetBoundaryConditions during multi-level RebuildHierarchy.\n");
+    }
+    cleanup();
+    return;
+  }
+  delete[] FineGrids;
+}
+
+}  // namespace
 
 void fpcol(double *x, int n, int m, FILE *log_fptr);
 bool _first = true;
@@ -654,39 +701,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       TotalFlaggedCells = FlaggedGrids = 0;
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_FINDSUB, i);
-        if (!enzo::level::LevelPipeline::FindSubgridsLevelDevice(GridHierarchyPointer, grids, i,
-                                                                 TotalFlaggedCells, FlaggedGrids)) {
-          std::vector<int> fs_order(grids);
-          for (j = 0; j < grids; j++)
-            fs_order[j] = j;
-          if (grids > 1) {
-            std::sort(fs_order.begin(), fs_order.end(), [&](int a, int b) {
-              return GridHierarchyPointer[a]->GridData->GetActiveSize() >
-                     GridHierarchyPointer[b]->GridData->GetActiveSize();
-            });
-            enzo::level::LevelPipeline::EnsureGridsOnHost(GridHierarchyPointer, grids,
-                                                          enzo::target::kBaryons,
-                                                          enzo::target::AccessMode::kReadOnly);
-          }
-          /* Host fallback: run LPT-sorted grids concurrently via OpenMP after
-             syncing baryon fields to host memory; trap exceptions safely. */
-          enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (grids > 1) schedule(dynamic, 1) \
-    reduction(+ : TotalFlaggedCells, FlaggedGrids)
-#endif
-          for (j = 0; j < grids; j++) {
-            std::int64_t local_cells = 0;
-            int local_grids = 0;
-            exc_guard.run([&]() -> int {
-              return FindSubgrids(GridHierarchyPointer[fs_order[j]], i, local_cells, local_grids);
-            });
-            TotalFlaggedCells += local_cells;
-            FlaggedGrids += local_grids;
-          }
-          if (exc_guard.check_or_rethrow() == FAIL) {
-            return FAIL;
-          }
+        if (FindSubgridsLevel(GridHierarchyPointer, grids, i, MetaData, TotalFlaggedCells,
+                              FlaggedGrids) == FAIL) {
+          return FAIL;
         }
       }
       /* Sum flagged counts globally across ranks for diagnostic reporting. */
@@ -1092,6 +1109,30 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                                                 subgrids, MetaData, ChainingMesh);
 #endif
         CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
+        // Re-center cell-centered B1..B3 (preserving thermal energy in low-beta zones when
+        // DualEnergyFormalism == 0, or syncing TotalEnergy under DEF) after copying staggered
+        // MagneticField faces from old fine grids over prolonged zones (skipped for legacy
+        // ProperNestingBufferZones == 0 non-RK-UCT decks to preserve gold-standard-v18 parity).
+        const bool enable_ct_resync = (ProperNestingBufferZones != 0 ||
+                                       enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method));
+        if (enzo::hydro::is_mhd_ct(HydroMethod) && enable_ct_resync && subgrids > 0) {
+          const bool preserve_te =
+              !DualEnergyFormalism && (enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ||
+                                       MHDCTUseSpecificEnergy != FALSE);
+          for (j = 0; j < subgrids; j++) {
+            grid *child_g = SubgridHierarchyPointer[j]->GridData;
+            if (child_g->ReturnProcessorNumber() == MyProcessorNumber) {
+              if (child_g->CenterMagneticField(NULL, NULL, preserve_te) == FAIL) {
+                ENZO_FAIL("RebuildHierarchy: CenterMagneticField failed after CopyZones.\n");
+              }
+              if (DualEnergyFormalism) {
+                if (child_g->RestoreEnergyConsistency(ENTIRE_REGION) == FAIL) {
+                  ENZO_FAIL("RebuildHierarchy: RestoreEnergyConsistency failed after CopyZones.\n");
+                }
+              }
+            }
+          }
+        }
       }
       tt1 = ReturnWallTime();
       RHperf[12] += tt1 - tt0;
@@ -1176,6 +1217,19 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
       if (LevelArray[i + 1] != NULL) {
         deepest_built_level = std::max(deepest_built_level, i + 1);
+      }
+
+      /* Populate ghost zones on newly built intermediate level `i + 1` before
+         flagging it or prolonging `i + 2` across its sibling seams (and on
+         `MaximumRefinementLevel` when HP refinement is active so smoothness
+         sensors read populated sibling halos). Gated off for legacy
+         `ProperNestingBufferZones == 0` non-HP/non-RK-UCT decks to preserve
+         gold-standard-v18 compatibility. */
+      const bool enable_rebuilt_halos = (ProperNestingBufferZones != 0 || HPParams.enabled != 0 ||
+                                         enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method));
+      if (LevelArray[i + 1] != NULL && enable_rebuilt_halos &&
+          (i + 1 < MaximumRefinementLevel || HPParams.enabled != 0)) {
+        PopulateRebuiltIntermediateLevelHalos(LevelArray, i + 1, MetaData);
       }
 
     }  // end: loop over levels
@@ -1354,6 +1408,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     if (ComputeHPOrderAndImpedanceHierarchy(LevelArray, MetaData) == FAIL) {
       ENZO_FAIL("Error in ComputeHPOrderAndImpedanceHierarchy.\n");
     }
+    /* Refresh cached MPI neighborhood plans on all levels after any HP
+       EffectiveGhostZones change (bottom-up stencil propagation can widen
+       coarser levels <= `level`). */
+    enzo::mpi::invalidate_level_neighborhood_plans(0);
   }
   ReportMemoryUsage("Rebuild pos 4");
   TIMER_STOP("RebuildHierarchy");

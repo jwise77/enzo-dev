@@ -656,6 +656,7 @@ c     we can incorporate the shift into s, but I don't know if that will be any 
 
         i1 = childstart(1)+1+s(1)
         i2 = childstart(1)+refinedim(1)+s(1)
+        if( face .eq. 0 ) i2 = i2 + 1
 
 
         do k=k1,k2
@@ -715,6 +716,7 @@ c     note the change in roles of Pi, Pj, Pk!
 
         j1=childstart(2)+1+s(2)
         j2=childstart(2)+refinedim(2)+s(2)
+        if( face .eq. 0 ) j2 = j2 + 1
 
 
         i1=childstart(1)+1
@@ -776,6 +778,7 @@ c     note the change in roles of Pi, Pj, Pk!
 
         k1=childstart(3)+1+s(3)
         k2=childstart(3)+refinedim(3)+s(3)
+        if( face .eq. 0 ) k2 = k2 + 1
 
 
         j1=childstart(2)+1

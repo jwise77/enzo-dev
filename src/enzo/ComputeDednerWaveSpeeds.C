@@ -5,10 +5,10 @@
 /  written by: Tom Abel
 /  date:       October 2009
 /
-/  ======================================================================= 
+/  =======================================================================
 /  This routine computes the wave speeds used for the Dedner formalism.
 /
-/       Reference: e.g.  Matsumoto, PASJ, 2007, 59, 905 
+/       Reference: e.g.  Matsumoto, PASJ, 2007, 59, 905
 /
 /  Output: C_h and C_p global variables defined in global_data.h
 /
@@ -27,6 +27,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "rk/RkTypes.h"
 
 // Compute Dedner GLM-MHD hyperbolic cleaning speed C_h and parabolic damping
 // rate C_p (Matsumoto 2007, PASJ 59, 905) in code velocity units for
@@ -67,7 +68,9 @@ int ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
             : 1e8;
   h_min = enzo::min(dx0, dy0, dz0);
   h_min /= pow(RefineBy, lmax);
-  C_h = 0.3 * MetaData->CourantSafetyNumber * (h_min / dt0);
+  const Real eff_cfl =
+      enzo::rk::effective_rk_cfl(MetaData->CourantSafetyNumber, true, TimeStepping);
+  C_h = 0.3 * eff_cfl * (h_min / dt0);
   //  C_h = min( C_h, 1e6/VelocityUnits); // never faster than __ cm/s (for very small dt0 a problems)
   if (EOSType == 3)  // for isothermal runs just use the constant sound speed
     C_h = IsothermalSoundSpeed;

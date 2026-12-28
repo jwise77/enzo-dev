@@ -272,6 +272,44 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     CommunicationReceiveHandler();
   }
 
+  // Re-apply non-periodic external BCs on multi-grid level 0 after sibling copies so
+  // corner/edge ghost tubes overhanging sibling ghost slabs match single-rank execution.
+  if (LevelArray[0] != NULL && LevelArray[0]->NextGridThisLevel != NULL && Exterior != NULL) {
+    bool has_nonperiodic_bc = false;
+    bool has_reflecting_bc = false;
+    for (int dim = 0; dim < MetaData.TopGridRank; ++dim) {
+      if (MetaData.LeftFaceBoundaryCondition[dim] != periodic ||
+          MetaData.RightFaceBoundaryCondition[dim] != periodic) {
+        has_nonperiodic_bc = true;
+      }
+      if (MetaData.LeftFaceBoundaryCondition[dim] == reflecting ||
+          MetaData.RightFaceBoundaryCondition[dim] == reflecting) {
+        has_reflecting_bc = true;
+      }
+    }
+    if (has_nonperiodic_bc) {
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      Temp = LevelArray[0];
+      while (Temp != NULL) {
+        if (Temp->GridData->SetExternalBoundaryValues(Exterior) == FAIL) {
+          Exterior->Prepare(Temp->GridData);
+        }
+        Temp = Temp->NextGridThisLevel;
+      }
+      if (has_reflecting_bc) {
+        Temp = LevelArray[0];
+        while (Temp != NULL) {
+          if (Temp->GridData->CheckForExternalReflections(MetaData.LeftFaceBoundaryCondition,
+                                                          MetaData.RightFaceBoundaryCondition) ==
+              FAIL) {
+            ENZO_FAIL("Error in CheckForExternalReflections (EvolveHierarchy L0 init).");
+          }
+          Temp = Temp->NextGridThisLevel;
+        }
+      }
+    }
+  }
+
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
 #endif

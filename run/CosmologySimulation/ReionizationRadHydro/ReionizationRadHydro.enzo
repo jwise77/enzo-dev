@@ -78,6 +78,7 @@ RadiationFieldType = 1    // Haardt/Madau background turning on at z = 7
 #
 StaticHierarchy                 = 0     // dynamic hierarchy
 MaximumRefinementLevel 	        = 2
+ProperNestingBufferZones        = 0
 MaximumGravityRefinementLevel   = 2
 MaximumParticleRefinementLevel  = 2
 SubgridSizeAutoAdjust           = 1

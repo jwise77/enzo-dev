@@ -103,7 +103,6 @@ Hierarchy control
 	Grid_FlagCellsToBeRefinedByJeansLength.C
 	Grid_FlagCellsToBeRefinedByMass.C
 	Grid_SetFlaggingField.C
-	Grid_SetFlaggingFieldStaticRegions.C
 
 Utilities
 ^^^^^^^^^

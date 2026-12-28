@@ -32,6 +32,7 @@ StaticHierarchy           = 1
 FluxCorrection            = 0
 CellFlaggingMethod        = 1
 MaximumRefinementLevel    = 2
+ProperNestingBufferZones  = 0
 RefineBy                  = 2
 
 #

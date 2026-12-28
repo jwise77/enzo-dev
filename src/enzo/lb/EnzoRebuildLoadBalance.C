@@ -1856,7 +1856,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
 
     const int n_hydro_stages =
         (enzo::hydro::is_rk(HydroMethod) || enzo::hydro::is_mhd_ct(HydroMethod))
-            ? std::clamp(TimeStepping, 1, 3)
+            ? ((TimeStepping == 4) ? 5 : std::clamp(TimeStepping, 1, 3))
             : 1;
     const int grav_iters = SelfGravity ? std::max<int>(0, PotentialIterations) : 0;
     const int sib_msg_phases = n_hydro_stages + (SelfGravity ? (2 + grav_iters) : 0);

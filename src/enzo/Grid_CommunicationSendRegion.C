@@ -24,6 +24,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
+#include "EnzoProlongationKernels.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -77,7 +78,10 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *
  *     deletes buffer here.
  */
 int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, int NewOrOld,
-                                  int RegionStart[], int RegionDim[]) {
+                                  int RegionStart[], int RegionDim[],
+                                  [[maybe_unused]] bool PreblendHighOrder,
+                                  [[maybe_unused]] Real BlendCoef1,
+                                  [[maybe_unused]] Real BlendCoef2) {
 #ifdef USE_MPI
   MPI_Datatype DataType = enzo::mpi_type<Real>();
 
@@ -154,17 +158,19 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
   // Step 3: On source rank, sync requested slabs to host and pack via copy3d.
 
   if (MyProcessorNumber == ProcessorNumber) {
+    const bool do_preblend =
+        PreblendHighOrder && (NewOrOld == NEW_ONLY) && (SendField == ALL_FIELDS);
     // Ensure requested source slabs are coherent on host before MPI packing.
     std::uint32_t host_mask = enzo::target::kNone;
     if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
         host_mask |= enzo::target::kBaryons;
-      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY || do_preblend)
         host_mask |= enzo::target::kOldBaryons;
       if (enzo::hydro::is_mhd_ct(HydroMethod) && SendField == ALL_FIELDS) {
         if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
           host_mask |= enzo::target::kMhdCt;
-        if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+        if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY || do_preblend)
           host_mask |= enzo::target::kOldMhdCt;
       }
     }
@@ -183,15 +189,59 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
     if (host_mask != enzo::target::kNone) {
       this->RequireOnHost(host_mask, enzo::target::AccessMode::kReadOnly);
     }
+    if (do_preblend && (this->HasValidDenseOutputSlopes() || this->HasValidDenseMagSlopes())) {
+      this->EnsureDenseOutputSlopesOnHost();
+    }
 
     index = 0;
 
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
+      const bool use_b_slopes =
+          do_preblend && this->HasValidDenseOutputSlopes() && BlendCoef1 > Real(0.0) &&
+          BlendCoef2 > Real(0.0) && this->GetDenseOutputSlope0Host() != nullptr &&
+          this->GetDenseOutputSlope1Host() != nullptr && this->GetDenseOutputSlopeStride() > 0;
+      const Real *ps0_slab = use_b_slopes ? this->GetDenseOutputSlope0Host() : nullptr;
+      const Real *ps1_slab = use_b_slopes ? this->GetDenseOutputSlope1Host() : nullptr;
+      const std::size_t ds_stride =
+          use_b_slopes ? static_cast<std::size_t>(this->GetDenseOutputSlopeStride()) : 0u;
+      const std::size_t gd0 = static_cast<std::size_t>(GridDimension[0]);
+      const std::size_t gplane = gd0 * static_cast<std::size_t>(GridDimension[1]);
+
+      // Pack each requested baryon field, optionally pre-blending with cubic Hermite slopes.
       for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField + 1); field++)
         if (field == SendField || SendField == ALL_FIELDS) {
-          FORTRAN_NAME(copy3d)(BaryonField[field], &buffer[index], GridDimension, GridDimension + 1,
-                               GridDimension + 2, RegionDim, RegionDim + 1, RegionDim + 2, Zero,
-                               Zero + 1, Zero + 2, RegionStart, RegionStart + 1, RegionStart + 2);
+          if (do_preblend && OldBaryonField[field] != NULL && BaryonField[field] != NULL) {
+            const Real *pold = OldBaryonField[field];
+            const Real *pnew = BaryonField[field];
+            const Real *ps0_f =
+                use_b_slopes ? (ps0_slab + static_cast<std::size_t>(field) * ds_stride) : nullptr;
+            const Real *ps1_f =
+                use_b_slopes ? (ps1_slab + static_cast<std::size_t>(field) * ds_stride) : nullptr;
+            const bool is_pos =
+                enzo::prolong::is_positive_baryon_field_type(static_cast<int>(FieldType[field]));
+            Real *dst = &buffer[index];
+            std::size_t out_off = 0;
+            for (int kk = 0; kk < RegionDim[2]; ++kk) {
+              const std::size_t kbase = static_cast<std::size_t>(RegionStart[2] + kk) * gplane;
+              for (int jj = 0; jj < RegionDim[1]; ++jj) {
+                const std::size_t row = kbase +
+                                        static_cast<std::size_t>(RegionStart[1] + jj) * gd0 +
+                                        static_cast<std::size_t>(RegionStart[0]);
+                for (int ii = 0; ii < RegionDim[0]; ++ii) {
+                  const std::size_t pidx = row + static_cast<std::size_t>(ii);
+                  dst[out_off++] = enzo::prolong::eval_temporal_parent_cell(
+                      pold[pidx], pnew[pidx], use_b_slopes ? ps0_f[pidx] : Real(0.0),
+                      use_b_slopes ? ps1_f[pidx] : Real(0.0), use_b_slopes, BlendCoef1, BlendCoef2,
+                      is_pos);
+                }
+              }
+            }
+          } else {
+            FORTRAN_NAME(copy3d)(BaryonField[field], &buffer[index], GridDimension,
+                                 GridDimension + 1, GridDimension + 2, RegionDim, RegionDim + 1,
+                                 RegionDim + 2, Zero, Zero + 1, Zero + 2, RegionStart,
+                                 RegionStart + 1, RegionStart + 2);
+          }
           index += RegionSize;
         }
 
@@ -205,6 +255,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
     }
 
     if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+      // Pack each requested baryon field, optionally pre-blending with cubic Hermite slopes.
       for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField + 1); field++)
         if (field == SendField || SendField == ALL_FIELDS) {
           FORTRAN_NAME(copy3d)(OldBaryonField[field], &buffer[index], GridDimension,
@@ -216,12 +267,49 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
 
     if (enzo::hydro::is_mhd_ct(HydroMethod) && SendField == ALL_FIELDS) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
+        const bool use_m_slopes = do_preblend && this->HasValidDenseMagSlopes() &&
+                                  BlendCoef1 > Real(0.0) && BlendCoef2 > Real(0.0);
+        const Real th = BlendCoef2;
+        const Real th2 = th * th;
+        const Real th3 = th2 * th;
+        const Real h00 = Real(1.0) - Real(3.0) * th2 + Real(2.0) * th3;
+        const Real h01 = Real(3.0) * th2 - Real(2.0) * th3;
+        const Real h10 = th - Real(2.0) * th2 + th3;
+        const Real h11 = -th2 + th3;
         for (field = 0; field < 3; field++) {
-          FORTRAN_NAME(copy3d)(MagneticField[field], &buffer[index], &MagneticDims[field][0],
-                               &MagneticDims[field][1], &MagneticDims[field][2],
-                               &MHDRegionDim[field][0], &MHDRegionDim[field][1],
-                               &MHDRegionDim[field][2], Zero, Zero + 1, Zero + 2, RegionStart,
-                               RegionStart + 1, RegionStart + 2);
+          if (do_preblend && OldMagneticField[field] != NULL && MagneticField[field] != NULL) {
+            const Real *pold = OldMagneticField[field];
+            const Real *pnew = MagneticField[field];
+            const Real *ms0 = use_m_slopes ? this->GetDenseMagSlope0Host(field) : nullptr;
+            const Real *ms1 = use_m_slopes ? this->GetDenseMagSlope1Host(field) : nullptr;
+            const bool field_has_ms = use_m_slopes && (ms0 != nullptr) && (ms1 != nullptr);
+            const std::size_t md0 = static_cast<std::size_t>(MagneticDims[field][0]);
+            const std::size_t mplane = md0 * static_cast<std::size_t>(MagneticDims[field][1]);
+            Real *dst = &buffer[index];
+            std::size_t out_off = 0;
+            for (int kk = 0; kk < MHDRegionDim[field][2]; ++kk) {
+              const std::size_t kbase = static_cast<std::size_t>(RegionStart[2] + kk) * mplane;
+              for (int jj = 0; jj < MHDRegionDim[field][1]; ++jj) {
+                const std::size_t row = kbase +
+                                        static_cast<std::size_t>(RegionStart[1] + jj) * md0 +
+                                        static_cast<std::size_t>(RegionStart[0]);
+                for (int ii = 0; ii < MHDRegionDim[field][0]; ++ii) {
+                  const std::size_t pidx = row + static_cast<std::size_t>(ii);
+                  // Un-limited linear cubic Hermite preserves discrete div(B) = 0 identically.
+                  dst[out_off++] = field_has_ms
+                                       ? (h00 * pold[pidx] + h01 * pnew[pidx] + h10 * ms0[pidx] +
+                                          h11 * ms1[pidx])
+                                       : (BlendCoef1 * pold[pidx] + BlendCoef2 * pnew[pidx]);
+                }
+              }
+            }
+          } else {
+            FORTRAN_NAME(copy3d)(MagneticField[field], &buffer[index], &MagneticDims[field][0],
+                                 &MagneticDims[field][1], &MagneticDims[field][2],
+                                 &MHDRegionDim[field][0], &MHDRegionDim[field][1],
+                                 &MHDRegionDim[field][2], Zero, Zero + 1, Zero + 2, RegionStart,
+                                 RegionStart + 1, RegionStart + 2);
+          }
           index += MHDRegionSize[field];
         }
       }
@@ -298,10 +386,6 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
     starttime = MPI_Wtime();
 #endif
 
-    //    fprintf(stderr, "P(%" ISYM ") communication for %" ISYM " floats from %" ISYM " to %" ISYM " (phase %" ISYM ")\n",
-    //    	    MyProcessorNumber, TransferSize, ProcessorNumber,
-    //    	    ToProcessor, CommunicationDirection);
-
     /* Send the data if on send processor, but leave buffer until the data
        has been transfered out. */
 
@@ -316,12 +400,9 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
     }
 
     if (MyProcessorNumber == ToProcessor) {
-      //      fprintf(stderr, "Waiting for %" ISYM " floats at %" ISYM " from %" ISYM "\n", TransferSize,
-      //	      MyProcessorNumber, ProcessorNumber);
-
       /* Post the receive message without waiting for the message to
-	 be received.  When the data arrives, this will be called again
-	 in (the real) receive mode. */
+         be received.  When the data arrives, this will be called again
+         in (the real) receive mode. */
 
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
         MPI_Request req = MPI_REQUEST_NULL;
@@ -350,10 +431,6 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
       (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
        CommunicationDirection == COMMUNICATION_RECEIVE ||
        (CommunicationDirection == COMMUNICATION_SEND && ProcessorNumber == ToProcessor))) {
-    //    if (ToProcessor != ProcessorNumber)
-    //      fprintf(stderr, "Received %" ISYM " floats at %" ISYM " from %" ISYM "\n", TransferSize,
-    //	      MyProcessorNumber, ProcessorNumber);
-
     index = 0;
 
     if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
@@ -377,6 +454,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
 
     // Old-time baryon unpack mirrors the slot-replacement path without timers.
     if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+      // Pack each requested baryon field, optionally pre-blending with cubic Hermite slopes.
       for (field = 0; field < enzo::max(NumberOfBaryonFields, SendField + 1); field++)
         if (field == SendField || SendField == ALL_FIELDS) {
           ToGrid->FreeOldBaryonFieldSlot(field);

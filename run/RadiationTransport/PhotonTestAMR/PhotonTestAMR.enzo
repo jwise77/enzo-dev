@@ -34,6 +34,7 @@ RightFaceBoundaryCondition = 1 1 1       // outflow
 
 StaticHierarchy            = 0        // AMR
 MaximumRefinementLevel     = 2        // use up to __ levels
+ProperNestingBufferZones   = 0
 RefineBy                   = 2        // refinement factor
 CellFlaggingMethod         = 2        // use baryon mass for refinement 
 MinimumEfficiency          = 0.4      // good for 3D

@@ -56,6 +56,7 @@ PPMDiffusionParameter  = 0       // diffusion off
 DualEnergyFormalism    = 1       // use total & internal energy
 FluxCorrection = 1
 MaximumRefinementLevel = 1
+ProperNestingBufferZones = 0
 MaximumGravityRefinementLevel = 1
 #
 #  set grid refinement parameters

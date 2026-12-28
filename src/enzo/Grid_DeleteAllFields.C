@@ -33,6 +33,8 @@ void grid::DeleteAllFields() {
 
   this->ReleaseBaryonSlab();
   this->ReleaseOldBaryonSlab();
+  this->ReleaseRk4Accumulator();
+  this->ReleaseDenseOutputSlopes();
 
   this->ReleaseOldAccelSlab();
 

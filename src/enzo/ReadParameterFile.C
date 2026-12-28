@@ -579,6 +579,7 @@ int ParseAMRAndBoundaryLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "MaximumSubgridSize", MaximumSubgridSize);
   ret += enzo::read_param(line, "CriticalGridRatio", CriticalGridRatio);
   ret += enzo::read_param(line, "NumberOfBufferZones", NumberOfBufferZones);
+  ret += enzo::read_param(line, "ProperNestingBufferZones", ProperNestingBufferZones);
   ret += enzo::read_param(line, "FastSiblingLocatorEntireDomain", FastSiblingLocatorEntireDomain);
   ret += enzo::read_param(line, "MustRefineRegionMinRefinementLevel",
                           MustRefineRegionMinRefinementLevel);
@@ -1724,6 +1725,8 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   if (strstr(line, "ChemicalEvolutionTest"))
     ret++;
+  if (strstr(line, "MolecularCloud"))
+    ret++;
 #ifdef TRANSFER
   if (strstr(line, "Radiative"))
     ret++;
@@ -1941,6 +1944,12 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
     ENZO_VFAIL("SubgridSizeAutoAdjustCoresPerUnit ({}) must be >= 1.\n",
                SubgridSizeAutoAdjustCoresPerUnit);
   }
+  if (ProperNestingBufferZones < -1) {
+    ENZO_VFAIL(
+        "ProperNestingBufferZones ({}) must be >= -1 (-1 = auto prolongation stencil, "
+        "0 = disabled, >= 1 = explicit parent cells).\n",
+        ProperNestingBufferZones);
+  }
   if (RepartitionRootGridsOnRestart == TRUE &&
       (CheckpointRestart == TRUE || enzo::hydro::is_mhd_ct(HydroMethod) ||
        EnabledActiveParticlesCount > 0 || ParticleIOFormat != 0)) {
@@ -2016,8 +2025,8 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
                                              MHD_CT_Method);
   if (HPParams.enabled != 0 && HPParams.max_order >= enzo::hp::kOrderMid && TimeStepping == 1) {
     ENZO_FAIL(
-        "UseHPRefinement = 1 with HPMaxOrder >= 2 requires TimeStepping = 2 (RK2) or "
-        "3 (SSPRK3); Forward Euler (TimeStepping = 1) is unstable.\n");
+        "UseHPRefinement = 1 with HPMaxOrder >= 2 requires TimeStepping = 2 (RK2), "
+        "3 (SSPRK3), or 4 (SSPRK54); Forward Euler (TimeStepping = 1) is unstable.\n");
   }
 
   MaxVelocityIndex = enzo::hydro::expected_velocity_count(HydroMethod, MetaData.TopGridRank,

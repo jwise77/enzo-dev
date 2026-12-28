@@ -76,8 +76,8 @@ class BrickBatch {
   void release() noexcept;
 
   // Partition local grids in `grids[0..num_grids-1]` into uniform virtual bricks
-  // over active interior cells `[GridStartIndex, GridEndIndex]` (or full `[0, dims-1]`
-  // when `include_ghosts == true`).
+  // over active interior cells `[GridStartIndex, GridEndIndex]` (or populated effective
+  // halo `[start - eff_g, end + eff_g]` clamped to `[0, dims-1]` when `include_ghosts == true`).
   void build_from_grids(grid *const *grids, int num_grids, std::uint32_t read_mask,
                         std::uint32_t write_mask, enzo::target::AccessMode write_mode,
                         BrickShape shape = {}, bool allow_gpu = true, bool include_ghosts = false);
@@ -404,6 +404,16 @@ int ExchangeSiblingHalosCoalesced(
     HierarchyEntry *Grids[], int StartGrid, int EndGrid, SiblingGridList SiblingList[],
     TopGridData *MetaData, int level = 0,
     enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
+
+// Linearly blends two same-length arrays (`dst[i] = w0 * a[i] + w1 * b[i]`) on GPU when
+// `on_device` is true (or OpenMP CPU otherwise); used for 2-solve RK4 gravity interpolation.
+void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real w1,
+                          std::size_t count, bool on_device) noexcept;
+
+// Initializes outer/unmapped dense-output slopes `(S0, S1)` to `New - Old` and exchanges
+// coarse sibling + periodic ghost halos of `(S0, S1)` across all MPI ranks unconditionally.
+int ExchangeLevelDenseOutputSlopes(HierarchyEntry *Grids[], int NumberOfGrids,
+                                   SiblingGridList SiblingList[], TopGridData *MetaData, int level);
 
 }  // namespace enzo::amr
 

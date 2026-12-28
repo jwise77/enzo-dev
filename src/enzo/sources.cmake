@@ -443,7 +443,6 @@ set(ENZO_CORE_SOURCES
     Grid_FindMinimumParticleMass.C
     Grid_FindShocks.C
     Grid_FinishFFT.C
-    Grid_FlagBufferZones.C
     Grid_FlagCellsToAvoidRefinement.C
     Grid_FlagCellsToAvoidRefinementRegion.C
     Grid_FlagCellsToBeRefinedByCoolingTime.C
@@ -563,7 +562,6 @@ set(ENZO_CORE_SOURCES
     Grid_SetExternalBoundaryValues.C
     Grid_SetFlaggingField.C
     Grid_SetFlaggingFieldMultiRefineRegions.C
-    Grid_SetFlaggingFieldStaticRegions.C
     Grid_SetIsolatedPotentialBoundary.C
     Grid_SetMinimumSupport.C
     Grid_SetNewParticleIndex.C
@@ -727,13 +725,13 @@ set(ENZO_CORE_SOURCES
     projplane.F
     prolong.F
     prolong_tsc.F
+    ProperNesting.C
     ProtostellarCollapseInitialize.C
     ProtoSubgrid_AcceptableGrid.C
     ProtoSubgrid_CleanUp.C
     ProtoSubgrid_ComputeSecondDerivative.C
     ProtoSubgrid_ComputeSignature.C
     ProtoSubgrid_constructor.C
-    ProtoSubgrid_CopyFlaggedZonesFromGrid.C
     ProtoSubgrid_CopyToNewSubgrid.C
     ProtoSubgrid_FindGridsByZeroSignature.C
     ProtoSubgrid_LargeAxisRatioCheck.C
@@ -999,6 +997,7 @@ set(ENZO_CORE_SOURCES
     MHD3DTestInitialize.C
     MHDTurbulenceInitialize.C
     MHDDecayingRandomFieldInitialize.C
+    MolecularCloudInitialize.C
     SuperNovaSeedField.C
     HPRefinementParameters.C
     rk/Grid_RK2Entrypoints.C

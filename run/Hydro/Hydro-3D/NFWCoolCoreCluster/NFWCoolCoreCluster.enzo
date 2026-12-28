@@ -81,6 +81,7 @@ Initialdt                   = 0.003
 OptimalSubgridsPerProcessor = 32
 StaticHierarchy           = 0    // dynamic hierarchy
 MaximumRefinementLevel    = 12   // use up to this many levels
+ProperNestingBufferZones  = 0
 RefineBy                  = 2    // refinement factor
 CellFlaggingMethod        = 2 6 7        // use baryon mass, Jeans length, cooling time for refinement 
 MinimumEfficiency         = 0.3  // fraction efficiency

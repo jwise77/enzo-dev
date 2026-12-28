@@ -1571,6 +1571,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
          in bounds, else 1 with safe clamping inside prolong_field_hp). */
 
       const bool use_hp_prolong =
+          !enzo::hydro::is_mhd_ct(HydroMethod) &&
           (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
       const int n_coarse_dim = ParentTempDim[dim];
       const int want_pad = use_hp_prolong ? 2 : 1;
@@ -1870,8 +1871,9 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       }
 
       /* Step 3: Interpolate density field first (needed by div3d for other fields). */
-      const bool use_hp_dens = (DensInterpolationMethod == FourthOrderPPM5 ||
-                                DensInterpolationMethod == FifthOrderWENOZ);
+      const bool use_hp_dens =
+          !enzo::hydro::is_mhd_ct(HydroMethod) && (DensInterpolationMethod == FourthOrderPPM5 ||
+                                                   DensInterpolationMethod == FifthOrderWENOZ);
 #ifdef _OPENMP
 #pragma omp single
 #endif
@@ -1923,7 +1925,8 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
           if (FieldType[f] == DebugField) {
             std::fill_n(LocalTempField, u_temp, Real(0));
           } else if (FieldType[f] != Density) {
-            if (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ) {
+            if (!enzo::hydro::is_mhd_ct(HydroMethod) &&
+                (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ)) {
               int p_sub[3] = {0, 0, 0};
               for (int d = 0; d < GridRank; ++d) {
                 p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;

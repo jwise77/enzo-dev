@@ -41,6 +41,7 @@ MinimumEfficiency           = 0.5
 InterpolationMethod         = 1
 ConservativeInterpolation   = 0
 NumberOfBufferZones         = 0
+ProperNestingBufferZones    = 0
 SubgridSizeAutoAdjust       = 0
 #
 #  set hydro parameters
