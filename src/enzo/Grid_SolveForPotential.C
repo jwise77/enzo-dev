@@ -371,11 +371,44 @@ namespace {
 
 struct PreSolvedLevelPotRecord {
   bool valid = false;
+  std::uint64_t cache_gen = 0;
   FLOAT eval_time = FLOAT(0.0);
-  std::vector<grid *> sorted_grids;
+  std::vector<std::pair<grid *, std::uint64_t>> sorted_grids;
 };
 
 PreSolvedLevelPotRecord g_presolved_pot[MAX_DEPTH_OF_HIERARCHY];
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+struct LevelRhsSlabCache {
+  void *d_slab = nullptr;
+  std::size_t bytes = 0;
+  int dev = -1;
+};
+
+LevelRhsSlabCache g_level_rhs_cache[MAX_DEPTH_OF_HIERARCHY];
+bool g_level_rhs_evictor_registered = false;
+
+void evict_level_rhs_slab_cache_from_level(int min_level) noexcept {
+  const int start_l = std::max(0, min_level);
+  for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (g_level_rhs_cache[l].d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(g_level_rhs_cache[l].d_slab, g_level_rhs_cache[l].bytes);
+      g_level_rhs_cache[l].d_slab = nullptr;
+      g_level_rhs_cache[l].bytes = 0;
+      g_level_rhs_cache[l].dev = -1;
+    }
+  }
+}
+
+void ensure_level_rhs_evictor_registered() {
+  if (!g_level_rhs_evictor_registered) {
+    g_level_rhs_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(
+        []() noexcept { evict_level_rhs_slab_cache_from_level(0); });
+    enzo::device_pool::register_vram_cache_level_evictor(&evict_level_rhs_slab_cache_from_level);
+  }
+}
+#endif
 
 int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int level,
                                         FLOAT PotentialTime, [[maybe_unused]] int NumIterations,
@@ -468,18 +501,14 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
     const std::size_t slot_bytes =
         use_persistent ? 0 : enzo::target::align_up_bytes(slot_raw_bytes);
     const std::size_t total_slab_bytes = rhs_data_bytes + slot_bytes;
-    constexpr std::size_t kMaxCachedRhsSlabBytes = std::size_t(512) * 1024u * 1024u;
+    const std::size_t rhs_cache_budget =
+        enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(512) * 1024u * 1024u);
     const bool use_cached_rhs_slab =
-        (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY &&
-         total_slab_bytes <= kMaxCachedRhsSlabBytes);
+        (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
+         total_slab_bytes <= rhs_cache_budget);
     std::uint8_t *d_slab_raw = nullptr;
     if (use_cached_rhs_slab) {
-      struct LevelRhsSlabCache {
-        void *d_slab = nullptr;
-        std::size_t bytes = 0;
-        int dev = -1;
-      };
-      static LevelRhsSlabCache g_level_rhs_cache[MAX_DEPTH_OF_HIERARCHY];
+      ensure_level_rhs_evictor_registered();
       const int dev = enzo::target::target_device();
       LevelRhsSlabCache &rc = g_level_rhs_cache[level];
       if (rc.d_slab != nullptr && (rc.bytes != total_slab_bytes || rc.dev != dev)) {
@@ -614,8 +643,13 @@ void RecordPreSolvedLevelPotential(int level, FLOAT eval_time, grid *const *grid
     return;
   }
   PreSolvedLevelPotRecord &rec = g_presolved_pot[level];
+  rec.cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
   rec.eval_time = eval_time;
-  rec.sorted_grids.assign(grids, grids + num_grids);
+  rec.sorted_grids.resize(static_cast<std::size_t>(num_grids));
+  for (int i = 0; i < num_grids; ++i) {
+    rec.sorted_grids[static_cast<std::size_t>(i)] = {
+        grids[i], (grids[i] != nullptr) ? grids[i]->GetGridInstanceID() : 0u};
+  }
   std::sort(rec.sorted_grids.begin(), rec.sorted_grids.end());
   rec.valid = true;
 }
@@ -633,7 +667,8 @@ bool ConsumePreSolvedLevelPotential(int level, grid *const *grids, int num_grids
   PreSolvedLevelPotRecord &rec = g_presolved_pot[level];
   const bool was_valid = rec.valid;
   rec.valid = false;
-  if (!was_valid || grids == nullptr || num_grids <= 0 ||
+  if (!was_valid || rec.cache_gen != enzo::device_pool::level_epoch_cache_generation(level) ||
+      grids == nullptr || num_grids <= 0 ||
       rec.sorted_grids.size() != static_cast<std::size_t>(num_grids)) {
     return false;
   }
@@ -648,8 +683,11 @@ bool ConsumePreSolvedLevelPotential(int level, grid *const *grids, int num_grids
       return false;
     }
   }
-  static std::vector<grid *> probe;
-  probe.assign(grids, grids + num_grids);
+  thread_local std::vector<std::pair<grid *, std::uint64_t>> probe;
+  probe.resize(static_cast<std::size_t>(num_grids));
+  for (int i = 0; i < num_grids; ++i) {
+    probe[static_cast<std::size_t>(i)] = {grids[i], grids[i]->GetGridInstanceID()};
+  }
   std::sort(probe.begin(), probe.end());
   return (probe == rec.sorted_grids);
 }

@@ -33,6 +33,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "LevelAdjacencyCache.h"
 #include "FastSiblingLocator.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
@@ -522,7 +523,10 @@ struct SiblingHaloLocalCache {
   int level = -1;
   int ngrids = 0;
   BoundaryFieldTarget target = BoundaryFieldTarget::Baryons;
+  std::uint64_t cache_gen = 0;
+  std::uint64_t sib_epoch = 0;
   const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
   std::uint64_t sib_sig = 0;
   std::uint64_t last_use = 0;
   void *d_slab = nullptr;
@@ -532,6 +536,7 @@ struct SiblingHaloLocalCache {
   std::size_t nblk = 0;
   std::int32_t total_tiles = 0;
   std::vector<grid *> grids;
+  std::vector<std::uint64_t> grid_ids;
   std::vector<const Real *> slabs;
   std::vector<int> strides;
   std::vector<int> nfields;
@@ -542,6 +547,30 @@ struct SiblingHaloLocalCache {
 constexpr int kSibHaloCacheSlots = 32;
 static SiblingHaloLocalCache g_sib_halo_cache[kSibHaloCacheSlots];
 static std::uint64_t g_sib_halo_lru = 0;
+static bool g_sib_halo_evictor_registered = false;
+
+void evict_sib_halo_vram_cache_from_level(int min_level) noexcept {
+  for (int si = 0; si < kSibHaloCacheSlots; ++si) {
+    SiblingHaloLocalCache &c = g_sib_halo_cache[si];
+    if (c.level >= min_level || c.level < 0) {
+      if (c.d_slab != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+        c.d_slab = nullptr;
+        c.slab_bytes = 0;
+      }
+      c.valid = false;
+    }
+  }
+}
+
+void ensure_sib_halo_evictor_registered() {
+  if (!g_sib_halo_evictor_registered) {
+    g_sib_halo_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(
+        []() noexcept { evict_sib_halo_vram_cache_from_level(0); });
+    enzo::device_pool::register_vram_cache_level_evictor(&evict_sib_halo_vram_cache_from_level);
+  }
+}
 #endif
 
 enum class HaloTransferMode { kPack, kUnpack, kLocalD2D };
@@ -954,33 +983,49 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   const int ngrids_fast = std::max(0, EndGrid - StartGrid);
   int sib_cache_slot = -1;
   std::uint64_t sib_sig_cur = 0;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t cur_sib_epoch =
+      (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level) : 0u;
   const bool can_use_sib_cache =
       (on_dev_fast && StartGrid == 0 && nranks_fast == 1 && !async_local_d2d && ngrids_fast > 0);
   if (can_use_sib_cache) {
+    ensure_sib_halo_evictor_registered();
     const int dev = enzo::target::target_device();
+    const int active_slots = enzo::device_pool::vram_cache_max_slots(kSibHaloCacheSlots);
     const grid *fg = Grids[0]->GridData;
+    const std::uint64_t fg_id = fg->GetGridInstanceID();
     std::uint64_t h = 0xcbf29ce484222325ull;
     for (int g1 = 0; g1 < ngrids_fast; ++g1) {
-      h ^= static_cast<std::uint64_t>(SiblingList[g1].NumberOfSiblings) + 0x9e3779b97f4a7c15ull +
-           (h << 6) + (h >> 2);
-      h ^= reinterpret_cast<std::uintptr_t>(SiblingList[g1].GridList) + 0x9e3779b97f4a7c15ull +
-           (h << 6) + (h >> 2);
+      const std::uint64_t gid = Grids[g1]->GridData->GetGridInstanceID();
+      const int nsib = SiblingList[g1].NumberOfSiblings;
+      h ^= gid + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+      h ^= static_cast<std::uint64_t>(nsib) + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+      if (cur_sib_epoch == 0u) {
+        for (int s = 0; s < nsib; ++s) {
+          const std::uint64_t sgid = (SiblingList[g1].GridList[s] != nullptr)
+                                         ? SiblingList[g1].GridList[s]->GetGridInstanceID()
+                                         : 0u;
+          h ^= sgid + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+        }
+      }
     }
     sib_sig_cur = h;
 
     std::uint64_t oldest = ~std::uint64_t(0);
     int evict = 0;
-    for (int si = 0; si < kSibHaloCacheSlots; ++si) {
+    for (int si = 0; si < active_slots; ++si) {
       const SiblingHaloLocalCache &cand = g_sib_halo_cache[si];
-      if (!cand.valid) {
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
         oldest = cand.last_use;
         evict = si;
       }
-      if (cand.valid && cand.dev == dev && cand.level == level && cand.ngrids == ngrids_fast &&
-          cand.target == target && cand.first_grid == fg && cand.sib_sig == sib_sig_cur) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+          cand.sib_epoch == cur_sib_epoch && cand.level == level && cand.ngrids == ngrids_fast &&
+          cand.target == target && cand.first_grid == fg && cand.first_grid_id == fg_id &&
+          cand.sib_sig == sib_sig_cur) {
         sib_cache_slot = si;
         break;
       }
@@ -990,13 +1035,15 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     }
 
     SiblingHaloLocalCache &c = g_sib_halo_cache[sib_cache_slot];
-    if (c.valid && c.dev == dev && c.level == level && c.ngrids == ngrids_fast &&
-        c.target == target && c.first_grid == fg && c.sib_sig == sib_sig_cur) {
+    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.sib_epoch == cur_sib_epoch &&
+        c.level == level && c.ngrids == ngrids_fast && c.target == target && c.first_grid == fg &&
+        c.first_grid_id == fg_id && c.sib_sig == sib_sig_cur) {
       bool hit = true;
       for (int g1 = 0; g1 < ngrids_fast; ++g1) {
         grid *g = Grids[g1]->GridData;
         const std::size_t idx = static_cast<std::size_t>(g1);
-        if (g != c.grids[idx] || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        if (g != c.grids[idx] || g->GetGridInstanceID() != c.grid_ids[idx] ||
+            g->ReturnProcessorNumber() != MyProcessorNumber) {
           hit = false;
           break;
         }
@@ -1321,6 +1368,8 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     // Dispatch local D2D copies (async `nowait` when requested) overlapped with MPI.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (can_use_sib_cache && sib_cache_slot >= 0) {
+      const std::size_t sib_budget =
+          enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
       SiblingHaloLocalCache &c = g_sib_halo_cache[sib_cache_slot];
       if (c.d_slab != nullptr) {
         enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -1332,10 +1381,14 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       c.level = level;
       c.ngrids = ngrids_fast;
       c.target = target;
+      c.cache_gen = cur_cache_gen;
+      c.sib_epoch = cur_sib_epoch;
       c.first_grid = Grids[0]->GridData;
+      c.first_grid_id = Grids[0]->GridData->GetGridInstanceID();
       c.sib_sig = sib_sig_cur;
       c.last_use = ++g_sib_halo_lru;
       c.grids.resize(static_cast<std::size_t>(ngrids_fast));
+      c.grid_ids.resize(static_cast<std::size_t>(ngrids_fast));
       c.slabs.resize(static_cast<std::size_t>(ngrids_fast));
       c.strides.resize(static_cast<std::size_t>(ngrids_fast));
       c.nfields.resize(static_cast<std::size_t>(ngrids_fast));
@@ -1344,6 +1397,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
         grid *g = Grids[g1]->GridData;
         const std::size_t idx = static_cast<std::size_t>(g1);
         c.grids[idx] = g;
+        c.grid_ids[idx] = g->GetGridInstanceID();
         c.slabs[idx] = g->GetDeviceBoundaryTargetSlab(target);
         c.strides[idx] = g->GetBoundaryTargetStride(target);
         c.nfields[idx] = g->GetBoundaryTargetNumFields(target);
@@ -1382,19 +1436,26 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
           blk_pack.copy_in(s_blocks, st->local_blocks);
           blk_pack.copy_in(s_toffs, h_toffs);
           const std::size_t sbytes = blk_pack.total_bytes();
-          void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-          if (enzo::target::unified_memory_compiled()) {
-            std::memcpy(d_raw, blk_pack.host_base(), sbytes);
+          if (sib_budget > 0u && sbytes <= sib_budget) {
+            void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
+            if (enzo::target::unified_memory_compiled()) {
+              std::memcpy(d_raw, blk_pack.host_base(), sbytes);
+            } else {
+              enzo::device_pool::memcpy_h2d(d_raw, blk_pack.host_base(), sbytes, level,
+                                            enzo::target::FieldGroupIndex::kCount);
+            }
+            auto *db = static_cast<char *>(d_raw);
+            c.d_slab = d_raw;
+            c.slab_bytes = sbytes;
+            c.d_blocks = reinterpret_cast<const HaloCopyBlock *>(db + s_blocks.offset);
+            c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
+            launch_local_d2d_device(c.d_blocks, c.d_toffs, c.nblk, c.total_tiles);
           } else {
-            enzo::device_pool::memcpy_h2d(d_raw, blk_pack.host_base(), sbytes, level,
-                                          enzo::target::FieldGroupIndex::kCount);
+            c.valid = false;
+            blk_pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+            launch_local_d2d_device(blk_pack.device_ptr(s_blocks), blk_pack.device_ptr(s_toffs),
+                                    c.nblk, c.total_tiles);
           }
-          auto *db = static_cast<char *>(d_raw);
-          c.d_slab = d_raw;
-          c.slab_bytes = sbytes;
-          c.d_blocks = reinterpret_cast<const HaloCopyBlock *>(db + s_blocks.offset);
-          c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
-          launch_local_d2d_device(c.d_blocks, c.d_toffs, c.nblk, c.total_tiles);
         }
       }
       return SUCCESS;

@@ -1855,6 +1855,8 @@ constexpr int kSbcParentCacheSlots = 64;
 struct SbcParentLevelCache {
   bool valid = false;
   int dev = -1;
+  int level = -1;
+  int first_child_gid = -1;
   enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons;
   int count = 0;
   int nbf = 0;
@@ -1862,6 +1864,7 @@ struct SbcParentLevelCache {
   std::int32_t ntiles_f = 0;
   std::int32_t ntiles_de = 0;
   int calls_since_err_check = 0;
+  std::uint64_t cache_gen = 0;
   std::uint64_t lru_tick = 0;
   void *d_meta = nullptr;
   std::size_t meta_bytes = 0;
@@ -1872,9 +1875,14 @@ struct SbcParentLevelCache {
   const std::int32_t *d_toffs_f = nullptr;
   std::vector<grid *> children;
   std::vector<grid *> parents;
+  std::vector<std::uint64_t> child_ids;
+  std::vector<std::uint64_t> parent_ids;
   std::vector<int> child_dims;
   std::vector<int> parent_dims;
-  std::vector<FLOAT> child_le0;
+  std::vector<FLOAT> child_le;
+  std::vector<FLOAT> parent_le;
+  std::vector<FLOAT> child_cw;
+  std::vector<FLOAT> parent_cw;
   std::vector<const Real *> d_child;
   std::vector<const Real *> d_pnew;
   std::vector<const Real *> d_pold;
@@ -1883,6 +1891,75 @@ struct SbcParentLevelCache {
 
 static SbcParentLevelCache g_sbc_parent_cache[kSbcParentCacheSlots];
 static std::uint64_t g_sbc_parent_lru_clock = 0;
+static enzo::device_pool::MappedDeviceErrorFlag g_sbc_err_flag;
+static bool g_sbc_cache_hooks_registered = false;
+
+void flush_sbc_parent_deferred_error_slot(SbcParentLevelCache &c) {
+  if (!c.valid || c.calls_since_err_check <= 0 || c.d_err == nullptr) {
+    c.calls_since_err_check = 0;
+    return;
+  }
+  c.calls_since_err_check = 0;
+  std::int32_t h_err = 0;
+  if (g_sbc_err_flag.device_ptr() == c.d_err) {
+    h_err = g_sbc_err_flag.read_and_clear();
+  } else if (enzo::target::unified_memory_compiled()) {
+    h_err = *c.d_err;
+    if (h_err != 0) {
+      *c.d_err = 0;
+    }
+  } else {
+    enzo::device_pool::memcpy_d2h(&h_err, c.d_err, sizeof(std::int32_t), 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    if (h_err != 0) {
+      enzo::device_pool::zero_device_slab(c.d_err, sizeof(std::int32_t));
+    }
+  }
+  if (h_err != 0) {
+    ENZO_VFAIL("P{}: Device error ({}) interpolating boundary for Grid ID {}.\n", MyProcessorNumber,
+               h_err, c.first_child_gid);
+  }
+}
+
+void flush_all_sbc_parent_deferred_errors() {
+  for (int k = 0; k < kSbcParentCacheSlots; ++k) {
+    flush_sbc_parent_deferred_error_slot(g_sbc_parent_cache[k]);
+  }
+}
+
+void evict_sbc_parent_vram_cache_from_level(int min_level) noexcept {
+  for (int k = 0; k < kSbcParentCacheSlots; ++k) {
+    SbcParentLevelCache &c = g_sbc_parent_cache[k];
+    if (c.level >= min_level || c.level < 0) {
+      if (c.d_meta != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+        c.d_meta = nullptr;
+        c.meta_bytes = 0;
+      }
+      c.valid = false;
+      c.calls_since_err_check = 0;
+      c.d_err = nullptr;
+      c.d_subs = nullptr;
+      c.d_metas = nullptr;
+      c.d_toffs = nullptr;
+      c.d_toffs_f = nullptr;
+    }
+  }
+}
+
+void evict_sbc_parent_vram_cache() noexcept {
+  evict_sbc_parent_vram_cache_from_level(0);
+  g_sbc_err_flag.release();
+}
+
+void ensure_sbc_parent_cache_hooks_registered() {
+  if (!g_sbc_cache_hooks_registered) {
+    g_sbc_cache_hooks_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(&evict_sbc_parent_vram_cache);
+    enzo::device_pool::register_vram_cache_level_evictor(&evict_sbc_parent_vram_cache_from_level);
+    enzo::device_pool::register_deferred_gpu_error_flusher(&flush_all_sbc_parent_deferred_errors);
+  }
+}
 
 // Fast zero-temp single-launch fused GPU path for non-conservative prolongation on the
 // compacted hollow coarse ghost shell (inline temporal blend + prolongation + DualEnergy restore).
@@ -1960,16 +2037,21 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
       pack.zero_in(s_toffs_f);
     }
 
+    const std::size_t sbc_budget =
+        enzo::device_pool::vram_cache_budget_bytes(0.03, std::size_t(128) * 1024u * 1024u);
+    const int active_slots = enzo::device_pool::vram_cache_max_slots(kSbcParentCacheSlots);
     const bool store_cache =
         (all_fast_r2 && !h_toffs_f.empty() && h_toffs_f.back() > 0 && inputs != nullptr &&
-         enable_cache && nb > 0 && pack.total_bytes() <= std::size_t(128) * 1024u * 1024u);
+         enable_cache && nb > 0 && sbc_budget > 0u && pack.total_bytes() <= sbc_budget);
 
     if (store_cache) {
+      ensure_sbc_parent_cache_hooks_registered();
       const int dev = enzo::target::target_device();
+      g_sbc_err_flag.ensure(dev);
       const auto tgt = inputs[0].target;
       grid *const first_ch = inputs[0].child;
       int slot = -1;
-      for (int k = 0; k < kSbcParentCacheSlots; ++k) {
+      for (int k = 0; k < active_slots; ++k) {
         const SbcParentLevelCache &cand = g_sbc_parent_cache[k];
         if (cand.valid && cand.dev == dev && cand.target == tgt && cand.count == nb &&
             !cand.children.empty() && cand.children[0] == first_ch) {
@@ -1978,7 +2060,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
         }
       }
       if (slot < 0) {
-        for (int k = 0; k < kSbcParentCacheSlots; ++k) {
+        for (int k = 0; k < active_slots; ++k) {
           if (!g_sbc_parent_cache[k].valid) {
             slot = k;
             break;
@@ -1987,13 +2069,14 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
       }
       if (slot < 0) {
         slot = 0;
-        for (int k = 1; k < kSbcParentCacheSlots; ++k) {
+        for (int k = 1; k < active_slots; ++k) {
           if (g_sbc_parent_cache[k].lru_tick < g_sbc_parent_cache[slot].lru_tick) {
             slot = k;
           }
         }
       }
       SbcParentLevelCache &c = g_sbc_parent_cache[slot];
+      flush_sbc_parent_deferred_error_slot(c);
       if (c.d_meta != nullptr) {
         enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
         c.d_meta = nullptr;
@@ -2035,7 +2118,9 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
                                       enzo::target::FieldGroupIndex::kCount);
       }
       auto *base = static_cast<char *>(d_meta);
-      auto *d_err = reinterpret_cast<std::int32_t *>(base + s_err.offset);
+      flush_all_sbc_parent_deferred_errors();
+      std::int32_t *d_err = g_sbc_err_flag.device_ptr();
+      g_sbc_err_flag.clear();
       const auto *d_subs = reinterpret_cast<const InterpSubDesc *>(base + s_subs.offset);
       const auto *d_metas = reinterpret_cast<const InterpFieldMeta *>(base + s_metas.offset);
       const auto *d_toffs = reinterpret_cast<const std::int32_t *>(base + s_toffs.offset);
@@ -2044,15 +2129,13 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
       launch_gpu_interp_r2_fast_kernels(d_subs, d_metas, d_toffs, d_toffs_f, d_err, nb,
                                         h_toffs_f.back(), h_toffs.back(), all_only_new, any_de,
                                         false, Real(0.0), Real(1.0));
-      if (enzo::target::unified_memory_compiled()) {
-        h_err = *d_err;
-      } else {
-        enzo::device_pool::memcpy_d2h(&h_err, d_err, sizeof(std::int32_t), 0,
-                                      enzo::target::FieldGroupIndex::kCount);
-      }
+      h_err = g_sbc_err_flag.read_and_clear();
       if (h_err == 0) {
+        const int child_lvl = inputs[0].child->GetLevel();
         c.valid = true;
         c.dev = dev;
+        c.level = child_lvl;
+        c.first_child_gid = inputs[0].child->GetGridID();
         c.target = tgt;
         c.count = nb;
         c.nbf = inputs[0].nbf;
@@ -2060,6 +2143,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
         c.ntiles_f = h_toffs_f.back();
         c.ntiles_de = h_toffs.back();
         c.calls_since_err_check = 0;
+        c.cache_gen = enzo::device_pool::level_epoch_cache_generation(child_lvl);
         c.lru_tick = ++g_sbc_parent_lru_clock;
         c.d_meta = d_meta;
         c.meta_bytes = total_b;
@@ -2070,35 +2154,49 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
         c.d_toffs_f = d_toffs_f;
         c.children.resize(static_cast<std::size_t>(nb));
         c.parents.resize(static_cast<std::size_t>(nb));
+        c.child_ids.resize(static_cast<std::size_t>(nb));
+        c.parent_ids.resize(static_cast<std::size_t>(nb));
         c.child_dims.resize(static_cast<std::size_t>(nb) * 3u);
         c.parent_dims.resize(static_cast<std::size_t>(nb) * 3u);
-        c.child_le0.resize(static_cast<std::size_t>(nb));
+        c.child_le.resize(static_cast<std::size_t>(nb) * 3u);
+        c.parent_le.resize(static_cast<std::size_t>(nb) * 3u);
+        c.child_cw.resize(static_cast<std::size_t>(nb) * 3u);
+        c.parent_cw.resize(static_cast<std::size_t>(nb) * 3u);
         c.d_child.resize(static_cast<std::size_t>(nb));
         c.d_pnew.resize(static_cast<std::size_t>(nb));
         c.d_pold.resize(static_cast<std::size_t>(nb));
-        bool uniform_nbf = true;
+        bool uniform_nbf = (c.nbf > 0 && c.nbf <= MAX_NUMBER_OF_BARYON_FIELDS);
+        if (uniform_nbf) {
+          std::memcpy(c.ref_field_types, inputs[0].FieldTypes,
+                      static_cast<std::size_t>(c.nbf) * sizeof(int));
+        }
         for (int s = 0; s < nb; ++s) {
           const std::size_t su = static_cast<std::size_t>(s);
           grid *ch = inputs[s].child;
           grid *pa = inputs[s].parent;
           c.children[su] = ch;
           c.parents[su] = pa;
-          c.child_le0[su] = ch->GetGridLeftEdge(0);
+          c.child_ids[su] = ch->GetGridInstanceID();
+          c.parent_ids[su] = pa->GetGridInstanceID();
           c.d_child[su] = cached_subs_ptr[su].d_child;
           c.d_pnew[su] = cached_subs_ptr[su].d_pnew;
           c.d_pold[su] = cached_subs_ptr[su].d_pold;
-          if (inputs[s].nbf != c.nbf) {
+          if (inputs[s].nbf != c.nbf ||
+              (uniform_nbf && std::memcmp(inputs[s].FieldTypes, c.ref_field_types,
+                                          static_cast<std::size_t>(c.nbf) * sizeof(int)) != 0)) {
             uniform_nbf = false;
           }
           for (int d = 0; d < 3; ++d) {
-            c.child_dims[su * 3u + static_cast<std::size_t>(d)] = ch->GetGridDimension(d);
-            c.parent_dims[su * 3u + static_cast<std::size_t>(d)] = pa->GetGridDimension(d);
+            const std::size_t idx3 = su * 3u + static_cast<std::size_t>(d);
+            c.child_dims[idx3] = ch->GetGridDimension(d);
+            c.parent_dims[idx3] = pa->GetGridDimension(d);
+            c.child_le[idx3] = ch->GetGridLeftEdge(d);
+            c.parent_le[idx3] = pa->GetGridLeftEdge(d);
+            c.child_cw[idx3] = ch->GetCellWidthSafe(d);
+            c.parent_cw[idx3] = pa->GetCellWidthSafe(d);
           }
         }
-        if (uniform_nbf && c.nbf <= MAX_NUMBER_OF_BARYON_FIELDS) {
-          std::memcpy(c.ref_field_types, inputs[0].FieldTypes,
-                      static_cast<std::size_t>(c.nbf) * sizeof(int));
-        } else {
+        if (!uniform_nbf) {
           c.valid = false;
         }
       } else {
@@ -3429,14 +3527,18 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
   // device slab addresses are unchanged within the current RebuildHierarchy epoch.
   const int dev = enzo::target::target_device();
   grid *const first_child = Grids[local_indices[0]]->GridData;
+  const int child_lvl = first_child->GetLevel();
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(child_lvl);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kSbcParentCacheSlots);
   const bool use_sbc_cache =
       (accel_mode || (count <= 16384 && HighOrderParams.amr_high_order_time_interp == 0));
   int cache_hit_slot = -1;
   if (use_sbc_cache) {
-    for (int k = 0; k < kSbcParentCacheSlots; ++k) {
+    for (int k = 0; k < active_slots; ++k) {
       const SbcParentLevelCache &cand = g_sbc_parent_cache[k];
-      if (cand.valid && cand.dev == dev && cand.target == target && cand.count == count &&
-          !cand.children.empty() && cand.children[0] == first_child) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+          cand.target == target && cand.count == count && !cand.children.empty() &&
+          cand.children[0] == first_child) {
         cache_hit_slot = k;
         break;
       }
@@ -3455,9 +3557,15 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
       const int c_nbf = c.nbf;
       grid *const *c_ch = c.children.data();
       grid *const *c_pa = c.parents.data();
+      const std::uint64_t *c_ch_ids = c.child_ids.data();
+      const std::uint64_t *c_pa_ids = c.parent_ids.data();
       const int *c_cdims = c.child_dims.data();
       const int *c_pdims = c.parent_dims.data();
-      const FLOAT *c_cle0 = c.child_le0.data();
+      const FLOAT *c_cle = c.child_le.data();
+      const FLOAT *c_ple = c.parent_le.data();
+      const FLOAT *c_ccw = c.child_cw.data();
+      const FLOAT *c_pcw = c.parent_cw.data();
+      const int *c_ref_ft = c.ref_field_types;
 #ifdef _OPENMP
 #pragma omp parallel for if (count >= 256) schedule(static) reduction(&& : hit_i)
 #endif
@@ -3469,14 +3577,26 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
         const int g1 = local_indices[idx];
         grid *child = Grids[g1]->GridData;
         grid *parent = Grids[g1]->ParentGrid->GridData;
-        if (child != c_ch[su] || parent != c_pa[su] ||
+        if (child != c_ch[su] || parent != c_pa[su] || child->GetGridInstanceID() != c_ch_ids[su] ||
+            parent->GetGridInstanceID() != c_pa_ids[su] ||
             child->ReturnProcessorNumber() != MyProcessorNumber ||
             parent->ReturnProcessorNumber() != MyProcessorNumber ||
             child->CommunicationMethodShouldExit(parent) ||
             child->GetBoundaryTargetNumFields(target) != c_nbf ||
             child->ReturnNumberOfBaryonFields() <= 0 ||
             (!accel_mode && child->ReturnNumberOfBaryonFields() != c_nbf) ||
-            child->GetGridLeftEdge(0) != c_cle0[su] ||
+            child->GetGridLeftEdge(0) != c_cle[su * 3u + 0u] ||
+            child->GetGridLeftEdge(1) != c_cle[su * 3u + 1u] ||
+            child->GetGridLeftEdge(2) != c_cle[su * 3u + 2u] ||
+            parent->GetGridLeftEdge(0) != c_ple[su * 3u + 0u] ||
+            parent->GetGridLeftEdge(1) != c_ple[su * 3u + 1u] ||
+            parent->GetGridLeftEdge(2) != c_ple[su * 3u + 2u] ||
+            child->GetCellWidthSafe(0) != c_ccw[su * 3u + 0u] ||
+            child->GetCellWidthSafe(1) != c_ccw[su * 3u + 1u] ||
+            child->GetCellWidthSafe(2) != c_ccw[su * 3u + 2u] ||
+            parent->GetCellWidthSafe(0) != c_pcw[su * 3u + 0u] ||
+            parent->GetCellWidthSafe(1) != c_pcw[su * 3u + 1u] ||
+            parent->GetCellWidthSafe(2) != c_pcw[su * 3u + 2u] ||
             child->GetGridDimension(0) != c_cdims[su * 3u + 0u] ||
             child->GetGridDimension(1) != c_cdims[su * 3u + 1u] ||
             child->GetGridDimension(2) != c_cdims[su * 3u + 2u] ||
@@ -3484,6 +3604,15 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
             parent->GetGridDimension(1) != c_pdims[su * 3u + 1u] ||
             parent->GetGridDimension(2) != c_pdims[su * 3u + 2u]) {
           hit_i = 0;
+          continue;
+        }
+        for (int f = 0; f < c_nbf; ++f) {
+          if (child->GetBoundaryTargetFieldType(target, f) != c_ref_ft[f]) {
+            hit_i = 0;
+            break;
+          }
+        }
+        if (!hit_i) {
           continue;
         }
         Real c1 = Real(0.0), c2 = Real(1.0);
@@ -3494,15 +3623,6 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
         }
       }
       hit = (hit_i != 0);
-    }
-    if (hit && c.nbf > 0 && c.nbf <= MAX_NUMBER_OF_BARYON_FIELDS) {
-      grid *ch0 = c.children[0];
-      for (int f = 0; f < c.nbf; ++f) {
-        if (ch0->GetBoundaryTargetFieldType(target, f) != c.ref_field_types[f]) {
-          hit = false;
-          break;
-        }
-      }
     }
     if (hit) {
       grid *prev_parent = nullptr;
@@ -3562,23 +3682,15 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     }
     if (hit) {
       c.lru_tick = ++g_sbc_parent_lru_clock;
+      g_sbc_err_flag.ensure(dev);
+      c.d_err = g_sbc_err_flag.device_ptr();
       launch_gpu_interp_r2_fast_kernels(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f, c.d_err, count,
                                         c.ntiles_f, c.ntiles_de, all_only_new, c.any_de,
                                         !all_only_new, lvl_c1, lvl_c2);
       c.calls_since_err_check += 1;
-      if (c.calls_since_err_check >= 16) {
-        c.calls_since_err_check = 0;
-        std::int32_t h_err = 0;
-        if (enzo::target::unified_memory_compiled()) {
-          h_err = *c.d_err;
-        } else {
-          enzo::device_pool::memcpy_d2h(&h_err, c.d_err, sizeof(std::int32_t), 0,
-                                        enzo::target::FieldGroupIndex::kCount);
-        }
-        if (h_err != 0) {
-          ENZO_VFAIL("P{}: Device error ({}) interpolating boundary for Grid ID {}.\n",
-                     MyProcessorNumber, h_err, c.children[0]->GetGridID())
-        }
+      if (g_sbc_err_flag.is_zero_copy() || !enzo::device_pool::in_deferred_gpu_error_window() ||
+          c.calls_since_err_check >= 16) {
+        flush_sbc_parent_deferred_error_slot(c);
       }
 #ifdef _OPENMP
 #pragma omp parallel for if (count >= 256) schedule(static)
@@ -4639,7 +4751,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
   std::vector<int> recv_peers;
   partition_host_parent_boundary_items(Grids, NumberOfGrids, target, local_items, send_by_peer,
                                        recv_by_peer, send_peers, recv_peers,
-                                       /*allow_hollow_shell=*/true);
+                                       /*allow_hollow_shell=*/false);
 
   std::vector<int> local_grids;
   local_grids.reserve(local_items.size());

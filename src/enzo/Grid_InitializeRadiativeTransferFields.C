@@ -249,7 +249,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
     int extra_fnums[12] = {};
     int extra_cnt = 0;
   };
-  static std::vector<RTInitPrepSlot> prep;
+  thread_local std::vector<RTInitPrepSlot> prep;
   prep.resize(static_cast<std::size_t>(ngrids));
 
   // Memoize RT field-index bitmasks on the first owned grid's FieldType layout to eliminate
@@ -315,11 +315,12 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
     }
   }
 
+  RTInitPrepSlot *const prep_ptr = prep.data();
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
 #endif
   for (int gi = 0; gi < ngrids; gi++) {
-    RTInitPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    RTInitPrepSlot &sl = prep_ptr[static_cast<std::size_t>(gi)];
     sl.kind = 0;
     sl.extra_cnt = 0;
     grid *g = grids[gi];
@@ -439,9 +440,9 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
   }
 
   // Step 3: Compact jobs and launch one coalesced GPU kernel, then zero host-only grids.
-  static std::vector<RTZeroGridJob> grid_jobs;
-  static std::vector<RTZeroFieldJob> extra_jobs;
-  static std::vector<grid *> host_grids;
+  thread_local std::vector<RTZeroGridJob> grid_jobs;
+  thread_local std::vector<RTZeroFieldJob> extra_jobs;
+  thread_local std::vector<grid *> host_grids;
   grid_jobs.clear();
   extra_jobs.clear();
   host_grids.clear();
@@ -469,12 +470,13 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
 
   const int n_host = static_cast<int>(host_grids.size());
   if (n_host > 0) {
+    grid *const *const host_grid_ptr = host_grids.data();
     int status = SUCCESS;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_host > 1) schedule(dynamic, 1)
 #endif
     for (int hi = 0; hi < n_host; hi++) {
-      if (host_grids[hi]->InitializeRadiativeTransferFields(skip_kdiss_h2i) == FAIL) {
+      if (host_grid_ptr[hi]->InitializeRadiativeTransferFields(skip_kdiss_h2i) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif

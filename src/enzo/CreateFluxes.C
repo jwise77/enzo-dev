@@ -62,11 +62,30 @@ struct FluxArenaPool {
   std::mutex mtx;
   std::deque<LevelFluxArena> arenas;
   std::unordered_map<fluxes ***, std::size_t> active;
+  bool evictor_registered = false;
 };
 
 FluxArenaPool &flux_arena_pool() {
   static FluxArenaPool pool;
   return pool;
+}
+
+void evict_idle_flux_arena_slabs() noexcept {
+  FluxArenaPool &pool = flux_arena_pool();
+  std::lock_guard<std::mutex> lock(pool.mtx);
+  for (std::size_t i = 0; i < pool.arenas.size(); ++i) {
+    LevelFluxArena &a = pool.arenas[i];
+    if (!a.in_use && a.dev_slab != nullptr) {
+      if (i < kMaxTrackedFluxArenas) {
+        g_flux_arena_ranges[i].hi.store(0u, std::memory_order_release);
+        g_flux_arena_ranges[i].lo.store(0u, std::memory_order_release);
+      }
+      enzo::device_pool::free_device_slab(a.dev_slab, a.dev_slab_cap);
+      a.dev_slab = nullptr;
+      a.dev_slab_cap = 0;
+      a.dev_slab_id = -1;
+    }
+  }
 }
 
 inline std::size_t align128_flux(std::size_t n) noexcept {
@@ -143,6 +162,17 @@ void *ensure_flux_arena_device_slab(std::size_t slot, std::size_t need_bytes) {
   }
   const int cur_dev = enzo::target::target_device();
   FluxArenaPool &pool = flux_arena_pool();
+  bool need_reg = false;
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    if (!pool.evictor_registered) {
+      pool.evictor_registered = true;
+      need_reg = true;
+    }
+  }
+  if (need_reg) {
+    enzo::device_pool::register_vram_cache_evictor(&evict_idle_flux_arena_slabs);
+  }
   std::lock_guard<std::mutex> lock(pool.mtx);
   LevelFluxArena &a = pool.arenas[slot];
   if (a.dev_slab == nullptr || a.dev_slab_cap < need_bytes || a.dev_slab_id != cur_dev) {
@@ -331,9 +361,10 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
         total_dev_bytes += align128_flux(b);
       }
     }
-    constexpr std::size_t kMaxArenaDevBytes = std::size_t(1024) * 1024u * 1024u;
+    const std::size_t flux_arena_budget =
+        enzo::device_pool::vram_cache_budget_bytes(0.05, std::size_t(1024) * 1024u * 1024u);
     char *dev_base = nullptr;
-    if (total_dev_bytes > 0 && total_dev_bytes <= kMaxArenaDevBytes) {
+    if (total_dev_bytes > 0 && flux_arena_budget > 0u && total_dev_bytes <= flux_arena_budget) {
       dev_base = static_cast<char *>(ensure_flux_arena_device_slab(arena_slot, total_dev_bytes));
     }
     if (dev_base != nullptr) {

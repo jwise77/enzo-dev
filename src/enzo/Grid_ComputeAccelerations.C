@@ -350,7 +350,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     int level = -1;
     int num_grids = 0;
     bool do_rpres = false;
+    std::uint64_t cache_gen = 0;
     const grid *first_grid = nullptr;
+    std::uint64_t first_grid_id = 0;
     std::uint64_t last_use = 0;
     void *d_slab = nullptr;
     std::size_t slab_bytes = 0;
@@ -363,6 +365,10 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     std::size_t n_rg = 0;
     std::int32_t rt_tiles = 0;
     std::vector<grid *> grids;
+    std::vector<std::uint64_t> grid_ids;
+    std::vector<int> gmf_dims;
+    std::vector<FLOAT> gmf_le;
+    std::vector<FLOAT> gmf_dx;
     std::vector<const Real *> d_pots;
     std::vector<const Real *> d_accs;
     std::vector<const Real *> d_bars;
@@ -370,8 +376,38 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   constexpr int kGravAccelCacheSlots = 32;
   static GravAccelLevelCache s_grav_cache[kGravAccelCacheSlots];
   static std::uint64_t s_grav_lru = 0;
+  static bool s_grav_evictor_registered = false;
+  if (!s_grav_evictor_registered) {
+    s_grav_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      for (int si = 0; si < kGravAccelCacheSlots; ++si) {
+        GravAccelLevelCache &c = s_grav_cache[si];
+        if (c.d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+          c.d_slab = nullptr;
+          c.slab_bytes = 0;
+        }
+        c.valid = false;
+      }
+    });
+    enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
+      for (int si = 0; si < kGravAccelCacheSlots; ++si) {
+        GravAccelLevelCache &c = s_grav_cache[si];
+        if (c.level >= min_level || c.level < 0) {
+          if (c.d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+            c.d_slab = nullptr;
+            c.slab_bytes = 0;
+          }
+          c.valid = false;
+        }
+      }
+    });
+  }
 
   const int dev = enzo::target::target_device();
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kGravAccelCacheSlots);
   int cache_slot = -1;
   bool uniform_time = true;
   FLOAT ref_gtime = FLOAT(0.0);
@@ -393,19 +429,21 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   const bool can_cache_grav = (uniform_time && have_ref_t && Grids[0] != NULL);
   if (can_cache_grav) {
     const grid *fg = Grids[0];
+    const std::uint64_t fg_id = fg->GetGridInstanceID();
     std::uint64_t oldest = ~std::uint64_t(0);
     int evict = 0;
-    for (int si = 0; si < kGravAccelCacheSlots; ++si) {
+    for (int si = 0; si < active_slots; ++si) {
       const GravAccelLevelCache &cand = s_grav_cache[si];
-      if (!cand.valid) {
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
         oldest = cand.last_use;
         evict = si;
       }
-      if (cand.valid && cand.dev == dev && cand.level == level && cand.num_grids == NumberOfGrids &&
-          cand.do_rpres == do_rpres && cand.first_grid == fg) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.level == level &&
+          cand.num_grids == NumberOfGrids && cand.do_rpres == do_rpres && cand.first_grid == fg &&
+          cand.first_grid_id == fg_id) {
         cache_slot = si;
         break;
       }
@@ -414,8 +452,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       cache_slot = evict;
     }
     GravAccelLevelCache &c = s_grav_cache[cache_slot];
-    if (c.valid && c.dev == dev && c.level == level && c.num_grids == NumberOfGrids &&
-        c.do_rpres == do_rpres && c.first_grid == fg) {
+    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.level == level &&
+        c.num_grids == NumberOfGrids && c.do_rpres == do_rpres && c.first_grid == fg &&
+        c.first_grid_id == fg_id) {
       bool hit = true;
       for (int gi = 0; gi < NumberOfGrids; ++gi) {
         grid *g = Grids[gi];
@@ -424,16 +463,34 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
           hit = false;
           break;
         }
-        if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        if (g == NULL) {
+          continue;
+        }
+        if (g->GetGridInstanceID() != c.grid_ids[gu]) {
+          hit = false;
+          break;
+        }
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
           continue;
         }
         if (c.d_pots[gu] != nullptr) {
           if (g->GetDevicePotentialField() != c.d_pots[gu] ||
               g->GetDeviceAccelSlab() != c.d_accs[gu] ||
+              g->ReturnGravitatingMassFieldDimension(0) != c.gmf_dims[gu * 3u + 0u] ||
+              g->ReturnGravitatingMassFieldDimension(1) != c.gmf_dims[gu * 3u + 1u] ||
+              g->ReturnGravitatingMassFieldDimension(2) != c.gmf_dims[gu * 3u + 2u] ||
+              g->ReturnGravitatingMassFieldLeftEdge(0) != c.gmf_le[gu * 3u + 0u] ||
+              g->ReturnGravitatingMassFieldLeftEdge(1) != c.gmf_le[gu * 3u + 1u] ||
+              g->ReturnGravitatingMassFieldLeftEdge(2) != c.gmf_le[gu * 3u + 2u] ||
+              g->ReturnGravitatingMassFieldCellSize() != c.gmf_dx[gu] ||
               !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kPotential)) {
             hit = false;
             break;
           }
+        } else if (g->ReturnNumberOfParticles() > 0 || g->ReturnNumberOfBaryonFields() > 0) {
+          // Particles or baryons entered a grid that was empty when cached: must rebuild.
+          hit = false;
+          break;
         }
         if (c.d_bars[gu] != nullptr) {
           if (g->GetDeviceBaryonSlab() != c.d_bars[gu] ||
@@ -441,6 +498,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
             hit = false;
             break;
           }
+        } else if (do_rpres && g->ReturnNumberOfBaryonFields() > 0) {
+          hit = false;
+          break;
         }
       }
       if (hit) {
@@ -638,7 +698,10 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   pack.copy_in(s_rg, h_rp_grids);
   pack.copy_in(s_rt, h_rp_toffs);
 
-  if (can_cache_grav && cache_slot >= 0) {
+  const std::size_t grav_cache_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
+  if (can_cache_grav && cache_slot >= 0 && grav_cache_budget > 0u &&
+      pack.total_bytes() <= grav_cache_budget) {
     const std::size_t sbytes = pack.total_bytes();
     GravAccelLevelCache &c = s_grav_cache[cache_slot];
     if (c.d_slab != nullptr) {
@@ -661,7 +724,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     c.level = level;
     c.num_grids = NumberOfGrids;
     c.do_rpres = do_rpres;
+    c.cache_gen = cur_cache_gen;
     c.first_grid = Grids[0];
+    c.first_grid_id = Grids[0]->GetGridInstanceID();
     c.last_use = ++s_grav_lru;
     c.d_slab = d_raw;
     c.slab_bytes = sbytes;
@@ -674,17 +739,31 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     c.n_rg = has_rp ? h_rp_grids.size() : 0u;
     c.rt_tiles = has_rp ? h_rp_toffs.back() : 0;
     c.grids.assign(Grids, Grids + NumberOfGrids);
+    c.grid_ids.assign(static_cast<std::size_t>(NumberOfGrids), 0u);
+    c.gmf_dims.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, 0);
+    c.gmf_le.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, FLOAT(0.0));
+    c.gmf_dx.assign(static_cast<std::size_t>(NumberOfGrids), FLOAT(0.0));
     c.d_pots.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
     c.d_accs.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
     c.d_bars.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
     for (int gi = 0; gi < NumberOfGrids; ++gi) {
       grid *g = Grids[gi];
-      if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber)
+      if (g == NULL)
         continue;
       const std::size_t gu = static_cast<std::size_t>(gi);
+      c.grid_ids[gu] = g->GetGridInstanceID();
+      if (g->ReturnProcessorNumber() != MyProcessorNumber)
+        continue;
       if (g->ReturnNumberOfParticles() > 0 || g->ReturnNumberOfBaryonFields() > 0) {
         c.d_pots[gu] = g->GetDevicePotentialField();
         c.d_accs[gu] = g->GetDeviceAccelSlab();
+        for (int d = 0; d < 3; ++d) {
+          c.gmf_dims[gu * 3u + static_cast<std::size_t>(d)] =
+              g->ReturnGravitatingMassFieldDimension(d);
+          c.gmf_le[gu * 3u + static_cast<std::size_t>(d)] =
+              g->ReturnGravitatingMassFieldLeftEdge(d);
+        }
+        c.gmf_dx[gu] = g->ReturnGravitatingMassFieldCellSize();
       }
       if (do_rpres && g->ReturnNumberOfBaryonFields() > 0) {
         c.d_bars[gu] = g->GetDeviceBaryonSlab();
@@ -695,9 +774,11 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   }
 
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const Real non_cached_a_scale = can_cache_grav ? static_cast<Real>(a_full) : Real(1.0);
   return launch_grav_accel_kernels(
       has_pot ? pack.device_ptr(s_pg) : nullptr, has_pot ? pack.device_ptr(s_pt) : nullptr,
-      has_pot ? h_pot_grids.size() : 0u, has_pot ? h_pot_toffs.back() : 0, Real(1.0), any_particles,
-      has_rp ? pack.device_ptr(s_rg) : nullptr, has_rp ? pack.device_ptr(s_rt) : nullptr,
-      has_rp ? h_rp_grids.size() : 0u, has_rp ? h_rp_toffs.back() : 0);
+      has_pot ? h_pot_grids.size() : 0u, has_pot ? h_pot_toffs.back() : 0, non_cached_a_scale,
+      any_particles, has_rp ? pack.device_ptr(s_rg) : nullptr,
+      has_rp ? pack.device_ptr(s_rt) : nullptr, has_rp ? h_rp_grids.size() : 0u,
+      has_rp ? h_rp_toffs.back() : 0);
 }

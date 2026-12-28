@@ -554,10 +554,12 @@ ENZO_HD inline void write_device_subface_flux(const PpmSubgridFaceDesc &sf, std:
   sf.d_flux_slab[b + r_off] = rf_val;
 }
 
-ENZO_HD inline void eval_interface_riemann_fallback_noinline(
-    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
-    std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
-    std::size_t s_dir, const PpmStepControl *ctrl = nullptr) noexcept {
+ENZO_HD inline void eval_interface_riemann_fallback(const PpmGridDesc &gd,
+                                                    const PpmSweepParams &bsp, const Real *d_cw,
+                                                    Real *d_ws, std::size_t total_cells,
+                                                    std::size_t idx, std::size_t cell, int dir,
+                                                    int i_s, int is, std::size_t s_dir,
+                                                    const PpmStepControl *ctrl = nullptr) noexcept {
   eval_interface_riemann_device<kPpmRiemannHLL>(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir,
                                                 i_s, is, s_dir, true, false, nullptr, ctrl);
 }
@@ -591,8 +593,8 @@ ENZO_HD inline bool maybe_apply_interface_hll_fallback_device(
     }
   }
   if (trigger) {
-    eval_interface_riemann_fallback_noinline(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s,
-                                             is, s_dir, ctrl);
+    eval_interface_riemann_fallback(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s, is,
+                                    s_dir, ctrl);
   }
   return trigger;
 }
@@ -1216,8 +1218,8 @@ ENZO_HD inline void ppm_body_stage3b_fallback_elem(const PpmGridDesc &gd, const 
   if (!trigger) {
     return;
   }
-  eval_interface_riemann_fallback_noinline(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s,
-                                           is, s_dir, ctrl);
+  eval_interface_riemann_fallback(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s, is, s_dir,
+                                  ctrl);
 }
 
 template <bool kUpwindOnly>

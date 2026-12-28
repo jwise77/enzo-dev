@@ -262,10 +262,12 @@ constexpr int kProjParentCacheSlots = 32;
 struct ProjParentLevelCache {
   bool valid = false;
   int dev = -1;
+  int level = -1;
   int npairs = 0;
   int nbf = 0;
   std::int32_t total_nbf_tiles = 0;
   std::int32_t total_cell_tiles = 0;
+  std::uint64_t cache_gen = 0;
   std::uint64_t lru_tick = 0;
   void *d_meta = nullptr;
   std::size_t meta_bytes = 0;
@@ -275,9 +277,14 @@ struct ProjParentLevelCache {
   const std::int32_t *d_cell_offs = nullptr;
   std::vector<grid *> parents;
   std::vector<grid *> subs;
+  std::vector<std::uint64_t> parent_ids;
+  std::vector<std::uint64_t> sub_ids;
   std::vector<int> sub_dims;
   std::vector<int> par_dims;
-  std::vector<FLOAT> sub_le0;
+  std::vector<FLOAT> sub_le;
+  std::vector<FLOAT> par_le;
+  std::vector<FLOAT> sub_cw;
+  std::vector<FLOAT> par_cw;
   std::vector<const Real *> d_child;
   std::vector<const Real *> d_parent;
   int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
@@ -285,6 +292,37 @@ struct ProjParentLevelCache {
 
 static ProjParentLevelCache g_proj_parent_cache[kProjParentCacheSlots];
 static std::uint64_t g_proj_parent_lru_clock = 0;
+static bool g_proj_evictor_registered = false;
+
+void ensure_proj_cache_evictor_registered() {
+  if (!g_proj_evictor_registered) {
+    g_proj_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      for (int k = 0; k < kProjParentCacheSlots; ++k) {
+        ProjParentLevelCache &c = g_proj_parent_cache[k];
+        if (c.d_meta != nullptr) {
+          enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+          c.d_meta = nullptr;
+          c.meta_bytes = 0;
+        }
+        c.valid = false;
+      }
+    });
+    enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
+      for (int k = 0; k < kProjParentCacheSlots; ++k) {
+        ProjParentLevelCache &c = g_proj_parent_cache[k];
+        if (c.level >= min_level || c.level < 0) {
+          if (c.d_meta != nullptr) {
+            enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+            c.d_meta = nullptr;
+            c.meta_bytes = 0;
+          }
+          c.valid = false;
+        }
+      }
+    });
+  }
+}
 
 void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
                                     const std::vector<ProjFieldMeta> &h_metas,
@@ -311,23 +349,29 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
   pack.copy_in(s_nbf_offs, h_nbf_toffs);
   pack.copy_in(s_cell_offs, h_cell_toffs);
 
+  const std::size_t proj_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kProjParentCacheSlots);
   if (store_cache && Parents != nullptr && Subgrids != nullptr && cache_ft != nullptr &&
-      cache_nbf > 0 && cache_nbf <= MAX_NUMBER_OF_BARYON_FIELDS &&
-      pack.total_bytes() <= std::size_t(64) * 1024u * 1024u) {
+      cache_nbf > 0 && cache_nbf <= MAX_NUMBER_OF_BARYON_FIELDS && proj_budget > 0u &&
+      pack.total_bytes() <= proj_budget) {
+    ensure_proj_cache_evictor_registered();
     const int dev = enzo::target::target_device();
+    const int sub_lvl = Subgrids[0]->GetLevel();
+    const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(sub_lvl);
     const int np = static_cast<int>(nb);
     int slot = -1;
-    for (int k = 0; k < kProjParentCacheSlots; ++k) {
+    for (int k = 0; k < active_slots; ++k) {
       const ProjParentLevelCache &cand = g_proj_parent_cache[k];
-      if (cand.valid && cand.dev == dev && cand.npairs == np && !cand.parents.empty() &&
-          cand.parents[0] == Parents[0] && cand.subs[0] == Subgrids[0]) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.npairs == np &&
+          !cand.parents.empty() && cand.parents[0] == Parents[0] && cand.subs[0] == Subgrids[0]) {
         slot = k;
         break;
       }
     }
     if (slot < 0) {
-      for (int k = 0; k < kProjParentCacheSlots; ++k) {
-        if (!g_proj_parent_cache[k].valid) {
+      for (int k = 0; k < active_slots; ++k) {
+        if (!g_proj_parent_cache[k].valid || g_proj_parent_cache[k].cache_gen != cur_cache_gen) {
           slot = k;
           break;
         }
@@ -335,7 +379,7 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
     }
     if (slot < 0) {
       slot = 0;
-      for (int k = 1; k < kProjParentCacheSlots; ++k) {
+      for (int k = 1; k < active_slots; ++k) {
         if (g_proj_parent_cache[k].lru_tick < g_proj_parent_cache[slot].lru_tick) {
           slot = k;
         }
@@ -365,27 +409,40 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
     c.meta_bytes = total_b;
     c.valid = true;
     c.dev = dev;
+    c.level = sub_lvl;
     c.npairs = np;
     c.nbf = cache_nbf;
     c.total_nbf_tiles = total_nbf_tiles;
     c.total_cell_tiles = total_cell_tiles;
+    c.cache_gen = cur_cache_gen;
     c.lru_tick = ++g_proj_parent_lru_clock;
     c.parents.resize(nb);
     c.subs.resize(nb);
+    c.parent_ids.resize(nb);
+    c.sub_ids.resize(nb);
     c.sub_dims.resize(nb * 3u);
     c.par_dims.resize(nb * 3u);
-    c.sub_le0.resize(nb);
+    c.sub_le.resize(nb * 3u);
+    c.par_le.resize(nb * 3u);
+    c.sub_cw.resize(nb * 3u);
+    c.par_cw.resize(nb * 3u);
     c.d_child.resize(nb);
     c.d_parent.resize(nb);
     for (std::size_t i = 0; i < nb; ++i) {
       c.parents[i] = Parents[i];
       c.subs[i] = Subgrids[i];
-      c.sub_le0[i] = Subgrids[i]->GetGridLeftEdge(0);
+      c.parent_ids[i] = Parents[i]->GetGridInstanceID();
+      c.sub_ids[i] = Subgrids[i]->GetGridInstanceID();
       c.d_child[i] = h_pairs[i].d_child;
       c.d_parent[i] = h_pairs[i].d_parent;
       for (int d = 0; d < 3; ++d) {
-        c.sub_dims[i * 3u + static_cast<std::size_t>(d)] = Subgrids[i]->GetGridDimension(d);
-        c.par_dims[i * 3u + static_cast<std::size_t>(d)] = Parents[i]->GetGridDimension(d);
+        const std::size_t idx3 = i * 3u + static_cast<std::size_t>(d);
+        c.sub_dims[idx3] = Subgrids[i]->GetGridDimension(d);
+        c.par_dims[idx3] = Parents[i]->GetGridDimension(d);
+        c.sub_le[idx3] = Subgrids[i]->GetGridLeftEdge(d);
+        c.par_le[idx3] = Parents[i]->GetGridLeftEdge(d);
+        c.sub_cw[idx3] = Subgrids[i]->GetCellWidthSafe(d);
+        c.par_cw[idx3] = Parents[i]->GetCellWidthSafe(d);
       }
     }
     std::memcpy(c.ref_ft, cache_ft, static_cast<std::size_t>(cache_nbf) * sizeof(int));
@@ -439,11 +496,14 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   // tile-offset rebuild, and StagingPack H2D when all (parent, subgrid) pairs and device slabs
   // are unchanged within the current RebuildHierarchy epoch.
   const int dev = enzo::target::target_device();
+  const int sub_lvl = (Subgrids[0] != NULL) ? Subgrids[0]->GetLevel() : -1;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(sub_lvl);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kProjParentCacheSlots);
   int cache_slot = -1;
-  for (int k = 0; k < kProjParentCacheSlots; ++k) {
+  for (int k = 0; k < active_slots; ++k) {
     const ProjParentLevelCache &cand = g_proj_parent_cache[k];
-    if (cand.valid && cand.dev == dev && cand.npairs == npairs && !cand.parents.empty() &&
-        cand.parents[0] == Parents[0] && cand.subs[0] == Subgrids[0]) {
+    if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.npairs == npairs &&
+        !cand.parents.empty() && cand.parents[0] == Parents[0] && cand.subs[0] == Subgrids[0]) {
       cache_slot = k;
       break;
     }
@@ -456,23 +516,32 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       grid *par = Parents[idx];
       grid *sub = Subgrids[idx];
       if (par != c.parents[i] || sub != c.subs[i] || par == NULL || sub == NULL ||
+          par->GetGridInstanceID() != c.parent_ids[i] || sub->GetGridInstanceID() != c.sub_ids[i] ||
           par->CommunicationMethodShouldExit(sub) || sub->ProcessorNumber != MyProcessorNumber ||
           par->ProcessorNumber != MyProcessorNumber || sub->NumberOfBaryonFields != c.nbf ||
-          sub->GridLeftEdge[0] != c.sub_le0[i] ||
+          sub->GridLeftEdge[0] != c.sub_le[i * 3u + 0u] ||
+          sub->GridLeftEdge[1] != c.sub_le[i * 3u + 1u] ||
+          sub->GridLeftEdge[2] != c.sub_le[i * 3u + 2u] ||
+          par->GridLeftEdge[0] != c.par_le[i * 3u + 0u] ||
+          par->GridLeftEdge[1] != c.par_le[i * 3u + 1u] ||
+          par->GridLeftEdge[2] != c.par_le[i * 3u + 2u] ||
+          sub->GetCellWidthSafe(0) != c.sub_cw[i * 3u + 0u] ||
+          sub->GetCellWidthSafe(1) != c.sub_cw[i * 3u + 1u] ||
+          sub->GetCellWidthSafe(2) != c.sub_cw[i * 3u + 2u] ||
+          par->GetCellWidthSafe(0) != c.par_cw[i * 3u + 0u] ||
+          par->GetCellWidthSafe(1) != c.par_cw[i * 3u + 1u] ||
+          par->GetCellWidthSafe(2) != c.par_cw[i * 3u + 2u] ||
           sub->GridDimension[0] != c.sub_dims[i * 3u + 0u] ||
           sub->GridDimension[1] != c.sub_dims[i * 3u + 1u] ||
           sub->GridDimension[2] != c.sub_dims[i * 3u + 2u] ||
           par->GridDimension[0] != c.par_dims[i * 3u + 0u] ||
           par->GridDimension[1] != c.par_dims[i * 3u + 1u] ||
-          par->GridDimension[2] != c.par_dims[i * 3u + 2u]) {
+          par->GridDimension[2] != c.par_dims[i * 3u + 2u] ||
+          (c.nbf > 0 && std::memcmp(sub->FieldType, c.ref_ft,
+                                    static_cast<std::size_t>(c.nbf) * sizeof(int)) != 0)) {
         hit = false;
         break;
       }
-    }
-    if (hit && c.nbf > 0 &&
-        std::memcmp(Subgrids[0]->FieldType, c.ref_ft,
-                    static_cast<std::size_t>(c.nbf) * sizeof(int)) != 0) {
-      hit = false;
     }
     if (hit) {
       grid *prev_par = nullptr;

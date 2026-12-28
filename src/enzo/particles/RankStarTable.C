@@ -119,7 +119,9 @@ void RankStarTable::clear() noexcept {
   last_grid_layout_epoch_ = 0u;
   std::fill_n(last_synced_level_epoch_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
   std::fill_n(last_clean_new_star_gen_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
+  std::fill_n(last_clean_mutation_gen_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
   std::fill_n(last_clean_star_dirty_gen_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
+  std::fill_n(level_has_unborn_scan_pending_, MAX_DEPTH_OF_HIERARCHY, false);
   initial_discovery_done_ = false;
   global_summary_dirty_ = true;
 }
@@ -600,6 +602,8 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
         if (any_cand == 0) {
           if (any_unborn == 0) {
             g->ClearNewStarScanDirty();
+          } else if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+            level_has_unborn_scan_pending_[level] = true;
           }
           g->ClearStarParticlesDirty();
           return SUCCESS;
@@ -618,6 +622,8 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
       if (cand_local_idx.empty()) {
         if (!has_unborn) {
           g->ClearNewStarScanDirty();
+        } else if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+          level_has_unborn_scan_pending_[level] = true;
         }
         g->ClearStarParticlesDirty();
         return SUCCESS;
@@ -753,6 +759,8 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
   }
   if (!has_unborn) {
     g->ClearNewStarScanDirty();
+  } else if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+    level_has_unborn_scan_pending_[level] = true;
   }
   g->ClearStarParticlesDirty();
   return SUCCESS;
@@ -1236,11 +1244,12 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
 
   if (store_ok && num_local_grids_ == static_cast<int>(local_grids_.size())) {
     const std::uint64_t cur_ns_gen = grid::NewStarScanDirtyGen();
+    const std::uint64_t cur_mut_gen = grid::NewStarMutationGen();
     const std::uint64_t cur_sp_gen = grid::StarParticlesDirtyGen();
     const int min_l = std::max(0, min_level);
     for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       if (last_clean_new_star_gen_[l] == cur_ns_gen &&
-          last_clean_star_dirty_gen_[l] == cur_sp_gen) {
+          last_clean_star_dirty_gen_[l] == cur_sp_gen && !level_has_unborn_scan_pending_[l]) {
         continue;
       }
       const int gbeg = store.level_first_grid(l);
@@ -1261,7 +1270,9 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         }
       }
       last_clean_new_star_gen_[l] = cur_ns_gen;
+      last_clean_mutation_gen_[l] = cur_mut_gen;
       last_clean_star_dirty_gen_[l] = cur_sp_gen;
+      level_has_unborn_scan_pending_[l] = false;
     }
     // Fallback linked-list traversal when RankParticleStore is uninitialized or unsized.
   } else {
@@ -1430,13 +1441,27 @@ void RankStarTable::migrate_with_particles(
     }
   }
 
+  // Check whether any pre-migration level >= min_level still has pending unscanned/unborn
+  // star particles (e.g., from restart or mid-step star creation before discovery).
+  const int min_l_pre = std::max(0, min_level);
+  const std::uint64_t cur_mut_gen_pre = grid::NewStarMutationGen();
+  bool any_pending_new_star_scan = false;
+  for (int l = min_l_pre; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (level_has_unborn_scan_pending_[l] || last_clean_mutation_gen_[l] != cur_mut_gen_pre) {
+      any_pending_new_star_scan = true;
+      break;
+    }
+  }
+
 #ifdef USE_MPI
-  // Step 2: Single 3-flag MPI_Allreduce skips NBX exchanges for globally empty channels.
+  // Step 2: Single 4-flag MPI_Allreduce skips NBX exchanges for globally empty channels
+  // and propagates pending unscanned/unborn star state across ranks.
   if (do_mpi_exchange && NumberOfProcessors > 1) {
-    int loc_flags[3] = {peer_sends.empty() ? 0 : 1, peer_overflow_sends.empty() ? 0 : 1,
-                        peer_indiv_sends.empty() ? 0 : 1};
-    int glb_flags[3] = {loc_flags[0], loc_flags[1], loc_flags[2]};
-    MPI_Allreduce(loc_flags, glb_flags, 3, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    int loc_flags[4] = {peer_sends.empty() ? 0 : 1, peer_overflow_sends.empty() ? 0 : 1,
+                        peer_indiv_sends.empty() ? 0 : 1, any_pending_new_star_scan ? 1 : 0};
+    int glb_flags[4] = {loc_flags[0], loc_flags[1], loc_flags[2], loc_flags[3]};
+    MPI_Allreduce(loc_flags, glb_flags, 4, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    any_pending_new_star_scan = (glb_flags[3] != 0);
 
     std::vector<StarRecordPOD> recvd;
     if (glb_flags[0] != 0) {
@@ -1573,20 +1598,26 @@ void RankStarTable::migrate_with_particles(
   rebuild_csr_partition(nullptr);
 
   // Migrated grids at levels >= min_level only hold particles rebinned from already-discovered
-  // grids; clear constructor-initialized NewStarScanDirty/StarParticlesDirty flags so the next
-  // discover_and_sync_local does not re-scan millions of particles or trigger Particle D2H.
+  // grids; clear constructor-initialized NewStarScanDirty/StarParticlesDirty flags ONLY when
+  // no level >= min_level had unscanned/unborn stars pending before migration.
   if (initial_discovery_done_ && store.is_initialized() &&
       num_local_grids_ == static_cast<int>(local_grids_.size())) {
     const int min_l = std::max(0, min_level);
-    for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-      const int gbeg = store.level_first_grid(l);
-      const int gend = store.level_first_grid(l + 1);
-      for (int gi = gbeg; gi < gend; ++gi) {
-        grid *g = local_grids_[static_cast<std::size_t>(gi)];
-        if (g != nullptr) {
-          g->ClearNewStarScanDirty();
-          g->ClearStarParticlesDirty();
+    if (!any_pending_new_star_scan) {
+      for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        const int gbeg = store.level_first_grid(l);
+        const int gend = store.level_first_grid(l + 1);
+        for (int gi = gbeg; gi < gend; ++gi) {
+          grid *g = local_grids_[static_cast<std::size_t>(gi)];
+          if (g != nullptr) {
+            g->ClearNewStarScanDirty();
+            g->ClearStarParticlesDirty();
+          }
         }
+      }
+    } else {
+      for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        level_has_unborn_scan_pending_[l] = true;
       }
     }
   }

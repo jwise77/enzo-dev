@@ -313,7 +313,7 @@ grid::grid() {
   NumberOfStars = 0;
   NewStarScanDirty = false;
   StarParticlesDirty = false;
-  MarkNewStarScanDirty();
+  MarkNewStarScanDirtyFromCtor();
   MarkStarParticlesDirty();
   HasNewParticlesForIndex = false;
   RecordedNumberOfParticles = 0;

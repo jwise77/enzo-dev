@@ -1416,8 +1416,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
        coarser levels <= `level`). */
     enzo::mpi::invalidate_level_neighborhood_plans(0);
   }
-  // Invalidate cached GPU command graphs so recycled device pool slabs never alias stale handles.
+  // Invalidate cached GPU command graphs and level epoch VRAM caches for rebuilt
+  // levels >= level, and proactively release VRAM slabs on rebuilt/derefined levels > level.
   enzo::graph::invalidate_all_graph_caches();
+  enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
+  if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
+    enzo::device_pool::evict_registered_vram_caches_from_level(level + 1);
+  }
   ReportMemoryUsage("Rebuild pos 4");
   TIMER_STOP("RebuildHierarchy");
   LCAPERF_STOP("RebuildHierarchy");

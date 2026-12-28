@@ -686,7 +686,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   } else {
     const bool skip_non_ion_ms2 = enzo::rt::g_last_moray_step_ionizing_only;
     enzo::rt::g_last_moray_step_ionizing_only = false;
-    static std::vector<RTFinalizeSlimDesc> slim_descs;
+    thread_local std::vector<RTFinalizeSlimDesc> slim_descs;
     slim_descs.resize(ng);
     const RTFinalizeGridDesc *const src_arr = descs.data();
     RTFinalizeSlimDesc *const dst_arr = slim_descs.data();

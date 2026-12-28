@@ -667,15 +667,19 @@ LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, Hiera
   }
 #endif
   if (cache_hit) {
-    if (any_ptr_changed && entry.plan.dev_cache != nullptr) {
-      delete entry.plan.dev_cache;
-      entry.plan.dev_cache = nullptr;
+    if (any_ptr_changed) {
+      ++entry.plan.rebind_generation;
+      if (entry.plan.dev_cache != nullptr) {
+        delete entry.plan.dev_cache;
+        entry.plan.dev_cache = nullptr;
+      }
     }
     return entry.plan;
   }
 
   // Step 3: Rebuild potential exchange plan and snapshot its ABA-safe fingerprint.
   BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan, use_gpu);
+  ++entry.plan.rebind_generation;
   entry.valid = (MetaData != nullptr && Grids != nullptr && SiblingList != nullptr &&
                  NumberOfGrids > 0 && MetaData->TopGridRank == 3);
   entry.num_grids = NumberOfGrids;
@@ -717,6 +721,15 @@ LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
                                                                     TopGridData *MetaData) {
   return GetCachedLevelPotentialExchangePlan(level, Grids, NumberOfGrids, SiblingList, MetaData,
                                              /*use_gpu=*/false);
+}
+
+std::uint64_t GetCachedLevelPotentialRebindGeneration(int level, bool use_gpu) noexcept {
+  if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
+    return 0u;
+  }
+  const int mode_slot = use_gpu ? 1 : 0;
+  const CachedPotPlan &entry = g_cached_pot_plans[mode_slot][level];
+  return entry.valid ? entry.plan.rebind_generation : 0u;
 }
 
 /*

@@ -87,6 +87,7 @@ struct LevelPotentialExchangePlan {
   struct DeviceCache;
 
   int global_xrank_overlaps = 0;
+  std::uint64_t rebind_generation = 0;
   std::vector<PotDestDesc> local_dests;
   std::vector<grid *> local_dest_grids;
   std::vector<PotOverlapDesc> local_overlaps;
@@ -217,6 +218,8 @@ LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, Hiera
                                                                 SiblingGridList *SiblingList,
                                                                 TopGridData *MetaData,
                                                                 bool use_gpu);
+
+std::uint64_t GetCachedLevelPotentialRebindGeneration(int level, bool use_gpu) noexcept;
 
 LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
                                                                     HierarchyEntry *Grids[],

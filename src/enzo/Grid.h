@@ -287,6 +287,7 @@ class grid {
   bool NewStarScanDirty;
   bool StarParticlesDirty;
   inline static std::atomic<std::uint64_t> NewStarScanDirtyGen_{1};
+  inline static std::atomic<std::uint64_t> NewStarMutationGen_{1};
   inline static std::atomic<std::uint64_t> StarParticlesDirtyGen_{1};
   bool HasNewParticlesForIndex;
   int RecordedNumberOfParticles;
@@ -550,7 +551,7 @@ class grid {
   std::uint64_t GetGridInstanceID(void) const noexcept { return GridInstanceID_; };
 
   /* Return, set level of this grid */
-  int GetLevel() { return GridLevel; };
+  int GetLevel() const noexcept { return GridLevel; };
   // Set the AMR refinement level (0 = root); returns FAIL if level < 0 without modifying state.
   int SetLevel(int level) {
     if (level >= 0) {
@@ -1623,11 +1624,21 @@ iveParticles;
   static std::uint64_t NewStarScanDirtyGen() noexcept {
     return NewStarScanDirtyGen_.load(std::memory_order_relaxed);
   }
+  static std::uint64_t NewStarMutationGen() noexcept {
+    return NewStarMutationGen_.load(std::memory_order_relaxed);
+  }
   static std::uint64_t StarParticlesDirtyGen() noexcept {
     return StarParticlesDirtyGen_.load(std::memory_order_relaxed);
   }
   bool ReturnNewStarScanDirty() const noexcept { return NewStarScanDirty; };
   void MarkNewStarScanDirty() noexcept {
+    NewStarMutationGen_.fetch_add(1, std::memory_order_relaxed);
+    if (!NewStarScanDirty) {
+      NewStarScanDirty = true;
+      NewStarScanDirtyGen_.fetch_add(1, std::memory_order_relaxed);
+    }
+  };
+  void MarkNewStarScanDirtyFromCtor() noexcept {
     if (!NewStarScanDirty) {
       NewStarScanDirty = true;
       NewStarScanDirtyGen_.fetch_add(1, std::memory_order_relaxed);

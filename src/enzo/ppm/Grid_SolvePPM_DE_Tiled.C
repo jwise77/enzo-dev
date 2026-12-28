@@ -1831,7 +1831,6 @@ struct ENZO_CACHELINE_ALIGNED CpuDiffLineScratch {
 // Device-staged metadata pointers, active-subbox tile plans, and pooled 3D workspaces.
 struct PpmGpuDeviceContext {
   enzo::staging::StagingPack meta_pack;
-  enzo::staging::Slice<std::int32_t> sl_err{};
   enzo::staging::Slice<std::int32_t> sl_fb{};
   PpmSweepTilePlan &tiles;
   explicit PpmGpuDeviceContext(PpmSweepTilePlan &t) noexcept : tiles(t) { tiles.clear_slots(); }
@@ -2787,8 +2786,11 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
 struct PpmStaticMetaCache {
   bool valid = false;
   int dev = -1;
+  int level = -1;
   int ixyz = -1;
+  std::uint64_t cache_gen = 0;
   const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
   std::uint64_t last_use = 0;
   int ng = 0;
   std::size_t total_cells = 0;
@@ -2809,6 +2811,7 @@ struct PpmStaticMetaCache {
   std::size_t *d_subface_offs[MAX_DIMENSION] = {};
   const std::int32_t *d_tiles[15] = {};
   std::int32_t tile_ntiles[15] = {};
+  std::vector<std::uint64_t> grid_ids;
   std::vector<int> grid_geom;  // per grid: dims[3], start[3], end[3], uniform_dx[3]
   std::vector<Real> cw_all;
   std::vector<int> colnum_all;
@@ -2820,7 +2823,7 @@ static PpmStaticMetaCache g_ppm_static_cache[kPpmStaticCacheSlots];
 static std::uint64_t g_ppm_static_lru_clock = 0;
 
 // Persistent grow-only pinned host + device staging buffer for per-call dynamic PPM
-// metadata (descs, err, fb, base_sp, subfaces) on static-cache hits, eliminating per-call
+// metadata (descs, fb, base_sp, subfaces) on static-cache hits, eliminating per-call
 // StagingPack host/device pool alloc/free mutex locks across 8k+ substeps.
 struct PpmDynamicMetaBuf {
   int dev = -1;
@@ -2830,8 +2833,64 @@ struct PpmDynamicMetaBuf {
   // Intentionally no static-destructor device_pool free at process exit.
 };
 
+static PpmDynamicMetaBuf g_ppm_dyn_meta;
+static enzo::device_pool::MappedDeviceErrorFlag g_ppm_err_flag;
+static int g_ppm_err_calls = 0;
+static bool g_ppm_cache_hooks_registered = false;
+
+void flush_ppm_deferred_gpu_error() {
+  if (g_ppm_err_calls <= 0 && !g_ppm_err_flag.is_zero_copy()) {
+    return;
+  }
+  g_ppm_err_calls = 0;
+  const std::int32_t gpu_err = g_ppm_err_flag.read_and_clear();
+  if (gpu_err != 0) {
+    ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);
+  }
+}
+
+void evict_ppm_vram_caches_from_level(int min_level) noexcept {
+  for (int si = 0; si < kPpmStaticCacheSlots; ++si) {
+    PpmStaticMetaCache &c = g_ppm_static_cache[si];
+    if (c.level >= min_level || c.level < 0) {
+      if (c.d_static != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_static, c.static_bytes);
+        c.d_static = nullptr;
+        c.static_bytes = 0;
+      }
+      c.valid = false;
+    }
+  }
+}
+
+void evict_ppm_vram_caches() noexcept {
+  evict_ppm_vram_caches_from_level(0);
+  const bool um = enzo::target::unified_memory_compiled();
+  if (g_ppm_dyn_meta.d_buf != nullptr && !um && g_ppm_dyn_meta.d_buf != g_ppm_dyn_meta.h_buf) {
+    enzo::device_pool::free_device_slab(g_ppm_dyn_meta.d_buf, g_ppm_dyn_meta.cap_bytes);
+  }
+  if (g_ppm_dyn_meta.h_buf != nullptr) {
+    enzo::device_pool::free_host_slab(g_ppm_dyn_meta.h_buf, g_ppm_dyn_meta.cap_bytes);
+  }
+  g_ppm_dyn_meta.h_buf = nullptr;
+  g_ppm_dyn_meta.d_buf = nullptr;
+  g_ppm_dyn_meta.cap_bytes = 0;
+  g_ppm_dyn_meta.dev = -1;
+  g_ppm_err_flag.release();
+  g_ppm_err_calls = 0;
+}
+
+void ensure_ppm_cache_hooks_registered() {
+  if (!g_ppm_cache_hooks_registered) {
+    g_ppm_cache_hooks_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(&evict_ppm_vram_caches);
+    enzo::device_pool::register_vram_cache_level_evictor(&evict_ppm_vram_caches_from_level);
+    enzo::device_pool::register_deferred_gpu_error_flusher(&flush_ppm_deferred_gpu_error);
+  }
+}
+
 void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx) {
-  static PpmDynamicMetaBuf s_dyn;
+  PpmDynamicMetaBuf &s_dyn = g_ppm_dyn_meta;
   const auto &h_descs = plan.h_descs;
   const auto &h_subfaces = plan.h_subfaces;
   const enzo::ppm::PpmSweepParams &base_sp = plan.base_sp;
@@ -2840,9 +2899,6 @@ void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDevic
   const std::size_t o_descs = off;
   const std::size_t b_descs = h_descs.size() * sizeof(enzo::ppm::PpmGridDesc);
   off = enzo::staging::align128(off + b_descs);
-
-  const std::size_t o_err = off;
-  off = enzo::staging::align128(off + sizeof(std::int32_t));
 
   const std::size_t o_fb = off;
   off = enzo::staging::align128(off + sizeof(std::int32_t));
@@ -2885,7 +2941,6 @@ void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDevic
   if (b_descs > 0) {
     std::memcpy(hb + o_descs, h_descs.data(), b_descs);
   }
-  *reinterpret_cast<std::int32_t *>(hb + o_err) = 0;
   *reinterpret_cast<std::int32_t *>(hb + o_fb) = 0;
   std::memcpy(hb + o_sp, &base_sp, sizeof(enzo::ppm::PpmSweepParams));
   for (int d = 0; d < MAX_DIMENSION; ++d) {
@@ -2900,7 +2955,6 @@ void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDevic
 
   auto *db = static_cast<char *>(s_dyn.d_buf);
   ctx.d_descs = reinterpret_cast<enzo::ppm::PpmGridDesc *>(db + o_descs);
-  ctx.d_err_flag = reinterpret_cast<std::int32_t *>(db + o_err);
   ctx.d_fb_flag_base = reinterpret_cast<std::int32_t *>(db + o_fb);
   ctx.h_fb_pinned = reinterpret_cast<std::int32_t *>(hb + o_fb);
   ctx.d_base_sp = reinterpret_cast<enzo::ppm::PpmSweepParams *>(db + o_sp);
@@ -2929,6 +2983,11 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
 
   const int dev = enzo::target::target_device();
   const grid *first_grid = (!plan.active_grids.empty()) ? plan.active_grids[0] : nullptr;
+  const int cur_level = (first_grid != nullptr) ? first_grid->GetLevel() : -1;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(cur_level);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kPpmStaticCacheSlots);
+  const std::uint64_t first_grid_id =
+      (first_grid != nullptr) ? first_grid->GetGridInstanceID() : 0u;
   const bool can_use_static_cache = (first_grid != nullptr && ixyz >= 0 && ixyz < MAX_DIMENSION);
 
   // Check associative LRU persistent VRAM static-plan cache before recomputing tile prefix sums.
@@ -2937,17 +2996,18 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   if (can_use_static_cache) {
     std::uint64_t oldest_use = ~std::uint64_t(0);
     int evict_slot = 0;
-    for (int si = 0; si < kPpmStaticCacheSlots; ++si) {
+    for (int si = 0; si < active_slots; ++si) {
       const PpmStaticMetaCache &cand = g_ppm_static_cache[si];
-      if (!cand.valid) {
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
         evict_slot = si;
         oldest_use = 0;
       } else if (cand.last_use < oldest_use) {
         oldest_use = cand.last_use;
         evict_slot = si;
       }
-      if (cand.valid && cand.dev == dev && cand.ixyz == ixyz && cand.first_grid == first_grid &&
-          cand.ng == ng && cand.total_cells == total_cells) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.ixyz == ixyz &&
+          cand.first_grid == first_grid && cand.first_grid_id == first_grid_id && cand.ng == ng &&
+          cand.total_cells == total_cells) {
         target_slot = si;
         break;
       }
@@ -2957,10 +3017,12 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
     }
 
     PpmStaticMetaCache &c = g_ppm_static_cache[target_slot];
-    bool hit = (c.valid && c.dev == dev && c.ixyz == ixyz && c.first_grid == first_grid &&
-                c.ng == ng && c.total_cells == total_cells && c.max_rank == max_rank &&
+    bool hit = (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.ixyz == ixyz &&
+                c.first_grid == first_grid && c.first_grid_id == first_grid_id && c.ng == ng &&
+                c.total_cells == total_cells && c.max_rank == max_rank &&
                 c.max_ncolors == max_ncolors && c.ppm_diffusion == base_sp.ppm_diffusion &&
                 c.cons_rec == base_sp.cons_rec && c.dual_energy == base_sp.dual_energy &&
+                c.grid_ids.size() == static_cast<std::size_t>(ng) &&
                 c.cw_all.size() == h_cw_all.size() && c.colnum_all.size() == h_colnum_all.size());
     for (int d = 0; d < MAX_DIMENSION && hit; ++d) {
       if (c.any_active_dir[d] != any_active_dir[d] ||
@@ -2970,8 +3032,13 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
     }
     if (hit) {
       for (int g = 0; g < ng; ++g) {
-        const PpmGridDesc &gd = h_descs[static_cast<std::size_t>(g)];
-        const int *cg = &c.grid_geom[static_cast<std::size_t>(g) * 12u];
+        const std::size_t gu = static_cast<std::size_t>(g);
+        if (plan.active_grids[gu]->GetGridInstanceID() != c.grid_ids[gu]) {
+          hit = false;
+          break;
+        }
+        const PpmGridDesc &gd = h_descs[gu];
+        const int *cg = &c.grid_geom[gu * 12u];
         if (cg[0] != gd.dims[0] || cg[1] != gd.dims[1] || cg[2] != gd.dims[2] ||
             cg[3] != gd.start[0] || cg[4] != gd.start[1] || cg[5] != gd.start[2] ||
             cg[6] != gd.end[0] || cg[7] != gd.end[1] || cg[8] != gd.end[2] ||
@@ -3100,7 +3167,10 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       }
       ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(spack); });
       const std::size_t sbytes = spack.total_bytes();
-      if (sbytes > 0 && sbytes <= std::size_t(64) * 1024u * 1024u) {
+      const std::size_t ppm_budget =
+          enzo::device_pool::vram_cache_budget_bytes(0.03, std::size_t(64) * 1024u * 1024u);
+      if (sbytes > 0 && ppm_budget > 0u && sbytes <= ppm_budget) {
+        ensure_ppm_cache_hooks_registered();
         spack.allocate();
         spack.copy_in(sl_offs, h_cell_offsets);
         spack.copy_in(sl_cw, h_cw_all);
@@ -3130,9 +3200,17 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         auto *sb = static_cast<char *>(d_stat);
         c.valid = true;
         c.dev = dev;
+        c.level = cur_level;
         c.ixyz = ixyz;
+        c.cache_gen = cur_cache_gen;
         c.first_grid = first_grid;
+        c.first_grid_id = first_grid_id;
         c.last_use = ++g_ppm_static_lru_clock;
+        c.grid_ids.resize(static_cast<std::size_t>(ng));
+        for (int g = 0; g < ng; ++g) {
+          c.grid_ids[static_cast<std::size_t>(g)] =
+              plan.active_grids[static_cast<std::size_t>(g)]->GetGridInstanceID();
+        }
         c.ng = ng;
         c.total_cells = total_cells;
         c.max_rank = max_rank;
@@ -3210,7 +3288,6 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       const auto sl_offs = meta_pack.reserve(h_cell_offsets);
       const auto sl_cw = meta_pack.reserve(h_cw_all);
       const auto sl_col = meta_pack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
-      ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
       ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
       const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
       enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
@@ -3231,7 +3308,6 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       } else {
         meta_pack.zero_in(sl_col);
       }
-      meta_pack.zero_in(ctx.sl_err);
       meta_pack.zero_in(ctx.sl_fb);
       meta_pack.copy_in_scalar(sl_sp, base_sp);
       for (int d = 0; d < MAX_DIMENSION; ++d) {
@@ -3247,7 +3323,6 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
       ctx.d_offs = meta_pack.device_ptr(sl_offs);
       ctx.d_cw = meta_pack.device_ptr(sl_cw);
       ctx.d_colnum = meta_pack.device_ptr(sl_col);
-      ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
       ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
       ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
       for (int d = 0; d < MAX_DIMENSION; ++d) {
@@ -4077,7 +4152,7 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
                                                     cell, dir, i_s, is, ie, s_dir);
         });
   }
-  return run_fb_stage;
+  return run_fb_stage || device_gated_fb;
 }
 
 // GPU Sweep Stage 4: Fused upwind passive-colour reconstruction + flux evaluation (and multi-chunk
@@ -4942,19 +5017,16 @@ void launch_ppm_gpu_post_s4_hll_fixup(const PpmBatchHostPlan &plan, PpmGpuDevice
       });
 }
 
-// Persistent device-resident sticky error flag shared across PPM sub-batches so small
-// subcycles skip per-call 4-byte D2H roundtrips while still checking errors every 16 calls.
+// Persistent zero-copy host-mapped (or fallback pooled device) sticky error flag shared across
+// PPM sub-batches; flushes any pending error before switching devices so no error is lost.
 std::int32_t *get_ppm_sticky_err_device() {
-  static std::int32_t *s_d_err = nullptr;
-  static int s_err_dev = -1;
+  ensure_ppm_cache_hooks_registered();
   const int dev = enzo::target::target_device();
-  if (s_d_err == nullptr || s_err_dev != dev) {
-    s_d_err =
-        static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
-    enzo::device_pool::zero_device_slab(s_d_err, sizeof(std::int32_t));
-    s_err_dev = dev;
+  if (g_ppm_err_flag.device_ptr() != nullptr && g_ppm_err_flag.dev != dev) {
+    flush_ppm_deferred_gpu_error();
   }
-  return s_d_err;
+  g_ppm_err_flag.ensure(dev);
+  return g_ppm_err_flag.device_ptr();
 }
 
 // Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch
@@ -5034,21 +5106,10 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
 
   release_ppm_gpu_workspaces(ctx);
 
-  static int s_ppm_err_calls = 0;
-  ++s_ppm_err_calls;
-  if (s_ppm_err_calls >= 16 || plan.total_cells >= std::size_t(16777216)) {
-    s_ppm_err_calls = 0;
-    std::int32_t gpu_err = 0;
-    if (enzo::target::unified_memory_compiled()) {
-      gpu_err = *ctx.d_err_flag;
-    } else {
-      enzo::device_pool::memcpy_d2h(&gpu_err, ctx.d_err_flag, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
-    if (gpu_err != 0) {
-      enzo::device_pool::zero_device_slab(ctx.d_err_flag, sizeof(std::int32_t));
-      ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);
-    }
+  ++g_ppm_err_calls;
+  if (g_ppm_err_flag.is_zero_copy() || !enzo::device_pool::in_deferred_gpu_error_window() ||
+      g_ppm_err_calls >= 16 || plan.total_cells >= std::size_t(16777216)) {
+    flush_ppm_deferred_gpu_error();
   }
   return SUCCESS;
 }

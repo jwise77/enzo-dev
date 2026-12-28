@@ -112,6 +112,7 @@ struct MGPersistentCtrl {
   const Real *rhs_c_override = nullptr;
   PotDestDesc *pot_dests = nullptr;
   PotOverlapDesc *pot_overlaps = nullptr;
+  int *d_unconv_ext = nullptr;
 };
 
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
@@ -1085,6 +1086,9 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
   }
   if (!converged && tid == 0) {
     mg_atomic_store_i32(&d_ctrl->unconverged, 1);
+    if (d_ctrl->d_unconv_ext != nullptr) {
+      mg_atomic_store_i32(d_ctrl->d_unconv_ext, 1);
+    }
   }
 }
 

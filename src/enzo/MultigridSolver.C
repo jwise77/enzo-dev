@@ -863,6 +863,298 @@ int QueryPersistentMultigridTeams() noexcept {
 #endif
 }
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
+    !defined(GRAVITY_6S)
+namespace {
+
+constexpr int kPersistentMGLightTPB = 1024;
+
+// Per-level persistent VRAM cache for single-launch cooperative Schwarz multigrid:
+// reuses MGDevicePatchDesc pyramids, FastDiv32 multipliers, LPT team bins, PotDest/Overlap
+// descriptors, and pyramid workspace across substeps within the same RebuildHierarchy epoch.
+struct PersistentMGLevelCache {
+  bool valid = false;
+  int dev = -1;
+  int num_patches = 0;
+  int max_iter = 0;
+  int num_pot_dests = 0;
+  int num_pot_overlaps = 0;
+  int max_pot_shell = 0;
+  bool has_rhs_scales = false;
+  int n_persist = 0;
+  int cached_outer_launches = 1;
+  bool cached_skip_last_shell = false;
+  int calls_since_unconv_check = 0;
+  std::uint64_t cache_gen = 0;
+  std::uint64_t lvl_epoch = 0;
+  std::uint64_t pot_rebind_gen = 0;
+  const void *pot_dests_ptr = nullptr;
+  const void *pot_overlaps_ptr = nullptr;
+  void *d_slab = nullptr;
+  std::size_t slab_bytes = 0;
+  void *d_meta = nullptr;
+  std::size_t meta_bytes = 0;
+  MGPersistentCtrl *d_ctrl = nullptr;
+  std::size_t rhs_sc_off = 0;
+  std::size_t unconv_off = 0;
+  std::vector<Real *> d_rhs;
+  std::vector<Real *> d_sol;
+  std::vector<const Real *> d_gmf;
+  std::vector<int> rhs_sz;
+  std::vector<Real> base_c;
+  std::vector<int> dims;
+  std::vector<Real> tols;
+  std::vector<PotDestDesc> pot_dests;
+  std::vector<PotOverlapDesc> pot_overlaps;
+};
+
+static PersistentMGLevelCache g_mg_level_cache[MAX_DEPTH_OF_HIERARCHY];
+static enzo::device_pool::MappedDeviceErrorFlag g_mg_unconv_flag;
+static bool g_mg_cache_hooks_registered = false;
+
+void flush_persistent_mg_error_slot(PersistentMGLevelCache &c) {
+  if (!c.valid || c.calls_since_unconv_check <= 0) {
+    c.calls_since_unconv_check = 0;
+    return;
+  }
+  c.calls_since_unconv_check = 0;
+  int light_unconv = 0;
+  if (g_mg_unconv_flag.device_ptr() != nullptr) {
+    light_unconv = static_cast<int>(g_mg_unconv_flag.read_and_clear());
+  } else if (enzo::target::unified_memory_compiled()) {
+    light_unconv = c.d_ctrl->unconverged;
+    if (light_unconv != 0) {
+      c.d_ctrl->unconverged = 0;
+    }
+  } else if (c.d_meta != nullptr) {
+    enzo::device_pool::memcpy_d2h(&light_unconv, static_cast<const char *>(c.d_meta) + c.unconv_off,
+                                  sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
+  }
+  if (light_unconv != 0) {
+    ENZO_VFAIL(
+        "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
+        c.max_iter);
+  }
+}
+
+void flush_all_persistent_mg_errors() {
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    flush_persistent_mg_error_slot(g_mg_level_cache[l]);
+  }
+}
+
+void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
+  const int start_l = std::max(0, min_level);
+  for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    PersistentMGLevelCache &c = g_mg_level_cache[l];
+    if (c.d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+      c.d_slab = nullptr;
+      c.slab_bytes = 0;
+    }
+    if (c.d_meta != nullptr) {
+      enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+      c.d_meta = nullptr;
+      c.meta_bytes = 0;
+    }
+    c.valid = false;
+    c.calls_since_unconv_check = 0;
+    c.d_ctrl = nullptr;
+  }
+}
+
+void evict_persistent_mg_vram_cache() noexcept {
+  evict_persistent_mg_vram_cache_from_level(0);
+  g_mg_unconv_flag.release();
+}
+
+void ensure_persistent_mg_cache_hooks_registered() {
+  if (!g_mg_cache_hooks_registered) {
+    g_mg_cache_hooks_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(&evict_persistent_mg_vram_cache);
+    enzo::device_pool::register_vram_cache_level_evictor(
+        &evict_persistent_mg_vram_cache_from_level);
+    enzo::device_pool::register_deferred_gpu_error_flusher(&flush_all_persistent_mg_errors);
+  }
+}
+
+bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cache_gen,
+                                 std::uint64_t cur_lvl_epoch, std::uint64_t cur_rebind_gen,
+                                 int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+                                 const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
+                                 int max_iter, int num_pot_iters,
+                                 const MGRhsScaleDesc *h_rhs_scales, const PotDestDesc *h_pot_dests,
+                                 int num_pot_dests, const PotOverlapDesc *h_pot_overlaps,
+                                 int num_pot_overlaps, int max_pot_shell,
+                                 bool skip_final_shell_copy) {
+  PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
+  bool hit = (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen &&
+              c.num_patches == num_patches && c.max_iter == max_iter &&
+              c.num_pot_dests == num_pot_dests && c.num_pot_overlaps == num_pot_overlaps &&
+              c.max_pot_shell == max_pot_shell && c.has_rhs_scales == (h_rhs_scales != nullptr));
+  bool gmf_changed = false;
+  if (hit) {
+    for (int p = 0; p < num_patches; ++p) {
+      const std::size_t pu = static_cast<std::size_t>(p);
+      if (c.d_rhs[pu] != d_RHS_in[p] || c.d_sol[pu] != d_Sol_in[p] || c.tols[pu] != tol_in[p] ||
+          c.dims[pu * 3u + 0u] != TopDims_in[p][0] || c.dims[pu * 3u + 1u] != TopDims_in[p][1] ||
+          c.dims[pu * 3u + 2u] != TopDims_in[p][2]) {
+        hit = false;
+        break;
+      }
+      if (h_rhs_scales != nullptr) {
+        if (c.rhs_sz[pu] != h_rhs_scales[p].sz) {
+          hit = false;
+          break;
+        }
+        if (c.d_gmf[pu] != h_rhs_scales[p].gmf) {
+          gmf_changed = true;
+        }
+      }
+    }
+  }
+  const bool fast_pot_plan_match =
+      (cur_lvl_epoch != 0u && cur_lvl_epoch == c.lvl_epoch && cur_rebind_gen != 0u &&
+       cur_rebind_gen == c.pot_rebind_gen && h_pot_dests == c.pot_dests_ptr &&
+       h_pot_overlaps == c.pot_overlaps_ptr);
+  if (hit && !fast_pot_plan_match && c.num_pot_dests > 0 &&
+      std::memcmp(c.pot_dests.data(), h_pot_dests,
+                  static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc)) != 0) {
+    hit = false;
+  }
+  if (hit && !fast_pot_plan_match && c.num_pot_overlaps > 0 &&
+      std::memcmp(c.pot_overlaps.data(), h_pot_overlaps,
+                  static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc)) != 0) {
+    hit = false;
+  }
+  if (!hit) {
+    return false;
+  }
+
+  Real rhs_scale_mult = Real(1.0);
+  if (h_rhs_scales != nullptr && num_patches > 0) {
+    const Real ratio_tol = (sizeof(Real) >= 8) ? Real(1.0e-12) : Real(1.0e-6);
+    bool uniform_ratio = (!gmf_changed && c.base_c[0] != Real(0.0));
+    const Real ratio = uniform_ratio ? (h_rhs_scales[0].c / c.base_c[0]) : Real(1.0);
+    if (uniform_ratio) {
+      for (int p = 0; p < num_patches; ++p) {
+        const Real pred = c.base_c[static_cast<std::size_t>(p)] * ratio;
+        const Real act = h_rhs_scales[p].c;
+        if (enzo::abs(pred - act) > ratio_tol * enzo::max(enzo::abs(act), Real(1.0e-30))) {
+          uniform_ratio = false;
+          break;
+        }
+      }
+    }
+    if (uniform_ratio) {
+      rhs_scale_mult = ratio;
+    } else {
+      const std::size_t sc_bytes = static_cast<std::size_t>(num_patches) * sizeof(MGRhsScaleDesc);
+      auto *d_sc = static_cast<char *>(c.d_meta) + c.rhs_sc_off;
+      if (enzo::target::unified_memory_compiled()) {
+        std::memcpy(d_sc, h_rhs_scales, sc_bytes);
+      } else {
+        enzo::device_pool::memcpy_h2d(d_sc, h_rhs_scales, sc_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+      }
+      for (int p = 0; p < num_patches; ++p) {
+        c.d_gmf[static_cast<std::size_t>(p)] = h_rhs_scales[p].gmf;
+        c.base_c[static_cast<std::size_t>(p)] = h_rhs_scales[p].c;
+      }
+    }
+  }
+  const int eff_outer = (c.num_pot_overlaps > 0) ? num_pot_iters : 1;
+  const int eff_skip = (c.num_pot_overlaps == 0 || skip_final_shell_copy) ? 1 : 0;
+  launch_mg_persistent_schwarz<kPersistentMGLightTPB>(c.d_ctrl, c.n_persist, eff_outer, eff_skip,
+                                                      kPersistentMGLightTPB, dev, rhs_scale_mult);
+  c.calls_since_unconv_check += 1;
+  if (g_mg_unconv_flag.is_zero_copy() || !enzo::device_pool::in_deferred_gpu_error_window() ||
+      c.calls_since_unconv_check >= 16) {
+    flush_persistent_mg_error_slot(c);
+  }
+  return true;
+}
+
+void store_persistent_mg_cache(
+    int cache_level, int dev, std::uint64_t cur_cache_gen, std::uint64_t cur_lvl_epoch,
+    std::uint64_t cur_rebind_gen, int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+    const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter,
+    const MGRhsScaleDesc *h_rhs_scales, const PotDestDesc *h_pot_dests, int num_pot_dests,
+    const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell, int n_persist,
+    int cached_outer_launches, bool cached_skip_last_shell, void *d_slab,
+    std::size_t total_slab_bytes, void *d_cached_meta, std::size_t cached_meta_bytes,
+    MGPersistentCtrl *d_ctrl, std::size_t rhs_sc_off, std::size_t unconv_off) {
+  ensure_persistent_mg_cache_hooks_registered();
+  PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
+  flush_persistent_mg_error_slot(c);
+  if (c.d_slab != nullptr) {
+    enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+  }
+  if (c.d_meta != nullptr) {
+    enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+  }
+  c.valid = true;
+  c.dev = dev;
+  c.num_patches = num_patches;
+  c.max_iter = max_iter;
+  c.num_pot_dests = num_pot_dests;
+  c.num_pot_overlaps = num_pot_overlaps;
+  c.max_pot_shell = max_pot_shell;
+  c.has_rhs_scales = (h_rhs_scales != nullptr);
+  c.n_persist = n_persist;
+  c.cached_outer_launches = cached_outer_launches;
+  c.cached_skip_last_shell = cached_skip_last_shell;
+  c.calls_since_unconv_check = 0;
+  c.cache_gen = cur_cache_gen;
+  c.lvl_epoch = cur_lvl_epoch;
+  c.pot_rebind_gen = cur_rebind_gen;
+  c.pot_dests_ptr = h_pot_dests;
+  c.pot_overlaps_ptr = h_pot_overlaps;
+  c.d_slab = d_slab;
+  c.slab_bytes = total_slab_bytes;
+  c.d_meta = d_cached_meta;
+  c.meta_bytes = cached_meta_bytes;
+  c.d_ctrl = d_ctrl;
+  c.rhs_sc_off = rhs_sc_off;
+  c.unconv_off = unconv_off;
+  c.d_rhs.assign(d_RHS_in, d_RHS_in + num_patches);
+  c.d_sol.assign(d_Sol_in, d_Sol_in + num_patches);
+  c.tols.assign(tol_in, tol_in + num_patches);
+  c.dims.resize(static_cast<std::size_t>(num_patches) * 3u);
+  for (int p = 0; p < num_patches; ++p) {
+    c.dims[static_cast<std::size_t>(p) * 3u + 0u] = TopDims_in[p][0];
+    c.dims[static_cast<std::size_t>(p) * 3u + 1u] = TopDims_in[p][1];
+    c.dims[static_cast<std::size_t>(p) * 3u + 2u] = TopDims_in[p][2];
+  }
+  if (h_rhs_scales != nullptr) {
+    c.d_gmf.resize(static_cast<std::size_t>(num_patches));
+    c.rhs_sz.resize(static_cast<std::size_t>(num_patches));
+    c.base_c.resize(static_cast<std::size_t>(num_patches));
+    for (int p = 0; p < num_patches; ++p) {
+      c.d_gmf[static_cast<std::size_t>(p)] = h_rhs_scales[p].gmf;
+      c.rhs_sz[static_cast<std::size_t>(p)] = h_rhs_scales[p].sz;
+      c.base_c[static_cast<std::size_t>(p)] = h_rhs_scales[p].c;
+    }
+  } else {
+    c.d_gmf.clear();
+    c.rhs_sz.clear();
+    c.base_c.clear();
+  }
+  if (num_pot_dests > 0 && h_pot_dests != nullptr) {
+    c.pot_dests.assign(h_pot_dests, h_pot_dests + num_pot_dests);
+  } else {
+    c.pot_dests.clear();
+  }
+  if (num_pot_overlaps > 0 && h_pot_overlaps != nullptr) {
+    c.pot_overlaps.assign(h_pot_overlaps, h_pot_overlaps + num_pot_overlaps);
+  } else {
+    c.pot_overlaps.clear();
+  }
+}
+
+}  // namespace
+#endif  // defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && ...
+
 // Purpose:
 //   Persistent GPU multigrid driver solving a batch of 3D Poisson patches in
 //   device memory, optionally fusing RHS scaling (rhs = gmf * c) and multi-iteration
@@ -948,49 +1240,17 @@ int MultigridSolverPersistentDevice(
   }
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
-  constexpr int kLightTPB = 1024;
+  constexpr int kLightTPB = kPersistentMGLightTPB;
   constexpr int kNormTeams = 32;
 
-  // Per-level persistent VRAM cache for single-launch cooperative Schwarz multigrid:
-  // reuses MGDevicePatchDesc pyramids, FastDiv32 multipliers, LPT team bins, PotDest/Overlap
-  // descriptors, and pyramid workspace across substeps within the same RebuildHierarchy epoch.
-  struct PersistentMGLevelCache {
-    bool valid = false;
-    int dev = -1;
-    int num_patches = 0;
-    int max_iter = 0;
-    int num_pot_dests = 0;
-    int num_pot_overlaps = 0;
-    int max_pot_shell = 0;
-    bool has_rhs_scales = false;
-    int n_persist = 0;
-    int cached_outer_launches = 1;
-    bool cached_skip_last_shell = false;
-    int calls_since_unconv_check = 0;
-    std::uint64_t lvl_epoch = 0;
-    const void *pot_dests_ptr = nullptr;
-    const void *pot_overlaps_ptr = nullptr;
-    void *d_slab = nullptr;
-    std::size_t slab_bytes = 0;
-    void *d_meta = nullptr;
-    std::size_t meta_bytes = 0;
-    MGPersistentCtrl *d_ctrl = nullptr;
-    std::size_t rhs_sc_off = 0;
-    std::size_t unconv_off = 0;
-    std::vector<Real *> d_rhs;
-    std::vector<Real *> d_sol;
-    std::vector<const Real *> d_gmf;
-    std::vector<int> rhs_sz;
-    std::vector<Real> base_c;
-    std::vector<int> dims;
-    std::vector<Real> tols;
-    std::vector<PotDestDesc> pot_dests;
-    std::vector<PotOverlapDesc> pot_overlaps;
-  };
-  static PersistentMGLevelCache g_mg_level_cache[MAX_DEPTH_OF_HIERARCHY];
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(cache_level);
   const std::uint64_t cur_lvl_epoch = (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
                                           ? GetLevelSiblingEpoch(cache_level)
                                           : 0u;
+  const std::uint64_t cur_rebind_gen =
+      (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+          ? GetCachedLevelPotentialRebindGeneration(cache_level, /*use_gpu=*/true)
+          : 0u;
   const bool cache_eligible =
       (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY && between_iters_cb == nullptr &&
        out_norms == nullptr && out_means == nullptr && h_patch_has_overlap == nullptr &&
@@ -998,104 +1258,12 @@ int MultigridSolverPersistentDevice(
          h_pot_overlaps != nullptr) ||
         (num_pot_overlaps == 0 && num_patches > 0)));
 
-  if (cache_eligible) {
-    PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
-    bool hit = (c.valid && c.dev == dev && c.num_patches == num_patches && c.max_iter == max_iter &&
-                c.num_pot_dests == num_pot_dests && c.num_pot_overlaps == num_pot_overlaps &&
-                c.max_pot_shell == max_pot_shell && c.has_rhs_scales == (h_rhs_scales != nullptr));
-    bool gmf_changed = false;
-    if (hit) {
-      for (int p = 0; p < num_patches; ++p) {
-        const std::size_t pu = static_cast<std::size_t>(p);
-        if (c.d_rhs[pu] != d_RHS_in[p] || c.d_sol[pu] != d_Sol_in[p] || c.tols[pu] != tol_in[p] ||
-            c.dims[pu * 3u + 0u] != TopDims_in[p][0] || c.dims[pu * 3u + 1u] != TopDims_in[p][1] ||
-            c.dims[pu * 3u + 2u] != TopDims_in[p][2]) {
-          hit = false;
-          break;
-        }
-        if (h_rhs_scales != nullptr) {
-          if (c.rhs_sz[pu] != h_rhs_scales[p].sz) {
-            hit = false;
-            break;
-          }
-          if (c.d_gmf[pu] != h_rhs_scales[p].gmf) {
-            gmf_changed = true;
-          }
-        }
-      }
-    }
-    const bool fast_pot_plan_match =
-        (cur_lvl_epoch != 0u && cur_lvl_epoch == c.lvl_epoch && h_pot_dests == c.pot_dests_ptr &&
-         h_pot_overlaps == c.pot_overlaps_ptr);
-    if (hit && !fast_pot_plan_match && c.num_pot_dests > 0 &&
-        std::memcmp(c.pot_dests.data(), h_pot_dests,
-                    static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc)) != 0) {
-      hit = false;
-    }
-    if (hit && !fast_pot_plan_match && c.num_pot_overlaps > 0 &&
-        std::memcmp(c.pot_overlaps.data(), h_pot_overlaps,
-                    static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc)) != 0) {
-      hit = false;
-    }
-    if (hit) {
-      Real rhs_scale_mult = Real(1.0);
-      if (h_rhs_scales != nullptr && num_patches > 0) {
-        bool uniform_ratio = (!gmf_changed && c.base_c[0] != Real(0.0));
-        const Real ratio = uniform_ratio ? (h_rhs_scales[0].c / c.base_c[0]) : Real(1.0);
-        if (uniform_ratio) {
-          for (int p = 0; p < num_patches; ++p) {
-            const Real pred = c.base_c[static_cast<std::size_t>(p)] * ratio;
-            const Real act = h_rhs_scales[p].c;
-            if (enzo::abs(pred - act) > Real(1.0e-6) * enzo::max(enzo::abs(act), Real(1.0e-30))) {
-              uniform_ratio = false;
-              break;
-            }
-          }
-        }
-        if (uniform_ratio) {
-          rhs_scale_mult = ratio;
-        } else {
-          const std::size_t sc_bytes =
-              static_cast<std::size_t>(num_patches) * sizeof(MGRhsScaleDesc);
-          auto *d_sc = static_cast<char *>(c.d_meta) + c.rhs_sc_off;
-          if (enzo::target::unified_memory_compiled()) {
-            std::memcpy(d_sc, h_rhs_scales, sc_bytes);
-          } else {
-            enzo::device_pool::memcpy_h2d(d_sc, h_rhs_scales, sc_bytes, 0,
-                                          enzo::target::FieldGroupIndex::kCount);
-          }
-          for (int p = 0; p < num_patches; ++p) {
-            c.d_gmf[static_cast<std::size_t>(p)] = h_rhs_scales[p].gmf;
-            c.base_c[static_cast<std::size_t>(p)] = h_rhs_scales[p].c;
-          }
-        }
-      }
-      const int eff_outer = (c.num_pot_overlaps > 0) ? num_pot_iters : 1;
-      const int eff_skip = (c.num_pot_overlaps == 0 || skip_final_shell_copy) ? 1 : 0;
-      launch_mg_persistent_schwarz<kLightTPB>(c.d_ctrl, c.n_persist, eff_outer, eff_skip, kLightTPB,
-                                              dev, rhs_scale_mult);
-      // d_ctrl->unconverged is strictly sticky (0 -> 1 on failure, never cleared by the kernel);
-      // defer the 4-byte D2H check to every 16 hits to eliminate ~8k blocking D2H syncs.
-      c.calls_since_unconv_check += 1;
-      if (c.calls_since_unconv_check >= 16) {
-        c.calls_since_unconv_check = 0;
-        int light_unconv = 0;
-        if (enzo::target::unified_memory_compiled()) {
-          light_unconv = c.d_ctrl->unconverged;
-        } else {
-          enzo::device_pool::memcpy_d2h(&light_unconv,
-                                        static_cast<const char *>(c.d_meta) + c.unconv_off,
-                                        sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
-        }
-        if (light_unconv != 0) {
-          ENZO_VFAIL(
-              "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 "
-              "repeats\n",
-              max_iter)
-        }
-      }
-      return SUCCESS;
-    }
+  if (cache_eligible &&
+      try_hit_persistent_mg_cache(
+          cache_level, dev, cur_cache_gen, cur_lvl_epoch, cur_rebind_gen, num_patches, d_RHS_in,
+          d_Sol_in, TopDims_in, tol_in, max_iter, num_pot_iters, h_rhs_scales, h_pot_dests,
+          num_pot_dests, h_pot_overlaps, num_pot_overlaps, max_pot_shell, skip_final_shell_copy)) {
+    return SUCCESS;
   }
 
   thread_local std::vector<MGDevicePatchDesc> h_descs;
@@ -1448,9 +1616,11 @@ int MultigridSolverPersistentDevice(
   }
   // Single coalesced device slab layout: pyramid | light_scr | heavy_scr | nm_part | nm.
   const std::size_t total_slab_bytes = pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes;
-  constexpr std::size_t kMaxCachedMGSlabBytes = std::size_t(512) * 1024u * 1024u;
+  const std::size_t mg_cache_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.05, std::size_t(512) * 1024u * 1024u);
   const bool store_in_level_cache =
-      (cache_eligible && use_persistent_schwarz && total_slab_bytes <= kMaxCachedMGSlabBytes);
+      (cache_eligible && use_persistent_schwarz && mg_cache_budget > 0u &&
+       total_slab_bytes + meta_pack.total_bytes() <= mg_cache_budget);
 
   auto *d_slab =
       static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
@@ -1543,6 +1713,15 @@ int MultigridSolverPersistentDevice(
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
+  if (d_cached_meta != nullptr) {
+    ensure_persistent_mg_cache_hooks_registered();
+    flush_all_persistent_mg_errors();
+    g_mg_unconv_flag.ensure(dev);
+    g_mg_unconv_flag.clear();
+    h_ctrl.d_unconv_ext = reinterpret_cast<int *>(g_mg_unconv_flag.device_ptr());
+  } else {
+    h_ctrl.d_unconv_ext = nullptr;
+  }
   meta_pack.copy_in_scalar(sl_ctrl, h_ctrl);
   meta_pack.copy_in(sl_descs, h_descs.data(), sl_descs.count);
 
@@ -2080,68 +2259,13 @@ int MultigridSolverPersistentDevice(
 
   // Persist or release device scratch before converting raw sums to norms/means.
   if (d_cached_meta != nullptr && h_unconverged == 0) {
-    PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
-    if (c.d_slab != nullptr) {
-      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-    }
-    if (c.d_meta != nullptr) {
-      enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
-    }
-    c.valid = true;
-    c.dev = dev;
-    c.num_patches = num_patches;
-    c.max_iter = max_iter;
-    c.num_pot_dests = num_pot_dests;
-    c.num_pot_overlaps = num_pot_overlaps;
-    c.max_pot_shell = max_pot_shell;
-    c.has_rhs_scales = (h_rhs_scales != nullptr);
-    c.n_persist = n_persist;
-    c.cached_outer_launches = no_overlap_persist ? 1 : outer_launches;
-    c.cached_skip_last_shell = (no_overlap_persist || skip_final_shell_copy);
-    c.calls_since_unconv_check = 0;
-    c.lvl_epoch = cur_lvl_epoch;
-    c.pot_dests_ptr = h_pot_dests;
-    c.pot_overlaps_ptr = h_pot_overlaps;
-    c.d_slab = d_slab;
-    c.slab_bytes = total_slab_bytes;
-    c.d_meta = d_cached_meta;
-    c.meta_bytes = cached_meta_bytes;
-    c.d_ctrl = d_ctrl;
-    c.rhs_sc_off = sl_rhs_sc.offset;
-    c.unconv_off = sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged);
-    c.d_rhs.assign(d_RHS_in, d_RHS_in + num_patches);
-    c.d_sol.assign(d_Sol_in, d_Sol_in + num_patches);
-    c.tols.assign(tol_in, tol_in + num_patches);
-    c.dims.resize(static_cast<std::size_t>(num_patches) * 3u);
-    for (int p = 0; p < num_patches; ++p) {
-      c.dims[static_cast<std::size_t>(p) * 3u + 0u] = TopDims_in[p][0];
-      c.dims[static_cast<std::size_t>(p) * 3u + 1u] = TopDims_in[p][1];
-      c.dims[static_cast<std::size_t>(p) * 3u + 2u] = TopDims_in[p][2];
-    }
-    if (h_rhs_scales != nullptr) {
-      c.d_gmf.resize(static_cast<std::size_t>(num_patches));
-      c.rhs_sz.resize(static_cast<std::size_t>(num_patches));
-      c.base_c.resize(static_cast<std::size_t>(num_patches));
-      for (int p = 0; p < num_patches; ++p) {
-        c.d_gmf[static_cast<std::size_t>(p)] = h_rhs_scales[p].gmf;
-        c.rhs_sz[static_cast<std::size_t>(p)] = h_rhs_scales[p].sz;
-        c.base_c[static_cast<std::size_t>(p)] = h_rhs_scales[p].c;
-      }
-    } else {
-      c.d_gmf.clear();
-      c.rhs_sz.clear();
-      c.base_c.clear();
-    }
-    if (num_pot_dests > 0 && h_pot_dests != nullptr) {
-      c.pot_dests.assign(h_pot_dests, h_pot_dests + num_pot_dests);
-    } else {
-      c.pot_dests.clear();
-    }
-    if (num_pot_overlaps > 0 && h_pot_overlaps != nullptr) {
-      c.pot_overlaps.assign(h_pot_overlaps, h_pot_overlaps + num_pot_overlaps);
-    } else {
-      c.pot_overlaps.clear();
-    }
+    store_persistent_mg_cache(
+        cache_level, dev, cur_cache_gen, cur_lvl_epoch, cur_rebind_gen, num_patches, d_RHS_in,
+        d_Sol_in, TopDims_in, tol_in, max_iter, h_rhs_scales, h_pot_dests, num_pot_dests,
+        h_pot_overlaps, num_pot_overlaps, max_pot_shell, n_persist,
+        no_overlap_persist ? 1 : outer_launches, (no_overlap_persist || skip_final_shell_copy),
+        d_slab, total_slab_bytes, d_cached_meta, cached_meta_bytes, d_ctrl, sl_rhs_sc.offset,
+        sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged));
   } else {
     if (d_cached_meta != nullptr) {
       enzo::device_pool::free_device_slab(d_cached_meta, cached_meta_bytes);
@@ -2161,6 +2285,7 @@ int MultigridSolverPersistentDevice(
   }
 
   if (h_unconverged != 0) {
+    g_mg_unconv_flag.clear();
     ENZO_VFAIL(
         "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
         max_iter)

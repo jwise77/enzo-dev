@@ -458,7 +458,9 @@ struct DepPartLevelCache {
   int level = -1;
   int start_grid = 0;
   int end_grid = 0;
+  std::uint64_t cache_gen = 0;
   const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
   std::uint64_t hier_epoch = 0;
   std::uint64_t layout_epoch = 0;
   int g_first = 0;
@@ -479,12 +481,42 @@ struct DepPartLevelCache {
   std::vector<DepSourceGridDescPOD> h_descs;
   std::vector<DepActiveSrcEntry> active_entries;
   std::vector<grid *> tg_grids;
+  std::vector<std::uint64_t> tg_grid_ids;
   std::vector<const Real *> d_gmfp;
 };
 
 constexpr int kDepPartCacheSlots = 32;
 static DepPartLevelCache g_dep_part_cache[kDepPartCacheSlots];
 static std::uint64_t g_dep_part_lru = 0;
+static bool g_dep_part_evictor_registered = false;
+
+void evict_dep_part_vram_cache_from_level(int min_level) noexcept {
+  for (int si = 0; si < kDepPartCacheSlots; ++si) {
+    DepPartLevelCache &c = g_dep_part_cache[si];
+    if (c.level >= min_level || c.level < 0) {
+      if (c.d_zero_slab != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_zero_slab, c.zero_slab_bytes);
+        c.d_zero_slab = nullptr;
+        c.zero_slab_bytes = 0;
+      }
+      if (c.d_sd_slab != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_sd_slab, c.sd_slab_bytes);
+        c.d_sd_slab = nullptr;
+        c.sd_slab_bytes = 0;
+      }
+      c.valid = false;
+    }
+  }
+}
+
+void ensure_dep_part_evictor_registered() {
+  if (!g_dep_part_evictor_registered) {
+    g_dep_part_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(
+        []() noexcept { evict_dep_part_vram_cache_from_level(0); });
+    enzo::device_pool::register_vram_cache_level_evictor(&evict_dep_part_vram_cache_from_level);
+  }
+}
 
 }  // namespace
 
@@ -813,22 +845,27 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   const int fast_g_first =
       can_cache ? RankParticleKernelsAccess::level_first_grid(store_fast, level) : 0;
   const int fast_g_total = can_cache ? store_fast.num_local_grids() : 0;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kDepPartCacheSlots);
   int cache_slot = -1;
   if (can_cache && Grids[StartGrid] != nullptr && Grids[StartGrid]->GridData != nullptr) {
+    ensure_dep_part_evictor_registered();
     const grid *fg = Grids[StartGrid]->GridData;
+    const std::uint64_t fg_id = fg->GetGridInstanceID();
     std::uint64_t oldest = ~std::uint64_t(0);
     int evict = 0;
-    for (int si = 0; si < kDepPartCacheSlots; ++si) {
+    for (int si = 0; si < active_slots; ++si) {
       const DepPartLevelCache &cand = g_dep_part_cache[si];
-      if (!cand.valid) {
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
         oldest = cand.last_use;
         evict = si;
       }
-      if (cand.valid && cand.dev == cache_dev && cand.level == level &&
-          cand.start_grid == StartGrid && cand.end_grid == EndGrid && cand.first_grid == fg &&
+      if (cand.valid && cand.dev == cache_dev && cand.cache_gen == cur_cache_gen &&
+          cand.level == level && cand.start_grid == StartGrid && cand.end_grid == EndGrid &&
+          cand.first_grid == fg && cand.first_grid_id == fg_id &&
           cand.hier_epoch == cur_hier_epoch && cand.layout_epoch == cur_layout_epoch &&
           cand.g_first == fast_g_first && cand.g_total == fast_g_total &&
           cand.dep_mode == ParticleSubgridDepositMode &&
@@ -841,8 +878,9 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       cache_slot = evict;
     }
     DepPartLevelCache &c = g_dep_part_cache[cache_slot];
-    if (c.valid && c.dev == cache_dev && c.level == level && c.start_grid == StartGrid &&
-        c.end_grid == EndGrid && c.first_grid == fg && c.hier_epoch == cur_hier_epoch &&
+    if (c.valid && c.dev == cache_dev && c.cache_gen == cur_cache_gen && c.level == level &&
+        c.start_grid == StartGrid && c.end_grid == EndGrid && c.first_grid == fg &&
+        c.first_grid_id == fg_id && c.hier_epoch == cur_hier_epoch &&
         c.layout_epoch == cur_layout_epoch && c.g_first == fast_g_first &&
         c.g_total == fast_g_total && c.dep_mode == ParticleSubgridDepositMode &&
         c.smooth_radius == DepositPositionsParticleSmoothRadius) {
@@ -851,7 +889,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
         HierarchyEntry *he = Grids[StartGrid + i];
         grid *tg = (he != nullptr) ? he->GridData : nullptr;
         const std::size_t iu = static_cast<std::size_t>(i);
-        if (tg == nullptr || tg != c.tg_grids[iu] ||
+        if (tg == nullptr || tg != c.tg_grids[iu] || tg->GetGridInstanceID() != c.tg_grid_ids[iu] ||
             tg->ReturnProcessorNumber() != MyProcessorNumber ||
             tg->ReturnGravitatingMassFieldParticlesCellSize() <= FLOAT(0.0) ||
             tg->GetDeviceGravitatingMassFieldParticles() != c.d_gmfp[iu]) {
@@ -1334,9 +1372,12 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   }
 
   // Single flat rank-slice deposit kernel over [p_begin, p_end) (covers BOTH local & cross-rank!).
+  const std::size_t dep_cache_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
   const bool store_in_cache =
-      (can_cache && cache_slot >= 0 && !any_local_standalone && !any_cross_rank_descendant &&
-       total_send_patch_elems == 0 && store.grid_layout_epoch() == cur_layout_epoch);
+      (can_cache && cache_slot >= 0 && dep_cache_budget > 0u && !any_local_standalone &&
+       !any_cross_rank_descendant && total_send_patch_elems == 0 &&
+       store.grid_layout_epoch() == cur_layout_epoch);
   if (store_in_cache) {
     DepPartLevelCache &c = g_dep_part_cache[cache_slot];
     if (c.d_zero_slab != nullptr) {
@@ -1354,7 +1395,9 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     c.level = level;
     c.start_grid = StartGrid;
     c.end_grid = EndGrid;
+    c.cache_gen = cur_cache_gen;
     c.first_grid = Grids[StartGrid]->GridData;
+    c.first_grid_id = Grids[StartGrid]->GridData->GetGridInstanceID();
     c.hier_epoch = cur_hier_epoch;
     c.layout_epoch = cur_layout_epoch;
     c.g_first = g_first;
@@ -1370,6 +1413,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     h_ztoffs.reserve(static_cast<std::size_t>(n_targets) + 1u);
     h_ztoffs.push_back(0);
     c.tg_grids.resize(static_cast<std::size_t>(n_targets));
+    c.tg_grid_ids.resize(static_cast<std::size_t>(n_targets));
     c.d_gmfp.resize(static_cast<std::size_t>(n_targets));
     for (int i = 0; i < n_targets; ++i) {
       grid *tg = Grids[StartGrid + i]->GridData;
@@ -1378,6 +1422,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
                            tg->ReturnGravitatingMassFieldParticlesDimension(2);
       Real *dp = tg->GetDeviceGravitatingMassFieldParticles();
       c.tg_grids[static_cast<std::size_t>(i)] = tg;
+      c.tg_grid_ids[static_cast<std::size_t>(i)] = tg->GetGridInstanceID();
       c.d_gmfp[static_cast<std::size_t>(i)] = dp;
       if (dp != nullptr && gmf_size > 0) {
         h_zd.push_back(ZeroGmfpDescPOD{dp, gmf_size});

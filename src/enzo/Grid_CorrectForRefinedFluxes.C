@@ -638,6 +638,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   struct UfgFluxLevelCache {
     bool valid = false;
     int dev = -1;
+    int level = -1;
     int ref_rank = 0;
     int ref_nbf = 0;
     int hydro_method = 0;
@@ -645,6 +646,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     int flux_corr = 0;
     int corr_pbf = 0;
     int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    std::uint64_t cache_gen = 0;
     std::uint64_t lru_tick = 0;
     void *d_slab = nullptr;
     std::size_t slab_bytes = 0;
@@ -656,10 +658,15 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     std::int32_t total_bf_tiles = 0;
     std::int64_t total_cell_tiles = 0;
     std::vector<grid *> parents;
+    std::vector<std::uint64_t> parent_ids;
     std::vector<int> parent_dims;
+    std::vector<FLOAT> parent_le;
     std::vector<grid *> pair_parents;
     std::vector<grid *> pair_children;
+    std::vector<std::uint64_t> pair_parent_ids;
+    std::vector<std::uint64_t> pair_child_ids;
     std::vector<int> pair_child_dims;
+    std::vector<FLOAT> pair_child_le;
     std::vector<std::uint8_t> pair_is_subling;
     std::vector<UfgBfTask> h_bf_tasks;
     std::vector<int> bf_pair_idx;
@@ -673,22 +680,56 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   constexpr int kUfgCacheSlots = 32;
   static UfgFluxLevelCache g_ufg_cache[kUfgCacheSlots];
   static std::uint64_t g_ufg_lru_clock = 0;
+  static bool g_ufg_evictor_registered = false;
+  if (!g_ufg_evictor_registered) {
+    g_ufg_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      for (int k = 0; k < kUfgCacheSlots; ++k) {
+        UfgFluxLevelCache &c = g_ufg_cache[k];
+        if (c.d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+          c.d_slab = nullptr;
+          c.slab_bytes = 0;
+        }
+        c.valid = false;
+      }
+    });
+    enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
+      for (int k = 0; k < kUfgCacheSlots; ++k) {
+        UfgFluxLevelCache &c = g_ufg_cache[k];
+        if (c.level >= min_level || c.level < 0) {
+          if (c.d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+            c.d_slab = nullptr;
+            c.slab_bytes = 0;
+          }
+          c.valid = false;
+        }
+      }
+    });
+  }
 
   const int dev = enzo::target::target_device();
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kUfgCacheSlots);
   const bool cache_eligible = all_local_pairs && !pairs.empty() && !touched_parents.empty();
   if (cache_eligible) {
     const std::size_t npairs = pairs.size();
     const std::size_t nparents = touched_parents.size();
     grid *const first_p = pairs[0].parent;
     grid *const first_c = pairs[0].child;
+    const std::uint64_t first_p_id = first_p->GetGridInstanceID();
+    const std::uint64_t first_c_id = first_c->GetGridInstanceID();
     int hit_slot = -1;
-    for (int k = 0; k < kUfgCacheSlots; ++k) {
+    for (int k = 0; k < active_slots; ++k) {
       const UfgFluxLevelCache &cand = g_ufg_cache[k];
-      if (cand.valid && cand.dev == dev && cand.pair_parents.size() == npairs &&
-          cand.parents.size() == nparents && cand.ref_rank == ref_rank && cand.ref_nbf == ref_nbf &&
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+          cand.pair_parents.size() == npairs && cand.parents.size() == nparents &&
+          cand.ref_rank == ref_rank && cand.ref_nbf == ref_nbf &&
           cand.hydro_method == HydroMethod && cand.rad_cool == RadiativeCooling &&
           cand.flux_corr == FluxCorrection && cand.corr_pbf == CorrectParentBoundaryFlux &&
-          cand.pair_parents[0] == first_p && cand.pair_children[0] == first_c) {
+          cand.pair_parents[0] == first_p && cand.pair_children[0] == first_c &&
+          cand.pair_parent_ids[0] == first_p_id && cand.pair_child_ids[0] == first_c_id) {
         hit_slot = k;
         break;
       }
@@ -700,9 +741,13 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       if (topo_hit) {
         for (std::size_t pi = 0; pi < nparents; ++pi) {
           grid *p = touched_parents[pi];
-          if (p != c.parents[pi] || p->GetGridDimension(0) != c.parent_dims[pi * 3u + 0u] ||
+          if (p != c.parents[pi] || p->GetGridInstanceID() != c.parent_ids[pi] ||
+              p->GetGridDimension(0) != c.parent_dims[pi * 3u + 0u] ||
               p->GetGridDimension(1) != c.parent_dims[pi * 3u + 1u] ||
-              p->GetGridDimension(2) != c.parent_dims[pi * 3u + 2u]) {
+              p->GetGridDimension(2) != c.parent_dims[pi * 3u + 2u] ||
+              p->GetGridLeftEdge(0) != c.parent_le[pi * 3u + 0u] ||
+              p->GetGridLeftEdge(1) != c.parent_le[pi * 3u + 1u] ||
+              p->GetGridLeftEdge(2) != c.parent_le[pi * 3u + 2u]) {
             topo_hit = false;
             break;
           }
@@ -712,10 +757,15 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         for (std::size_t i = 0; i < npairs; ++i) {
           const UfgPairEntry &pe = pairs[i];
           if (pe.parent != c.pair_parents[i] || pe.child != c.pair_children[i] ||
+              pe.parent->GetGridInstanceID() != c.pair_parent_ids[i] ||
+              pe.child->GetGridInstanceID() != c.pair_child_ids[i] ||
               static_cast<std::uint8_t>(pe.is_subling ? 1 : 0) != c.pair_is_subling[i] ||
               pe.child->GetGridDimension(0) != c.pair_child_dims[i * 3u + 0u] ||
               pe.child->GetGridDimension(1) != c.pair_child_dims[i * 3u + 1u] ||
-              pe.child->GetGridDimension(2) != c.pair_child_dims[i * 3u + 2u]) {
+              pe.child->GetGridDimension(2) != c.pair_child_dims[i * 3u + 2u] ||
+              pe.child->GetGridLeftEdge(0) != c.pair_child_le[i * 3u + 0u] ||
+              pe.child->GetGridLeftEdge(1) != c.pair_child_le[i * 3u + 1u] ||
+              pe.child->GetGridLeftEdge(2) != c.pair_child_le[i * 3u + 2u]) {
             topo_hit = false;
             break;
           }
@@ -1290,19 +1340,20 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   pack.copy_in(s_ct, h_cell_tasks);
   pack.copy_in(s_co, h_cell_toffs);
 
-  const bool store_cache =
-      cache_eligible && (pack.total_bytes() <= std::size_t(64) * 1024u * 1024u);
+  const std::size_t ufg_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
+  const bool store_cache = cache_eligible && ufg_budget > 0u && (pack.total_bytes() <= ufg_budget);
   if (store_cache) {
     int slot = -1;
-    for (int k = 0; k < kUfgCacheSlots; ++k) {
-      if (!g_ufg_cache[k].valid) {
+    for (int k = 0; k < active_slots; ++k) {
+      if (!g_ufg_cache[k].valid || g_ufg_cache[k].cache_gen != cur_cache_gen) {
         slot = k;
         break;
       }
     }
     if (slot < 0) {
       slot = 0;
-      for (int k = 1; k < kUfgCacheSlots; ++k) {
+      for (int k = 1; k < active_slots; ++k) {
         if (g_ufg_cache[k].lru_tick < g_ufg_cache[slot].lru_tick) {
           slot = k;
         }
@@ -1325,6 +1376,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     }
     c.valid = true;
     c.dev = dev;
+    c.level = level;
     c.ref_rank = ref_rank;
     c.ref_nbf = ref_nbf;
     c.hydro_method = HydroMethod;
@@ -1332,6 +1384,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     c.flux_corr = FluxCorrection;
     c.corr_pbf = CorrectParentBoundaryFlux;
     std::memcpy(c.ref_ft, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int));
+    c.cache_gen = cur_cache_gen;
     c.lru_tick = ++g_ufg_lru_clock;
     c.d_slab = d_mem;
     c.slab_bytes = total_b;
@@ -1343,22 +1396,36 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     c.total_bf_tiles = total_bf_tiles;
     c.total_cell_tiles = total_cell_tiles;
     c.parents = touched_parents;
+    c.parent_ids.resize(touched_parents.size());
     c.parent_dims.resize(touched_parents.size() * 3u);
+    c.parent_le.resize(touched_parents.size() * 3u);
     for (std::size_t pi = 0; pi < touched_parents.size(); ++pi) {
+      c.parent_ids[pi] = touched_parents[pi]->GetGridInstanceID();
       c.parent_dims[pi * 3u + 0u] = touched_parents[pi]->GetGridDimension(0);
       c.parent_dims[pi * 3u + 1u] = touched_parents[pi]->GetGridDimension(1);
       c.parent_dims[pi * 3u + 2u] = touched_parents[pi]->GetGridDimension(2);
+      c.parent_le[pi * 3u + 0u] = touched_parents[pi]->GetGridLeftEdge(0);
+      c.parent_le[pi * 3u + 1u] = touched_parents[pi]->GetGridLeftEdge(1);
+      c.parent_le[pi * 3u + 2u] = touched_parents[pi]->GetGridLeftEdge(2);
     }
     c.pair_parents.resize(pairs.size());
     c.pair_children.resize(pairs.size());
+    c.pair_parent_ids.resize(pairs.size());
+    c.pair_child_ids.resize(pairs.size());
     c.pair_child_dims.resize(pairs.size() * 3u);
+    c.pair_child_le.resize(pairs.size() * 3u);
     c.pair_is_subling.resize(pairs.size());
     for (std::size_t i = 0; i < pairs.size(); ++i) {
       c.pair_parents[i] = pairs[i].parent;
       c.pair_children[i] = pairs[i].child;
+      c.pair_parent_ids[i] = pairs[i].parent->GetGridInstanceID();
+      c.pair_child_ids[i] = pairs[i].child->GetGridInstanceID();
       c.pair_child_dims[i * 3u + 0u] = pairs[i].child->GetGridDimension(0);
       c.pair_child_dims[i * 3u + 1u] = pairs[i].child->GetGridDimension(1);
       c.pair_child_dims[i * 3u + 2u] = pairs[i].child->GetGridDimension(2);
+      c.pair_child_le[i * 3u + 0u] = pairs[i].child->GetGridLeftEdge(0);
+      c.pair_child_le[i * 3u + 1u] = pairs[i].child->GetGridLeftEdge(1);
+      c.pair_child_le[i * 3u + 2u] = pairs[i].child->GetGridLeftEdge(2);
       c.pair_is_subling[i] = pairs[i].is_subling ? 1u : 0u;
     }
     c.h_bf_tasks = std::move(h_bf_tasks);

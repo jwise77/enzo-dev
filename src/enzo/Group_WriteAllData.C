@@ -36,6 +36,7 @@
 #include "h5utilities.h"
 
 #include "ErrorExceptions.h"
+#include "EnzoDevicePool.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -162,6 +163,9 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                        FLOAT WriteTime, int CheckpointDump, const char *dumpdir_override) {
 
   TIMER_START("Group_WriteAllData");
+
+  // Flush any deferred GPU error checks before serializing simulation outputs.
+  enzo::device_pool::flush_deferred_gpu_error_checks();
 
   char id[MAX_CYCLE_TAG_SIZE], *cptr, name[MAX_LINE_LENGTH] = "";
   char dumpdirname[MAX_LINE_LENGTH] = "";

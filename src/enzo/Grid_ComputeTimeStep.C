@@ -1733,7 +1733,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         int ref_nbf = 0;
         bool full_grid = false;
         bool check_accel = false;
+        std::uint64_t cache_gen = 0;
         const grid *first_local = nullptr;
+        std::uint64_t first_local_id = 0;
         std::uint64_t last_use = 0;
         void *d_slab = nullptr;
         std::size_t slab_bytes = 0;
@@ -1741,7 +1743,12 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         const std::int32_t *d_toffs = nullptr;
         std::size_t n_descs = 0;
         std::int32_t total_tiles = 0;
+        int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
         std::vector<grid *> grids;
+        std::vector<std::uint64_t> grid_ids;
+        std::vector<int> dims;
+        std::vector<FLOAT> cell_widths;
+        std::vector<std::size_t> baryon_strides;
         std::vector<const Real *> d_bars;
         std::vector<const Real *> d_accs;
         std::vector<int> eff_ghosts;
@@ -1749,24 +1756,55 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       constexpr int kCflCacheSlots = 32;
       static CflLevelCache s_cfl_cache[kCflCacheSlots];
       static std::uint64_t s_cfl_lru = 0;
+      static bool s_cfl_evictor_registered = false;
+      if (!s_cfl_evictor_registered) {
+        s_cfl_evictor_registered = true;
+        enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+          for (int si = 0; si < kCflCacheSlots; ++si) {
+            CflLevelCache &c = s_cfl_cache[si];
+            if (c.d_slab != nullptr) {
+              enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+              c.d_slab = nullptr;
+              c.slab_bytes = 0;
+            }
+            c.valid = false;
+          }
+        });
+        enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
+          for (int si = 0; si < kCflCacheSlots; ++si) {
+            CflLevelCache &c = s_cfl_cache[si];
+            if (c.level >= min_level || c.level < 0) {
+              if (c.d_slab != nullptr) {
+                enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+                c.d_slab = nullptr;
+                c.slab_bytes = 0;
+              }
+              c.valid = false;
+            }
+          }
+        });
+      }
 
       const int dev = enzo::target::target_device();
+      const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+      const int active_slots = enzo::device_pool::vram_cache_max_slots(kCflCacheSlots);
+      const std::uint64_t first_local_id = first_local->GetGridInstanceID();
       int cache_slot = -1;
       std::uint64_t oldest = ~std::uint64_t(0);
       int evict = 0;
-      for (int si = 0; si < kCflCacheSlots; ++si) {
+      for (int si = 0; si < active_slots; ++si) {
         const CflLevelCache &cand = s_cfl_cache[si];
-        if (!cand.valid) {
+        if (!cand.valid || cand.cache_gen != cur_cache_gen) {
           evict = si;
           oldest = 0;
         } else if (cand.last_use < oldest) {
           oldest = cand.last_use;
           evict = si;
         }
-        if (cand.valid && cand.dev == dev && cand.level == level &&
-            cand.num_grids == NumberOfGrids && cand.ref_nbf == ref_nbf &&
+        if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+            cand.level == level && cand.num_grids == NumberOfGrids && cand.ref_nbf == ref_nbf &&
             cand.full_grid == full_grid && cand.check_accel == check_accel &&
-            cand.first_local == first_local) {
+            cand.first_local == first_local && cand.first_local_id == first_local_id) {
           cache_slot = si;
           break;
         }
@@ -1776,19 +1814,36 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       }
 
       CflLevelCache &c = s_cfl_cache[cache_slot];
-      if (c.valid && c.dev == dev && c.level == level && c.num_grids == NumberOfGrids &&
-          c.ref_nbf == ref_nbf && c.full_grid == full_grid && c.check_accel == check_accel &&
-          c.first_local == first_local) {
-        bool hit = true;
-        for (int g = 0; g < NumberOfGrids; ++g) {
+      if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.level == level &&
+          c.num_grids == NumberOfGrids && c.ref_nbf == ref_nbf && c.full_grid == full_grid &&
+          c.check_accel == check_accel && c.first_local == first_local &&
+          c.first_local_id == first_local_id) {
+        bool hit = (ref_nbf <= MAX_NUMBER_OF_BARYON_FIELDS);
+        for (int g = 0; g < NumberOfGrids && hit; ++g) {
           grid *gd = (Grids[g] != NULL) ? Grids[g]->GridData : NULL;
           const std::size_t gu = static_cast<std::size_t>(g);
           if (gd != c.grids[gu]) {
             hit = false;
             break;
           }
-          if (gd == NULL || gd->ReturnProcessorNumber() != MyProcessorNumber) {
+          if (gd == NULL) {
             continue;
+          }
+          if (gd->GetGridInstanceID() != c.grid_ids[gu]) {
+            hit = false;
+            break;
+          }
+          if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+            continue;
+          }
+          if (gd->GridDimension[0] != c.dims[gu * 3u + 0u] ||
+              gd->GridDimension[1] != c.dims[gu * 3u + 1u] ||
+              gd->GridDimension[2] != c.dims[gu * 3u + 2u] ||
+              gd->GetCellWidthSafe(0) != c.cell_widths[gu * 3u + 0u] ||
+              gd->GetCellWidthSafe(1) != c.cell_widths[gu * 3u + 1u] ||
+              gd->GetCellWidthSafe(2) != c.cell_widths[gu * 3u + 2u]) {
+            hit = false;
+            break;
           }
           if (full_grid) {
             const int gd_eff_g =
@@ -1799,7 +1854,11 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
             }
           }
           if (c.d_bars[gu] != nullptr) {
-            if (gd->GetDeviceBaryonSlab() != c.d_bars[gu] ||
+            if (gd->NumberOfBaryonFields != ref_nbf ||
+                std::memcmp(gd->FieldType, c.ref_ft,
+                            static_cast<std::size_t>(ref_nbf) * sizeof(int)) != 0 ||
+                static_cast<std::size_t>(gd->GetBaryonFieldStride()) != c.baryon_strides[gu] ||
+                gd->GetDeviceBaryonSlab() != c.d_bars[gu] ||
                 !gd->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
               hit = false;
               break;
@@ -1932,56 +1991,88 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
               spack.copy_in(s_descs, h_descs);
               spack.copy_in(s_toffs, h_toffs);
               const std::size_t sbytes = spack.total_bytes();
-              if (c.d_slab != nullptr) {
-                enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-              }
-              void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-              if (enzo::target::unified_memory_compiled()) {
-                std::memcpy(d_raw, spack.host_base(), sbytes);
-              } else {
-                enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, level,
-                                              enzo::target::FieldGroupIndex::kCount);
-              }
-              auto *db = static_cast<char *>(d_raw);
-              c.valid = true;
-              c.dev = dev;
-              c.level = level;
-              c.num_grids = NumberOfGrids;
-              c.ref_nbf = ref_nbf;
-              c.full_grid = full_grid;
-              c.check_accel = check_accel;
-              c.first_local = first_local;
-              c.last_use = ++s_cfl_lru;
-              c.d_slab = d_raw;
-              c.slab_bytes = sbytes;
-              c.d_descs = reinterpret_cast<const CflGridDesc *>(db + s_descs.offset);
-              c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
-              c.n_descs = h_descs.size();
-              c.total_tiles = total_tiles;
-              c.grids.resize(static_cast<std::size_t>(NumberOfGrids));
-              c.d_bars.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
-              c.d_accs.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
-              c.eff_ghosts.assign(static_cast<std::size_t>(NumberOfGrids), 0);
-              for (int g = 0; g < NumberOfGrids; ++g) {
-                grid *gd = (Grids[g] != NULL) ? Grids[g]->GridData : NULL;
-                const std::size_t gu = static_cast<std::size_t>(g);
-                c.grids[gu] = gd;
-                if (gd != NULL && gd->ReturnProcessorNumber() == MyProcessorNumber) {
-                  c.eff_ghosts[gu] =
-                      (gd->EffectiveGhostZones > 0) ? gd->EffectiveGhostZones : NumberOfGhostZones;
-                  if (gd->NumberOfBaryonFields > 0) {
-                    c.d_bars[gu] = gd->GetDeviceBaryonSlab();
+              const std::size_t cfl_budget =
+                  enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
+              if (cfl_budget > 0u && sbytes <= cfl_budget &&
+                  ref_nbf <= MAX_NUMBER_OF_BARYON_FIELDS) {
+                if (c.d_slab != nullptr) {
+                  enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+                }
+                void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
+                if (enzo::target::unified_memory_compiled()) {
+                  std::memcpy(d_raw, spack.host_base(), sbytes);
+                } else {
+                  enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, level,
+                                                enzo::target::FieldGroupIndex::kCount);
+                }
+                auto *db = static_cast<char *>(d_raw);
+                c.valid = true;
+                c.dev = dev;
+                c.level = level;
+                c.num_grids = NumberOfGrids;
+                c.ref_nbf = ref_nbf;
+                c.full_grid = full_grid;
+                c.check_accel = check_accel;
+                c.cache_gen = cur_cache_gen;
+                c.first_local = first_local;
+                c.first_local_id = first_local_id;
+                c.last_use = ++s_cfl_lru;
+                c.d_slab = d_raw;
+                c.slab_bytes = sbytes;
+                c.d_descs = reinterpret_cast<const CflGridDesc *>(db + s_descs.offset);
+                c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
+                c.n_descs = h_descs.size();
+                c.total_tiles = total_tiles;
+                if (ref_nbf > 0) {
+                  std::memcpy(c.ref_ft, first_local->FieldType,
+                              static_cast<std::size_t>(ref_nbf) * sizeof(int));
+                }
+                c.grids.resize(static_cast<std::size_t>(NumberOfGrids));
+                c.grid_ids.assign(static_cast<std::size_t>(NumberOfGrids), 0u);
+                c.dims.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, 0);
+                c.cell_widths.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, FLOAT(0.0));
+                c.baryon_strides.assign(static_cast<std::size_t>(NumberOfGrids), 0u);
+                c.d_bars.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
+                c.d_accs.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
+                c.eff_ghosts.assign(static_cast<std::size_t>(NumberOfGrids), 0);
+                for (int g = 0; g < NumberOfGrids; ++g) {
+                  grid *gd = (Grids[g] != NULL) ? Grids[g]->GridData : NULL;
+                  const std::size_t gu = static_cast<std::size_t>(g);
+                  c.grids[gu] = gd;
+                  if (gd != NULL) {
+                    c.grid_ids[gu] = gd->GetGridInstanceID();
                   }
-                  if (check_accel && gd->AccelerationField[0] != nullptr) {
-                    c.d_accs[gu] = gd->GetDeviceAccelSlab();
+                  if (gd != NULL && gd->ReturnProcessorNumber() == MyProcessorNumber) {
+                    for (int d = 0; d < 3; ++d) {
+                      c.dims[gu * 3u + static_cast<std::size_t>(d)] = gd->GridDimension[d];
+                      c.cell_widths[gu * 3u + static_cast<std::size_t>(d)] =
+                          gd->GetCellWidthSafe(d);
+                    }
+                    c.eff_ghosts[gu] = (gd->EffectiveGhostZones > 0) ? gd->EffectiveGhostZones
+                                                                     : NumberOfGhostZones;
+                    if (gd->NumberOfBaryonFields > 0) {
+                      c.baryon_strides[gu] = static_cast<std::size_t>(gd->GetBaryonFieldStride());
+                      c.d_bars[gu] = gd->GetDeviceBaryonSlab();
+                    }
+                    if (check_accel && gd->AccelerationField[0] != nullptr) {
+                      c.d_accs[gu] = gd->GetDeviceAccelSlab();
+                    }
                   }
                 }
-              }
-              const Real dt_mesh = enzo::batch::reduce_min_tiled_device<256>(
-                  c.d_descs, c.d_toffs, c.n_descs, c.total_tiles, count_cfl_cells, huge_v,
-                  eval_cfl_cell);
-              if (dt_mesh < dtMin) {
-                dtMin = dt_mesh;
+                const Real dt_mesh = enzo::batch::reduce_min_tiled_device<256>(
+                    c.d_descs, c.d_toffs, c.n_descs, c.total_tiles, count_cfl_cells, huge_v,
+                    eval_cfl_cell);
+                if (dt_mesh < dtMin) {
+                  dtMin = dt_mesh;
+                }
+              } else {
+                spack.upload(level, enzo::target::FieldGroupIndex::kCount);
+                const Real dt_mesh = enzo::batch::reduce_min_tiled_device<256>(
+                    spack.device_ptr(s_descs), spack.device_ptr(s_toffs), h_descs.size(),
+                    total_tiles, count_cfl_cells, huge_v, eval_cfl_cell);
+                if (dt_mesh < dtMin) {
+                  dtMin = dt_mesh;
+                }
               }
             }
           }

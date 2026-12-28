@@ -1682,6 +1682,160 @@ void test_four_band_direct_leaf_allgather_33_to_128() {
   let.invalidate();
   RadiativeTransferH2IIDiss = FALSE;
 }
+
+// C6 regression: builds a deep clustered octree (depth >= 12, exceeding the old stk[64] cap)
+// and verifies GPU AddH2DissociationBatch matches CPU AddH2Dissociation with zero truncated
+// subtrees (and validates C5 LWGpuGridGeomCache GridInstanceID/geometry safety).
+void test_deep_octree_lw_gpu_cpu_parity() {
+  if (NumberOfProcessors > 1) {
+    return;
+  }
+  FourRootHierarchy h;
+  h.build(/*with_subgrid=*/false, /*with_rt_fields=*/true);
+
+  RadiativeTransfer = TRUE;
+  RadiativeTransferOpticallyThinH2 = TRUE;
+  RadiativeTransferOpticallyThinSourceClustering = FALSE;
+  RadiativeTransferPeriodicBoundary = TRUE;
+  RadiativeTransferH2IIDiss = FALSE;
+  RadiativeTransferH2ShieldType = 0;
+  EnabledActiveParticlesCount = 0;
+  ProblemType = 30;
+  dtPhoton = Real(1.0e-3);
+  StarParticleCreation = (1 << POP3_STAR);
+  StarParticleRadiativeFeedback = TRUE;
+  const Real saved_lw_theta = RadiativeTransferLWOpeningAngle;
+  RadiativeTransferLWOpeningAngle = Real(0.25);
+  MultiSpecies = 2;
+  PhotonTime = Coord(0.5);
+
+  auto &star_table = enzo::particles::RankStarTable::instance();
+  auto &let = enzo::rt::DistributedSourceLET::instance();
+  star_table.clear();
+  let.invalidate();
+  DeleteGlobalRadiationSources();
+
+  // Place an adversarial deep octree where every node along the octant-0 chain
+  // (depths d = 0..13 inside [0.05, 0.95]^3) has all 8 children populated.
+  // Traversing to depth 13 pushes 7 siblings per level (> 90 stack slots), which
+  // would overflow the legacy stk[64] cap and silently drop ~25+ star subtrees.
+  grid *g0 = h.root_entries[0]->GridData;
+  const Real v0[3] = {Real(0), Real(0), Real(0)};
+  PINT sid = PINT(90001);
+  int num_sources = 0;
+  auto add_pop3 = [&](double sx, double sy, double sz) {
+    const FLOAT pos[3] = {static_cast<FLOAT>(sx), static_cast<FLOAT>(sy), static_cast<FLOAT>(sz)};
+    Star st;
+    st.LoadFromPODFields(g0, sid++, PopIII, 0, 0, 0, pos, v0, v0, v0, Real(50.0), Real(50.0),
+                         Real(0), Real(0), Real(0.1), Real(2.0), Real(0), Real(0), Real(0),
+                         /*added_emiss=*/false, 0, nullptr, nullptr);
+    star_table.upsert_from_star(st);
+    ++num_sources;
+  };
+  // Anchor opposite corner so root cube spans [0.05, 0.95]^3 (center 0.5, half-width 0.45).
+  add_pop3(0.95, 0.95, 0.95);
+  // Populate all 7 non-zero sibling octants at each depth d = 0..13 along octant-0 chain.
+  double cx = 0.50, cy = 0.50, cz = 0.50, hw = 0.45;
+  for (int d = 0; d < 14; ++d) {
+    const double q = 0.5 * hw;
+    for (int oct = 1; oct < 8; ++oct) {
+      add_pop3(cx + ((oct & 1) ? q : -q), cy + ((oct & 2) ? q : -q), cz + ((oct & 4) ? q : -q));
+    }
+    cx -= q;
+    cy -= q;
+    cz -= q;
+    hw = q;
+  }
+  // Place 4 terminal stars inside the deepest octant-0 cell so all 14 levels subdivide.
+  add_pop3(cx - 0.25 * hw, cy - 0.25 * hw, cz - 0.25 * hw);
+  add_pop3(cx + 0.25 * hw, cy - 0.25 * hw, cz - 0.25 * hw);
+  add_pop3(cx - 0.25 * hw, cy + 0.25 * hw, cz - 0.25 * hw);
+  add_pop3(cx + 0.25 * hw, cy + 0.25 * hw, cz + 0.25 * hw);
+  star_table.rebuild_csr_partition(h.levels);
+
+  grid *all_grids[4] = {h.root_entries[0]->GridData, h.root_entries[1]->GridData,
+                        h.root_entries[2]->GridData, h.root_entries[3]->GridData};
+  check(let.ensure_built(all_grids, 4, PhotonTime, Real(0.25), /*collective_exchange=*/false) ==
+            SUCCESS,
+        "C6 deep-octree LET build succeeded");
+
+  int max_depth = 0;
+  for (const auto &nd : let.combined_nodes()) {
+    if (nd.depth > max_depth) {
+      max_depth = nd.depth;
+    }
+  }
+  check(max_depth >= 12, "C6 deep-octree reached depth >= 12 (exceeding legacy stk[64])");
+
+  // Compute CPU reference via single-grid AddH2Dissociation on all 4 grids.
+  const auto saved_mode = enzo::target::device_mode();
+  enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+  std::vector<std::vector<Real>> cpu_ref(4);
+  double max_cpu_ref = 0.0;
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = all_grids[gi];
+    const int kdiss_f = g->FindBaryonFieldIndex(kdissH2I);
+    check(kdiss_f >= 0, "Grid has kdissH2I field");
+    Real *kd = g->AccessBaryonField(kdiss_f);
+    std::fill_n(kd, g->GetGridSize(), Real(0.0));
+    g->MarkKdissH2IDirty();
+    check(g->AddH2Dissociation(num_sources) == SUCCESS, "CPU AddH2Dissociation succeeded");
+    cpu_ref[static_cast<std::size_t>(gi)].assign(kd, kd + g->GetGridSize());
+    for (int c = 0; c < g->GetGridSize(); ++c) {
+      max_cpu_ref = std::max(max_cpu_ref, static_cast<double>(kd[c]));
+    }
+  }
+  check(max_cpu_ref > 0.0, "C6 deep-octree CPU reference produced non-zero kdissH2I");
+  enzo::target::set_device_mode(saved_mode);
+
+  // Compute GPU/active batch result (twice to exercise LWGpuGridGeomCache hit path too).
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int gi = 0; gi < 4; ++gi) {
+      grid *g = all_grids[gi];
+      const int kdiss_f = g->FindBaryonFieldIndex(kdissH2I);
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      std::fill_n(g->AccessBaryonField(kdiss_f), g->GetGridSize(), Real(0.0));
+      g->MarkKdissH2IDirty();
+      if (enzo::target::gpu_active()) {
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
+    }
+    check(grid::AddH2DissociationBatch(all_grids, 4, num_sources) == SUCCESS,
+          "C6 GPU AddH2DissociationBatch succeeded");
+    double max_rel = 0.0;
+    for (int gi = 0; gi < 4; ++gi) {
+      grid *g = all_grids[gi];
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const int kdiss_f = g->FindBaryonFieldIndex(kdissH2I);
+      const Real *kd = g->AccessBaryonField(kdiss_f);
+      const int gs0 = g->GetGridStartIndex(0), ge0 = g->GetGridEndIndex(0);
+      const int gs1 = g->GetGridStartIndex(1), ge1 = g->GetGridEndIndex(1);
+      const int gs2 = g->GetGridStartIndex(2), ge2 = g->GetGridEndIndex(2);
+      const int d0 = g->GetGridDimension(0), d1 = g->GetGridDimension(1);
+      for (int k = gs2; k <= ge2; ++k) {
+        for (int j = gs1; j <= ge1; ++j) {
+          for (int i = gs0; i <= ge0; ++i) {
+            const int c = (k * d1 + j) * d0 + i;
+            const double ref_v = static_cast<double>(cpu_ref[static_cast<std::size_t>(gi)][c]);
+            const double got_v = static_cast<double>(kd[c]);
+            const double denom = std::max(std::abs(ref_v), 1.0e-30);
+            const double rel = std::abs(got_v - ref_v) / denom;
+            if (rel > max_rel) {
+              max_rel = rel;
+            }
+          }
+        }
+      }
+    }
+    const double tol = (sizeof(Real) == 4) ? 1.0e-4 : 1.0e-10;
+    check(max_rel < tol,
+          "C6 deep-octree GPU AddH2DissociationBatch matches CPU with no truncation");
+  }
+
+  RadiativeTransferLWOpeningAngle = saved_lw_theta;
+  star_table.clear();
+  let.invalidate();
+}
 #endif
 
 }  // namespace
@@ -1702,6 +1856,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_distributed_source_let_accuracy_and_empty_ranks();
   test_fld_root_emissivity_nbx_and_delta_impulses();
   test_four_band_direct_leaf_allgather_33_to_128();
+  test_deep_octree_lw_gpu_cpu_parity();
 #endif
   test_rank_active_particle_table_and_smartstar_lifecycle();
   test_galaxy_accreting_and_radiation_active_particles();

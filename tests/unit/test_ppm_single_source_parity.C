@@ -365,6 +365,28 @@ void test_case2_sedov_fallback() {
                 err);
     REQUIRE(err < ppm_rel_tol());
   }
+
+  /* 2c (C3 regression): HLLC + Sedov HLL fallback + passive colours (MultiSpecies=1, flat=0,
+     diff=0) so Stage 3b device-gated HLL fallback and Stage 4 passive-colour fluxes stay in
+     exact parity between CPU and GPU without dropping right-side HLL colour flux (col_wr). */
+  {
+    MultiSpecies = 1;
+    auto g_cpu = build_sod_grid(12, 12, 12, true, false, true, 0, 0, 0);
+    auto g_act = build_sod_grid(12, 12, 12, true, false, true, 0, 0, 0);
+    g_cpu.g->SetTimeStep(Real(5.0e-4));
+    g_act.g->SetTimeStep(Real(5.0e-4));
+    enzo::ppm::SetForceLegacyFortranPPM(false);
+    const auto saved_mode = enzo::target::device_mode();
+    enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+    REQUIRE(g_cpu.g->SolveHydroEquations(0, 0, nullptr, 0) == SUCCESS);
+    enzo::target::set_device_mode(saved_mode);
+    REQUIRE(g_act.g->SolveHydroEquations(0, 0, nullptr, 0) == SUCCESS);
+    const double err = max_rel_diff_active(g_cpu.g.get(), g_act.g.get(), g_cpu.nfields);
+    std::printf(
+        "[CASE 2c] 3D Sedov + HLLC fallback + colours (CPU vs active): max_rel_diff = %.3e\n", err);
+    REQUIRE(err < ppm_rel_tol());
+    MultiSpecies = 0;
+  }
 }
 
 void test_case3_cons_pos_steep() {

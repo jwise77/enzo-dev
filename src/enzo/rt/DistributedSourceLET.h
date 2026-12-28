@@ -57,6 +57,11 @@ inline Real ResolveLWOpeningAngleFromEnv(Real fallback) noexcept {
 
 ENZO_BEGIN_DECLARE_TARGET
 
+// Maximum octree depth used by DistributedSourceLET (worst-case DFS stack occupancy
+// is 1 + 7 * kMaxOctreeDepth = 127 entries; exported inside declare-target for GPU kernels).
+inline constexpr int kMaxOctreeDepth = 18;
+inline constexpr int kOctreeDfsStackCap = 1 + 7 * kMaxOctreeDepth + 1;  // 128 (>= 127)
+
 struct LETSourceProxyPOD {
   Coord px;
   Coord py;

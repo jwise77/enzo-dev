@@ -32,6 +32,7 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
+#include "LevelAdjacencyCache.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "typedefs.h"
@@ -960,9 +961,12 @@ void launch_pot_prolong_kernel(const std::vector<PotProlongDesc> &descs,
 struct Pgm1LevelCache {
   bool valid = false;
   int dev = -1;
+  int level = -1;
   int ng = 0;
   Real comov_off = Real(0.0);
+  std::uint64_t cache_gen = 0;
   const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
   std::uint64_t last_use = 0;
   void *d_slab = nullptr;
   std::size_t slab_bytes = 0;
@@ -972,6 +976,8 @@ struct Pgm1LevelCache {
   std::int32_t total_tiles = 0;
   std::vector<grid *> grids;
   std::vector<grid *> parents;
+  std::vector<std::uint64_t> grid_ids;
+  std::vector<std::uint64_t> parent_ids;
   std::vector<const Real *> dsts;
   std::vector<const Real *> srcs;
 };
@@ -981,7 +987,9 @@ struct Pgm2bLevelCache {
   int dev = -1;
   int level = -1;
   int ng = 0;
+  std::uint64_t cache_gen = 0;
   const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
   std::uint64_t last_use = 0;
   void *d_slab = nullptr;
   std::size_t slab_bytes = 0;
@@ -991,6 +999,8 @@ struct Pgm2bLevelCache {
   std::int32_t total_tiles = 0;
   std::vector<grid *> grids;
   std::vector<grid *> parents;
+  std::vector<std::uint64_t> grid_ids;
+  std::vector<std::uint64_t> parent_ids;
   std::vector<const Real *> dsts;
   std::vector<const Real *> srcs;
 };
@@ -998,8 +1008,12 @@ struct Pgm2bLevelCache {
 struct ComfLevelCache {
   bool valid = false;
   int dev = -1;
+  int level = -1;
   int ng = 0;
+  std::uint64_t cache_gen = 0;
+  std::uint64_t sib_epoch = 0;
   const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
   std::uint64_t sib_sig = 0;
   std::uint64_t last_use = 0;
   void *d_slab = nullptr;
@@ -1009,6 +1023,7 @@ struct ComfLevelCache {
   std::int32_t n_boxes = 0;
   std::int32_t total_tiles = 0;
   std::vector<grid *> grids;
+  std::vector<std::uint64_t> grid_ids;
   std::vector<const Real *> dsts;
 };
 
@@ -1019,6 +1034,68 @@ static Pgm2bLevelCache g_pgm2b_cache[kPdfLevelCacheSlots];
 static std::uint64_t g_pgm2b_lru = 0;
 static ComfLevelCache g_comf_cache[kPdfLevelCacheSlots];
 static std::uint64_t g_comf_lru = 0;
+static bool g_pdf_evictor_registered = false;
+
+void ensure_pdf_cache_evictor_registered() {
+  if (!g_pdf_evictor_registered) {
+    g_pdf_evictor_registered = true;
+    auto evict_from = [](int min_level) noexcept {
+      for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
+        if (g_pgm1_cache[si].level >= min_level || g_pgm1_cache[si].level < 0) {
+          if (g_pgm1_cache[si].d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(g_pgm1_cache[si].d_slab,
+                                                g_pgm1_cache[si].slab_bytes);
+            g_pgm1_cache[si].d_slab = nullptr;
+            g_pgm1_cache[si].slab_bytes = 0;
+          }
+          g_pgm1_cache[si].valid = false;
+        }
+        if (g_pgm2b_cache[si].level >= min_level || g_pgm2b_cache[si].level < 0) {
+          if (g_pgm2b_cache[si].d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(g_pgm2b_cache[si].d_slab,
+                                                g_pgm2b_cache[si].slab_bytes);
+            g_pgm2b_cache[si].d_slab = nullptr;
+            g_pgm2b_cache[si].slab_bytes = 0;
+          }
+          g_pgm2b_cache[si].valid = false;
+        }
+        if (g_comf_cache[si].level >= min_level || g_comf_cache[si].level < 0) {
+          if (g_comf_cache[si].d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(g_comf_cache[si].d_slab,
+                                                g_comf_cache[si].slab_bytes);
+            g_comf_cache[si].d_slab = nullptr;
+            g_comf_cache[si].slab_bytes = 0;
+          }
+          g_comf_cache[si].valid = false;
+        }
+      }
+    };
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
+        if (g_pgm1_cache[si].d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(g_pgm1_cache[si].d_slab, g_pgm1_cache[si].slab_bytes);
+          g_pgm1_cache[si].d_slab = nullptr;
+          g_pgm1_cache[si].slab_bytes = 0;
+        }
+        g_pgm1_cache[si].valid = false;
+        if (g_pgm2b_cache[si].d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(g_pgm2b_cache[si].d_slab,
+                                              g_pgm2b_cache[si].slab_bytes);
+          g_pgm2b_cache[si].d_slab = nullptr;
+          g_pgm2b_cache[si].slab_bytes = 0;
+        }
+        g_pgm2b_cache[si].valid = false;
+        if (g_comf_cache[si].d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(g_comf_cache[si].d_slab, g_comf_cache[si].slab_bytes);
+          g_comf_cache[si].d_slab = nullptr;
+          g_comf_cache[si].slab_bytes = 0;
+        }
+        g_comf_cache[si].valid = false;
+      }
+    });
+    enzo::device_pool::register_vram_cache_level_evictor(evict_from);
+  }
+}
 
 // Enumerates periodic sibling particle-mass-field (PMF) overlaps against cur's GMF.
 // Outputs local GravOverlapBoxDesc records (and optional tile offsets) plus optional remote
@@ -1158,23 +1235,30 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
   const int ng = EndGrid - StartGrid;
   const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
   const int dev = enzo::target::target_device();
+  const int pgm1_lvl = (ng > 0 && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
+                           ? Grids[StartGrid]->GridData->GetLevel()
+                           : -1;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(pgm1_lvl);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
   const bool can_cache = (NumberOfProcessors <= 1 && ng > 0);
   int cache_slot = -1;
   if (can_cache) {
+    ensure_pdf_cache_evictor_registered();
     const grid *fg = Grids[StartGrid]->GridData;
+    const std::uint64_t fg_id = fg->GetGridInstanceID();
     std::uint64_t oldest = ~std::uint64_t(0);
     int evict = 0;
-    for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
+    for (int si = 0; si < active_slots; ++si) {
       const Pgm1LevelCache &cand = g_pgm1_cache[si];
-      if (!cand.valid) {
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
         oldest = cand.last_use;
         evict = si;
       }
-      if (cand.valid && cand.dev == dev && cand.ng == ng && cand.comov_off == comov_off &&
-          cand.first_grid == fg) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.ng == ng &&
+          cand.comov_off == comov_off && cand.first_grid == fg && cand.first_grid_id == fg_id) {
         cache_slot = si;
         break;
       }
@@ -1183,7 +1267,8 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
       cache_slot = evict;
     }
     Pgm1LevelCache &c = g_pgm1_cache[cache_slot];
-    if (c.valid && c.dev == dev && c.ng == ng && c.comov_off == comov_off && c.first_grid == fg) {
+    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.ng == ng &&
+        c.comov_off == comov_off && c.first_grid == fg && c.first_grid_id == fg_id) {
       bool hit = true;
       for (int i = 0; i < ng; ++i) {
         HierarchyEntry *he = Grids[StartGrid + i];
@@ -1191,7 +1276,9 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
         const bool has_p = (he->ParentGrid != NULL && g->GravityBoundaryType == SubGridIsolated);
         grid *p = has_p ? he->ParentGrid->GridData : NULL;
         const std::size_t iu = static_cast<std::size_t>(i);
-        if (g != c.grids[iu] || p != c.parents[iu] || g->ProcessorNumber != MyProcessorNumber ||
+        if (g != c.grids[iu] || p != c.parents[iu] || g->GetGridInstanceID() != c.grid_ids[iu] ||
+            (p != NULL && p->GetGridInstanceID() != c.parent_ids[iu]) ||
+            g->ProcessorNumber != MyProcessorNumber ||
             g->GravitatingMassFieldCellSize <= FLOAT(0.0) ||
             g->GetDeviceGravitatingMassField() != c.dsts[iu] ||
             (p != NULL &&
@@ -1348,54 +1435,69 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
                          requests);
 
   // Overlap local grids while cross-rank parent GMF boxes are in flight.
+  const std::size_t pgm1_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
   if (can_cache && cache_slot >= 0 && static_cast<int>(h_descs.size()) == ng &&
-      h_toffs.back() > 0) {
+      h_toffs.back() > 0 && pgm1_budget > 0u) {
     enzo::staging::StagingPack spack;
     const auto s_descs = spack.reserve(h_descs);
     const auto s_toffs = spack.reserve(h_toffs);
-    spack.allocate();
-    spack.copy_in(s_descs, h_descs);
-    spack.copy_in(s_toffs, h_toffs);
     const std::size_t sbytes = spack.total_bytes();
-    Pgm1LevelCache &c = g_pgm1_cache[cache_slot];
-    if (c.d_slab != nullptr) {
-      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-    }
-    void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_raw, spack.host_base(), sbytes);
+    if (sbytes <= pgm1_budget) {
+      spack.allocate();
+      spack.copy_in(s_descs, h_descs);
+      spack.copy_in(s_toffs, h_toffs);
+      Pgm1LevelCache &c = g_pgm1_cache[cache_slot];
+      if (c.d_slab != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+      }
+      void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
+      if (enzo::target::unified_memory_compiled()) {
+        std::memcpy(d_raw, spack.host_base(), sbytes);
+      } else {
+        enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+      }
+      auto *db = static_cast<char *>(d_raw);
+      c.valid = true;
+      c.dev = dev;
+      c.level = pgm1_lvl;
+      c.ng = ng;
+      c.comov_off = comov_off;
+      c.cache_gen = cur_cache_gen;
+      c.first_grid = Grids[StartGrid]->GridData;
+      c.first_grid_id = Grids[StartGrid]->GridData->GetGridInstanceID();
+      c.last_use = ++g_pgm1_lru;
+      c.d_slab = d_raw;
+      c.slab_bytes = sbytes;
+      c.d_descs = reinterpret_cast<const Pgm1Desc *>(db + s_descs.offset);
+      c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
+      c.n_descs = static_cast<std::int32_t>(h_descs.size());
+      c.total_tiles = h_toffs.back();
+      c.grids.resize(static_cast<std::size_t>(ng));
+      c.parents.resize(static_cast<std::size_t>(ng));
+      c.grid_ids.resize(static_cast<std::size_t>(ng));
+      c.parent_ids.assign(static_cast<std::size_t>(ng), 0u);
+      c.dsts.resize(static_cast<std::size_t>(ng));
+      c.srcs.resize(static_cast<std::size_t>(ng));
+      for (int i = 0; i < ng; ++i) {
+        HierarchyEntry *he = Grids[StartGrid + i];
+        const std::size_t iu = static_cast<std::size_t>(i);
+        const bool has_p =
+            (he->ParentGrid != NULL && he->GridData->GravityBoundaryType == SubGridIsolated);
+        c.grids[iu] = he->GridData;
+        c.parents[iu] = has_p ? he->ParentGrid->GridData : NULL;
+        c.grid_ids[iu] = he->GridData->GetGridInstanceID();
+        if (c.parents[iu] != NULL) {
+          c.parent_ids[iu] = c.parents[iu]->GetGridInstanceID();
+        }
+        c.dsts[iu] = h_descs[iu].d_dst;
+        c.srcs[iu] = h_descs[iu].d_src;
+      }
+      launch_pgm1_kernel_dev(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
     } else {
-      enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      launch_pgm1_kernel(h_descs, h_toffs);
     }
-    auto *db = static_cast<char *>(d_raw);
-    c.valid = true;
-    c.dev = dev;
-    c.ng = ng;
-    c.comov_off = comov_off;
-    c.first_grid = Grids[StartGrid]->GridData;
-    c.last_use = ++g_pgm1_lru;
-    c.d_slab = d_raw;
-    c.slab_bytes = sbytes;
-    c.d_descs = reinterpret_cast<const Pgm1Desc *>(db + s_descs.offset);
-    c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
-    c.n_descs = static_cast<std::int32_t>(h_descs.size());
-    c.total_tiles = h_toffs.back();
-    c.grids.resize(static_cast<std::size_t>(ng));
-    c.parents.resize(static_cast<std::size_t>(ng));
-    c.dsts.resize(static_cast<std::size_t>(ng));
-    c.srcs.resize(static_cast<std::size_t>(ng));
-    for (int i = 0; i < ng; ++i) {
-      HierarchyEntry *he = Grids[StartGrid + i];
-      const std::size_t iu = static_cast<std::size_t>(i);
-      const bool has_p =
-          (he->ParentGrid != NULL && he->GridData->GravityBoundaryType == SubGridIsolated);
-      c.grids[iu] = he->GridData;
-      c.parents[iu] = has_p ? he->ParentGrid->GridData : NULL;
-      c.dsts[iu] = h_descs[iu].d_dst;
-      c.srcs[iu] = h_descs[iu].d_src;
-    }
-    launch_pgm1_kernel_dev(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
   } else {
     launch_pgm1_kernel(h_descs, h_toffs);
   }
@@ -2132,21 +2234,25 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
   const int dev = enzo::target::target_device();
   const bool can_cache = (NumberOfProcessors <= 1 && ng > 0);
   int cache_slot = -1;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
   if (can_cache) {
+    ensure_pdf_cache_evictor_registered();
     const grid *fg = Grids[StartGrid]->GridData;
+    const std::uint64_t fg_id = fg->GetGridInstanceID();
     std::uint64_t oldest = ~std::uint64_t(0);
     int evict = 0;
-    for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
+    for (int si = 0; si < active_slots; ++si) {
       const Pgm2bLevelCache &cand = g_pgm2b_cache[si];
-      if (!cand.valid) {
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
         oldest = cand.last_use;
         evict = si;
       }
-      if (cand.valid && cand.dev == dev && cand.level == level && cand.ng == ng &&
-          cand.first_grid == fg) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.level == level &&
+          cand.ng == ng && cand.first_grid == fg && cand.first_grid_id == fg_id) {
         cache_slot = si;
         break;
       }
@@ -2155,7 +2261,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
       cache_slot = evict;
     }
     Pgm2bLevelCache &c = g_pgm2b_cache[cache_slot];
-    if (c.valid && c.dev == dev && c.level == level && c.ng == ng && c.first_grid == fg) {
+    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.level == level && c.ng == ng &&
+        c.first_grid == fg && c.first_grid_id == fg_id) {
       bool hit = true;
       for (int i = 0; i < ng; ++i) {
         HierarchyEntry *he = Grids[StartGrid + i];
@@ -2163,6 +2270,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
         grid *parent = (he->ParentGrid != NULL) ? he->ParentGrid->GridData : NULL;
         const std::size_t iu = static_cast<std::size_t>(i);
         if (child != c.grids[iu] || parent != c.parents[iu] || parent == NULL ||
+            child->GetGridInstanceID() != c.grid_ids[iu] ||
+            parent->GetGridInstanceID() != c.parent_ids[iu] ||
             child->ProcessorNumber != MyProcessorNumber ||
             parent->ProcessorNumber != MyProcessorNumber ||
             child->GetDevicePotentialField() != c.dsts[iu] ||
@@ -2291,52 +2400,64 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
   ex.pack_and_post_async(enzo::target::FieldGroupIndex::kPotential, enzo::mpi::Tag::kPrepareGmf2b,
                          requests);
 
+  const std::size_t pgm2b_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
   if (can_cache && cache_slot >= 0 && static_cast<int>(h_descs.size()) == ng &&
-      h_toffs.back() > 0) {
+      h_toffs.back() > 0 && pgm2b_budget > 0u) {
     enzo::staging::StagingPack spack;
     const auto s_descs = spack.reserve(h_descs);
     const auto s_toffs = spack.reserve(h_toffs);
-    spack.allocate();
-    spack.copy_in(s_descs, h_descs);
-    spack.copy_in(s_toffs, h_toffs);
     const std::size_t sbytes = spack.total_bytes();
-    Pgm2bLevelCache &c = g_pgm2b_cache[cache_slot];
-    if (c.d_slab != nullptr) {
-      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-    }
-    void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_raw, spack.host_base(), sbytes);
+    if (sbytes <= pgm2b_budget) {
+      spack.allocate();
+      spack.copy_in(s_descs, h_descs);
+      spack.copy_in(s_toffs, h_toffs);
+      Pgm2bLevelCache &c = g_pgm2b_cache[cache_slot];
+      if (c.d_slab != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+      }
+      void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
+      if (enzo::target::unified_memory_compiled()) {
+        std::memcpy(d_raw, spack.host_base(), sbytes);
+      } else {
+        enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+      }
+      auto *db = static_cast<char *>(d_raw);
+      c.valid = true;
+      c.dev = dev;
+      c.level = level;
+      c.ng = ng;
+      c.cache_gen = cur_cache_gen;
+      c.first_grid = Grids[StartGrid]->GridData;
+      c.first_grid_id = Grids[StartGrid]->GridData->GetGridInstanceID();
+      c.last_use = ++g_pgm2b_lru;
+      c.d_slab = d_raw;
+      c.slab_bytes = sbytes;
+      c.d_descs = reinterpret_cast<const PotProlongDesc *>(db + s_descs.offset);
+      c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
+      c.n_descs = static_cast<std::int32_t>(h_descs.size());
+      c.total_tiles = h_toffs.back();
+      c.grids.resize(static_cast<std::size_t>(ng));
+      c.parents.resize(static_cast<std::size_t>(ng));
+      c.grid_ids.resize(static_cast<std::size_t>(ng));
+      c.parent_ids.resize(static_cast<std::size_t>(ng));
+      c.dsts.resize(static_cast<std::size_t>(ng));
+      c.srcs.resize(static_cast<std::size_t>(ng));
+      for (int i = 0; i < ng; ++i) {
+        HierarchyEntry *he = Grids[StartGrid + i];
+        const std::size_t iu = static_cast<std::size_t>(i);
+        c.grids[iu] = he->GridData;
+        c.parents[iu] = he->ParentGrid->GridData;
+        c.grid_ids[iu] = he->GridData->GetGridInstanceID();
+        c.parent_ids[iu] = he->ParentGrid->GridData->GetGridInstanceID();
+        c.dsts[iu] = h_descs[iu].d_dst;
+        c.srcs[iu] = h_descs[iu].d_src;
+      }
+      launch_pot_prolong_kernel_dev(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
     } else {
-      enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+      launch_pot_prolong_kernel(h_descs, h_toffs);
     }
-    auto *db = static_cast<char *>(d_raw);
-    c.valid = true;
-    c.dev = dev;
-    c.level = level;
-    c.ng = ng;
-    c.first_grid = Grids[StartGrid]->GridData;
-    c.last_use = ++g_pgm2b_lru;
-    c.d_slab = d_raw;
-    c.slab_bytes = sbytes;
-    c.d_descs = reinterpret_cast<const PotProlongDesc *>(db + s_descs.offset);
-    c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
-    c.n_descs = static_cast<std::int32_t>(h_descs.size());
-    c.total_tiles = h_toffs.back();
-    c.grids.resize(static_cast<std::size_t>(ng));
-    c.parents.resize(static_cast<std::size_t>(ng));
-    c.dsts.resize(static_cast<std::size_t>(ng));
-    c.srcs.resize(static_cast<std::size_t>(ng));
-    for (int i = 0; i < ng; ++i) {
-      HierarchyEntry *he = Grids[StartGrid + i];
-      const std::size_t iu = static_cast<std::size_t>(i);
-      c.grids[iu] = he->GridData;
-      c.parents[iu] = he->ParentGrid->GridData;
-      c.dsts[iu] = h_descs[iu].d_dst;
-      c.srcs[iu] = h_descs[iu].d_src;
-    }
-    launch_pot_prolong_kernel_dev(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
   } else {
     launch_pot_prolong_kernel(h_descs, h_toffs);
   }
@@ -2418,32 +2539,47 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
   // Step 1: Check single-rank persistent VRAM epoch cache and validate 3D ranks.
   const int ng = EndGrid - StartGrid;
   const int dev = enzo::target::target_device();
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t cur_sib_epoch =
+      (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level) : 0u;
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
   const bool can_cache = (NumberOfProcessors <= 1 && StartGrid == 0 && ng > 0);
   int cache_slot = -1;
   std::uint64_t sib_sig_cur = 0;
   if (can_cache) {
+    ensure_pdf_cache_evictor_registered();
     const grid *fg = Grids[0]->GridData;
+    const std::uint64_t fg_id = fg->GetGridInstanceID();
     std::uint64_t h = 0xcbf29ce484222325ull;
     for (int g1 = 0; g1 < ng; ++g1) {
-      h ^= static_cast<std::uint64_t>(SiblingList[g1].NumberOfSiblings) + 0x9e3779b97f4a7c15ull +
-           (h << 6) + (h >> 2);
-      h ^= reinterpret_cast<std::uintptr_t>(SiblingList[g1].GridList) + 0x9e3779b97f4a7c15ull +
-           (h << 6) + (h >> 2);
+      const std::uint64_t gid = Grids[g1]->GridData->GetGridInstanceID();
+      const int nsib = SiblingList[g1].NumberOfSiblings;
+      h ^= gid + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+      h ^= static_cast<std::uint64_t>(nsib) + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+      if (cur_sib_epoch == 0u) {
+        for (int s = 0; s < nsib; ++s) {
+          const std::uint64_t sgid = (SiblingList[g1].GridList[s] != nullptr)
+                                         ? SiblingList[g1].GridList[s]->GetGridInstanceID()
+                                         : 0u;
+          h ^= sgid + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+        }
+      }
     }
     sib_sig_cur = h;
     std::uint64_t oldest = ~std::uint64_t(0);
     int evict = 0;
-    for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
+    for (int si = 0; si < active_slots; ++si) {
       const ComfLevelCache &cand = g_comf_cache[si];
-      if (!cand.valid) {
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
         oldest = cand.last_use;
         evict = si;
       }
-      if (cand.valid && cand.dev == dev && cand.ng == ng && cand.first_grid == fg &&
-          cand.sib_sig == sib_sig_cur) {
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+          cand.sib_epoch == cur_sib_epoch && cand.level == level && cand.ng == ng &&
+          cand.first_grid == fg && cand.first_grid_id == fg_id && cand.sib_sig == sib_sig_cur) {
         cache_slot = si;
         break;
       }
@@ -2452,12 +2588,15 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
       cache_slot = evict;
     }
     ComfLevelCache &c = g_comf_cache[cache_slot];
-    if (c.valid && c.dev == dev && c.ng == ng && c.first_grid == fg && c.sib_sig == sib_sig_cur) {
+    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.sib_epoch == cur_sib_epoch &&
+        c.level == level && c.ng == ng && c.first_grid == fg && c.first_grid_id == fg_id &&
+        c.sib_sig == sib_sig_cur) {
       bool hit = true;
       for (int i = 0; i < ng; ++i) {
         grid *g = Grids[i]->GridData;
         const std::size_t iu = static_cast<std::size_t>(i);
-        if (g != c.grids[iu] || g->ProcessorNumber != MyProcessorNumber ||
+        if (g != c.grids[iu] || g->GetGridInstanceID() != c.grid_ids[iu] ||
+            g->ProcessorNumber != MyProcessorNumber ||
             g->GravitatingMassFieldCellSize <= FLOAT(0.0) ||
             g->GetDeviceGravitatingMassField() != c.dsts[iu] ||
             !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kGravMass)) {
@@ -2723,6 +2862,8 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
 #endif
 
   if (can_cache && cache_slot >= 0) {
+    const std::size_t comf_budget =
+        enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
     ComfLevelCache &c = g_comf_cache[cache_slot];
     if (c.d_slab != nullptr) {
       enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -2731,8 +2872,12 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
     }
     c.valid = true;
     c.dev = dev;
+    c.level = level;
     c.ng = ng;
+    c.cache_gen = cur_cache_gen;
+    c.sib_epoch = cur_sib_epoch;
     c.first_grid = Grids[0]->GridData;
+    c.first_grid_id = Grids[0]->GridData->GetGridInstanceID();
     c.sib_sig = sib_sig_cur;
     c.last_use = ++g_comf_lru;
     c.n_boxes = static_cast<std::int32_t>(h_boxes.size());
@@ -2740,34 +2885,47 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
     c.d_boxes = nullptr;
     c.d_toffs = nullptr;
     c.grids.resize(static_cast<std::size_t>(ng));
+    c.grid_ids.resize(static_cast<std::size_t>(ng));
     c.dsts.resize(static_cast<std::size_t>(ng));
     for (int i = 0; i < ng; ++i) {
       grid *g = Grids[i]->GridData;
-      c.grids[static_cast<std::size_t>(i)] = g;
-      c.dsts[static_cast<std::size_t>(i)] = g->GetDeviceGravitatingMassField();
+      const std::size_t iu = static_cast<std::size_t>(i);
+      c.grids[iu] = g;
+      c.grid_ids[iu] = g->GetGridInstanceID();
+      c.dsts[iu] = g->GetDeviceGravitatingMassField();
     }
     if (c.n_boxes > 0 && c.total_tiles > 0) {
       enzo::staging::StagingPack spack;
       const auto s_boxes = spack.reserve(h_boxes);
       const auto s_toffs = spack.reserve(h_toffs);
-      spack.allocate();
-      spack.copy_in(s_boxes, h_boxes);
-      spack.copy_in(s_toffs, h_toffs);
       const std::size_t sbytes = spack.total_bytes();
-      void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(d_raw, spack.host_base(), sbytes);
+      if (comf_budget > 0u && sbytes <= comf_budget) {
+        spack.allocate();
+        spack.copy_in(s_boxes, h_boxes);
+        spack.copy_in(s_toffs, h_toffs);
+        void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
+        if (enzo::target::unified_memory_compiled()) {
+          std::memcpy(d_raw, spack.host_base(), sbytes);
+        } else {
+          enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+        }
+        auto *db = static_cast<char *>(d_raw);
+        c.d_slab = d_raw;
+        c.slab_bytes = sbytes;
+        c.d_boxes = reinterpret_cast<const GravOverlapBoxDesc *>(db + s_boxes.offset);
+        c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
+        launch_local_overlap_boxes_device(c.d_boxes, c.d_toffs, c.n_boxes, c.total_tiles,
+                                          /*overwrite=*/true);
       } else {
-        enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
-                                      enzo::target::FieldGroupIndex::kCount);
+        c.valid = false;
+        spack.allocate();
+        spack.copy_in(s_boxes, h_boxes);
+        spack.copy_in(s_toffs, h_toffs);
+        spack.upload(0, enzo::target::FieldGroupIndex::kCount);
+        launch_local_overlap_boxes_device(spack.device_ptr(s_boxes), spack.device_ptr(s_toffs),
+                                          c.n_boxes, c.total_tiles, /*overwrite=*/true);
       }
-      auto *db = static_cast<char *>(d_raw);
-      c.d_slab = d_raw;
-      c.slab_bytes = sbytes;
-      c.d_boxes = reinterpret_cast<const GravOverlapBoxDesc *>(db + s_boxes.offset);
-      c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
-      launch_local_overlap_boxes_device(c.d_boxes, c.d_toffs, c.n_boxes, c.total_tiles,
-                                        /*overwrite=*/true);
     }
   } else if (!h_boxes.empty() && h_toffs.back() > 0) {
     enzo::staging::StagingPack pack;

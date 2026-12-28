@@ -444,6 +444,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
+    enzo::device_pool::ScopedDeferredGpuErrorWindow deferred_err_window;
     const double root_win_t0 = (level == 0) ? ReturnWallTime() : 0.0;
     const bool diag_on = enzo::lb5diag::enabled();
     const enzo::lb::WallTimer diag_step_timer(diag_on);
@@ -784,6 +785,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 #ifdef _OPENMP
             const int max_st_t = enzo_omp::max_threads();
 #endif
+            enzo_omp::ScopedNestedGuard star_guard(nstar_g, 1);
             enzo_omp::ParallelExceptionGuard star_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (max_st_t > 1) schedule(dynamic, 1)
@@ -1369,6 +1371,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
     }
+
+    // Flush any deferred GPU solver error flags at the end of every substep so
+    // errors never propagate across substeps or into outputs.
+    enzo::device_pool::flush_deferred_gpu_error_checks();
 
     cycle++;
     LevelCycleCount[level]++;

@@ -23,6 +23,7 @@
 #include "Grid.h"
 #include "mctp/RankMCTracerStore.h"
 #include "LevelAdjacencyCache.h"
+#include "EnzoDevicePool.h"
 #include "SuperNova.h"
 #include "particles/HierarchyAABBIndex.h"
 #ifdef TRANSFER
@@ -42,16 +43,27 @@ void WriteListOfInts(FILE *fptr, int N, int nums[]);
 grid::~grid() {
   int i, j;
 
-  if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
-    enzo::particles::HierarchyAABBIndex::instance().invalidate_level(GridLevel);
-    InvalidateCachedSiblingList(GridLevel);
-    InvalidateCachedSublingList(GridLevel);
-    InvalidateCachedHostPotentialPlan(GridLevel);
-  } else {
-    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
-    InvalidateCachedSiblingLists();
-    InvalidateCachedSublingLists();
-    InvalidateCachedHostPotentialPlans();
+  // Skip hierarchy/epoch cache invalidation for ephemeral scratch particle-bucket
+  // grids (e.g., temporary `new grid` in StarParticleHandler / ParticleSplitter),
+  // which are never part of LevelArray and may be destroyed inside OpenMP loops.
+  const bool is_hierarchy_or_data_grid =
+      (ID > 0 || GridDimension[0] > 1 || NumberOfBaryonFields > 0 || GravitatingMassField != NULL ||
+       PotentialField != NULL);
+  if (is_hierarchy_or_data_grid) {
+    if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
+      enzo::particles::HierarchyAABBIndex::instance().invalidate_level(GridLevel);
+      InvalidateCachedSiblingList(GridLevel);
+      InvalidateCachedSublingList(GridLevel);
+      InvalidateCachedHostPotentialPlan(GridLevel);
+      // Invalidate from GridLevel - 1 to cover parent-child cross-level caches too.
+      enzo::device_pool::invalidate_level_epoch_caches(GridLevel - 1);
+    } else {
+      enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+      InvalidateCachedSiblingLists();
+      InvalidateCachedSublingLists();
+      InvalidateCachedHostPotentialPlans();
+      enzo::device_pool::invalidate_level_epoch_caches(0);
+    }
   }
 
   for (i = 0; i < MAX_DIMENSION; i++) {
