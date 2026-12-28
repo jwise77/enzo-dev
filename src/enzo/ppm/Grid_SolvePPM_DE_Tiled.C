@@ -2410,6 +2410,7 @@ struct PpmGpuDeviceContext {
   int *d_colnum = nullptr;
   std::int32_t *d_err_flag = nullptr;
   std::int32_t *d_fb_flag_base = nullptr;
+  std::int32_t *h_fb_pinned = nullptr;
   enzo::ppm::PpmSweepParams *d_base_sp = nullptr;
   enzo::ppm::PpmSubgridFaceDesc *d_subfaces[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   std::size_t *d_subface_offs[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
@@ -2641,13 +2642,17 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
       if (sf == nullptr) {
         continue;
       }
-      if (sf->FluxHostSlab == nullptr && sf->FluxDeviceSlab == nullptr) {
-        AllocateFluxesSlab(sf, rank, nbf, true, use_gpu);
-      }
       if (use_gpu) {
-        RequireFluxesOnDevice(sf, rank, nbf, enzo::target::AccessMode::kWriteOverwrite);
+        if (!sf->FluxDeviceValid || sf->FluxDeviceSlab == nullptr) {
+          if (sf->FluxHostSlab == nullptr && sf->FluxDeviceSlab == nullptr) {
+            AllocateFluxesSlab(sf, rank, nbf, true, true);
+          }
+          RequireFluxesOnDevice(sf, rank, nbf, enzo::target::AccessMode::kWriteOverwrite);
+        }
       } else {
-        if (sf->FluxHostSlab == nullptr) {
+        if (sf->FluxHostSlab == nullptr && sf->FluxDeviceSlab == nullptr) {
+          AllocateFluxesSlab(sf, rank, nbf, true, false);
+        } else if (sf->FluxHostSlab == nullptr) {
           AllocateFluxesSlab(sf, rank, nbf, true, false);
         }
         sf->FluxHostValid = true;
@@ -3451,6 +3456,97 @@ constexpr int kPpmStaticCacheSlots = 64;
 static PpmStaticMetaCache g_ppm_static_cache[kPpmStaticCacheSlots];
 static std::uint64_t g_ppm_static_lru_clock = 0;
 
+// Persistent grow-only pinned host + device staging buffer for per-call dynamic PPM
+// metadata (descs, err, fb, base_sp, subfaces) on static-cache hits, eliminating per-call
+// StagingPack host/device pool alloc/free mutex locks across 8k+ substeps.
+struct PpmDynamicMetaBuf {
+  int dev = -1;
+  std::size_t cap_bytes = 0;
+  void *h_buf = nullptr;
+  void *d_buf = nullptr;
+  // Intentionally no static-destructor device_pool free at process exit.
+};
+
+void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx) {
+  static PpmDynamicMetaBuf s_dyn;
+  const auto &h_descs = plan.h_descs;
+  const auto &h_subfaces = plan.h_subfaces;
+  const enzo::ppm::PpmSweepParams &base_sp = plan.base_sp;
+
+  std::size_t off = 0;
+  const std::size_t o_descs = off;
+  const std::size_t b_descs = h_descs.size() * sizeof(enzo::ppm::PpmGridDesc);
+  off = enzo::staging::align128(off + b_descs);
+
+  const std::size_t o_err = off;
+  off = enzo::staging::align128(off + sizeof(std::int32_t));
+
+  const std::size_t o_fb = off;
+  off = enzo::staging::align128(off + sizeof(std::int32_t));
+
+  const std::size_t o_sp = off;
+  off = enzo::staging::align128(off + sizeof(enzo::ppm::PpmSweepParams));
+
+  std::size_t o_sf[MAX_DIMENSION] = {0, 0, 0};
+  std::size_t b_sf[MAX_DIMENSION] = {0, 0, 0};
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    if (!h_subfaces[d].empty()) {
+      o_sf[d] = off;
+      b_sf[d] = h_subfaces[d].size() * sizeof(enzo::ppm::PpmSubgridFaceDesc);
+      off = enzo::staging::align128(off + b_sf[d]);
+    }
+  }
+  const std::size_t total_bytes = off;
+  const int dev = enzo::target::target_device();
+  const bool um = enzo::target::unified_memory_compiled();
+
+  if (s_dyn.dev != dev || s_dyn.cap_bytes < total_bytes) {
+    if (s_dyn.d_buf != nullptr && !um && s_dyn.d_buf != s_dyn.h_buf) {
+      enzo::device_pool::free_device_slab(s_dyn.d_buf, s_dyn.cap_bytes);
+    }
+    if (s_dyn.h_buf != nullptr) {
+      enzo::device_pool::free_host_slab(s_dyn.h_buf, s_dyn.cap_bytes);
+    }
+    const std::size_t new_cap =
+        enzo::staging::align128(std::max<std::size_t>(total_bytes + total_bytes / 2u, 4096u));
+    s_dyn.h_buf = enzo::device_pool::alloc_host_slab(new_cap);
+    if (!um && s_dyn.h_buf != nullptr) {
+      enzo::device_pool::pin_host_slab(s_dyn.h_buf);
+    }
+    s_dyn.d_buf = um ? s_dyn.h_buf : enzo::device_pool::alloc_device_slab(new_cap);
+    s_dyn.cap_bytes = new_cap;
+    s_dyn.dev = dev;
+  }
+
+  auto *hb = static_cast<char *>(s_dyn.h_buf);
+  if (b_descs > 0) {
+    std::memcpy(hb + o_descs, h_descs.data(), b_descs);
+  }
+  *reinterpret_cast<std::int32_t *>(hb + o_err) = 0;
+  *reinterpret_cast<std::int32_t *>(hb + o_fb) = 0;
+  std::memcpy(hb + o_sp, &base_sp, sizeof(enzo::ppm::PpmSweepParams));
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    if (b_sf[d] > 0) {
+      std::memcpy(hb + o_sf[d], h_subfaces[d].data(), b_sf[d]);
+    }
+  }
+  if (!um) {
+    enzo::device_pool::memcpy_h2d(s_dyn.d_buf, s_dyn.h_buf, total_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+  }
+
+  auto *db = static_cast<char *>(s_dyn.d_buf);
+  ctx.d_descs = reinterpret_cast<enzo::ppm::PpmGridDesc *>(db + o_descs);
+  ctx.d_err_flag = reinterpret_cast<std::int32_t *>(db + o_err);
+  ctx.d_fb_flag_base = reinterpret_cast<std::int32_t *>(db + o_fb);
+  ctx.h_fb_pinned = reinterpret_cast<std::int32_t *>(hb + o_fb);
+  ctx.d_base_sp = reinterpret_cast<enzo::ppm::PpmSweepParams *>(db + o_sp);
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    ctx.d_subfaces[d] =
+        (b_sf[d] > 0) ? reinterpret_cast<enzo::ppm::PpmSubgridFaceDesc *>(db + o_sf[d]) : nullptr;
+  }
+}
+
 // Builds GPU subgrid-face prefix sums, pruned active-subbox tile plans, coalesced metadata H2D
 // staging, and pooled 3D hydro/colour workspace allocations.
 void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDeviceContext &ctx) {
@@ -3565,38 +3661,8 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
         ++ti;
       });
 
-      // Stage ONLY the dynamic slices (descs, err, fb, base_sp, subfaces) in 1 H2D.
-      auto &meta_pack = ctx.meta_pack;
-      const auto sl_descs = meta_pack.reserve(h_descs);
-      ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
-      ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
-      const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
-      enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
-      for (int d = 0; d < MAX_DIMENSION; ++d) {
-        if (!h_subfaces[d].empty()) {
-          sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
-        }
-      }
-      meta_pack.allocate();
-      meta_pack.copy_in(sl_descs, h_descs);
-      meta_pack.zero_in(ctx.sl_err);
-      meta_pack.zero_in(ctx.sl_fb);
-      meta_pack.copy_in_scalar(sl_sp, base_sp);
-      for (int d = 0; d < MAX_DIMENSION; ++d) {
-        if (!sl_sf[d].empty()) {
-          meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
-        }
-      }
-      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-      ctx.d_descs = meta_pack.device_ptr(sl_descs);
-      ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
-      ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
-      ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
-      for (int d = 0; d < MAX_DIMENSION; ++d) {
-        if (!sl_sf[d].empty()) {
-          ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
-        }
-      }
+      // Stage ONLY the dynamic slices (descs, err, fb, base_sp, subfaces) in 1 pinned H2D.
+      stage_ppm_dynamic_meta_persistent(plan, ctx);
     }
   }
 
@@ -3769,38 +3835,8 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
           ctx.d_subface_offs[d] = c.d_subface_offs[d];
         }
 
-        // Upload dynamic slices (descs, err, fb, base_sp, subfaces) into ctx.meta_pack.
-        auto &meta_pack = ctx.meta_pack;
-        const auto sl_descs = meta_pack.reserve(h_descs);
-        ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
-        ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
-        const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
-        enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
-        for (int d = 0; d < MAX_DIMENSION; ++d) {
-          if (!h_subfaces[d].empty()) {
-            sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
-          }
-        }
-        meta_pack.allocate();
-        meta_pack.copy_in(sl_descs, h_descs);
-        meta_pack.zero_in(ctx.sl_err);
-        meta_pack.zero_in(ctx.sl_fb);
-        meta_pack.copy_in_scalar(sl_sp, base_sp);
-        for (int d = 0; d < MAX_DIMENSION; ++d) {
-          if (!sl_sf[d].empty()) {
-            meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
-          }
-        }
-        meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-        ctx.d_descs = meta_pack.device_ptr(sl_descs);
-        ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
-        ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
-        ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
-        for (int d = 0; d < MAX_DIMENSION; ++d) {
-          if (!sl_sf[d].empty()) {
-            ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
-          }
-        }
+        // Upload dynamic slices (descs, err, fb, base_sp, subfaces) via persistent pinned buffer.
+        stage_ppm_dynamic_meta_persistent(plan, ctx);
         static_cache_hit = true;
       }
     }
@@ -4618,13 +4654,33 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   }
   bool run_fb_stage = false;
   if (do_fb_stage && !device_gated_fb) {
-    run_fb_stage =
-        (meta_pack.download_scalar(sl_fb, 0, enzo::target::FieldGroupIndex::kCount) != 0);
+    if (ctx.h_fb_pinned != nullptr) {
+      if (enzo::target::unified_memory_compiled()) {
+        run_fb_stage = (*d_fb_flag_base != 0);
+      } else {
+        enzo::device_pool::memcpy_d2h(ctx.h_fb_pinned, d_fb_flag_base, sizeof(std::int32_t), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+        run_fb_stage = (*ctx.h_fb_pinned != 0);
+      }
+    } else {
+      run_fb_stage =
+          (meta_pack.download_scalar(sl_fb, 0, enzo::target::FieldGroupIndex::kCount) != 0);
+    }
   }
   if (run_fb_stage || device_gated_fb) {
     if (run_fb_stage) {
-      meta_pack.zero_in(sl_fb);
-      meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
+      if (ctx.h_fb_pinned != nullptr) {
+        *ctx.h_fb_pinned = 0;
+        if (!enzo::target::unified_memory_compiled()) {
+          enzo::device_pool::memcpy_h2d(d_fb_flag_base, ctx.h_fb_pinned, sizeof(std::int32_t), 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+        } else {
+          *d_fb_flag_base = 0;
+        }
+      } else {
+        meta_pack.zero_in(sl_fb);
+        meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
+      }
     }
     enzo::batch::for_each_tile_offsets_batch<128>(
         tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,

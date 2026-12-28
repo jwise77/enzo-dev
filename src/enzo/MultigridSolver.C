@@ -928,6 +928,8 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
     }
 
     // Fused L1-hot defect (kFuseMode == 1) or norm (kFuseMode == 2) on completed plane k_fin.
+    // Immediately after Black RB-GS, Black interior cells ((i + j + k_fin) & 1 == 1) have
+    // identically zero residual; skipping them halves 7-point stencil loads (matches SkipBlack).
     if constexpr (kFuseMode == 1 || kFuseMode == 2) {
       const int k_fin = step_k - 3 * (nsweeps - 1) - 2;
       if (k_fin >= 1 && k_fin <= nz) {
@@ -939,9 +941,10 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
               const int j = mg_fdiv_q(p, fd1);
               const int i = p - j * d1;
               const int idx = kbase + p;
-              const Real dv = (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-                                  ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
-                                  : Real(0.0);
+              const Real dv =
+                  (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1 && (((i + j + k_fin) & 1) == 0))
+                      ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
+                      : Real(0.0);
               mg_store_val<CoherentL2>(&def[idx], dv);
             }
           } else {
@@ -950,8 +953,11 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
               const int jj = mg_fdiv_q(c, fnx);
               const int ii = c - jj * nx;
               const int idx = kbase + (jj + 1) * d1 + (ii + 1);
-              mg_store_val<CoherentL2>(
-                  &def[idx], mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
+              const Real dv =
+                  ((((ii + 1) + (jj + 1) + k_fin) & 1) == 0)
+                      ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
+                      : Real(0.0);
+              mg_store_val<CoherentL2>(&def[idx], dv);
             }
           }
         } else {
@@ -962,7 +968,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
             loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
             const int j = mg_fdiv_q(p, fd1);
             const int i = p - j * d1;
-            if (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
+            if (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1 && (((i + j + k_fin) & 1) == 0)) {
               const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
               loc_sq += dv * dv;
             }
