@@ -453,7 +453,10 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
           enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
-    // Step 2: Allocate one aligned device slab for all RHS arrays and scale descriptors.
+    // Step 2: Acquire one aligned device slab for all RHS arrays and scale descriptors.
+    // For persistent GPU multigrid, cache the RHS device slab per AMR level so repeated
+    // substeps within the same RebuildHierarchy epoch reuse identical d_RHS_in[] addresses
+    // and hit MultigridSolverPersistentDevice's VRAM descriptor/pyramid cache with 0 H2D.
     const int nb = static_cast<int>(active_grids.size());
     if (nb == 0)
       return SUCCESS;
@@ -465,8 +468,36 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
     const std::size_t slot_bytes =
         use_persistent ? 0 : enzo::target::align_up_bytes(slot_raw_bytes);
     const std::size_t total_slab_bytes = rhs_data_bytes + slot_bytes;
-    auto *d_slab_raw =
-        static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
+    constexpr std::size_t kMaxCachedRhsSlabBytes = std::size_t(512) * 1024u * 1024u;
+    const bool use_cached_rhs_slab =
+        (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY &&
+         total_slab_bytes <= kMaxCachedRhsSlabBytes);
+    std::uint8_t *d_slab_raw = nullptr;
+    if (use_cached_rhs_slab) {
+      struct LevelRhsSlabCache {
+        void *d_slab = nullptr;
+        std::size_t bytes = 0;
+        int dev = -1;
+      };
+      static LevelRhsSlabCache g_level_rhs_cache[MAX_DEPTH_OF_HIERARCHY];
+      const int dev = enzo::target::target_device();
+      LevelRhsSlabCache &rc = g_level_rhs_cache[level];
+      if (rc.d_slab != nullptr && (rc.bytes != total_slab_bytes || rc.dev != dev)) {
+        enzo::device_pool::free_device_slab(rc.d_slab, rc.bytes);
+        rc.d_slab = nullptr;
+        rc.bytes = 0;
+        rc.dev = -1;
+      }
+      if (rc.d_slab == nullptr) {
+        rc.d_slab = enzo::device_pool::alloc_device_slab(total_slab_bytes);
+        rc.bytes = total_slab_bytes;
+        rc.dev = dev;
+      }
+      d_slab_raw = static_cast<std::uint8_t *>(rc.d_slab);
+    } else {
+      d_slab_raw =
+          static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
+    }
     Real *d_rhs_all = reinterpret_cast<Real *>(d_slab_raw);
 
     thread_local std::vector<enzo::grav::MGRhsScaleDesc> scale_slots;
@@ -510,7 +541,8 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
           MAX_ITERATION, NumIterations, scale_slots.data(),
           static_cast<const enzo::grav::PotDestDesc *>(pot_dests), num_pot_dests,
           static_cast<const enzo::grav::PotOverlapDesc *>(pot_overlaps), num_pot_overlaps,
-          max_pot_shell, nullptr, nullptr, nullptr, nullptr, nullptr, skip_final_shell_copy);
+          max_pot_shell, nullptr, nullptr, nullptr, nullptr, nullptr, skip_final_shell_copy,
+          use_cached_rhs_slab ? level : -1);
     } else {
       if (max_sz > 0) {
         auto *d_slots = reinterpret_cast<enzo::grav::MGRhsScaleDesc *>(d_slab_raw + rhs_data_bytes);
@@ -538,8 +570,10 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
           reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
           MAX_ITERATION);
     }
-    // Step 4: Free temporary device RHS slab and verify batch solver status.
-    enzo::device_pool::free_device_slab(d_slab_raw, total_slab_bytes);
+    // Step 4: Free temporary device RHS slab (unless cached per level) and verify status.
+    if (!use_cached_rhs_slab) {
+      enzo::device_pool::free_device_slab(d_slab_raw, total_slab_bytes);
+    }
     if (ret == FAIL) {
       ENZO_FAIL("Error in MultigridSolverBatchDevice.\n");
     }

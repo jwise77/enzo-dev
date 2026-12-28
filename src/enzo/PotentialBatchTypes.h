@@ -258,7 +258,8 @@ int MultigridSolverPersistentDevice(
     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell,
     Real *out_norms = nullptr, Real *out_means = nullptr,
     int (*between_iters_cb)(void *, int) = nullptr, void *between_iters_ctx = nullptr,
-    const std::uint8_t *h_patch_has_overlap = nullptr, bool skip_final_shell_copy = false);
+    const std::uint8_t *h_patch_has_overlap = nullptr, bool skip_final_shell_copy = false,
+    int cache_level = -1);
 
 int SolveForPotentialIterativeBatchFusedFinal(
     grid *Grids[], int NumberOfGrids, int level, FLOAT PotentialTime, int NumIterations,
