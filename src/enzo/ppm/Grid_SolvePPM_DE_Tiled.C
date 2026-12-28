@@ -600,7 +600,7 @@ inline void eval_interface_riemann_fallback_noinline(
 
 // Checks whether either cell adjacent to interface `idx` fails positivity under unmodified primary
 // mass flux `kWsDfOrig` and applies in-place HLL fallback at `idx` when triggered.
-inline void maybe_apply_interface_hll_fallback_device(
+inline bool maybe_apply_interface_hll_fallback_device(
     const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
     std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is, int ie,
     std::size_t s_dir) noexcept {
@@ -630,6 +630,7 @@ inline void maybe_apply_interface_hll_fallback_device(
     eval_interface_riemann_fallback_noinline(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s,
                                              is, s_dir);
   }
+  return trigger;
 }
 
 /* Reconstruct a single scalar parabola on a uniform grid (c1=c2=c3=c4=0.5, c5=1/6, c6=-1/6)
@@ -3903,7 +3904,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   ctx.d_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ctx.ws_bytes));
 
   if (max_ncolors > 0) {
-    constexpr std::size_t kMaxColWsBytes = std::size_t(1024) * 1024u * 1024u;
+    constexpr std::size_t kMaxColWsBytes = std::size_t(2048) * 1024u * 1024u;
     const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
     const int mem_chunk = enzo::max<int>(4, static_cast<int>(kMaxColWsBytes / bytes_per_color));
     ctx.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
@@ -4331,7 +4332,8 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
     const std::int32_t ntiles_s2 = tiles.pad1_256[step].ntiles();
     auto launch_s2_uniform = [&](auto clean_tag) {
       constexpr bool kClean = decltype(clean_tag)::value;
-      enzo::batch::for_each_tile_offsets_batch<256>(
+      constexpr std::int32_t kRegCapS2 = kClean ? 768 : 256;
+      enzo::batch::for_each_tile_offsets_batch<256, 256, kRegCapS2>(
           tiles.pad1_256[step].dev, static_cast<std::size_t>(ng), ntiles_s2,
           [=](std::int32_t g, std::int32_t elem) noexcept {
             const PpmGridDesc &gd = d_descs[g];
@@ -4585,8 +4587,10 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
 bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
                                                 PpmGpuDeviceContext &ctx, int step, int dir,
                                                 int prune0, int prune1,
-                                                bool &deferred_fb_to_stage4_out) {
+                                                bool &deferred_fb_to_stage4_out,
+                                                bool &post_s4_fb_fixup_out) {
   deferred_fb_to_stage4_out = false;
+  post_s4_fb_fixup_out = false;
   using namespace enzo::ppm;
   const PpmSweepParams &base_sp = plan.base_sp;
   const int ng = static_cast<int>(plan.h_descs.size());
@@ -4638,14 +4642,20 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   }
 
   /* Stage 3b: Race-free single-pass in-place HLL fallback.
-       On non-TwoShock solvers (e.g. HLLC) with small/medium batches (ntiles_s3 <= 1024, >95%
-       of AMR sweeps), Stage 4 does not depend on run_fb_stage, so gate Stage 3b on device via
-       d_fb_flag[0] (resetting d_fb_flag[0] = 0 in Stage 5) to eliminate blocking D2H/H2D syncs! */
+       On HLLC with dedicated d_col_ws and > 264 tiles (L0-L5 + heavy L6, > 2 blocks/SM on H200),
+       run Stage 4 first with kUpwindOnly=true (REG<=64, 4 blocks/SM) followed by a single
+       device-gated post-Stage-4 HLL fallback + two-sided colour fixup kernel (0 D2H syncs;
+       early-returns immediately when d_fb_flag[0] == 0). For tiny batches (<= 264 tiles, L6-L12),
+       fuse Stage 3b directly into Stage 4 to eliminate 1 kernel launch with no occupancy loss. */
+  const bool can_post_s4_fb =
+      (do_fb_stage && base_sp.riemann_solver == kPpmRiemannHLLC && ctx.d_col_ws != nullptr &&
+       ctx.fuse_col_post && ctx.all_unif_dir_arr[dir] && plan.max_ncolors > 0);
+  if (can_post_s4_fb && ntiles_s3 > 264) {
+    post_s4_fb_fixup_out = true;
+    return false;
+  }
   const bool device_gated_fb =
-      (do_fb_stage && base_sp.riemann_solver != kPpmRiemannTwoShock && ntiles_s3 <= 1024);
-  // Fuse device-gated Stage 3b directly into Stage 4's uniform single-chunk interface pass
-  // (exact same interface subbox, 0 cross-thread dependencies on `kWsDfOrig`) to eliminate
-  // 3 synchronous GPU kernel launches per PPM call!
+      (do_fb_stage && base_sp.riemann_solver != kPpmRiemannTwoShock && ntiles_s3 <= 264);
   const bool fuse_fb_into_s4 = (device_gated_fb && ctx.fuse_col_post && ctx.all_unif_dir_arr[dir] &&
                                 plan.max_ncolors > 0);
   if (fuse_fb_into_s4) {
@@ -4755,9 +4765,11 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
         constexpr bool kDeferredFb = decltype(deferred_fb_tag)::value;
         constexpr bool kNoFlat = decltype(no_flat_tag)::value;
         constexpr std::int32_t kTile4 = kDeferredFb ? 128 : 256;
+        constexpr std::int32_t kRegCap4 =
+            (kUpwindOnly && !kDeferredFb && kNoFlat) ? 1024 : kTile4;
         const auto &tile_slot = kDeferredFb ? tiles.iface_128[step] : tiles.iface_256[step];
         const std::int32_t ntiles_4ab = tile_slot.ntiles();
-        enzo::batch::for_each_tile_offsets_batch<kTile4>(
+        enzo::batch::for_each_tile_offsets_batch<kTile4, kTile4, kRegCap4>(
             tile_slot.dev, static_cast<std::size_t>(ng), ntiles_4ab,
             [=](std::int32_t g, std::int32_t elem) noexcept {
               const PpmGridDesc &gd = d_descs[g];
@@ -5440,6 +5452,138 @@ void launch_ppm_gpu_stage6_and_subgrid_flux_save(const PpmBatchHostPlan &plan,
   }
 }
 
+// Device-gated post-Stage-4 HLL fallback + passive colour fixup kernel for HLLC sweeps with
+// dedicated d_col_ws. Early-returns immediately when d_fb_flag[0] == 0 (zero D2H syncs) while
+// preserving bit-exact two-sided HLL colour fluxes on the rare interfaces where fallback triggers.
+void launch_ppm_gpu_post_s4_hll_fixup(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx,
+                                      int step, int dir, int prune0, int prune1,
+                                      Real *d_col_f) {
+  using namespace enzo::ppm;
+  if (d_col_f == nullptr) {
+    return;
+  }
+  const int ng = static_cast<int>(plan.h_descs.size());
+  const std::size_t total_cells = plan.total_cells;
+  PpmGridDesc *d_descs = ctx.d_descs;
+  Real *d_cw = ctx.d_cw;
+  int *d_colnum = ctx.d_colnum;
+  Real *d_ws = ctx.d_ws;
+  PpmSweepParams *d_base_sp = ctx.d_base_sp;
+  std::int32_t *d_fb_flag = ctx.d_fb_flag_base;
+  const std::int32_t ntiles_fb = ctx.tiles.iface_128[step].ntiles();
+  enzo::batch::for_each_tile_offsets_batch<128>(
+      ctx.tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_fb,
+      [=](std::int32_t g, std::int32_t elem) noexcept {
+        if (d_fb_flag[0] == 0) {
+          return;
+        }
+        const PpmGridDesc &gd = d_descs[g];
+        const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
+        int ix, iy, iz;
+        if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
+          return;
+        }
+        const PpmSweepParams &bsp = *d_base_sp;
+        const int nx = gd.dims[0];
+        const int ny = gd.dims[1];
+        const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
+        const std::size_t idx = gd.cell_offset + cell;
+        const int i_s = coord_along(dir, ix, iy, iz);
+        const std::size_t s_dir = axis_stride(dir, nx, ny);
+        if (!maybe_apply_interface_hll_fallback_device(gd, bsp, d_cw, d_ws, total_cells, idx, cell,
+                                                       dir, i_s, gd_start(gd, dir), gd_end(gd, dir),
+                                                       s_dir)) {
+          return;
+        }
+        const int lc_end = gd.ncolors;
+        if (lc_end <= 0) {
+          return;
+        }
+        const Real col_wl = d_ws[kWsColWl * total_cells + idx];
+        const Real col_wr = d_ws[kWsColWr * total_cells + idx];
+        const bool need_l = (col_wl != Real(0.0));
+        const bool need_r = (col_wr != Real(0.0));
+        if (!need_l && !need_r) {
+          for (int lc = 0; lc < lc_end; ++lc) {
+            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = Real(0.0);
+          }
+          return;
+        }
+        const Real dx2i = Real(0.5) / d_cw[gd_cw_offset(gd, dir)];
+        const int u_f = dir_vel_field(gd.fb, dir, 0);
+        const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
+        if (need_l != need_r) {
+          const std::size_t q_cell = need_l ? (cell - s_dir) : cell;
+          const Real u_q = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, q_cell);
+          const PpmColourWaveCfl wc =
+              ppm_colour_wave_cfl_cell(need_l, u_q, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                       pres_g, q_cell, gd.dt, dx2i, bsp);
+          const Real col_s = d_ws[(need_l ? kWsColSl : kWsColSr) * total_cells + idx];
+          const Real col_w = need_l ? col_wl : col_wr;
+          Real b_q = Real(0.0), b_l = Real(0.0), b_r = Real(0.0);
+          ppm_upwind_char_weights(need_l, wc.use_cs, wc.w_arg, col_s, b_q, b_l, b_r);
+          const Real fv_q = (bsp.ppm_flattening != 0)
+                                ? d_ws[kWsFlat * total_cells + (need_l ? (idx - s_dir) : idx)]
+                                : Real(0.0);
+          const std::ptrdiff_t sd = static_cast<std::ptrdiff_t>(s_dir);
+          const Real floor_v = bsp.color_floor_val;
+          for (int lc = 0; lc < lc_end; ++lc) {
+            const int cf = d_colnum[gd.color_offset + lc];
+            const Real *cq_ptr =
+                gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride + q_cell;
+            const Real cq = cq_ptr[0];
+            const PpmParabolaLR cp = reconstruct_prim_parabola_uniform(
+                cq_ptr[-2 * sd], cq_ptr[-sd], cq, cq_ptr[sd], cq_ptr[2 * sd], 0, Real(0.0),
+                bsp.ppm_flattening, fv_q);
+            const Real col_v = enzo::max(b_q * cq + b_l * cp.ql + b_r * cp.qr, floor_v);
+            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = col_w * col_v;
+          }
+        } else {
+          const std::size_t cm1 = cell - s_dir;
+          const std::size_t idx_m1 = idx - s_dir;
+          const Real u_m = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cm1);
+          const PpmColourWaveCfl wcl =
+              ppm_colour_wave_cfl_cell(true, u_m, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                       pres_g, cm1, gd.dt, dx2i, bsp);
+          const Real u_p = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cell);
+          const PpmColourWaveCfl wcr =
+              ppm_colour_wave_cfl_cell(false, u_p, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                       pres_g, cell, gd.dt, dx2i, bsp);
+          const Real col_sl = d_ws[kWsColSl * total_cells + idx];
+          const Real col_sr = d_ws[kWsColSr * total_cells + idx];
+          const Real fv_m = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx_m1]
+                                                      : Real(0.0);
+          const Real fv_p = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx]
+                                                      : Real(0.0);
+          const std::size_t cm3 = cell - 3 * s_dir;
+          const std::size_t cm2 = cell - 2 * s_dir;
+          const std::size_t cp1 = cell + s_dir;
+          const std::size_t cp2 = cell + 2 * s_dir;
+          for (int lc = 0; lc < lc_end; ++lc) {
+            const int cf = d_colnum[gd.color_offset + lc];
+            const Real *c_arr = gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
+            const Real c_m2 = c_arr[cm2];
+            const Real c_m1 = c_arr[cm1];
+            const Real c_0 = c_arr[cell];
+            const Real c_p1 = c_arr[cp1];
+            const PpmParabolaLR cp_m = reconstruct_prim_parabola_uniform(
+                c_arr[cm3], c_m2, c_m1, c_0, c_p1, 0, Real(0.0), bsp.ppm_flattening, fv_m);
+            const PpmParabolaLR cp_p = reconstruct_prim_parabola_uniform(
+                c_m2, c_m1, c_0, c_p1, c_arr[cp2], 0, Real(0.0), bsp.ppm_flattening, fv_p);
+            const Real colls_v =
+                enzo::max(ppm_char_avg_left(c_m1, cp_m.ql, cp_m.qr, wcl.w_arg) * col_sl,
+                          bsp.color_floor_val);
+            const Real col_r_avg =
+                wcr.use_cs ? ppm_char_avg_right_pos(c_0, cp_p.ql, cp_p.qr, wcr.w_arg)
+                           : ppm_char_avg_right(c_0, cp_p.ql, cp_p.qr, wcr.w_arg);
+            const Real colrs_v = enzo::max(col_r_avg * col_sr, bsp.color_floor_val);
+            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] =
+                col_wl * colls_v + col_wr * colrs_v;
+          }
+        }
+      });
+}
+
 // Persistent device-resident sticky error flag shared across PPM sub-batches so small
 // subcycles skip per-call 4-byte D2H roundtrips while still checking errors every 16 calls.
 std::int32_t *get_ppm_sticky_err_device() {
@@ -5475,10 +5619,14 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
     launch_ppm_gpu_stage1_dissipation(plan, ctx, dir);
     launch_ppm_gpu_stage2_reconstruction(plan, ctx, step, dir, prune0, prune1);
     bool deferred_fb_to_stage4 = false;
+    bool post_s4_fb_fixup = false;
     const bool run_fb_stage = launch_ppm_gpu_stage3_riemann_and_fallback(
-        plan, ctx, step, dir, prune0, prune1, deferred_fb_to_stage4);
+        plan, ctx, step, dir, prune0, prune1, deferred_fb_to_stage4, post_s4_fb_fixup);
     const Real *d_fused_col_f = launch_ppm_gpu_stage4_passive_colours(
         plan, ctx, step, dir, prune0, prune1, run_fb_stage, deferred_fb_to_stage4);
+    if (post_s4_fb_fixup) {
+      launch_ppm_gpu_post_s4_hll_fixup(plan, ctx, step, dir, prune0, prune1, ctx.d_col_ws);
+    }
     launch_ppm_gpu_stage5_conservative_update(plan, ctx, step, dir, prune0, prune1, is_last_pruned,
                                               d_fused_col_f);
     launch_ppm_gpu_stage6_and_subgrid_flux_save(plan, ctx, step, dir, prune0, prune1,
@@ -5523,8 +5671,8 @@ std::size_t compute_ppm_gpu_subbatch_cell_cap(grid *const *AllGrids, int AllNumb
                                               const int *AllNumberOfColoursPerGrid,
                                               std::size_t &all_cells_out) {
   using namespace enzo::ppm;
-  constexpr std::size_t kMaxWsBytes = std::size_t(2048) * 1024u * 1024u;
-  constexpr std::size_t kMaxColBytes = std::size_t(1024) * 1024u * 1024u;
+  constexpr std::size_t kMaxWsBytes = std::size_t(4096) * 1024u * 1024u;
+  constexpr std::size_t kMaxColBytes = std::size_t(2048) * 1024u * 1024u;
   std::size_t ws_budget = kMaxWsBytes;
   std::size_t col_budget = kMaxColBytes;
   std::size_t free_vram = 0;
