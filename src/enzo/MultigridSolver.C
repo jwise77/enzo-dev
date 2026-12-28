@@ -2164,6 +2164,7 @@ int MultigridSolverPersistentDevice(
     bool hit = (c.valid && c.dev == dev && c.num_patches == num_patches && c.max_iter == max_iter &&
                 c.num_pot_dests == num_pot_dests && c.num_pot_overlaps == num_pot_overlaps &&
                 c.max_pot_shell == max_pot_shell && c.has_rhs_scales == (h_rhs_scales != nullptr));
+    bool gmf_changed = false;
     if (hit) {
       for (int p = 0; p < num_patches; ++p) {
         const std::size_t pu = static_cast<std::size_t>(p);
@@ -2173,10 +2174,14 @@ int MultigridSolverPersistentDevice(
           hit = false;
           break;
         }
-        if (h_rhs_scales != nullptr &&
-            (c.d_gmf[pu] != h_rhs_scales[p].gmf || c.rhs_sz[pu] != h_rhs_scales[p].sz)) {
-          hit = false;
-          break;
+        if (h_rhs_scales != nullptr) {
+          if (c.rhs_sz[pu] != h_rhs_scales[p].sz) {
+            hit = false;
+            break;
+          }
+          if (c.d_gmf[pu] != h_rhs_scales[p].gmf) {
+            gmf_changed = true;
+          }
         }
       }
     }
@@ -2196,7 +2201,7 @@ int MultigridSolverPersistentDevice(
     if (hit) {
       Real rhs_scale_mult = Real(1.0);
       if (h_rhs_scales != nullptr && num_patches > 0) {
-        bool uniform_ratio = (c.base_c[0] != Real(0.0));
+        bool uniform_ratio = (!gmf_changed && c.base_c[0] != Real(0.0));
         const Real ratio = uniform_ratio ? (h_rhs_scales[0].c / c.base_c[0]) : Real(1.0);
         if (uniform_ratio) {
           for (int p = 0; p < num_patches; ++p) {
@@ -2221,6 +2226,7 @@ int MultigridSolverPersistentDevice(
                                           enzo::target::FieldGroupIndex::kCount);
           }
           for (int p = 0; p < num_patches; ++p) {
+            c.d_gmf[static_cast<std::size_t>(p)] = h_rhs_scales[p].gmf;
             c.base_c[static_cast<std::size_t>(p)] = h_rhs_scales[p].c;
           }
         }

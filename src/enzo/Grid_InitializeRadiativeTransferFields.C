@@ -60,14 +60,77 @@ inline int ctz64_dev(std::uint64_t x) noexcept {
 #endif
 }
 
+struct alignas(16) RTZeroVec16 {
+  std::uint64_t lo = 0ull;
+  std::uint64_t hi = 0ull;
+};
+
 ENZO_END_DECLARE_TARGET
 
 // Launches a single coalesced batched GPU kernel that zeroes all bitmask-selected RT fields
 // per grid in one pass (reducing job descriptors & tile-offset binary searches by ~9x).
+// Uses 128-bit vector stores (4x fewer tiles/threads) when all slabs and field strides are
+// 16-byte aligned with sufficient stride padding (100% of pooled GPU baryon slabs).
 void ZeroRTGridJobsDevice(const std::vector<RTZeroGridJob> &jobs) {
   if (jobs.empty())
     return;
   constexpr std::int32_t kTile = 256;
+  constexpr std::int32_t kElemsPerVec = static_cast<std::int32_t>(16u / sizeof(Real));
+  bool all_vec16 = (sizeof(Real) <= 8u);
+  if (all_vec16) {
+    for (const RTZeroGridJob &j : jobs) {
+      const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(j.d_slab);
+      const std::int64_t stride_bytes = j.fstride * static_cast<std::int64_t>(sizeof(Real));
+      const std::int64_t padded_elems =
+          (static_cast<std::int64_t>(j.size) + kElemsPerVec - 1) & ~(static_cast<std::int64_t>(kElemsPerVec) - 1);
+      if ((addr & 15u) != 0u || (stride_bytes & 15) != 0 || padded_elems > j.fstride) {
+        all_vec16 = false;
+        break;
+      }
+    }
+  }
+
+  if (all_vec16) {
+    const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
+        jobs.size(),
+        [&](std::size_t i) {
+          return (jobs[i].size + kElemsPerVec - 1) / kElemsPerVec;
+        },
+        kTile);
+    if (h_toffs.back() <= 0)
+      return;
+
+    enzo::staging::StagingPack pack;
+    auto s_jobs = pack.reserve(jobs);
+    auto s_toffs = pack.reserve(h_toffs);
+    pack.allocate();
+    pack.copy_in(s_jobs, jobs);
+    pack.copy_in(s_toffs, h_toffs);
+    pack.upload();
+
+    const auto *d_jobs = pack.device_ptr(s_jobs);
+    const auto *d_toffs = pack.device_ptr(s_toffs);
+
+    enzo::batch::for_each_tile_offsets_batch<kTile>(
+        d_toffs, jobs.size(), h_toffs.back(),
+        [d_jobs](std::int32_t job_idx, std::int32_t v) noexcept {
+          const RTZeroGridJob job = d_jobs[job_idx];
+          const std::int32_t nvec = (job.size + kElemsPerVec - 1) / kElemsPerVec;
+          if (v < nvec) {
+            const std::int64_t vstride = job.fstride / kElemsPerVec;
+            auto *const vslab = reinterpret_cast<RTZeroVec16 *>(job.d_slab);
+            const RTZeroVec16 z{};
+            std::uint64_t m = job.field_mask;
+            while (m != 0ull) {
+              const int f = ctz64_dev(m);
+              m &= (m - 1ull);
+              vslab[static_cast<std::int64_t>(f) * vstride + v] = z;
+            }
+          }
+        });
+    return;
+  }
+
   const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
       jobs.size(), [&](std::size_t i) { return jobs[i].size; }, kTile);
   if (h_toffs.back() <= 0)

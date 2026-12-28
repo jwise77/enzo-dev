@@ -1033,6 +1033,10 @@ double grid::GetLastRTWalkComputeSec() noexcept {
   return g_last_rt_walk_compute_sec;
 }
 
+namespace enzo::rt {
+bool g_last_moray_step_ionizing_only = false;
+}  // namespace enzo::rt
+
 namespace {
 
 // Step-invariant units, flattened global grid descriptors, overlay handles, and
@@ -3500,6 +3504,7 @@ struct MorayTransportPhaseAccess {
     if (any_err) {
       ENZO_VFAIL("Error {} in GPU EvolvePhotonsSoADDA.", any_err);
     }
+    enzo::rt::g_last_moray_step_ionizing_only = ionizing_only_step;
   }
 #endif  // defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 
@@ -5448,6 +5453,7 @@ struct MorayTransportPhaseAccess {
 //   `USE_H2II_LOOKUP`), persistent queue lifetimes, and `GetLastRTWalkComputeSec()` timing.
 int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int local_stack_limit) {
   g_last_rt_walk_compute_sec = 0.0;
+  enzo::rt::g_last_moray_step_ionizing_only = false;
 
   // Persistent SoA wavefront queues, per-thread states, and step context reused across steps.
   static PhotonPackageSoA g_queue_a;

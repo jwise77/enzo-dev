@@ -310,13 +310,16 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
     const int n_l = nGrids[lvl];
     const int base_l = level_flat_base[lvl];
+    const bool reset_rt_cost = (RadiativeTransferLoadBalance != FALSE);
 #ifdef _OPENMP
 #pragma omp parallel for if (n_l >= 256) schedule(static)
 #endif
     for (int gi = 0; gi < n_l; gi++) {
       grid *g = Grids[lvl][gi]->GridData;
       g->SetRTGridFlatID(base_l + gi);
-      g->ResetCost(2);
+      if (reset_rt_cost) {
+        g->ResetCost(2);
+      }
     }
   }
 
