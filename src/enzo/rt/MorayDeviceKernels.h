@@ -2725,7 +2725,7 @@ inline void AccumulateSuperSourceHistPairDevice(PhotonSoAConstView act_v, std::i
 // Pure-SPMD batched end-of-transport I-front max-kph reduction (zero Generic mode, zero CAS).
 struct IfrontReduceSlot {
   const enzo::Real *d_kph0 = nullptr;
-  const std::uint8_t *d_mask = nullptr;
+  std::uint8_t *d_mask = nullptr;
   std::int32_t size = 0;
   std::int32_t fid = 0;
 };
@@ -2736,68 +2736,102 @@ struct IfrontLaneRes {
 };
 
 // Compute per-grid maximum kph0 over masked I-front cells (d_mask[c] != 0) across nslots grids.
-// Uses kLanesPerGrid = 256 strided lanes per grid with zero CAS/atomics on device, downloads
-// lane results once via StagingPack, and reduces deterministically on host (lowest-index tie
-// break) into h_out_max (code kph units) and h_out_idx (flattened cell index or -1 if empty).
-// d_slots must be device-resident when ENZO_OMP_OFFLOAD is active.
+// Reduces 256 strided threads per grid into 1 team-shared deterministic winner on device (cutting
+// D2H readback and host reduction by 256x) and optionally clears touched d_mask bytes in-place so
+// persistent d_ifront_slab avoids per-step full-hierarchy zeroing.
 inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int32_t nslots,
                                        std::vector<enzo::Real> &h_out_max,
-                                       std::vector<std::int32_t> &h_out_idx) {
+                                       std::vector<std::int32_t> &h_out_idx,
+                                       bool clear_mask = false) {
   h_out_max.assign(static_cast<std::size_t>(nslots), enzo::Real(0));
   h_out_idx.assign(static_cast<std::size_t>(nslots), -1);
   if (nslots <= 0)
     return;
 
-  constexpr std::int32_t kLanesPerGrid = 256;
-  const std::int32_t total_lanes = nslots * kLanesPerGrid;
   enzo::staging::StagingPack res_pack;
-  const auto sl_res = res_pack.reserve<IfrontLaneRes>(static_cast<std::size_t>(total_lanes));
+  const auto sl_res = res_pack.reserve<IfrontLaneRes>(static_cast<std::size_t>(nslots));
   res_pack.allocate();
   IfrontLaneRes *d_res = res_pack.device_ptr(sl_res);
 
-  // Device pass: each lane scans strided cells without atomics and emits its local (val, idx).
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_slots, d_res)
-#elif defined(_OPENMP)
+  constexpr int kRedTPB = 256;
+#pragma omp target teams num_teams(nslots) thread_limit(kRedTPB) is_device_ptr(d_slots, d_res) \
+    firstprivate(clear_mask)
+  {
+    enzo::Real sh_v[kRedTPB];
+    std::int32_t sh_i[kRedTPB];
+#pragma omp parallel num_threads(kRedTPB)
+    {
+      const std::int32_t s_id = static_cast<std::int32_t>(omp_get_team_num());
+      const int lane = omp_get_thread_num();
+      const int nth = omp_get_num_threads();
+      const IfrontReduceSlot s = d_slots[s_id];
+      enzo::Real best_v = enzo::Real(0.0);
+      std::int32_t best_i = -1;
+      for (std::int32_t c = lane; c < s.size; c += nth) {
+        if (s.d_mask[c] != 0) {
+          if (clear_mask) {
+            s.d_mask[c] = 0;
+          }
+          const enzo::Real v = s.d_kph0[c];
+          if (best_i < 0 || v > best_v) {
+            best_v = v;
+            best_i = c;
+          }
+        }
+      }
+      sh_v[lane] = best_v;
+      sh_i[lane] = best_i;
+#pragma omp barrier
+      for (int off = kRedTPB / 2; off > 0; off >>= 1) {
+        if (lane < off && lane + off < nth) {
+          const enzo::Real ov = sh_v[lane + off];
+          const std::int32_t oi = sh_i[lane + off];
+          const enzo::Real bv = sh_v[lane];
+          const std::int32_t bi = sh_i[lane];
+          if (oi >= 0 && (bi < 0 || ov > bv || (ov == bv && oi < bi))) {
+            sh_v[lane] = ov;
+            sh_i[lane] = oi;
+          }
+        }
+#pragma omp barrier
+      }
+      if (lane == 0) {
+        d_res[s_id].val = sh_v[0];
+        d_res[s_id].idx = sh_i[0];
+      }
+    }
+  }
+#else
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-  for (std::int32_t w = 0; w < total_lanes; w++) {
-    const std::int32_t s_id = w / kLanesPerGrid;
-    const std::int32_t lane = w - s_id * kLanesPerGrid;
+  for (std::int32_t s_id = 0; s_id < nslots; s_id++) {
     const IfrontReduceSlot s = d_slots[s_id];
     enzo::Real best_v = enzo::Real(0.0);
     std::int32_t best_i = -1;
-    for (std::int32_t c = lane; c < s.size; c += kLanesPerGrid) {
+    for (std::int32_t c = 0; c < s.size; c++) {
       if (s.d_mask[c] != 0) {
+        if (clear_mask) {
+          s.d_mask[c] = 0;
+        }
         const enzo::Real v = s.d_kph0[c];
-        if (v > best_v) {
+        if (best_i < 0 || v > best_v) {
           best_v = v;
           best_i = c;
         }
       }
     }
-    d_res[w].val = best_v;
-    d_res[w].idx = best_i;
+    d_res[s_id].val = best_v;
+    d_res[s_id].idx = best_i;
   }
+#endif
 
-  // Single D2H copy and deterministic host reduction breaking exact ties by lowest cell index.
   res_pack.download_slice(sl_res, 0, enzo::target::FieldGroupIndex::kCount);
   const IfrontLaneRes *h_res = res_pack.host_ptr(sl_res);
-
   for (std::int32_t s = 0; s < nslots; s++) {
-    enzo::Real bv = enzo::Real(0.0);
-    std::int32_t bi = -1;
-    const std::int32_t base = s * kLanesPerGrid;
-    for (std::int32_t l = 0; l < kLanesPerGrid; l++) {
-      const std::int32_t oi = h_res[base + l].idx;
-      const enzo::Real ov = h_res[base + l].val;
-      if (oi >= 0 && (bi < 0 || ov > bv || (ov == bv && oi < bi))) {
-        bv = ov;
-        bi = oi;
-      }
-    }
-    h_out_max[s] = bv;
-    h_out_idx[s] = bi;
+    h_out_max[s] = h_res[s].val;
+    h_out_idx[s] = h_res[s].idx;
   }
 }
 

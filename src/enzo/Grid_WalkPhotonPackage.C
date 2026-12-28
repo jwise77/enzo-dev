@@ -1143,6 +1143,8 @@ struct MorayGpuTransportState {
   std::size_t ifront_total_bytes = 0;
   std::size_t aux_temp_bytes = 0;
   void *d_ifront_slab = nullptr;
+  bool ifront_is_persistent = false;
+  bool *ifront_dirty_flag = nullptr;
   void *d_aux_temp_slab = nullptr;
 
   std::vector<enzo_rt::RTDeviceGridCtx> h_dctx;
@@ -1180,9 +1182,13 @@ struct MorayGpuTransportState {
       aux_temp_bytes = 0;
     }
     if (d_ifront_slab != nullptr) {
-      enzo::device_pool::free_device_slab(d_ifront_slab, ifront_total_bytes);
+      if (!ifront_is_persistent) {
+        enzo::device_pool::free_device_slab(d_ifront_slab, ifront_total_bytes);
+      }
       d_ifront_slab = nullptr;
       ifront_total_bytes = 0;
+      ifront_is_persistent = false;
+      ifront_dirty_flag = nullptr;
     }
     if (d_ss_slab != nullptr) {
       enzo::device_pool::free_device_slab(d_ss_slab, ss_slab_bytes);
@@ -2103,11 +2109,50 @@ struct MorayTransportPhaseAccess {
       }
     }
 
-    // Allocate zeroed device I-front mask slab and optional auxiliary temperature slab.
+    // Persistent grow-only device I-front mask slab (cleaned in-place during
+    // ReduceMorayIfrontMaxDevice so steady-state RT steps skip 358 MiB zeroing/alloc
+    // AND keep d_ifront_mask pointers stable for MorayDeviceGridCtxCache!).
+    struct PersistentIfrontSlab {
+      void *d_ptr = nullptr;
+      std::size_t cap = 0;
+      int dev = -1;
+      bool dirty = true;
+      ~PersistentIfrontSlab() = default;
+    };
+    static PersistentIfrontSlab s_ifront_cache;
+
     d_ifront_slab = nullptr;
+    gpu.ifront_is_persistent = false;
+    gpu.ifront_dirty_flag = nullptr;
     if (ifront_total_bytes > 0) {
-      d_ifront_slab = enzo::device_pool::alloc_device_slab(ifront_total_bytes);
-      enzo::device_pool::zero_device_slab(d_ifront_slab, ifront_total_bytes);
+      if (!step.overlay_active) {
+        const int cur_if_dev = enzo::target::target_device();
+        if (s_ifront_cache.d_ptr == nullptr || s_ifront_cache.cap < ifront_total_bytes ||
+            s_ifront_cache.dev != cur_if_dev) {
+          if (s_ifront_cache.d_ptr != nullptr) {
+            enzo::device_pool::free_device_slab(s_ifront_cache.d_ptr, s_ifront_cache.cap);
+            s_ifront_cache.d_ptr = nullptr;
+            s_ifront_cache.cap = 0;
+          }
+          const std::size_t alloc_bytes =
+              enzo::staging::align128(ifront_total_bytes + ifront_total_bytes / 4u);
+          s_ifront_cache.d_ptr = enzo::device_pool::alloc_device_slab(alloc_bytes);
+          enzo::device_pool::zero_device_slab(s_ifront_cache.d_ptr, alloc_bytes);
+          s_ifront_cache.cap = alloc_bytes;
+          s_ifront_cache.dev = cur_if_dev;
+          s_ifront_cache.dirty = false;
+        } else if (s_ifront_cache.dirty) {
+          enzo::device_pool::zero_device_slab(s_ifront_cache.d_ptr, ifront_total_bytes);
+          s_ifront_cache.dirty = false;
+        }
+        s_ifront_cache.dirty = true;
+        d_ifront_slab = s_ifront_cache.d_ptr;
+        gpu.ifront_is_persistent = true;
+        gpu.ifront_dirty_flag = &s_ifront_cache.dirty;
+      } else {
+        d_ifront_slab = enzo::device_pool::alloc_device_slab(ifront_total_bytes);
+        enzo::device_pool::zero_device_slab(d_ifront_slab, ifront_total_bytes);
+      }
     }
 
     d_aux_temp_slab = nullptr;
@@ -2316,6 +2361,7 @@ struct MorayTransportPhaseAccess {
     struct MorayDeviceGridCtxCache {
       int cached_dev = -1;
       int cached_nGrids0 = 0;
+      void *cached_ifront_slab = nullptr;
       int cached_lvl_n[MAX_DEPTH_OF_HIERARCHY] = {};
       int cached_lvl_start[MAX_DEPTH_OF_HIERARCHY] = {};
       std::uint64_t cached_lvl_sig[MAX_DEPTH_OF_HIERARCHY] = {};
@@ -2337,6 +2383,7 @@ struct MorayTransportPhaseAccess {
         slab_bytes = 0;
         cached_dev = -1;
         cached_nGrids0 = 0;
+        cached_ifront_slab = nullptr;
         for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
           cached_lvl_n[l] = 0;
           cached_lvl_start[l] = 0;
@@ -2348,8 +2395,7 @@ struct MorayTransportPhaseAccess {
     static MorayDeviceGridCtxCache g_dctx_cache;
 
     const bool can_cache_dctx =
-        (!step.overlay_active && d_ifront_slab == nullptr && d_aux_temp_slab == nullptr &&
-         total_grids > 0);
+        (!step.overlay_active && d_aux_temp_slab == nullptr && total_grids > 0);
     const int cur_dev = enzo::target::target_device();
 
     auto populate_dctx_entry = [&](int fid, enzo_rt::RTDeviceGridCtx &dc) {
@@ -2440,7 +2486,8 @@ struct MorayTransportPhaseAccess {
       const bool slab_reusable =
           (g_dctx_cache.d_slab != nullptr && g_dctx_cache.h_slab != nullptr &&
            g_dctx_cache.slab_bytes >= need_bytes && g_dctx_cache.cached_dev == cur_dev &&
-           g_dctx_cache.cached_nGrids0 == nGrids0);
+           g_dctx_cache.cached_nGrids0 == nGrids0 &&
+           g_dctx_cache.cached_ifront_slab == d_ifront_slab);
       if (slab_reusable) {
         first_changed_lvl = MAX_DEPTH_OF_HIERARCHY;
         for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -2489,12 +2536,18 @@ struct MorayTransportPhaseAccess {
           std::uint8_t cur_sm_st = enzo_rt::kSubgridMarkerAllSelf;
           const std::int32_t *cur_sm_ptr = nullptr;
           g_sm_cache.LookupGrid(fid, ctx, cur_sm_st, cur_sm_ptr);
+          std::uint8_t *cur_if_ptr =
+              (track_ifront && d_ifront_slab != nullptr)
+                  ? (static_cast<std::uint8_t *>(d_ifront_slab) + ifront_off[fid])
+                  : nullptr;
           if (dc.d_baryon_slab != cur_slab || dc.field_stride != cur_stride ||
-              dc.all_self_marker != cur_sm_st || dc.d_subgrid_marker != cur_sm_ptr) {
+              dc.all_self_marker != cur_sm_st || dc.d_subgrid_marker != cur_sm_ptr ||
+              dc.d_ifront_mask != cur_if_ptr) {
             dc.d_baryon_slab = cur_slab;
             dc.field_stride = cur_stride;
             dc.all_self_marker = cur_sm_st;
             dc.d_subgrid_marker = cur_sm_ptr;
+            dc.d_ifront_mask = cur_if_ptr;
             dirty_ptr[fid] = 1;
             ++dirty_count;
           }
@@ -2534,6 +2587,7 @@ struct MorayTransportPhaseAccess {
 
       g_dctx_cache.cached_dev = cur_dev;
       g_dctx_cache.cached_nGrids0 = nGrids0;
+      g_dctx_cache.cached_ifront_slab = d_ifront_slab;
       for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
         g_dctx_cache.cached_lvl_n[l] = nGrids[l];
         g_dctx_cache.cached_lvl_start[l] = g_sm_cache.fid_start[l];
@@ -3424,7 +3478,8 @@ struct MorayTransportPhaseAccess {
       auto *d_sl = sl_pack.device_ptr(sl_slots);
       std::vector<Real> h_mv;
       std::vector<std::int32_t> h_mi;
-      enzo_rt::ReduceMorayIfrontMaxDevice(d_sl, nsl, h_mv, h_mi);
+      enzo_rt::ReduceMorayIfrontMaxDevice(d_sl, nsl, h_mv, h_mi,
+                                          /*clear_mask=*/gpu.ifront_is_persistent);
       for (std::size_t s = 0; s < if_slots.size(); s++) {
         if (h_mi[s] >= 0) {
           grid *g = grid_ctx[if_slots[s].fid].g;
@@ -3434,6 +3489,9 @@ struct MorayTransportPhaseAccess {
           }
         }
       }
+    }
+    if (gpu.ifront_is_persistent && gpu.ifront_dirty_flag != nullptr && any_err == 0) {
+      *gpu.ifront_dirty_flag = false;
     }
 
     SyncPrimaryGridPhotonCounts(step);

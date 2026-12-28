@@ -19,6 +19,7 @@ struct SiblingGridList;
 void InvalidateCachedSiblingLists() noexcept;
 void InvalidateCachedSiblingList(int level) noexcept;
 std::uint64_t GetHierarchySiblingEpoch() noexcept;
+std::uint64_t GetLevelSiblingEpoch(int level) noexcept;
 bool ConsumeBorrowedSiblingList(SiblingGridList *sibling_list) noexcept;
 void InvalidateCachedSublingLists() noexcept;
 bool ConsumeBorrowedSublingList(LevelHierarchyEntry **subling_list) noexcept;
