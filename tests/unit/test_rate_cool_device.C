@@ -902,6 +902,232 @@ void test_case8_freeze_rate_data() {
   setup_units_and_rates(2);
 }
 
+/* Case 9: Verify H2 subcycle limiter eliminates AMR level-timestep divergence at
+   the 8000 K -> 500 K H2 cooling onset while keeping subcycle counts bounded across
+   ambient onset, dense 3-body, strong LW dissociation, and cold molecular regimes. */
+void test_case9_h2_limiter_level_convergence_and_subcycles() {
+  setup_units_and_rates(2);
+  CIECooling = 1;
+  H2OpticalDepthApproximation = 1;
+
+  auto run_steps = [&](int nsteps, double total_time_myr, Real n_cm3, Real T_init, Real f_hii,
+                       Real f_h2, Real &out_T, Real &out_fH2) {
+    const Real dt = static_cast<Real>(total_time_myr / static_cast<double>(nsteps));
+    CoolGridBundle gb = build_cool_grid(2, 2, 2, 2, dt, false, true);
+    Real DU, LU, TU, TIU, VU;
+    REQUIRE(GetUnits(&DU, &LU, &TU, &TIU, &VU, FLOAT(0.0)) == SUCCESS);
+    const int d0 = gb.g->GetGridDimension(0);
+    const int d1 = gb.g->GetGridDimension(1);
+    const int d2 = gb.g->GetGridDimension(2);
+    const int ntot = d0 * d1 * d2;
+    const Real fh = CoolData.HydrogenFractionByMass;
+    const Real rho = n_cm3;
+    const Real rhoH = rho * fh;
+    const Real rhoHe = rho * (Real(1.0) - fh);
+    const Real flr = Real(1.0e-20) * rho;
+    const Real hii = enzo::max(rhoH * f_hii, flr);
+    const Real h2i = enzo::max(Real(2.0) * f_h2 * rhoH, flr);
+    const Real hi = enzo::max(rhoH - hii - h2i, flr);
+    const Real de = enzo::max(hii, flr);
+    const Real mu = rho / (hi + hii + de + Real(0.25) * rhoHe + Real(0.5) * h2i);
+    const double eint_cgs = static_cast<double>(T_init) * kboltz /
+                            (static_cast<double>(Gamma - Real(1.0)) * static_cast<double>(mu) * mh);
+    const Real ge_code = static_cast<Real>(eint_cgs / (static_cast<double>(VU) * VU));
+    for (int idx = 0; idx < ntot; ++idx) {
+      gb.g->AccessDensity()[idx] = rho;
+      gb.g->AccessGasEnergy()[idx] = ge_code;
+      gb.g->AccessTotalEnergy()[idx] = ge_code;
+      gb.g->AccessVelocity1()[idx] = Real(0.0);
+      gb.g->AccessVelocity2()[idx] = Real(0.0);
+      gb.g->AccessVelocity3()[idx] = Real(0.0);
+      gb.g->AccessElectronDensity()[idx] = de;
+      gb.g->AccessHIDensity()[idx] = hi;
+      gb.g->AccessHIIDensity()[idx] = hii;
+      gb.g->AccessHeIDensity()[idx] = rhoHe;
+      gb.g->AccessHeIIDensity()[idx] = flr;
+      gb.g->AccessHeIIIDensity()[idx] = flr;
+      gb.g->AccessHMDensity()[idx] = flr;
+      gb.g->AccessH2IDensity()[idx] = h2i;
+      gb.g->AccessH2IIDensity()[idx] = flr;
+    }
+    gb.g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+    for (int s = 0; s < nsteps; ++s) {
+      REQUIRE(gb.g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
+    }
+    const int cidx = (NumberOfGhostZones * d1 + NumberOfGhostZones) * d0 + NumberOfGhostZones;
+    const Real d_f = gb.g->AccessDensity()[cidx];
+    const Real ge_f = gb.g->AccessGasEnergy()[cidx];
+    const Real hi_f = gb.g->AccessHIDensity()[cidx];
+    const Real hii_f = gb.g->AccessHIIDensity()[cidx];
+    const Real de_f = gb.g->AccessElectronDensity()[cidx];
+    const Real hei_f = gb.g->AccessHeIDensity()[cidx];
+    const Real heii_f = gb.g->AccessHeIIDensity()[cidx];
+    const Real heiii_f = gb.g->AccessHeIIIDensity()[cidx];
+    const Real hm_f = gb.g->AccessHMDensity()[cidx];
+    const Real h2i_f = gb.g->AccessH2IDensity()[cidx];
+    const Real h2ii_f = gb.g->AccessH2IIDensity()[cidx];
+    const Real mu_f = d_f / (hi_f + hii_f + de_f + Real(0.25) * (hei_f + heii_f + heiii_f) + hm_f +
+                             Real(0.5) * (h2i_f + h2ii_f));
+    out_T = static_cast<Real>(static_cast<double>(ge_f) * static_cast<double>(VU) * VU *
+                              static_cast<double>(Gamma - Real(1.0)) * static_cast<double>(mu_f) *
+                              mh / kboltz);
+    out_fH2 = h2i_f / d_f;
+  };
+
+  Real T_L0 = 0, f_L0 = 0, T_L1 = 0, f_L1 = 0, T_L2 = 0, f_L2 = 0, T_ref = 0, f_ref = 0;
+  run_steps(3, 0.10, Real(1344.0), Real(8000.0), Real(1.0e-4), Real(0.0), T_L0, f_L0);
+  run_steps(6, 0.10, Real(1344.0), Real(8000.0), Real(1.0e-4), Real(0.0), T_L1, f_L1);
+  run_steps(12, 0.10, Real(1344.0), Real(8000.0), Real(1.0e-4), Real(0.0), T_L2, f_L2);
+  run_steps(48, 0.10, Real(1344.0), Real(8000.0), Real(1.0e-4), Real(0.0), T_ref, f_ref);
+  const double rel_T_L0_L2 =
+      std::fabs(static_cast<double>(T_L0 - T_L2)) / static_cast<double>(T_ref);
+  std::printf(
+      "[CASE 9a] H2 limiter level convergence (t=0.10 Myr, n=1344, T0=8000K): "
+      "L0=%.1fK (fH2=%.2e), L1=%.1fK (fH2=%.2e), L2=%.1fK (fH2=%.2e), Ref=%.1fK "
+      "(rel_T_L0_L2=%.3f)\n",
+      static_cast<double>(T_L0), static_cast<double>(f_L0), static_cast<double>(T_L1),
+      static_cast<double>(f_L1), static_cast<double>(T_L2), static_cast<double>(f_L2),
+      static_cast<double>(T_ref), rel_T_L0_L2);
+  std::fflush(stdout);
+  REQUIRE(rel_T_L0_L2 < 0.05);
+
+  /* 9b: Direct subcycle count check via rc_advance_rate_cool_cell across 5 regimes. */
+  Real DU, LU, TU, TIU, VU;
+  REQUIRE(GetUnits(&DU, &LU, &TU, &TIU, &VU, FLOAT(0.0)) == SUCCESS);
+  using namespace enzo::cooling;
+  RateCoolTableView tv{};
+  tv.k1 = RateData.k1;
+  tv.k2 = RateData.k2;
+  tv.k3 = RateData.k3;
+  tv.k4 = RateData.k4;
+  tv.k5 = RateData.k5;
+  tv.k6 = RateData.k6;
+  tv.k7 = RateData.k7;
+  tv.k8 = RateData.k8;
+  tv.k9 = RateData.k9;
+  tv.k10 = RateData.k10;
+  tv.k11 = RateData.k11;
+  tv.k12 = RateData.k12;
+  tv.k13 = RateData.k13;
+  tv.k14 = RateData.k14;
+  tv.k15 = RateData.k15;
+  tv.k16 = RateData.k16;
+  tv.k17 = RateData.k17;
+  tv.k18 = RateData.k18;
+  tv.k19 = RateData.k19;
+  tv.k22 = RateData.k22;
+  tv.k13dd = RateData.k13dd;
+  tv.ncrn = RateData.n_cr_n;
+  tv.ncrd1 = RateData.n_cr_d1;
+  tv.ncrd2 = RateData.n_cr_d2;
+  tv.ceHI = CoolData.ceHI;
+  tv.ceHeI = CoolData.ceHeI;
+  tv.ceHeII = CoolData.ceHeII;
+  tv.ciHI = CoolData.ciHI;
+  tv.ciHeI = CoolData.ciHeI;
+  tv.ciHeIS = CoolData.ciHeIS;
+  tv.ciHeII = CoolData.ciHeII;
+  tv.reHII = CoolData.reHII;
+  tv.reHeII1 = CoolData.reHeII1;
+  tv.reHeII2 = CoolData.reHeII2;
+  tv.reHeIII = CoolData.reHeIII;
+  tv.brem = CoolData.brem;
+  tv.gaHI = CoolData.GAHI;
+  tv.gaH2 = CoolData.GAH2;
+  tv.gaHe = CoolData.GAHe;
+  tv.gaHp = CoolData.GAHp;
+  tv.gael = CoolData.GAel;
+  tv.gphdl = CoolData.GP99HighDensityLimit;
+  tv.cieco = CoolData.cieco;
+
+  RateCoolParams p{};
+  p.ispecies = 2;
+  p.idual = 1;
+  p.imethod = PPM_DirectEuler;
+  p.ih2co = 1;
+  p.ih2optical = 1;
+  p.iciecool = 1;
+  p.ithreebody = 0;
+  p.iradtrans = 1;
+  p.irt_honly = 0;
+  p.gamma = Gamma;
+  p.tiny_val = Real(1.0e-20);
+  p.temstart = CoolData.TemperatureStart;
+  p.temend = CoolData.TemperatureEnd;
+  p.nratec = CoolData.NumberOfTemperatureBins;
+  p.logtem0 = std::log(p.temstart);
+  p.logtem9 = std::log(p.temend);
+  p.dlogtem = (p.logtem9 - p.logtem0) / static_cast<Real>(p.nratec - 1);
+  p.fh = CoolData.HydrogenFractionByMass;
+  p.dom = static_cast<Real>(static_cast<double>(DU) / mh);
+  p.dom_inv = Real(1.0) / p.dom;
+  p.utem = TU;
+  p.coolunit = static_cast<Real>((static_cast<double>(LU) * LU * mh * mh) /
+                                 (static_cast<double>(TIU) * TIU * TIU * DU));
+  p.chunit = static_cast<Real>(erg_eV / (2.0 * static_cast<double>(VU) * VU * mh));
+  p.comp1 = Real(0.0);
+  p.comp2 = Real(2.73);
+  p.dx_cgs = LU;
+  p.xbase1 = LU;
+  p.tolerance = (sizeof(Real) == 4) ? Real(1.0e-5) : Real(1.0e-10);
+
+  struct RegimeCase {
+    const char *name;
+    Real n_cm3;
+    Real T_K;
+    Real f_hii;
+    Real f_h2;
+    Real dt_myr;
+    Real kdiss_cgs;
+    int max_expected_iter;
+  };
+  const RegimeCase cases[] = {
+      {"ambient_onset_8000K", Real(1344.0), Real(8000.0), Real(1.0e-4), Real(0.0), Real(0.035),
+       Real(0.0), 80},
+      {"ambient_eq_8000K", Real(1344.0), Real(8000.0), Real(1.0e-4), Real(1.0e-6), Real(0.035),
+       Real(0.0), 80},
+      {"cold_core_300K", Real(1.0e4), Real(300.0), Real(1.0e-4), Real(1.0e-3), Real(0.01),
+       Real(0.0), 40},
+      {"3body_1e10_1000K", Real(1.0e10), Real(1000.0), Real(1.0e-7), Real(1.0e-3), Real(1.0e-4),
+       Real(0.0), 200},
+      {"strong_LW_1e-9", Real(1.0e3), Real(1000.0), Real(1.0e-4), Real(1.0e-3), Real(0.01),
+       Real(1.0e-9), 100},
+  };
+  for (const auto &rc : cases) {
+    p.dt = rc.dt_myr;
+    StiffCellWorkItem st{};
+    const Real rho = rc.n_cm3;
+    const Real rhoH = rho * p.fh;
+    const Real rhoHe = rho * (Real(1.0) - p.fh);
+    const Real flr = Real(1.0e-20) * rho;
+    st.d = rho;
+    st.HII = enzo::max(rhoH * rc.f_hii, flr);
+    st.H2I = enzo::max(Real(2.0) * rc.f_h2 * rhoH, flr);
+    st.HI = enzo::max(rhoH - st.HII - st.H2I, flr);
+    st.de = enzo::max(st.HII, flr);
+    st.HeI = rhoHe;
+    st.HeII = flr;
+    st.HeIII = flr;
+    st.HM = flr;
+    st.H2II = flr;
+    const Real mu = rho / (st.HI + st.HII + st.de + Real(0.25) * rhoHe + Real(0.5) * st.H2I);
+    const double eint = static_cast<double>(rc.T_K) * kboltz /
+                        (static_cast<double>(Gamma - Real(1.0)) * static_cast<double>(mu) * mh);
+    st.ge = static_cast<Real>(eint / (static_cast<double>(VU) * VU));
+    st.e = st.ge;
+    const Real kdiss_code = rc.kdiss_cgs * TIU;
+    const bool ok =
+        rc_advance_rate_cool_cell<0>(tv, p, st, Real(0.0), Real(0.0), Real(0.0), Real(0.0),
+                                     kdiss_code, Real(0.0), 0.0, Real(0.0), 1, 10000);
+    std::printf("[CASE 9b] regime=%-20s converged=%d iters=%d ttot=%.4e/%.4e fH2=%.2e\n", rc.name,
+                ok ? 1 : 0, st.iter, static_cast<double>(st.ttot), static_cast<double>(p.dt),
+                static_cast<double>(st.H2I / st.d));
+    std::fflush(stdout);
+    REQUIRE(ok);
+    REQUIRE(st.iter <= rc.max_expected_iter);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -946,6 +1172,7 @@ int main(int argc, char *argv[]) {
     test_case6_compute_cooling_time();
     test_case7_cloudy_3d_4d_5d_parity();
     test_case8_freeze_rate_data();
+    test_case9_h2_limiter_level_convergence_and_subcycles();
     std::printf("PASS: test_rate_cool_device (mode=%s, prec=%d-bit)\n",
                 enzo::target::gpu_active() ? "gpu" : "cpu", static_cast<int>(sizeof(Real) * 8));
   }

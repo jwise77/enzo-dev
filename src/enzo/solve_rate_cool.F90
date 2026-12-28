@@ -202,7 +202,9 @@
     integer(kind=4) :: i, j, k, iter, nthreads
 !$  integer(kind=4), external :: enzo_omp_inner_threads
     integer(kind=4) :: clGridDim1, clGridDim2, clGridDim3, clGridDim4, clGridDim5
-    R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit
+    R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit, &
+      hm_denom, hm_eff, h2_sc, h2_ac, h2_dot_abs, h2_eps_eff, h2_denom, &
+      dt_cool_val, k13_lo, k13_hi, k13_mid, s13, w13, sens
     real(kind=real64) :: coolunit, dbase1, tbase1, xbase1, chunit, uvel, dx_cgs
     real(kind=real64) :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
                          eqt1, eqt2, eqtdef, dheq, heq, dlogtem
@@ -284,6 +286,8 @@
 !$omp parallel if (nthreads .gt. 1) num_threads(nthreads) &
 !$omp& default(shared) &
 !$omp& private(i, j, k, iter, ttmin, energy, comp1, comp2, olddtit, &
+!$omp& hm_denom, hm_eff, h2_sc, h2_ac, h2_dot_abs, h2_eps_eff, h2_denom, &
+!$omp& dt_cool_val, k13_lo, k13_hi, k13_mid, s13, w13, sens, &
 !$omp& heq1, heq2, eqk221, eqk222, eqk131, eqk132, eqt1, eqt2, eqtdef, &
 !$omp& dheq, heq)
     if (row_buf_cap .lt. imax) then
@@ -489,6 +493,33 @@
                                    abs(0.1_RKIND*HI(i, j, k)/r_ws(i, WS_HIDOT)), &
                                    dt - r_ws(i, WS_TTOT), 0.5_RKIND*dt)
 
+!              Implicit-aware H2 subcycle limiter (9/12-species), matching RateCoolKernels.h
+            if (ispecies .gt. 1 .and. iter .le. 50) then
+              hm_denom = (r_ws(i, WS_K8) + r_ws(i, WS_K15))*HI(i, j, k) + &
+                         (r_ws(i, WS_K16) + r_ws(i, WS_K17))*HII(i, j, k) + &
+                         r_ws(i, WS_K14)*de(i, j, k) + k27
+              if (hm_denom .gt. tiny) then
+                hm_eff = max(HM(i, j, k), (r_ws(i, WS_K7)*HI(i, j, k)*de(i, j, k))/hm_denom)
+              else
+                hm_eff = HM(i, j, k)
+              end if
+              h2_sc = 2.0_RKIND*(r_ws(i, WS_K8)*hm_eff*HI(i, j, k) + &
+                                 0.5_RKIND*r_ws(i, WS_K10)*H2II(i, j, k)*HI(i, j, k) + &
+                                 0.5_RKIND*r_ws(i, WS_K19)*H2II(i, j, k)*hm_eff + &
+                                 r_ws(i, WS_K22)*HI(i, j, k)*HI(i, j, k)*HI(i, j, k))
+              if (idust .gt. 0) then
+                h2_sc = h2_sc + 2.0_RKIND*r_ws(i, WS_H2DUST)*r_ws(i, WS_RHOH)*HI(i, j, k)
+              end if
+              h2_ac = r_ws(i, WS_K13)*HI(i, j, k) + r_ws(i, WS_K11)*HII(i, j, k) + &
+                      r_ws(i, WS_K12)*de(i, j, k) + k29 + r_ws(i, WS_K31S)
+              h2_dot_abs = abs(h2_sc - h2_ac*H2I(i, j, k))
+              h2_eps_eff = 0.1_RKIND*max(H2I(i, j, k), 1.0e-6_RKIND*r_ws(i, WS_RHOH))
+              h2_denom = h2_dot_abs - h2_ac*h2_eps_eff
+              if (h2_denom .gt. tiny) then
+                r_ws(i, WS_DTIT) = min(r_ws(i, WS_DTIT), h2_eps_eff/h2_denom)
+              end if
+            end if
+
             if (d(i, j, k)*dom .gt. 1.0e8_RKIND .and. l_ws(i, LWS_EDOT) .gt. 0.0_RKIND .and. &
                 ispecies .gt. 1 .and. (iradtrans .eq. 0 .or. &
                                        (iradtrans .eq. 1 .and. kphHI(i, j, k) .lt. 0.0_RKIND))) then
@@ -576,8 +607,27 @@
 
 !              Compute timestep for 10% change
 
-            r_ws(i, WS_DTIT) = min(real(abs(0.1_RKIND*energy/l_ws(i, LWS_EDOT)), RKIND), &
-                                   dt - r_ws(i, WS_TTOT), r_ws(i, WS_DTIT))
+            dt_cool_val = real(abs(0.1_RKIND*energy/l_ws(i, LWS_EDOT)), RKIND)
+            r_ws(i, WS_DTIT) = min(dt_cool_val, dt - r_ws(i, WS_TTOT), r_ws(i, WS_DTIT))
+
+!              Collisional-dissociation equilibrium cooling limiter (matching RateCoolKernels.h)
+            if (ispecies .gt. 1 .and. l_ws(i, LWS_EDOT) .lt. 0.0_real64 .and. iter .le. 50) then
+              h2_ac = r_ws(i, WS_K13)*HI(i, j, k) + r_ws(i, WS_K11)*HII(i, j, k) + &
+                      r_ws(i, WS_K12)*de(i, j, k) + k29 + r_ws(i, WS_K31S)
+              if (h2_ac .gt. tiny) then
+                k13_lo = k13a(indixe(i))
+                k13_hi = k13a(indixe(i) + 1)
+                k13_mid = 0.5_RKIND*(k13_lo + k13_hi)
+                if (k13_mid .gt. tiny) then
+                  s13 = abs(k13_hi - k13_lo)/(k13_mid*real(dlogtem, RKIND))
+                  w13 = (r_ws(i, WS_K13)*HI(i, j, k))/h2_ac
+                  sens = w13*s13
+                  if (sens .gt. 1.0_RKIND) then
+                    r_ws(i, WS_DTIT) = min(r_ws(i, WS_DTIT), (1.0_RKIND/sens)*dt_cool_val)
+                  end if
+                end if
+              end if
+            end if
 
             if (r_ws(i, WS_DTIT) .ne. r_ws(i, WS_DTIT)) then  !#####
 !$omp critical

@@ -1297,6 +1297,36 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
           enzo::min(enzo::abs(Real(0.1) * st.de / dedot), enzo::abs(Real(0.1) * st.HI / HIdot)),
           enzo::min(p.dt - st.ttot, Real(0.5) * p.dt));
 
+      /* Implicit-aware H2 subcycle limiter (9/12-species): bounds the BDF step
+         |Delta H2| = |S - A*H2| * dt / (1 + A*dt) <= eps * max(H2, 1e-6 * rhoH).
+         When H2 is already within eps of instantaneous equilibrium S/A (including
+         stiff 3-body, high-T collisional, or strong LW dissociation equilibrium),
+         the denominator is <= 0 and no extra subcycles are forced. Using
+         max(st.HM, HM_eq) avoids burning 0.5*dt on iter=1 when HM starts floored. */
+      Real h2_ac_save = Real(0.0);
+      if ((kCloudy9Species || p.ispecies > 1) && iter <= 50) {
+        const bool include_dust = !kCloudy9Species && (p.idust > 0);
+        const Real hm_denom = (rates.k8() + rates.k15()) * st.HI +
+                              (rates.k16() + rates.k17()) * st.HII + rates.k14() * st.de + p.k27;
+        const Real hm_eff = (hm_denom > p.tiny_val)
+                                ? enzo::max(st.HM, (rates.k7() * st.HI * st.de) / hm_denom)
+                                : st.HM;
+        const Real h2_sc =
+            Real(2.0) *
+                (rates.k8() * hm_eff * st.HI + Real(0.5) * rates.k10() * st.H2II * st.HI +
+                 Real(0.5) * rates.k19() * st.H2II * hm_eff + rates.k22() * st.HI * st.HI * st.HI) +
+            (include_dust ? (Real(2.0) * h2dust_v * cs.rhoH * st.HI) : Real(0.0));
+        const Real h2_ac =
+            rates.k13() * st.HI + rates.k11() * st.HII + rates.k12() * st.de + p.k29 + k31s;
+        h2_ac_save = h2_ac;
+        const Real h2_dot_abs = enzo::abs(h2_sc - h2_ac * st.H2I);
+        const Real h2_eps_eff = Real(0.1) * enzo::max(st.H2I, Real(1.0e-6) * cs.rhoH);
+        const Real h2_denom = h2_dot_abs - h2_ac * h2_eps_eff;
+        if (h2_denom > p.tiny_val) {
+          dtit = enzo::min(dtit, h2_eps_eff / h2_denom);
+        }
+      }
+
       /* 3-body H2 equilibrium limiter (solve_rate_cool.F90 lines 555-596) */
       if (st.d * p.dom > Real(1.0e8) && edot > 0.0 && (kCloudy9Species || p.ispecies > 1) &&
           (p.iradtrans == 0 || kphHI_v < Real(0.0))) {
@@ -1316,6 +1346,24 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       }
       const Real dt_cool = static_cast<Real>(enzo::abs(0.1 * static_cast<double>(energy) / edot));
       dtit = enzo::min(dt_cool, enzo::min(p.dt - st.ttot, dtit));
+      /* Collisional-dissociation equilibrium cooling limiter: when cooling through
+         the steep k13(T) knee (|d ln k13 / d ln T| ~ 8-12 at 4000-8000 K), a 10%
+         temperature step shifts H2_eq(T) by >2x. Bound |Delta H2_eq / H2_eq| <= 10%
+         so operator-split cooling + H2 growth is independent of AMR level dt. */
+      if ((kCloudy9Species || p.ispecies > 1) && edot < 0.0 && h2_ac_save > p.tiny_val &&
+          iter <= 50) {
+        const Real k13_lo = tv.k13[r_idx];
+        const Real k13_hi = tv.k13[r_idx + 1];
+        const Real k13_mid = Real(0.5) * (k13_lo + k13_hi);
+        if (k13_mid > p.tiny_val) {
+          const Real s13 = enzo::abs(k13_hi - k13_lo) / (k13_mid * p.dlogtem);
+          const Real w13 = (rates.k13() * st.HI) / h2_ac_save;
+          const Real sens = w13 * s13;
+          if (sens > Real(1.0)) {
+            dtit = enzo::min(dtit, (Real(1.0) / sens) * dt_cool);
+          }
+        }
+      }
       st.dtit = dtit;
 
       /* Update total and gas energy */

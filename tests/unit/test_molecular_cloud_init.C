@@ -913,6 +913,44 @@ void TestEndToEndMolecularCloudInitMPI() {
   }
 }
 
+// Verifies MolecularCloudAmbientDensityExponent = -2.0 produces an exact
+// isothermal 1/r^2 spherical ambient envelope matching edge pressure at r = R.
+void TestIsothermalAmbientEnvelope() {
+  enzo::mc::MolecularCloudConfig cfg{};
+  cfg.radius = Real(3.0);
+  cfg.mass = Real(3.0e4);
+  cfg.density_exponent = Real(0.0);
+  cfg.density_contrast = Real(8.0);
+  cfg.ambient_density_exponent = Real(-2.0);
+  cfg.edge_width = Real(0.0);
+  cfg.core_radius = Real(0.3);
+  cfg.G_code = 4.30091e-3;
+  enzo::mc::ComputeCloudBulkNormalization(cfg);
+  cfg.c_iso_sq = Real(6.8);
+  cfg.pres_ambient = cfg.rho_cloud_norm * cfg.c_iso_sq;
+
+  // Inside cloud (r < R): ambient factor is 1 and density equals cloud density.
+  double rho_cloud = 0.0;
+  CheckClose(enzo::mc::EvaluateAmbientProfileFactor(cfg, 1.5), 1.0, 1.0e-12,
+             "ambient profile factor inside cloud");
+  CheckClose(enzo::mc::EvaluateCloudDensity(cfg, 1.5, 0.0, 1.0, rho_cloud),
+             static_cast<double>(cfg.rho_avg), 1.0e-10, "cloud interior density unchanged");
+
+  // Outside cloud (r > R): density and pressure scale as (r/R)^-2 at constant P/rho.
+  const double t_amb_edge =
+      static_cast<double>(cfg.pres_ambient) / static_cast<double>(cfg.rho_ambient);
+  for (double r : {3.0, 6.0, 9.0, 12.0}) {
+    const double fac = enzo::mc::EvaluateAmbientProfileFactor(cfg, r);
+    const double expected_fac = (3.0 / r) * (3.0 / r);
+    CheckClose(fac, expected_fac, 1.0e-12, "1/r^2 ambient scaling factor");
+    const double rho = enzo::mc::EvaluateCloudDensity(cfg, r, 0.0, 0.0, rho_cloud);
+    CheckClose(rho, static_cast<double>(cfg.rho_ambient) * expected_fac, 1.0e-10,
+               "1/r^2 ambient density");
+    const double pres = static_cast<double>(cfg.pres_ambient) * fac;
+    CheckClose(pres / rho, t_amb_edge, 1.0e-12, "isothermal P/rho invariance across envelope");
+  }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -935,6 +973,7 @@ int main(int argc, char **argv) {
   TestDeterminismCropAndInterpolation();
   TestTranslationInvariance();
   TestMassQuadratureAndPressureBalance();
+  TestIsothermalAmbientEnvelope();
   TestPrimordialSpeciesAndMu();
   TestUnitParsingAndConversions();
   TestValidationAndDoubleEgrav();

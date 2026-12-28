@@ -86,6 +86,7 @@ struct MolecularCloudConfig {
   Real phimode = Real(0.0);
 
   Real density_contrast = Real(200.0);
+  Real ambient_density_exponent = Real(0.0);
   Real cloud_temp = Real(1000.0);
   bool has_explicit_temp = false;
   Real ambient_temp = Real(-1.0);
@@ -296,6 +297,17 @@ inline void SphericalGeometryPoint(const MolecularCloudConfig &cfg, double x, do
   }
 }
 
+// Evaluates radial ambient envelope scaling factor (max(r, R) / R)^alpha_amb.
+// Returns 1.0 when ambient_density_exponent == 0 (uniform ambient medium) or r <= R.
+inline double EvaluateAmbientProfileFactor(const MolecularCloudConfig &cfg, double r) noexcept {
+  const double alpha_amb = static_cast<double>(cfg.ambient_density_exponent);
+  if (alpha_amb == 0.0) {
+    return 1.0;
+  }
+  const double rad = static_cast<double>(cfg.radius);
+  return (r > rad && rad > 0.0) ? std::pow(r / rad, alpha_amb) : 1.0;
+}
+
 // Evaluates unblended cloud profile rho_cloud(r, phi) and ramp-blended total density.
 inline double EvaluateCloudDensity(const MolecularCloudConfig &cfg, double r, double phi,
                                    double ramp, double &rho_cloud_out) noexcept {
@@ -308,7 +320,8 @@ inline double EvaluateCloudDensity(const MolecularCloudConfig &cfg, double r, do
   if (cfg.phimode != Real(0.0)) {
     rho_cloud_out *= (1.0 + static_cast<double>(cfg.phimode) * std::cos(2.0 * phi));
   }
-  const double rho_amb = static_cast<double>(cfg.rho_ambient);
+  const double rho_amb =
+      static_cast<double>(cfg.rho_ambient) * EvaluateAmbientProfileFactor(cfg, r);
   return rho_amb + (rho_cloud_out - rho_amb) * ramp;
 }
 

@@ -7432,8 +7432,18 @@ staggered Constrained Transport faces (``MHD_Li``). Requires
     Amplitude of an :math:`m = 2` azimuthal density perturbation
     (must satisfy ``|MolecularCloudPhiMode| < 1.0``). Default: 0.0
 ``MolecularCloudDensityContrast`` (external)
-    Ratio of cloud normalization density to ambient halo density
-    (must satisfy ``>= 1.0``). Default: 200.0
+    Ratio of cloud normalization density to ambient halo density at
+    ``r = MolecularCloudRadius`` (must satisfy ``>= 1.0``). Default: 200.0
+``MolecularCloudAmbientDensityExponent`` (external)
+    Radial power-law slope :math:`\alpha_{\mathrm{amb}} \le 0` for the
+    isothermal spherical ambient envelope outside the cloud:
+    :math:`\rho_{\mathrm{amb}}(r) = \rho_{\mathrm{amb},0} (r / R)^{\alpha_{\mathrm{amb}}}`
+    and :math:`P_{\mathrm{amb}}(r) = P_{\mathrm{amb},0} (r / R)^{\alpha_{\mathrm{amb}}}`
+    for :math:`r > R`, keeping ambient temperature constant while
+    matching cloud edge pressure at :math:`r = R`. Set ``-2.0`` for an
+    isothermal :math:`1/r^2` envelope that prevents cubical ambient
+    self-gravity artifacts under isolated gravity boundaries.
+    Default: 0.0 (uniform ambient medium)
 ``MolecularCloudTemperature`` (external)
     Initial cloud gas temperature (strictly positive; in K when
     ``UsePhysicalUnit = 1``). When ``UsePhysicalUnit = 0`` and omitted,
