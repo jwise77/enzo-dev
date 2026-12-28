@@ -555,6 +555,8 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
   }
   const int np = g->ReturnNumberOfParticles();
   if (np <= 0) {
+    g->ClearNewStarScanDirty();
+    g->ClearStarParticlesDirty();
     return SUCCESS;
   }
 
@@ -564,6 +566,9 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
 
   auto is_restart_candidate_type = [rad_fb](int pt) noexcept -> bool {
     return enzo::star::IsRestartStarCandidateType(pt, rad_fb);
+  };
+  auto is_unborn_star_type = [](int pt) noexcept -> bool {
+    return pt < 0 && pt != kDeletedParticleType;
   };
 
   // Step 1: Fast host-metadata scan for store-backed slices. h_type_ and h_id_ are always
@@ -580,25 +585,41 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
       [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
       if (inner_nt > 1 && np >= 16384) {
         int any_cand = 0;
+        int any_unborn = 0;
 #ifdef _OPENMP
-#pragma omp parallel for reduction(| : any_cand) schedule(static)
+#pragma omp parallel for reduction(| : any_cand, any_unborn) schedule(static)
 #endif
         for (int pi = 0; pi < np; ++pi) {
-          if (is_restart_candidate_type(type_p[pi])) {
+          const int pt = type_p[pi];
+          if (is_restart_candidate_type(pt)) {
             any_cand = 1;
+          } else if (is_unborn_star_type(pt)) {
+            any_unborn = 1;
           }
         }
         if (any_cand == 0) {
+          if (any_unborn == 0) {
+            g->ClearNewStarScanDirty();
+          }
+          g->ClearStarParticlesDirty();
           return SUCCESS;
         }
       }
       std::vector<int> cand_local_idx;
+      bool has_unborn = false;
       for (int pi = 0; pi < np; ++pi) {
-        if (is_restart_candidate_type(type_p[pi])) {
+        const int pt = type_p[pi];
+        if (is_restart_candidate_type(pt)) {
           cand_local_idx.push_back(pi);
+        } else if (is_unborn_star_type(pt)) {
+          has_unborn = true;
         }
       }
       if (cand_local_idx.empty()) {
+        if (!has_unborn) {
+          g->ClearNewStarScanDirty();
+        }
+        g->ClearStarParticlesDirty();
         return SUCCESS;
       }
       // Step 2: Batched point-read path avoids full-slab D2H/H2D on sparse star populations.
@@ -664,6 +685,10 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
         if (added > 0) {
           g->SetNumberOfStars(g->ReturnNumberOfStars() + added);
         }
+        if (!has_unborn) {
+          g->ClearNewStarScanDirty();
+        }
+        g->ClearStarParticlesDirty();
         return SUCCESS;
       }
     }
@@ -682,11 +707,15 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
 
   // Step 4: Scan host particle arrays, normalize BH lifetime, and enroll unique active stars.
   int added = 0;
+  bool has_unborn = false;
 
   for (int i = 0; i < np; ++i) {
     const int pt = g->GetParticleTypeAt(i);
     if (pt == kDeletedParticleType) {
       continue;
+    }
+    if (is_unborn_star_type(pt)) {
+      has_unborn = true;
     }
     const Coord bt = static_cast<Coord>(g->GetParticleAttributeAt(0, i));
     Real attr_life = g->GetParticleAttributeAt(1, i);
@@ -722,6 +751,10 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
   if (added > 0) {
     g->SetNumberOfStars(g->ReturnNumberOfStars() + added);
   }
+  if (!has_unborn) {
+    g->ClearNewStarScanDirty();
+  }
+  g->ClearStarParticlesDirty();
   return SUCCESS;
 }
 
@@ -751,12 +784,6 @@ int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
     }
   }
   rebuild_csr_partition(LevelArray);
-  for (grid *g : local_grids_) {
-    if (g != nullptr) {
-      g->ClearNewStarScanDirty();
-      g->ClearStarParticlesDirty();
-    }
-  }
   return SUCCESS;
 }
 
