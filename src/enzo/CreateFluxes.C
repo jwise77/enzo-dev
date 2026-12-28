@@ -115,7 +115,7 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
 
   /* Count subgrids for each grid. */
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
 #endif
   for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     HierarchyEntry *NextGrid = Grids[grid1]->NextGridNextLevel;
@@ -128,8 +128,10 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
   }
 
   /* Prefix sums for contiguous pointer table and local-only fluxes objects. */
-  std::vector<std::size_t> ptr_off(static_cast<std::size_t>(NumberOfGrids), 0);
-  std::vector<std::size_t> obj_off(static_cast<std::size_t>(NumberOfGrids), 0);
+  static thread_local std::vector<std::size_t> ptr_off;
+  static thread_local std::vector<std::size_t> obj_off;
+  ptr_off.resize(static_cast<std::size_t>(NumberOfGrids));
+  obj_off.resize(static_cast<std::size_t>(NumberOfGrids));
   std::size_t total_ptrs = 0;
   std::size_t total_objs = 0;
   for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
@@ -148,12 +150,14 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
   LevelFluxArena &arena = flux_arena_pool().arenas[arena_slot];
   fluxes **ptr_base = arena.ptr_table.data();
   fluxes *obj_base = arena.flux_objs.data();
+  const std::size_t *const ptr_off_p = ptr_off.data();
+  const std::size_t *const obj_off_p = obj_off.data();
 
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
 #endif
   for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    const std::size_t po = ptr_off[static_cast<std::size_t>(grid1)];
+    const std::size_t po = ptr_off_p[static_cast<std::size_t>(grid1)];
     const int ns = NumberOfSubgrids[grid1];
     SubgridFluxesEstimate[grid1] = ptr_base + po;
     for (int subgrid = 0; subgrid < ns; subgrid++) {
@@ -163,7 +167,7 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
     // Only the owning MPI rank allocates and sizes subgrid and external-boundary fluxes.
     if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
       int RefinementFactors[MAX_DIMENSION];
-      fluxes *dst_objs = obj_base + obj_off[static_cast<std::size_t>(grid1)];
+      fluxes *dst_objs = obj_base + obj_off_p[static_cast<std::size_t>(grid1)];
       int counter = 0;
       HierarchyEntry *NextGrid = Grids[grid1]->NextGridNextLevel;
       while (NextGrid != NULL) {
