@@ -2046,15 +2046,15 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
   const RateCoolTableView tv = get_table_view(true);
 
   // Step 1: Bound chunk active-cell budget from VRAM (at most 1/8 free or 1/10
-  // total when free_vram == 0, clamped to [65536, 4194304] cells) so the pooled
-  // stiff-cell queue stays safe on small-VRAM GPUs while batching hundreds of
-  // AMR grids per launch pair.
+  // total when free_vram == 0, clamped to [65536, 33554432] cells) so the pooled
+  // stiff-cell queue stays safe on small-VRAM GPUs while minimizing chunk launches
+  // and D2H stiff-count stalls on high-VRAM GPUs (e.g., H200 141 GiB).
   constexpr std::size_t kMinChunkActive = 65536;
-  constexpr std::size_t kMaxChunkActiveCap = 4194304;
+  constexpr std::size_t kMaxChunkActiveCap = 33554432;
   std::size_t max_chunk_active = kMaxChunkActiveCap;
   std::size_t free_vram = 0;
   std::size_t total_vram = 0;
-  if (enzo::device_pool::query_vram_info(&free_vram, &total_vram) &&
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) &&
       (free_vram > 0 || total_vram > 0)) {
     const std::size_t budget_bytes = (free_vram > 0) ? (free_vram / 8u) : (total_vram / 10u);
     const std::size_t by_vram = budget_bytes / sizeof(StiffBatchWorkItem);

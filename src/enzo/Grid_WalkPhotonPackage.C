@@ -1684,7 +1684,6 @@ struct MorayTransportPhaseAccess {
     const Real *DomainWidth = step.DomainWidth;
     const double rp_unit_denom = step.rp_unit_denom;
     const bool track_ifront = step.track_ifront;
-    const bool fuv_ray_active = step.fuv_ray_active;
     const double fuv_code_factor = step.fuv_code_factor;
     const Real h_mass_frac = step.h_mass_frac;
     // Bind table, overlay, and staged GPU buffer references for this transport step.

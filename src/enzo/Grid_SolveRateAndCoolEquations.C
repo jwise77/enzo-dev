@@ -352,20 +352,125 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   batch_items.reserve(static_cast<std::size_t>(NumberOfGrids));
   batch_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
 
-  bool have_time_cache = false;
-  FLOAT cached_time = FLOAT(0.0);
-  Real cached_dt = Real(0.0);
-  Real afloat = Real(1.0);
-  Real aUnits = Real(1.0);
-  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
+  // Step 2a: Precompute epoch-shared cosmology, CGS units, radiation rates, and template
+  // RateCoolParams once per unique (gtime, dtCool) pair so Pass 2b runs fully parallel.
+  struct RateCoolEpochTemplate {
+    FLOAT gtime = FLOAT(0.0);
+    Real dt_cool = Real(0.0);
+    double len_units = 1.0;
+    double d_xbase1 = 1.0;
+    double hi_shield_base = 0.0;
+    double hei_shield_base = 0.0;
+    double heii_shield_base = 0.0;
+    enzo::cooling::RateCoolParams params{};
+  };
 
-  // Step 2: Gather device-resident batch descriptors and cache epoch state.
+  std::vector<RateCoolEpochTemplate> epochs;
+  epochs.reserve(16);
+  std::vector<int> grid_epoch(static_cast<std::size_t>(NumberOfGrids), -1);
+  const int base_metal_cooling = MetalCooling;
+  const int use_mhd_int = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  const bool ot_lw_only = (!addRT && MultiSpecies > 1 && indiv_p.lw_radiation != 0);
+  const bool need_ft_scan = ot_lw_only || (indiv_p.fuv_heating != 0);
+
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber ||
         g->ReturnNumberOfBaryonFields() == 0) {
       continue;
     }
+    const FLOAT gtime = g->ReturnTime();
+    Real dtCool = g->ReturnTimeStep();
+#ifdef TRANSFER
+    dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtCool;
+#endif
+    int ep_idx = -1;
+    for (int e = 0; e < static_cast<int>(epochs.size()); ++e) {
+      if (epochs[static_cast<std::size_t>(e)].gtime == gtime &&
+          epochs[static_cast<std::size_t>(e)].dt_cool == dtCool) {
+        ep_idx = e;
+        break;
+      }
+    }
+    if (ep_idx < 0) {
+      FLOAT a = 1.0, dadt = 0.0;
+      Real aUnits = Real(1.0);
+      if (ComovingCoordinates) {
+        if (CosmologyComputeExpansionFactor(gtime + 0.5 * dtCool, &a, &dadt) == FAIL) {
+          ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
+        }
+        aUnits = Real(1.0) / Real(1.0 + InitialRedshift);
+      }
+      const Real afloat = static_cast<Real>(a);
+      Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1,
+           TimeUnits = 1;
+      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                   gtime) == FAIL) {
+        ENZO_FAIL("Error in GetUnits.");
+      }
+      if (!GadgetEquilibriumCooling) {
+        if (RadiationFieldCalculateRates(gtime + 0.5 * dtCool) == FAIL) {
+          ENZO_FAIL("Error in RadiationFieldCalculateRates.");
+        }
+      }
+      RateCoolEpochTemplate ep{};
+      ep.gtime = gtime;
+      ep.dt_cool = dtCool;
+      ep.len_units = static_cast<double>(LengthUnits);
+      ep.d_xbase1 = ep.len_units / (static_cast<double>(afloat) * static_cast<double>(aUnits));
+      ep.hi_shield_base =
+          static_cast<double>(RadiationData.HIAveragePhotoHeatingCrossSection) * ep.len_units;
+      ep.hei_shield_base =
+          static_cast<double>(RadiationData.HeIAveragePhotoHeatingCrossSection) * ep.len_units;
+      ep.heii_shield_base =
+          static_cast<double>(RadiationData.HeIIAveragePhotoHeatingCrossSection) * ep.len_units;
+      const int dummy_dims[3] = {1, 1, 1};
+      const int dummy_zero[3] = {0, 0, 0};
+      ep.params = enzo::cooling::build_rate_cool_params(
+          dummy_dims, dummy_zero, dummy_zero, 3, dtCool, Real(1.0), afloat, aUnits, DensityUnits,
+          LengthUnits, TemperatureUnits, TimeUnits, MultiSpecies, TRUE, base_metal_cooling,
+          H2FormationOnDust, DualEnergyFormalism, static_cast<int>(HydroMethod), use_mhd_int, addRT,
+          RTcoupled, RTCoupledSolverIntermediateStep, Real(0.0), Real(0.0), Real(0.0),
+          RadiativeCoolingModel);
+      ep_idx = static_cast<int>(epochs.size());
+      epochs.push_back(ep);
+    }
+    grid_epoch[static_cast<std::size_t>(gi)] = ep_idx;
+  }
+
+  // Step 2b: Gather device/host batch descriptors in parallel across host OpenMP threads.
+  // Only parallelize RequireOnDevice when grids are already device-valid (avoids parallel H2D).
+  struct CoolPrepSlot {
+    std::uint8_t kind = 0;  // 0=skip, 1=batch, 2=fallback
+    std::uint8_t err = 0;   // 1=phys, 2=species, 3=colour
+    std::uint8_t missing_metal = 0;
+    enzo::cooling::RateCoolBatchItem item{};
+  };
+  std::vector<CoolPrepSlot> prep(static_cast<std::size_t>(NumberOfGrids));
+
+  bool all_dev_ready = on_dev;
+  if (on_dev && NumberOfGrids >= 64) {
+    for (int gi = 0; gi < NumberOfGrids; ++gi) {
+      if (grid_epoch[static_cast<std::size_t>(gi)] >= 0 &&
+          !Grids[gi]->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+        all_dev_ready = false;
+        break;
+      }
+    }
+  }
+  [[maybe_unused]] const bool par_prep = (NumberOfGrids >= 64) && (!on_dev || all_dev_ready);
+
+#ifdef _OPENMP
+#pragma omp parallel for if (par_prep) schedule(static)
+#endif
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
+    const int ep_idx = grid_epoch[static_cast<std::size_t>(gi)];
+    if (ep_idx < 0) {
+      continue;
+    }
+    grid *g = Grids[gi];
+    CoolPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
 
     if (on_dev) {
       g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -375,7 +480,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     Real *slab = on_dev ? g->GetDeviceBaryonSlab() : g->GetBaryonSlabHost();
     const std::size_t fstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
     if (slab == nullptr || fstride == 0) {
-      fallback_grids.push_back(g);
+      sl.kind = 2;
       continue;
     }
 
@@ -399,50 +504,21 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     const Real dx_val =
         static_cast<Real>((right[0] - left[0]) / FLOAT(end_idx[0] - start_idx[0] + 1));
 
-    // Recompute cosmology, CGS units, and radiation rates on epoch change.
-    const FLOAT gtime = g->ReturnTime();
-    const Real gdt = g->ReturnTimeStep();
-    Real dtCool = gdt;
-#ifdef TRANSFER
-    dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : gdt;
-#endif
-    if (!have_time_cache || gtime != cached_time || dtCool != cached_dt) {
-      FLOAT a = 1.0, dadt = 0.0;
-      aUnits = Real(1.0);
-      if (ComovingCoordinates) {
-        if (CosmologyComputeExpansionFactor(gtime + 0.5 * dtCool, &a, &dadt) == FAIL) {
-          ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
-        }
-        aUnits = Real(1.0) / Real(1.0 + InitialRedshift);
-      }
-      afloat = static_cast<Real>(a);
-      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-                   gtime) == FAIL) {
-        ENZO_FAIL("Error in GetUnits.");
-      }
-      if (!GadgetEquilibriumCooling) {
-        if (RadiationFieldCalculateRates(gtime + 0.5 * dtCool) == FAIL) {
-          ENZO_FAIL("Error in RadiationFieldCalculateRates.");
-        }
-      }
-      cached_time = gtime;
-      cached_dt = dtCool;
-      have_time_cache = true;
-    }
-
     // Step 3: Identify hydro, species, RT, and colour indices for grid g.
     int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
     int B1Num = 0, B2Num = 0, B3Num = 0;
     if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                       B2Num, B3Num) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+      sl.err = 1;
+      continue;
     }
 
     int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
     int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
     if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                  H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
+      sl.err = 2;
+      continue;
     }
 
     int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
@@ -454,23 +530,16 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     if (g->IdentifyColourFields(colours.SNColour, colours.Metal, colours.MetalIa, colours.MetalII,
                                 colours.MBHColour, colours.Galaxy1Colour,
                                 colours.Galaxy2Colour) == FAIL) {
-      ENZO_FAIL("Error in grid->IdentifyColourFields.");
+      sl.err = 3;
+      continue;
     }
     const int MetalFieldPresent = colours.has_metals() ? TRUE : FALSE;
-    if (MetalCooling && MetalFieldPresent == FALSE) {
-      if (debug)
-        enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
-      MetalCooling = FALSE;
+    int grid_metal_cooling = base_metal_cooling;
+    if (base_metal_cooling && MetalFieldPresent == FALSE) {
+      sl.missing_metal = 1;
+      grid_metal_cooling = FALSE;
       colours.Metal = -1;
     }
-
-    // Pack device slab pointer, field map, and shielding/EOS parameters.
-    const Real HIShieldFactor =
-        RadiationData.HIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
-    const Real HeIShieldFactor =
-        RadiationData.HeIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
-    const Real HeIIShieldFactor =
-        RadiationData.HeIIAveragePhotoHeatingCrossSection * double(LengthUnits) * dx_val;
 
     enzo::cooling::RateCoolFieldIdx fidx{};
     fidx.dens = DensNum;
@@ -479,9 +548,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.vel1 = Vel1Num;
     fidx.vel2 = (rank > 1) ? Vel2Num : -1;
     fidx.vel3 = (rank > 2) ? Vel3Num : -1;
-    fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? B1Num : -1;
-    fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? B2Num : -1;
-    fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? B3Num : -1;
+    fidx.b1 = use_mhd_int ? B1Num : -1;
+    fidx.b2 = use_mhd_int ? B2Num : -1;
+    fidx.b3 = use_mhd_int ? B3Num : -1;
     fidx.de = DeNum;
     fidx.hi = HINum;
     fidx.hii = HIINum;
@@ -499,11 +568,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.kphHI = addRT ? kphHINum : -1;
     fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
-    // Scan FieldType only when optically thin LW or FUV heating is active.
-    const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-    const bool ot_lw_only = (!addRT && MultiSpecies > 1 && indiv_p.lw_radiation != 0);
     int g_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-    const bool need_ft_scan = ot_lw_only || (indiv_p.fuv_heating != 0);
     if (need_ft_scan) {
       g->ReturnFieldType(g_ft);
     }
@@ -516,18 +581,48 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                           ? FindField(PeHeatingRate, g_ft, g->ReturnNumberOfBaryonFields())
                           : -1;
 
-    enzo::cooling::RateCoolBatchItem item{};
-    item.bslab = slab;
-    item.fstride = fstride;
-    item.fidx = fidx;
-    item.params = enzo::cooling::build_rate_cool_params(
-        dims, start_idx, end_idx, rank, dtCool, dx_val, afloat, aUnits, DensityUnits, LengthUnits,
-        TemperatureUnits, TimeUnits, MultiSpecies, MetalFieldPresent, MetalCooling,
-        H2FormationOnDust, DualEnergyFormalism, static_cast<int>(HydroMethod),
-        enzo::hydro::is_mhd(HydroMethod), addRT, RTcoupled, RTCoupledSolverIntermediateStep,
-        HIShieldFactor, HeIShieldFactor, HeIIShieldFactor, RadiativeCoolingModel);
-    batch_items.push_back(item);
-    batch_grids.push_back(g);
+    const RateCoolEpochTemplate &ep = epochs[static_cast<std::size_t>(ep_idx)];
+    enzo::cooling::RateCoolParams p = ep.params;
+    for (int d = 0; d < 3; ++d) {
+      p.dims[d] = (d < rank) ? dims[d] : 1;
+      p.start[d] = (d < rank) ? start_idx[d] : 0;
+      p.end[d] = (d < rank) ? end_idx[d] : 0;
+    }
+    p.rank = rank;
+    p.imetal = MetalFieldPresent;
+    p.imcool = grid_metal_cooling;
+    p.dx_cgs = static_cast<Real>(static_cast<double>(dx_val) * ep.d_xbase1);
+    p.avgsighp = static_cast<Real>(ep.hi_shield_base * static_cast<double>(dx_val));
+    p.avgsighep = static_cast<Real>(ep.hei_shield_base * static_cast<double>(dx_val));
+    p.avgsighe2p = static_cast<Real>(ep.heii_shield_base * static_cast<double>(dx_val));
+
+    sl.item.bslab = slab;
+    sl.item.fstride = fstride;
+    sl.item.fidx = fidx;
+    sl.item.params = p;
+    sl.kind = 1;
+  }
+
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
+    const CoolPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    if (sl.err == 1) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+    } else if (sl.err == 2) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
+    } else if (sl.err == 3) {
+      ENZO_FAIL("Error in grid->IdentifyColourFields.");
+    }
+    if (sl.missing_metal != 0 && MetalCooling) {
+      if (debug)
+        enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
+      MetalCooling = FALSE;
+    }
+    if (sl.kind == 1) {
+      batch_items.push_back(sl.item);
+      batch_grids.push_back(Grids[gi]);
+    } else if (sl.kind == 2) {
+      fallback_grids.push_back(Grids[gi]);
+    }
   }
 
   // Step 4: Launch multi-grid batch (GPU or flat-segment CPU OpenMP).
