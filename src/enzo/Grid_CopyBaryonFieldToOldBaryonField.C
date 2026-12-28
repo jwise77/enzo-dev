@@ -245,11 +245,181 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
   };
   constexpr std::size_t kTileElems = 4096u; /* 16 KiB per 256-thread team */
 
+  auto launch_d2d_copy_dev = [&](const D2DCopyDesc *d_descs, const std::int32_t *d_toffs,
+                                 std::size_t n_descs, std::int32_t total_tiles) {
+    enzo::batch::for_each_tile_offsets_batch<256, static_cast<std::int64_t>(kTileElems)>(
+        d_toffs, n_descs, total_tiles, [=](std::int32_t desc_idx, std::int32_t elem_idx) {
+          const D2DCopyDesc desc = d_descs[desc_idx];
+          const std::size_t s0 = static_cast<std::size_t>(elem_idx) & ~std::size_t(255u);
+          const std::size_t end = (desc.count < s0 + kTileElems) ? desc.count : (s0 + kTileElems);
+          enzo::RestrictPtr<Real> dst = desc.dst;
+          enzo::RestrictPtr<const Real> src = desc.src;
+          for (std::size_t i = static_cast<std::size_t>(elem_idx); i < end; i += 256u) {
+            dst[i] = src[i];
+          }
+        });
+  };
+
+  struct OldCopyLevelCache {
+    bool valid = false;
+    int dev = -1;
+    int level = -1;
+    int num_grids = 0;
+    bool copy_old_accel = false;
+    std::uint64_t cache_gen = 0;
+    const grid *first_grid = nullptr;
+    std::uint64_t first_grid_id = 0;
+    std::uint64_t last_use = 0;
+    void *d_slab = nullptr;
+    std::size_t slab_bytes = 0;
+    const D2DCopyDesc *d_descs = nullptr;
+    const std::int32_t *d_toffs = nullptr;
+    std::size_t n_descs = 0;
+    std::int32_t total_tiles = 0;
+    std::vector<grid *> grids;
+    std::vector<std::uint64_t> grid_ids;
+    std::vector<D2DCopyDesc> host_descs;
+  };
+  constexpr int kOldCopyCacheSlots = 32;
+  static OldCopyLevelCache s_old_copy_cache[kOldCopyCacheSlots];
+  static std::uint64_t s_old_copy_lru = 0;
+  static bool s_old_copy_evictor_registered = false;
+  if (!s_old_copy_evictor_registered) {
+    s_old_copy_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      for (int si = 0; si < kOldCopyCacheSlots; ++si) {
+        OldCopyLevelCache &c = s_old_copy_cache[si];
+        if (c.d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+          c.d_slab = nullptr;
+          c.slab_bytes = 0;
+        }
+        c.valid = false;
+      }
+    });
+    enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
+      for (int si = 0; si < kOldCopyCacheSlots; ++si) {
+        OldCopyLevelCache &c = s_old_copy_cache[si];
+        if (c.level >= min_level || c.level < 0) {
+          if (c.d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+            c.d_slab = nullptr;
+            c.slab_bytes = 0;
+          }
+          c.valid = false;
+        }
+      }
+    });
+  }
+
+  const int dev = enzo::target::target_device();
+  const int cur_level = (grids[0] != nullptr) ? grids[0]->GetLevel() : -1;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(cur_level);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kOldCopyCacheSlots);
+  const bool copy_sab_global =
+      copy_old_accel &&
+      enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
+                                           DiskGravity, ExternalGravity);
+  int target_slot = -1;
+  if (!rk_uct_mhd && grids[0] != nullptr) {
+    const std::uint64_t fg_id = grids[0]->GetGridInstanceID();
+    std::uint64_t oldest = ~std::uint64_t(0);
+    int evict = 0;
+    for (int si = 0; si < active_slots; ++si) {
+      const OldCopyLevelCache &cand = s_old_copy_cache[si];
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+        evict = si;
+        oldest = 0;
+      } else if (cand.last_use < oldest) {
+        oldest = cand.last_use;
+        evict = si;
+      }
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+          cand.num_grids == num_grids && cand.copy_old_accel == copy_sab_global &&
+          cand.first_grid == grids[0] && cand.first_grid_id == fg_id) {
+        target_slot = si;
+        break;
+      }
+    }
+    if (target_slot < 0) {
+      target_slot = evict;
+    }
+
+    OldCopyLevelCache &c = s_old_copy_cache[target_slot];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.num_grids == num_grids &&
+        c.copy_old_accel == copy_sab_global && c.first_grid == grids[0] &&
+        c.first_grid_id == fg_id) {
+      bool hit = true;
+      std::size_t di = 0;
+      for (int gi = 0; gi < num_grids; ++gi) {
+        grid *g = grids[gi];
+        const std::size_t gu = static_cast<std::size_t>(gi);
+        if (g != c.grids[gu] || (g != nullptr && g->GetGridInstanceID() != c.grid_ids[gu])) {
+          hit = false;
+          break;
+        }
+        if (g->ProcessorNumber != MyProcessorNumber) {
+          continue;
+        }
+        if (!g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) ||
+            g->BaryonSlab_ == nullptr || g->OldBaryonSlab_ == nullptr ||
+            g->BaryonFieldStride_ != g->OldBaryonFieldStride_ || di >= c.host_descs.size()) {
+          hit = false;
+          break;
+        }
+        const std::size_t n_b = static_cast<std::size_t>(g->NumberOfBaryonFields) *
+                                static_cast<std::size_t>(g->BaryonFieldStride_);
+        const D2DCopyDesc &bd = c.host_descs[di++];
+        if (bd.src != g->GetDeviceBaryonSlab() || bd.dst != g->GetDeviceOldBaryonSlab() ||
+            bd.count != n_b) {
+          hit = false;
+          break;
+        }
+        if (copy_sab_global && g->NumberOfBaryonFields > 0) {
+          if (!g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kAccel) ||
+              g->AccelSlab_ == nullptr || g->OldAccelSlab_ == nullptr ||
+              g->AccelFieldStride_ != g->OldAccelFieldStride_ || di >= c.host_descs.size()) {
+            hit = false;
+            break;
+          }
+          const std::size_t n_a = static_cast<std::size_t>(g->GridRank) *
+                                  static_cast<std::size_t>(g->OldAccelFieldStride_);
+          const D2DCopyDesc &ad = c.host_descs[di++];
+          if (ad.src != g->GetDeviceAccelSlab() || ad.dst != g->GetDeviceOldAccelSlab() ||
+              ad.count != n_a) {
+            hit = false;
+            break;
+          }
+        }
+      }
+      if (hit && di == c.n_descs) {
+        c.last_use = ++s_old_copy_lru;
+        for (int gi = 0; gi < num_grids; ++gi) {
+          grid *g = grids[gi];
+          g->OldTime = g->Time;
+          if (g->ProcessorNumber == MyProcessorNumber) {
+            g->RequireOnDevice(enzo::target::kOldBaryons,
+                               enzo::target::AccessMode::kWriteOverwrite);
+            if (copy_sab_global && g->NumberOfBaryonFields > 0) {
+              g->RequireOnDevice(enzo::target::kOldAccel,
+                                 enzo::target::AccessMode::kWriteOverwrite);
+            }
+          }
+        }
+        if (c.n_descs > 0 && c.total_tiles > 0) {
+          launch_d2d_copy_dev(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
+        }
+        return SUCCESS;
+      }
+    }
+  }
+
   thread_local std::vector<D2DCopyDesc> h_descs;
   thread_local std::vector<std::int32_t> h_toffs;
   h_descs.clear();
   h_toffs.clear();
   h_toffs.push_back(0);
+  bool all_batched = true;
 
   // Step 2: Inspect each grid for D2D eligibility and queue descriptors and tile offsets.
   for (int gi = 0; gi < num_grids; ++gi) {
@@ -309,6 +479,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     const bool can_batch = d2d_baryons && (!copy_sab || d2d_sab) && (!rk_uct_mhd || d2d_mhd);
 
     if (!can_batch) {
+      all_batched = false;
       if (g->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
         return FAIL;
       }
@@ -342,7 +513,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     }
   }
 
-  // Step 3: Upload copy descriptors and launch the batched 256-thread D2D kernel.
+  // Step 3: Upload copy descriptors (caching in VRAM when all grids batched) and launch kernel.
   if (h_descs.empty() || h_toffs.back() <= 0) {
     return SUCCESS;
   }
@@ -353,22 +524,53 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
   pack.allocate();
   pack.copy_in(s_descs, h_descs);
   pack.copy_in(s_toffs, h_toffs);
+
+  const std::size_t old_copy_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
+  if (!rk_uct_mhd && all_batched && target_slot >= 0 && old_copy_budget > 0u &&
+      pack.total_bytes() <= old_copy_budget) {
+    const std::size_t sbytes = pack.total_bytes();
+    OldCopyLevelCache &c = s_old_copy_cache[target_slot];
+    if (c.d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+    }
+    void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
+    if (enzo::target::unified_memory_compiled()) {
+      std::memcpy(d_raw, pack.host_base(), sbytes);
+    } else {
+      enzo::device_pool::memcpy_h2d(d_raw, pack.host_base(), sbytes, 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
+    auto *db = static_cast<char *>(d_raw);
+    c.valid = true;
+    c.dev = dev;
+    c.level = cur_level;
+    c.num_grids = num_grids;
+    c.copy_old_accel = copy_sab_global;
+    c.cache_gen = cur_cache_gen;
+    c.first_grid = grids[0];
+    c.first_grid_id = grids[0]->GetGridInstanceID();
+    c.last_use = ++s_old_copy_lru;
+    c.d_slab = d_raw;
+    c.slab_bytes = sbytes;
+    c.d_descs = reinterpret_cast<const D2DCopyDesc *>(db + s_descs.offset);
+    c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
+    c.n_descs = h_descs.size();
+    c.total_tiles = h_toffs.back();
+    c.grids.assign(grids, grids + num_grids);
+    c.grid_ids.resize(static_cast<std::size_t>(num_grids));
+    for (int gi = 0; gi < num_grids; ++gi) {
+      c.grid_ids[static_cast<std::size_t>(gi)] =
+          (grids[gi] != nullptr) ? grids[gi]->GetGridInstanceID() : 0u;
+    }
+    c.host_descs = h_descs;
+    launch_d2d_copy_dev(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
+    return SUCCESS;
+  }
+
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-
-  const auto *d_descs = pack.device_ptr(s_descs);
-  const auto *d_toffs = pack.device_ptr(s_toffs);
-
-  enzo::batch::for_each_tile_offsets_batch<256, static_cast<std::int64_t>(kTileElems)>(
-      d_toffs, h_descs.size(), h_toffs.back(), [=](std::int32_t desc_idx, std::int32_t elem_idx) {
-        const D2DCopyDesc desc = d_descs[desc_idx];
-        const std::size_t s0 = static_cast<std::size_t>(elem_idx) & ~std::size_t(255u);
-        const std::size_t end = (desc.count < s0 + kTileElems) ? desc.count : (s0 + kTileElems);
-        enzo::RestrictPtr<Real> dst = desc.dst;
-        enzo::RestrictPtr<const Real> src = desc.src;
-        for (std::size_t i = static_cast<std::size_t>(elem_idx); i < end; i += 256u) {
-          dst[i] = src[i];
-        }
-      });
+  launch_d2d_copy_dev(pack.device_ptr(s_descs), pack.device_ptr(s_toffs), h_descs.size(),
+                      h_toffs.back());
   return SUCCESS;
 #else
   // Step 2: On CPU with multiple grids, prepare Old* slabs serially on the host thread

@@ -1004,6 +1004,16 @@ set(ENZO_CORE_SOURCES
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C
     rk/Grid_ComputeHPSmoothness_Device.C
+    graph/GpuGraphBackend.C
+    graph/LevelZeroGraphBackend.C
+    graph/CudaGraphBackend.C
+    graph/HipGraphBackend.C
+    graph/PpmLevelGraphCache.C
+    graph/GravityLevelGraphCache.C
+    graph/LevelStepGraphBuilder.C
+    graph/AdaptiveHostFreeController.C
+    graph/HostFreeSubtreeEngine.C
+    graph/MorayWavefrontGraph.C
 )
 
 # Bundled UUID sources compiled only when ENZO_USE_UUID is ON
@@ -1147,6 +1157,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     particles/RankParticleKernels.C
     particles/DistributedSphereEngine.C
     mctp/MCTracerAdvect.C
+    graph/LevelZeroGraphBackend.C
 )
 
 if (ENZO_TRANSFER)

@@ -32,7 +32,11 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "EnzoBoxGeometry.h"
+#include "LevelAdjacencyCache.h"
 #include "PotentialBatchTypes.h"
+#include "graph/GpuGraphBackend.h"
+#include "graph/GravityLevelGraphCache.h"
+#include "graph/MgDeviceKernels.h"
 
 /* function prototypes */
 
@@ -57,1131 +61,133 @@ extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, int *ndim, int
 
 namespace {
 
-inline constexpr int kMaxGpuMGDepth = 16;
-// Supports modern GPUs beyond 128 SMs/CUs (e.g., H100 132, B200 160, MI300X 304).
-inline constexpr int kMaxPersistentTeams = 512;
-
-using MGFastDiv = enzo::device::FastDiv32;
-
-struct MGDevicePatchDesc {
-  int bottom = 0;
-  int fine_bottom = 0;
-  int active = 1;
-  int has_shell_overlap = 0;
-  int pot_dest_idx = -1;
-  Real tol = Real(0.0);
-  Real inv_size0 = Real(0.0);
-  int dims[kMaxGpuMGDepth][3];
-  int size[kMaxGpuMGDepth];
-  int nint[kMaxGpuMGDepth];
-  int nhalf[kMaxGpuMGDepth];
-  MGFastDiv fd_d1[kMaxGpuMGDepth];
-  MGFastDiv fd_pl[kMaxGpuMGDepth];
-  MGFastDiv fd_nx[kMaxGpuMGDepth];
-  MGFastDiv fd_nxy[kMaxGpuMGDepth];
-  MGFastDiv fd_hx[kMaxGpuMGDepth];
-  MGFastDiv fd_hxy[kMaxGpuMGDepth];
-  Real h3[kMaxGpuMGDepth];
-  Real h3_neg[kMaxGpuMGDepth];
-  Real fact_r[kMaxGpuMGDepth][3];
-  Real fact_p[kMaxGpuMGDepth][3];
-  Real *sol[kMaxGpuMGDepth];
-  Real *rhs[kMaxGpuMGDepth];
-  Real *def[kMaxGpuMGDepth];
-};
-
-struct MGWorkTile {
-  int patch_idx;
-  int start_idx;
-};
-
-struct MGPersistentCtrl {
-  enzo::device::CooperativeBarrierState barrier{};
-  int any_active = 1;
-  int unconverged = 0;
-  int num_patches = 0;
-  int num_light = 0;
-  int num_light_shell = 0;
-  int num_heavy = 0;
-  int norm_teams_per_patch = 32;
-  int max_iter = 0;
-  int num_pot_iters = 1;
-  int max_rhs_sz = 0;
-  int num_pot_dests = 0;
-  int max_pot_shell = 0;
-  int max_cells[kMaxGpuMGDepth] = {};
-  std::uint16_t team_frac[129] = {};
-  MGDevicePatchDesc *descs = nullptr;
-  Real *team_scr = nullptr;
-  Real *heavy_team_scr = nullptr;
-  Real *nm_part = nullptr;
-  Real *nm = nullptr;
-  int *light_patches = nullptr;
-  int *light_shell_patches = nullptr;
-  int *heavy_patches = nullptr;
-  int *persist_patches = nullptr;
-  int persist_beg[kMaxPersistentTeams] = {};
-  int persist_shell_end[kMaxPersistentTeams] = {};
-  int persist_all_end[kMaxPersistentTeams] = {};
-  int work_idx[32] = {};
-  int team_cur_k[kMaxPersistentTeams] = {};
-  enzo::grav::MGRhsScaleDesc *rhs_scales = nullptr;
-  enzo::grav::PotDestDesc *pot_dests = nullptr;
-  enzo::grav::PotOverlapDesc *pot_overlaps = nullptr;
-};
+using namespace enzo::grav;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
     !defined(GRAVITY_6S)
-inline MGFastDiv make_mg_fdiv(int d_in) noexcept {
-  return enzo::device::make_fast_div32(d_in);
-}
-#endif
-
-// Device/host target region holding inlined multigrid stencils and team helpers.
-ENZO_BEGIN_DECLARE_TARGET
-
-#if defined(__clang__) || defined(__GNUC__)
-#define ENZO_MG_ALWAYS_INLINE [[gnu::always_inline]] inline
-#else
-#define ENZO_MG_ALWAYS_INLINE inline
-#endif
-
-#if defined(__clang__)
-#define ENZO_MG_NO_UNROLL _Pragma("clang loop unroll(disable)")
-#else
-#define ENZO_MG_NO_UNROLL
-#endif
-
-// Reads *p via L2-coherent ld.cg when CoherentL2 is true (cross-team boundary
-// shells), or via a plain L1-cached load for team-private patch arrays.
-template <bool CoherentL2, typename T>
-ENZO_MG_ALWAYS_INLINE T mg_load_val(const T *p) noexcept {
-  if constexpr (CoherentL2) {
-    return enzo::grav::load_coherent(p);
-  } else {
-    return *p;
-  }
-}
-
-// Writes val to *p via L2-coherent st.wt when CoherentL2 is true (cross-team
-// boundary shells), or via a plain L1-cached store for team-private arrays.
-template <bool CoherentL2, typename T>
-ENZO_MG_ALWAYS_INLINE void mg_store_val(T *p, T val) noexcept {
-  if constexpr (CoherentL2) {
-    enzo::grav::store_coherent(p, val);
-  } else {
-    *p = val;
-  }
-}
-
-template <bool CoherentL2 = false, typename IdxT = int>
-ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(enzo::RestrictPtr<Real> sol,
-                                           enzo::RestrictPtr<const Real> rhs, IdxT idx, IdxT d1,
-                                           IdxT plane, Real h3, Real coef3) noexcept {
-  const Real val =
-      coef3 *
-      (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
-       mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
-       mg_load_val<CoherentL2>(&sol[idx - plane]) + mg_load_val<CoherentL2>(&sol[idx + plane]) -
-       h3 * mg_load_val<CoherentL2>(&rhs[idx]));
-  mg_store_val<CoherentL2>(&sol[idx], val);
-}
-
-template <bool CoherentL2 = false, typename IdxT = int>
-ENZO_MG_ALWAYS_INLINE Real mg_defect_cell_3d(enzo::RestrictPtr<const Real> sol,
-                                             enzo::RestrictPtr<const Real> rhs, IdxT idx, IdxT d1,
-                                             IdxT plane, Real h3_neg) noexcept {
-  return h3_neg *
-             (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
-              mg_load_val<CoherentL2>(&sol[idx - d1]) + mg_load_val<CoherentL2>(&sol[idx + d1]) +
-              mg_load_val<CoherentL2>(&sol[idx - plane]) +
-              mg_load_val<CoherentL2>(&sol[idx + plane]) -
-              Real(6.0) * mg_load_val<CoherentL2>(&sol[idx])) +
-         mg_load_val<CoherentL2>(&rhs[idx]);
-}
-
-template <bool CoherentL2 = false, typename IdxT = int>
-ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(enzo::RestrictPtr<const Real> src, IdxT s00,
-                                                  IdxT s01, IdxT s10, IdxT s11, Real dx, Real om_dx,
-                                                  Real dy, Real om_dy, Real dz,
-                                                  Real om_dz) noexcept {
-  const Real w00 =
-      (mg_load_val<CoherentL2>(&src[s00]) * dx + mg_load_val<CoherentL2>(&src[s00 + 1]) * om_dx) *
-          dy +
-      (mg_load_val<CoherentL2>(&src[s01]) * dx + mg_load_val<CoherentL2>(&src[s01 + 1]) * om_dx) *
-          om_dy;
-  const Real w10 =
-      (mg_load_val<CoherentL2>(&src[s10]) * dx + mg_load_val<CoherentL2>(&src[s10 + 1]) * om_dx) *
-          dy +
-      (mg_load_val<CoherentL2>(&src[s11]) * dx + mg_load_val<CoherentL2>(&src[s11 + 1]) * om_dx) *
-          om_dy;
-  return w00 * dz + w10 * om_dz;
-}
-
-// Computes 3D quadratic-spline (3x3x3 stencil, scaled by 0.52) multigrid restriction from
-// fine grid `src` (sd1 x sd2 x sd3) to coarse cell (i, j, k) of (dd1 x dd2 x dd3); boundary
-// faces copy nearest clamped fine cell. Uses L2-coherent loads when `CoherentL2` is true.
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
-                                                int sd3, int dd1, int dd2, int dd3,
-                                                const Real *fact, int i, int j, int k) noexcept {
-  const Real fact1 = fact[0];
-  const Real fact2 = fact[1];
-  const Real fact3 = fact[2];
-  const int splane = sd1 * sd2;
-
-  // Coarse boundary cells copy the nearest clamped fine grid point directly.
-  if (i == 0 || i == dd1 - 1 || j == 0 || j == dd2 - 1 || k == 0 || k == dd3 - 1) {
-    int i1 = static_cast<int>(static_cast<Real>(i) * fact1 + Real(0.5));
-    int j1 = static_cast<int>(static_cast<Real>(j) * fact2 + Real(0.5));
-    int k1 = static_cast<int>(static_cast<Real>(k) * fact3 + Real(0.5));
-    if (i1 < 0)
-      i1 = 0;
-    if (i1 >= sd1)
-      i1 = sd1 - 1;
-    if (j1 < 0)
-      j1 = 0;
-    if (j1 >= sd2)
-      j1 = sd2 - 1;
-    if (k1 < 0)
-      k1 = 0;
-    if (k1 >= sd3)
-      k1 = sd3 - 1;
-    return mg_load_val<CoherentL2>(&src[k1 * splane + j1 * sd1 + i1]);
-  }
-
-  // Compute separable 3-point quadratic B-spline restriction weights along z, y, and x.
-  const Real z = static_cast<Real>(k) * fact3 + Real(0.5);
-  const int k1 = static_cast<int>(z);
-  const Real tmz = static_cast<Real>(k1 + 1) - z;
-  const Real tpz = z - static_cast<Real>(k1);
-  const Real dzm = Real(0.5) * tmz * tmz;
-  const Real dzp = Real(0.5) * tpz * tpz;
-  const Real dz0 = Real(1.0) - dzp - dzm;
-
-  const Real y = static_cast<Real>(j) * fact2 + Real(0.5);
-  const int j1 = static_cast<int>(y);
-  const Real tmy = static_cast<Real>(j1 + 1) - y;
-  const Real tpy = y - static_cast<Real>(j1);
-  const Real dym = Real(0.5) * tmy * tmy;
-  const Real dyp = Real(0.5) * tpy * tpy;
-  const Real dy0 = Real(1.0) - dyp - dym;
-
-  const Real x = static_cast<Real>(i) * fact1 + Real(0.5);
-  const int i1 = static_cast<int>(x);
-  const Real tmx = static_cast<Real>(i1 + 1) - x;
-  const Real tpx = x - static_cast<Real>(i1);
-  const Real dxm = Real(0.5) * tmx * tmx;
-  const Real dxp = Real(0.5) * tpx * tpx;
-  const Real dx0 = Real(1.0) - dxp - dxm;
-
-  // Accumulate 3x3x3 weighted fine-grid stencil and apply Enzo's 0.52 restriction scaling.
-  const int sjm = (j1 - 1) * sd1;
-  const int sj0 = j1 * sd1;
-  const int sjp = (j1 + 1) * sd1;
-  const auto s = [&](int sidx) noexcept -> Real { return mg_load_val<CoherentL2>(&src[sidx]); };
-
-  Real acc = Real(0.0);
-  ENZO_MG_NO_UNROLL
-  for (int dk = -1; dk <= 1; ++dk) {
-    const Real wz = (dk < 0) ? dzm : ((dk == 0) ? dz0 : dzp);
-    const int sk = (k1 + dk) * splane;
-    const Real rm =
-        s(sk + sjm + i1 - 1) * dxm + s(sk + sjm + i1) * dx0 + s(sk + sjm + i1 + 1) * dxp;
-    const Real r0 =
-        s(sk + sj0 + i1 - 1) * dxm + s(sk + sj0 + i1) * dx0 + s(sk + sj0 + i1 + 1) * dxp;
-    const Real rp =
-        s(sk + sjp + i1 - 1) * dxm + s(sk + sjp + i1) * dx0 + s(sk + sjp + i1 + 1) * dxp;
-    acc += (rm * dym + r0 * dy0 + rp * dyp) * wz;
-  }
-  return Real(0.52) * acc;
-}
-
-// Computes 3D trilinear multigrid prolongation from coarse grid `src` (sd1 x sd2 x sd3) to
-// fine cell (i, j, k) via `fact[0..2]`, clamping coordinates to [0.5001, sd - 0.5001].
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
-                                               int sd3, const Real *fact, int i, int j,
-                                               int k) noexcept {
-  const Real p_half = Real(0.5001);
-  const Real fact1 = fact[0];
-  const Real fact2 = fact[1];
-  const Real fact3 = fact[2];
-  const Real edge1 = static_cast<Real>(sd1) - p_half;
-  const Real edge2 = static_cast<Real>(sd2) - p_half;
-  const Real edge3 = static_cast<Real>(sd3) - p_half;
-
-  const Real z = enzo::min(enzo::max(static_cast<Real>(k) * fact3 + Real(0.5), p_half), edge3);
-  const int k1 = static_cast<int>(z + Real(0.5)) - 1;
-  const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
-  const Real om_dz = Real(1.0) - dz;
-
-  const Real y = enzo::min(enzo::max(static_cast<Real>(j) * fact2 + Real(0.5), p_half), edge2);
-  const int j1 = static_cast<int>(y + Real(0.5)) - 1;
-  const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
-  const Real om_dy = Real(1.0) - dy;
-
-  const Real x = enzo::min(enzo::max(static_cast<Real>(i) * fact1 + Real(0.5), p_half), edge1);
-  const int i1 = static_cast<int>(x + Real(0.5)) - 1;
-  const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
-  const Real om_dx = Real(1.0) - dx;
-
-  const int splane = sd1 * sd2;
-  const int s00 = k1 * splane + j1 * sd1 + i1;
-  const int s01 = s00 + sd1;
-  const int s10 = s00 + splane;
-  const int s11 = s01 + splane;
-  return mg_trilinear_interp_3d<CoherentL2>(src, s00, s01, s10, s11, dx, om_dx, dy, om_dy, dz,
-                                            om_dz);
-}
-
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
-    !defined(GRAVITY_6S)
-
-// Performs one red/black (ipass 0 or 1) 7-point RB-GS update on half-plane flat
-// index c at pyramid depth dep using integer-division 3D unflattening.
-// Non-coherent (CoherentL2=false) fallback path; coef3 must equal 1/6.
-ENZO_MG_ALWAYS_INLINE void mg_relax_rbgs_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
-                                                     int ipass, int c, Real coef3) noexcept {
-  const int d1 = pd.dims[dep][0];
-  const int d2 = pd.dims[dep][1];
-  const int d3 = pd.dims[dep][2];
-  const int nx = d1 - 2;
-  const int ny = d2 - 2;
-  const int nz = d3 - 2;
-  const int hx = (nx + 1) / 2;
-  const int nhalf = hx * ny * nz;
-  if (c >= nhalf) {
-    return;
-  }
-  int ih = 0, jj = 0, kk = 0;
-  enzo::geo::unflatten_3d_plane(c, hx, hx * ny, ih, jj, kk);
-  const int k = kk + 1;
-  const int j = jj + 1;
-  const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-  if (i < d1 - 1) {
-    const int plane = d1 * d2;
-    mg_rbgs_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(k * plane + j * d1 + i),
-                    static_cast<int>(d1), static_cast<int>(plane), pd.h3[dep], coef3);
-  }
-}
-
-// Computes the 7-point Poisson defect rhs - denom * Laplacian(sol) at flat index
-// idx on level dep using integer-division unflattening, zeroing boundary faces.
-ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
-                                                 int idx) noexcept {
-  const int d1 = pd.dims[dep][0];
-  const int d2 = pd.dims[dep][1];
-  const int d3 = pd.dims[dep][2];
-  const int plane = d1 * d2;
-  int i = 0, j = 0, k = 0;
-  enzo::geo::unflatten_3d_plane(idx, d1, plane, i, j, k);
-  pd.def[dep][idx] =
-      (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1)
-          ? mg_defect_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(idx), static_cast<int>(d1),
-                              static_cast<int>(plane), pd.h3_neg[dep])
-          : Real(0.0);
-}
-
-// Restricts fine defect pd.def[dep] onto coarse cell c of pd.rhs[dep + 1] and
-// zeroes the corresponding coarse correction guess pd.sol[dep + 1][c].
-ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
-                                                   int c) noexcept {
-  const int dd1 = pd.dims[dep + 1][0];
-  const int dd2 = pd.dims[dep + 1][1];
-  const int dd3 = pd.dims[dep + 1][2];
-  const int dplane = dd1 * dd2;
-  int i = 0, j = 0, k = 0;
-  enzo::geo::unflatten_3d_plane(c, dd1, dplane, i, j, k);
-  pd.rhs[dep + 1][c] = mg_restrict_point_3d(
-      pd.def[dep], static_cast<int>(pd.dims[dep][0]), static_cast<int>(pd.dims[dep][1]),
-      static_cast<int>(pd.dims[dep][2]), static_cast<int>(dd1), static_cast<int>(dd2),
-      static_cast<int>(dd3), pd.fact_r[dep], static_cast<int>(i), static_cast<int>(j),
-      static_cast<int>(k));
-  pd.sol[dep + 1][c] = Real(0.0);
-}
-
-// Trilinearly prolongs coarse correction pd.sol[dep + 1] and adds it into fine
-// cell c of pd.sol[dep] using integer-division unflattening on level dep.
-ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
-                                                      int c) noexcept {
-  const int dd1 = pd.dims[dep][0];
-  const int dd2 = pd.dims[dep][1];
-  const int dplane = dd1 * dd2;
-  int i = 0, j = 0, k = 0;
-  enzo::geo::unflatten_3d_plane(c, dd1, dplane, i, j, k);
-  pd.sol[dep][c] += mg_prolong_point_3d(
-      pd.sol[dep + 1], static_cast<int>(pd.dims[dep + 1][0]), static_cast<int>(pd.dims[dep + 1][1]),
-      static_cast<int>(pd.dims[dep + 1][2]), pd.fact_p[dep], static_cast<int>(i),
-      static_cast<int>(j), static_cast<int>(k));
-}
-
-// Accumulates |sol[idx]| over all level-0 cells and squared 7-point defect over
-// interior cells into caller-owned thread sums lsq and lmn (device fallback).
-ENZO_MG_ALWAYS_INLINE void mg_norm_accum_cell_div_3d(const MGDevicePatchDesc &pd, int idx,
-                                                     Real &lsq, Real &lmn) noexcept {
-  const int d1 = pd.dims[0][0];
-  const int d2 = pd.dims[0][1];
-  const int d3 = pd.dims[0][2];
-  const int plane = d1 * d2;
-  const Real *sol = pd.sol[0];
-  const Real *rhs = pd.rhs[0];
-  lmn += enzo::abs(sol[idx]);
-  int i = 0, j = 0, k = 0;
-  enzo::geo::unflatten_3d_plane(idx, d1, plane, i, j, k);
-  if (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1) {
-    const Real dv = mg_defect_cell_3d(sol, rhs, static_cast<int>(idx), static_cast<int>(d1),
-                                      static_cast<int>(plane), pd.h3_neg[0]);
-    lsq += dv * dv;
-  }
-}
-
-ENZO_MG_ALWAYS_INLINE void mg_team_sync() noexcept {
-  enzo::device::team_barrier();
-}
-
-ENZO_MG_ALWAYS_INLINE int mg_fdiv_q(int x, const MGFastDiv &f) noexcept {
-  return enzo::device::fast_div_q(x, f);
-}
-
-ENZO_MG_ALWAYS_INLINE int mg_frac_idx(int n, std::uint32_t frac) noexcept {
-  return enzo::device::fast_q15_idx(n, frac);
-}
-
-ENZO_MG_ALWAYS_INLINE void mg_fdiv_unflatten_3d(int flat, int d1, int plane, const MGFastDiv &fd1,
-                                                const MGFastDiv &fpl, int &i, int &j,
-                                                int &k) noexcept {
-  enzo::device::unflatten_3d_fast(flat, d1, plane, fd1, fpl, i, j, k);
-}
-
-// Performs one red/black (ipass 0 or 1) 7-point RB-GS update on half-plane flat index `c`
-// at pyramid depth `dep` using precomputed fast-division multipliers (`fd_hxy`, `fd_hx`).
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_relax_gs_point_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
-                                                     int ipass, int c, Real coef3) noexcept {
-  const int d1 = static_cast<int>(pd.dims[dep][0]);
-  const int d2 = static_cast<int>(pd.dims[dep][1]);
-  const int nx = d1 - 2;
-  const int ny = d2 - 2;
-  const int hx = (nx + 1) >> 1;
-  const int hxy = hx * ny;
-  const int kk = mg_fdiv_q(c, pd.fd_hxy[dep]);
-  const int rem = c - kk * hxy;
-  const int jj = mg_fdiv_q(rem, pd.fd_hx[dep]);
-  const int ih = rem - jj * hx;
-  const int k = kk + 1;
-  const int j = jj + 1;
-  const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-  if (i < d1 - 1) {
-    const int plane = d1 * d2;
-    mg_rbgs_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], k * plane + j * d1 + i, d1, plane,
-                                pd.h3[dep], coef3);
-  }
-}
-
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_defect_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
-                                                  int idx) noexcept {
-  const int d1 = static_cast<int>(pd.dims[dep][0]);
-  const int d2 = static_cast<int>(pd.dims[dep][1]);
-  const int d3 = static_cast<int>(pd.dims[dep][2]);
-  const int plane = d1 * d2;
-  int i = 0, j = 0, k = 0;
-  mg_fdiv_unflatten_3d(idx, d1, plane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
-  const Real dval =
-      (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-          ? mg_defect_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], idx, d1, plane, pd.h3_neg[dep])
-          : Real(0.0);
-  mg_store_val<CoherentL2>(&pd.def[dep][idx], dval);
-}
-
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
-                                                    int c) noexcept {
-  const int sd1 = static_cast<int>(pd.dims[dep][0]);
-  const int sd2 = static_cast<int>(pd.dims[dep][1]);
-  const int sd3 = static_cast<int>(pd.dims[dep][2]);
-  const int dd1 = static_cast<int>(pd.dims[dep + 1][0]);
-  const int dd2 = static_cast<int>(pd.dims[dep + 1][1]);
-  const int dd3 = static_cast<int>(pd.dims[dep + 1][2]);
-  const int dplane = dd1 * dd2;
-  int i = 0, j = 0, k = 0;
-  mg_fdiv_unflatten_3d(c, dd1, dplane, pd.fd_d1[dep + 1], pd.fd_pl[dep + 1], i, j, k);
-  mg_store_val<CoherentL2>(&pd.rhs[dep + 1][c],
-                           mg_restrict_point_3d<CoherentL2>(pd.def[dep], sd1, sd2, sd3, dd1, dd2,
-                                                            dd3, pd.fact_r[dep], i, j, k));
-  mg_store_val<CoherentL2>(&pd.sol[dep + 1][c], Real(0.0));
-}
-
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
-                                                       int c) noexcept {
-  const int sd1 = static_cast<int>(pd.dims[dep + 1][0]);
-  const int sd2 = static_cast<int>(pd.dims[dep + 1][1]);
-  const int sd3 = static_cast<int>(pd.dims[dep + 1][2]);
-  const int dd1 = static_cast<int>(pd.dims[dep][0]);
-  const int dd2 = static_cast<int>(pd.dims[dep][1]);
-  const int dplane = dd1 * dd2;
-  int i = 0, j = 0, k = 0;
-  mg_fdiv_unflatten_3d(c, dd1, dplane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
-  enzo::RestrictPtr<Real> dst = pd.sol[dep];
-  mg_store_val<CoherentL2>(
-      &dst[c],
-      mg_load_val<CoherentL2>(&dst[c]) +
-          mg_prolong_point_3d<CoherentL2>(pd.sol[dep + 1], sd1, sd2, sd3, pd.fact_p[dep], i, j, k));
-}
-
-// Strided team-parallel red/black Gauss-Seidel sweep over Q15 fractional slice [flo, fhi)
-// of pyramid depth `dep` using fast-division unflattening and optional L2-coherent loads/stores.
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int dep, int ipass,
-                                             std::uint32_t flo, std::uint32_t fhi, int tid,
-                                             int stride) noexcept {
-  const int d1 = static_cast<int>(pd.dims[dep][0]);
-  const int d2 = static_cast<int>(pd.dims[dep][1]);
-  const int d3 = static_cast<int>(pd.dims[dep][2]);
-  if (d1 <= 2 || d2 <= 2 || d3 <= 2) {
-    return;
-  }
-  const int nx = d1 - 2;
-  const int ny = d2 - 2;
-  const int hx = (nx + 1) >> 1;
-  const int hxy = hx * ny;
-  const int plane = d1 * d2;
-  const int nhalf = pd.nhalf[dep];
-  const int c_lo = mg_frac_idx(nhalf, flo);
-  const int c_hi = mg_frac_idx(nhalf, fhi);
-  const MGFastDiv fhxy = pd.fd_hxy[dep];
-  const MGFastDiv fhx = pd.fd_hx[dep];
-  enzo::RestrictPtr<Real> sol = pd.sol[dep];
-  enzo::RestrictPtr<const Real> rhs = pd.rhs[dep];
-  const Real h3 = pd.h3[dep];
-  const Real coef3 = Real(1.0) / Real(6.0);
-  ENZO_MG_NO_UNROLL
-  for (int c = c_lo + tid; c < c_hi; c += stride) {
-    const int kk = mg_fdiv_q(c, fhxy);
-    const int rem = c - kk * hxy;
-    const int jj = mg_fdiv_q(rem, fhx);
-    const int ih = rem - jj * hx;
-    const int k = kk + 1;
-    const int j = jj + 1;
-    const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
-    if (i < d1 - 1) {
-      mg_rbgs_cell_3d<CoherentL2>(sol, rhs, k * plane + j * d1 + i, d1, plane, h3, coef3);
+// Persistent single-launch cooperative Schwarz kernel parameterized by team size `kPersistTPB`.
+// Defined as an out-of-line function template (not a generic lambda) to keep Clang 23's
+// OpenMP target loop emitter cleanly separated from local captures.
+template <int kPersistTPB>
+void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int outer_launches,
+                                  int skip_last_shell, int light_tpb_stride, int dev,
+                                  Real rhs_scale_mult = Real(1.0)) {
+  const int total_threads = n_persist * kPersistTPB;
+#pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kPersistTPB)    \
+    thread_limit(kPersistTPB) dist_schedule(static, kPersistTPB) schedule(static, 1) device(dev)  \
+    is_device_ptr(d_ctrl) firstprivate(total_threads, n_persist, outer_launches, skip_last_shell, \
+                                           light_tpb_stride, rhs_scale_mult)
+  for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
+    const int actual_nth = omp_get_num_threads();
+    const int team_id = omp_get_team_num();
+    const int tid = omp_get_thread_num();
+    if (raw_id != team_id * kPersistTPB + tid || team_id >= n_persist) {
+      continue;
     }
-  }
-}
-
-// Strided team-parallel 7-point Poisson defect evaluation `rhs - L(sol)` over Q15 slice
-// [flo, fhi) at depth `dep`; when `zero_bdy` is true, also zeros boundary shells.
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int dep, bool zero_bdy,
-                                              std::uint32_t flo, std::uint32_t fhi, int tid,
-                                              int stride) noexcept {
-  const int d1 = static_cast<int>(pd.dims[dep][0]);
-  const int d2 = static_cast<int>(pd.dims[dep][1]);
-  const int d3 = static_cast<int>(pd.dims[dep][2]);
-  const int plane = d1 * d2;
-  enzo::RestrictPtr<const Real> sol = pd.sol[dep];
-  enzo::RestrictPtr<const Real> rhs = pd.rhs[dep];
-  enzo::RestrictPtr<Real> def = pd.def[dep];
-  const Real h3_neg = pd.h3_neg[dep];
-
-  if (zero_bdy) {
-    const int sz = static_cast<int>(pd.size[dep]);
-    const int c_lo = mg_frac_idx(sz, flo);
-    const int c_hi = mg_frac_idx(sz, fhi);
-    ENZO_MG_NO_UNROLL
-    for (int idx = c_lo + tid; idx < c_hi; idx += stride) {
-      mg_defect_cell_fdiv_3d<CoherentL2>(pd, dep, idx);
-    }
-  } else {
-    const int nx = d1 - 2;
-    const int ny = d2 - 2;
-    if (nx <= 0 || ny <= 0 || d3 <= 2) {
-      return;
-    }
-    const int nxy = nx * ny;
-    const int nint = pd.nint[dep];
-    const int c_lo = mg_frac_idx(nint, flo);
-    const int c_hi = mg_frac_idx(nint, fhi);
-    const MGFastDiv fnxy = pd.fd_nxy[dep];
-    const MGFastDiv fnx = pd.fd_nx[dep];
-    ENZO_MG_NO_UNROLL
-    for (int c = c_lo + tid; c < c_hi; c += stride) {
-      int ii = 0, jj = 0, kk = 0;
-      mg_fdiv_unflatten_3d(c, nx, nxy, fnx, fnxy, ii, jj, kk);
-      const int idx = (kk + 1) * plane + (jj + 1) * d1 + (ii + 1);
-      mg_store_val<CoherentL2>(&def[idx],
-                               mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
-    }
-  }
-}
-
-// Strided team-parallel restriction of `def[dep]` into `rhs[dep+1]` (and zeroing `sol[dep+1]`)
-// over Q15 fractional slice [flo, fhi) of the coarse grid.
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int dep,
-                                                std::uint32_t flo, std::uint32_t fhi, int tid,
-                                                int stride) noexcept {
-  const int sd1 = static_cast<int>(pd.dims[dep][0]);
-  const int sd2 = static_cast<int>(pd.dims[dep][1]);
-  const int sd3 = static_cast<int>(pd.dims[dep][2]);
-  const int dd1 = static_cast<int>(pd.dims[dep + 1][0]);
-  const int dd2 = static_cast<int>(pd.dims[dep + 1][1]);
-  const int dd3 = static_cast<int>(pd.dims[dep + 1][2]);
-  const int dplane = dd1 * dd2;
-  const int dsz = static_cast<int>(pd.size[dep + 1]);
-  const int c_lo = mg_frac_idx(dsz, flo);
-  const int c_hi = mg_frac_idx(dsz, fhi);
-  const MGFastDiv fd1 = pd.fd_d1[dep + 1];
-  const MGFastDiv fpl = pd.fd_pl[dep + 1];
-  enzo::RestrictPtr<const Real> def_src = pd.def[dep];
-  enzo::RestrictPtr<Real> rhs_dst = pd.rhs[dep + 1];
-  enzo::RestrictPtr<Real> sol_dst = pd.sol[dep + 1];
-  const Real *fact = pd.fact_r[dep];
-  ENZO_MG_NO_UNROLL
-  for (int c = c_lo + tid; c < c_hi; c += stride) {
-    int i = 0, j = 0, k = 0;
-    mg_fdiv_unflatten_3d(c, dd1, dplane, fd1, fpl, i, j, k);
-    mg_store_val<CoherentL2>(
-        &rhs_dst[c],
-        mg_restrict_point_3d<CoherentL2>(def_src, sd1, sd2, sd3, dd1, dd2, dd3, fact, i, j, k));
-    mg_store_val<CoherentL2>(&sol_dst[c], Real(0.0));
-  }
-}
-
-// Strided team-parallel trilinear prolongation adding coarse `sol[dep+1]` correction into
-// fine `sol[dep]` over Q15 fractional slice [flo, fhi) of the fine grid.
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int dep,
-                                               std::uint32_t flo, std::uint32_t fhi, int tid,
-                                               int stride) noexcept {
-  const int sd1 = static_cast<int>(pd.dims[dep + 1][0]);
-  const int sd2 = static_cast<int>(pd.dims[dep + 1][1]);
-  const int sd3 = static_cast<int>(pd.dims[dep + 1][2]);
-  const int dd1 = static_cast<int>(pd.dims[dep][0]);
-  const int dd2 = static_cast<int>(pd.dims[dep][1]);
-  const int dplane = dd1 * dd2;
-  const int dsz = static_cast<int>(pd.size[dep]);
-  const int c_lo = mg_frac_idx(dsz, flo);
-  const int c_hi = mg_frac_idx(dsz, fhi);
-  const MGFastDiv fd1 = pd.fd_d1[dep];
-  const MGFastDiv fpl = pd.fd_pl[dep];
-  enzo::RestrictPtr<const Real> src = pd.sol[dep + 1];
-  enzo::RestrictPtr<Real> dst = pd.sol[dep];
-  const Real *fact = pd.fact_p[dep];
-  ENZO_MG_NO_UNROLL
-  for (int c = c_lo + tid; c < c_hi; c += stride) {
-    int i = 0, j = 0, k = 0;
-    mg_fdiv_unflatten_3d(c, dd1, dplane, fd1, fpl, i, j, k);
-    mg_store_val<CoherentL2>(
-        &dst[c], mg_load_val<CoherentL2>(&dst[c]) +
-                     mg_prolong_point_3d<CoherentL2>(src, sd1, sd2, sd3, fact, i, j, k));
-  }
-}
-
-// Strided team-parallel accumulation of interior squared defect (`out_sq`) and total |sol|
-// (`out_mn`) over Q15 fractional slice [flo, fhi) of the finest grid (`dep == 0`).
-template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::uint32_t flo,
-                                            std::uint32_t fhi, int tid, int stride, Real &out_sq,
-                                            Real &out_mn) noexcept {
-  const int d1 = static_cast<int>(pd.dims[0][0]);
-  const int d2 = static_cast<int>(pd.dims[0][1]);
-  const int d3 = static_cast<int>(pd.dims[0][2]);
-  const int plane = d1 * d2;
-  const int sz0 = static_cast<int>(pd.size[0]);
-  const int c_lo = mg_frac_idx(sz0, flo);
-  const int c_hi = mg_frac_idx(sz0, fhi);
-  enzo::RestrictPtr<const Real> sol = pd.sol[0];
-  enzo::RestrictPtr<const Real> rhs = pd.rhs[0];
-  const Real h3_neg = pd.h3_neg[0];
-  const MGFastDiv fpl = pd.fd_pl[0];
-  const MGFastDiv fd1 = pd.fd_d1[0];
-  Real loc_sq = Real(0.0);
-  Real loc_mn = Real(0.0);
-  ENZO_MG_NO_UNROLL
-  for (int idx = c_lo + tid; idx < c_hi; idx += stride) {
-    loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
-    int i = 0, j = 0, k = 0;
-    mg_fdiv_unflatten_3d(idx, d1, plane, fd1, fpl, i, j, k);
-    if (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
-      const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
-      loc_sq += dv * dv;
-    }
-  }
-  out_sq = loc_sq;
-  out_mn = loc_mn;
-}
-
-// 3-plane temporal wavefront RBGS:
-//   Each 7-point RBGS sweep depends on planes (k-1, k, k+1), with Black trailing
-//   Red by 1 plane and sweep `s+1` trailing sweep `s` by 3 planes so all active
-//   planes remain L1-hot inside one team:
-//     - Red   of sweep s updates k = step_k - 3*s
-//     - Black of sweep s updates k = step_k - 3*s - 1
-//     - Fused defect/norm (kFuseMode != 0) evaluates completed k_fin =
-//       step_k - 3*(nsweeps - 1) - 2.
-//   Fixed stack arrays `ks_r[4]` / `ks_b[4]` require nsweeps <= 4.
-// kFuseMode: 0 = smooth only, 1 = smooth + fused dep=0 defect, 2 = smooth + fused dep=0 norm
-template <bool CoherentL2 = false, int kFuseMode = 0>
-// 3-plane temporal wavefront RBGS:
-//   Each 7-point RBGS sweep depends on planes (k-1, k, k+1), with Black trailing
-//   Red by 1 plane and sweep `s+1` trailing sweep `s` by 3 planes so all active
-//   planes remain L1-hot inside one team:
-//     - Red   of sweep s updates k = step_k - 3*s
-//     - Black of sweep s updates k = step_k - 3*s - 1
-//     - Fused defect/norm (kFuseMode != 0) evaluates completed k_fin =
-//       step_k - 3*(nsweeps - 1) - 2.
-//   Fixed stack arrays `ks_r[4]` / `ks_b[4]` require nsweeps <= 4.
-// kFuseMode: 0 = smooth only, 1 = smooth + fused dep=0 defect, 2 = smooth + fused dep=0 norm
-ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd, int dep,
-                                                     int nsweeps, bool zero_bdy, int tid,
-                                                     int stride, Real &out_sq,
-                                                     Real &out_mn) noexcept {
-  static_assert(PRE_SMOOTH <= 4 && POST_SMOOTH <= 4,
-                "mg_relax_wavefront_sweeps stack arrays require nsweeps <= 4");
-  const int d1 = static_cast<int>(pd.dims[dep][0]);
-  const int d2 = static_cast<int>(pd.dims[dep][1]);
-  const int d3 = static_cast<int>(pd.dims[dep][2]);
-  const int nx = d1 - 2;
-  const int ny = d2 - 2;
-  const int nz = d3 - 2;
-  if (nx <= 0 || ny <= 0 || nz <= 0) {
-    return;
-  }
-  const int hx = (nx + 1) >> 1;
-  const int hxy = hx * ny;
-  const int nxy = nx * ny;
-  const int plane = d1 * d2;
-  const MGFastDiv fhx = pd.fd_hx[dep];
-  const MGFastDiv fnx = pd.fd_nx[dep];
-  const MGFastDiv fd1 = pd.fd_d1[dep];
-  enzo::RestrictPtr<Real> sol = pd.sol[dep];
-  enzo::RestrictPtr<const Real> rhs = pd.rhs[dep];
-  enzo::RestrictPtr<Real> def = (kFuseMode == 1) ? pd.def[dep] : nullptr;
-  const Real h3 = pd.h3[dep];
-  const Real h3_neg = pd.h3_neg[dep];
-  const Real coef3 = Real(1.0) / Real(6.0);
-
-  Real loc_sq = Real(0.0);
-  Real loc_mn = Real(0.0);
-
-  if constexpr (kFuseMode == 1) {
-    if (zero_bdy) {
-      // Zero k=0 and k=d3-1 boundary planes up front.
-      const int last_off = (d3 - 1) * plane;
-      ENZO_MG_NO_UNROLL
-      for (int p = tid; p < plane; p += stride) {
-        mg_store_val<CoherentL2>(&def[p], Real(0.0));
-        mg_store_val<CoherentL2>(&def[last_off + p], Real(0.0));
-      }
-    }
-  } else if constexpr (kFuseMode == 2) {
-    // Accumulate |sol| on k=0 and k=d3-1 boundary planes.
-    const int last_off = (d3 - 1) * plane;
-    ENZO_MG_NO_UNROLL
-    for (int p = tid; p < plane; p += stride) {
-      loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[p])) +
-                enzo::abs(mg_load_val<CoherentL2>(&sol[last_off + p]));
-    }
-  }
-
-  const int extra_tail = (kFuseMode != 0) ? 1 : 0;
-  const int max_step = nz + 3 * (nsweeps - 1) + 1 + extra_tail;
-  ENZO_MG_NO_UNROLL
-  for (int step_k = 1; step_k <= max_step; ++step_k) {
-    // Phase 0 (Red): update planes k = step_k - 3*s in [1, nz] simultaneously (L1-resident).
-    int ks_r[4];
-    int n_r = 0;
-    for (int s = 0; s < nsweeps; ++s) {
-      const int k = step_k - 3 * s;
-      if (k >= 1 && k <= nz) {
-        ks_r[n_r++] = k;
-      }
-    }
-    if (n_r > 0) {
-      const int tot_r = n_r * hxy;
-      ENZO_MG_NO_UNROLL
-      for (int c = tid; c < tot_r; c += stride) {
-        int pslot = 0;
-        int c2d = c;
-        while (c2d >= hxy) {
-          c2d -= hxy;
-          ++pslot;
-        }
-        const int k = ks_r[pslot];
-        const int jj = mg_fdiv_q(c2d, fhx);
-        const int ih = c2d - jj * hx;
-        const int j = jj + 1;
-        const int i = 1 + ((1 + j + k) & 1) + 2 * ih;
-        if (i < d1 - 1) {
-          mg_rbgs_cell_3d<CoherentL2>(sol, rhs, k * plane + j * d1 + i, d1, plane, h3, coef3);
-        }
-      }
-      mg_team_sync();
-    }
-
-    // Phase 1 (Black): update planes k = (step_k - 1) - 3*s in [1, nz] simultaneously.
-    int ks_b[4];
-    int n_b = 0;
-    for (int s = 0; s < nsweeps; ++s) {
-      const int k = (step_k - 1) - 3 * s;
-      if (k >= 1 && k <= nz) {
-        ks_b[n_b++] = k;
-      }
-    }
-    if (n_b > 0) {
-      const int tot_b = n_b * hxy;
-      ENZO_MG_NO_UNROLL
-      for (int c = tid; c < tot_b; c += stride) {
-        int pslot = 0;
-        int c2d = c;
-        while (c2d >= hxy) {
-          c2d -= hxy;
-          ++pslot;
-        }
-        const int k = ks_b[pslot];
-        const int jj = mg_fdiv_q(c2d, fhx);
-        const int ih = c2d - jj * hx;
-        const int j = jj + 1;
-        const int i = 1 + (((1 + j + k) ^ 1) & 1) + 2 * ih;
-        if (i < d1 - 1) {
-          mg_rbgs_cell_3d<CoherentL2>(sol, rhs, k * plane + j * d1 + i, d1, plane, h3, coef3);
-        }
-      }
-      mg_team_sync();
-    }
-
-    // Fused L1-hot defect (kFuseMode == 1) or norm (kFuseMode == 2) on completed plane k_fin.
-    if constexpr (kFuseMode == 1 || kFuseMode == 2) {
-      const int k_fin = step_k - 3 * (nsweeps - 1) - 2;
-      if (k_fin >= 1 && k_fin <= nz) {
-        const int kbase = k_fin * plane;
-        if constexpr (kFuseMode == 1) {
-          if (zero_bdy) {
-            ENZO_MG_NO_UNROLL
-            for (int p = tid; p < plane; p += stride) {
-              const int j = mg_fdiv_q(p, fd1);
-              const int i = p - j * d1;
-              const int idx = kbase + p;
-              const Real dv = (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
-                                  ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
-                                  : Real(0.0);
-              mg_store_val<CoherentL2>(&def[idx], dv);
-            }
-          } else {
-            ENZO_MG_NO_UNROLL
-            for (int c = tid; c < nxy; c += stride) {
-              const int jj = mg_fdiv_q(c, fnx);
-              const int ii = c - jj * nx;
-              const int idx = kbase + (jj + 1) * d1 + (ii + 1);
-              mg_store_val<CoherentL2>(
-                  &def[idx], mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
-            }
-          }
-        } else {
-          // Fused L1-hot L2 defect norm and |sol| accumulation on completed plane k_fin.
-          ENZO_MG_NO_UNROLL
-          for (int p = tid; p < plane; p += stride) {
-            const int idx = kbase + p;
-            loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
-            const int j = mg_fdiv_q(p, fd1);
-            const int i = p - j * d1;
-            if (j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
-              const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
-              loc_sq += dv * dv;
-            }
-          }
-        }
-      }
-    }
-  }
-  if constexpr (kFuseMode == 2) {
-    out_sq = loc_sq;
-    out_mn = loc_mn;
-  }
-}
-
-// Executes a single-team multigrid sub-V-cycle from `start_dep` down to `pd.bottom` and back
-// up, selecting 3-plane temporal wavefront RBGS on large `dep == 0` patches. Returns true when
-// `FuseTopNorm` fused the finest-level defect norm into post-smoothing (`out_sq`, `out_mn`).
-template <bool CoherentL2 = false, bool FuseTopNorm = false>
-ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int start_dep,
-                                              bool zero_bdy, int tid, int actual_nth, Real &out_sq,
-                                              Real &out_mn) noexcept {
-  const int bot = static_cast<int>(pd.bottom);
-  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 16384 &&
-                        (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
-  Real dummy_sq = Real(0.0);
-  Real dummy_mn = Real(0.0);
-  // Downward V-cycle leg: pre-smooth, compute defect, and restrict down to coarsest level.
-  ENZO_MG_NO_UNROLL
-  for (int dep = start_dep; dep <= bot; ++dep) {
-    bool did_defect = false;
-    if (dep == bot && pd.dims[dep][0] == 3 && pd.dims[dep][1] == 3 && pd.dims[dep][2] == 3) {
-      if (tid == 0) {
-        mg_rbgs_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], 13, 3, 9, pd.h3[dep],
-                                    Real(1.0) / Real(6.0));
-      }
-      mg_team_sync();
-    } else if (dep == 0 && use_wf0) {
-      mg_relax_wavefront_sweeps<CoherentL2, 1>(pd, 0, PRE_SMOOTH, zero_bdy, tid, actual_nth,
-                                               dummy_sq, dummy_mn);
-      mg_team_sync();
-      did_defect = true;
-    } else {
-      const int nh = 2 * ((dep == bot) ? (3 * PRE_SMOOTH) : PRE_SMOOTH);
-      ENZO_MG_NO_UNROLL
-      for (int hp = 0; hp < nh; ++hp) {
-        mg_relax_1d_slice<CoherentL2>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
-        mg_team_sync();
-      }
-    }
-    if (dep < bot) {
-      if (!did_defect) {
-        mg_defect_1d_slice<CoherentL2>(pd, dep, zero_bdy, 0u, 32768u, tid, actual_nth);
-        mg_team_sync();
-      }
-      mg_restrict_1d_slice<CoherentL2>(pd, dep, 0u, 32768u, tid, actual_nth);
-      mg_team_sync();
-    }
-  }
-  // Upward V-cycle leg: prolongate coarse corrections and post-smooth (optionally fusing norm).
-  bool computed_norm = false;
-  ENZO_MG_NO_UNROLL
-  for (int dep = bot - 1; dep >= start_dep; --dep) {
-    mg_prolong_1d_slice<CoherentL2>(pd, dep, 0u, 32768u, tid, actual_nth);
-    mg_team_sync();
-    if (dep == 0 && use_wf0) {
-      if constexpr (FuseTopNorm) {
-        mg_relax_wavefront_sweeps<CoherentL2, 2>(pd, 0, POST_SMOOTH, false, tid, actual_nth, out_sq,
-                                                 out_mn);
-        computed_norm = true;
-      } else {
-        mg_relax_wavefront_sweeps<CoherentL2, 0>(pd, 0, POST_SMOOTH, false, tid, actual_nth,
-                                                 dummy_sq, dummy_mn);
-      }
-    } else {
-      ENZO_MG_NO_UNROLL
-      for (int hp = 0; hp < 2 * POST_SMOOTH; ++hp) {
-        mg_relax_1d_slice<CoherentL2>(pd, dep, hp & 1, 0u, 32768u, tid, actual_nth);
-        mg_team_sync();
-      }
-    }
-  }
-  return computed_norm;
-}
-
-ENZO_MG_ALWAYS_INLINE void mg_team_reduce_sq_mn(Real *t_sq, Real *t_mn, Real loc_sq, Real loc_mn,
-                                                int tid, int actual_nth, Real &out_sq,
-                                                Real &out_mn) noexcept {
-  enzo::device::team_reduce_pair_sum(t_sq, t_mn, loc_sq, loc_mn, tid, actual_nth, out_sq, out_mn);
-}
-
-// Multigrid convergence guard across CPU, batched, and GPU solvers: uses relative
-// residual `p_norm <= pd.tol * p_mean` when `p_mean > enzo::real_epsilon` (~1.19e-7 in
-// FP32, ~2.22e-16 in FP64), and falls back to absolute tolerance `p_norm <= pd.tol` on
-// near-zero / weak-field patches to prevent catastrophic relative-ratio amplification.
-ENZO_MG_ALWAYS_INLINE bool mg_patch_converged(const MGDevicePatchDesc &pd, Real s_sq,
-                                              Real s_mn) noexcept {
-  const Real inv_sz = pd.inv_size0;
-  const Real p_norm = enzo::sqrt(s_sq) * inv_sz;
-  const Real p_mean = s_mn * inv_sz;
-  const Real rhs_tol = (p_mean > enzo::real_epsilon) ? (pd.tol * p_mean) : pd.tol;
-  return (p_norm <= rhs_tol);
-}
-
-// Sense-reversing cross-SM barrier delegated to EnzoDeviceIntrinsics.h.
-// Memory-model contract: persistent team-owned patches stay L1-private
-// (CoherentL2=false), while boundary shells exchanged across teams after this
-// barrier must be read/written with CoherentL2=true (ld.cg / st.wt).
-ENZO_MG_ALWAYS_INLINE void mg_grid_barrier(MGPersistentCtrl *d_ctrl, int n_teams, int tid,
-                                           int &epoch) noexcept {
-  enzo::device::grid_barrier(d_ctrl->barrier, n_teams, tid, epoch);
-}
-
-// Runs all V-cycles (up to max_iter, plus 200 top-level RB-GS polish sweeps) for
-// one L1-resident light patch p inside a single GPU team. Optionally scales RHS
-// once when pit_base == 0, stores raw (sum_def_sq, sum_abs_sol) in d_ctrl->nm,
-// and atomically flags d_ctrl->unconverged if tol is missed. Uses team-private
-// CoherentL2=false accesses and requires scr_slot within d_ctrl->team_scr.
-ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int p, int scr_slot,
-                                                    int tid, int actual_nth, int pit_base,
-                                                    int scr_stride) noexcept {
-  /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
-  if (pit_base == 0 && d_ctrl->rhs_scales != nullptr && d_ctrl->max_rhs_sz > 0) {
-    const enzo::grav::MGRhsScaleDesc &sl = d_ctrl->rhs_scales[p];
-    const int sz = static_cast<int>(sl.sz);
+    const int beg = d_ctrl->persist_beg[team_id];
+    const int sh_end = d_ctrl->persist_shell_end[team_id];
+    const int all_end = d_ctrl->persist_all_end[team_id];
+    int epoch = enzo::device::load_coherent(&d_ctrl->barrier.bar_epoch);
 #pragma clang loop unroll(disable)
-    for (int cell = tid; cell < sz; cell += actual_nth) {
-      sl.rhs[cell] = sl.gmf[cell] * sl.c;
-    }
-    mg_team_sync();
-  }
-
-  MGDevicePatchDesc &pd = d_ctrl->descs[p];
-  const int max_it = d_ctrl->max_iter;
-  Real *t_sq = d_ctrl->team_scr +
-               static_cast<std::size_t>(scr_slot) * static_cast<std::size_t>(2 * scr_stride);
-  Real *t_mn = t_sq + scr_stride;
-
-  /* 2) Single-loop convergence check + V-cycle (zero duplicated norm/reduction code).
-        On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
-        (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
-        step == -1 first so patches already within tol skip the V-cycle entirely. */
-  const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
-
-  /* 2) Single-loop convergence check + V-cycle (zero duplicated norm/reduction code).
-        On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
-        (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
-        step == -1 first so patches already within tol skip the V-cycle entirely. */
-  const int start_step =
-      (is_single_pass_resolve || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
-  bool converged = false;
+    for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
+      const int slot = outer_it & 1;
+      const bool has_post_barrier = (!skip_last_shell || outer_it + 1 < outer_launches);
+      const int active_steal = (outer_it == 0) ? d_ctrl->num_light : d_ctrl->num_light_shell;
+      const bool do_steal = (active_steal > n_persist);
+      if (do_steal) {
+        // Dynamic atomic work-stealing across LPT-ordered patches on outer_it >= 0 eliminates
+        // SM tail stragglers across varying per-patch V-cycle counts and converged skips.
+        const int *plist = (outer_it == 0) ? d_ctrl->light_patches : d_ctrl->light_shell_patches;
 #pragma clang loop unroll(disable)
-  for (int step = start_step; step < max_it + 200; ++step) {
-    Real loc_sq = Real(0.0);
-    Real loc_mn = Real(0.0);
-    bool have_norm = false;
-    if (step >= 0) {
-      const bool is_vcycle = (step < max_it);
-      if (is_vcycle) {
-        have_norm = mg_team_sub_vcycle<false, true>(pd, 0, (pit_base == 0 && step == 0), tid,
-                                                    actual_nth, loc_sq, loc_mn);
+        for (;;) {
+          if (tid == 0) {
+            d_ctrl->team_cur_k[team_id] =
+                enzo::device::atomic_fetch_add_i32(&d_ctrl->work_idx[slot], 1);
+          }
+          mg_team_sync();
+          const int k = d_ctrl->team_cur_k[team_id];
+          if (k >= active_steal) {
+            break;
+          }
+          const int p = plist[k];
+          if (outer_it >= 1 && d_ctrl->descs[p].active == 0) {
+            continue;
+          }
+          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, light_tpb_stride,
+                                   rhs_scale_mult);
+          mg_team_sync();
+        }
       } else {
-        for (int hp = 0; hp < 2; ++hp) {
-          mg_relax_1d_slice<false>(pd, 0, hp & 1, 0u, 32768u, tid, actual_nth);
+        const int end_k = (outer_it == 0) ? all_end : sh_end;
+#pragma clang loop unroll(disable)
+        for (int k = beg; k < end_k; ++k) {
+          const int p = d_ctrl->persist_patches[k];
+          // Skip patches whose boundary shell changed by 0 ULPs since their last solve.
+          if (outer_it >= 1 && d_ctrl->descs[p].active == 0) {
+            continue;
+          }
+          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, light_tpb_stride,
+                                   rhs_scale_mult);
           mg_team_sync();
         }
       }
-    }
-
-    // Reuse fused wavefront post-smooth norm when available; otherwise scan level 0,
-    // reduce (sq, mean) across the team, and broadcast convergence via t_sq[0].
-    if (!have_norm) {
-      mg_norm_1d_slice<false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
-    }
-    Real s_sq = Real(0.0);
-    Real s_mn = Real(0.0);
-    mg_team_reduce_sq_mn(t_sq, t_mn, loc_sq, loc_mn, tid, actual_nth, s_sq, s_mn);
-    if (tid == 0) {
-      d_ctrl->nm[2 * p] = s_sq;
-      d_ctrl->nm[2 * p + 1] = s_mn;
-      t_sq[0] = mg_patch_converged(pd, s_sq, s_mn) ? Real(0.0) : Real(1.0);
-    }
-    mg_team_sync();
-    if (t_sq[0] == Real(0.0)) {
-      converged = true;
-      break;
-    }
-  }
-  if (!converged && tid == 0) {
-#pragma omp atomic write
-    d_ctrl->unconverged = 1;
-  }
-}
-
-#endif
-
-#undef ENZO_MG_NO_UNROLL
-#undef ENZO_MG_ALWAYS_INLINE
-
-// End of target-declared multigrid stencil and team-helper region.
-ENZO_END_DECLARE_TARGET
-
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-// Initializes host-side MGDevicePatchDesc coarsening geometry, normalized Poisson
-// weights h3 = 1/denom and h3_neg = -denom, restriction/prolongation ratios, and
-// fine_bottom (<= 32768-cell cutoff) for one patch. Adds aligned pyramid buffer
-// element counts to total_ws_elems before device allocation and pointer binding.
-inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Real *d_sol0,
-                                         const int top_dims[MAX_DIMENSION], Real tol,
-                                         std::size_t &total_ws_elems,
-                                         int &max_fine_bottom) noexcept {
-  pd.active = 1;
-  pd.tol = tol;
-  pd.dims[0][0] = top_dims[0];
-  pd.dims[0][1] = top_dims[1];
-  pd.dims[0][2] = top_dims[2];
-  pd.size[0] = pd.dims[0][0] * pd.dims[0][1] * pd.dims[0][2];
-  pd.inv_size0 = (pd.size[0] > 0) ? (Real(1.0) / static_cast<Real>(pd.size[0])) : Real(0.0);
-  pd.sol[0] = d_sol0;
-  pd.rhs[0] = d_rhs0;
-
-  int dep = 0;
-  for (dep = 0; dep < kMaxGpuMGDepth - 1; ++dep) {
-    int min_d = pd.dims[dep][0];
-    int sz = 1;
-    for (int d = 0; d < 3; ++d) {
-      pd.dims[dep + 1][d] = (pd.dims[dep][d] + 1) / 2;
-      if (pd.dims[dep + 1][d] < min_d) {
-        min_d = pd.dims[dep + 1][d];
+      if (has_post_barrier) {
+        // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
+        mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+        if (team_id == 0 && tid == 0) {
+          enzo::device::store_coherent(&d_ctrl->any_shell_changed[slot ^ 1], 0);
+          // Reset this iteration's work-stealing cursor after all teams pass the post-solve
+          // barrier so persistent VRAM-cached MGPersistentCtrl requires 0 bytes H2D on reuse.
+          enzo::device::store_coherent(&d_ctrl->work_idx[slot], 0);
+        }
+        bool team_shell_ch = false;
+#pragma clang loop unroll(disable)
+        for (int k = beg; k < sh_end; ++k) {
+          const int p = d_ctrl->persist_patches[k];
+          if (tid == 0) {
+            d_ctrl->descs[p].active = 0;
+          }
+          mg_team_sync();
+          const int didx = d_ctrl->descs[p].pot_dest_idx;
+          bool patch_ch = false;
+          if (didx >= 0) {
+            const enzo::grav::PotDestDesc &dd = d_ctrl->pot_dests[didx];
+            const int nsh = dd.n_shell;
+            for (int sh = tid; sh < nsh; sh += actual_nth) {
+              if (enzo::grav::apply_pot_boundary_shell_cell<true>(dd, d_ctrl->pot_overlaps, sh,
+                                                                  true, outer_it > 0)) {
+                patch_ch = true;
+              }
+            }
+          }
+          if (patch_ch) {
+            d_ctrl->descs[p].active = 1;
+            team_shell_ch = true;
+          }
+          mg_team_sync();
+        }
+        if (team_shell_ch) {
+          enzo::device::store_coherent(&d_ctrl->any_shell_changed[slot], 1);
+        }
+        if (outer_it + 1 < outer_launches) {
+          mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+          // Exact Schwarz fixed-point exit once do_avg=true (outer_it >= 1) changes 0 cells.
+          if (outer_it >= 1 && enzo::device::load_coherent(&d_ctrl->any_shell_changed[slot]) == 0) {
+            break;
+          }
+        }
+      } else if (do_steal) {
+        // Final iteration with skip_last_shell: synchronize and reset work_idx[slot]
+        // so persistent VRAM-cached MGPersistentCtrl stays clean with 0 B H2D on reuse.
+        mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+        if (team_id == 0 && tid == 0) {
+          enzo::device::store_coherent(&d_ctrl->work_idx[slot], 0);
+        }
       }
-      sz *= pd.dims[dep + 1][d];
     }
-    pd.size[dep + 1] = sz;
-    if (min_d < 3) {
-      break;
-    }
-  }
-  pd.bottom = dep;
-
-  /* Only run all-SM fine kernels at depths with > 32,768 cells; coarser depths run
-     inside ONE fused coarse sub-V-cycle launch instead of many fine launches. */
-  int fb = 0;
-  while (fb < pd.bottom) {
-    if (pd.size[fb] <= 32768) {
-      break;
-    }
-    ++fb;
-  }
-  pd.fine_bottom = fb;
-  if (fb > max_fine_bottom) {
-    max_fine_bottom = fb;
-  }
-
-  for (int d = 0; d <= pd.bottom; ++d) {
-    const Real denom = static_cast<Real>(pd.dims[d][0] - 1) * static_cast<Real>(pd.dims[d][1] - 1) *
-                       static_cast<Real>(pd.dims[d][2] - 1);
-    pd.h3[d] = (denom > Real(0.0)) ? (Real(1.0) / denom) : Real(0.0);
-    pd.h3_neg[d] = -denom;
-  }
-
-  for (int d = 0; d < pd.bottom; ++d) {
-    for (int a = 0; a < 3; ++a) {
-      pd.fact_r[d][a] =
-          static_cast<Real>(pd.dims[d][a] - 1) / static_cast<Real>(pd.dims[d + 1][a] - 1);
-      pd.fact_p[d][a] =
-          static_cast<Real>(pd.dims[d + 1][a] - 1) / static_cast<Real>(pd.dims[d][a] - 1);
-    }
-    total_ws_elems +=
-        enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
-    total_ws_elems +=
-        2 * enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
   }
 }
 
-// Binds aligned per-depth def[d], rhs[d + 1], and sol[d + 1] device pointers from
-// slab d_pyr, advancing element offset off identically to init_mg_device_patch_pyramid.
-// Leaves def[bottom] null since the coarsest level computes no defect.
-inline void bind_mg_device_pyramid_ptrs(MGDevicePatchDesc &pd, Real *d_pyr,
-                                        std::size_t &off) noexcept {
-  for (int d = 0; d < pd.bottom; ++d) {
-    const std::size_t s_cur =
-        enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
-    const std::size_t s_nxt =
-        enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d + 1]), sizeof(Real));
-    pd.def[d] = d_pyr + off;
-    off += s_cur;
-    pd.rhs[d + 1] = d_pyr + off;
-    off += s_nxt;
-    pd.sol[d + 1] = d_pyr + off;
-    off += s_nxt;
-  }
-  pd.def[pd.bottom] = nullptr;
-}
 #endif
 
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
@@ -1857,6 +863,298 @@ int QueryPersistentMultigridTeams() noexcept {
 #endif
 }
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
+    !defined(GRAVITY_6S)
+namespace {
+
+constexpr int kPersistentMGLightTPB = 1024;
+
+// Per-level persistent VRAM cache for single-launch cooperative Schwarz multigrid:
+// reuses MGDevicePatchDesc pyramids, FastDiv32 multipliers, LPT team bins, PotDest/Overlap
+// descriptors, and pyramid workspace across substeps within the same RebuildHierarchy epoch.
+struct PersistentMGLevelCache {
+  bool valid = false;
+  int dev = -1;
+  int num_patches = 0;
+  int max_iter = 0;
+  int num_pot_dests = 0;
+  int num_pot_overlaps = 0;
+  int max_pot_shell = 0;
+  bool has_rhs_scales = false;
+  int n_persist = 0;
+  int cached_outer_launches = 1;
+  bool cached_skip_last_shell = false;
+  int calls_since_unconv_check = 0;
+  std::uint64_t cache_gen = 0;
+  std::uint64_t lvl_epoch = 0;
+  std::uint64_t pot_rebind_gen = 0;
+  const void *pot_dests_ptr = nullptr;
+  const void *pot_overlaps_ptr = nullptr;
+  void *d_slab = nullptr;
+  std::size_t slab_bytes = 0;
+  void *d_meta = nullptr;
+  std::size_t meta_bytes = 0;
+  MGPersistentCtrl *d_ctrl = nullptr;
+  std::size_t rhs_sc_off = 0;
+  std::size_t unconv_off = 0;
+  std::vector<Real *> d_rhs;
+  std::vector<Real *> d_sol;
+  std::vector<const Real *> d_gmf;
+  std::vector<int> rhs_sz;
+  std::vector<Real> base_c;
+  std::vector<int> dims;
+  std::vector<Real> tols;
+  std::vector<PotDestDesc> pot_dests;
+  std::vector<PotOverlapDesc> pot_overlaps;
+};
+
+static PersistentMGLevelCache g_mg_level_cache[MAX_DEPTH_OF_HIERARCHY];
+static enzo::device_pool::MappedDeviceErrorFlag g_mg_unconv_flag;
+static bool g_mg_cache_hooks_registered = false;
+
+void flush_persistent_mg_error_slot(PersistentMGLevelCache &c) {
+  if (!c.valid || c.calls_since_unconv_check <= 0) {
+    c.calls_since_unconv_check = 0;
+    return;
+  }
+  c.calls_since_unconv_check = 0;
+  int light_unconv = 0;
+  if (g_mg_unconv_flag.device_ptr() != nullptr) {
+    light_unconv = static_cast<int>(g_mg_unconv_flag.read_and_clear());
+  } else if (enzo::target::unified_memory_compiled()) {
+    light_unconv = c.d_ctrl->unconverged;
+    if (light_unconv != 0) {
+      c.d_ctrl->unconverged = 0;
+    }
+  } else if (c.d_meta != nullptr) {
+    enzo::device_pool::memcpy_d2h(&light_unconv, static_cast<const char *>(c.d_meta) + c.unconv_off,
+                                  sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
+  }
+  if (light_unconv != 0) {
+    ENZO_VFAIL(
+        "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
+        c.max_iter);
+  }
+}
+
+void flush_all_persistent_mg_errors() {
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    flush_persistent_mg_error_slot(g_mg_level_cache[l]);
+  }
+}
+
+void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
+  const int start_l = std::max(0, min_level);
+  for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    PersistentMGLevelCache &c = g_mg_level_cache[l];
+    if (c.d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+      c.d_slab = nullptr;
+      c.slab_bytes = 0;
+    }
+    if (c.d_meta != nullptr) {
+      enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+      c.d_meta = nullptr;
+      c.meta_bytes = 0;
+    }
+    c.valid = false;
+    c.calls_since_unconv_check = 0;
+    c.d_ctrl = nullptr;
+  }
+}
+
+void evict_persistent_mg_vram_cache() noexcept {
+  evict_persistent_mg_vram_cache_from_level(0);
+  g_mg_unconv_flag.release();
+}
+
+void ensure_persistent_mg_cache_hooks_registered() {
+  if (!g_mg_cache_hooks_registered) {
+    g_mg_cache_hooks_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(&evict_persistent_mg_vram_cache);
+    enzo::device_pool::register_vram_cache_level_evictor(
+        &evict_persistent_mg_vram_cache_from_level);
+    enzo::device_pool::register_deferred_gpu_error_flusher(&flush_all_persistent_mg_errors);
+  }
+}
+
+bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cache_gen,
+                                 std::uint64_t cur_lvl_epoch, std::uint64_t cur_rebind_gen,
+                                 int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+                                 const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
+                                 int max_iter, int num_pot_iters,
+                                 const MGRhsScaleDesc *h_rhs_scales, const PotDestDesc *h_pot_dests,
+                                 int num_pot_dests, const PotOverlapDesc *h_pot_overlaps,
+                                 int num_pot_overlaps, int max_pot_shell,
+                                 bool skip_final_shell_copy) {
+  PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
+  bool hit = (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen &&
+              c.num_patches == num_patches && c.max_iter == max_iter &&
+              c.num_pot_dests == num_pot_dests && c.num_pot_overlaps == num_pot_overlaps &&
+              c.max_pot_shell == max_pot_shell && c.has_rhs_scales == (h_rhs_scales != nullptr));
+  bool gmf_changed = false;
+  if (hit) {
+    for (int p = 0; p < num_patches; ++p) {
+      const std::size_t pu = static_cast<std::size_t>(p);
+      if (c.d_rhs[pu] != d_RHS_in[p] || c.d_sol[pu] != d_Sol_in[p] || c.tols[pu] != tol_in[p] ||
+          c.dims[pu * 3u + 0u] != TopDims_in[p][0] || c.dims[pu * 3u + 1u] != TopDims_in[p][1] ||
+          c.dims[pu * 3u + 2u] != TopDims_in[p][2]) {
+        hit = false;
+        break;
+      }
+      if (h_rhs_scales != nullptr) {
+        if (c.rhs_sz[pu] != h_rhs_scales[p].sz) {
+          hit = false;
+          break;
+        }
+        if (c.d_gmf[pu] != h_rhs_scales[p].gmf) {
+          gmf_changed = true;
+        }
+      }
+    }
+  }
+  const bool fast_pot_plan_match =
+      (cur_lvl_epoch != 0u && cur_lvl_epoch == c.lvl_epoch && cur_rebind_gen != 0u &&
+       cur_rebind_gen == c.pot_rebind_gen && h_pot_dests == c.pot_dests_ptr &&
+       h_pot_overlaps == c.pot_overlaps_ptr);
+  if (hit && !fast_pot_plan_match && c.num_pot_dests > 0 &&
+      std::memcmp(c.pot_dests.data(), h_pot_dests,
+                  static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc)) != 0) {
+    hit = false;
+  }
+  if (hit && !fast_pot_plan_match && c.num_pot_overlaps > 0 &&
+      std::memcmp(c.pot_overlaps.data(), h_pot_overlaps,
+                  static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc)) != 0) {
+    hit = false;
+  }
+  if (!hit) {
+    return false;
+  }
+
+  Real rhs_scale_mult = Real(1.0);
+  if (h_rhs_scales != nullptr && num_patches > 0) {
+    const Real ratio_tol = (sizeof(Real) >= 8) ? Real(1.0e-12) : Real(1.0e-6);
+    bool uniform_ratio = (!gmf_changed && c.base_c[0] != Real(0.0));
+    const Real ratio = uniform_ratio ? (h_rhs_scales[0].c / c.base_c[0]) : Real(1.0);
+    if (uniform_ratio) {
+      for (int p = 0; p < num_patches; ++p) {
+        const Real pred = c.base_c[static_cast<std::size_t>(p)] * ratio;
+        const Real act = h_rhs_scales[p].c;
+        if (enzo::abs(pred - act) > ratio_tol * enzo::max(enzo::abs(act), Real(1.0e-30))) {
+          uniform_ratio = false;
+          break;
+        }
+      }
+    }
+    if (uniform_ratio) {
+      rhs_scale_mult = ratio;
+    } else {
+      const std::size_t sc_bytes = static_cast<std::size_t>(num_patches) * sizeof(MGRhsScaleDesc);
+      auto *d_sc = static_cast<char *>(c.d_meta) + c.rhs_sc_off;
+      if (enzo::target::unified_memory_compiled()) {
+        std::memcpy(d_sc, h_rhs_scales, sc_bytes);
+      } else {
+        enzo::device_pool::memcpy_h2d(d_sc, h_rhs_scales, sc_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+      }
+      for (int p = 0; p < num_patches; ++p) {
+        c.d_gmf[static_cast<std::size_t>(p)] = h_rhs_scales[p].gmf;
+        c.base_c[static_cast<std::size_t>(p)] = h_rhs_scales[p].c;
+      }
+    }
+  }
+  const int eff_outer = (c.num_pot_overlaps > 0) ? num_pot_iters : 1;
+  const int eff_skip = (c.num_pot_overlaps == 0 || skip_final_shell_copy) ? 1 : 0;
+  launch_mg_persistent_schwarz<kPersistentMGLightTPB>(c.d_ctrl, c.n_persist, eff_outer, eff_skip,
+                                                      kPersistentMGLightTPB, dev, rhs_scale_mult);
+  c.calls_since_unconv_check += 1;
+  if (g_mg_unconv_flag.is_zero_copy() || !enzo::device_pool::in_deferred_gpu_error_window() ||
+      c.calls_since_unconv_check >= 16) {
+    flush_persistent_mg_error_slot(c);
+  }
+  return true;
+}
+
+void store_persistent_mg_cache(
+    int cache_level, int dev, std::uint64_t cur_cache_gen, std::uint64_t cur_lvl_epoch,
+    std::uint64_t cur_rebind_gen, int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+    const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter,
+    const MGRhsScaleDesc *h_rhs_scales, const PotDestDesc *h_pot_dests, int num_pot_dests,
+    const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell, int n_persist,
+    int cached_outer_launches, bool cached_skip_last_shell, void *d_slab,
+    std::size_t total_slab_bytes, void *d_cached_meta, std::size_t cached_meta_bytes,
+    MGPersistentCtrl *d_ctrl, std::size_t rhs_sc_off, std::size_t unconv_off) {
+  ensure_persistent_mg_cache_hooks_registered();
+  PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
+  flush_persistent_mg_error_slot(c);
+  if (c.d_slab != nullptr) {
+    enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+  }
+  if (c.d_meta != nullptr) {
+    enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+  }
+  c.valid = true;
+  c.dev = dev;
+  c.num_patches = num_patches;
+  c.max_iter = max_iter;
+  c.num_pot_dests = num_pot_dests;
+  c.num_pot_overlaps = num_pot_overlaps;
+  c.max_pot_shell = max_pot_shell;
+  c.has_rhs_scales = (h_rhs_scales != nullptr);
+  c.n_persist = n_persist;
+  c.cached_outer_launches = cached_outer_launches;
+  c.cached_skip_last_shell = cached_skip_last_shell;
+  c.calls_since_unconv_check = 0;
+  c.cache_gen = cur_cache_gen;
+  c.lvl_epoch = cur_lvl_epoch;
+  c.pot_rebind_gen = cur_rebind_gen;
+  c.pot_dests_ptr = h_pot_dests;
+  c.pot_overlaps_ptr = h_pot_overlaps;
+  c.d_slab = d_slab;
+  c.slab_bytes = total_slab_bytes;
+  c.d_meta = d_cached_meta;
+  c.meta_bytes = cached_meta_bytes;
+  c.d_ctrl = d_ctrl;
+  c.rhs_sc_off = rhs_sc_off;
+  c.unconv_off = unconv_off;
+  c.d_rhs.assign(d_RHS_in, d_RHS_in + num_patches);
+  c.d_sol.assign(d_Sol_in, d_Sol_in + num_patches);
+  c.tols.assign(tol_in, tol_in + num_patches);
+  c.dims.resize(static_cast<std::size_t>(num_patches) * 3u);
+  for (int p = 0; p < num_patches; ++p) {
+    c.dims[static_cast<std::size_t>(p) * 3u + 0u] = TopDims_in[p][0];
+    c.dims[static_cast<std::size_t>(p) * 3u + 1u] = TopDims_in[p][1];
+    c.dims[static_cast<std::size_t>(p) * 3u + 2u] = TopDims_in[p][2];
+  }
+  if (h_rhs_scales != nullptr) {
+    c.d_gmf.resize(static_cast<std::size_t>(num_patches));
+    c.rhs_sz.resize(static_cast<std::size_t>(num_patches));
+    c.base_c.resize(static_cast<std::size_t>(num_patches));
+    for (int p = 0; p < num_patches; ++p) {
+      c.d_gmf[static_cast<std::size_t>(p)] = h_rhs_scales[p].gmf;
+      c.rhs_sz[static_cast<std::size_t>(p)] = h_rhs_scales[p].sz;
+      c.base_c[static_cast<std::size_t>(p)] = h_rhs_scales[p].c;
+    }
+  } else {
+    c.d_gmf.clear();
+    c.rhs_sz.clear();
+    c.base_c.clear();
+  }
+  if (num_pot_dests > 0 && h_pot_dests != nullptr) {
+    c.pot_dests.assign(h_pot_dests, h_pot_dests + num_pot_dests);
+  } else {
+    c.pot_dests.clear();
+  }
+  if (num_pot_overlaps > 0 && h_pot_overlaps != nullptr) {
+    c.pot_overlaps.assign(h_pot_overlaps, h_pot_overlaps + num_pot_overlaps);
+  } else {
+    c.pot_overlaps.clear();
+  }
+}
+
+}  // namespace
+#endif  // defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && ...
+
 // Purpose:
 //   Persistent GPU multigrid driver solving a batch of 3D Poisson patches in
 //   device memory, optionally fusing RHS scaling (rhs = gmf * c) and multi-iteration
@@ -1900,10 +1198,40 @@ int MultigridSolverPersistentDevice(
     [[maybe_unused]] int max_pot_shell, [[maybe_unused]] Real *out_norms,
     [[maybe_unused]] Real *out_means, [[maybe_unused]] int (*between_iters_cb)(void *, int),
     [[maybe_unused]] void *between_iters_ctx,
-    [[maybe_unused]] const std::uint8_t *h_patch_has_overlap) {
+    [[maybe_unused]] const std::uint8_t *h_patch_has_overlap,
+    [[maybe_unused]] bool skip_final_shell_copy, [[maybe_unused]] int cache_level) {
   if (num_patches <= 0 || num_pot_iters <= 0) {
     return SUCCESS;
   }
+#if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  if (between_iters_cb == nullptr && enzo::graph::graphs_enabled()) {
+    enzo::graph::MgGraphBatchRequest greq{};
+    greq.num_patches = num_patches;
+    greq.d_rhs_in = d_RHS_in;
+    greq.d_sol_in = d_Sol_in;
+    greq.top_dims = TopDims_in;
+    greq.tol_in = tol_in;
+    greq.max_iter = max_iter;
+    greq.num_pot_iters = num_pot_iters;
+    greq.h_rhs_scales = h_rhs_scales;
+    greq.h_pot_dests = h_pot_dests;
+    greq.num_pot_dests = num_pot_dests;
+    greq.h_pot_overlaps = h_pot_overlaps;
+    greq.num_pot_overlaps = num_pot_overlaps;
+    greq.max_pot_shell = max_pot_shell;
+    greq.h_patch_has_overlap = h_patch_has_overlap;
+    int g_unconverged = 0;
+    if (enzo::graph::try_execute_mg_graph(greq, g_unconverged, out_norms, out_means)) {
+      if (g_unconverged != 0) {
+        ENZO_VFAIL(
+            "MultigridSolverPersistentDevice (GPU Graph): failed to converge after {} V-cycles + "
+            "200 repeats\n",
+            max_iter);
+      }
+      return SUCCESS;
+    }
+  }
+#endif
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
     !defined(GRAVITY_6S)
   const int nt = QueryPersistentMultigridTeams();
@@ -1912,8 +1240,31 @@ int MultigridSolverPersistentDevice(
   }
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
-  constexpr int kLightTPB = 512;
+  constexpr int kLightTPB = kPersistentMGLightTPB;
   constexpr int kNormTeams = 32;
+
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(cache_level);
+  const std::uint64_t cur_lvl_epoch = (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+                                          ? GetLevelSiblingEpoch(cache_level)
+                                          : 0u;
+  const std::uint64_t cur_rebind_gen =
+      (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+          ? GetCachedLevelPotentialRebindGeneration(cache_level, /*use_gpu=*/true)
+          : 0u;
+  const bool cache_eligible =
+      (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY && between_iters_cb == nullptr &&
+       out_norms == nullptr && out_means == nullptr && h_patch_has_overlap == nullptr &&
+       ((num_pot_iters > 1 && num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
+         h_pot_overlaps != nullptr) ||
+        (num_pot_overlaps == 0 && num_patches > 0)));
+
+  if (cache_eligible &&
+      try_hit_persistent_mg_cache(
+          cache_level, dev, cur_cache_gen, cur_lvl_epoch, cur_rebind_gen, num_patches, d_RHS_in,
+          d_Sol_in, TopDims_in, tol_in, max_iter, num_pot_iters, h_rhs_scales, h_pot_dests,
+          num_pot_dests, h_pot_overlaps, num_pot_overlaps, max_pot_shell, skip_final_shell_copy)) {
+    return SUCCESS;
+  }
 
   thread_local std::vector<MGDevicePatchDesc> h_descs;
   h_descs.assign(static_cast<std::size_t>(num_patches), MGDevicePatchDesc{});
@@ -1963,19 +1314,22 @@ int MultigridSolverPersistentDevice(
 
   /* Mark patches whose potential boundary is actually modified by sibling CopyPotentialField,
      and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
-  struct PotShellTile {
-    int dest_idx;
-    int start_sh;
-  };
   constexpr int kShellTile = 256;
-  std::vector<PotShellTile> h_shell_tiles;
+  thread_local std::vector<enzo::grav::PotShellTile> h_shell_tiles;
+  h_shell_tiles.clear();
   bool all_pot_dests_matched = true;
   if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
       h_pot_overlaps != nullptr && max_pot_shell > 0) {
-    std::unordered_map<const Real *, int> sol_to_patch;
-    sol_to_patch.reserve(static_cast<std::size_t>(num_patches) * 2u);
-    for (int p = 0; p < num_patches; ++p) {
-      sol_to_patch[h_descs[static_cast<std::size_t>(p)].sol[0]] = p;
+    thread_local std::vector<std::pair<const Real *, int>> sol_to_patch;
+    const bool use_linear_match = (num_patches <= 32);
+    if (!use_linear_match) {
+      sol_to_patch.resize(static_cast<std::size_t>(num_patches));
+      for (int p = 0; p < num_patches; ++p) {
+        sol_to_patch[static_cast<std::size_t>(p)] = {h_descs[static_cast<std::size_t>(p)].sol[0],
+                                                     p};
+      }
+      std::sort(sol_to_patch.begin(), sol_to_patch.end(),
+                [](const auto &a, const auto &b) noexcept { return a.first < b.first; });
     }
     h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
     for (int d = 0; d < num_pot_dests; ++d) {
@@ -1984,9 +1338,25 @@ int MultigridSolverPersistentDevice(
         for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
           h_shell_tiles.push_back({d, sh0});
         }
-        auto it = sol_to_patch.find(h_pot_dests[d].d_dst);
-        if (it != sol_to_patch.end()) {
-          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(it->second)];
+        const Real *dst_ptr = h_pot_dests[d].d_dst;
+        int matched_p = -1;
+        if (use_linear_match) {
+          for (int p = 0; p < num_patches; ++p) {
+            if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
+              matched_p = p;
+              break;
+            }
+          }
+        } else {
+          auto it = std::lower_bound(sol_to_patch.begin(), sol_to_patch.end(), dst_ptr,
+                                     [](const std::pair<const Real *, int> &entry,
+                                        const Real *key) noexcept { return entry.first < key; });
+          if (it != sol_to_patch.end() && it->first == dst_ptr) {
+            matched_p = it->second;
+          }
+        }
+        if (matched_p >= 0) {
+          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(matched_p)];
           pd.has_shell_overlap = 1;
           if (pd.pot_dest_idx >= 0) {
             all_pot_dests_matched = false;
@@ -2062,9 +1432,13 @@ int MultigridSolverPersistentDevice(
   const bool has_pot_shell_pre =
       (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
        h_pot_overlaps != nullptr && !h_shell_tiles.empty());
+  const bool no_overlap_persist = (between_iters_cb == nullptr && num_heavy == 0 &&
+                                   !has_pot_shell_pre && num_pot_overlaps == 0 && num_light > 0 &&
+                                   nt > 0 && num_light <= nt && nt <= kMaxPersistentTeams);
   const bool use_persistent_schwarz =
       (between_iters_cb == nullptr && num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 &&
-       num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams);
+       num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams) ||
+      no_overlap_persist;
   const bool use_grid_stride_light =
       (!use_persistent_schwarz && between_iters_cb != nullptr && num_heavy == 0 && num_light > nt &&
        nt > 0 && nt <= kMaxPersistentTeams);
@@ -2242,6 +1616,11 @@ int MultigridSolverPersistentDevice(
   }
   // Single coalesced device slab layout: pyramid | light_scr | heavy_scr | nm_part | nm.
   const std::size_t total_slab_bytes = pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes;
+  const std::size_t mg_cache_budget =
+      enzo::device_pool::vram_cache_budget_bytes(0.05, std::size_t(512) * 1024u * 1024u);
+  const bool store_in_level_cache =
+      (cache_eligible && use_persistent_schwarz && mg_cache_budget > 0u &&
+       total_slab_bytes + meta_pack.total_bytes() <= mg_cache_budget);
 
   auto *d_slab =
       static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
@@ -2258,24 +1637,40 @@ int MultigridSolverPersistentDevice(
 
   meta_pack.allocate();
 
+  void *d_cached_meta = nullptr;
+  const std::size_t cached_meta_bytes = meta_pack.total_bytes();
+  if (store_in_level_cache) {
+    d_cached_meta = enzo::device_pool::alloc_device_slab(cached_meta_bytes);
+  }
+  auto meta_dev_ptr = [&](auto sl) noexcept {
+    using ElemPtr = decltype(meta_pack.device_ptr(sl));
+    if (sl.empty()) {
+      return static_cast<ElemPtr>(nullptr);
+    }
+    if (d_cached_meta != nullptr) {
+      return reinterpret_cast<ElemPtr>(static_cast<char *>(d_cached_meta) + sl.offset);
+    }
+    return meta_pack.device_ptr(sl);
+  };
+
   std::size_t off = 0;
   for (int p = 0; p < num_patches; ++p) {
     bind_mg_device_pyramid_ptrs(h_descs[static_cast<std::size_t>(p)], d_pyr, off);
   }
 
   /* Stage contiguous pinned host metadata buffer (with embedded device pointers) and upload in 1 H2D. */
-  auto *d_ctrl = meta_pack.device_ptr(sl_ctrl);
-  auto *d_descs = meta_pack.device_ptr(sl_descs);
-  int *d_light_patches = meta_pack.device_ptr(sl_light);
-  int *d_light_shell_patches = meta_pack.device_ptr(sl_light_shell);
-  int *d_heavy_patches = meta_pack.device_ptr(sl_heavy);
-  int *d_persist_patches = meta_pack.device_ptr(sl_persist);
-  int *d_active = meta_pack.device_ptr(sl_active);
-  MGRhsScaleDesc *d_rhs_scales = meta_pack.device_ptr(sl_rhs_sc);
-  PotDestDesc *d_pot_dests = meta_pack.device_ptr(sl_pdest);
-  PotOverlapDesc *d_pot_overlaps = meta_pack.device_ptr(sl_pov);
-  PotShellTile *d_shell_tiles = meta_pack.device_ptr(sl_psht);
-  MGWorkTile *d_heavy_rhs_tiles = meta_pack.device_ptr(sl_hrhs_tiles);
+  auto *d_ctrl = meta_dev_ptr(sl_ctrl);
+  auto *d_descs = meta_dev_ptr(sl_descs);
+  int *d_light_patches = meta_dev_ptr(sl_light);
+  int *d_light_shell_patches = meta_dev_ptr(sl_light_shell);
+  int *d_heavy_patches = meta_dev_ptr(sl_heavy);
+  int *d_persist_patches = meta_dev_ptr(sl_persist);
+  int *d_active = meta_dev_ptr(sl_active);
+  MGRhsScaleDesc *d_rhs_scales = meta_dev_ptr(sl_rhs_sc);
+  PotDestDesc *d_pot_dests = meta_dev_ptr(sl_pdest);
+  PotOverlapDesc *d_pot_overlaps = meta_dev_ptr(sl_pov);
+  PotShellTile *d_shell_tiles = meta_dev_ptr(sl_psht);
+  MGWorkTile *d_heavy_rhs_tiles = meta_dev_ptr(sl_hrhs_tiles);
 
   meta_pack.copy_in(sl_light, h_light_patches);
   meta_pack.copy_in(sl_light_shell, h_light_shell_patches);
@@ -2299,11 +1694,11 @@ int MultigridSolverPersistentDevice(
   MGWorkTile *d_restrict_tiles[kMaxGpuMGDepth] = {};
   for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
     meta_pack.copy_in(sl_relax_tiles[dep], h_relax_tiles[dep]);
-    d_relax_tiles[dep] = meta_pack.device_ptr(sl_relax_tiles[dep]);
+    d_relax_tiles[dep] = meta_dev_ptr(sl_relax_tiles[dep]);
     meta_pack.copy_in(sl_cell_tiles[dep], h_cell_tiles[dep]);
-    d_cell_tiles[dep] = meta_pack.device_ptr(sl_cell_tiles[dep]);
+    d_cell_tiles[dep] = meta_dev_ptr(sl_cell_tiles[dep]);
     meta_pack.copy_in(sl_restrict_tiles[dep], h_restrict_tiles[dep]);
-    d_restrict_tiles[dep] = meta_pack.device_ptr(sl_restrict_tiles[dep]);
+    d_restrict_tiles[dep] = meta_dev_ptr(sl_restrict_tiles[dep]);
   }
 
   h_ctrl.descs = d_descs;
@@ -2318,10 +1713,28 @@ int MultigridSolverPersistentDevice(
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
+  if (d_cached_meta != nullptr) {
+    ensure_persistent_mg_cache_hooks_registered();
+    flush_all_persistent_mg_errors();
+    g_mg_unconv_flag.ensure(dev);
+    g_mg_unconv_flag.clear();
+    h_ctrl.d_unconv_ext = reinterpret_cast<int *>(g_mg_unconv_flag.device_ptr());
+  } else {
+    h_ctrl.d_unconv_ext = nullptr;
+  }
   meta_pack.copy_in_scalar(sl_ctrl, h_ctrl);
   meta_pack.copy_in(sl_descs, h_descs.data(), sl_descs.count);
 
-  meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  if (d_cached_meta != nullptr) {
+    if (enzo::target::unified_memory_compiled()) {
+      std::memcpy(d_cached_meta, meta_pack.host_base(), cached_meta_bytes);
+    } else {
+      enzo::device_pool::memcpy_h2d(d_cached_meta, meta_pack.host_base(), cached_meta_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
+  } else {
+    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  }
 
 #define ENZO_MG_PRAGMA_IMPL(x) _Pragma(#x)
 #if defined(__INTEL_LLVM_COMPILER)
@@ -2744,50 +2157,10 @@ int MultigridSolverPersistentDevice(
   }
 
   if (use_persistent_schwarz) {
-    const int total_threads = n_persist * kLightTPB;
-#pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kLightTPB) \
-    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
-    is_device_ptr(d_ctrl) firstprivate(total_threads, n_persist, outer_launches)
-    for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
-      const int actual_nth = omp_get_num_threads();
-      const int team_id = omp_get_team_num();
-      const int tid = omp_get_thread_num();
-      if (raw_id != team_id * kLightTPB + tid || team_id >= n_persist) {
-        continue;
-      }
-      const int beg = d_ctrl->persist_beg[team_id];
-      const int sh_end = d_ctrl->persist_shell_end[team_id];
-      const int all_end = d_ctrl->persist_all_end[team_id];
-      int epoch = 0;
-#pragma clang loop unroll(disable)
-      for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
-        const int end_k = (outer_it == 0) ? all_end : sh_end;
-#pragma clang loop unroll(disable)
-        for (int k = beg; k < end_k; ++k) {
-          const int p = d_ctrl->persist_patches[k];
-          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, kLightTPB);
-          mg_team_sync();
-        }
-        // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
-        mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
-#pragma clang loop unroll(disable)
-        for (int k = beg; k < sh_end; ++k) {
-          const int p = d_ctrl->persist_patches[k];
-          const int didx = d_ctrl->descs[p].pot_dest_idx;
-          if (didx >= 0) {
-            const enzo::grav::PotDestDesc &dd = d_ctrl->pot_dests[didx];
-            const int nsh = dd.n_shell;
-            for (int sh = tid; sh < nsh; sh += actual_nth) {
-              enzo::grav::apply_pot_boundary_shell_cell<true>(dd, d_ctrl->pot_overlaps, sh, true,
-                                                              outer_it > 0);
-            }
-          }
-        }
-        if (outer_it + 1 < outer_launches) {
-          mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
-        }
-      }
-    }
+    const int persist_outer = no_overlap_persist ? 1 : outer_launches;
+    const int skip_last_shell = (no_overlap_persist || skip_final_shell_copy) ? 1 : 0;
+    launch_mg_persistent_schwarz<kLightTPB>(d_ctrl, n_persist, persist_outer, skip_last_shell,
+                                            kLightTPB, dev);
   } else
     for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
       /* 1) Light patches: 1 team (512 threads) per patch, runs CONCURRENTLY with heavy patches! */
@@ -2823,24 +2196,26 @@ int MultigridSolverPersistentDevice(
       }
 
       /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
-      if (between_iters_cb != nullptr) {
+      if (!skip_final_shell_copy || outer_it + 1 < outer_launches) {
+        if (between_iters_cb != nullptr) {
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif
-        if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
-          enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
-          return FAIL;
-        }
-      } else if (has_pot_shell) {
-        if (num_heavy > 0) {
-        /* Join both Light and Heavy streams before updating shared boundary shells. */
+          if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
+            enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+            return FAIL;
+          }
+        } else if (has_pot_shell) {
+          if (num_heavy > 0) {
+          /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif
-          launch_copy_pot_shell(outer_it, true);
-        } else {
-          /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
-          launch_copy_pot_shell(outer_it, false);
+            launch_copy_pot_shell(outer_it, true);
+          } else {
+            /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
+            launch_copy_pot_shell(outer_it, false);
+          }
         }
       }
     }
@@ -2855,11 +2230,15 @@ int MultigridSolverPersistentDevice(
   // Step 7: Download convergence flag and optional raw (sum_def_sq, sum_abs_sol) sums.
   if (num_light > 0) {
     int light_unconv = 0;
+    const std::size_t unconv_off = sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged);
     if (enzo::target::unified_memory_compiled()) {
       light_unconv = d_ctrl->unconverged;
+    } else if (d_cached_meta != nullptr) {
+      enzo::device_pool::memcpy_d2h(&light_unconv,
+                                    static_cast<const char *>(d_cached_meta) + unconv_off,
+                                    sizeof(int), 0, enzo::target::FieldGroupIndex::kCount);
     } else {
-      const enzo::staging::Slice<int> sl_unconv{
-          sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged), sizeof(int), 1};
+      const enzo::staging::Slice<int> sl_unconv{unconv_off, sizeof(int), 1};
       light_unconv = meta_pack.download_scalar(sl_unconv, 0, enzo::target::FieldGroupIndex::kCount);
     }
     if (light_unconv != 0) {
@@ -2878,8 +2257,21 @@ int MultigridSolverPersistentDevice(
     }
   }
 
-  // Release device scratch before converting raw sums to norms/means with 1/size[0].
-  enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+  // Persist or release device scratch before converting raw sums to norms/means.
+  if (d_cached_meta != nullptr && h_unconverged == 0) {
+    store_persistent_mg_cache(
+        cache_level, dev, cur_cache_gen, cur_lvl_epoch, cur_rebind_gen, num_patches, d_RHS_in,
+        d_Sol_in, TopDims_in, tol_in, max_iter, h_rhs_scales, h_pot_dests, num_pot_dests,
+        h_pot_overlaps, num_pot_overlaps, max_pot_shell, n_persist,
+        no_overlap_persist ? 1 : outer_launches, (no_overlap_persist || skip_final_shell_copy),
+        d_slab, total_slab_bytes, d_cached_meta, cached_meta_bytes, d_ctrl, sl_rhs_sc.offset,
+        sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged));
+  } else {
+    if (d_cached_meta != nullptr) {
+      enzo::device_pool::free_device_slab(d_cached_meta, cached_meta_bytes);
+    }
+    enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+  }
 
   if (out_norms != nullptr || out_means != nullptr) {
     for (int p = 0; p < num_patches; ++p) {
@@ -2893,6 +2285,7 @@ int MultigridSolverPersistentDevice(
   }
 
   if (h_unconverged != 0) {
+    g_mg_unconv_flag.clear();
     ENZO_VFAIL(
         "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
         max_iter)
@@ -2939,7 +2332,8 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
   if (num_patches <= 0) {
     return SUCCESS;
   }
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
+    !defined(GRAVITY_6S)
   // Step 1: Delegate to persistent cooperative-team driver when supported.
   if (enzo::grav::QueryPersistentMultigridTeams() > 0) {
     const int pret = enzo::grav::MultigridSolverPersistentDevice(
@@ -3459,7 +2853,8 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   RHS[0] = TopRHS;
 
 // Step 1: Delegate 3D start_depth == 0 solves to GPU offload when active.
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
+    !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && Rank == 3 && start_depth == 0) {
     const std::size_t bytes = static_cast<std::size_t>(Size[0]) * sizeof(Real);
     Real *d_rhs = nullptr;
@@ -4036,7 +3431,8 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
 int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_in[],
                          const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter) {
 // Step 1: Delegate batch solves to GPU offload (staging H2D/D2H without unified memory).
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
+    !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && num_patches >= 1) {
     std::vector<Real *> d_rhs(static_cast<std::size_t>(num_patches), nullptr);
     std::vector<Real *> d_sol(static_cast<std::size_t>(num_patches), nullptr);

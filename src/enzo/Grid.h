@@ -12,6 +12,7 @@
 #ifndef GRID_DEFINED__
 #define GRID_DEFINED__
 #include <array>
+#include <atomic>
 #include <vector>
 #include <hdf5.h>
 #include "ProtoSubgrid.h"
@@ -285,6 +286,9 @@ class grid {
   int NumberOfStars;
   bool NewStarScanDirty;
   bool StarParticlesDirty;
+  inline static std::atomic<std::uint64_t> NewStarScanDirtyGen_{1};
+  inline static std::atomic<std::uint64_t> NewStarMutationGen_{1};
+  inline static std::atomic<std::uint64_t> StarParticlesDirtyGen_{1};
   bool HasNewParticlesForIndex;
   int RecordedNumberOfParticles;
 
@@ -547,7 +551,7 @@ class grid {
   std::uint64_t GetGridInstanceID(void) const noexcept { return GridInstanceID_; };
 
   /* Return, set level of this grid */
-  int GetLevel() { return GridLevel; };
+  int GetLevel() const noexcept { return GridLevel; };
   // Set the AMR refinement level (0 = root); returns FAIL if level < 0 without modifying state.
   int SetLevel(int level) {
     if (level >= 0) {
@@ -1617,11 +1621,37 @@ iveParticles;
   void SetNumberOfActiveParticles(int num) { NumberOfActiveParticles = num; };
   void SetActiveParticleTypeCounts(int type, int count) { ActiveParticleTypeCount[type] = count; };
 
+  static std::uint64_t NewStarScanDirtyGen() noexcept {
+    return NewStarScanDirtyGen_.load(std::memory_order_relaxed);
+  }
+  static std::uint64_t NewStarMutationGen() noexcept {
+    return NewStarMutationGen_.load(std::memory_order_relaxed);
+  }
+  static std::uint64_t StarParticlesDirtyGen() noexcept {
+    return StarParticlesDirtyGen_.load(std::memory_order_relaxed);
+  }
   bool ReturnNewStarScanDirty() const noexcept { return NewStarScanDirty; };
-  void MarkNewStarScanDirty() noexcept { NewStarScanDirty = true; };
+  void MarkNewStarScanDirty() noexcept {
+    NewStarMutationGen_.fetch_add(1, std::memory_order_relaxed);
+    if (!NewStarScanDirty) {
+      NewStarScanDirty = true;
+      NewStarScanDirtyGen_.fetch_add(1, std::memory_order_relaxed);
+    }
+  };
+  void MarkNewStarScanDirtyFromCtor() noexcept {
+    if (!NewStarScanDirty) {
+      NewStarScanDirty = true;
+      NewStarScanDirtyGen_.fetch_add(1, std::memory_order_relaxed);
+    }
+  };
   void ClearNewStarScanDirty() noexcept { NewStarScanDirty = false; };
   bool ReturnStarParticlesDirty() const noexcept { return StarParticlesDirty; };
-  void MarkStarParticlesDirty() noexcept { StarParticlesDirty = true; };
+  void MarkStarParticlesDirty() noexcept {
+    if (!StarParticlesDirty) {
+      StarParticlesDirty = true;
+      StarParticlesDirtyGen_.fetch_add(1, std::memory_order_relaxed);
+    }
+  };
   void ClearStarParticlesDirty() noexcept { StarParticlesDirty = false; };
   bool ReturnHasNewParticlesForIndex() const noexcept { return HasNewParticlesForIndex; };
   void MarkHasNewParticlesForIndex() noexcept { HasNewParticlesForIndex = true; };
@@ -1662,8 +1692,8 @@ iveParticles;
     }
     for (int i = 0; i < NumberOfParticleAttributes; i++)
       ParticleAttribute[i] = Attribute[i];
-    NewStarScanDirty = true;
-    StarParticlesDirty = true;
+    MarkNewStarScanDirty();
+    MarkStarParticlesDirty();
     if (!IsSlabOwnedParticlePtr(Mass)) {
       DeviceState_.release_group(enzo::target::FieldGroupIndex::kParticles);
     } else {
@@ -2055,8 +2085,8 @@ iveParticles;
         ParticleAttribute[a][i] = attr[a];
       }
     }
-    NewStarScanDirty = true;
-    StarParticlesDirty = true;
+    MarkNewStarScanDirty();
+    MarkStarParticlesDirty();
   }
 
   /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */

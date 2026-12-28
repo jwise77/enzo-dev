@@ -18,6 +18,7 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "EnzoHydroConfig.h"
+#include "graph/GpuGraphBackend.h"
 #include "HPRefinementParameters.h"
 #include "mctp/MonteCarloTracerTypes.h"
 #include "TopGridData.h"
@@ -874,6 +875,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   RiemannSolverFallback = 1;
   ReconstructionMethod = INT_UNDEFINED;
   ConservativeReconstruction = 0;
+  UseGpuGraphs = 0;
+  enzo::graph::set_runtime_enabled(-1);
   TimeStepping = 2;  // SSP-RK2 default
   enzo::hp::SetDefaultHPParams(HPParams);
   HighOrderParams = enzo::hydro::HighOrderSolverParams{};

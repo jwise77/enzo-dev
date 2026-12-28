@@ -44,7 +44,6 @@ namespace enzo::rt {
 
 namespace {
 
-inline constexpr int kMaxOctreeDepth = 18;
 inline constexpr int kMaxLeafSources = 8;
 inline constexpr int kTopTreeSummaryMaxDepth = 2;  // 1 + 8 + 64 = <= 73 nodes/rank
 // Quadrupole safety multiplier: 3 * (R_max / d)^2 < 0.01 at s_node / d <= 0.25 => s_node = 4.5*R_max

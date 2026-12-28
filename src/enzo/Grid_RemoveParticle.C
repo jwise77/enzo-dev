@@ -221,8 +221,8 @@ int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
       }
       TempGrid->NumberOfParticles = 0;
       TempGrid->DeleteParticles();
-      NewStarScanDirty = true;
-      StarParticlesDirty = true;
+      MarkNewStarScanDirty();
+      MarkStarParticlesDirty();
       if (!enzo_omp::in_parallel()) {
         store.flush_mutations(store_lvl);
       }
@@ -253,8 +253,8 @@ int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
     this->MarkHostDirty(enzo::target::FieldGroupIndex::kParticles);
     TempGrid->NumberOfParticles = 0;
     TempGrid->DeleteParticles();
-    NewStarScanDirty = true;
-    StarParticlesDirty = true;
+    MarkNewStarScanDirty();
+    MarkStarParticlesDirty();
   }
 
   return SUCCESS;

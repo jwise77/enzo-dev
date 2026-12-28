@@ -91,8 +91,8 @@ Real grid::ComputePhotonTimestep() {
   const int size = this->GetGridSize();
   enzo::ScratchScope scratch;
 
-  // Step 1: GPU-resident fast path reuses ComputeTimeStep() when RadiationPressure is off.
-  if (enzo::target::gpu_active() && HydroMethod >= 0 && !(RadiationPressure && RadiativeTransfer)) {
+  // Step 1: GPU-resident fast path reuses ComputeTimeStep() (including RadiationPressure).
+  if (enzo::target::gpu_active() && HydroMethod >= 0 && !UseGasDrag && !RadiativeTransferFLD) {
     dt = this->ComputeTimeStep();
     Real dtPhotonSafety = tiny_number;
     if (RadiativeTransferTimestepVelocityLimit > 0)

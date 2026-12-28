@@ -57,6 +57,11 @@ inline Real ResolveLWOpeningAngleFromEnv(Real fallback) noexcept {
 
 ENZO_BEGIN_DECLARE_TARGET
 
+// Maximum octree depth used by DistributedSourceLET (worst-case DFS stack occupancy
+// is 1 + 7 * kMaxOctreeDepth = 127 entries; exported inside declare-target for GPU kernels).
+inline constexpr int kMaxOctreeDepth = 18;
+inline constexpr int kOctreeDfsStackCap = 1 + 7 * kMaxOctreeDepth + 1;  // 128 (>= 127)
+
 struct LETSourceProxyPOD {
   Coord px;
   Coord py;
@@ -126,6 +131,9 @@ class DistributedSourceLET {
   bool has_ir_or_h2ii() const noexcept { return global_has_ir_or_h2ii_; }
   bool has_fuv() const noexcept { return global_has_fuv_; }
   Real active_opening_angle() const noexcept { return theta_lw_; }
+  const std::vector<LETLocalOctreeNode> &combined_nodes() const noexcept { return combined_nodes_; }
+  const std::vector<LETRemoteNode> &combined_items() const noexcept { return combined_items_; }
+  const std::vector<int> &combined_perm() const noexcept { return combined_perm_; }
 
   // Allows low-rank MPI tests to directly exercise the >256-rank hierarchical
   // `Topology::node_leader_comm()` summary gather/broadcast path.

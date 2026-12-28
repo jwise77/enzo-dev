@@ -148,7 +148,7 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
   if (!discard_device) {
     static bool s_pressure_evict_active = false;
     std::size_t free_bytes = 0, total_bytes = 0;
-    bool vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
+    bool vram_ok = enzo::device_pool::query_vram_info_cached(0, &free_bytes, &total_bytes);
     long long eff_low_water_mb = env_low_water_mb;
     if (eff_low_water_mb < 0 && vram_ok && total_bytes > 0) {
       // Scale eviction watermark to the actual VRAM demand of finer levels (>= target_level + 2)
@@ -185,7 +185,7 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
         enzo::device_pool::stats().dev_cached_bytes >= (64ull * 1024ull * 1024ull)) {
       // Reclaim idle cached device slabs before deciding to D2H-evict live parent fields.
       enzo::device_pool::trim_device_free_caches();
-      vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
+      vram_ok = enzo::device_pool::query_vram_info_cached(0, &free_bytes, &total_bytes);
     }
     if (!enzo::device_pool::should_pressure_evict_old_fields(
             evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,

@@ -139,7 +139,7 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
 
   if (NumberOfParticles > 0) {
     if (ProcessorNumber == MyProcessorNumber && NumberOfStars > 0) {
-      StarParticlesDirty = true;
+      MarkStarParticlesDirty();
     }
     for (dim = 0; dim < GridRank; dim++) {
       if (ParticleVelocity[dim] == NULL) {
@@ -231,7 +231,7 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
     return SUCCESS;
 
   if (NumberOfStars > 0) {
-    StarParticlesDirty = true;
+    MarkStarParticlesDirty();
   }
 
   const Real half_dt = Real(0.5) * TimeStep;

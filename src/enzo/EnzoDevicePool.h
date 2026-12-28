@@ -150,12 +150,16 @@ struct VramInfoCache {
                     std::int64_t now_ns, RefreshFn &&refresh_fn) noexcept {
     const std::int64_t snap_ns = cached_info_ns.load(std::memory_order_acquire);
     const std::size_t c_tot = cached_total_bytes.load(std::memory_order_acquire);
+    const std::size_t c_free = cached_free_bytes.load(std::memory_order_relaxed);
     const std::uint64_t calls = info_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
     const std::size_t delta = info_alloc_delta.fetch_add(need_bytes, std::memory_order_relaxed);
-    if (c_tot > 0 && calls < kMaxCachedCalls && delta < kMaxAllocDelta &&
+    const bool ample_headroom = (c_free >= (std::size_t(4) << 30));
+    const std::uint64_t max_calls = ample_headroom ? 2048ull : kMaxCachedCalls;
+    const std::int64_t max_age_ns = ample_headroom ? 500'000'000ll : kMaxAgeNs;
+    if (c_tot > 0 && calls < max_calls && delta < kMaxAllocDelta &&
         need_bytes < kMaxAllocDelta - delta) {
-      if (now_ns - snap_ns < kMaxAgeNs) {
-        free_bytes = cached_free_bytes.load(std::memory_order_relaxed);
+      if (now_ns - snap_ns < max_age_ns) {
+        free_bytes = c_free;
         total_bytes = c_tot;
         return true;
       }
@@ -313,6 +317,69 @@ class ScopedStagingBuffer {
 void trim_device_free_caches() noexcept;
 void trim_free_caches() noexcept;
 void shutdown() noexcept;
+
+// --- Static VRAM Epoch Cache Eviction & VRAM Budgeting ---
+// Subsystems holding persistent VRAM descriptor/workspace caches register an
+// eviction callback so trim_device_free_caches(), OOM recovery, and shutdown()
+// can reclaim cold slabs on 2-16 GiB GPUs without leaving dangling pointers.
+void register_vram_cache_evictor(void (*cb)() noexcept);
+void evict_registered_vram_caches() noexcept;
+void register_vram_cache_level_evictor(void (*cb)(int min_level) noexcept);
+void evict_registered_vram_caches_from_level(int min_level) noexcept;
+
+// Computes a VRAM-proportional byte ceiling for a subsystem's static cache:
+// returns 0 when free VRAM is below min_free_margin_bytes or < 10% of total
+// VRAM, and min(max_cap_bytes, fraction * total_vram) otherwise. Returns
+// max_cap_bytes when VRAM info is unavailable (host/USM/non-CUDA).
+std::size_t vram_cache_budget_bytes(double fraction, std::size_t max_cap_bytes,
+                                    std::size_t min_free_margin_bytes = 256ull * 1024ull *
+                                                                        1024ull) noexcept;
+
+// Scales associative LRU cache slot counts down on small-VRAM GPUs (2-16 GiB)
+// while retaining full slot counts on >= 32 GiB GPUs (e.g., H100/H200).
+int vram_cache_max_slots(int default_slots) noexcept;
+
+// --- ABA-Safe Per-Level Epoch Cache Invalidation ---
+// Monotonic per-level (and global) atomic generations bumped on hierarchy grid
+// destruction and RebuildHierarchy. Lock-free and O(1) so parallel destruction
+// incurs zero contention and fine-level rebuilds never invalidate coarser levels.
+std::uint64_t level_epoch_cache_generation(int level = -1) noexcept;
+void register_level_epoch_cache_invalidator(void (*cb)() noexcept);
+void invalidate_level_epoch_caches(int min_level = 0) noexcept;
+
+// --- Zero-Copy Host-Mapped GPU Error Flag & Deferred Error Flushers ---
+// Allocates a host-mapped zero-copy device-accessible error word under CUDA
+// (CU_MEMHOSTALLOC_DEVICEMAP) or USM/host so kernels report errors with zero
+// per-call cuMemcpyDtoH roundtrips while host checks take ~2 ns on every call.
+// Falls back to a pooled device slab with explicit flushers off CUDA/USM.
+struct MappedDeviceErrorFlag {
+  std::int32_t *h_ptr = nullptr;
+  std::int32_t *d_ptr = nullptr;
+  int dev = -1;
+  bool zero_copy = false;
+  bool cuda_host_alloc = false;
+
+  void ensure(int cur_dev);
+  void release() noexcept;
+  void clear() noexcept;
+  std::int32_t read_and_clear() noexcept;
+
+  std::int32_t *device_ptr() const noexcept { return d_ptr; }
+  bool is_zero_copy() const noexcept { return zero_copy; }
+};
+
+void register_deferred_gpu_error_flusher(void (*cb)());
+void flush_deferred_gpu_error_checks();
+bool in_deferred_gpu_error_window() noexcept;
+
+class ScopedDeferredGpuErrorWindow {
+ public:
+  ScopedDeferredGpuErrorWindow() noexcept;
+  ~ScopedDeferredGpuErrorWindow() noexcept;
+
+  ScopedDeferredGpuErrorWindow(const ScopedDeferredGpuErrorWindow &) = delete;
+  ScopedDeferredGpuErrorWindow &operator=(const ScopedDeferredGpuErrorWindow &) = delete;
+};
 
 }  // namespace enzo::device_pool
 

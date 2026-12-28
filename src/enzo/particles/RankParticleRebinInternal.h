@@ -30,7 +30,8 @@ namespace enzo::particles::rebin_detail {
 ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kMortonSortMinGridParticles = 64;
 inline constexpr int kMaxChainAxis = 32;
-inline constexpr int kInlineNonDmCap = 256;
+inline constexpr int kInlineNonDmCap = 8192;
+inline constexpr int kInlineNonDmFastDownload = 64;
 inline constexpr int kSmallSortMaxParticles = 16384;
 inline constexpr int kMinTotalBigSortWarps = 2048;
 inline constexpr int kStayedStripes = 64;
@@ -48,7 +49,8 @@ inline std::size_t max_fused_temp_bytes() noexcept {
   constexpr std::size_t kGiB = 1024ull * kMiB;
   std::size_t free_bytes = 0;
   std::size_t total_bytes = 0;
-  if (!enzo::device_pool::query_vram_info(&free_bytes, &total_bytes) || total_bytes == 0) {
+  if (!enzo::device_pool::query_vram_info_cached(0, &free_bytes, &total_bytes) ||
+      total_bytes == 0) {
     return 512ull * kMiB;
   }
   if (total_bytes >= 8ull * kGiB) {

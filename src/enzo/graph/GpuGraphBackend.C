@@ -1,0 +1,140 @@
+/***********************************************************************
+/
+/  VENDOR-NEUTRAL GPU COMMAND GRAPH BACKEND REGISTRY
+/
+/  PURPOSE:
+/    Lazily instantiates and caches the matching GpuGraphBackend for the
+/    active OpenMP target offload backend (Intel Level Zero, NVIDIA CUDA,
+/    or future AMD HIP) with clean CPU / disabled fallback, runtime
+/    enablement controls, and deterministic cache invalidation on shutdown.
+/
+************************************************************************/
+
+#include "graph/GpuGraphBackend.h"
+
+#include <atomic>
+#include <cstdlib>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "EnzoTarget.h"
+
+namespace enzo::graph {
+
+std::unique_ptr<GpuGraphBackend> create_level_zero_graph_backend() noexcept;
+std::unique_ptr<GpuGraphBackend> create_cuda_graph_backend() noexcept;
+std::unique_ptr<GpuGraphBackend> create_hip_graph_backend() noexcept;
+
+namespace {
+
+struct BackendRegistry {
+  std::mutex mtx;
+  bool initialized = false;
+  std::unique_ptr<GpuGraphBackend> backend;
+  std::vector<void (*)() noexcept> invalidators;
+  std::atomic<int> runtime_mode{-1};  // -1 = env default, 0 = off, 1 = on
+
+  ~BackendRegistry() {
+    for (auto fn : invalidators) {
+      if (fn != nullptr) {
+        fn();
+      }
+    }
+    backend.reset();
+    initialized = false;
+  }
+};
+
+BackendRegistry &registry() noexcept {
+  static BackendRegistry reg;
+  return reg;
+}
+
+#if defined(ENZO_GPU_GRAPHS)
+bool env_graphs_enabled() noexcept {
+  const char *env = std::getenv("ENZO_USE_GPU_GRAPHS");
+  return (env != nullptr && env[0] != '\0' && env[0] != '0');
+}
+#endif
+
+}  // namespace
+
+void set_runtime_enabled(int mode) noexcept {
+  const int clamped = (mode > 0) ? 1 : ((mode == 0) ? 0 : -1);
+  registry().runtime_mode.store(clamped, std::memory_order_release);
+}
+
+bool graphs_enabled() noexcept {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (!enzo::target::gpu_active() ||
+      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+    return false;
+  }
+  const int mode = registry().runtime_mode.load(std::memory_order_acquire);
+  if (mode >= 0) {
+    return mode != 0;
+  }
+  return env_graphs_enabled();
+#endif
+}
+
+void register_cache_invalidator(void (*fn)() noexcept) {
+  if (fn == nullptr) {
+    return;
+  }
+  auto &reg = registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  for (auto existing : reg.invalidators) {
+    if (existing == fn) {
+      return;
+    }
+  }
+  reg.invalidators.push_back(fn);
+}
+
+void invalidate_all_graph_caches() noexcept {
+  std::vector<void (*)() noexcept> callbacks;
+  {
+    auto &reg = registry();
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    callbacks = reg.invalidators;
+  }
+  for (auto fn : callbacks) {
+    if (fn != nullptr) {
+      fn();
+    }
+  }
+}
+
+GpuGraphBackend *active_backend() noexcept {
+  if (!enzo::target::gpu_active() ||
+      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+    return nullptr;
+  }
+  auto &reg = registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  if (!reg.initialized) {
+    reg.initialized = true;
+#if defined(ENZO_GPU_GRAPH_LEVEL_ZERO)
+    reg.backend = create_level_zero_graph_backend();
+#elif defined(ENZO_GPU_GRAPH_CUDA)
+    reg.backend = create_cuda_graph_backend();
+#elif defined(ENZO_GPU_GRAPH_HIP)
+    reg.backend = create_hip_graph_backend();
+#endif
+  }
+  return reg.backend.get();
+}
+
+void shutdown_backend() noexcept {
+  invalidate_all_graph_caches();
+  auto &reg = registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  reg.backend.reset();
+  reg.initialized = false;
+}
+
+}  // namespace enzo::graph

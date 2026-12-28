@@ -239,20 +239,64 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
   // Step 4: If unconstrained (no restricting cells or option disabled), fall
   // back to ComputePhotonTimestep on the finest level.
   if (dtPhoton >= unchangedLimit) {
-    std::vector<grid *> maxlev_grids;
-    for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel)
-      if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
-        maxlev_grids.push_back(Temp->GridData);
-    const int nml = static_cast<int>(maxlev_grids.size());
     Real local_dt = dtPhoton;
+    bool used_gpu_batch = false;
+    if (enzo::target::gpu_active() && HydroMethod >= 0 && !UseGasDrag && !RadiativeTransferFLD) {
+      std::vector<HierarchyEntry *> maxlev_entries;
+      bool all_have_he = true;
+      for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel) {
+        if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          if (Temp->GridHierarchyEntry == NULL) {
+            all_have_he = false;
+            break;
+          }
+          maxlev_entries.push_back(Temp->GridHierarchyEntry);
+        }
+      }
+      if (all_have_he) {
+        used_gpu_batch = true;
+        const int nml = static_cast<int>(maxlev_entries.size());
+        if (nml > 0) {
+          grid *g0 = maxlev_entries[0]->GridData;
+          Real bdt = g0->ComputeTimeStepBatched(maxlev_entries.data(), nml, maxLevel);
+          const FLOAT g0_time = g0->ReturnTime();
+          Real g0_du = 1, g0_lu = 1, g0_tu = 1, g0_timeu = 1, g0_vu = 1;
+          GetUnits(&g0_du, &g0_lu, &g0_tu, &g0_timeu, &g0_vu, g0_time);
+          FLOAT g0_a = 1, g0_dadt = 0;
+          if (ComovingCoordinates)
+            CosmologyComputeExpansionFactor(g0_time, &g0_a, &g0_dadt);
+          const Real dx0 = g0->GetCellWidthSafe(0);
+          Real dtPhotonSafety = tiny_number;
+          if (RadiativeTransferTimestepVelocityLimit > 0)
+            dtPhotonSafety = g0_a * dx0 / (RadiativeTransferTimestepVelocityLimit * 1e5 / g0_vu);
+          if (RadiativeTransferTimestepVelocityLevel >= 0) {
+            const Real dx_level =
+                TopGridDx[0] * enzo::pow(RefineBy, -RadiativeTransferTimestepVelocityLevel);
+            const Real dx_ratio = dx_level / dx0;
+            if (dx_ratio > 1)
+              dtPhotonSafety *= dx_ratio;
+          }
+          bdt = enzo::max(bdt, g0->GetCourantSafetyNumber() * dtPhotonSafety);
+          if (bdt < local_dt)
+            local_dt = bdt;
+        }
+      }
+    }
+    if (!used_gpu_batch) {
+      std::vector<grid *> maxlev_grids;
+      for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel)
+        if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
+          maxlev_grids.push_back(Temp->GridData);
+      const int nml = static_cast<int>(maxlev_grids.size());
 #ifdef _OPENMP
 #pragma omp parallel for if (nml > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
     reduction(min : local_dt)
 #endif
-    for (int gi = 0; gi < nml; gi++) {
-      Real gdt = maxlev_grids[gi]->ComputePhotonTimestep();
-      if (gdt < local_dt)
-        local_dt = gdt;
+      for (int gi = 0; gi < nml; gi++) {
+        Real gdt = maxlev_grids[gi]->ComputePhotonTimestep();
+        if (gdt < local_dt)
+          local_dt = gdt;
+      }
     }
     dtPhoton = CommunicationMinValue(local_dt);
 

@@ -13,14 +13,18 @@
 #ifndef ENZO_BOX_GEOMETRY_H_
 #define ENZO_BOX_GEOMETRY_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#endif
 
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#endif
 
 namespace enzo::geo {
 
@@ -29,21 +33,22 @@ ENZO_BEGIN_DECLARE_TARGET
 
 // Decodes a flat row-major index `flat` into `(i, j, k)` using precomputed row extent `nx`
 // and plane area `nxy = nx * ny` to avoid redundant multiplication in device inner loops.
-template <typename IntT>
-inline void unflatten_3d_plane(IntT flat, IntT nx, IntT nxy, IntT &i, IntT &j, IntT &k) noexcept {
+template <typename IntT, typename OutI, typename OutJ, typename OutK>
+ENZO_HD inline void unflatten_3d_plane(IntT flat, IntT nx, IntT nxy, OutI &i, OutJ &j,
+                                       OutK &k) noexcept {
   k = flat / nxy;
   const IntT rem = flat - k * nxy;
   j = rem / nx;
   i = rem - j * nx;
 }
 
-template <typename IntT>
-inline void unflatten_3d(IntT flat, IntT nx, IntT ny, IntT &i, IntT &j, IntT &k) noexcept {
+template <typename IntT, typename OutI, typename OutJ, typename OutK>
+ENZO_HD inline void unflatten_3d(IntT flat, IntT nx, IntT ny, OutI &i, OutJ &j, OutK &k) noexcept {
   unflatten_3d_plane(flat, nx, nx * ny, i, j, k);
 }
 
 template <typename IntT>
-inline std::size_t grid_offset_3d(IntT i, IntT j, IntT k, IntT dim0, IntT dim1) noexcept {
+ENZO_HD inline std::size_t grid_offset_3d(IntT i, IntT j, IntT k, IntT dim0, IntT dim1) noexcept {
   return (static_cast<std::size_t>(k) * static_cast<std::size_t>(dim1) +
           static_cast<std::size_t>(j)) *
              static_cast<std::size_t>(dim0) +
@@ -72,13 +77,13 @@ inline CoordT unwrap_near_anchor(CoordT x, CoordT anchor, CoordT width) noexcept
   if (!(width > CoordT(0))) {
     return x;
   }
-  const CoordT half = CoordT(0.5) * width;
+  const CoordT half_w = CoordT(0.5) * width;
   CoordT dx = x - anchor;
-  while (dx > half) {
+  while (dx > half_w) {
     x -= width;
     dx -= width;
   }
-  while (dx < -half) {
+  while (dx < -half_w) {
     x += width;
     dx += width;
   }
@@ -95,13 +100,13 @@ inline CoordT min_periodic_dist_sq_point_box(const CoordT p[3], const CoordT b_l
   for (int d = 0; d < 3; ++d) {
     CoordT delta = CoordT(0);
     if (is_periodic[d] && dom_w[d] > CoordT(0)) {
-      const CoordT half = CoordT(0.5) * dom_w[d];
+      const CoordT half_w = CoordT(0.5) * dom_w[d];
       const CoordT c = CoordT(0.5) * (b_lo[d] + b_hi[d]);
       const CoordT hw = CoordT(0.5) * (b_hi[d] - b_lo[d]);
       CoordT dc = p[d] - c;
-      if (dc > half) {
+      if (dc > half_w) {
         dc -= dom_w[d];
-      } else if (dc < -half) {
+      } else if (dc < -half_w) {
         dc += dom_w[d];
       }
       const CoordT adc = (dc >= CoordT(0)) ? dc : -dc;
@@ -135,6 +140,7 @@ inline bool intersect_boxes_3d(const CoordT a_lo[3], const CoordT a_hi[3], const
 // End device-callable 3D geometry helper region.
 ENZO_END_DECLARE_TARGET
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Enumerates periodic domain shifts (up to 27 images in 3D, 9 in 2D, 3 in 1D) for a
 // destination box `[dst_left, dst_right]` extending beyond `[dom_left, dom_right]` (all in
 // code length units) along periodic axes. Invokes `cb(const FLOAT offset[MAX_DIMENSION])`
@@ -185,6 +191,7 @@ inline void enumerate_periodic_images_3d(int rank, const FLOAT dst_left[], const
     }
   }
 }
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 }  // namespace enzo::geo
 

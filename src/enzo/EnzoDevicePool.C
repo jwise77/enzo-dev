@@ -66,14 +66,13 @@ std::size_t host_pool_max_cached_bytes() noexcept {
         return static_cast<std::size_t>(mb) * kMiB;
       }
     }
-#if defined(__linux__) && \
-    !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY))
+#if defined(__linux__)
     const long pages = sysconf(_SC_PHYS_PAGES);
     const long psize = sysconf(_SC_PAGE_SIZE);
     if (pages > 0 && psize > 0) {
       const std::size_t ram = static_cast<std::size_t>(pages) * static_cast<std::size_t>(psize);
       if (ram >= (std::size_t(128) << 30)) {
-        return 1024ull * kMiB;
+        return std::max<std::size_t>(kDefaultHostPoolMaxCachedBytes, 16384ull * kMiB);
       }
     }
 #endif
@@ -265,6 +264,8 @@ struct CudaPinRuntime {
   using CuMemsetD8AsyncFn = int (*)(std::uint64_t, unsigned char, std::size_t, void *);
   using CuStreamSyncFn = int (*)(void *);
   using CuMemAllocHostFn = int (*)(void **, std::size_t);
+  using CuMemHostAllocFn = int (*)(void **, std::size_t, unsigned int);
+  using CuMemHostGetDevicePointerFn = int (*)(std::uint64_t *, void *, unsigned int);
   using CuMemFreeHostFn = int (*)(void *);
   using CuStreamCreateFn = int (*)(void **, unsigned int);
   using CuStreamDestroyFn = int (*)(void *);
@@ -306,6 +307,8 @@ struct CudaPinRuntime {
   CuMemsetD8AsyncFn fn_memset_d8_async = nullptr;
   CuStreamSyncFn fn_stream_sync = nullptr;
   CuMemAllocHostFn fn_mem_alloc_host = nullptr;
+  CuMemHostAllocFn fn_mem_host_alloc = nullptr;
+  CuMemHostGetDevicePointerFn fn_mem_host_get_dev_ptr = nullptr;
   CuMemFreeHostFn fn_mem_free_host = nullptr;
   CuStreamCreateFn fn_stream_create = nullptr;
   CuStreamDestroyFn fn_stream_destroy = nullptr;
@@ -416,6 +419,13 @@ struct CudaPinRuntime {
       fn_mem_alloc_host = reinterpret_cast<CuMemAllocHostFn>(dlsym(lib, "cuMemAllocHost_v2"));
       if (fn_mem_alloc_host == nullptr) {
         fn_mem_alloc_host = reinterpret_cast<CuMemAllocHostFn>(dlsym(lib, "cuMemAllocHost"));
+      }
+      fn_mem_host_alloc = reinterpret_cast<CuMemHostAllocFn>(dlsym(lib, "cuMemHostAlloc"));
+      fn_mem_host_get_dev_ptr =
+          reinterpret_cast<CuMemHostGetDevicePointerFn>(dlsym(lib, "cuMemHostGetDevicePointer_v2"));
+      if (fn_mem_host_get_dev_ptr == nullptr) {
+        fn_mem_host_get_dev_ptr =
+            reinterpret_cast<CuMemHostGetDevicePointerFn>(dlsym(lib, "cuMemHostGetDevicePointer"));
       }
       fn_mem_free_host = reinterpret_cast<CuMemFreeHostFn>(dlsym(lib, "cuMemFreeHost"));
       fn_stream_create = reinterpret_cast<CuStreamCreateFn>(dlsym(lib, "cuStreamCreate"));
@@ -570,6 +580,41 @@ struct CudaPinRuntime {
     ensure_thread_ctx();
     (void)fn_mem_prefetch_async(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr)),
                                 bytes, cudev, nullptr);
+  }
+
+  // Allocates a 64-byte host-mapped zero-copy buffer accessible from both host
+  // and GPU kernels (CU_MEMHOSTALLOC_DEVICEMAP = 0x02). Returns false if
+  // unavailable so callers can fall back to a regular device slab.
+  bool alloc_mapped_host_word(void *&h_out, void *&d_out) noexcept {
+    h_out = nullptr;
+    d_out = nullptr;
+    if (!ensure_ready() || fn_mem_host_alloc == nullptr || fn_mem_host_get_dev_ptr == nullptr ||
+        fn_mem_free_host == nullptr) {
+      return false;
+    }
+    ensure_thread_ctx();
+    void *hp = nullptr;
+    constexpr unsigned int kCuMemHostAllocDeviceMap = 0x02u;
+    if (fn_mem_host_alloc(&hp, 64u, kCuMemHostAllocDeviceMap) != 0 || hp == nullptr) {
+      return false;
+    }
+    std::uint64_t dp = 0u;
+    if (fn_mem_host_get_dev_ptr(&dp, hp, 0u) != 0 || dp == 0u) {
+      (void)fn_mem_free_host(hp);
+      return false;
+    }
+    h_out = hp;
+    d_out = reinterpret_cast<void *>(static_cast<std::uintptr_t>(dp));
+    return true;
+  }
+
+  void free_mapped_host_word(void *h_ptr) noexcept {
+    if (h_ptr == nullptr || fn_mem_free_host == nullptr ||
+        state.load(std::memory_order_acquire) != 1) {
+      return;
+    }
+    ensure_thread_ctx();
+    (void)fn_mem_free_host(h_ptr);
   }
 
   // Synchronously zeroes `bytes` at device pointer `d_ptr` via cuMemsetD8
@@ -2652,6 +2697,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   bool spill_to_managed = want_managed;
 #if defined(__unix__)
   if (!spill_to_managed && !has_vram_headroom(bin)) {
+    evict_registered_vram_caches();
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);
@@ -2720,6 +2766,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     d_ptr = omp_target_alloc(bin, dev);
   }
   if (d_ptr == nullptr) {
+    evict_registered_vram_caches();
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);
@@ -3509,8 +3556,10 @@ void ScopedStagingBuffer::download_slice(std::size_t offset, std::size_t bytes, 
 }
 
 // Frees idle non-arena slabs and empty arena chunks from both native and
-// managed device pools, invalidating vram_cache and clearing pressure latch.
+// managed device pools, evicting registered static VRAM caches and
+// invalidating vram_cache / clearing pressure latch.
 void trim_device_free_caches() noexcept {
+  evict_registered_vram_caches();
   DevicePoolState &dp = device_pool_state();
   {
     std::lock_guard<std::mutex> lock(dp.native_mtx);
@@ -3622,6 +3671,7 @@ int query_device_multiprocessor_count() noexcept {
 // host pool slabs, and native/managed device arenas.
 // Safe while CUDA/OpenMP runtimes remain active (unregisters pinned pages).
 void shutdown() noexcept {
+  evict_registered_vram_caches();
   enzo::cooling::free_device_tables();
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
@@ -3642,6 +3692,335 @@ void shutdown() noexcept {
     std::lock_guard<std::mutex> lock(dp.managed_mtx);
     dp.release_managed_locked(/*release_arenas=*/true, /*free_managed_cuda=*/true);
   }
+}
+
+namespace {
+
+struct VramCacheEvictorRegistry {
+  std::mutex mtx;
+  std::vector<void (*)() noexcept> callbacks;
+  std::vector<void (*)(int) noexcept> level_callbacks;
+  std::atomic<bool> in_progress{false};
+};
+
+VramCacheEvictorRegistry &vram_cache_evictor_registry() {
+  static VramCacheEvictorRegistry reg;
+  return reg;
+}
+
+struct LevelEpochInvalidatorRegistry {
+  std::atomic<std::uint64_t> global_gen{1u};
+  std::array<std::atomic<std::uint64_t>, MAX_DEPTH_OF_HIERARCHY> level_gen{};
+  std::mutex mtx;
+  std::vector<void (*)() noexcept> callbacks;
+
+  LevelEpochInvalidatorRegistry() noexcept {
+    for (auto &g : level_gen) {
+      g.store(1u, std::memory_order_relaxed);
+    }
+  }
+};
+
+LevelEpochInvalidatorRegistry &level_epoch_registry() {
+  static LevelEpochInvalidatorRegistry reg;
+  return reg;
+}
+
+struct DeferredGpuErrorRegistry {
+  std::mutex mtx;
+  std::vector<void (*)()> flushers;
+  std::atomic<int> window_depth{0};
+};
+
+DeferredGpuErrorRegistry &deferred_error_registry() {
+  static DeferredGpuErrorRegistry reg;
+  return reg;
+}
+
+}  // namespace
+
+void register_vram_cache_evictor(void (*cb)() noexcept) {
+  if (cb == nullptr) {
+    return;
+  }
+  auto &reg = vram_cache_evictor_registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  for (auto existing : reg.callbacks) {
+    if (existing == cb) {
+      return;
+    }
+  }
+  reg.callbacks.push_back(cb);
+}
+
+void evict_registered_vram_caches() noexcept {
+  auto &reg = vram_cache_evictor_registry();
+  bool expected = false;
+  if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+    return;
+  }
+  std::vector<void (*)() noexcept> cbs;
+  {
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    cbs = reg.callbacks;
+  }
+  for (auto cb : cbs) {
+    if (cb != nullptr) {
+      cb();
+    }
+  }
+  reg.in_progress.store(false, std::memory_order_release);
+}
+
+void register_vram_cache_level_evictor(void (*cb)(int min_level) noexcept) {
+  if (cb == nullptr) {
+    return;
+  }
+  auto &reg = vram_cache_evictor_registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  for (auto existing : reg.level_callbacks) {
+    if (existing == cb) {
+      return;
+    }
+  }
+  reg.level_callbacks.push_back(cb);
+}
+
+void evict_registered_vram_caches_from_level(int min_level) noexcept {
+  auto &reg = vram_cache_evictor_registry();
+  bool expected = false;
+  if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+    return;
+  }
+  std::vector<void (*)(int) noexcept> cbs;
+  {
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    cbs = reg.level_callbacks;
+  }
+  const int ml = std::max(0, min_level);
+  for (auto cb : cbs) {
+    if (cb != nullptr) {
+      cb(ml);
+    }
+  }
+  reg.in_progress.store(false, std::memory_order_release);
+}
+
+std::size_t vram_cache_budget_bytes(double fraction, std::size_t max_cap_bytes,
+                                    std::size_t min_free_margin_bytes) noexcept {
+  if (max_cap_bytes == 0u || fraction <= 0.0) {
+    return 0u;
+  }
+  std::size_t free_b = 0u;
+  std::size_t total_b = 0u;
+  if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
+    return max_cap_bytes;
+  }
+  const std::size_t floor_margin = std::min(min_free_margin_bytes, total_b / 4u);
+  if (free_b < floor_margin || free_b < total_b / 10u) {
+    return 0u;
+  }
+  const double raw = static_cast<double>(total_b) * fraction;
+  const std::size_t scaled =
+      (raw >= static_cast<double>(max_cap_bytes)) ? max_cap_bytes : static_cast<std::size_t>(raw);
+  return std::min(max_cap_bytes, scaled);
+}
+
+int vram_cache_max_slots(int default_slots) noexcept {
+  if (default_slots <= 1) {
+    return default_slots;
+  }
+  std::size_t free_b = 0u;
+  std::size_t total_b = 0u;
+  if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
+    return default_slots;
+  }
+  constexpr std::size_t k4GiB = std::size_t(4) * 1024u * 1024u * 1024u;
+  constexpr std::size_t k16GiB = std::size_t(16) * 1024u * 1024u * 1024u;
+  if (total_b <= k4GiB) {
+    return std::min(default_slots, 8);
+  }
+  if (total_b <= k16GiB) {
+    return std::min(default_slots, 16);
+  }
+  return default_slots;
+}
+
+std::uint64_t level_epoch_cache_generation(int level) noexcept {
+  auto &reg = level_epoch_registry();
+  if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+    return reg.level_gen[static_cast<std::size_t>(level)].load(std::memory_order_acquire);
+  }
+  return reg.global_gen.load(std::memory_order_acquire);
+}
+
+void register_level_epoch_cache_invalidator(void (*cb)() noexcept) {
+  if (cb == nullptr) {
+    return;
+  }
+  auto &reg = level_epoch_registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  for (auto existing : reg.callbacks) {
+    if (existing == cb) {
+      return;
+    }
+  }
+  reg.callbacks.push_back(cb);
+}
+
+void invalidate_level_epoch_caches(int min_level) noexcept {
+  auto &reg = level_epoch_registry();
+  reg.global_gen.fetch_add(1u, std::memory_order_acq_rel);
+  const int start_l = std::max(0, min_level);
+  for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    reg.level_gen[static_cast<std::size_t>(l)].fetch_add(1u, std::memory_order_acq_rel);
+  }
+#ifdef _OPENMP
+  if (omp_in_parallel()) {
+    return;
+  }
+#endif
+  std::vector<void (*)() noexcept> cbs;
+  {
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    cbs = reg.callbacks;
+  }
+  for (auto cb : cbs) {
+    if (cb != nullptr) {
+      cb();
+    }
+  }
+}
+
+void MappedDeviceErrorFlag::ensure(int cur_dev) {
+  if (d_ptr != nullptr && dev == cur_dev) {
+    return;
+  }
+  release();
+  dev = cur_dev;
+  if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled() ||
+      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+    h_ptr = static_cast<std::int32_t *>(alloc_host_slab(sizeof(std::int32_t)));
+    *h_ptr = 0;
+    d_ptr = h_ptr;
+    zero_copy = true;
+    cuda_host_alloc = false;
+    return;
+  }
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  void *hp = nullptr;
+  void *dp = nullptr;
+  if (cuda_pin_runtime().alloc_mapped_host_word(hp, dp)) {
+    h_ptr = static_cast<std::int32_t *>(hp);
+    d_ptr = static_cast<std::int32_t *>(dp);
+    __atomic_store_n(h_ptr, std::int32_t(0), __ATOMIC_RELEASE);
+    zero_copy = true;
+    cuda_host_alloc = true;
+    return;
+  }
+#endif
+  h_ptr = nullptr;
+  d_ptr = static_cast<std::int32_t *>(alloc_device_slab(sizeof(std::int32_t)));
+  zero_device_slab(d_ptr, sizeof(std::int32_t));
+  zero_copy = false;
+  cuda_host_alloc = false;
+}
+
+void MappedDeviceErrorFlag::release() noexcept {
+  if (d_ptr == nullptr && h_ptr == nullptr) {
+    dev = -1;
+    zero_copy = false;
+    cuda_host_alloc = false;
+    return;
+  }
+  if (cuda_host_alloc) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+    cuda_pin_runtime().free_mapped_host_word(h_ptr);
+#endif
+  } else if (zero_copy) {
+    if (h_ptr != nullptr) {
+      free_host_slab(h_ptr, sizeof(std::int32_t));
+    }
+  } else if (d_ptr != nullptr) {
+    free_device_slab(d_ptr, sizeof(std::int32_t));
+  }
+  h_ptr = nullptr;
+  d_ptr = nullptr;
+  dev = -1;
+  zero_copy = false;
+  cuda_host_alloc = false;
+}
+
+void MappedDeviceErrorFlag::clear() noexcept {
+  if (d_ptr == nullptr) {
+    return;
+  }
+  if (zero_copy && h_ptr != nullptr) {
+    __atomic_store_n(h_ptr, std::int32_t(0), __ATOMIC_RELEASE);
+  } else {
+    zero_device_slab(d_ptr, sizeof(std::int32_t));
+  }
+}
+
+std::int32_t MappedDeviceErrorFlag::read_and_clear() noexcept {
+  if (d_ptr == nullptr) {
+    return 0;
+  }
+  if (zero_copy && h_ptr != nullptr) {
+    const std::int32_t v = __atomic_load_n(h_ptr, __ATOMIC_ACQUIRE);
+    if (v != 0) {
+      __atomic_store_n(h_ptr, std::int32_t(0), __ATOMIC_RELEASE);
+    }
+    return v;
+  }
+  std::int32_t v = 0;
+  memcpy_d2h(&v, d_ptr, sizeof(std::int32_t), 0, enzo::target::FieldGroupIndex::kCount);
+  if (v != 0) {
+    zero_device_slab(d_ptr, sizeof(std::int32_t));
+  }
+  return v;
+}
+
+void register_deferred_gpu_error_flusher(void (*cb)()) {
+  if (cb == nullptr) {
+    return;
+  }
+  auto &reg = deferred_error_registry();
+  std::lock_guard<std::mutex> lock(reg.mtx);
+  for (auto existing : reg.flushers) {
+    if (existing == cb) {
+      return;
+    }
+  }
+  reg.flushers.push_back(cb);
+}
+
+void flush_deferred_gpu_error_checks() {
+  auto &reg = deferred_error_registry();
+  std::vector<void (*)()> cbs;
+  {
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    cbs = reg.flushers;
+  }
+  for (auto cb : cbs) {
+    if (cb != nullptr) {
+      cb();
+    }
+  }
+}
+
+bool in_deferred_gpu_error_window() noexcept {
+  return deferred_error_registry().window_depth.load(std::memory_order_acquire) > 0;
+}
+
+ScopedDeferredGpuErrorWindow::ScopedDeferredGpuErrorWindow() noexcept {
+  deferred_error_registry().window_depth.fetch_add(1, std::memory_order_acq_rel);
+}
+
+ScopedDeferredGpuErrorWindow::~ScopedDeferredGpuErrorWindow() noexcept {
+  deferred_error_registry().window_depth.fetch_sub(1, std::memory_order_acq_rel);
 }
 
 }  // namespace enzo::device_pool

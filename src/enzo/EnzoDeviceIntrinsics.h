@@ -18,8 +18,10 @@
 #ifndef ENZO_DEVICE_INTRINSICS_H_
 #define ENZO_DEVICE_INTRINSICS_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
+#endif
 
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
@@ -58,9 +60,9 @@ struct CooperativeBarrierState {
 };
 
 #if defined(__clang__) || defined(__GNUC__)
-#define ENZO_DEV_ALWAYS_INLINE [[gnu::always_inline]] inline
+#define ENZO_DEV_ALWAYS_INLINE [[gnu::always_inline]] ENZO_HD inline
 #else
-#define ENZO_DEV_ALWAYS_INLINE inline
+#define ENZO_DEV_ALWAYS_INLINE ENZO_HD inline
 #endif
 
 #if defined(__clang__)
@@ -104,12 +106,12 @@ ENZO_DEV_ALWAYS_INLINE T load_coherent(const T *p) noexcept {
 
 // L1-bypassing L2-coherent store for 4- or 8-byte scalars (`st.volatile` on NVPTX, relaxed
 // atomic store on AMDGCN) paired with `load_coherent()` across persistent `grid_barrier()`.
-template <typename T>
-ENZO_DEV_ALWAYS_INLINE void store_coherent(T *p, T val) noexcept {
+template <typename PtrT, typename ValT>
+ENZO_DEV_ALWAYS_INLINE void store_coherent(PtrT *p, ValT val) noexcept {
 #if defined(__NVPTX__)
-  static_assert(sizeof(T) == 4 || sizeof(T) == 8,
+  static_assert(sizeof(ValT) == 4 || sizeof(ValT) == 8,
                 "store_coherent expects a 4- or 8-byte scalar type");
-  if constexpr (sizeof(T) == 4) {
+  if constexpr (sizeof(ValT) == 4) {
     const std::uint32_t v = __builtin_bit_cast(std::uint32_t, val);
     asm volatile("st.volatile.u32 [%0], %1;" : : "l"(p), "r"(v) : "memory");
   } else {
@@ -158,7 +160,9 @@ ENZO_DEV_ALWAYS_INLINE void unflatten_3d_fast(int flat, int d1, int plane, const
 // Intra-team and cross-SM cooperative barriers
 // ---------------------------------------------------------------------------
 ENZO_DEV_ALWAYS_INLINE void team_barrier() noexcept {
-#if defined(__NVPTX__)
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  work_group_barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE);
+#elif defined(__NVPTX__)
   asm volatile("bar.sync 0;" : : : "memory");
 #elif defined(__AMDGCN__)
   __builtin_amdgcn_s_barrier();
@@ -167,6 +171,7 @@ ENZO_DEV_ALWAYS_INLINE void team_barrier() noexcept {
 #endif
 }
 
+#if !defined(ENZO_GRAPH_OPENCL_CPP)
 // Sense-reversing global barrier across `n_teams` co-resident GPU CTAs/teams.
 // Precondition: caller MUST launch <= 1 resident team per SM/CU (verified by
 // query_device_multiprocessor_count) so spinning teams never deadlock waiting
@@ -221,12 +226,16 @@ ENZO_DEV_ALWAYS_INLINE void grid_barrier(CooperativeBarrierState &st, int n_team
                                          int &epoch) noexcept {
   grid_barrier(&st.bar_cnt, &st.bar_epoch, n_teams, tid, epoch);
 }
+#endif  // !defined(ENZO_GRAPH_OPENCL_CPP)
 
 // ---------------------------------------------------------------------------
 // Relaxed 32-bit atomic fetch-add for dynamic GPU work-stealing queues.
 // ---------------------------------------------------------------------------
 ENZO_DEV_ALWAYS_INLINE int atomic_fetch_add_i32(int *ptr, int val) noexcept {
-#if defined(__NVPTX__)
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  return atomic_fetch_add_explicit(reinterpret_cast<volatile atomic_int *>(ptr), val,
+                                   memory_order_relaxed);
+#elif defined(__NVPTX__)
   int old_val = 0;
   asm volatile("atom.add.s32 %0, [%1], %2;" : "=r"(old_val) : "l"(ptr), "r"(val) : "memory");
   return old_val;
@@ -455,10 +464,10 @@ ENZO_DEV_ALWAYS_INLINE float warp_reduce_sum_f32_full(float val) noexcept {
 // Reduces a pair of team-local scalar accumulators `(loc_a, loc_b)` to thread 0
 // `(out_a, out_b)` using scratch buffers `t_a[actual_nth]`, `t_b[actual_nth]`.
 // Uses two-stage NVPTX warp-shuffle butterfly for FP32 power-of-warp teams.
-template <typename ScalarT>
-ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(ScalarT *t_a, ScalarT *t_b, ScalarT loc_a,
+template <typename PtrScalarT, typename ScalarT, typename OutA, typename OutB>
+ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(PtrScalarT *t_a, PtrScalarT *t_b, ScalarT loc_a,
                                                  ScalarT loc_b, int tid, int actual_nth,
-                                                 ScalarT &out_a, ScalarT &out_b) noexcept {
+                                                 OutA &out_a, OutB &out_b) noexcept {
 // NVPTX two-stage warp-shuffle butterfly for 4-byte scalars on warp-multiple teams <= 1024.
 #if defined(__NVPTX__)
   if constexpr (sizeof(ScalarT) == 4) {
@@ -519,6 +528,7 @@ ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(ScalarT *t_a, ScalarT *t_b, Sca
   }
 }
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Accumulates per-item warp-max counts into `d_counts[item_idx]`.
 // Fast path: full uniform warp emits a single atomic add from lane 0.
 // Fallback: partial or tile-straddling warp segments contiguous runs of
@@ -676,6 +686,64 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
   }
 #endif
 }
+// Warp-coalesced floating-point atomic addition into `*dst`. On NVPTX FP32, merges
+// active lanes targeting the identical address via `match.any.sync` + `shfl.sync` so
+// heavily contended coarsened deposits (e.g. L4..L12 -> L0 GMF) issue 1 atomic per
+// distinct target cell per warp instead of 32 colliding atomics.
+template <typename ScalarT>
+ENZO_DEV_ALWAYS_INLINE void warp_atomic_add_coalesced(ScalarT *dst, ScalarT val) noexcept {
+  if (val == ScalarT(0)) {
+    return;
+  }
+#if defined(__NVPTX__)
+  if constexpr (sizeof(ScalarT) == 4) {
+    const std::uint32_t active = warp_active_mask();
+    if (active == 0u) {
+      return;
+    }
+    const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(dst);
+    const std::int32_t addr_lo = static_cast<std::int32_t>(addr & 0xFFFFFFFFu);
+    const std::int32_t addr_hi = static_cast<std::int32_t>(addr >> 32);
+    const std::uint32_t peers =
+        warp_match_any_i32(active, addr_lo) & warp_match_any_i32(active, addr_hi);
+    const std::int32_t my_lane = warp_lane_id();
+    if (active == 0xFFFFFFFFu && peers == 0xFFFFFFFFu) {
+      const float sum = warp_reduce_sum_f32_full(static_cast<float>(val));
+      if (my_lane == 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        *dst += static_cast<ScalarT>(sum);
+      }
+      return;
+    }
+    const std::int32_t leader = __builtin_ctz(peers);
+    const std::int32_t my_bits = __builtin_bit_cast(std::int32_t, static_cast<float>(val));
+    float sum = 0.0f;
+    std::uint32_t rem = peers;
+    while (rem != 0u) {
+      const std::int32_t src = __builtin_ctz(rem);
+      rem &= (rem - 1u);
+      const std::int32_t bits = __nvvm_shfl_sync_idx_i32(peers, my_bits, src, 31);
+      if (my_lane == leader) {
+        sum += __builtin_bit_cast(float, bits);
+      }
+    }
+    if (my_lane == leader) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      *dst += static_cast<ScalarT>(sum);
+    }
+    return;
+  }
+#endif
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *dst += val;
+}
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 ENZO_END_DECLARE_TARGET
 

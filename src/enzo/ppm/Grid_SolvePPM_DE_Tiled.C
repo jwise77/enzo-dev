@@ -42,8 +42,11 @@
 #include "EnzoGridContext.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "graph/GpuGraphBackend.h"
+#include "graph/PpmLevelGraphCache.h"
 #include "mctp/RankMCTracerStore.h"
 #include "ppm/PpmKernels.h"
+#include "ppm/PpmStageHelpers.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -59,559 +62,6 @@ bool &legacy_fortran_flag() noexcept {
   }();
   return flag;
 }
-
-// Begin pure-value GPU target-resident PPM workspace indices and sweep helpers.
-ENZO_BEGIN_DECLARE_TARGET
-
-/* 26 scalar 3D workspace slots per cell (reused cleanly across sweep stages). */
-constexpr std::size_t kWsPres = 0;
-constexpr std::size_t kWsFlat = 1;
-constexpr std::size_t kWsDiff = 2;
-constexpr std::size_t kWsP0 = 3;   /* dl  / flattemp / col_l / de_prod */
-constexpr std::size_t kWsP1 = 4;   /* dr  / sigma    / col_r */
-constexpr std::size_t kWsP2 = 5;   /* pl  / kappa    / colf */
-constexpr std::size_t kWsP3 = 6;   /* pr */
-constexpr std::size_t kWsP4 = 7;   /* ul */
-constexpr std::size_t kWsP5 = 8;   /* ur */
-constexpr std::size_t kWsP6 = 9;   /* vl */
-constexpr std::size_t kWsP7 = 10;  /* vr */
-constexpr std::size_t kWsP8 = 11;  /* wl */
-constexpr std::size_t kWsP9 = 12;  /* wr */
-constexpr std::size_t kWsP10 = 13; /* gel */
-constexpr std::size_t kWsP11 = 14; /* ger */
-constexpr std::size_t kWsDf = 15;  /* df  / char_dd / difftemp */
-constexpr std::size_t kWsEf = 16;  /* ef  / char_du */
-constexpr std::size_t kWsUf = 17;  /* uf  / char_dv */
-constexpr std::size_t kWsVf = 18;  /* vf  / char_dw */
-constexpr std::size_t kWsWf = 19;  /* wf  / char_dp */
-constexpr std::size_t kWsGef = 20;
-constexpr std::size_t kWsUadv = 21;
-constexpr std::size_t kWsColSl = 22;
-constexpr std::size_t kWsColSr = 23;
-constexpr std::size_t kWsColWl = 24;
-constexpr std::size_t kWsColWr = 25;
-constexpr std::size_t kWsDfOrig = 26;
-constexpr std::size_t kWsTotalFields = 27;
-
-// In Pass 4ab/4c/5a/5b when max_ncolors <= 4, d_col_f aliases kWsP0..kWsP3
-// (dl/dr/pl/pr are dead after Stage 3b). Guard the contiguous 4-slot range.
-static_assert(kWsP0 + 4 == kWsP4 && kWsP4 < kWsPres + kWsTotalFields,
-              "d_col_f 4-colour workspace alias requires 4 contiguous slots starting at kWsP0");
-static_assert(kWsP0 > kWsDiff && kWsP3 < kWsDf,
-              "d_col_f alias must not overlap live kWsPres/kWsFlat/kWsDiff/kWsDf..kWsDfOrig");
-
-// Unpacks a flat grid-local cell index into (ix, iy, iz) using unsigned 32-bit div/mod
-// (cheaper than 64-bit div on GPUs; requires per-grid cell counts < 2^32).
-inline void unpack_cell_coords_32(std::size_t cell, int nx, int ny, int &ix, int &iy,
-                                  int &iz) noexcept {
-  const std::uint32_t c32 = static_cast<std::uint32_t>(cell);
-  const std::uint32_t unx = static_cast<std::uint32_t>(nx);
-  const std::uint32_t uny = static_cast<std::uint32_t>(ny);
-  const std::uint32_t q = c32 / unx;
-  ix = static_cast<int>(c32 - q * unx);
-  const std::uint32_t z = q / uny;
-  iy = static_cast<int>(q - z * uny);
-  iz = static_cast<int>(z);
-}
-
-inline int gd_dim(const PpmGridDesc &gd, int axis) noexcept {
-  return (axis == 0) ? gd.dims[0] : ((axis == 1) ? gd.dims[1] : gd.dims[2]);
-}
-inline int gd_start(const PpmGridDesc &gd, int axis) noexcept {
-  return (axis == 0) ? gd.start[0] : ((axis == 1) ? gd.start[1] : gd.start[2]);
-}
-inline int gd_end(const PpmGridDesc &gd, int axis) noexcept {
-  return (axis == 0) ? gd.end[0] : ((axis == 1) ? gd.end[1] : gd.end[2]);
-}
-inline int gd_active(const PpmGridDesc &gd, int axis) noexcept {
-  return (axis == 0) ? gd.active[0] : ((axis == 1) ? gd.active[1] : gd.active[2]);
-}
-inline std::size_t gd_cw_offset(const PpmGridDesc &gd, int axis) noexcept {
-  return (axis == 0) ? gd.cw_offset[0] : ((axis == 1) ? gd.cw_offset[1] : gd.cw_offset[2]);
-}
-
-inline int find_grid_index(const std::size_t *offsets, int ngrids, std::size_t idx) noexcept {
-  return static_cast<int>(
-      enzo::batch::upper_bound_segment(offsets, static_cast<std::size_t>(ngrids), idx));
-}
-
-// Maps sweep direction `dir` and component (0=normal u, 1=v, 2=w) to its baryon velocity
-// field index via cyclic permutation (dir + comp) % 3.
-inline int dir_vel_field(const enzo::eos::FieldIndexBundle &fb, int dir, int comp) noexcept {
-  /* comp 0 = normal u, 1 = transverse v, 2 = transverse w */
-  const int axis = (dir + comp) % 3;
-  if (axis == 0) {
-    return fb.vel1;
-  }
-  if (axis == 1) {
-    return fb.vel2;
-  }
-  return fb.vel3;
-}
-
-inline bool dir_vel_active(int rank, int dir, int comp) noexcept {
-  const int axis = (dir + comp) % 3;
-  return (axis < rank);
-}
-
-inline Real load_field_safe(const Real *bslab, std::size_t stride, int field_idx,
-                            std::size_t cell) noexcept {
-  return (field_idx >= 0) ? bslab[static_cast<std::size_t>(field_idx) * stride + cell] : Real(0.0);
-}
-
-inline std::size_t axis_stride(int axis, int nx, int ny) noexcept {
-  return (axis == 0) ? std::size_t(1)
-                     : ((axis == 1) ? static_cast<std::size_t>(nx)
-                                    : static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny));
-}
-
-inline int coord_along(int axis, int ix, int iy, int iz) noexcept {
-  return (axis == 0) ? ix : ((axis == 1) ? iy : iz);
-}
-
-inline std::size_t cell_index_3d(int ix, int iy, int iz, int nx, int ny) noexcept {
-  return (static_cast<std::size_t>(iz) * static_cast<std::size_t>(ny) +
-          static_cast<std::size_t>(iy)) *
-             static_cast<std::size_t>(nx) +
-         static_cast<std::size_t>(ix);
-}
-
-// Clones batch-shared sweep parameters and overrides per-grid `dt`, `rank`, and `gravity_on`.
-inline PpmSweepParams make_grid_sweep_params(const PpmSweepParams &base, Real dt, int rank,
-                                             int gravity_on) noexcept {
-  PpmSweepParams out = base;
-  out.dt = dt;
-  out.rank = rank;
-  out.gravity_on = gravity_on;
-  return out;
-}
-
-// Gathers the 12 reconstructed hydro parabola states (kWsP0..kWsP11) for global batch cell
-// `gcell` from the flat SoA 3D workspace.
-inline PpmHydroParabolas load_parabolas(const Real *ws, std::size_t total_cells,
-                                        std::size_t gcell) noexcept {
-  PpmHydroParabolas p{};
-  p.dl = ws[kWsP0 * total_cells + gcell];
-  p.dr = ws[kWsP1 * total_cells + gcell];
-  p.pl = ws[kWsP2 * total_cells + gcell];
-  p.pr = ws[kWsP3 * total_cells + gcell];
-  p.ul = ws[kWsP4 * total_cells + gcell];
-  p.ur = ws[kWsP5 * total_cells + gcell];
-  p.vl = ws[kWsP6 * total_cells + gcell];
-  p.vr = ws[kWsP7 * total_cells + gcell];
-  p.wl = ws[kWsP8 * total_cells + gcell];
-  p.wr = ws[kWsP9 * total_cells + gcell];
-  p.gel = ws[kWsP10 * total_cells + gcell];
-  p.ger = ws[kWsP11 * total_cells + gcell];
-  return p;
-}
-
-// Scatters the 12 reconstructed hydro parabola states into SoA slots kWsP0..kWsP11 for
-// global batch cell `gcell`.
-inline void store_parabolas(Real *ws, std::size_t total_cells, std::size_t gcell,
-                            const PpmHydroParabolas &p) noexcept {
-  ws[kWsP0 * total_cells + gcell] = p.dl;
-  ws[kWsP1 * total_cells + gcell] = p.dr;
-  ws[kWsP2 * total_cells + gcell] = p.pl;
-  ws[kWsP3 * total_cells + gcell] = p.pr;
-  ws[kWsP4 * total_cells + gcell] = p.ul;
-  ws[kWsP5 * total_cells + gcell] = p.ur;
-  ws[kWsP6 * total_cells + gcell] = p.vl;
-  ws[kWsP7 * total_cells + gcell] = p.vr;
-  ws[kWsP8 * total_cells + gcell] = p.wl;
-  ws[kWsP9 * total_cells + gcell] = p.wr;
-  ws[kWsP10 * total_cells + gcell] = p.gel;
-  ws[kWsP11 * total_cells + gcell] = p.ger;
-}
-
-// Returns symmetric transverse velocity difference across interface `cell - 1/2` at
-// transverse stride offset `t_off` cells for `calcdiss` divergence weighting.
-inline Real transverse_vel_diff(const Real *bslab, std::size_t fstride, int vel_f, std::size_t cell,
-                                std::size_t s_dir, std::size_t s_t, std::size_t t_off) noexcept {
-  const std::size_t cm = cell - t_off * s_t;
-  const std::size_t cp = cell + t_off * s_t;
-  const Real vm0 = load_field_safe(bslab, fstride, vel_f, cm);
-  const Real vmm = load_field_safe(bslab, fstride, vel_f, cm - s_dir);
-  const Real vp0 = load_field_safe(bslab, fstride, vel_f, cp);
-  const Real vpm = load_field_safe(bslab, fstride, vel_f, cp - s_dir);
-  return (vm0 + vmm) - (vp0 + vpm);
-}
-
-// Computes the Colella-Woodward `calcdiss` mode-1 artificial diffusion coefficient at
-// interface `i_s - 1/2` (kKparam = 0.1 times positive multi-D velocity convergence in code
-// velocity units). `cw_all` holds per-axis cell widths; `v_on`/`w_on` mask active transverse
-// velocity axes. Pure host/device helper with no shared-memory writes.
-inline Real compute_calcdiss_diff1(const PpmGridDesc &gd, const Real *cw_all, int dir, int ix,
-                                   int iy, int iz, std::size_t cell, std::size_t cell_m1, int u_f,
-                                   int v_f, int w_f, bool v_on, bool w_on) noexcept {
-  constexpr Real kKparam = Real(0.1);
-  const int nx = gd.dims[0];
-  const int ny = gd.dims[1];
-  const Real *bslab = gd.baryon_slab;
-  const std::size_t fstride = gd.baryon_stride;
-
-  const Real u_m1 = load_field_safe(bslab, fstride, u_f, cell_m1);
-  const Real u_0 = load_field_safe(bslab, fstride, u_f, cell);
-  Real diff = u_m1 - u_0;
-
-  const int t1_axis = (dir + 1) % 3;
-  const int t2_axis = (dir + 2) % 3;
-  const int i_s = coord_along(dir, ix, iy, iz);
-  const int t1 = coord_along(t1_axis, ix, iy, iz);
-  const int t2 = coord_along(t2_axis, ix, iy, iz);
-  const std::size_t s_dir = axis_stride(dir, nx, ny);
-  const std::size_t s_t1 = axis_stride(t1_axis, nx, ny);
-  const std::size_t s_t2 = axis_stride(t2_axis, nx, ny);
-  const Real *dx_s = cw_all + gd_cw_offset(gd, dir);
-  const Real *dy_s = cw_all + gd_cw_offset(gd, t1_axis);
-  const Real *dz_s = cw_all + gd_cw_offset(gd, t2_axis);
-
-  /* Transverse v term (nyz = dims[t1_axis]) */
-  const int dim_t1 = gd_dim(gd, t1_axis);
-  if (dim_t1 > 1 && t1 > 0 && t1 < dim_t1 - 1 && v_on) {
-    const Real vdiff1 = transverse_vel_diff(bslab, fstride, v_f, cell, s_dir, s_t1, 1);
-    const Real qv = Real(0.25) * (dx_s[i_s] + dx_s[i_s - 1]) /
-                    (Real(0.5) * (dy_s[t1 + 1] + dy_s[t1 - 1]) + dy_s[t1]);
-    diff += qv * vdiff1;
-  }
-
-  /* Transverse w term (nzz = active[t2_axis], dim[t2_axis] > 1) */
-  const int dim_t2 = gd_dim(gd, t2_axis);
-  if (gd_active(gd, t2_axis) > 1 && dim_t2 > 1 && t2 > 0 && t2 < dim_t2 - 1 && w_on) {
-    const Real wdiff1 = transverse_vel_diff(bslab, fstride, w_f, cell, s_dir, s_t2, 1);
-    const Real qw = Real(0.25) * (dx_s[i_s] + dx_s[i_s - 1]) /
-                    (Real(0.5) * (dz_s[t2 + 1] + dz_s[t2 - 1]) + dz_s[t2]);
-    diff += qw * wdiff1;
-  }
-
-  return kKparam * enzo::max(Real(0.0), diff);
-}
-
-// Computes the Colella-Woodward `calcdiss` mode-2 temporary divergence term
-// `kNu1 * max(0, div u)` (`kNu1 = 2.0`) over longitudinal stencil `[i_s-2, i_s+1]` and
-// transverse offset 2 (code velocity units). Used before the signed pressure-jump cap in
-// Stage 1b and CPU diffusion precomputation; pure host/device helper.
-inline Real compute_calcdiss_difftemp2(const PpmGridDesc &gd, const Real *cw_all, int dir, int ix,
-                                       int iy, int iz, std::size_t cell, std::size_t cell_m2,
-                                       std::size_t cell_p1, int u_f, int v_f, int w_f, bool v_on,
-                                       bool w_on) noexcept {
-  constexpr Real kNu1 = Real(2.0);
-  const int nx = gd.dims[0];
-  const int ny = gd.dims[1];
-  const Real *bslab = gd.baryon_slab;
-  const std::size_t fstride = gd.baryon_stride;
-
-  const Real u_m2 = load_field_safe(bslab, fstride, u_f, cell_m2);
-  const Real u_p1 = load_field_safe(bslab, fstride, u_f, cell_p1);
-  Real dt_val = u_m2 - u_p1;
-
-  const int t1_axis = (dir + 1) % 3;
-  const int t2_axis = (dir + 2) % 3;
-  const int i_s = coord_along(dir, ix, iy, iz);
-  const int t1 = coord_along(t1_axis, ix, iy, iz);
-  const int t2 = coord_along(t2_axis, ix, iy, iz);
-  const std::size_t s_dir = axis_stride(dir, nx, ny);
-  const std::size_t s_t1 = axis_stride(t1_axis, nx, ny);
-  const std::size_t s_t2 = axis_stride(t2_axis, nx, ny);
-  const Real *dx_s = cw_all + gd_cw_offset(gd, dir);
-  const Real *dy_s = cw_all + gd_cw_offset(gd, t1_axis);
-  const Real *dz_s = cw_all + gd_cw_offset(gd, t2_axis);
-
-  // Add mesh-ratio-weighted transverse convergence from active t1 and t2 axes (offset 2).
-  const int dim_t1 = gd_dim(gd, t1_axis);
-  if (dim_t1 > 1 && t1 > 1 && t1 < dim_t1 - 2 && v_on) {
-    const Real vdiff2 = transverse_vel_diff(bslab, fstride, v_f, cell, s_dir, s_t1, 2);
-    const Real qa =
-        Real(0.5) * (Real(0.5) * (dx_s[i_s + 1] + dx_s[i_s - 2]) + dx_s[i_s] + dx_s[i_s - 1]) /
-        (Real(0.5) * (dy_s[t1 + 2] + dy_s[t1 - 2]) + dy_s[t1 + 1] + dy_s[t1] + dy_s[t1 - 1]);
-    dt_val += qa * vdiff2;
-  }
-
-  const int dim_t2 = gd_dim(gd, t2_axis);
-  if (gd_active(gd, t2_axis) > 1 && dim_t2 > 1 && t2 > 1 && t2 < dim_t2 - 2 && w_on) {
-    const Real wdiff2 = transverse_vel_diff(bslab, fstride, w_f, cell, s_dir, s_t2, 2);
-    const Real qb =
-        Real(0.5) * (Real(0.5) * (dx_s[i_s + 1] + dx_s[i_s - 2]) + dx_s[i_s] + dx_s[i_s - 1]) /
-        (Real(0.5) * (dz_s[t2 + 2] + dz_s[t2 - 2]) + dz_s[t2 + 1] + dz_s[t2] + dz_s[t2 - 1]);
-    dt_val += qb * wdiff2;
-  }
-
-  return enzo::max(Real(0.0), kNu1 * dt_val);
-}
-
-// Reconstructs left/right parabola edge values for one variable under conservative
-// reconstruction using precomputed characteristic slopes and mesh coefficients `ic0`/`icp`.
-inline PpmParabolaLR reconstruct_cons_parabola(Real q_m1, Real q_0, Real q_p1, Real dq_m1,
-                                               Real dq_0, Real dq_p1, const PpmInterpCoeff &ic0,
-                                               const PpmInterpCoeff &icp, int ppm_flattening,
-                                               Real fv) noexcept {
-  return ppm_mono_flat_check(
-      q_m1, q_0, q_p1, ic0.c3 * q_m1 + ic0.c4 * q_0 + ic0.c5 * dq_m1 + ic0.c6 * dq_0,
-      icp.c3 * q_0 + icp.c4 * q_p1 + icp.c5 * dq_0 + icp.c6 * dq_p1, ppm_flattening, fv);
-}
-
-// Adapts `PpmInterpCoeff` neighbor triplets to `ppm_reconstruct_scalar_cell` for primitive
-// parabolic reconstruction with optional contact steepening and flattening.
-inline PpmParabolaLR reconstruct_prim_parabola(Real q_m2, Real q_m1, Real q_0, Real q_p1, Real q_p2,
-                                               const PpmInterpCoeff &icm, const PpmInterpCoeff &ic0,
-                                               const PpmInterpCoeff &icp, int ppm_steepening,
-                                               Real stv, int ppm_flattening, Real fv) noexcept {
-  return ppm_reconstruct_scalar_cell(q_m2, q_m1, q_0, q_p1, q_p2, icm.c1, icm.c2, ic0.c1, ic0.c2,
-                                     icp.c1, icp.c2, ic0.c3, ic0.c4, ic0.c5, ic0.c6, icp.c3, icp.c4,
-                                     icp.c5, icp.c6, ppm_steepening, stv, ppm_flattening, fv);
-}
-
-// Persists Riemann interface fluxes, advection velocity, and passive-colour weights/scales
-// to global batch index `idx` in SoA workspace `ws`. When `save_df_orig` is true, snapshots
-// `r.df` into `kWsDfOrig` so Stage 3b fallback checks use unmodified primary mass fluxes.
-inline void store_riemann_ws(Real *ws, std::size_t total_cells, std::size_t idx,
-                             const PpmInterfaceHydro &st, const PpmRiemannOut &r,
-                             bool save_df_orig) noexcept {
-  ws[kWsDf * total_cells + idx] = r.df;
-  if (save_df_orig) {
-    ws[kWsDfOrig * total_cells + idx] = r.df;
-  }
-  ws[kWsEf * total_cells + idx] = r.ef;
-  ws[kWsUf * total_cells + idx] = r.uf;
-  ws[kWsVf * total_cells + idx] = r.vf;
-  ws[kWsWf * total_cells + idx] = r.wf;
-  ws[kWsGef * total_cells + idx] = r.gef;
-  ws[kWsUadv * total_cells + idx] = r.u_adv;
-  ws[kWsColSl * total_cells + idx] = st.col_scale_l;
-  ws[kWsColSr * total_cells + idx] = st.col_scale_r;
-  ws[kWsColWl * total_cells + idx] = r.col_wl;
-  ws[kWsColWr * total_cells + idx] = r.col_wr;
-}
-
-struct PpmColourWaveCfl {
-  Real w_arg;
-  bool use_cs;
-};
-
-inline Real ppm_colour_sound_speed(Real p, Real d, const PpmSweepParams &sp) noexcept {
-  return (sp.pressure_free == 1) ? sp.tiny_val : enzo::sqrt(sp.gamma * p / d);
-}
-
-// Computes the passive-colour characteristic CFL fraction `w_arg` from precomputed sound
-// speed `cs` (`u + cs` for left outgoing state when `u <= 0`, `-(u - cs)` for right when
-// `u >= 0`), flagging `use_cs` when acoustic tracing is active.
-inline PpmColourWaveCfl ppm_colour_wave_cfl_with_cs(bool is_left, Real u, Real cs, Real dt,
-                                                    Real dx2i) noexcept {
-  const bool use_cs = is_left ? (u <= Real(0.0)) : (u >= Real(0.0));
-  if (use_cs) {
-    const Real dt_wave = is_left ? (dt * (u + cs)) : (-dt * (u - cs));
-    return PpmColourWaveCfl{enzo::max(Real(0.0), dt_wave) * dx2i, true};
-  }
-  return PpmColourWaveCfl{dt * u * dx2i, false};
-}
-
-// Lazy `ppm_colour_wave_cfl_with_cs` variant that evaluates `cs` from pressure and density
-// only when the upwind direction selects the acoustic branch.
-inline PpmColourWaveCfl ppm_colour_wave_cfl_cell(bool is_left, Real u, const Real *bslab,
-                                                 std::size_t fstride, int dens_f,
-                                                 const Real *pres_g, std::size_t cell, Real dt,
-                                                 Real dx2i, const PpmSweepParams &sp) noexcept {
-  const bool use_cs = is_left ? (u <= Real(0.0)) : (u >= Real(0.0));
-  if (!use_cs) {
-    return PpmColourWaveCfl{dt * u * dx2i, false};
-  }
-  const Real cs =
-      (sp.pressure_free == 1)
-          ? sp.tiny_val
-          : ppm_colour_sound_speed(pres_g[cell], load_field_safe(bslab, fstride, dens_f, cell), sp);
-  const Real dt_wave = is_left ? (dt * (u + cs)) : (-dt * (u - cs));
-  return PpmColourWaveCfl{enzo::max(Real(0.0), dt_wave) * dx2i, true};
-}
-
-struct PpmSubBox {
-  int lo[3];
-  int sz[3];
-};
-
-// Computes the grid-local 3D bounding box for sweep `dir`, spanning `[start+lo_off,
-// end+hi_off]` clamped to `[0, dims-1]` along `dir`. Completed sweep axes `prune0`/`prune1`
-// are trimmed to active cells; returns an empty box if `dir` is inactive on `gd`.
-inline PpmSubBox ppm_sweep_subbox(const PpmGridDesc &gd, int dir, int prune0, int prune1,
-                                  int lo_off, int hi_off) noexcept {
-  PpmSubBox b{};
-  if (dir >= gd.rank || gd_active(gd, dir) <= 1) {
-    return b;
-  }
-  for (int a = 0; a < 3; ++a) {
-    if (a == dir) {
-      const int a_lo = enzo::max(int(0), gd.start[a] + lo_off);
-      const int a_hi = enzo::min(gd.dims[a] - 1, gd.end[a] + hi_off);
-      b.lo[a] = a_lo;
-      b.sz[a] = (a_hi >= a_lo) ? (a_hi - a_lo + 1) : 0;
-    } else if ((a == prune0 || a == prune1) && a < gd.rank && gd.active[a] > 1) {
-      b.lo[a] = gd.start[a];
-      b.sz[a] = gd.active[a];
-    } else {
-      b.lo[a] = 0;
-      b.sz[a] = gd.dims[a];
-    }
-  }
-  return b;
-}
-
-// Unpacks a flat 32-bit element index within `PpmSubBox b` into grid-local (ix, iy, iz)
-// using unsigned 32-bit arithmetic. Returns false for padded tail elements beyond the box.
-inline bool ppm_unpack_subbox(const PpmSubBox &b, std::int32_t elem, int &ix, int &iy,
-                              int &iz) noexcept {
-  const std::int32_t bxy = b.sz[0] * b.sz[1];
-  const std::int32_t tot = bxy * b.sz[2];
-  if (elem < 0 || elem >= tot) {
-    return false;
-  }
-  const std::uint32_t e = static_cast<std::uint32_t>(elem);
-  const std::uint32_t ubxy = static_cast<std::uint32_t>(bxy);
-  const std::uint32_t ubx = static_cast<std::uint32_t>(b.sz[0]);
-  const std::uint32_t lz = e / ubxy;
-  const std::uint32_t rem = e - lz * ubxy;
-  const std::uint32_t ly = rem / ubx;
-  const std::uint32_t lx = rem - ly * ubx;
-  ix = b.lo[0] + static_cast<int>(lx);
-  iy = b.lo[1] + static_cast<int>(ly);
-  iz = b.lo[2] + static_cast<int>(lz);
-  return true;
-}
-
-// Evaluates PPM left/right interface states and solves the 1D Riemann problem (compile-time
-// Two-Shock, HLL, HLLC, or runtime dispatch when kRiemann == -1) at interface `idx` along `dir`.
-// Stores fluxes into `d_ws` (code units) and atomically sets `*d_fb_flag = 1` on density/energy
-// positivity fallback triggers. Always-inlined inside GPU target kernels (maxLOCAL = 0).
-template <int kRiemann = -1>
-[[gnu::always_inline]] inline void eval_interface_riemann_device(
-    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
-    std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
-    std::size_t s_dir, bool force_hll, bool save_df_orig,
-    std::int32_t *d_fb_flag = nullptr) noexcept {
-  const std::size_t cm1 = cell - s_dir;
-  const std::size_t idx_m1 = idx - s_dir;
-  const Real *bslab = gd.baryon_slab;
-  const std::size_t fstride = gd.baryon_stride;
-  const Real *aslab = gd.accel_slab;
-  const std::size_t astride = gd.accel_stride;
-  const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
-  const Real *dx_s = d_cw + gd_cw_offset(gd, dir);
-
-  const int u_f = dir_vel_field(gd.fb, dir, 0);
-  const int v_f = dir_vel_field(gd.fb, dir, 1);
-  const int w_f = dir_vel_field(gd.fb, dir, 2);
-  const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
-  const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
-
-  const Real d_m = load_field_safe(bslab, fstride, gd.fb.dens, cm1);
-  const Real d_p = load_field_safe(bslab, fstride, gd.fb.dens, cell);
-  const Real e_m = load_field_safe(bslab, fstride, gd.fb.te, cm1);
-  const Real e_p = load_field_safe(bslab, fstride, gd.fb.te, cell);
-  const Real u_m = load_field_safe(bslab, fstride, u_f, cm1);
-  const Real u_p = load_field_safe(bslab, fstride, u_f, cell);
-  const Real v_m = v_on ? load_field_safe(bslab, fstride, v_f, cm1) : Real(0.0);
-  const Real v_p = v_on ? load_field_safe(bslab, fstride, v_f, cell) : Real(0.0);
-  const Real w_m = w_on ? load_field_safe(bslab, fstride, w_f, cm1) : Real(0.0);
-  const Real w_p = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
-  const Real ge_m = (bsp.dual_energy == 1 && gd.fb.ge >= 0)
-                        ? load_field_safe(bslab, fstride, gd.fb.ge, cm1)
-                        : Real(0.0);
-  const Real ge_p = (bsp.dual_energy == 1 && gd.fb.ge >= 0)
-                        ? load_field_safe(bslab, fstride, gd.fb.ge, cell)
-                        : Real(0.0);
-  const Real gr_m = (gd.gravity_on == 1 && aslab != nullptr)
-                        ? aslab[static_cast<std::size_t>(dir) * astride + cm1]
-                        : Real(0.0);
-  const Real gr_p = (gd.gravity_on == 1 && aslab != nullptr)
-                        ? aslab[static_cast<std::size_t>(dir) * astride + cell]
-                        : Real(0.0);
-
-  // Reconstruct characteristic interface states from neighbor parabolas and solve Riemann flux.
-  const PpmHydroParabolas pm = load_parabolas(d_ws, total_cells, idx_m1);
-  const PpmHydroParabolas pp = load_parabolas(d_ws, total_cells, idx);
-  const PpmSweepParams sp = make_grid_sweep_params(bsp, gd.dt, gd.rank, gd.gravity_on);
-  const PpmInterfaceHydro st = ppm_compute_interface_states(
-      d_m, pres_g[cm1], u_m, v_m, w_m, ge_m, gr_m, Real(0.5) / dx_s[i_s - 1], pm, d_p, pres_g[cell],
-      u_p, v_p, w_p, ge_p, gr_p, Real(0.5) / dx_s[i_s], Real(0.5) * gd.dt / dx_s[i_s], pp, i_s, is,
-      sp);
-  const Real diffc = (bsp.ppm_diffusion != 0) ? d_ws[kWsDiff * total_cells + idx] : Real(0.0);
-  PpmRiemannOut r{};
-  if constexpr (kRiemann == kPpmRiemannTwoShock) {
-    r = ppm_riemann_twoshock(st, d_m, d_p, e_m, e_p, u_m, u_p, v_m, v_p, w_m, w_p, ge_m, ge_p,
-                             diffc, dx_s[i_s], sp);
-  } else if constexpr (kRiemann == kPpmRiemannHLL) {
-    r = ppm_riemann_hll(st, d_m, d_p, e_m, e_p, u_m, u_p, v_m, v_p, w_m, w_p, ge_m, ge_p, diffc,
-                        dx_s[i_s], sp);
-  } else if constexpr (kRiemann == kPpmRiemannHLLC) {
-    r = ppm_riemann_hllc(st, d_m, d_p, e_m, e_p, u_m, u_p, v_m, v_p, w_m, w_p, ge_m, ge_p, diffc,
-                         dx_s[i_s], sp);
-  } else {
-    r = force_hll ? ppm_riemann_hll(st, d_m, d_p, e_m, e_p, u_m, u_p, v_m, v_p, w_m, w_p, ge_m,
-                                    ge_p, diffc, dx_s[i_s], sp)
-                  : ppm_solve_riemann(st, d_m, d_p, e_m, e_p, u_m, u_p, v_m, v_p, w_m, w_p, ge_m,
-                                      ge_p, diffc, dx_s[i_s], sp);
-  }
-  store_riemann_ws(d_ws, total_cells, idx, st, r, save_df_orig);
-  if (d_fb_flag != nullptr) {
-    if (r.df >= Real(0.5) * d_m || -r.df >= Real(0.5) * d_p || e_m < Real(0.0) || e_p < Real(0.0)) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-      *d_fb_flag = 1;
-    }
-  }
-}
-
-// Maps flat subgrid-face index `foff` along `dir` to global batch cell indices `l_idx` and
-// `r_idx` corresponding to `sf.lface` and `sf.rface` within grid `gd`.
-inline void subface_lr_cells(const PpmSubgridFaceDesc &sf, const PpmGridDesc &gd, int dir,
-                             std::size_t foff, std::size_t &l_idx, std::size_t &r_idx) noexcept {
-  const int nfi = sf.fiend - sf.fistart + 1;
-  const std::uint32_t f32 = static_cast<std::uint32_t>(foff);
-  const std::uint32_t unfi = static_cast<std::uint32_t>(nfi);
-  const std::uint32_t qf = f32 / unfi;
-  const int ci = sf.fistart + static_cast<int>(f32 - qf * unfi);
-  const int cj = sf.fjstart + static_cast<int>(qf);
-  const int nx = gd.dims[0];
-  const int ny = gd.dims[1];
-  const int lx = (dir == 0) ? sf.lface : ci;
-  const int ly = (dir == 0) ? ci : ((dir == 1) ? sf.lface : cj);
-  const int lz = (dir == 2) ? sf.lface : cj;
-  const int rx = (dir == 0) ? sf.rface : ci;
-  const int ry = (dir == 0) ? ci : ((dir == 1) ? sf.rface : cj);
-  const int rz = (dir == 2) ? sf.rface : cj;
-  l_idx = gd.cell_offset + cell_index_3d(lx, ly, lz, nx, ny);
-  r_idx = gd.cell_offset + cell_index_3d(rx, ry, rz, nx, ny);
-}
-
-inline void write_device_subface_flux(const PpmSubgridFaceDesc &sf, std::size_t foff,
-                                      std::size_t r_off, int field_idx, Real lf_val,
-                                      Real rf_val) noexcept {
-  const std::size_t b = sf.dim_offset + static_cast<std::size_t>(field_idx) * sf.face_size + foff;
-  sf.d_flux_slab[b] = lf_val;
-  sf.d_flux_slab[b + r_off] = rf_val;
-}
-
-ENZO_NOINLINE void eval_interface_riemann_fallback_noinline(
-    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
-    std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
-    std::size_t s_dir) noexcept {
-  eval_interface_riemann_device(gd, bsp, d_cw, d_ws, total_cells, idx, cell, dir, i_s, is, s_dir,
-                                true, false, nullptr);
-}
-
-/* Reconstruct a single scalar parabola on a uniform grid (c1=c2=c3=c4=0.5, c5=1/6, c6=-1/6)
-   without keeping PpmInterpCoeff structs live in GPU registers. */
-[[gnu::always_inline]] inline PpmParabolaLR reconstruct_prim_parabola_uniform(
-    Real q_m2, Real q_m1, Real q_0, Real q_p1, Real q_p2, int steepen, Real steep_val, int flatten,
-    Real flat_val) noexcept {
-  constexpr Real kHalf = Real(0.5);
-  constexpr Real kSixth = Real(1.0) / Real(6.0);
-  return ppm_reconstruct_scalar_cell(q_m2, q_m1, q_0, q_p1, q_p2, kHalf, kHalf, kHalf, kHalf, kHalf,
-                                     kHalf, kHalf, kHalf, kSixth, -kSixth, kHalf, kHalf, kSixth,
-                                     -kSixth, steepen, steep_val, flatten, flat_val);
-}
-
-// End GPU target-resident device helpers before host parameter construction.
-ENZO_END_DECLARE_TARGET
 
 // Populates batch-shared `PpmSweepParams` from Enzo globals and batch `calcdiss` controls,
 // translating `RiemannSolver` enum values into pure-value kernel IDs. Sets precision-aware
@@ -2257,9 +1707,12 @@ struct PpmTileSlot {
   std::vector<std::int32_t> host;
   enzo::staging::Slice<std::int32_t> slice{};
   const std::int32_t *dev = nullptr;
+  std::int32_t cached_ntiles = -1;
 
-  bool empty() const noexcept { return host.empty(); }
-  std::int32_t ntiles() const noexcept { return host.empty() ? 0 : host.back(); }
+  bool empty() const noexcept { return (cached_ntiles >= 0) ? (cached_ntiles == 0) : host.empty(); }
+  std::int32_t ntiles() const noexcept {
+    return (cached_ntiles >= 0) ? cached_ntiles : (host.empty() ? 0 : host.back());
+  }
 
   void reserve(enzo::staging::StagingPack &pack) {
     if (!host.empty()) {
@@ -2295,6 +1748,15 @@ struct PpmSweepTilePlan {
       fn(s5_128[step]);
       fn(s6_256[step]);
     }
+  }
+
+  void clear_slots() noexcept {
+    for_each_slot(MAX_DIMENSION, [](PpmTileSlot &s) noexcept {
+      s.host.clear();
+      s.slice = {};
+      s.dev = nullptr;
+      s.cached_ntiles = -1;
+    });
   }
 };
 
@@ -2369,15 +1831,16 @@ struct ENZO_CACHELINE_ALIGNED CpuDiffLineScratch {
 // Device-staged metadata pointers, active-subbox tile plans, and pooled 3D workspaces.
 struct PpmGpuDeviceContext {
   enzo::staging::StagingPack meta_pack;
-  enzo::staging::Slice<std::int32_t> sl_err{};
   enzo::staging::Slice<std::int32_t> sl_fb{};
-  PpmSweepTilePlan tiles;
+  PpmSweepTilePlan &tiles;
+  explicit PpmGpuDeviceContext(PpmSweepTilePlan &t) noexcept : tiles(t) { tiles.clear_slots(); }
   enzo::ppm::PpmGridDesc *d_descs = nullptr;
   std::size_t *d_offs = nullptr;
   Real *d_cw = nullptr;
   int *d_colnum = nullptr;
   std::int32_t *d_err_flag = nullptr;
   std::int32_t *d_fb_flag_base = nullptr;
+  std::int32_t *h_fb_pinned = nullptr;
   enzo::ppm::PpmSweepParams *d_base_sp = nullptr;
   enzo::ppm::PpmSubgridFaceDesc *d_subfaces[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   std::size_t *d_subface_offs[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
@@ -2609,13 +2072,17 @@ void build_ppm_subbatch_plan(const PpmSubbatchInput &in, bool use_gpu, PpmBatchH
       if (sf == nullptr) {
         continue;
       }
-      if (sf->FluxHostSlab == nullptr && sf->FluxDeviceSlab == nullptr) {
-        AllocateFluxesSlab(sf, rank, nbf, true, use_gpu);
-      }
       if (use_gpu) {
-        RequireFluxesOnDevice(sf, rank, nbf, enzo::target::AccessMode::kWriteOverwrite);
+        if (!sf->FluxDeviceValid || sf->FluxDeviceSlab == nullptr) {
+          if (sf->FluxHostSlab == nullptr && sf->FluxDeviceSlab == nullptr) {
+            AllocateFluxesSlab(sf, rank, nbf, true, true);
+          }
+          RequireFluxesOnDevice(sf, rank, nbf, enzo::target::AccessMode::kWriteOverwrite);
+        }
       } else {
-        if (sf->FluxHostSlab == nullptr) {
+        if (sf->FluxHostSlab == nullptr && sf->FluxDeviceSlab == nullptr) {
+          AllocateFluxesSlab(sf, rank, nbf, true, false);
+        } else if (sf->FluxHostSlab == nullptr) {
           AllocateFluxesSlab(sf, rank, nbf, true, false);
         }
         sf->FluxHostValid = true;
@@ -3312,6 +2779,191 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
   return SUCCESS;
 }
 
+// 64-entry associative LRU persistent VRAM cache for geometry-invariant PPM metadata and tile
+// plans keyed by (dev, first_grid, ng, ixyz): keeps h_cell_offsets, h_cw_all, h_colnum_all,
+// h_subface_elem_offsets, and all 15 active-subbox tile-offset arrays resident in VRAM across
+// substeps and sub-batches within the same RebuildHierarchy epoch.
+struct PpmStaticMetaCache {
+  bool valid = false;
+  int dev = -1;
+  int level = -1;
+  int ixyz = -1;
+  std::uint64_t cache_gen = 0;
+  const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
+  std::uint64_t last_use = 0;
+  int ng = 0;
+  std::size_t total_cells = 0;
+  int max_rank = 0;
+  int max_ncolors = 0;
+  int ppm_diffusion = 0;
+  int cons_rec = 0;
+  int dual_energy = 0;
+  bool any_active_dir[MAX_DIMENSION] = {};
+  bool can_prune_transverse = false;
+  bool all_unif_dir_arr[MAX_DIMENSION] = {};
+  std::size_t total_face_elems[MAX_DIMENSION] = {};
+  void *d_static = nullptr;
+  std::size_t static_bytes = 0;
+  std::size_t *d_offs = nullptr;
+  Real *d_cw = nullptr;
+  int *d_colnum = nullptr;
+  std::size_t *d_subface_offs[MAX_DIMENSION] = {};
+  const std::int32_t *d_tiles[15] = {};
+  std::int32_t tile_ntiles[15] = {};
+  std::vector<std::uint64_t> grid_ids;
+  std::vector<int> grid_geom;  // per grid: dims[3], start[3], end[3], uniform_dx[3]
+  std::vector<Real> cw_all;
+  std::vector<int> colnum_all;
+  std::vector<int> subface_extents[MAX_DIMENSION];  // per subface: fistart, fiend, fjstart, fjend
+};
+
+constexpr int kPpmStaticCacheSlots = 64;
+static PpmStaticMetaCache g_ppm_static_cache[kPpmStaticCacheSlots];
+static std::uint64_t g_ppm_static_lru_clock = 0;
+
+// Persistent grow-only pinned host + device staging buffer for per-call dynamic PPM
+// metadata (descs, fb, base_sp, subfaces) on static-cache hits, eliminating per-call
+// StagingPack host/device pool alloc/free mutex locks across 8k+ substeps.
+struct PpmDynamicMetaBuf {
+  int dev = -1;
+  std::size_t cap_bytes = 0;
+  void *h_buf = nullptr;
+  void *d_buf = nullptr;
+  // Intentionally no static-destructor device_pool free at process exit.
+};
+
+static PpmDynamicMetaBuf g_ppm_dyn_meta;
+static enzo::device_pool::MappedDeviceErrorFlag g_ppm_err_flag;
+static int g_ppm_err_calls = 0;
+static bool g_ppm_cache_hooks_registered = false;
+
+void flush_ppm_deferred_gpu_error() {
+  if (g_ppm_err_calls <= 0 && !g_ppm_err_flag.is_zero_copy()) {
+    return;
+  }
+  g_ppm_err_calls = 0;
+  const std::int32_t gpu_err = g_ppm_err_flag.read_and_clear();
+  if (gpu_err != 0) {
+    ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);
+  }
+}
+
+void evict_ppm_vram_caches_from_level(int min_level) noexcept {
+  for (int si = 0; si < kPpmStaticCacheSlots; ++si) {
+    PpmStaticMetaCache &c = g_ppm_static_cache[si];
+    if (c.level >= min_level || c.level < 0) {
+      if (c.d_static != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_static, c.static_bytes);
+        c.d_static = nullptr;
+        c.static_bytes = 0;
+      }
+      c.valid = false;
+    }
+  }
+}
+
+void evict_ppm_vram_caches() noexcept {
+  evict_ppm_vram_caches_from_level(0);
+  const bool um = enzo::target::unified_memory_compiled();
+  if (g_ppm_dyn_meta.d_buf != nullptr && !um && g_ppm_dyn_meta.d_buf != g_ppm_dyn_meta.h_buf) {
+    enzo::device_pool::free_device_slab(g_ppm_dyn_meta.d_buf, g_ppm_dyn_meta.cap_bytes);
+  }
+  if (g_ppm_dyn_meta.h_buf != nullptr) {
+    enzo::device_pool::free_host_slab(g_ppm_dyn_meta.h_buf, g_ppm_dyn_meta.cap_bytes);
+  }
+  g_ppm_dyn_meta.h_buf = nullptr;
+  g_ppm_dyn_meta.d_buf = nullptr;
+  g_ppm_dyn_meta.cap_bytes = 0;
+  g_ppm_dyn_meta.dev = -1;
+  g_ppm_err_flag.release();
+  g_ppm_err_calls = 0;
+}
+
+void ensure_ppm_cache_hooks_registered() {
+  if (!g_ppm_cache_hooks_registered) {
+    g_ppm_cache_hooks_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(&evict_ppm_vram_caches);
+    enzo::device_pool::register_vram_cache_level_evictor(&evict_ppm_vram_caches_from_level);
+    enzo::device_pool::register_deferred_gpu_error_flusher(&flush_ppm_deferred_gpu_error);
+  }
+}
+
+void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx) {
+  PpmDynamicMetaBuf &s_dyn = g_ppm_dyn_meta;
+  const auto &h_descs = plan.h_descs;
+  const auto &h_subfaces = plan.h_subfaces;
+  const enzo::ppm::PpmSweepParams &base_sp = plan.base_sp;
+
+  std::size_t off = 0;
+  const std::size_t o_descs = off;
+  const std::size_t b_descs = h_descs.size() * sizeof(enzo::ppm::PpmGridDesc);
+  off = enzo::staging::align128(off + b_descs);
+
+  const std::size_t o_fb = off;
+  off = enzo::staging::align128(off + sizeof(std::int32_t));
+
+  const std::size_t o_sp = off;
+  off = enzo::staging::align128(off + sizeof(enzo::ppm::PpmSweepParams));
+
+  std::size_t o_sf[MAX_DIMENSION] = {0, 0, 0};
+  std::size_t b_sf[MAX_DIMENSION] = {0, 0, 0};
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    if (!h_subfaces[d].empty()) {
+      o_sf[d] = off;
+      b_sf[d] = h_subfaces[d].size() * sizeof(enzo::ppm::PpmSubgridFaceDesc);
+      off = enzo::staging::align128(off + b_sf[d]);
+    }
+  }
+  const std::size_t total_bytes = off;
+  const int dev = enzo::target::target_device();
+  const bool um = enzo::target::unified_memory_compiled();
+
+  if (s_dyn.dev != dev || s_dyn.cap_bytes < total_bytes) {
+    if (s_dyn.d_buf != nullptr && !um && s_dyn.d_buf != s_dyn.h_buf) {
+      enzo::device_pool::free_device_slab(s_dyn.d_buf, s_dyn.cap_bytes);
+    }
+    if (s_dyn.h_buf != nullptr) {
+      enzo::device_pool::free_host_slab(s_dyn.h_buf, s_dyn.cap_bytes);
+    }
+    const std::size_t new_cap =
+        enzo::staging::align128(std::max<std::size_t>(total_bytes + total_bytes / 2u, 4096u));
+    s_dyn.h_buf = enzo::device_pool::alloc_host_slab(new_cap);
+    if (!um && s_dyn.h_buf != nullptr) {
+      enzo::device_pool::pin_host_slab(s_dyn.h_buf);
+    }
+    s_dyn.d_buf = um ? s_dyn.h_buf : enzo::device_pool::alloc_device_slab(new_cap);
+    s_dyn.cap_bytes = new_cap;
+    s_dyn.dev = dev;
+  }
+
+  auto *hb = static_cast<char *>(s_dyn.h_buf);
+  if (b_descs > 0) {
+    std::memcpy(hb + o_descs, h_descs.data(), b_descs);
+  }
+  *reinterpret_cast<std::int32_t *>(hb + o_fb) = 0;
+  std::memcpy(hb + o_sp, &base_sp, sizeof(enzo::ppm::PpmSweepParams));
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    if (b_sf[d] > 0) {
+      std::memcpy(hb + o_sf[d], h_subfaces[d].data(), b_sf[d]);
+    }
+  }
+  if (!um) {
+    enzo::device_pool::memcpy_h2d(s_dyn.d_buf, s_dyn.h_buf, total_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+  }
+
+  auto *db = static_cast<char *>(s_dyn.d_buf);
+  ctx.d_descs = reinterpret_cast<enzo::ppm::PpmGridDesc *>(db + o_descs);
+  ctx.d_fb_flag_base = reinterpret_cast<std::int32_t *>(db + o_fb);
+  ctx.h_fb_pinned = reinterpret_cast<std::int32_t *>(hb + o_fb);
+  ctx.d_base_sp = reinterpret_cast<enzo::ppm::PpmSweepParams *>(db + o_sp);
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    ctx.d_subfaces[d] =
+        (b_sf[d] > 0) ? reinterpret_cast<enzo::ppm::PpmSubgridFaceDesc *>(db + o_sf[d]) : nullptr;
+  }
+}
+
 // Builds GPU subgrid-face prefix sums, pruned active-subbox tile plans, coalesced metadata H2D
 // staging, and pooled 3D hydro/colour workspace allocations.
 void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDeviceContext &ctx) {
@@ -3329,130 +2981,366 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   const int max_ncolors = plan.max_ncolors;
   const bool *any_active_dir = plan.any_active_dir;
 
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    ctx.total_face_elems[d] = 0;
-    h_subface_elem_offsets[d].reserve(h_subfaces[d].size() + 1);
-    h_subface_elem_offsets[d].push_back(0);
-    for (const PpmSubgridFaceDesc &fd : h_subfaces[d]) {
-      const std::size_t nfi = static_cast<std::size_t>(fd.fiend - fd.fistart + 1);
-      const std::size_t nfj = static_cast<std::size_t>(fd.fjend - fd.fjstart + 1);
-      ctx.total_face_elems[d] += nfi * nfj;
-      h_subface_elem_offsets[d].push_back(ctx.total_face_elems[d]);
-    }
-  }
+  const int dev = enzo::target::target_device();
+  const grid *first_grid = (!plan.active_grids.empty()) ? plan.active_grids[0] : nullptr;
+  const int cur_level = (first_grid != nullptr) ? first_grid->GetLevel() : -1;
+  const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(cur_level);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kPpmStaticCacheSlots);
+  const std::uint64_t first_grid_id =
+      (first_grid != nullptr) ? first_grid->GetGridInstanceID() : 0u;
+  const bool can_use_static_cache = (first_grid != nullptr && ixyz >= 0 && ixyz < MAX_DIMENSION);
 
-  /* Precompute exact active-subbox tile offsets for every sweep step so GPU kernels
-     never launch wasted threads on ghost cells and prune dead transverse ghost planes
-     along already-completed sweep axes (bit-exact on all active cells and subgrid fluxes;
-     disabled for single-grid SolvePPM_DE_SingleSource calls where callers may invoke
-     consecutive cycles without refreshing ghost boundaries). */
-  ctx.can_prune_transverse = (base_sp.ppm_diffusion == 0 && ng > 1);
-  for (int d = 0; d < max_rank; ++d) {
-    ctx.all_unif_dir_arr[d] = true;
-    for (int g = 0; g < ng; ++g) {
-      if (h_descs[static_cast<std::size_t>(g)].uniform_dx[d] == 0) {
-        ctx.all_unif_dir_arr[d] = false;
+  // Check associative LRU persistent VRAM static-plan cache before recomputing tile prefix sums.
+  bool static_cache_hit = false;
+  int target_slot = -1;
+  if (can_use_static_cache) {
+    std::uint64_t oldest_use = ~std::uint64_t(0);
+    int evict_slot = 0;
+    for (int si = 0; si < active_slots; ++si) {
+      const PpmStaticMetaCache &cand = g_ppm_static_cache[si];
+      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+        evict_slot = si;
+        oldest_use = 0;
+      } else if (cand.last_use < oldest_use) {
+        oldest_use = cand.last_use;
+        evict_slot = si;
+      }
+      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.ixyz == ixyz &&
+          cand.first_grid == first_grid && cand.first_grid_id == first_grid_id && cand.ng == ng &&
+          cand.total_cells == total_cells) {
+        target_slot = si;
         break;
       }
     }
+    if (target_slot < 0) {
+      target_slot = evict_slot;
+    }
+
+    PpmStaticMetaCache &c = g_ppm_static_cache[target_slot];
+    bool hit = (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.ixyz == ixyz &&
+                c.first_grid == first_grid && c.first_grid_id == first_grid_id && c.ng == ng &&
+                c.total_cells == total_cells && c.max_rank == max_rank &&
+                c.max_ncolors == max_ncolors && c.ppm_diffusion == base_sp.ppm_diffusion &&
+                c.cons_rec == base_sp.cons_rec && c.dual_energy == base_sp.dual_energy &&
+                c.grid_ids.size() == static_cast<std::size_t>(ng) &&
+                c.cw_all.size() == h_cw_all.size() && c.colnum_all.size() == h_colnum_all.size());
+    for (int d = 0; d < MAX_DIMENSION && hit; ++d) {
+      if (c.any_active_dir[d] != any_active_dir[d] ||
+          c.subface_extents[d].size() != h_subfaces[d].size() * 4u) {
+        hit = false;
+      }
+    }
+    if (hit) {
+      for (int g = 0; g < ng; ++g) {
+        const std::size_t gu = static_cast<std::size_t>(g);
+        if (plan.active_grids[gu]->GetGridInstanceID() != c.grid_ids[gu]) {
+          hit = false;
+          break;
+        }
+        const PpmGridDesc &gd = h_descs[gu];
+        const int *cg = &c.grid_geom[gu * 12u];
+        if (cg[0] != gd.dims[0] || cg[1] != gd.dims[1] || cg[2] != gd.dims[2] ||
+            cg[3] != gd.start[0] || cg[4] != gd.start[1] || cg[5] != gd.start[2] ||
+            cg[6] != gd.end[0] || cg[7] != gd.end[1] || cg[8] != gd.end[2] ||
+            cg[9] != gd.uniform_dx[0] || cg[10] != gd.uniform_dx[1] || cg[11] != gd.uniform_dx[2]) {
+          hit = false;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      for (int d = 0; d < MAX_DIMENSION && hit; ++d) {
+        const auto &sfs = h_subfaces[d];
+        const int *ce = c.subface_extents[d].data();
+        for (std::size_t s = 0; s < sfs.size(); ++s) {
+          if (ce[s * 4u + 0u] != sfs[s].fistart || ce[s * 4u + 1u] != sfs[s].fiend ||
+              ce[s * 4u + 2u] != sfs[s].fjstart || ce[s * 4u + 3u] != sfs[s].fjend) {
+            hit = false;
+            break;
+          }
+        }
+      }
+    }
+    if (hit && !h_cw_all.empty() &&
+        std::memcmp(c.cw_all.data(), h_cw_all.data(), h_cw_all.size() * sizeof(Real)) != 0) {
+      hit = false;
+    }
+    if (hit && !h_colnum_all.empty() &&
+        std::memcmp(c.colnum_all.data(), h_colnum_all.data(), h_colnum_all.size() * sizeof(int)) !=
+            0) {
+      hit = false;
+    }
+
+    if (hit) {
+      static_cache_hit = true;
+      c.last_use = ++g_ppm_static_lru_clock;
+      ctx.can_prune_transverse = c.can_prune_transverse;
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        ctx.all_unif_dir_arr[d] = c.all_unif_dir_arr[d];
+        ctx.total_face_elems[d] = c.total_face_elems[d];
+        ctx.d_subface_offs[d] = c.d_subface_offs[d];
+      }
+      ctx.d_offs = c.d_offs;
+      ctx.d_cw = c.d_cw;
+      ctx.d_colnum = c.d_colnum;
+      int ti = 0;
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) {
+        slot.dev = c.d_tiles[ti];
+        slot.cached_ntiles = c.tile_ntiles[ti];
+        ++ti;
+      });
+
+      // Stage ONLY the dynamic slices (descs, err, fb, base_sp, subfaces) in 1 pinned H2D.
+      stage_ppm_dynamic_meta_persistent(plan, ctx);
+    }
   }
 
-  auto build_box_toffs = [&](int dir, int prune0, int prune1, int lo_off, int hi_off,
-                             std::int32_t kTile) -> std::vector<std::int32_t> {
-    return enzo::batch::build_tile_offsets(
-        static_cast<std::size_t>(ng),
-        [&](std::size_t g) -> std::int32_t {
-          const PpmSubBox b = ppm_sweep_subbox(h_descs[g], dir, prune0, prune1, lo_off, hi_off);
-          return b.sz[0] * b.sz[1] * b.sz[2];
-        },
-        kTile);
-  };
-  // Emit per-step tile prefix sums sized to active subboxes (plus 1/3-cell stencils).
-  for (int step = 0; step < max_rank; ++step) {
-    const int dir = (ixyz + step) % max_rank;
-    if (!any_active_dir[dir]) {
-      continue;
+  if (!static_cache_hit) {
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      ctx.total_face_elems[d] = 0;
+      h_subface_elem_offsets[d].reserve(h_subfaces[d].size() + 1);
+      h_subface_elem_offsets[d].push_back(0);
+      for (const PpmSubgridFaceDesc &fd : h_subfaces[d]) {
+        const std::size_t nfi = static_cast<std::size_t>(fd.fiend - fd.fistart + 1);
+        const std::size_t nfj = static_cast<std::size_t>(fd.fjend - fd.fjstart + 1);
+        ctx.total_face_elems[d] += nfi * nfj;
+        h_subface_elem_offsets[d].push_back(ctx.total_face_elems[d]);
+      }
     }
-    const int prune0 = (ctx.can_prune_transverse && step >= 1) ? ixyz : -1;
-    const int prune1 = (ctx.can_prune_transverse && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
-    const bool is_last_pruned = (ctx.can_prune_transverse && step == max_rank - 1);
-    if (base_sp.cons_rec == 0 && ctx.all_unif_dir_arr[dir]) {
-      ctx.tiles.pad1_256[step].host = build_box_toffs(dir, prune0, prune1, -1, 1, 256);
-    }
-    ctx.tiles.iface_128[step].host = build_box_toffs(dir, prune0, prune1, 0, 1, 128);
-    if (max_ncolors > 0 && ctx.all_unif_dir_arr[dir]) {
-      ctx.tiles.iface_256[step].host = build_box_toffs(dir, prune0, prune1, 0, 1, 256);
-    }
-    ctx.tiles.s5_128[step].host =
-        build_box_toffs(dir, prune0, prune1, is_last_pruned ? 0 : -3, is_last_pruned ? 0 : 3, 128);
-    if (base_sp.dual_energy == 1) {
-      ctx.tiles.s6_256[step].host = build_box_toffs(dir, prune0, prune1, is_last_pruned ? 0 : -3,
-                                                    is_last_pruned ? 0 : 3, 256);
-    }
-  }
 
-  /* Acquire single packed pooled device metadata buffer (1 alloc + 1 H2D instead of up to 12) */
-  auto &meta_pack = ctx.meta_pack;
-  const auto sl_descs = meta_pack.reserve(h_descs);
-  const auto sl_offs = meta_pack.reserve(h_cell_offsets);
-  const auto sl_cw = meta_pack.reserve(h_cw_all);
-  const auto sl_col = meta_pack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
-  ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
-  ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
-  const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
-  enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
-  enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    if (!h_subfaces[d].empty()) {
-      sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
-      sl_sfo[d] = meta_pack.reserve(h_subface_elem_offsets[d]);
+    ctx.can_prune_transverse = (base_sp.ppm_diffusion == 0 && ng > 1);
+    for (int d = 0; d < max_rank; ++d) {
+      ctx.all_unif_dir_arr[d] = true;
+      for (int g = 0; g < ng; ++g) {
+        if (h_descs[static_cast<std::size_t>(g)].uniform_dx[d] == 0) {
+          ctx.all_unif_dir_arr[d] = false;
+          break;
+        }
+      }
     }
-  }
-  ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(meta_pack); });
-  // Allocate single staging slab, populate host staging image, and issue one H2D copy.
-  meta_pack.allocate();
-  meta_pack.copy_in(sl_descs, h_descs);
-  meta_pack.copy_in(sl_offs, h_cell_offsets);
-  meta_pack.copy_in(sl_cw, h_cw_all);
-  if (!h_colnum_all.empty()) {
-    meta_pack.copy_in(sl_col, h_colnum_all);
-  } else {
-    meta_pack.zero_in(sl_col);
-  }
-  meta_pack.zero_in(ctx.sl_err);
-  meta_pack.zero_in(ctx.sl_fb);
-  meta_pack.copy_in_scalar(sl_sp, base_sp);
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    if (!sl_sf[d].empty()) {
-      meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
-      meta_pack.copy_in(sl_sfo[d], h_subface_elem_offsets[d]);
-    }
-  }
-  ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.copy_in(meta_pack); });
-  // Upload packed metadata and bind device pointers across descriptors and tile tables.
-  meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  ctx.d_descs = meta_pack.device_ptr(sl_descs);
-  ctx.d_offs = meta_pack.device_ptr(sl_offs);
-  ctx.d_cw = meta_pack.device_ptr(sl_cw);
-  ctx.d_colnum = meta_pack.device_ptr(sl_col);
-  ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
-  ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
-  ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    if (!sl_sf[d].empty()) {
-      ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
-      ctx.d_subface_offs[d] = meta_pack.device_ptr(sl_sfo[d]);
+    auto fill_box_toffs = [&](std::vector<std::int32_t> &out, int dir, int prune0, int prune1,
+                              int lo_off, int hi_off, std::int32_t kTile) {
+      out.clear();
+      out.reserve(static_cast<std::size_t>(ng) + 1);
+      out.push_back(0);
+      for (int g = 0; g < ng; ++g) {
+        const PpmSubBox b = ppm_sweep_subbox(h_descs[static_cast<std::size_t>(g)], dir, prune0,
+                                             prune1, lo_off, hi_off);
+        enzo::batch::append_tile_offset(out, b.sz[0] * b.sz[1] * b.sz[2], kTile);
+      }
+    };
+    for (int step = 0; step < max_rank; ++step) {
+      const int dir = (ixyz + step) % max_rank;
+      if (!any_active_dir[dir]) {
+        continue;
+      }
+      const int prune0 = (ctx.can_prune_transverse && step >= 1) ? ixyz : -1;
+      const int prune1 = (ctx.can_prune_transverse && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
+      const bool is_last_pruned = (ctx.can_prune_transverse && step == max_rank - 1);
+      if (base_sp.cons_rec == 0 && ctx.all_unif_dir_arr[dir]) {
+        fill_box_toffs(ctx.tiles.pad1_256[step].host, dir, prune0, prune1, -1, 1, 256);
+      }
+      fill_box_toffs(ctx.tiles.iface_128[step].host, dir, prune0, prune1, 0, 1, 128);
+      if (max_ncolors > 0 && ctx.all_unif_dir_arr[dir]) {
+        fill_box_toffs(ctx.tiles.iface_256[step].host, dir, prune0, prune1, 0, 1, 256);
+      }
+      fill_box_toffs(ctx.tiles.s5_128[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
+                     is_last_pruned ? 0 : 3, 128);
+      if (base_sp.dual_energy == 1) {
+        fill_box_toffs(ctx.tiles.s6_256[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
+                       is_last_pruned ? 0 : 3, 128);
+      }
+    }
+
+    if (can_use_static_cache) {
+      // Pack geometry-invariant slices into persistent VRAM slab (<= 64 MiB cap) for future hits.
+      enzo::staging::StagingPack spack;
+      const auto sl_offs = spack.reserve(h_cell_offsets);
+      const auto sl_cw = spack.reserve(h_cw_all);
+      const auto sl_col = spack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
+      enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!h_subfaces[d].empty()) {
+          sl_sfo[d] = spack.reserve(h_subface_elem_offsets[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(spack); });
+      const std::size_t sbytes = spack.total_bytes();
+      const std::size_t ppm_budget =
+          enzo::device_pool::vram_cache_budget_bytes(0.03, std::size_t(64) * 1024u * 1024u);
+      if (sbytes > 0 && ppm_budget > 0u && sbytes <= ppm_budget) {
+        ensure_ppm_cache_hooks_registered();
+        spack.allocate();
+        spack.copy_in(sl_offs, h_cell_offsets);
+        spack.copy_in(sl_cw, h_cw_all);
+        if (!h_colnum_all.empty()) {
+          spack.copy_in(sl_col, h_colnum_all);
+        } else {
+          spack.zero_in(sl_col);
+        }
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          if (!sl_sfo[d].empty()) {
+            spack.copy_in(sl_sfo[d], h_subface_elem_offsets[d]);
+          }
+        }
+        ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.copy_in(spack); });
+
+        PpmStaticMetaCache &c = g_ppm_static_cache[target_slot];
+        if (c.d_static != nullptr) {
+          enzo::device_pool::free_device_slab(c.d_static, c.static_bytes);
+        }
+        void *d_stat = enzo::device_pool::alloc_device_slab(sbytes);
+        if (enzo::target::unified_memory_compiled()) {
+          std::memcpy(d_stat, spack.host_base(), sbytes);
+        } else {
+          enzo::device_pool::memcpy_h2d(d_stat, spack.host_base(), sbytes, 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+        }
+        auto *sb = static_cast<char *>(d_stat);
+        c.valid = true;
+        c.dev = dev;
+        c.level = cur_level;
+        c.ixyz = ixyz;
+        c.cache_gen = cur_cache_gen;
+        c.first_grid = first_grid;
+        c.first_grid_id = first_grid_id;
+        c.last_use = ++g_ppm_static_lru_clock;
+        c.grid_ids.resize(static_cast<std::size_t>(ng));
+        for (int g = 0; g < ng; ++g) {
+          c.grid_ids[static_cast<std::size_t>(g)] =
+              plan.active_grids[static_cast<std::size_t>(g)]->GetGridInstanceID();
+        }
+        c.ng = ng;
+        c.total_cells = total_cells;
+        c.max_rank = max_rank;
+        c.max_ncolors = max_ncolors;
+        c.ppm_diffusion = base_sp.ppm_diffusion;
+        c.cons_rec = base_sp.cons_rec;
+        c.dual_energy = base_sp.dual_energy;
+        c.can_prune_transverse = ctx.can_prune_transverse;
+        c.d_static = d_stat;
+        c.static_bytes = sbytes;
+        c.d_offs = reinterpret_cast<std::size_t *>(sb + sl_offs.offset);
+        c.d_cw = reinterpret_cast<Real *>(sb + sl_cw.offset);
+        c.d_colnum = reinterpret_cast<int *>(sb + sl_col.offset);
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          c.any_active_dir[d] = any_active_dir[d];
+          c.all_unif_dir_arr[d] = ctx.all_unif_dir_arr[d];
+          c.total_face_elems[d] = ctx.total_face_elems[d];
+          c.d_subface_offs[d] =
+              sl_sfo[d].empty() ? nullptr : reinterpret_cast<std::size_t *>(sb + sl_sfo[d].offset);
+          c.subface_extents[d].resize(h_subfaces[d].size() * 4u);
+          for (std::size_t s = 0; s < h_subfaces[d].size(); ++s) {
+            c.subface_extents[d][s * 4u + 0u] = h_subfaces[d][s].fistart;
+            c.subface_extents[d][s * 4u + 1u] = h_subfaces[d][s].fiend;
+            c.subface_extents[d][s * 4u + 2u] = h_subfaces[d][s].fjstart;
+            c.subface_extents[d][s * 4u + 3u] = h_subfaces[d][s].fjend;
+          }
+        }
+        c.grid_geom.resize(static_cast<std::size_t>(ng) * 12u);
+        for (int g = 0; g < ng; ++g) {
+          const PpmGridDesc &gd = h_descs[static_cast<std::size_t>(g)];
+          int *cg = &c.grid_geom[static_cast<std::size_t>(g) * 12u];
+          cg[0] = gd.dims[0];
+          cg[1] = gd.dims[1];
+          cg[2] = gd.dims[2];
+          cg[3] = gd.start[0];
+          cg[4] = gd.start[1];
+          cg[5] = gd.start[2];
+          cg[6] = gd.end[0];
+          cg[7] = gd.end[1];
+          cg[8] = gd.end[2];
+          cg[9] = gd.uniform_dx[0];
+          cg[10] = gd.uniform_dx[1];
+          cg[11] = gd.uniform_dx[2];
+        }
+        c.cw_all = h_cw_all;
+        c.colnum_all = h_colnum_all;
+        int ti = 0;
+        ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) {
+          c.d_tiles[ti] = slot.slice.empty()
+                              ? nullptr
+                              : reinterpret_cast<const std::int32_t *>(sb + slot.slice.offset);
+          c.tile_ntiles[ti] = slot.host.empty() ? 0 : slot.host.back();
+          slot.dev = c.d_tiles[ti];
+          slot.cached_ntiles = c.tile_ntiles[ti];
+          ++ti;
+        });
+
+        ctx.d_offs = c.d_offs;
+        ctx.d_cw = c.d_cw;
+        ctx.d_colnum = c.d_colnum;
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          ctx.d_subface_offs[d] = c.d_subface_offs[d];
+        }
+
+        // Upload dynamic slices (descs, err, fb, base_sp, subfaces) via persistent pinned buffer.
+        stage_ppm_dynamic_meta_persistent(plan, ctx);
+        static_cache_hit = true;
+      }
+    }
+
+    if (!static_cache_hit) {
+      /* Fallback: single packed pooled device metadata buffer when static cache ineligible. */
+      auto &meta_pack = ctx.meta_pack;
+      const auto sl_descs = meta_pack.reserve(h_descs);
+      const auto sl_offs = meta_pack.reserve(h_cell_offsets);
+      const auto sl_cw = meta_pack.reserve(h_cw_all);
+      const auto sl_col = meta_pack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
+      ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
+      const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
+      enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
+      enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!h_subfaces[d].empty()) {
+          sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
+          sl_sfo[d] = meta_pack.reserve(h_subface_elem_offsets[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(meta_pack); });
+      meta_pack.allocate();
+      meta_pack.copy_in(sl_descs, h_descs);
+      meta_pack.copy_in(sl_offs, h_cell_offsets);
+      meta_pack.copy_in(sl_cw, h_cw_all);
+      if (!h_colnum_all.empty()) {
+        meta_pack.copy_in(sl_col, h_colnum_all);
+      } else {
+        meta_pack.zero_in(sl_col);
+      }
+      meta_pack.zero_in(ctx.sl_fb);
+      meta_pack.copy_in_scalar(sl_sp, base_sp);
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!sl_sf[d].empty()) {
+          meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
+          meta_pack.copy_in(sl_sfo[d], h_subface_elem_offsets[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.copy_in(meta_pack); });
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+      ctx.d_descs = meta_pack.device_ptr(sl_descs);
+      ctx.d_offs = meta_pack.device_ptr(sl_offs);
+      ctx.d_cw = meta_pack.device_ptr(sl_cw);
+      ctx.d_colnum = meta_pack.device_ptr(sl_col);
+      ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
+      ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!sl_sf[d].empty()) {
+          ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
+          ctx.d_subface_offs[d] = meta_pack.device_ptr(sl_sfo[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.bind(meta_pack); });
     }
   }
-  ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.bind(meta_pack); });
 
   /* Single pooled 3D workspace slab + optional batched colour workspace */
   ctx.ws_bytes = kWsTotalFields * total_cells * sizeof(Real);
   ctx.d_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ctx.ws_bytes));
 
   if (max_ncolors > 0) {
-    constexpr std::size_t kMaxColWsBytes = std::size_t(512) * 1024u * 1024u;
+    constexpr std::size_t kMaxColWsBytes = std::size_t(2048) * 1024u * 1024u;
     const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
     const int mem_chunk = enzo::max<int>(4, static_cast<int>(kMaxColWsBytes / bytes_per_color));
     ctx.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
@@ -3880,7 +3768,8 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
     const std::int32_t ntiles_s2 = tiles.pad1_256[step].ntiles();
     auto launch_s2_uniform = [&](auto clean_tag) {
       constexpr bool kClean = decltype(clean_tag)::value;
-      enzo::batch::for_each_tile_offsets_batch<256>(
+      constexpr std::int32_t kRegCapS2 = kClean ? 768 : 256;
+      enzo::batch::for_each_tile_offsets_batch<256, 256, kRegCapS2>(
           tiles.pad1_256[step].dev, static_cast<std::size_t>(ng), ntiles_s2,
           [=](std::int32_t g, std::int32_t elem) noexcept {
             const PpmGridDesc &gd = d_descs[g];
@@ -3929,18 +3818,18 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
               }
             }
 
-            // Reconstruct density, pressure, and normal velocity without live coeff structs.
-            PpmHydroParabolas out{};
+            // Reconstruct density, pressure, and velocities and store directly to d_ws
+            // to keep live register pressure <= 80 regs/thread (+50% SM occupancy on sm_90).
             const PpmParabolaLR dp_lr = reconstruct_prim_parabola_uniform(
                 d_m2, d_m1, d_0, d_p1, d_p2, steep_flag, stv, flat_flag, fv);
-            out.dl = dp_lr.ql;
-            out.dr = dp_lr.qr;
+            d_ws[kWsP0 * total_cells + idx] = dp_lr.ql;
+            d_ws[kWsP1 * total_cells + idx] = dp_lr.qr;
 
             const PpmParabolaLR pp_lr = reconstruct_prim_parabola_uniform(
                 pres_g[cm2], pres_g[cm1], pres_g[cell], pres_g[cp1], pres_g[cp2], 0, Real(0.0),
                 flat_flag, fv);
-            out.pl = pp_lr.ql;
-            out.pr = pp_lr.qr;
+            d_ws[kWsP2 * total_cells + idx] = pp_lr.ql;
+            d_ws[kWsP3 * total_cells + idx] = pp_lr.qr;
 
             const PpmParabolaLR up_lr = reconstruct_prim_parabola_uniform(
                 load_field_safe(bslab, fstride, u_f, cm2),
@@ -3948,8 +3837,8 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                 load_field_safe(bslab, fstride, u_f, cell),
                 load_field_safe(bslab, fstride, u_f, cp1),
                 load_field_safe(bslab, fstride, u_f, cp2), 0, Real(0.0), flat_flag, fv);
-            out.ul = up_lr.ql;
-            out.ur = up_lr.qr;
+            d_ws[kWsP4 * total_cells + idx] = up_lr.ql;
+            d_ws[kWsP5 * total_cells + idx] = up_lr.qr;
 
             // Reconstruct active transverse velocities `v` and `w`.
             if (v_on) {
@@ -3959,8 +3848,11 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                   load_field_safe(bslab, fstride, v_f, cell),
                   load_field_safe(bslab, fstride, v_f, cp1),
                   load_field_safe(bslab, fstride, v_f, cp2), 0, Real(0.0), flat_flag, fv);
-              out.vl = vp_lr.ql;
-              out.vr = vp_lr.qr;
+              d_ws[kWsP6 * total_cells + idx] = vp_lr.ql;
+              d_ws[kWsP7 * total_cells + idx] = vp_lr.qr;
+            } else {
+              d_ws[kWsP6 * total_cells + idx] = Real(0.0);
+              d_ws[kWsP7 * total_cells + idx] = Real(0.0);
             }
             if (w_on) {
               const PpmParabolaLR wp_lr = reconstruct_prim_parabola_uniform(
@@ -3969,10 +3861,13 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                   load_field_safe(bslab, fstride, w_f, cell),
                   load_field_safe(bslab, fstride, w_f, cp1),
                   load_field_safe(bslab, fstride, w_f, cp2), 0, Real(0.0), flat_flag, fv);
-              out.wl = wp_lr.ql;
-              out.wr = wp_lr.qr;
+              d_ws[kWsP8 * total_cells + idx] = wp_lr.ql;
+              d_ws[kWsP9 * total_cells + idx] = wp_lr.qr;
+            } else {
+              d_ws[kWsP8 * total_cells + idx] = Real(0.0);
+              d_ws[kWsP9 * total_cells + idx] = Real(0.0);
             }
-            // Reconstruct dual-energy `ge` parabola and write all 12 slots to `d_ws`.
+            // Reconstruct dual-energy `ge` parabola directly into `kWsP10..kWsP11`.
             if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
               const PpmParabolaLR gep = reconstruct_prim_parabola_uniform(
                   load_field_safe(bslab, fstride, gd.fb.ge, cm2),
@@ -3980,10 +3875,12 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
                   load_field_safe(bslab, fstride, gd.fb.ge, cell),
                   load_field_safe(bslab, fstride, gd.fb.ge, cp1),
                   load_field_safe(bslab, fstride, gd.fb.ge, cp2), 0, Real(0.0), flat_flag, fv);
-              out.gel = gep.ql;
-              out.ger = gep.qr;
+              d_ws[kWsP10 * total_cells + idx] = gep.ql;
+              d_ws[kWsP11 * total_cells + idx] = gep.qr;
+            } else {
+              d_ws[kWsP10 * total_cells + idx] = Real(0.0);
+              d_ws[kWsP11 * total_cells + idx] = Real(0.0);
             }
-            store_parabolas(d_ws, total_cells, idx, out);
           });
     };
     if (base_sp.ppm_steepening == 0 && base_sp.ppm_flattening == 0) {
@@ -4125,7 +4022,11 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
 // Returns true if the HLL fallback pass triggered on this directional sweep.
 bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
                                                 PpmGpuDeviceContext &ctx, int step, int dir,
-                                                int prune0, int prune1) {
+                                                int prune0, int prune1,
+                                                bool &deferred_fb_to_stage4_out,
+                                                bool &post_s4_fb_fixup_out) {
+  deferred_fb_to_stage4_out = false;
+  post_s4_fb_fixup_out = false;
   using namespace enzo::ppm;
   const PpmSweepParams &base_sp = plan.base_sp;
   const int ng = static_cast<int>(plan.h_descs.size());
@@ -4177,19 +4078,62 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   }
 
   /* Stage 3b: Race-free single-pass in-place HLL fallback.
-       Skipped cleanly whenever conservative flux-positivity check (sl_fb) is 0;
-       otherwise calls noinline fallback helper so normal cells run at minimal register pressure. */
-  bool run_fb_stage = false;
-  if (do_fb_stage) {
-    run_fb_stage =
-        (meta_pack.download_scalar(sl_fb, 0, enzo::target::FieldGroupIndex::kCount) != 0);
+       On HLLC with dedicated d_col_ws and > 264 tiles (L0-L5 + heavy L6, > 2 blocks/SM on H200),
+       run Stage 4 first with kUpwindOnly=true (REG<=64, 4 blocks/SM) followed by a single
+       device-gated post-Stage-4 HLL fallback + two-sided colour fixup kernel (0 D2H syncs;
+       early-returns immediately when d_fb_flag[0] == 0). For tiny batches (<= 264 tiles, L6-L12),
+       fuse Stage 3b directly into Stage 4 to eliminate 1 kernel launch with no occupancy loss. */
+  const bool can_post_s4_fb =
+      (do_fb_stage && base_sp.riemann_solver == kPpmRiemannHLLC && ctx.d_col_ws != nullptr &&
+       ctx.fuse_col_post && ctx.all_unif_dir_arr[dir] && plan.max_ncolors > 0);
+  if (can_post_s4_fb && ntiles_s3 > 512) {
+    post_s4_fb_fixup_out = true;
+    return false;
   }
-  if (run_fb_stage) {
-    meta_pack.zero_in(sl_fb);
-    meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
+  const bool device_gated_fb =
+      (do_fb_stage && base_sp.riemann_solver != kPpmRiemannTwoShock && ntiles_s3 <= 512);
+  const bool fuse_fb_into_s4 =
+      (device_gated_fb && ctx.fuse_col_post && ctx.all_unif_dir_arr[dir] && plan.max_ncolors > 0);
+  if (fuse_fb_into_s4) {
+    deferred_fb_to_stage4_out = true;
+    return false;
+  }
+  bool run_fb_stage = false;
+  if (do_fb_stage && !device_gated_fb) {
+    if (ctx.h_fb_pinned != nullptr) {
+      if (enzo::target::unified_memory_compiled()) {
+        run_fb_stage = (*d_fb_flag_base != 0);
+      } else {
+        enzo::device_pool::memcpy_d2h(ctx.h_fb_pinned, d_fb_flag_base, sizeof(std::int32_t), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+        run_fb_stage = (*ctx.h_fb_pinned != 0);
+      }
+    } else {
+      run_fb_stage =
+          (meta_pack.download_scalar(sl_fb, 0, enzo::target::FieldGroupIndex::kCount) != 0);
+    }
+  }
+  if (run_fb_stage || device_gated_fb) {
+    if (run_fb_stage) {
+      if (ctx.h_fb_pinned != nullptr) {
+        *ctx.h_fb_pinned = 0;
+        if (!enzo::target::unified_memory_compiled()) {
+          enzo::device_pool::memcpy_h2d(d_fb_flag_base, ctx.h_fb_pinned, sizeof(std::int32_t), 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+        } else {
+          *d_fb_flag_base = 0;
+        }
+      } else {
+        meta_pack.zero_in(sl_fb);
+        meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
+      }
+    }
     enzo::batch::for_each_tile_offsets_batch<128>(
         tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,
         [=](std::int32_t g, std::int32_t elem) noexcept {
+          if (device_gated_fb && d_fb_flag[0] == 0) {
+            return;
+          }
           const PpmGridDesc &gd = d_descs[g];
           const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
           int ix, iy, iz;
@@ -4204,39 +4148,11 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
           const int is = gd_start(gd, dir);
           const int ie = gd_end(gd, dir);
           const std::size_t s_dir = axis_stride(dir, nx, ny);
-          // Load unmodified primary mass flux snapshot from `kWsDfOrig` for positivity test.
-          const std::size_t cm1 = cell - s_dir;
-          const std::size_t idx_m1 = idx - s_dir;
-          const Real *bslab = gd.baryon_slab;
-          const std::size_t fstride = gd.baryon_stride;
-          const Real *df_orig = d_ws + kWsDfOrig * total_cells;
-          const Real df_c = df_orig[idx];
-
-          // Trigger HLL fallback if either adjacent cell yields non-positive density or e < 0.
-          bool trigger = false;
-          if (i_s > is) {
-            const Real d_m = load_field_safe(bslab, fstride, gd.fb.dens, cm1);
-            const Real e_m = load_field_safe(bslab, fstride, gd.fb.te, cm1);
-            if (d_m + df_orig[idx_m1] - df_c <= Real(0.0) || e_m < Real(0.0)) {
-              trigger = true;
-            }
-          }
-          if (!trigger && i_s <= ie) {
-            const Real d_p = load_field_safe(bslab, fstride, gd.fb.dens, cell);
-            const Real e_p = load_field_safe(bslab, fstride, gd.fb.te, cell);
-            if (d_p + df_c - df_orig[idx + s_dir] <= Real(0.0) || e_p < Real(0.0)) {
-              trigger = true;
-            }
-          }
-          if (!trigger) {
-            return;
-          }
-
-          eval_interface_riemann_fallback_noinline(gd, *d_base_sp, d_cw, d_ws, total_cells, idx,
-                                                   cell, dir, i_s, is, s_dir);
+          maybe_apply_interface_hll_fallback_device(gd, *d_base_sp, d_cw, d_ws, total_cells, idx,
+                                                    cell, dir, i_s, is, ie, s_dir);
         });
   }
-  return run_fb_stage;
+  return run_fb_stage || device_gated_fb;
 }
 
 // GPU Sweep Stage 4: Fused upwind passive-colour reconstruction + flux evaluation (and multi-chunk
@@ -4244,7 +4160,8 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
 // fusion.
 const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                                                   PpmGpuDeviceContext &ctx, int step, int dir,
-                                                  int prune0, int prune1, bool run_fb_stage) {
+                                                  int prune0, int prune1, bool run_fb_stage,
+                                                  bool deferred_fb_from_stage3) {
   using namespace enzo::ppm;
   const PpmSweepParams &base_sp = plan.base_sp;
   const int ng = static_cast<int>(plan.h_descs.size());
@@ -4260,6 +4177,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
   Real *d_ws = ctx.d_ws;
   Real *d_col_ws = ctx.d_col_ws;
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
+  std::int32_t *d_fb_flag = ctx.d_fb_flag_base;
   PpmSweepTilePlan &tiles = ctx.tiles;
   const std::size_t *total_face_elems = ctx.total_face_elems;
   const auto &h_subfaces = plan.h_subfaces;
@@ -4277,14 +4195,22 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
            When kUpwindOnly is true (TwoShock Riemann without HLL fallback), col_wl and
            col_wr are mutually exclusive so the dead two-sided HLL/HLLC branch is omitted
            at compile time to slash register count and maximize SM occupancy. */
-      auto launch_pass4ab_uniform = [&](auto upwind_only_tag) {
+      auto launch_pass4ab_uniform = [&](auto upwind_only_tag, auto deferred_fb_tag,
+                                        auto no_flat_tag) {
         constexpr bool kUpwindOnly = decltype(upwind_only_tag)::value;
-        const std::int32_t ntiles_4ab = tiles.iface_256[step].ntiles();
-        enzo::batch::for_each_tile_offsets_batch<256>(
-            tiles.iface_256[step].dev, static_cast<std::size_t>(ng), ntiles_4ab,
+        constexpr bool kDeferredFb = decltype(deferred_fb_tag)::value;
+        constexpr bool kNoFlat = decltype(no_flat_tag)::value;
+        constexpr std::int32_t kTile4 = kDeferredFb ? 128 : 256;
+        constexpr std::int32_t kRegCap4 = (kUpwindOnly && !kDeferredFb && kNoFlat) ? 1024 : kTile4;
+        const auto &tile_slot = kDeferredFb ? tiles.iface_128[step] : tiles.iface_256[step];
+        const std::int32_t ntiles_4ab = tile_slot.ntiles();
+        enzo::batch::for_each_tile_offsets_batch<kTile4, kTile4, kRegCap4>(
+            tile_slot.dev, static_cast<std::size_t>(ng), ntiles_4ab,
             [=](std::int32_t g, std::int32_t elem) noexcept {
               const PpmGridDesc &gd = d_descs[g];
-              if (c0 >= gd.ncolors) {
+              const bool run_fb_here =
+                  (kDeferredFb && !kUpwindOnly && d_fb_flag != nullptr && d_fb_flag[0] != 0);
+              if (!run_fb_here && c0 >= gd.ncolors) {
                 return;
               }
               const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
@@ -4292,12 +4218,24 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
                 return;
               }
-              // Zero flux for all chunk colours when both Riemann upwind weights vanish.
               const PpmSweepParams &bsp = *d_base_sp;
               const int nx = gd.dims[0];
               const int ny = gd.dims[1];
               const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
               const std::size_t idx = gd.cell_offset + cell;
+              if constexpr (kDeferredFb && !kUpwindOnly) {
+                if (run_fb_here) {
+                  const int i_s = coord_along(dir, ix, iy, iz);
+                  const std::size_t s_dir_fb = axis_stride(dir, nx, ny);
+                  maybe_apply_interface_hll_fallback_device(gd, bsp, d_cw, d_ws, total_cells, idx,
+                                                            cell, dir, i_s, gd_start(gd, dir),
+                                                            gd_end(gd, dir), s_dir_fb);
+                }
+              }
+              if (c0 >= gd.ncolors) {
+                return;
+              }
+              // Zero flux for all chunk colours when both Riemann upwind weights vanish.
               const int lc_end = enzo::min<int>(nchunk, gd.ncolors - c0);
               const Real col_wl = d_ws[kWsColWl * total_cells + idx];
               const Real col_wr = d_ws[kWsColWr * total_cells + idx];
@@ -4316,7 +4254,6 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               // Single-sided upwind fast path: compute char weights once across all colours.
               if (kUpwindOnly || (need_l != need_r)) {
                 const std::size_t q_cell = need_l ? (cell - s_dir) : cell;
-                const std::size_t q_idx = need_l ? (idx - s_dir) : idx;
                 const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
                 const Real u_q = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, q_cell);
                 const PpmColourWaveCfl wc =
@@ -4328,24 +4265,23 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                 Real b_l = Real(0.0);
                 Real b_r = Real(0.0);
                 ppm_upwind_char_weights(need_l, wc.use_cs, wc.w_arg, col_s, b_q, b_l, b_r);
-                const Real fv_q =
-                    (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + q_idx] : Real(0.0);
-                const std::size_t qm2 = q_cell - 2 * s_dir;
-                const std::size_t qm1 = q_cell - s_dir;
-                const std::size_t qp1 = q_cell + s_dir;
-                const std::size_t qp2 = q_cell + 2 * s_dir;
+                const int flat_flag = kNoFlat ? 0 : bsp.ppm_flattening;
+                const Real fv_q = (!kNoFlat && bsp.ppm_flattening != 0)
+                                      ? d_ws[kWsFlat * total_cells + (need_l ? (idx - s_dir) : idx)]
+                                      : Real(0.0);
+                const std::ptrdiff_t sd = static_cast<std::ptrdiff_t>(s_dir);
+                const Real floor_v = bsp.color_floor_val;
 
                 // Apply shared characteristic weights across each colour field in this chunk.
                 for (int lc = 0; lc < lc_end; ++lc) {
                   const int cf = d_colnum[gd.color_offset + c0 + lc];
-                  const Real *c_arr =
-                      gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
-                  const Real cq = c_arr[q_cell];
+                  const Real *cq_ptr =
+                      gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride + q_cell;
+                  const Real cq = cq_ptr[0];
                   const PpmParabolaLR cp = reconstruct_prim_parabola_uniform(
-                      c_arr[qm2], c_arr[qm1], cq, c_arr[qp1], c_arr[qp2], 0, Real(0.0),
-                      bsp.ppm_flattening, fv_q);
-                  const Real col_v =
-                      enzo::max(b_q * cq + b_l * cp.ql + b_r * cp.qr, bsp.color_floor_val);
+                      cq_ptr[-2 * sd], cq_ptr[-sd], cq, cq_ptr[sd], cq_ptr[2 * sd], 0, Real(0.0),
+                      flat_flag, fv_q);
+                  const Real col_v = enzo::max(b_q * cq + b_l * cp.ql + b_r * cp.qr, floor_v);
                   d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = col_w * col_v;
                 }
               } else {
@@ -4367,10 +4303,13 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                   const Real wr_arg = wcr.w_arg;
                   const Real col_sl = d_ws[kWsColSl * total_cells + idx];
                   const Real col_sr = d_ws[kWsColSr * total_cells + idx];
-                  const Real fv_m =
-                      (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx_m1] : Real(0.0);
-                  const Real fv_p =
-                      (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx] : Real(0.0);
+                  const int flat_flag = kNoFlat ? 0 : bsp.ppm_flattening;
+                  const Real fv_m = (!kNoFlat && bsp.ppm_flattening != 0)
+                                        ? d_ws[kWsFlat * total_cells + idx_m1]
+                                        : Real(0.0);
+                  const Real fv_p = (!kNoFlat && bsp.ppm_flattening != 0)
+                                        ? d_ws[kWsFlat * total_cells + idx]
+                                        : Real(0.0);
                   const std::size_t cm3 = cell - 3 * s_dir;
                   const std::size_t cm2 = cell - 2 * s_dir;
                   const std::size_t cp1 = cell + s_dir;
@@ -4385,9 +4324,9 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
                     const Real c_0 = c_arr[cell];
                     const Real c_p1 = c_arr[cp1];
                     const PpmParabolaLR cp_m = reconstruct_prim_parabola_uniform(
-                        c_arr[cm3], c_m2, c_m1, c_0, c_p1, 0, Real(0.0), bsp.ppm_flattening, fv_m);
+                        c_arr[cm3], c_m2, c_m1, c_0, c_p1, 0, Real(0.0), flat_flag, fv_m);
                     const PpmParabolaLR cp_p = reconstruct_prim_parabola_uniform(
-                        c_m2, c_m1, c_0, c_p1, c_arr[cp2], 0, Real(0.0), bsp.ppm_flattening, fv_p);
+                        c_m2, c_m1, c_0, c_p1, c_arr[cp2], 0, Real(0.0), flat_flag, fv_p);
                     const Real colls_v =
                         enzo::max(ppm_char_avg_left(c_m1, cp_m.ql, cp_m.qr, wl_arg) * col_sl,
                                   bsp.color_floor_val);
@@ -4402,11 +4341,26 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
               }
             });
       };
-      // TwoShock without HLL fallback has mutually exclusive left/right upwind weights.
-      if (base_sp.riemann_solver == kPpmRiemannTwoShock && !run_fb_stage) {
-        launch_pass4ab_uniform(std::true_type{});
+      // Check deferred_fb_from_stage3 FIRST so device-gated Stage 3b HLL fallback is never
+      // shadowed by the kUpwindOnly fast path (HLL fallback can produce two-sided weights).
+      // Otherwise, TwoShock and HLLC without HLL fallback have mutually exclusive upwind weights
+      // (sl == 0 || sr == 0); specializing kNoFlat drops REG <= 64 (4 blocks/SM on sm_90).
+      if (deferred_fb_from_stage3) {
+        if (base_sp.ppm_flattening == 0) {
+          launch_pass4ab_uniform(std::false_type{}, std::true_type{}, std::true_type{});
+        } else {
+          launch_pass4ab_uniform(std::false_type{}, std::true_type{}, std::false_type{});
+        }
+      } else if ((base_sp.riemann_solver == kPpmRiemannTwoShock ||
+                  base_sp.riemann_solver == kPpmRiemannHLLC) &&
+                 !run_fb_stage) {
+        if (base_sp.ppm_flattening == 0) {
+          launch_pass4ab_uniform(std::true_type{}, std::false_type{}, std::true_type{});
+        } else {
+          launch_pass4ab_uniform(std::true_type{}, std::false_type{}, std::false_type{});
+        }
       } else {
-        launch_pass4ab_uniform(std::false_type{});
+        launch_pass4ab_uniform(std::false_type{}, std::false_type{}, std::false_type{});
       }
     } else {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -4652,6 +4606,7 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
   int *d_colnum = ctx.d_colnum;
   Real *d_ws = ctx.d_ws;
   std::int32_t *d_err_flag = ctx.d_err_flag;
+  std::int32_t *d_fb_flag_base = ctx.d_fb_flag_base;
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
   PpmSweepTilePlan &tiles = ctx.tiles;
 
@@ -4659,139 +4614,305 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
   const int s5_lo_off = is_last_pruned ? 0 : -3;
   const int s5_hi_off = is_last_pruned ? 0 : 3;
   const std::int32_t ntiles_s5 = tiles.s5_128[step].ntiles();
-  enzo::batch::for_each_tile_offsets_batch<128>(
-      tiles.s5_128[step].dev, static_cast<std::size_t>(ng), ntiles_s5,
-      [=](std::int32_t g, std::int32_t elem) noexcept {
-        const PpmGridDesc &gd = d_descs[g];
-        const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s5_lo_off, s5_hi_off);
-        int ix, iy, iz;
-        if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
-          return;
-        }
-        const PpmSweepParams &bsp = *d_base_sp;
-        const int nx = gd.dims[0];
-        const int ny = gd.dims[1];
-        const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
-        const std::size_t idx = gd.cell_offset + cell;
-        const int i_s = coord_along(dir, ix, iy, iz);
-        Real *bslab = gd.baryon_slab;
-        const std::size_t fstride = gd.baryon_stride;
+  auto launch_s5 = [&](auto has_mctp_tag) {
+    constexpr bool kHasMctp = decltype(has_mctp_tag)::value;
+    enzo::batch::for_each_tile_offsets_batch<128>(
+        tiles.s5_128[step].dev, static_cast<std::size_t>(ng), ntiles_s5,
+        [=](std::int32_t g, std::int32_t elem) noexcept {
+          if (g == 0 && elem == 0 && d_fb_flag_base != nullptr) {
+            d_fb_flag_base[0] = 0;
+          }
+          const PpmGridDesc &gd = d_descs[g];
+          const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s5_lo_off, s5_hi_off);
+          int ix, iy, iz;
+          if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
+            return;
+          }
+          const PpmSweepParams &bsp = *d_base_sp;
+          const int nx = gd.dims[0];
+          const int ny = gd.dims[1];
+          const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
+          const std::size_t idx = gd.cell_offset + cell;
+          const int i_s = coord_along(dir, ix, iy, iz);
+          Real *bslab = gd.baryon_slab;
+          const std::size_t fstride = gd.baryon_stride;
 
-        Real d_cur = load_field_safe(bslab, fstride, gd.fb.dens, cell);
-        Real e_cur = load_field_safe(bslab, fstride, gd.fb.te, cell);
+          Real d_cur = load_field_safe(bslab, fstride, gd.fb.dens, cell);
+          Real e_cur = load_field_safe(bslab, fstride, gd.fb.te, cell);
 
-        // Update active cells conservatively; padded ghost cells only cache `d*e` below.
-        if (i_s >= gd_start(gd, dir) && i_s <= gd_end(gd, dir)) {
-          const std::size_t s_dir = axis_stride(dir, nx, ny);
-          const std::size_t idx_p1 = idx + s_dir;
-          const int u_f = dir_vel_field(gd.fb, dir, 0);
-          const int v_f = dir_vel_field(gd.fb, dir, 1);
-          const int w_f = dir_vel_field(gd.fb, dir, 2);
-          const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
-          const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
-          const Real u_old = load_field_safe(bslab, fstride, u_f, cell);
-          const Real v_old = v_on ? load_field_safe(bslab, fstride, v_f, cell) : Real(0.0);
-          const Real w_old = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
-          const Real ge_old = (bsp.dual_energy == 1 && gd.fb.ge >= 0)
-                                  ? load_field_safe(bslab, fstride, gd.fb.ge, cell)
-                                  : Real(0.0);
-          const Real gr_v =
-              (gd.gravity_on == 1 && gd.accel_slab != nullptr)
-                  ? gd.accel_slab[static_cast<std::size_t>(dir) * gd.accel_stride + cell]
-                  : Real(0.0);
-          const Real dx_i = d_cw[gd_cw_offset(gd, dir) + i_s];
-          const PpmSweepParams sp = make_grid_sweep_params(bsp, gd.dt, gd.rank, gd.gravity_on);
-          // Apply Eulerian flux divergence + gravity source and record any negative error.
-          const PpmCellUpdateOut upd = ppm_euler_update_cell(
-              d_cur, e_cur, u_old, v_old, w_old, ge_old, gr_v, dx_i,
-              d_ws[kWsDf * total_cells + idx], d_ws[kWsDf * total_cells + idx_p1],
-              d_ws[kWsEf * total_cells + idx], d_ws[kWsEf * total_cells + idx_p1],
-              d_ws[kWsUf * total_cells + idx], d_ws[kWsUf * total_cells + idx_p1],
-              d_ws[kWsVf * total_cells + idx], d_ws[kWsVf * total_cells + idx_p1],
-              d_ws[kWsWf * total_cells + idx], d_ws[kWsWf * total_cells + idx_p1],
-              d_ws[kWsGef * total_cells + idx], d_ws[kWsGef * total_cells + idx_p1],
-              d_ws[kWsUadv * total_cells + idx], d_ws[kWsUadv * total_cells + idx_p1], sp);
-          if (upd.err != 0) {
+          // Update active cells conservatively; padded ghost cells only cache `d*e` below.
+          if (i_s >= gd_start(gd, dir) && i_s <= gd_end(gd, dir)) {
+            const std::size_t s_dir = axis_stride(dir, nx, ny);
+            const std::size_t idx_p1 = idx + s_dir;
+            const int u_f = dir_vel_field(gd.fb, dir, 0);
+            const int v_f = dir_vel_field(gd.fb, dir, 1);
+            const int w_f = dir_vel_field(gd.fb, dir, 2);
+            const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
+            const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
+            const Real u_old = load_field_safe(bslab, fstride, u_f, cell);
+            const Real v_old = v_on ? load_field_safe(bslab, fstride, v_f, cell) : Real(0.0);
+            const Real w_old = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
+            const Real ge_old = (bsp.dual_energy == 1 && gd.fb.ge >= 0)
+                                    ? load_field_safe(bslab, fstride, gd.fb.ge, cell)
+                                    : Real(0.0);
+            const Real gr_v =
+                (gd.gravity_on == 1 && gd.accel_slab != nullptr)
+                    ? gd.accel_slab[static_cast<std::size_t>(dir) * gd.accel_stride + cell]
+                    : Real(0.0);
+            const Real dx_i = d_cw[gd_cw_offset(gd, dir) + i_s];
+            const PpmSweepParams sp = make_grid_sweep_params(bsp, gd.dt, gd.rank, gd.gravity_on);
+            // Apply Eulerian flux divergence + gravity source and record any negative error.
+            const PpmCellUpdateOut upd = ppm_euler_update_cell(
+                d_cur, e_cur, u_old, v_old, w_old, ge_old, gr_v, dx_i,
+                d_ws[kWsDf * total_cells + idx], d_ws[kWsDf * total_cells + idx_p1],
+                d_ws[kWsEf * total_cells + idx], d_ws[kWsEf * total_cells + idx_p1],
+                d_ws[kWsUf * total_cells + idx], d_ws[kWsUf * total_cells + idx_p1],
+                d_ws[kWsVf * total_cells + idx], d_ws[kWsVf * total_cells + idx_p1],
+                d_ws[kWsWf * total_cells + idx], d_ws[kWsWf * total_cells + idx_p1],
+                d_ws[kWsGef * total_cells + idx], d_ws[kWsGef * total_cells + idx_p1],
+                d_ws[kWsUadv * total_cells + idx], d_ws[kWsUadv * total_cells + idx_p1], sp);
+            if (upd.err != 0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            d_err_flag[0] = upd.err;
-          }
-          d_cur = upd.d;
-          e_cur = upd.e;
-          bslab[static_cast<std::size_t>(gd.fb.dens) * fstride + cell] = upd.d;
-          bslab[static_cast<std::size_t>(gd.fb.te) * fstride + cell] = upd.e;
-          bslab[static_cast<std::size_t>(u_f) * fstride + cell] = upd.u;
-          if (v_on) {
-            bslab[static_cast<std::size_t>(v_f) * fstride + cell] = upd.v;
-          }
-          if (w_on) {
-            bslab[static_cast<std::size_t>(w_f) * fstride + cell] = upd.w;
-          }
-          if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
-            bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = upd.ge;
-          }
+              d_err_flag[0] = upd.err;
+            }
+            d_cur = upd.d;
+            e_cur = upd.e;
+            bslab[static_cast<std::size_t>(gd.fb.dens) * fstride + cell] = upd.d;
+            bslab[static_cast<std::size_t>(gd.fb.te) * fstride + cell] = upd.e;
+            bslab[static_cast<std::size_t>(u_f) * fstride + cell] = upd.u;
+            if (v_on) {
+              bslab[static_cast<std::size_t>(v_f) * fstride + cell] = upd.v;
+            }
+            if (w_on) {
+              bslab[static_cast<std::size_t>(w_f) * fstride + cell] = upd.w;
+            }
+            if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
+              bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = upd.ge;
+            }
 
-          // Record active-bounding interface density fluxes for Monte Carlo tracers.
-          if (gd.mctp_mass_flux[dir] != nullptr) {
-            const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
-            const bool y_ok = (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
-            const bool z_ok = (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
-            if (x_ok && y_ok && z_ok) {
-              gd.mctp_mass_flux[dir][cell] = d_ws[kWsDf * total_cells + idx];
-              if (i_s == gd_end(gd, dir)) {
-                gd.mctp_mass_flux[dir][cell + s_dir] = d_ws[kWsDf * total_cells + idx_p1];
+            // Record active-bounding interface density fluxes for Monte Carlo tracers.
+            if constexpr (kHasMctp) {
+              if (gd.mctp_mass_flux[dir] != nullptr) {
+                const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
+                const bool y_ok =
+                    (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
+                const bool z_ok =
+                    (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
+                if (x_ok && y_ok && z_ok) {
+                  gd.mctp_mass_flux[dir][cell] = d_ws[kWsDf * total_cells + idx];
+                  if (i_s == gd_end(gd, dir)) {
+                    gd.mctp_mass_flux[dir][cell + s_dir] = d_ws[kWsDf * total_cells + idx_p1];
+                  }
+                }
+              }
+            }
+
+            // Fuse single-chunk passive colour update to avoid an extra full-grid HBM pass.
+            if (d_fused_col_f != nullptr) {
+              for (int lc = 0; lc < gd.ncolors; ++lc) {
+                const int cf = d_colnum[gd.color_offset + lc];
+                Real *c_arr = bslab + static_cast<std::size_t>(cf) * fstride;
+                const std::size_t base_c = static_cast<std::size_t>(lc) * total_cells;
+                const Real cn =
+                    c_arr[cell] + (d_fused_col_f[base_c + idx] - d_fused_col_f[base_c + idx_p1]);
+                c_arr[cell] = enzo::max(cn, bsp.min_color_val);
               }
             }
           }
 
-          // Fuse single-chunk passive colour update to avoid an extra full-grid HBM pass.
-          if (d_fused_col_f != nullptr) {
-            for (int lc = 0; lc < gd.ncolors; ++lc) {
-              const int cf = d_colnum[gd.color_offset + lc];
-              Real *c_arr = bslab + static_cast<std::size_t>(cf) * fstride;
-              const std::size_t base_c = static_cast<std::size_t>(lc) * total_cells;
-              const Real cn =
-                  c_arr[cell] + (d_fused_col_f[base_c + idx] - d_fused_col_f[base_c + idx_p1]);
-              c_arr[cell] = enzo::max(cn, bsp.min_color_val);
-            }
+          if (bsp.dual_energy == 1) {
+            /* Store d*e in kWsDfOrig (never aliases d_col_f_base!) for Stage 6 pgas2d_dual. */
+            d_ws[kWsDfOrig * total_cells + idx] = d_cur * e_cur;
           }
-        }
-
-        if (bsp.dual_energy == 1) {
-          /* Store d*e in kWsDfOrig (never aliases d_col_f_base!) for Stage 6 pgas2d_dual. */
-          d_ws[kWsDfOrig * total_cells + idx] = d_cur * e_cur;
-        }
-      });
+        });
+  };
+  if (MCTracerParams.Enabled) {
+    launch_s5(std::true_type{});
+  } else {
+    launch_s5(std::false_type{});
+  }
 }
 
-// GPU Sweep Stage 6: Dual-energy synchronization (`pgas2d_dual`) over exact pruned subbox.
-void launch_ppm_gpu_stage6_dual_energy_sync(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx,
-                                            int step, int dir, int prune0, int prune1,
-                                            bool is_last_pruned) {
+// GPU Sweep Stage 6 + SubgridFluxes fused single-launch kernel:
+// Runs Dual-Energy synchronization (`pgas2d_dual`) on tiles [0, ntiles_s6) and
+// subgrid boundary flux recording on tiles [ntiles_s6, ntiles_s6 + ntiles_sf) in ONE
+// 256-thread-per-team target launch (100% data-independent, zero warp divergence, cuts
+// 3 GPU launches + syncs per PPM call across L0-L12).
+void launch_ppm_gpu_stage6_and_subgrid_flux_save(const PpmBatchHostPlan &plan,
+                                                 PpmGpuDeviceContext &ctx, int step, int dir,
+                                                 int prune0, int prune1, bool is_last_pruned,
+                                                 const Real *d_fused_col_f) {
   using namespace enzo::ppm;
-  if (plan.base_sp.dual_energy != 1) {
+  const bool run_s6 = (plan.base_sp.dual_energy == 1);
+  const std::int32_t ntiles_s6 = run_s6 ? ctx.tiles.s6_256[step].ntiles() : 0;
+  const std::size_t n_fe = ctx.total_face_elems[dir];
+  const int n_sf = static_cast<int>(plan.h_subfaces[dir].size());
+  const bool run_sf = (n_fe > 0 && n_sf > 0);
+  const std::int32_t ntiles_sf = run_sf ? static_cast<std::int32_t>((n_fe + 127u) / 128u) : 0;
+  const std::int32_t total_tiles = ntiles_s6 + ntiles_sf;
+  if (total_tiles <= 0) {
+    return;
+  }
+
+  const int ng = static_cast<int>(plan.h_descs.size());
+  const std::size_t ng_sz = static_cast<std::size_t>(ng);
+  const std::size_t total_cells = plan.total_cells;
+  const int s6_lo_off = is_last_pruned ? 0 : -3;
+  const int s6_hi_off = is_last_pruned ? 0 : 3;
+  PpmGridDesc *d_descs = ctx.d_descs;
+  int *d_colnum = ctx.d_colnum;
+  Real *d_ws = ctx.d_ws;
+  PpmSweepParams *d_base_sp = ctx.d_base_sp;
+  const std::int32_t *d_s6_toffs = run_s6 ? ctx.tiles.s6_256[step].dev : nullptr;
+  PpmSubgridFaceDesc *d_sfd = run_sf ? ctx.d_subfaces[dir] : nullptr;
+  std::size_t *d_sfo = run_sf ? ctx.d_subface_offs[dir] : nullptr;
+  const std::size_t nthr = static_cast<std::size_t>(total_tiles) * 128u;
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(128)      \
+    dist_schedule(static, 128) device(dev)                                                     \
+    is_device_ptr(d_descs, d_colnum, d_ws, d_base_sp, d_s6_toffs, d_fused_col_f, d_sfd, d_sfo) \
+    firstprivate(ntiles_s6, ng_sz, total_cells, dir, prune0, prune1, s6_lo_off, s6_hi_off,     \
+                     is_last_pruned, n_sf, n_fe, nthr)
+#endif
+  for (std::size_t wi = 0; wi < nthr; ++wi) {
+    const std::int32_t bid = static_cast<std::int32_t>(wi >> 7);
+    const std::int32_t lane = static_cast<std::int32_t>(wi & 127u);
+    if (bid < ntiles_s6) {
+      const std::int32_t g =
+          static_cast<std::int32_t>(enzo::batch::upper_bound_segment(d_s6_toffs, ng_sz, bid));
+      const std::int32_t elem =
+          static_cast<std::int32_t>(static_cast<std::int64_t>(bid - d_s6_toffs[g]) * 128LL + lane);
+      const PpmGridDesc &gd = d_descs[g];
+      if (gd.fb.ge < 0) {
+        continue;
+      }
+      const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s6_lo_off, s6_hi_off);
+      int ix, iy, iz;
+      if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
+        continue;
+      }
+      const PpmSweepParams &bsp = *d_base_sp;
+      const int nx = gd.dims[0];
+      const int ny = gd.dims[1];
+      const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
+      const std::size_t idx = gd.cell_offset + cell;
+      const int i_s = coord_along(dir, ix, iy, iz);
+      const int is_dir = gd_start(gd, dir);
+      const int ie_dir = gd_end(gd, dir);
+      const int i_lo = enzo::max(int(0), is_dir - 3);
+      const int i_hi = enzo::min(gd_dim(gd, dir) - 1, ie_dir + 3);
+      const std::size_t s_dir = axis_stride(dir, nx, ny);
+      const std::size_t idx_m1 = (i_s > i_lo) ? (idx - s_dir) : idx;
+      const std::size_t idx_p1 = (i_s < i_hi) ? (idx + s_dir) : idx;
+      Real *bslab = gd.baryon_slab;
+      const std::size_t fstride = gd.baryon_stride;
+      const int u_f = dir_vel_field(gd.fb, dir, 0);
+      const int v_f = dir_vel_field(gd.fb, dir, 1);
+      const int w_f = dir_vel_field(gd.fb, dir, 2);
+      const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
+      const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
+
+      const Real d_c = load_field_safe(bslab, fstride, gd.fb.dens, cell);
+      const Real e_c = load_field_safe(bslab, fstride, gd.fb.te, cell);
+      const Real ge_c = load_field_safe(bslab, fstride, gd.fb.ge, cell);
+      const Real u_c = load_field_safe(bslab, fstride, u_f, cell);
+      const Real v_c = v_on ? load_field_safe(bslab, fstride, v_f, cell) : Real(0.0);
+      const Real w_c = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
+      Real de_m1 = d_ws[kWsDfOrig * total_cells + idx_m1];
+      Real de_p1 = d_ws[kWsDfOrig * total_cells + idx_p1];
+      if (is_last_pruned) {
+        if (i_s == is_dir && i_s > i_lo) {
+          const std::size_t cm1 = cell - s_dir;
+          de_m1 = load_field_safe(bslab, fstride, gd.fb.dens, cm1) *
+                  load_field_safe(bslab, fstride, gd.fb.te, cm1);
+        }
+        if (i_s == ie_dir && i_s < i_hi) {
+          const std::size_t cp1 = cell + s_dir;
+          de_p1 = load_field_safe(bslab, fstride, gd.fb.dens, cp1) *
+                  load_field_safe(bslab, fstride, gd.fb.te, cp1);
+        }
+      }
+      const PpmDualSyncOut ds =
+          ppm_dual_energy_sync_cell(d_c, e_c, ge_c, u_c, v_c, w_c, de_m1, de_p1, bsp);
+      bslab[static_cast<std::size_t>(gd.fb.te) * fstride + cell] = ds.e;
+      bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = ds.ge;
+    } else {
+      const std::size_t eidx =
+          static_cast<std::size_t>(bid - ntiles_s6) * 128u + static_cast<std::size_t>(lane);
+      if (eidx >= n_fe) {
+        continue;
+      }
+      const int s = find_grid_index(d_sfo, n_sf, eidx);
+      const PpmSubgridFaceDesc &sf = d_sfd[s];
+      const PpmGridDesc &gd = d_descs[sf.grid_idx];
+      const PpmSweepParams &bsp = *d_base_sp;
+      const std::size_t foff = eidx - d_sfo[s];
+      std::size_t l_idx = 0, r_idx = 0;
+      subface_lr_cells(sf, gd, dir, foff, l_idx, r_idx);
+      const std::size_t r_off = static_cast<std::size_t>(sf.nfields) * sf.face_size;
+
+      write_device_subface_flux(sf, foff, r_off, gd.fb.dens, d_ws[kWsDf * total_cells + l_idx],
+                                d_ws[kWsDf * total_cells + r_idx]);
+      write_device_subface_flux(sf, foff, r_off, gd.fb.te, d_ws[kWsEf * total_cells + l_idx],
+                                d_ws[kWsEf * total_cells + r_idx]);
+
+      for (int axis = 0; axis < 3; ++axis) {
+        const int comp = (axis - dir + 3) % 3;
+        if (comp == 0 || gd.active[axis] > 1) {
+          const std::size_t ws_f = (comp == 0) ? kWsUf : ((comp == 1) ? kWsVf : kWsWf);
+          const int v_f = dir_vel_field(gd.fb, dir, comp);
+          write_device_subface_flux(sf, foff, r_off, v_f, d_ws[ws_f * total_cells + l_idx],
+                                    d_ws[ws_f * total_cells + r_idx]);
+        }
+      }
+
+      if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
+        write_device_subface_flux(sf, foff, r_off, gd.fb.ge, d_ws[kWsGef * total_cells + l_idx],
+                                  d_ws[kWsGef * total_cells + r_idx]);
+      }
+
+      if (d_fused_col_f != nullptr) {
+        for (int c = 0; c < gd.ncolors; ++c) {
+          const int cf = d_colnum[gd.color_offset + c];
+          const std::size_t base_c = static_cast<std::size_t>(c) * total_cells;
+          write_device_subface_flux(sf, foff, r_off, cf, d_fused_col_f[base_c + l_idx],
+                                    d_fused_col_f[base_c + r_idx]);
+        }
+      }
+    }
+  }
+}
+
+// Device-gated post-Stage-4 HLL fallback + passive colour fixup kernel for HLLC sweeps with
+// dedicated d_col_ws. Early-returns immediately when d_fb_flag[0] == 0 (zero D2H syncs) while
+// preserving bit-exact two-sided HLL colour fluxes on the rare interfaces where fallback triggers.
+void launch_ppm_gpu_post_s4_hll_fixup(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx,
+                                      int step, int dir, int prune0, int prune1, Real *d_col_f) {
+  using namespace enzo::ppm;
+  if (d_col_f == nullptr) {
     return;
   }
   const int ng = static_cast<int>(plan.h_descs.size());
   const std::size_t total_cells = plan.total_cells;
   PpmGridDesc *d_descs = ctx.d_descs;
+  Real *d_cw = ctx.d_cw;
+  int *d_colnum = ctx.d_colnum;
   Real *d_ws = ctx.d_ws;
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
-  PpmSweepTilePlan &tiles = ctx.tiles;
-
-  // Use full [is-3, ie+3] span unless final pruned sweep only needs active cell sync.
-  const int s6_lo_off = is_last_pruned ? 0 : -3;
-  const int s6_hi_off = is_last_pruned ? 0 : 3;
-  const std::int32_t ntiles_s6 = tiles.s6_256[step].ntiles();
-  enzo::batch::for_each_tile_offsets_batch<256>(
-      tiles.s6_256[step].dev, static_cast<std::size_t>(ng), ntiles_s6,
+  std::int32_t *d_fb_flag = ctx.d_fb_flag_base;
+  const std::int32_t ntiles_fb = ctx.tiles.iface_128[step].ntiles();
+  enzo::batch::for_each_tile_offsets_batch<128>(
+      ctx.tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_fb,
       [=](std::int32_t g, std::int32_t elem) noexcept {
-        const PpmGridDesc &gd = d_descs[g];
-        if (gd.fb.ge < 0) {
+        if (d_fb_flag[0] == 0) {
           return;
         }
-        const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s6_lo_off, s6_hi_off);
+        const PpmGridDesc &gd = d_descs[g];
+        const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
         int ix, iy, iz;
         if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
           return;
@@ -4802,118 +4923,158 @@ void launch_ppm_gpu_stage6_dual_energy_sync(const PpmBatchHostPlan &plan, PpmGpu
         const std::size_t cell = cell_index_3d(ix, iy, iz, nx, ny);
         const std::size_t idx = gd.cell_offset + cell;
         const int i_s = coord_along(dir, ix, iy, iz);
-        const int is_dir = gd_start(gd, dir);
-        const int ie_dir = gd_end(gd, dir);
-        const int i_lo = enzo::max(int(0), is_dir - 3);
-        const int i_hi = enzo::min(gd_dim(gd, dir) - 1, ie_dir + 3);
         const std::size_t s_dir = axis_stride(dir, nx, ny);
-        const std::size_t idx_m1 = (i_s > i_lo) ? (idx - s_dir) : idx;
-        const std::size_t idx_p1 = (i_s < i_hi) ? (idx + s_dir) : idx;
-        Real *bslab = gd.baryon_slab;
-        const std::size_t fstride = gd.baryon_stride;
-        const int u_f = dir_vel_field(gd.fb, dir, 0);
-        const int v_f = dir_vel_field(gd.fb, dir, 1);
-        const int w_f = dir_vel_field(gd.fb, dir, 2);
-        const bool v_on = dir_vel_active(gd.rank, dir, 1) && (v_f >= 0);
-        const bool w_on = dir_vel_active(gd.rank, dir, 2) && (w_f >= 0);
-
-        // Read post-Stage-5 state and neighboring `d*e` snapshots stored in `kWsDfOrig`.
-        const Real d_c = load_field_safe(bslab, fstride, gd.fb.dens, cell);
-        const Real e_c = load_field_safe(bslab, fstride, gd.fb.te, cell);
-        const Real ge_c = load_field_safe(bslab, fstride, gd.fb.ge, cell);
-        const Real u_c = load_field_safe(bslab, fstride, u_f, cell);
-        const Real v_c = v_on ? load_field_safe(bslab, fstride, v_f, cell) : Real(0.0);
-        const Real w_c = w_on ? load_field_safe(bslab, fstride, w_f, cell) : Real(0.0);
-        Real de_m1 = d_ws[kWsDfOrig * total_cells + idx_m1];
-        Real de_p1 = d_ws[kWsDfOrig * total_cells + idx_p1];
-        // On pruned final sweeps, read untouched outer-boundary `d*e` directly from slab.
-        if (is_last_pruned) {
-          if (i_s == is_dir && i_s > i_lo) {
-            const std::size_t cm1 = cell - s_dir;
-            de_m1 = load_field_safe(bslab, fstride, gd.fb.dens, cm1) *
-                    load_field_safe(bslab, fstride, gd.fb.te, cm1);
+        if (!maybe_apply_interface_hll_fallback_device(gd, bsp, d_cw, d_ws, total_cells, idx, cell,
+                                                       dir, i_s, gd_start(gd, dir), gd_end(gd, dir),
+                                                       s_dir)) {
+          return;
+        }
+        const int lc_end = gd.ncolors;
+        if (lc_end <= 0) {
+          return;
+        }
+        const Real col_wl = d_ws[kWsColWl * total_cells + idx];
+        const Real col_wr = d_ws[kWsColWr * total_cells + idx];
+        const bool need_l = (col_wl != Real(0.0));
+        const bool need_r = (col_wr != Real(0.0));
+        if (!need_l && !need_r) {
+          for (int lc = 0; lc < lc_end; ++lc) {
+            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = Real(0.0);
           }
-          if (i_s == ie_dir && i_s < i_hi) {
-            const std::size_t cp1 = cell + s_dir;
-            de_p1 = load_field_safe(bslab, fstride, gd.fb.dens, cp1) *
-                    load_field_safe(bslab, fstride, gd.fb.te, cp1);
+          return;
+        }
+        const Real dx2i = Real(0.5) / d_cw[gd_cw_offset(gd, dir)];
+        const int u_f = dir_vel_field(gd.fb, dir, 0);
+        const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
+        if (need_l != need_r) {
+          const std::size_t q_cell = need_l ? (cell - s_dir) : cell;
+          const Real u_q = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, q_cell);
+          const PpmColourWaveCfl wc =
+              ppm_colour_wave_cfl_cell(need_l, u_q, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                       pres_g, q_cell, gd.dt, dx2i, bsp);
+          const Real col_s = d_ws[(need_l ? kWsColSl : kWsColSr) * total_cells + idx];
+          const Real col_w = need_l ? col_wl : col_wr;
+          Real b_q = Real(0.0), b_l = Real(0.0), b_r = Real(0.0);
+          ppm_upwind_char_weights(need_l, wc.use_cs, wc.w_arg, col_s, b_q, b_l, b_r);
+          const Real fv_q = (bsp.ppm_flattening != 0)
+                                ? d_ws[kWsFlat * total_cells + (need_l ? (idx - s_dir) : idx)]
+                                : Real(0.0);
+          const std::ptrdiff_t sd = static_cast<std::ptrdiff_t>(s_dir);
+          const Real floor_v = bsp.color_floor_val;
+          for (int lc = 0; lc < lc_end; ++lc) {
+            const int cf = d_colnum[gd.color_offset + lc];
+            const Real *cq_ptr =
+                gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride + q_cell;
+            const Real cq = cq_ptr[0];
+            const PpmParabolaLR cp = reconstruct_prim_parabola_uniform(
+                cq_ptr[-2 * sd], cq_ptr[-sd], cq, cq_ptr[sd], cq_ptr[2 * sd], 0, Real(0.0),
+                bsp.ppm_flattening, fv_q);
+            const Real col_v = enzo::max(b_q * cq + b_l * cp.ql + b_r * cp.qr, floor_v);
+            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = col_w * col_v;
+          }
+        } else {
+          const std::size_t cm1 = cell - s_dir;
+          const std::size_t idx_m1 = idx - s_dir;
+          const Real u_m = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cm1);
+          const PpmColourWaveCfl wcl =
+              ppm_colour_wave_cfl_cell(true, u_m, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                       pres_g, cm1, gd.dt, dx2i, bsp);
+          const Real u_p = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cell);
+          const PpmColourWaveCfl wcr =
+              ppm_colour_wave_cfl_cell(false, u_p, gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                       pres_g, cell, gd.dt, dx2i, bsp);
+          const Real col_sl = d_ws[kWsColSl * total_cells + idx];
+          const Real col_sr = d_ws[kWsColSr * total_cells + idx];
+          const Real fv_m =
+              (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx_m1] : Real(0.0);
+          const Real fv_p =
+              (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx] : Real(0.0);
+          const std::size_t cm3 = cell - 3 * s_dir;
+          const std::size_t cm2 = cell - 2 * s_dir;
+          const std::size_t cp1 = cell + s_dir;
+          const std::size_t cp2 = cell + 2 * s_dir;
+          for (int lc = 0; lc < lc_end; ++lc) {
+            const int cf = d_colnum[gd.color_offset + lc];
+            const Real *c_arr = gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
+            const Real c_m2 = c_arr[cm2];
+            const Real c_m1 = c_arr[cm1];
+            const Real c_0 = c_arr[cell];
+            const Real c_p1 = c_arr[cp1];
+            const PpmParabolaLR cp_m = reconstruct_prim_parabola_uniform(
+                c_arr[cm3], c_m2, c_m1, c_0, c_p1, 0, Real(0.0), bsp.ppm_flattening, fv_m);
+            const PpmParabolaLR cp_p = reconstruct_prim_parabola_uniform(
+                c_m2, c_m1, c_0, c_p1, c_arr[cp2], 0, Real(0.0), bsp.ppm_flattening, fv_p);
+            const Real colls_v = enzo::max(
+                ppm_char_avg_left(c_m1, cp_m.ql, cp_m.qr, wcl.w_arg) * col_sl, bsp.color_floor_val);
+            const Real col_r_avg = wcr.use_cs
+                                       ? ppm_char_avg_right_pos(c_0, cp_p.ql, cp_p.qr, wcr.w_arg)
+                                       : ppm_char_avg_right(c_0, cp_p.ql, cp_p.qr, wcr.w_arg);
+            const Real colrs_v = enzo::max(col_r_avg * col_sr, bsp.color_floor_val);
+            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] =
+                col_wl * colls_v + col_wr * colrs_v;
           }
         }
-        const PpmDualSyncOut ds =
-            ppm_dual_energy_sync_cell(d_c, e_c, ge_c, u_c, v_c, w_c, de_m1, de_p1, bsp);
-        bslab[static_cast<std::size_t>(gd.fb.te) * fstride + cell] = ds.e;
-        bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = ds.ge;
       });
 }
 
-// GPU SubgridFluxes recording: writes device-resident subgrid boundary fluxes for hydro & colours.
-void launch_ppm_gpu_subgrid_flux_save(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx,
-                                      int dir, const Real *d_fused_col_f) {
-  using namespace enzo::ppm;
-  const std::size_t n_fe = ctx.total_face_elems[dir];
-  const int n_sf = static_cast<int>(plan.h_subfaces[dir].size());
-  if (n_fe == 0 || n_sf == 0) {
-    return;
+// Persistent zero-copy host-mapped (or fallback pooled device) sticky error flag shared across
+// PPM sub-batches; flushes any pending error before switching devices so no error is lost.
+std::int32_t *get_ppm_sticky_err_device() {
+  ensure_ppm_cache_hooks_registered();
+  const int dev = enzo::target::target_device();
+  if (g_ppm_err_flag.device_ptr() != nullptr && g_ppm_err_flag.dev != dev) {
+    flush_ppm_deferred_gpu_error();
   }
-  const std::size_t total_cells = plan.total_cells;
-  PpmGridDesc *d_descs = ctx.d_descs;
-  int *d_colnum = ctx.d_colnum;
-  Real *d_ws = ctx.d_ws;
-  PpmSweepParams *d_base_sp = ctx.d_base_sp;
-  PpmSubgridFaceDesc *d_sfd = ctx.d_subfaces[dir];
-  std::size_t *d_sfo = ctx.d_subface_offs[dir];
-  // Write hydro (and optional fused colour) left/right boundary fluxes on device.
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
-        d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp) firstprivate(n_sf, n_fe)
-#endif
-  for (std::size_t eidx = 0; eidx < n_fe; ++eidx) {
-    const int s = find_grid_index(d_sfo, n_sf, eidx);
-    const PpmSubgridFaceDesc &sf = d_sfd[s];
-    const PpmGridDesc &gd = d_descs[sf.grid_idx];
-    const PpmSweepParams &bsp = *d_base_sp;
-    const std::size_t foff = eidx - d_sfo[s];
-    std::size_t l_idx = 0, r_idx = 0;
-    subface_lr_cells(sf, gd, dir, foff, l_idx, r_idx);
-    const std::size_t r_off = static_cast<std::size_t>(sf.nfields) * sf.face_size;
-
-    write_device_subface_flux(sf, foff, r_off, gd.fb.dens, d_ws[kWsDf * total_cells + l_idx],
-                              d_ws[kWsDf * total_cells + r_idx]);
-    write_device_subface_flux(sf, foff, r_off, gd.fb.te, d_ws[kWsEf * total_cells + l_idx],
-                              d_ws[kWsEf * total_cells + r_idx]);
-
-    // Save normal momentum unconditionally; transverse components only on active axes.
-    for (int axis = 0; axis < 3; ++axis) {
-      const int comp = (axis - dir + 3) % 3;
-      if (comp == 0 || gd.active[axis] > 1) {
-        const std::size_t ws_f = (comp == 0) ? kWsUf : ((comp == 1) ? kWsVf : kWsWf);
-        const int v_f = dir_vel_field(gd.fb, dir, comp);
-        write_device_subface_flux(sf, foff, r_off, v_f, d_ws[ws_f * total_cells + l_idx],
-                                  d_ws[ws_f * total_cells + r_idx]);
-      }
-    }
-
-    if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
-      write_device_subface_flux(sf, foff, r_off, gd.fb.ge, d_ws[kWsGef * total_cells + l_idx],
-                                d_ws[kWsGef * total_cells + r_idx]);
-    }
-
-    if (d_fused_col_f != nullptr) {
-      // Save passive color subgrid face fluxes from the fused device flux slab.
-      for (int c = 0; c < gd.ncolors; ++c) {
-        const int cf = d_colnum[gd.color_offset + c];
-        const std::size_t base_c = static_cast<std::size_t>(c) * total_cells;
-        write_device_subface_flux(sf, foff, r_off, cf, d_fused_col_f[base_c + l_idx],
-                                  d_fused_col_f[base_c + r_idx]);
-      }
-    }
-  }
+  g_ppm_err_flag.ensure(dev);
+  return g_ppm_err_flag.device_ptr();
 }
 
-// Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch.
+// Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch
+// (delegating to the cached GPU command graph backend when enabled and available).
 int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
-  PpmGpuDeviceContext ctx;
+  if (enzo::graph::graphs_enabled()) {
+    enzo::graph::PpmGraphBatchRequest req{};
+    req.base_sp = &plan.base_sp;
+    req.h_descs = plan.h_descs.data();
+    req.ng = static_cast<int>(plan.h_descs.size());
+    req.h_cell_offsets = plan.h_cell_offsets.data();
+    req.h_cw_all = plan.h_cw_all.data();
+    req.cw_count = plan.h_cw_all.size();
+    req.h_colnum_all = plan.h_colnum_all.data();
+    req.colnum_count = plan.h_colnum_all.size();
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      req.h_subfaces[d] = plan.h_subfaces[d].data();
+      req.subface_counts[d] = plan.h_subfaces[d].size();
+      req.any_active_dir[d] = plan.any_active_dir[d];
+    }
+    req.total_cells = plan.total_cells;
+    req.max_rank = plan.max_rank;
+    req.max_ncolors = plan.max_ncolors;
+    bool same_dt = (req.ng > 0);
+    const Real dt0 = (req.ng > 0) ? plan.h_descs[0].dt : Real(0.0);
+    for (int g = 1; g < req.ng; ++g) {
+      if (plan.h_descs[static_cast<std::size_t>(g)].dt != dt0) {
+        same_dt = false;
+        break;
+      }
+    }
+    req.uniform_level_dt = same_dt;
+    req.dt_override = dt0;
+
+    std::int32_t gpu_err = 0;
+    if (enzo::graph::try_execute_ppm_graph(req, ixyz, gpu_err)) {
+      if (gpu_err != 0) {
+        ENZO_VFAIL("SolvePPM_DE_Batch (GPU Graph): negative density/energy error code {}.\n",
+                   gpu_err);
+      }
+      return SUCCESS;
+    }
+  }
+
+  thread_local PpmSweepTilePlan s_tiles_cache;
+  PpmGpuDeviceContext ctx(s_tiles_cache);
   prepare_ppm_gpu_device_context(plan, ixyz, ctx);
+  ctx.d_err_flag = get_ppm_sticky_err_device();
   launch_ppm_gpu_initial_pressure(plan, ctx);
 
   const int max_rank = plan.max_rank;
@@ -4928,22 +5089,27 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
 
     launch_ppm_gpu_stage1_dissipation(plan, ctx, dir);
     launch_ppm_gpu_stage2_reconstruction(plan, ctx, step, dir, prune0, prune1);
-    const bool run_fb_stage =
-        launch_ppm_gpu_stage3_riemann_and_fallback(plan, ctx, step, dir, prune0, prune1);
-    const Real *d_fused_col_f =
-        launch_ppm_gpu_stage4_passive_colours(plan, ctx, step, dir, prune0, prune1, run_fb_stage);
+    bool deferred_fb_to_stage4 = false;
+    bool post_s4_fb_fixup = false;
+    const bool run_fb_stage = launch_ppm_gpu_stage3_riemann_and_fallback(
+        plan, ctx, step, dir, prune0, prune1, deferred_fb_to_stage4, post_s4_fb_fixup);
+    const Real *d_fused_col_f = launch_ppm_gpu_stage4_passive_colours(
+        plan, ctx, step, dir, prune0, prune1, run_fb_stage, deferred_fb_to_stage4);
+    if (post_s4_fb_fixup) {
+      launch_ppm_gpu_post_s4_hll_fixup(plan, ctx, step, dir, prune0, prune1, ctx.d_col_ws);
+    }
     launch_ppm_gpu_stage5_conservative_update(plan, ctx, step, dir, prune0, prune1, is_last_pruned,
                                               d_fused_col_f);
-    launch_ppm_gpu_stage6_dual_energy_sync(plan, ctx, step, dir, prune0, prune1, is_last_pruned);
-    launch_ppm_gpu_subgrid_flux_save(plan, ctx, dir, d_fused_col_f);
+    launch_ppm_gpu_stage6_and_subgrid_flux_save(plan, ctx, step, dir, prune0, prune1,
+                                                is_last_pruned, d_fused_col_f);
   }
 
-  const std::int32_t gpu_err =
-      ctx.meta_pack.download_scalar(ctx.sl_err, 0, enzo::target::FieldGroupIndex::kCount);
   release_ppm_gpu_workspaces(ctx);
 
-  if (gpu_err != 0) {
-    ENZO_VFAIL("SolvePPM_DE_Batch (GPU): negative density/energy error code {}.\n", gpu_err);
+  ++g_ppm_err_calls;
+  if (g_ppm_err_flag.is_zero_copy() || !enzo::device_pool::in_deferred_gpu_error_window() ||
+      g_ppm_err_calls >= 16 || plan.total_cells >= std::size_t(16777216)) {
+    flush_ppm_deferred_gpu_error();
   }
   return SUCCESS;
 }
@@ -4965,13 +5131,13 @@ std::size_t compute_ppm_gpu_subbatch_cell_cap(grid *const *AllGrids, int AllNumb
                                               const int *AllNumberOfColoursPerGrid,
                                               std::size_t &all_cells_out) {
   using namespace enzo::ppm;
-  constexpr std::size_t kMaxWsBytes = std::size_t(768) * 1024u * 1024u;
-  constexpr std::size_t kMaxColBytes = std::size_t(512) * 1024u * 1024u;
+  constexpr std::size_t kMaxWsBytes = std::size_t(4096) * 1024u * 1024u;
+  constexpr std::size_t kMaxColBytes = std::size_t(2048) * 1024u * 1024u;
   std::size_t ws_budget = kMaxWsBytes;
   std::size_t col_budget = kMaxColBytes;
   std::size_t free_vram = 0;
   std::size_t total_vram = 0;
-  if (enzo::device_pool::query_vram_info(&free_vram, &total_vram) && free_vram > 0) {
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && free_vram > 0) {
     const std::size_t avail_ws = free_vram / 3u;
     if (avail_ws < ws_budget) {
       ws_budget = enzo::max<std::size_t>(std::size_t(128) * 1024u * 1024u, avail_ws);

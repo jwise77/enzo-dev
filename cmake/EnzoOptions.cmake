@@ -50,6 +50,9 @@ set(ENZO_OMP_TARGET_ARCH "" CACHE STRING
 option(ENZO_OMP_UNIFIED_MEMORY
     "Enable OpenMP unified shared memory mode (GH200, MI300A, Xe APU)" OFF)
 option(ENZO_GPU_AWARE_MPI "Enable direct GPU device-pointer MPI exchanges" OFF)
+set(ENZO_GPU_GRAPHS "AUTO" CACHE STRING
+    "Enable vendor-neutral GPU command graphs (AUTO, ON, OFF)")
+set_property(CACHE ENZO_GPU_GRAPHS PROPERTY STRINGS AUTO ON OFF)
 option(ENZO_TASKMAP "Enable taskmap" OFF)
 option(ENZO_PACKED_MEM "Enable packed memory with packed AMR" OFF)
 option(ENZO_USE_LCAPERF "Enable LCAPERF profiling" OFF)
@@ -239,5 +242,9 @@ else()
     if (ENZO_OMP_UNIFIED_MEMORY OR ENZO_GPU_AWARE_MPI)
         message(FATAL_ERROR
             "ENZO_OMP_UNIFIED_MEMORY and ENZO_GPU_AWARE_MPI require ENZO_OMP_OFFLOAD=ON.")
+    endif()
+    string(TOUPPER "${ENZO_GPU_GRAPHS}" _enzo_gpu_graphs_upper)
+    if (_enzo_gpu_graphs_upper STREQUAL "ON")
+        message(FATAL_ERROR "ENZO_GPU_GRAPHS=ON requires ENZO_OMP_OFFLOAD=ON.")
     endif()
 endif()

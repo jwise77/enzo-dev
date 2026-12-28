@@ -12,6 +12,7 @@
 #ifndef ENZO_POTENTIAL_BATCH_TYPES_H_
 #define ENZO_POTENTIAL_BATCH_TYPES_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -19,12 +20,15 @@
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
+#endif
 
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoHollowShell3D.h"
 #include "EnzoTarget.h"
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "macros_and_parameters.h"
 #include "mpi/EnzoMpiNodeShmP2P.h"
+#endif
 
 struct HierarchyEntry;
 struct SiblingGridList;
@@ -78,10 +82,12 @@ struct PotDestDesc {
   int ov_cnt = 0;
 };
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 struct LevelPotentialExchangePlan {
   struct DeviceCache;
 
   int global_xrank_overlaps = 0;
+  std::uint64_t rebind_generation = 0;
   std::vector<PotDestDesc> local_dests;
   std::vector<grid *> local_dest_grids;
   std::vector<PotOverlapDesc> local_overlaps;
@@ -106,6 +112,7 @@ struct LevelPotentialExchangePlan {
   LevelPotentialExchangePlan &operator=(const LevelPotentialExchangePlan &) = delete;
   void clear();
 };
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 struct MGRhsScaleDesc {
   Real *gmf = nullptr;
@@ -123,11 +130,13 @@ using enzo::device::store_coherent;
 // units. Uses L2-coherent loads/stores when `CoherentL2` is true (persistent GPU kernels).
 template <bool CoherentL2 = false>
 #if defined(__clang__) || defined(__GNUC__)
-[[gnu::always_inline]]
+[[gnu::always_inline]] ENZO_HD
+#else
+ENZO_HD
 #endif
-inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverlapDesc *d_overlaps,
-                                          int idx_in, bool override_do_avg,
-                                          bool do_avg_override) noexcept {
+    inline bool apply_pot_boundary_shell_cell(const PotDestDesc &dd,
+                                              const PotOverlapDesc *d_overlaps, int idx_in,
+                                              bool override_do_avg, bool do_avg_override) noexcept {
   const int g0 = static_cast<int>(dd.gdim0);
   const int g1 = static_cast<int>(dd.gdim1);
   const int g2 = static_cast<int>(dd.gdim2);
@@ -141,7 +150,8 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
       (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
           static_cast<std::size_t>(g0) +
       static_cast<std::size_t>(i);
-  Real val = CoherentL2 ? load_coherent(&dd.d_dst[tidx]) : dd.d_dst[tidx];
+  const Real orig_val = CoherentL2 ? load_coherent(&dd.d_dst[tidx]) : dd.d_dst[tidx];
+  Real val = orig_val;
   bool touched = false;
   // Walk all overlapping source boxes in order, overwriting or averaging matching shell cells.
   const int ov_end = static_cast<int>(dd.ov_off + dd.ov_cnt);
@@ -167,16 +177,19 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
       touched = true;
     }
   }
-  if (touched) {
+  if (touched && val != orig_val) {
     if constexpr (CoherentL2) {
       store_coherent(&dd.d_dst[tidx], val);
     } else {
       dd.d_dst[tidx] = val;
     }
+    return true;
   }
+  return false;
 }
 ENZO_END_DECLARE_TARGET
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 bool compute_potential_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
                                    bool only_boundary, int Start[MAX_DIMENSION],
                                    int Dim[MAX_DIMENSION], int StartOther[MAX_DIMENSION],
@@ -199,6 +212,14 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
 void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      LevelPotentialExchangePlan &plan, bool use_gpu = true);
+
+LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, HierarchyEntry *Grids[],
+                                                                int NumberOfGrids,
+                                                                SiblingGridList *SiblingList,
+                                                                TopGridData *MetaData,
+                                                                bool use_gpu);
+
+std::uint64_t GetCachedLevelPotentialRebindGeneration(int level, bool use_gpu) noexcept;
 
 LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
                                                                     HierarchyEntry *Grids[],
@@ -254,13 +275,25 @@ int MultigridSolverPersistentDevice(
     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell,
     Real *out_norms = nullptr, Real *out_means = nullptr,
     int (*between_iters_cb)(void *, int) = nullptr, void *between_iters_ctx = nullptr,
-    const std::uint8_t *h_patch_has_overlap = nullptr);
+    const std::uint8_t *h_patch_has_overlap = nullptr, bool skip_final_shell_copy = false,
+    int cache_level = -1);
+
+int SolveForPotentialIterativeBatchFusedFinal(grid *Grids[], int NumberOfGrids, int level,
+                                              FLOAT PotentialTime, int NumIterations,
+                                              const PotDestDesc *pot_dests, int num_pot_dests,
+                                              const PotOverlapDesc *pot_overlaps,
+                                              int num_pot_overlaps, int max_pot_shell);
+
+void RecordPreSolvedLevelPotential(int level, FLOAT eval_time, grid *const *grids, int num_grids);
+void ClearPreSolvedLevelPotential(int level) noexcept;
+bool ConsumePreSolvedLevelPotential(int level, grid *const *grids, int num_grids);
 
 int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
                                                 FLOAT PotentialTime, int NumIterations,
                                                 int (*between_iters_cb)(void *, int),
                                                 void *between_iters_ctx,
                                                 const std::uint8_t *h_patch_has_overlap);
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 }  // namespace enzo::grav
 

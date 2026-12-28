@@ -1,0 +1,477 @@
+/***********************************************************************
+/
+/  SHARED GPU GRAPH KERNEL WRAPPERS FOR 3D PPM_DE HYDRODYNAMICS
+/
+/  PURPOSE:
+/    Thin vendor-neutral GPU entry points calling single-source helpers
+/    from `ppm/PpmStageHelpers.h`. Included by:
+/      - `EnzoGraphKernels_PPM.clcpp` (Intel Level Zero SPIR-V)
+/      - `EnzoGraphKernels_PPM.cu`    (NVIDIA CUDA / AMD HIP)
+/
+************************************************************************/
+
+#ifndef ENZO_GRAPH_KERNELS_PPM_IMPL_H_
+#define ENZO_GRAPH_KERNELS_PPM_IMPL_H_
+
+#include "graph/EnzoGraphKernelCompat.h"
+#include "ppm/PpmStageHelpers.h"
+
+namespace enzo::ppm::graph_detail {
+
+struct IndirectGroupCountDev {
+  std::uint32_t gx;
+  std::uint32_t gy;
+  std::uint32_t gz;
+};
+static_assert(sizeof(IndirectGroupCountDev) == 12,
+              "IndirectGroupCountDev must be 12 bytes to match IndirectGroupCount");
+
+ENZO_HD inline void decode_tile_item(const std::int32_t *d_toffs, std::int32_t ng, std::int32_t bid,
+                                     std::int32_t lid, std::int32_t tile_size, std::int32_t &out_g,
+                                     std::int32_t &out_elem) noexcept {
+  const std::int32_t g = static_cast<std::int32_t>(
+      ppm_upper_bound_segment(d_toffs, static_cast<std::size_t>(ng), bid));
+  out_g = g;
+  out_elem = (bid - d_toffs[g]) * tile_size + lid;
+}
+
+}  // namespace enzo::ppm::graph_detail
+
+// Kernel 0: Initial 3D pressure evaluation into `kWsPres`.
+ENZO_GRAPH_GLOBAL void enzo_ppm_init_pressure(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
+                                              ENZO_GRAPH_CPTR(std::size_t) d_offs,
+                                              ENZO_GRAPH_PTR(Real) d_ws, std::int32_t ng,
+                                              std::uint64_t total_cells, std::int32_t prob_type,
+                                              std::int32_t self_grav) {
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_init_pressure(d_descs, d_offs, ng, static_cast<std::size_t>(total_cells),
+                                    d_ws, prob_type, self_grav, static_cast<std::size_t>(idx));
+}
+
+// Stage 1a: CW84 shock flattening & mode-2 diffusion prepass.
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage1a(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
+                                        ENZO_GRAPH_CPTR(std::size_t) d_offs,
+                                        ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+                                        ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+                                        std::int32_t ng, std::uint64_t total_cells,
+                                        std::int32_t dir) {
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage1a(d_descs, d_offs, ng, static_cast<std::size_t>(total_cells), d_cw,
+                              d_ws, *d_bsp, dir, static_cast<std::size_t>(idx));
+}
+
+// Stage 1b: Finalize upwind flattening weights and interface diffusion coefficients.
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage1b(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
+                                        ENZO_GRAPH_CPTR(std::size_t) d_offs,
+                                        ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+                                        ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+                                        ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl,
+                                        std::int32_t ng, std::uint64_t total_cells,
+                                        std::int32_t dir) {
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage1b(d_descs, d_offs, ng, static_cast<std::size_t>(total_cells), d_cw,
+                              d_ws, *d_bsp, d_ctrl, dir, static_cast<std::size_t>(idx));
+}
+
+// Stage 2 (uniform clean, no flattening/steepening).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage2_unif_clean(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 256, g, elem);
+  enzo::ppm::ppm_body_stage2_unif_elem<true>(d_descs[g], *d_bsp, d_cw, d_ws,
+                                             static_cast<std::size_t>(total_cells), dir, prune0,
+                                             prune1, elem);
+}
+
+// Stage 2 (uniform full, with flattening/steepening).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage2_unif_full(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 256, g, elem);
+  enzo::ppm::ppm_body_stage2_unif_elem<false>(d_descs[g], *d_bsp, d_cw, d_ws,
+                                              static_cast<std::size_t>(total_cells), dir, prune0,
+                                              prune1, elem);
+}
+
+// Stage 2 (general non-uniform primitive reconstruction).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage2_general(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
+                                               ENZO_GRAPH_CPTR(std::size_t) d_offs,
+                                               ENZO_GRAPH_CPTR(Real) d_cw,
+                                               ENZO_GRAPH_PTR(Real) d_ws,
+                                               ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+                                               ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl,
+                                               std::int32_t ng, std::uint64_t total_cells,
+                                               std::int32_t dir) {
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage2_general_cell(d_descs, d_offs, ng,
+                                          static_cast<std::size_t>(total_cells), d_cw, d_ws, *d_bsp,
+                                          d_ctrl, dir, static_cast<std::size_t>(idx));
+}
+
+// Stage 2a/2b (ConservativeReconstruction characteristic slopes + parabolas).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage2a_cons(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
+                                             ENZO_GRAPH_CPTR(std::size_t) d_offs,
+                                             ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+                                             ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+                                             ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl,
+                                             std::int32_t ng, std::uint64_t total_cells,
+                                             std::int32_t dir) {
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage2a_cons_cell(d_descs, d_offs, ng, static_cast<std::size_t>(total_cells),
+                                        d_cw, d_ws, *d_bsp, d_ctrl, dir,
+                                        static_cast<std::size_t>(idx));
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage2b_cons(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
+                                             ENZO_GRAPH_CPTR(std::size_t) d_offs,
+                                             ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+                                             ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+                                             ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl,
+                                             std::int32_t ng, std::uint64_t total_cells,
+                                             std::int32_t dir) {
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage2b_cons_cell(d_descs, d_offs, ng, static_cast<std::size_t>(total_cells),
+                                        d_cw, d_ws, *d_bsp, d_ctrl, dir,
+                                        static_cast<std::size_t>(idx));
+}
+
+// Stage 3a: Primary Riemann solvers (TwoShock, HLLC, General).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_twoshock(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_PTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
+    std::int32_t do_fb_stage) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 128, g, elem);
+  std::int32_t *fb_ptr = (do_fb_stage != 0) ? &d_ctrl->fb_flag : nullptr;
+  enzo::ppm::ppm_body_stage3_elem<enzo::ppm::kPpmRiemannTwoShock>(
+      d_descs[g], *d_bsp, d_cw, d_ws, static_cast<std::size_t>(total_cells), dir, prune0, prune1,
+      do_fb_stage != 0, fb_ptr, d_ctrl, elem);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_hllc(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
+                                            ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                            ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+                                            ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+                                            ENZO_GRAPH_PTR(enzo::ppm::PpmStepControl) d_ctrl,
+                                            std::int32_t ng, std::int32_t ntiles,
+                                            std::uint64_t total_cells, std::int32_t dir,
+                                            std::int32_t prune0, std::int32_t prune1,
+                                            std::int32_t do_fb_stage) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 128, g, elem);
+  std::int32_t *fb_ptr = (do_fb_stage != 0) ? &d_ctrl->fb_flag : nullptr;
+  enzo::ppm::ppm_body_stage3_elem<enzo::ppm::kPpmRiemannHLLC>(
+      d_descs[g], *d_bsp, d_cw, d_ws, static_cast<std::size_t>(total_cells), dir, prune0, prune1,
+      do_fb_stage != 0, fb_ptr, d_ctrl, elem);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_general(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_PTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
+    std::int32_t do_fb_stage) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 128, g, elem);
+  std::int32_t *fb_ptr = (do_fb_stage != 0) ? &d_ctrl->fb_flag : nullptr;
+  enzo::ppm::ppm_body_stage3_elem<-1>(d_descs[g], *d_bsp, d_cw, d_ws,
+                                      static_cast<std::size_t>(total_cells), dir, prune0, prune1,
+                                      do_fb_stage != 0, fb_ptr, d_ctrl, elem);
+}
+
+// Stage 3b gating (Tier B+ hardware indirect dispatch on Intel Level Zero).
+ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_indirect(
+    ENZO_GRAPH_PTR(enzo::ppm::PpmStepControl) d_ctrl,
+    ENZO_GRAPH_PTR(enzo::ppm::graph_detail::IndirectGroupCountDev) d_gc, std::uint32_t ntiles) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const bool active = (d_ctrl->fb_flag != 0);
+  if (active) {
+    d_ctrl->fb_used = 1;
+  }
+  d_ctrl->fb_flag = 0;
+  d_gc->gx = active ? ntiles : 0u;
+  d_gc->gy = 1u;
+  d_gc->gz = 1u;
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+#if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040)
+// Stage 3b gating (Tier A CUDA 12.4+ hardware IF conditional node).
+ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_ctrl,
+                                                   unsigned long long cond_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const unsigned int active = (d_ctrl->fb_flag != 0) ? 1u : 0u;
+  if (active != 0u) {
+    d_ctrl->fb_used = 1;
+  }
+  d_ctrl->fb_flag = 0;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cond_handle), active);
+}
+#endif
+#endif
+
+// Stage 3b: Direct HLL fallback (invoked under Tier A IF or Tier B+ indirect dispatch).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage3b_fallback_direct(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 128, g, elem);
+  enzo::ppm::ppm_body_stage3b_fallback_elem(d_descs[g], *d_bsp, d_cw, d_ws,
+                                            static_cast<std::size_t>(total_cells), dir, prune0,
+                                            prune1, d_ctrl, elem);
+}
+
+// Stage 3b: Predicated HLL fallback (Tier B generic path when IF & indirect are absent).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage3b_fallback_predicated(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1) {
+  if (d_ctrl->fb_flag == 0) {
+    return;
+  }
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 128, g, elem);
+  enzo::ppm::ppm_body_stage3b_fallback_elem(d_descs[g], *d_bsp, d_cw, d_ws,
+                                            static_cast<std::size_t>(total_cells), dir, prune0,
+                                            prune1, d_ctrl, elem);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_clear_fb_flag(ENZO_GRAPH_PTR(enzo::ppm::PpmStepControl) d_ctrl) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  if (d_ctrl->fb_flag != 0) {
+    d_ctrl->fb_used = 1;
+    d_ctrl->fb_flag = 0;
+  }
+}
+
+// Stage 4: Passive-colour advection (uniform tiled general upwind/two-sided, plus non-uniform).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_unif(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_CPTR(Real) d_ws,
+    ENZO_GRAPH_PTR(Real) d_col_f, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
+    std::int32_t c0, std::int32_t nchunk) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 256, g, elem);
+  enzo::ppm::ppm_body_stage4_unif_elem<false>(d_descs[g], *d_bsp, d_cw, d_colnum, d_ws, d_col_f,
+                                              static_cast<std::size_t>(total_cells), dir, prune0,
+                                              prune1, c0, nchunk, d_ctrl, elem);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_general(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::size_t) d_offs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_CPTR(Real) d_ws,
+    ENZO_GRAPH_PTR(Real) d_col_f, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::uint64_t total_cells,
+    std::int32_t dir, std::int32_t c0, std::int32_t nchunk) {
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage4_general_cell(
+      d_descs, d_offs, ng, static_cast<std::size_t>(total_cells), d_cw, d_colnum, d_ws, d_col_f,
+      *d_bsp, d_ctrl, dir, c0, nchunk, static_cast<std::size_t>(idx));
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_multichunk_update(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::size_t) d_offs,
+    ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_CPTR(Real) d_col_f,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::uint64_t total_cells,
+    std::int32_t dir, std::int32_t prune0, std::int32_t prune1, std::int32_t c0,
+    std::int32_t nchunk) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
+  const std::uint64_t idx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                            static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (idx >= total_cells) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage4_multichunk_update_cell(
+      d_descs, d_offs, ng, static_cast<std::size_t>(total_cells), d_colnum, d_col_f, *d_bsp, dir,
+      prune0, prune1, c0, nchunk, static_cast<std::size_t>(idx));
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_multichunk_subface(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_colnum,
+    ENZO_GRAPH_CPTR(Real) d_col_f, ENZO_GRAPH_CPTR(enzo::ppm::PpmSubgridFaceDesc) d_sfd,
+    ENZO_GRAPH_CPTR(std::size_t) d_sfo, ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl,
+    std::int32_t n_sf, std::uint64_t n_fe, std::uint64_t total_cells, std::int32_t dir,
+    std::int32_t c0, std::int32_t nchunk) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
+  const std::uint64_t eidx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                 static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                             static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (eidx >= n_fe) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage4_multichunk_subface_elem(d_descs, d_colnum, d_col_f, d_sfd, d_sfo, n_sf,
+                                                     static_cast<std::size_t>(total_cells), dir, c0,
+                                                     nchunk, static_cast<std::size_t>(eidx));
+}
+
+// Stage 5: Conservative Eulerian update + gravity source + fused passive colours.
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage5(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_PTR(Real) d_ws,
+    ENZO_GRAPH_CPTR(Real) d_fused_col_f, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_PTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
+    std::int32_t is_last_pruned) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 128, g, elem);
+  enzo::ppm::ppm_body_stage5_elem(d_descs[g], *d_bsp, d_cw, d_colnum, d_ws, d_fused_col_f,
+                                  &d_ctrl->err_flag, d_ctrl, static_cast<std::size_t>(total_cells),
+                                  dir, prune0, prune1, is_last_pruned != 0, elem);
+}
+
+// Stage 6: Dual-energy synchronization (`pgas2d_dual`).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage6(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_CPTR(Real) d_ws, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t ng, std::int32_t ntiles,
+    std::uint64_t total_cells, std::int32_t dir, std::int32_t prune0, std::int32_t prune1,
+    std::int32_t is_last_pruned) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= ntiles) {
+    return;
+  }
+  std::int32_t g = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, ENZO_GRAPH_LID_X(), 256, g, elem);
+  enzo::ppm::ppm_body_stage6_elem(d_descs[g], *d_bsp, d_ws, static_cast<std::size_t>(total_cells),
+                                  dir, prune0, prune1, is_last_pruned != 0, elem);
+}
+
+// Stage 7: Subgrid boundary flux recording.
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage7_subface(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_colnum,
+    ENZO_GRAPH_CPTR(Real) d_ws, ENZO_GRAPH_CPTR(Real) d_fused_col_f,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSubgridFaceDesc) d_sfd, ENZO_GRAPH_CPTR(std::size_t) d_sfo,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmStepControl) d_ctrl, std::int32_t n_sf, std::uint64_t n_fe,
+    std::uint64_t total_cells, std::int32_t dir) {
+  if (d_ctrl != nullptr && d_ctrl->err_flag != 0) {
+    return;
+  }
+  const std::uint64_t eidx = static_cast<std::uint64_t>(ENZO_GRAPH_BID_X()) *
+                                 static_cast<std::uint64_t>(ENZO_GRAPH_BDIM_X()) +
+                             static_cast<std::uint64_t>(ENZO_GRAPH_LID_X());
+  if (eidx >= n_fe) {
+    return;
+  }
+  enzo::ppm::ppm_body_stage7_subface_elem(d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo,
+                                          *d_bsp, n_sf, static_cast<std::size_t>(total_cells), dir,
+                                          static_cast<std::size_t>(eidx));
+}
+
+#endif  // ENZO_GRAPH_KERNELS_PPM_IMPL_H_

@@ -20,18 +20,41 @@ namespace enzo::cooling {
 template <int kRank>
 inline Real rc_cloudy_interp_ranked(const RateCoolTableView &tv, const Real *data,
                                     const Real (&xs)[5]) noexcept {
-  int idx[kRank]{};
-  Real w[kRank]{};
-  for (int d = 0; d < kRank; ++d) {
+  CloudyCoords cc{};
+  auto eval_axis = [&](int d) noexcept -> CloudyAxisPair {
     if constexpr (kRank >= 5) {
       if (d == 3) {
-        rc_cloudy_axis_bisect(xs[d], tv.cl_par[d], tv.cl_dim[d], idx[d], w[d]);
-        continue;
+        return rc_cloudy_axis_bisect(xs[d], tv.cl_par[d], tv.cl_dim[d]);
       }
     }
-    rc_cloudy_axis(xs[d], tv.cl_par[d], tv.cl_dim[d], tv.cl_dpar[d], idx[d], w[d]);
+    return rc_cloudy_axis(xs[d], tv.cl_par[d], tv.cl_dim[d], tv.cl_dpar[d]);
+  };
+  {
+    const CloudyAxisPair p0 = eval_axis(0);
+    cc.i0 = p0.idx;
+    cc.w0 = p0.w;
   }
-  return rc_cloudy_eval_ranked<kRank>(tv, data, idx, w);
+  if constexpr (kRank >= 2) {
+    const CloudyAxisPair p1 = eval_axis(1);
+    cc.i1 = p1.idx;
+    cc.w1 = p1.w;
+  }
+  if constexpr (kRank >= 3) {
+    const CloudyAxisPair p2 = eval_axis(2);
+    cc.i2 = p2.idx;
+    cc.w2 = p2.w;
+  }
+  if constexpr (kRank >= 4) {
+    const CloudyAxisPair p3 = eval_axis(3);
+    cc.i3 = p3.idx;
+    cc.w3 = p3.w;
+  }
+  if constexpr (kRank >= 5) {
+    const CloudyAxisPair p4 = eval_axis(4);
+    cc.i4 = p4.idx;
+    cc.w4 = p4.w;
+  }
+  return rc_cloudy_eval_ranked<kRank>(tv, data, cc);
 }
 
 inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data, Real x0, Real x1,

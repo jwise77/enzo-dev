@@ -1335,6 +1335,139 @@ void TestDeferredRtZeroingAndCompaction() {
   std::printf("[PASS] Deferred RT field zeroing across slab growth/repack & compaction\n");
 }
 
+void TestRound2DevicePoolAndSeqlockSafety() {
+  // 1. C2: Seqlock concurrent require_on_device(kReadOnly) + populate-before-publish slab growth.
+  {
+    const std::size_t n_small = 128;
+    const std::size_t n_big = 512;
+    const std::size_t b_small = n_small * sizeof(Real);
+    const std::size_t b_big = n_big * sizeof(Real);
+    auto *h_buf = static_cast<Real *>(enzo::device_pool::alloc_host_slab(b_big));
+    REQUIRE(h_buf != nullptr);
+    for (std::size_t i = 0; i < n_big; ++i) {
+      h_buf[i] = static_cast<Real>(i + 10);
+    }
+
+    enzo::GridDeviceState st;
+    st.mark_host_allocated(enzo::target::FieldGroupIndex::kBaryons, h_buf, b_small);
+    void *d0 = st.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                                    enzo::target::AccessMode::kReadOnly, h_buf, b_small);
+    if (enzo::target::gpu_active()) {
+      REQUIRE(d0 != nullptr);
+      // Concurrent lock-free fast-path readers must all see the exact same pointer.
+      int bad_ptr = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+ : bad_ptr) num_threads(4)
+#endif
+      for (int t = 0; t < 32; ++t) {
+        void *p = st.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                                       enzo::target::AccessMode::kReadOnly, h_buf, b_small);
+        if (p != d0) {
+          bad_ptr += 1;
+        }
+      }
+      REQUIRE(bad_ptr == 0);
+
+      // Growing slab while kBothValid must populate [b_small, b_big) BEFORE publication.
+      void *d1 = st.require_on_device(enzo::target::FieldGroupIndex::kBaryons,
+                                      enzo::target::AccessMode::kReadOnly, h_buf, b_big);
+      REQUIRE(d1 != nullptr);
+      REQUIRE(st.device_bytes(enzo::target::FieldGroupIndex::kBaryons) >= b_big);
+      const Real *d_real = static_cast<const Real *>(d1);
+      const double err_sum = enzo::exec::parallel_reduce_sum(
+          static_cast<int>(n_big), 0.0, enzo::exec::ExecPolicy{true, 64, 0},
+          [d_real](int i) noexcept -> double {
+            return static_cast<double>(enzo::abs(d_real[i] - static_cast<Real>(i + 10)));
+          });
+      REQUIRE(err_sum == 0.0);
+    }
+    st.release_all();
+    enzo::device_pool::free_host_slab(h_buf, b_big);
+  }
+
+  // 2. C4: MappedDeviceErrorFlag zero-copy device write -> immediate host read_and_clear(),
+  //    plus ScopedDeferredGpuErrorWindow and flush_deferred_gpu_error_checks().
+  {
+    enzo::device_pool::MappedDeviceErrorFlag flag;
+    const int dev = enzo::target::target_device();
+    flag.ensure(dev);
+    REQUIRE(flag.device_ptr() != nullptr);
+    REQUIRE(flag.read_and_clear() == 0);
+    std::int32_t *d_err = flag.device_ptr();
+    enzo::exec::parallel_for_1d(1, enzo::exec::ExecPolicy{true, 1, 0},
+                                [d_err](std::int64_t) noexcept { d_err[0] = 42; });
+    REQUIRE(flag.read_and_clear() == 42);
+    REQUIRE(flag.read_and_clear() == 0);
+    flag.release();
+    REQUIRE(flag.device_ptr() == nullptr);
+
+    REQUIRE(!enzo::device_pool::in_deferred_gpu_error_window());
+    {
+      enzo::device_pool::ScopedDeferredGpuErrorWindow win;
+      REQUIRE(enzo::device_pool::in_deferred_gpu_error_window());
+    }
+    REQUIRE(!enzo::device_pool::in_deferred_gpu_error_window());
+
+    static int s_test_flush_hits = 0;
+    s_test_flush_hits = 0;
+    enzo::device_pool::register_deferred_gpu_error_flusher([]() { ++s_test_flush_hits; });
+    enzo::device_pool::flush_deferred_gpu_error_checks();
+    REQUIRE(s_test_flush_hits == 1);
+  }
+
+  // 3. C5: Per-level epoch generations + scratch-grid destructor guard vs. hierarchy grid.
+  {
+    const std::uint64_t g0_a = enzo::device_pool::level_epoch_cache_generation(0);
+    const std::uint64_t g2_a = enzo::device_pool::level_epoch_cache_generation(2);
+    const std::uint64_t g3_a = enzo::device_pool::level_epoch_cache_generation(3);
+    enzo::device_pool::invalidate_level_epoch_caches(3);
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(0) == g0_a);
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(2) == g2_a);
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(3) > g3_a);
+
+    // Ephemeral scratch particle-bucket grid (ID==0, dim==1, 0 fields) must NOT bump caches.
+    const std::uint64_t g0_b = enzo::device_pool::level_epoch_cache_generation(0);
+    {
+      grid scratch_bucket;
+    }
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(0) == g0_b);
+
+    // Real hierarchy grid at level 2 must bump levels >= 1 without invalidating level 0.
+    const std::uint64_t g0_c = enzo::device_pool::level_epoch_cache_generation(0);
+    const std::uint64_t g1_c = enzo::device_pool::level_epoch_cache_generation(1);
+    const std::uint64_t g2_c = enzo::device_pool::level_epoch_cache_generation(2);
+    {
+      grid hier_g;
+      hier_g.SetLevel(2);
+      hier_g.SetGridID(17);
+    }
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(0) == g0_c);
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(1) > g1_c);
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(2) > g2_c);
+  }
+
+  // 4. C7: VRAM cache evictor hooks, per-level eviction, and VRAM budget helpers.
+  {
+    static int s_evict_all_hits = 0;
+    static int s_evict_lvl_min = -1;
+    s_evict_all_hits = 0;
+    s_evict_lvl_min = -1;
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept { ++s_evict_all_hits; });
+    enzo::device_pool::register_vram_cache_level_evictor(
+        [](int ml) noexcept { s_evict_lvl_min = ml; });
+    enzo::device_pool::evict_registered_vram_caches();
+    REQUIRE(s_evict_all_hits == 1);
+    enzo::device_pool::evict_registered_vram_caches_from_level(4);
+    REQUIRE(s_evict_lvl_min == 4);
+    const std::size_t b = enzo::device_pool::vram_cache_budget_bytes(0.03, 64ull * 1024u * 1024u);
+    REQUIRE(b <= 64ull * 1024u * 1024u);
+    const int slots = enzo::device_pool::vram_cache_max_slots(32);
+    REQUIRE(slots >= 1 && slots <= 32);
+  }
+
+  std::printf("[PASS] Round 2 seqlock, MappedDeviceErrorFlag, per-level epoch, & VRAM evictors\n");
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -1363,6 +1496,7 @@ int main(int argc, char *argv[]) {
     TestSlabCapacityGrowthTailResidency();
     TestPoolHysteresisAndConcurrentShards();
     TestDeferredRtZeroingAndCompaction();
+    TestRound2DevicePoolAndSeqlockSafety();
     std::printf(
         "test_omp_target_pool_residency PASSED (offload_compiled=%d, num_devices=%d, usm=%d)\n",
         enzo::target::offload_compiled() ? 1 : 0, enzo::target::num_devices(),

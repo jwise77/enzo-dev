@@ -16,6 +16,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -366,13 +367,57 @@ int grid::SolveForPotential(int level, FLOAT PotentialTime) {
  *   Uses thread_local host staging buffers and packed device slabs to avoid per-grid device
  *   allocations. Requires 3D grids and OpenMP GPU offload without GRAVITY_4S/GRAVITY_6S.
  */
-int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int level,
-                                          FLOAT PotentialTime, [[maybe_unused]] int NumIterations,
-                                          [[maybe_unused]] const void *pot_dests,
-                                          [[maybe_unused]] int num_pot_dests,
-                                          [[maybe_unused]] const void *pot_overlaps,
-                                          [[maybe_unused]] int num_pot_overlaps,
-                                          [[maybe_unused]] int max_pot_shell) {
+namespace {
+
+struct PreSolvedLevelPotRecord {
+  bool valid = false;
+  std::uint64_t cache_gen = 0;
+  FLOAT eval_time = FLOAT(0.0);
+  std::vector<std::pair<grid *, std::uint64_t>> sorted_grids;
+};
+
+PreSolvedLevelPotRecord g_presolved_pot[MAX_DEPTH_OF_HIERARCHY];
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+struct LevelRhsSlabCache {
+  void *d_slab = nullptr;
+  std::size_t bytes = 0;
+  int dev = -1;
+};
+
+LevelRhsSlabCache g_level_rhs_cache[MAX_DEPTH_OF_HIERARCHY];
+bool g_level_rhs_evictor_registered = false;
+
+void evict_level_rhs_slab_cache_from_level(int min_level) noexcept {
+  const int start_l = std::max(0, min_level);
+  for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (g_level_rhs_cache[l].d_slab != nullptr) {
+      enzo::device_pool::free_device_slab(g_level_rhs_cache[l].d_slab, g_level_rhs_cache[l].bytes);
+      g_level_rhs_cache[l].d_slab = nullptr;
+      g_level_rhs_cache[l].bytes = 0;
+      g_level_rhs_cache[l].dev = -1;
+    }
+  }
+}
+
+void ensure_level_rhs_evictor_registered() {
+  if (!g_level_rhs_evictor_registered) {
+    g_level_rhs_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor(
+        []() noexcept { evict_level_rhs_slab_cache_from_level(0); });
+    enzo::device_pool::register_vram_cache_level_evictor(&evict_level_rhs_slab_cache_from_level);
+  }
+}
+#endif
+
+int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int level,
+                                        FLOAT PotentialTime, [[maybe_unused]] int NumIterations,
+                                        [[maybe_unused]] const void *pot_dests,
+                                        [[maybe_unused]] int num_pot_dests,
+                                        [[maybe_unused]] const void *pot_overlaps,
+                                        [[maybe_unused]] int num_pot_overlaps,
+                                        [[maybe_unused]] int max_pot_shell,
+                                        [[maybe_unused]] bool skip_final_shell_copy) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   // Step 1: Collect local 3D grids and stage per-grid RHS constants and aligned offsets.
   if (enzo::target::gpu_active() && NumberOfGrids >= 1 && NumIterations >= 1) {
@@ -392,30 +437,41 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
     tols.reserve(static_cast<std::size_t>(NumberOfGrids));
     dims_vec.reserve(static_cast<std::size_t>(NumberOfGrids));
 
-    // Compute time-centered a(t) and Poisson RHS scaling for each local 3D patch.
+    // Compute time-centered a(t) (cached per unique ptime) and Poisson RHS scaling.
     std::size_t total_rhs_elems = 0;
+    bool have_a = false;
+    FLOAT cached_ptime = FLOAT(0.0);
+    FLOAT cached_a = FLOAT(1.0);
     for (int g = 0; g < NumberOfGrids; g++) {
       grid *cur = Grids[g];
-      if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL)
+      if (MyProcessorNumber != cur->ReturnProcessorNumber() ||
+          cur->GetGravitatingMassFieldHost() == NULL)
         continue;
-      if (cur->GridRank != 3) {
+      if (cur->GetGridRank() != 3) {
         for (int gg = 0; gg < NumberOfGrids; gg++)
           if (Grids[gg]->SolveForPotential(level, PotentialTime) == FAIL)
             return FAIL;
         return SUCCESS;
       }
-      FLOAT ptime = (PotentialTime < 0) ? (cur->Time + 0.5 * cur->dtFixed) : PotentialTime;
-      FLOAT a = 1, dadt;
+      FLOAT ptime =
+          (PotentialTime < 0) ? (cur->ReturnTime() + 0.5 * cur->ReturnTimeStep()) : PotentialTime;
+      FLOAT a = 1;
       if (ComovingCoordinates) {
-        if (CosmologyComputeExpansionFactor(ptime, &a, &dadt) == FAIL) {
-          ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+        if (!have_a || ptime != cached_ptime) {
+          FLOAT dadt;
+          if (CosmologyComputeExpansionFactor(ptime, &cached_a, &dadt) == FAIL) {
+            ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
+          }
+          cached_ptime = ptime;
+          have_a = true;
         }
+        a = cached_a;
       }
       int sz = 1;
       Real inv_vol = 1;
       std::array<int, MAX_DIMENSION> gd{};
       for (int d = 0; d < 3; d++) {
-        gd[static_cast<std::size_t>(d)] = cur->GravitatingMassFieldDimension[d];
+        gd[static_cast<std::size_t>(d)] = cur->ReturnGravitatingMassFieldDimension(d);
         sz *= gd[static_cast<std::size_t>(d)];
         inv_vol *= (gd[static_cast<std::size_t>(d)] - 1);
       }
@@ -423,14 +479,17 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
       active_grids.push_back(cur);
       sizes.push_back(sz);
       constants.push_back(GravitationalConstant * inv_vol *
-                          enzo::pow(cur->GravitatingMassFieldCellSize, 2) / a);
+                          enzo::pow(cur->ReturnGravitatingMassFieldCellSize(), 2) / a);
       tols.push_back(tol_dim);
       dims_vec.push_back(gd);
       total_rhs_elems +=
           enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
-    // Step 2: Allocate one aligned device slab for all RHS arrays and scale descriptors.
+    // Step 2: Acquire one aligned device slab for all RHS arrays and scale descriptors.
+    // For persistent GPU multigrid, cache the RHS device slab per AMR level so repeated
+    // substeps within the same RebuildHierarchy epoch reuse identical d_RHS_in[] addresses
+    // and hit MultigridSolverPersistentDevice's VRAM descriptor/pyramid cache with 0 H2D.
     const int nb = static_cast<int>(active_grids.size());
     if (nb == 0)
       return SUCCESS;
@@ -442,8 +501,32 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
     const std::size_t slot_bytes =
         use_persistent ? 0 : enzo::target::align_up_bytes(slot_raw_bytes);
     const std::size_t total_slab_bytes = rhs_data_bytes + slot_bytes;
-    auto *d_slab_raw =
-        static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
+    const std::size_t rhs_cache_budget =
+        enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(512) * 1024u * 1024u);
+    const bool use_cached_rhs_slab =
+        (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
+         total_slab_bytes <= rhs_cache_budget);
+    std::uint8_t *d_slab_raw = nullptr;
+    if (use_cached_rhs_slab) {
+      ensure_level_rhs_evictor_registered();
+      const int dev = enzo::target::target_device();
+      LevelRhsSlabCache &rc = g_level_rhs_cache[level];
+      if (rc.d_slab != nullptr && (rc.bytes != total_slab_bytes || rc.dev != dev)) {
+        enzo::device_pool::free_device_slab(rc.d_slab, rc.bytes);
+        rc.d_slab = nullptr;
+        rc.bytes = 0;
+        rc.dev = -1;
+      }
+      if (rc.d_slab == nullptr) {
+        rc.d_slab = enzo::device_pool::alloc_device_slab(total_slab_bytes);
+        rc.bytes = total_slab_bytes;
+        rc.dev = dev;
+      }
+      d_slab_raw = static_cast<std::uint8_t *>(rc.d_slab);
+    } else {
+      d_slab_raw =
+          static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(total_slab_bytes));
+    }
     Real *d_rhs_all = reinterpret_cast<Real *>(d_slab_raw);
 
     thread_local std::vector<enzo::grav::MGRhsScaleDesc> scale_slots;
@@ -487,7 +570,8 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
           MAX_ITERATION, NumIterations, scale_slots.data(),
           static_cast<const enzo::grav::PotDestDesc *>(pot_dests), num_pot_dests,
           static_cast<const enzo::grav::PotOverlapDesc *>(pot_overlaps), num_pot_overlaps,
-          max_pot_shell, nullptr, nullptr);
+          max_pot_shell, nullptr, nullptr, nullptr, nullptr, nullptr, skip_final_shell_copy,
+          use_cached_rhs_slab ? level : -1);
     } else {
       if (max_sz > 0) {
         auto *d_slots = reinterpret_cast<enzo::grav::MGRhsScaleDesc *>(d_slab_raw + rhs_data_bytes);
@@ -515,8 +599,10 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
           reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
           MAX_ITERATION);
     }
-    // Step 4: Free temporary device RHS slab and verify batch solver status.
-    enzo::device_pool::free_device_slab(d_slab_raw, total_slab_bytes);
+    // Step 4: Free temporary device RHS slab (unless cached per level) and verify status.
+    if (!use_cached_rhs_slab) {
+      enzo::device_pool::free_device_slab(d_slab_raw, total_slab_bytes);
+    }
     if (ret == FAIL) {
       ENZO_FAIL("Error in MultigridSolverBatchDevice.\n");
     }
@@ -526,7 +612,85 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
   return grid::SolveForPotentialBatch(Grids, NumberOfGrids, level, PotentialTime);
 }
 
+}  // namespace
+
+int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int level,
+                                          FLOAT PotentialTime, int NumIterations,
+                                          const void *pot_dests, int num_pot_dests,
+                                          const void *pot_overlaps, int num_pot_overlaps,
+                                          int max_pot_shell) {
+  return SolveForPotentialIterativeBatchImpl(Grids, NumberOfGrids, level, PotentialTime,
+                                             NumIterations, pot_dests, num_pot_dests, pot_overlaps,
+                                             num_pot_overlaps, max_pot_shell,
+                                             /*skip_final_shell_copy=*/false);
+}
+
 namespace enzo::grav {
+
+int SolveForPotentialIterativeBatchFusedFinal(grid *Grids[], int NumberOfGrids, int level,
+                                              FLOAT PotentialTime, int NumIterations,
+                                              const PotDestDesc *pot_dests, int num_pot_dests,
+                                              const PotOverlapDesc *pot_overlaps,
+                                              int num_pot_overlaps, int max_pot_shell) {
+  return SolveForPotentialIterativeBatchImpl(Grids, NumberOfGrids, level, PotentialTime,
+                                             NumIterations, pot_dests, num_pot_dests, pot_overlaps,
+                                             num_pot_overlaps, max_pot_shell,
+                                             /*skip_final_shell_copy=*/true);
+}
+
+void RecordPreSolvedLevelPotential(int level, FLOAT eval_time, grid *const *grids, int num_grids) {
+  if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY || grids == nullptr || num_grids <= 0) {
+    return;
+  }
+  PreSolvedLevelPotRecord &rec = g_presolved_pot[level];
+  rec.cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  rec.eval_time = eval_time;
+  rec.sorted_grids.resize(static_cast<std::size_t>(num_grids));
+  for (int i = 0; i < num_grids; ++i) {
+    rec.sorted_grids[static_cast<std::size_t>(i)] = {
+        grids[i], (grids[i] != nullptr) ? grids[i]->GetGridInstanceID() : 0u};
+  }
+  std::sort(rec.sorted_grids.begin(), rec.sorted_grids.end());
+  rec.valid = true;
+}
+
+void ClearPreSolvedLevelPotential(int level) noexcept {
+  if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+    g_presolved_pot[level].valid = false;
+  }
+}
+
+bool ConsumePreSolvedLevelPotential(int level, grid *const *grids, int num_grids) {
+  if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
+    return false;
+  }
+  PreSolvedLevelPotRecord &rec = g_presolved_pot[level];
+  const bool was_valid = rec.valid;
+  rec.valid = false;
+  if (!was_valid || rec.cache_gen != enzo::device_pool::level_epoch_cache_generation(level) ||
+      grids == nullptr || num_grids <= 0 ||
+      rec.sorted_grids.size() != static_cast<std::size_t>(num_grids)) {
+    return false;
+  }
+  for (int i = 0; i < num_grids; ++i) {
+    grid *g = grids[i];
+    if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+        g->ReturnTime() + FLOAT(0.5) * g->ReturnTimeStep() != rec.eval_time) {
+      return false;
+    }
+    if (g->GetGravitatingMassFieldHost() != NULL &&
+        !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kPotential)) {
+      return false;
+    }
+  }
+  thread_local std::vector<std::pair<grid *, std::uint64_t>> probe;
+  probe.resize(static_cast<std::size_t>(num_grids));
+  for (int i = 0; i < num_grids; ++i) {
+    probe[static_cast<std::size_t>(i)] = {grids[i], grids[i]->GetGridInstanceID()};
+  }
+  std::sort(probe.begin(), probe.end());
+  return (probe == rec.sorted_grids);
+}
 
 /*
  * Purpose:

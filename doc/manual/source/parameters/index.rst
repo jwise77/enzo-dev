@@ -1695,6 +1695,21 @@ General Hydrodynamics Parameters
     solver will fallback to the HLL Riemann solver that is more
     diffusive only for the failing cell.  Only active when using the
     HLLC or TwoShock Riemann solver.  Default: OFF.
+``UseGpuGraphs`` (external)
+    Enables vendor-neutral GPU command graphs (NVIDIA CUDA Graphs, Intel
+    Level Zero command lists, or AMD HIP Graphs) for supported GPU
+    offload solvers (3D ``PPM_DirectEuler`` hydrodynamics, iterative
+    multigrid self-gravity, and Moray adaptive ray-tracing wavefront
+    loops) when compiled with ``ENZO_OMP_OFFLOAD=ON`` and
+    ``ENZO_GPU_GRAPHS=ON|AUTO``. Can also be enabled without modifying
+    parameter files by setting ``ENZO_USE_GPU_GRAPHS=1`` in the
+    environment. Ignored on CPU-only builds or when no GPU graph backend
+    is active.
+
+    * ``0``: Disabled (default; use standard OpenMP target offload).
+    * ``1``: Enabled (cache and replay per-topology GPU command graphs).
+
+    Default: 0
 ``RiemannLowMachFix`` (external; only if ``HydroMethod`` is 3 with ``RiemannSolver`` = 4 or ``HydroMethod`` is 4 with ``RiemannSolver`` = 6)
     Controls opt-in low-Mach pressure-jump dissipation scaling for the
     Runge-Kutta HLLC (``LM-HLLC``) and HLLD (``LHLLD``) Riemann solvers,

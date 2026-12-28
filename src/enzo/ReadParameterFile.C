@@ -26,6 +26,7 @@
 #include <vector>
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "graph/GpuGraphBackend.h"
 #include "EnzoChemicalRegistry.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
@@ -1042,6 +1043,10 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "RiemannSolver", RiemannSolver);
   ret += enzo::read_param(line, "RiemannSolverFallback", RiemannSolverFallback);
   ret += enzo::read_param(line, "ConservativeReconstruction", ConservativeReconstruction);
+  if (enzo::read_param(line, "UseGpuGraphs", UseGpuGraphs) == 1) {
+    enzo::graph::set_runtime_enabled(UseGpuGraphs != 0 ? 1 : 0);
+    ret++;
+  }
   if (enzo::read_param(line, "PositiveReconstruction", legacy_pos_recon) == 1) {
     deprecations.record(enzo::hydro::DeprecatedParamId::kPositiveReconstruction);
     ret++;

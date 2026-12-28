@@ -36,9 +36,7 @@ int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], in
       FluxCorrection && enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
                             Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
   if (batched_add) {
-#ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
-#endif
+    // Device-only flux slabs free cleanly in a single pass without 8-thread pool mutex contention.
     for (int g = 0; g < NumberOfGrids; g++) {
       if (MyProcessorNumber == Grids[g]->GridData->ReturnProcessorNumber()) {
         for (int sg = 0; sg < NumberOfSubgrids[g]; sg++) {

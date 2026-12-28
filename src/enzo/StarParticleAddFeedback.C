@@ -105,6 +105,29 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   const Real RootCellWidth = static_cast<Real>(1.0) / static_cast<Real>(MetaData->TopGridDims[0]);
   const Real dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
 
+  // POD pre-filter before hydrating Star objects: skip GetUnits and LocalCandidateState
+  // allocations completely on idle subcycles when no local star needs feedback or NormalStar
+  // mass-loss updates.
+  const bool need_mbh_recal = (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0);
+  const auto &recs = table.records();
+  auto rec_needs_hydration = [&](const enzo::particles::StarRecordPOD &rec) noexcept -> bool {
+    const int fb = rec.feedback_flag;
+    return (rec.type == NormalStar && rec.level == level) ||
+           enzo::star::IsMultiElementStarFeedbackFlag(fb) || fb == MBH_THERMAL || fb == MBH_JETS ||
+           (fb != NO_FEEDBACK && !(fb == STROEMGREN && RadiativeTransfer));
+  };
+  bool any_local_candidate = false;
+  for (int i = 0; i < nloc; ++i) {
+    if (rec_needs_hydration(recs[static_cast<std::size_t>(i)])) {
+      any_local_candidate = true;
+      break;
+    }
+  }
+  if (!any_local_candidate && NumberOfProcessors == 1 && !need_mbh_recal) {
+    LCAPERF_STOP("StarParticleAddFeedback");
+    return SUCCESS;
+  }
+
   // Evaluate eligibility BEFORE building HierarchyAABBIndex so steps with no active
   // feedback stars (the common case) skip walking all hierarchy grids.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
@@ -143,6 +166,9 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 
   // Step 1: Scan local star records, update NormalStar mass loss, and evaluate eligibility.
   for (int i = 0; i < nloc; ++i) {
+    if (!rec_needs_hydration(recs[static_cast<std::size_t>(i)])) {
+      continue;
+    }
     LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
     st.rec_idx = i;
     table.record_to_star(i, st.star);
@@ -218,7 +244,6 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
       break;
     }
   }
-  const bool need_mbh_recal = (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0);
   int loc_fb_flags[3] = {any_eligible ? 1 : 0, shell_search_slots.empty() ? 0 : 1,
                          any_summary_risk ? 1 : 0};
   int glb_fb_flags[3] = {loc_fb_flags[0], loc_fb_flags[1], loc_fb_flags[2]};

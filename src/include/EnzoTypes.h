@@ -1,10 +1,14 @@
 #ifndef ENZO_INCLUDE_ENZO_TYPES_H_
 #define ENZO_INCLUDE_ENZO_TYPES_H_
 
+#if defined(ENZO_GPU_GRAPH_DEVICE)
+#include "EnzoGraphDeviceStd.h"
+#else
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
+#endif
 
 #include "EnzoCompilerAttributes.h"
 
@@ -58,6 +62,7 @@ static_assert(sizeof(Coord) >= sizeof(Real),
               "Coordinate precision (ENZO_PARTICLES) must be >= baryon precision (ENZO_PRECISION)");
 
 // --- Precision-appropriate numerical tolerances ---
+#if !(defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4))
 template <typename T>
 inline constexpr T tolerance = T(0);
 template <>
@@ -66,8 +71,9 @@ template <>
 inline constexpr double tolerance<double> = 1e-12;
 template <>
 inline constexpr long double tolerance<long double> = 1e-16L;
+#endif
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_GPU_GRAPH_DEVICE)
 #if _OPENMP >= 202011
 #pragma omp begin declare target
 #else
@@ -92,7 +98,10 @@ inline constexpr Coord coord_epsilon = 1e-12;
 // Uses `__builtin_bit_cast` on 32-bit float and 64-bit double exponent masks; falls back to
 // `static_cast<double>` for wider `long double`.
 template <typename T>
-inline bool is_finite_bits(T val) noexcept {
+#if defined(__CUDACC__) || defined(__HIP__)
+__host__ __device__
+#endif
+    inline bool is_finite_bits(T val) noexcept {
   if constexpr (sizeof(T) == 4) {
     const std::uint32_t bits = __builtin_bit_cast(std::uint32_t, val);
     return (bits & 0x7F800000u) != 0x7F800000u;
@@ -105,10 +114,17 @@ inline bool is_finite_bits(T val) noexcept {
     return (bits & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
   }
 }
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_GPU_GRAPH_DEVICE)
 #pragma omp end declare target
 #endif
 
 }  // namespace enzo
+
+#if defined(ENZO_GPU_GRAPH_DEVICE)
+using Real = enzo::Real;
+using Coord = enzo::Coord;
+using FLOAT = enzo::Coord;
+using PINT = enzo::ParticleID;
+#endif
 
 #endif  // ENZO_INCLUDE_ENZO_TYPES_H_

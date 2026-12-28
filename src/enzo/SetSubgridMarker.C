@@ -122,10 +122,16 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   char *UpdateMask[MAX_DEPTH_OF_HIERARCHY];
 
   // Step 1: Build per-level grid lookup arrays and reset root-level markers.
+  // On single-rank runs (NumberOfProcessors == 1), parent grids are always local so
+  // SubgridMarkerPostParallelGZ never runs and coarser levels (< StartLevel) are never read.
+
+  StartLevel = enzo::max(level, 0);
+  const int gen_start = (NumberOfProcessors == 1) ? StartLevel : 0;
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+    Grids[i] = NULL;
     UpdateMask[i] = NULL;
-    if (LevelArray[i] != NULL)
+    if (i >= gen_start && LevelArray[i] != NULL)
       NumberOfGrids[i] = GenerateGridArray(LevelArray, i, &Grids[i]);
     else
       NumberOfGrids[i] = 0;
@@ -140,8 +146,6 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     for (int g0 = 0; g0 < n0; g0++)
       Grids[0][g0]->GridData->SetSubgridMarkerFromSubgrid(NULL);
   }
-
-  StartLevel = enzo::max(level, 0);
 
   // Step 2: Build update masks (restrict to RT-replicated grids if requested).
 
@@ -356,7 +360,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   // Step 4: Free temporary arrays and invalidate device SubgridMarker cache.
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
-    if (LevelArray[i] != NULL)
+    if (Grids[i] != NULL)
       delete[] Grids[i];
     if (UpdateMask[i] != NULL)
       delete[] UpdateMask[i];

@@ -40,6 +40,7 @@ void auto_show_config(FILE *fp) {
    fprintf (fp,\"   CONFIG_OMP_TARGET_BACKEND  [ENZO_OMP_TARGET_BACKEND]      : ${ENZO_OMP_TARGET_BACKEND}\\n\");
    fprintf (fp,\"   CONFIG_OMP_TARGET_ARCH  [ENZO_OMP_TARGET_ARCH]            : ${ENZO_OMP_TARGET_ARCH}\\n\");
    fprintf (fp,\"   CONFIG_OMP_UNIFIED_MEMORY  [ENZO_OMP_UNIFIED_MEMORY]      : ${ENZO_OMP_UNIFIED_MEMORY}\\n\");
+   fprintf (fp,\"   CONFIG_GPU_GRAPHS  [ENZO_GPU_GRAPHS / backend]            : ${ENZO_GPU_GRAPHS} (${ENZO_GPU_GRAPH_BACKEND})\\n\");
    fprintf (fp,\"\\n\");
 }
 "

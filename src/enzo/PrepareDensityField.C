@@ -1260,22 +1260,29 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
 
   int iterate;
   if (level > 0) {
+    enzo::grav::ClearPreSolvedLevelPotential(level);
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_POT, level);
     LCAPERF_START("SolveForPotential");
     TIMER_START("SolveForPotential");
-    /* Order local grids by descending active size and choose outer/inner threads. */
-    std::vector<int> local_pot_grids;
-    local_pot_grids.reserve(NumberOfGrids);
+    /* Order local grids by descending active size and choose outer/inner threads.
+       On 3D GPU runs, MultigridSolverPersistentDevice sorts patches internally, so
+       reuse thread_local staging vectors and skip host sorting and CPU partitioning. */
+    const bool gpu_3d_pot_fast = (use_gpu_pdf && MetaData->TopGridRank == 3);
+    static thread_local std::vector<int> local_pot_grids;
+    local_pot_grids.clear();
+    local_pot_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
     double pot_total_work = 0.0;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         local_pot_grids.push_back(grid1);
-        double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
-        pot_total_work += w;
+        if (!gpu_3d_pot_fast) {
+          double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
+          pot_total_work += w;
+        }
       }
     }
     const int nloc_pot = static_cast<int>(local_pot_grids.size());
-    if (nloc_pot > 1) {
+    if (!gpu_3d_pot_fast && nloc_pot > 1) {
       std::sort(local_pot_grids.begin(), local_pot_grids.end(), [&](int a, int b) {
         return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
       });
@@ -1287,28 +1294,31 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     const int pot_max_t = static_cast<int>(enzo_omp::max_threads());
     std::vector<int> heavy_pot_grids;
     std::vector<int> light_pot_grids;
-    heavy_pot_grids.reserve(nloc_pot);
-    light_pot_grids.reserve(nloc_pot);
-    const double pot_heavy_thresh = (pot_max_t > 1) ? (pot_total_work * 0.45) : 1.0e30;
-    for (int idx = 0; idx < nloc_pot; idx++) {
-      int g1 = local_pot_grids[idx];
-      double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
-      if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 65536.0 && w > pot_heavy_thresh))) {
-        heavy_pot_grids.push_back(g1);
-      } else {
-        light_pot_grids.push_back(g1);
+    if (!gpu_3d_pot_fast) {
+      heavy_pot_grids.reserve(nloc_pot);
+      light_pot_grids.reserve(nloc_pot);
+      const double pot_heavy_thresh = (pot_max_t > 1) ? (pot_total_work * 0.45) : 1.0e30;
+      for (int idx = 0; idx < nloc_pot; idx++) {
+        int g1 = local_pot_grids[idx];
+        double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+        if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 65536.0 && w > pot_heavy_thresh))) {
+          heavy_pot_grids.push_back(g1);
+        } else {
+          light_pot_grids.push_back(g1);
+        }
       }
     }
     CopyPotentialFieldAverage = 1;
     // On CPU, MultigridSolverBatch incurs 16 OpenMP barriers per V-cycle; only use it when
     // nloc_pot == 2 with large total work (>= 131072 cells) where outer parallelism would leave
     // most threads idle. For nloc_pot >= 3, outer-grid parallel fused RB-GS has 0 inner barriers.
-    const bool use_pot_batch = (use_gpu_pdf && nloc_pot >= 1 && MetaData->TopGridRank == 3) ||
+    const bool use_pot_batch = (gpu_3d_pot_fast && nloc_pot >= 1) ||
                                (pot_max_t > 2 && nloc_pot == 2 && pot_total_work >= 131072.0 &&
                                 MetaData->TopGridRank == 3);
-    std::vector<grid *> batch_pot_ptrs;
+    static thread_local std::vector<grid *> batch_pot_ptrs;
+    batch_pot_ptrs.clear();
     if (use_pot_batch) {
-      batch_pot_ptrs.reserve(nloc_pot);
+      batch_pot_ptrs.reserve(static_cast<std::size_t>(nloc_pot));
       for (int idx = 0; idx < nloc_pot; idx++)
         batch_pot_ptrs.push_back(Grids[local_pot_grids[idx]]->GridData);
     }
@@ -1336,13 +1346,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           }
         }
       }
-      if (use_host_pot_plan) {
-        pot_plan_ptr = &enzo::grav::GetCachedHostLevelPotentialExchangePlan(
-            level, Grids, NumberOfGrids, SiblingList, MetaData);
-      } else {
-        enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
-                                                    local_gpu_pot_plan, true);
-      }
+      pot_plan_ptr = &enzo::grav::GetCachedLevelPotentialExchangePlan(
+          level, Grids, NumberOfGrids, SiblingList, MetaData, use_gpu_pot_plan);
     }
     enzo::grav::LevelPotentialExchangePlan &pot_plan = *pot_plan_ptr;
     const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&
@@ -1350,14 +1355,33 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     if (use_fused_pot_iters) {
       /* Zero cross-rank potential cuts on this level and persistent all-SM GPU
          multigrid is available: execute all PotentialIterations (fused RhsScale +
-         V-cycles + outer-shell CopyPotentialField) inside a single GPU launch. */
+         V-cycles + outer-shell CopyPotentialField) inside a single GPU launch.
+         When called at mid-step (When == 0.5) on an unclamped gravity level without
+         CopyGravPotential, also fuse ComputeLevelGravity's final post-exchange solve
+         as iteration PotentialIterations (skipping the final shell copy) so EL_Grav
+         reuses the already-converged device potential with zero extra RHS/launch. */
       if (nloc_pot > 0) {
-        if (grid::SolveForPotentialIterativeBatch(
-                batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations,
-                pot_plan.local_dests.data(), static_cast<int>(pot_plan.local_dests.size()),
-                pot_plan.local_overlaps.data(), static_cast<int>(pot_plan.local_overlaps.size()),
-                pot_plan.max_local_shell) == FAIL) {
-          ENZO_FAIL("Error in grid::SolveForPotentialIterativeBatch.\n");
+        const bool fuse_final_grav_solve =
+            (!CopyGravPotential && ctx.When == FLOAT(0.5) && ctx.level == ctx.reallevel &&
+             level <= MaximumGravityRefinementLevel);
+        if (fuse_final_grav_solve) {
+          if (enzo::grav::SolveForPotentialIterativeBatchFusedFinal(
+                  batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations + 1,
+                  pot_plan.local_dests.data(), static_cast<int>(pot_plan.local_dests.size()),
+                  pot_plan.local_overlaps.data(), static_cast<int>(pot_plan.local_overlaps.size()),
+                  pot_plan.max_local_shell) == FAIL) {
+            ENZO_FAIL("Error in enzo::grav::SolveForPotentialIterativeBatchFusedFinal.\n");
+          }
+          enzo::grav::RecordPreSolvedLevelPotential(level, EvaluateTime, batch_pot_ptrs.data(),
+                                                    nloc_pot);
+        } else {
+          if (grid::SolveForPotentialIterativeBatch(
+                  batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations,
+                  pot_plan.local_dests.data(), static_cast<int>(pot_plan.local_dests.size()),
+                  pot_plan.local_overlaps.data(), static_cast<int>(pot_plan.local_overlaps.size()),
+                  pot_plan.max_local_shell) == FAIL) {
+            ENZO_FAIL("Error in grid::SolveForPotentialIterativeBatch.\n");
+          }
         }
         if (CopyGravPotential) {
           for (int idx = 0; idx < nloc_pot; idx++)

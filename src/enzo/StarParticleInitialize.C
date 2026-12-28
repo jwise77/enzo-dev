@@ -20,7 +20,9 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
+#include "StarTypeDescriptors.h"
 #include "EnzoChemicalRegistry.h"
+#include "phys_constants.h"
 #include "Star.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankStarChemicalTable.h"
@@ -30,6 +32,8 @@
 #include "star/PopIIINSMPhysics.h"
 #include "star/StellarYieldTables.h"
 
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 int StarParticlePopIII_IMFInitialize(void);
 int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]);
 int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData = nullptr);
@@ -168,17 +172,72 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   // mid-step births cleanly.
   RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
 
-  /* Update feedback flags locally on RankStarTable and mirror any changed state in O(1). */
+  /* Update feedback flags locally on RankStarTable and mirror any changed state in O(1).
+     Hoist GetUnits once for TimeNow and fast-path classic POD star types without hydrating
+     full Star objects on every subcycle. */
   bool local_flag_changed = false;
   const int nloc = table.num_local_stars();
-  for (int i = 0; i < nloc; ++i) {
-    Star s;
-    table.record_to_star(i, s);
-    const int prev_flag = s.ReturnFeedbackFlag();
-    s.SetFeedbackFlag(TimeNow);
-    if (s.ReturnFeedbackFlag() != prev_flag || MetaData->FirstTimestepAfterRestart) {
-      table.star_to_record(s, i, /*mark_dirty=*/true);
-      local_flag_changed = true;
+  if (nloc > 0) {
+    Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+    GetUnits(&du, &lu, &tu, &time_u, &vu, TimeNow);
+    const Real inv_myr_code = time_u / static_cast<Real>(Myr_s);
+    const bool first_restart = (MetaData->FirstTimestepAfterRestart != FALSE);
+    const auto &recs = table.records();
+    for (int i = 0; i < nloc; ++i) {
+      const auto &rec = recs[static_cast<std::size_t>(i)];
+      const int abs_t = enzo::abs(static_cast<int>(rec.type));
+      if (!first_restart && rec.indiv_sidecar_idx < 0 &&
+          (abs_t == PopII || abs_t == PopIII || abs_t == BlackHole || abs_t == SimpleSource ||
+           abs_t == PopIII_CF)) {
+        int new_flag = rec.feedback_flag;
+        if (abs_t == PopII) {
+          if (rec.type > 0) {
+            const Real age_myr = static_cast<Real>(TimeNow - rec.birth_time) * inv_myr_code;
+            new_flag = ((age_myr > enzo::star::kStarClusterSNeStartMyr &&
+                         age_myr < enzo::star::kStarClusterSNeEndMyr) ||
+                        StarClusterUnresolvedModel)
+                           ? CONT_SUPERNOVA
+                           : NO_FEEDBACK;
+          } else {
+            new_flag = FORMATION;
+          }
+        } else if (abs_t == PopIII) {
+          if (rec.feedback_flag != DEATH && rec.feedback_flag != INDIVIDUAL_STAR_SN_COMPLETE) {
+            if (rec.type < 0) {
+              new_flag = FORMATION;
+            } else if (TimeNow >
+                       static_cast<FLOAT>(rec.birth_time) + static_cast<FLOAT>(rec.lifetime)) {
+              new_flag = enzo::star::WillPopIIIExplode(static_cast<double>(rec.mass_msun),
+                                                       PopIIISupernovaExplosions == TRUE)
+                             ? SUPERNOVA
+                             : NO_FEEDBACK;
+            } else {
+              new_flag = NO_FEEDBACK;
+            }
+          }
+        } else if (abs_t == BlackHole) {
+          new_flag = NO_FEEDBACK;
+        } else if (abs_t == SimpleSource) {
+          new_flag = (rec.type < 0) ? FORMATION : NO_FEEDBACK;
+        } else if (abs_t == PopIII_CF) {
+          new_flag = (rec.type < 0) ? COLOR_FIELD : NO_FEEDBACK;
+        }
+        if (new_flag != rec.feedback_flag) {
+          auto &mrec = table.mutable_records()[static_cast<std::size_t>(i)];
+          mrec.feedback_flag = new_flag;
+          mrec.dirty_to_particle = 1U;
+          local_flag_changed = true;
+        }
+        continue;
+      }
+      Star s;
+      table.record_to_star(i, s);
+      const int prev_flag = s.ReturnFeedbackFlag();
+      s.SetFeedbackFlag(TimeNow);
+      if (s.ReturnFeedbackFlag() != prev_flag || first_restart) {
+        table.star_to_record(s, i, /*mark_dirty=*/true);
+        local_flag_changed = true;
+      }
     }
   }
   if (local_flag_changed) {

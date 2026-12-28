@@ -1,0 +1,85 @@
+/***********************************************************************
+/
+/  INTEL LEVEL ZERO (CLC++2021 -> SPIR-V) GPU GRAPH PROBE KERNELS
+/
+************************************************************************/
+
+#include "graph/EnzoGraphKernelCompat.h"
+#include "graph/EnzoGraphProbeCommon.h"
+
+using enzo::graph::probe::ProbeGroupCount;
+using enzo::graph::probe::ProbeLoopState;
+using enzo::graph::probe::probe_step_formula;
+
+ENZO_GRAPH_GLOBAL void enzo_probe_scale_add(ENZO_GRAPH_PTR(float) data, float scale, float bias,
+                                            int n) {
+  const int i = ENZO_GRAPH_GID_X();
+  if (i < n) {
+    data[i] = probe_step_formula(data[i], scale, bias);
+  }
+}
+
+ENZO_GRAPH_GLOBAL void enzo_probe_schedule_indirect(ENZO_GRAPH_PTR(ProbeLoopState) st,
+                                                    ENZO_GRAPH_PTR(ProbeGroupCount) gc,
+                                                    unsigned int groups) {
+  if (ENZO_GRAPH_GID_X() == 0) {
+    const int cur = st->iter;
+    if (st->bailed_out == 0 && cur < st->max_iters && cur < st->bailout_at) {
+      st->iter = cur + 1;
+      st->active_branch = 1;
+      gc->gx = groups;
+      gc->gy = 1u;
+      gc->gz = 1u;
+    } else {
+      if (cur >= st->bailout_at && cur < st->max_iters) {
+        st->bailed_out = 1;
+      }
+      st->active_branch = 0;
+      gc->gx = 0u;
+      gc->gy = 1u;
+      gc->gz = 1u;
+    }
+  }
+}
+
+ENZO_GRAPH_GLOBAL void enzo_probe_indirect_step(ENZO_GRAPH_PTR(float) data,
+                                                ENZO_GRAPH_PTR(ProbeLoopState) st, float scale,
+                                                float bias, int n) {
+  const int i = ENZO_GRAPH_GID_X();
+  if (i < n) {
+    data[i] = probe_step_formula(data[i], scale, bias);
+  }
+  if (i == 0) {
+    st->executed_steps += 1;
+  }
+}
+
+ENZO_GRAPH_GLOBAL void enzo_probe_schedule_predicated(ENZO_GRAPH_PTR(ProbeLoopState) st) {
+  if (ENZO_GRAPH_GID_X() == 0) {
+    const int cur = st->iter;
+    if (st->bailed_out == 0 && cur < st->max_iters && cur < st->bailout_at) {
+      st->iter = cur + 1;
+      st->active_branch = 1;
+    } else {
+      if (cur >= st->bailout_at && cur < st->max_iters) {
+        st->bailed_out = 1;
+      }
+      st->active_branch = 0;
+    }
+  }
+}
+
+ENZO_GRAPH_GLOBAL void enzo_probe_predicated_step(ENZO_GRAPH_PTR(float) data,
+                                                  ENZO_GRAPH_PTR(ProbeLoopState) st, float scale,
+                                                  float bias, int n) {
+  if (st->active_branch == 0) {
+    return;
+  }
+  const int i = ENZO_GRAPH_GID_X();
+  if (i < n) {
+    data[i] = probe_step_formula(data[i], scale, bias);
+  }
+  if (i == 0) {
+    st->executed_steps += 1;
+  }
+}

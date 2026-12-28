@@ -4,6 +4,7 @@
 #include "EnzoTypes.h"
 #include "EnzoTarget.h"
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -21,8 +22,11 @@
 #if defined(USE_LIBYT) && defined(YT_INT)
 #include <vector>
 #endif
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 namespace enzo {
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 
 // --- MPI Datatype & Count Traits ---
 #ifdef USE_MPI
@@ -218,89 +222,132 @@ inline int set_libyt_user_param(const char *name, int len, T *val) {
 }
 #endif
 
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
+
 // --- Precision-Preserving Math Helpers ---
-// Device-callable inline overloads exported to OpenMP target offload regions.
+// Device-callable inline overloads exported to OpenMP target offload & GPU graph regions.
 ENZO_BEGIN_DECLARE_TARGET
 
 template <typename A, typename B>
-constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, B> {
+ENZO_HD constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) < static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
 template <typename A, typename B, typename C, typename... Rest>
-constexpr auto min(A a, B b, C c, Rest... rest) noexcept -> std::common_type_t<A, B, C, Rest...> {
+ENZO_HD constexpr auto min(A a, B b, C c, Rest... rest) noexcept
+    -> std::common_type_t<A, B, C, Rest...> {
   return min(min(a, b), c, rest...);
 }
 
 template <typename A, typename B>
-constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
+ENZO_HD constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) > static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
 template <typename A, typename B, typename C, typename... Rest>
-constexpr auto max(A a, B b, C c, Rest... rest) noexcept -> std::common_type_t<A, B, C, Rest...> {
+ENZO_HD constexpr auto max(A a, B b, C c, Rest... rest) noexcept
+    -> std::common_type_t<A, B, C, Rest...> {
   return max(max(a, b), c, rest...);
 }
 
 template <typename T>
-constexpr int sign(T a) noexcept {
+ENZO_HD constexpr int sign(T a) noexcept {
   return (a > T(0)) ? 1 : -1;
 }
 
 template <typename IntT = int, typename RealT>
-constexpr IntT nint(RealT a) noexcept {
+ENZO_HD constexpr IntT nint(RealT a) noexcept {
   return static_cast<IntT>(a + RealT(0.5) * static_cast<RealT>(sign(a)));
 }
 
 template <typename T>
-inline T abs(T x) noexcept {
+ENZO_HD inline T abs(T x) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  if constexpr (std::is_integral_v<T>) {
+    return (x < T(0)) ? -x : x;
+  } else {
+    return fabs(x);
+  }
+#else
   return std::abs(x);
+#endif
 }
 
 template <typename T>
-inline T exp(T x) noexcept {
+ENZO_HD inline T exp(T x) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  return ::exp(x);
+#else
   return std::exp(x);
+#endif
 }
 
 template <typename T>
-inline T log(T x) noexcept {
+ENZO_HD inline T log(T x) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  return ::log(x);
+#else
   return std::log(x);
+#endif
 }
 
 template <typename T>
-inline T log10(T x) noexcept {
+ENZO_HD inline T log10(T x) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  return ::log10(x);
+#else
   return std::log10(x);
+#endif
 }
 
 template <typename T>
-inline T modf(T x, T *iptr) noexcept {
+ENZO_HD inline T modf(T x, T *iptr) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  return ::modf(x, iptr);
+#else
   return std::modf(x, iptr);
+#endif
 }
 
-// Precision-preserving square-root wrapper for host and OpenMP target device code. Casts
+// Precision-preserving square-root wrapper for host and GPU target device code. Casts
 // integral inputs to double while preserving float, double, or long double precision.
 template <typename T>
-inline auto sqrt(T x) noexcept {
+ENZO_HD inline auto sqrt(T x) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  if constexpr (std::is_integral_v<T>) {
+    return ::sqrt(static_cast<Real>(x));
+  } else {
+    return ::sqrt(x);
+  }
+#else
   if constexpr (std::is_integral_v<T>) {
     return std::sqrt(static_cast<double>(x));
   } else {
     return std::sqrt(x);
   }
+#endif
 }
 
-// Precision-preserving power wrapper for host and OpenMP target device code. Promotes
+// Precision-preserving power wrapper for host and GPU target device code. Promotes
 // integral operands to double and casts both operands to one common floating-point type
 // (float, double, or long double) to avoid ambiguous or unintended double promotion.
 template <typename X, typename Y>
-inline auto pow(X x, Y y) noexcept {
+ENZO_HD inline auto pow(X x, Y y) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  using PX = std::conditional_t<std::is_integral_v<X>, Real, X>;
+  using PY = std::conditional_t<std::is_integral_v<Y>, Real, Y>;
+  using F = std::common_type_t<PX, PY>;
+  return ::pow(static_cast<F>(x), static_cast<F>(y));
+#else
   using PX = std::conditional_t<std::is_integral_v<X>, double, X>;
   using PY = std::conditional_t<std::is_integral_v<Y>, double, Y>;
   using Common = std::common_type_t<PX, PY>;
   using F = std::conditional_t<std::is_same_v<Common, long double>, long double,
-                               std::conditional_t<std::is_same_v<Common, float>, float, double>>;
+                               std::conditional_t<std::is_same_v<Common, float>, float, double> >;
   return std::pow(static_cast<F>(x), static_cast<F>(y));
+#endif
 }
 
 ENZO_END_DECLARE_TARGET
