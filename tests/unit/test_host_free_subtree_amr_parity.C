@@ -580,12 +580,70 @@ void test_gpu_multilevel_wcycle_and_bailouts() {
   engine.shutdown();
 }
 
+void test_dd0124_shaped_9level_v100_controller() {
+  using namespace enzo::graph;
+  // Mirrors SG256-v3/DD0124 9-level (L0..L8) active cell & VRAM profile on V100-32GB
+  // (80 SMs, ~4.0 GiB free VRAM headroom with PN=0) to verify runtime L_cut selection
+  // both with and without physics blockers.
+  constexpr std::size_t kMB = std::size_t(1) << 20;
+  constexpr std::size_t kActCells[9] = {
+      16777216, 40500000, 4800000, 3200000, 2100000, 1100000, 420000, 140000, 28000};
+  constexpr std::size_t kVramMB[9] = {0, 0, 720, 480, 320, 170, 65, 22, 6};
+
+  AdaptiveHostFreeController rec_ctrl;
+  AdaptiveHostFreeController act_ctrl;
+  HostFreeConfig cfg{};
+  cfg.mode = 1;
+  cfg.min_level = 1;
+  cfg.vram_budget_frac = 0.25;
+  cfg.launch_bound_cells_per_sm = 65536;
+  rec_ctrl.configure(cfg);
+  act_ctrl.configure(cfg);
+
+  std::vector<LevelTelemetry> rec_lvls(9), act_lvls(9);
+  for (int l = 0; l < 9; ++l) {
+    LevelTelemetry t{};
+    t.level = l;
+    t.rank_local = true;
+    t.physics_eligible = true;
+    t.total_active_cells = kActCells[l];
+    t.est_vram_bytes = kVramMB[l] * kMB;
+    t.expected_burst_steps = (l == 0) ? 1 : std::min(64, 1 << std::min(l, 6));
+    rec_lvls[static_cast<std::size_t>(l)] = t;
+    t.physics_eligible = false;  // SelfGravity/Cooling/Particles/Stars/RT/SBC active
+    act_lvls[static_cast<std::size_t>(l)] = t;
+  }
+
+  // 80 SMs * 65536 = 5.24M cells -> L2..L8 launch-bound; free VRAM = 4096 MB -> budget = 1024 MB.
+  // Tail VRAM: L8(6) + L7(22) + L6(65) + L5(170) + L4(320) = 583 MB <= 1024 MB; + L3(480) = 1063 MB > 1024 MB -> L_cut = 4!
+  SubtreeSystemTelemetry rec_sys{8, 80, 4096 * kMB, 762, rec_lvls.data()};
+  const AdaptiveDecision d_rec = rec_ctrl.evaluate(rec_sys);
+  check_true(d_rec.active && d_rec.l_crit == 4 && d_rec.l_max == 8,
+             "DD0124-shaped V100-32GB capacity controller selects L_cut=4 (L4..L8)");
+
+  // On H200-141GB (132 SMs, 80 GiB free VRAM -> budget = 20 GiB), full L2..L8 fits -> L_cut=2!
+  AdaptiveHostFreeController h200_ctrl;
+  h200_ctrl.configure(cfg);
+  SubtreeSystemTelemetry h200_sys{8, 132, 81920 * kMB, 762, rec_lvls.data()};
+  const AdaptiveDecision d_h200 = h200_ctrl.evaluate(h200_sys);
+  check_true(d_h200.active && d_h200.l_crit == 2 && d_h200.l_max == 8,
+             "DD0124-shaped H200-141GB capacity controller promotes to L_cut=2 (L2..L8)");
+
+  SubtreeSystemTelemetry act_sys{8, 80, 4096 * kMB, 762, act_lvls.data()};
+  const AdaptiveDecision d_act = act_ctrl.evaluate(act_sys);
+  check_true(!d_act.active && d_act.l_crit == -1,
+             "DD0124 active controller stays safely disabled when physics blockers hold");
+
+  std::printf("  [PASS] DD0124-shaped 9-level V100 (L_cut=4) & H200 (L_cut=2) + blocker checks\n");
+}
+
 }  // namespace
 
 int main() {
   enzo::target::initialize_device_runtime(0);
   std::printf("=== Phase 3: Adaptive Host-Free Multi-Level AMR Subtree Test ===\n");
   test_adaptive_controller_gates();
+  test_dd0124_shaped_9level_v100_controller();
   test_gpu_multilevel_wcycle_and_bailouts();
   enzo::graph::shutdown_backend();
 
