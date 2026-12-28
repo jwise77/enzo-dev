@@ -1930,7 +1930,8 @@ struct StiffBatchWorkItem {
 // and accumulate warp-max excess iterations into d_wsub.
 template <int kSpecCloudyRank>
 void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
-                                      const RateCoolBatchItem *d_items, const std::int32_t *d_toffs,
+                                      const RateCoolBatchItem *d_items,
+                                      const CloudyGridCache *d_gc, const std::int32_t *d_toffs,
                                       std::size_t chunk_n, std::int32_t ntiles,
                                       StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt,
                                       std::uint32_t *d_wsub, enzo::staging::StagingPack &meta_pack,
@@ -1939,10 +1940,11 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
   /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
   enzo::batch::for_each_tile_offsets_batch<kTile>(
       d_toffs, chunk_n, ntiles,
-      [d_tv, d_items, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
-                                                    std::int32_t aidx_i32) noexcept {
+      [d_tv, d_items, d_gc, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
+                                                          std::int32_t aidx_i32) noexcept {
         const RateCoolBatchItem &it = d_items[li];
         const RateCoolParams &dp = it.params;
+        const CloudyGridCache *gc_ptr = (d_gc != nullptr) ? &d_gc[li] : nullptr;
         int ax = 0, ay = 0, az = 0;
         const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
         std::uint32_t lane_iters = 0u;
@@ -1951,7 +1953,7 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
           st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
                                           st.iy, st.iz);
           const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
-              *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kFastMaxIters);
+              *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kFastMaxIters, gc_ptr);
           lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
           if (!conv) {
             const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
@@ -1972,7 +1974,7 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
     [[maybe_unused]] const int n_teams_stiff = static_cast<int>((ns_padded + 127u) / 128u);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for num_teams(n_teams_stiff) thread_limit(128) \
-    is_device_ptr(d_tv, d_items, d_queue, d_wsub)
+    is_device_ptr(d_tv, d_items, d_gc, d_queue, d_wsub)
 #endif
     for (std::size_t sidx = 0; sidx < ns_padded; ++sidx) {
       std::int32_t li = -1;
@@ -1980,9 +1982,10 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
       if (sidx < ns) {
         li = d_queue[sidx].item_idx;
         const RateCoolBatchItem &it = d_items[li];
+        const CloudyGridCache *gc_ptr = (d_gc != nullptr) ? &d_gc[li] : nullptr;
         StiffCellWorkItem st = d_queue[sidx].st;
         rc_run_rate_cool_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st,
-                                               false, kFastMaxIters + 1, kMaxSubcycleIters);
+                                               false, kFastMaxIters + 1, kMaxSubcycleIters, gc_ptr);
         if (st.iter > kFastMaxIters) {
           extra_iters = static_cast<std::uint32_t>(st.iter - kFastMaxIters);
         }
@@ -2044,6 +2047,8 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
   }
 
   const RateCoolTableView tv = get_table_view(true);
+  const RateCoolTableView tv_host = get_table_view(false);
+  static thread_local std::vector<CloudyGridCache> h_gc;
 
   // Step 1: Bound chunk active-cell budget from VRAM (at most 1/8 free or 1/10
   // total when free_vram == 0, clamped to [65536, 33554432] cells) so the pooled
@@ -2109,16 +2114,44 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
       continue;
     }
 
+    // Precompute grid-constant Cloudy table quantities (T_CMB bin, min Z threshold, redshift bin)
+    // once per unique (imcool, comp2, tiny_val, zr) on host so GPU cells skip per-cell log10(T_CMB),
+    // primordial log10(Z) axis searches, and redundant CMB floor axis lookups.
+    h_gc.resize(chunk_n);
+    bool have_prev_gc = false;
+    int prev_imcool = -1;
+    Real prev_comp2 = Real(0.0);
+    Real prev_tiny = Real(0.0);
+    Real prev_zr = Real(0.0);
+    CloudyGridCache prev_gc{};
+    for (std::size_t li = 0; li < chunk_n; ++li) {
+      const RateCoolParams &p = items[start_item + li].params;
+      if (have_prev_gc && p.imcool == prev_imcool && p.comp2 == prev_comp2 &&
+          p.tiny_val == prev_tiny && p.zr == prev_zr) {
+        h_gc[li] = prev_gc;
+      } else {
+        prev_gc = rc_init_cloudy_grid_cache(tv_host, p);
+        prev_imcool = p.imcool;
+        prev_comp2 = p.comp2;
+        prev_tiny = p.tiny_val;
+        prev_zr = p.zr;
+        have_prev_gc = true;
+        h_gc[li] = prev_gc;
+      }
+    }
+
     // Step 3: Upload chunk metadata via one StagingPack and allocate queue.
     enzo::staging::StagingPack meta_pack;
     const auto sl_tv = meta_pack.reserve<RateCoolTableView>(1);
     const auto sl_items = meta_pack.reserve<RateCoolBatchItem>(chunk_n);
+    const auto sl_gc = meta_pack.reserve<CloudyGridCache>(chunk_n);
     const auto sl_toffs = meta_pack.reserve(h_toffs);
     const auto sl_cnt = meta_pack.reserve<std::int32_t>(1);
     const auto sl_wsub = meta_pack.reserve<std::uint32_t>(chunk_n);
     meta_pack.allocate();
     meta_pack.copy_in_scalar(sl_tv, tv);
     meta_pack.copy_in(sl_items, items + start_item, chunk_n);
+    meta_pack.copy_in(sl_gc, h_gc);
     meta_pack.copy_in(sl_toffs, h_toffs);
     meta_pack.zero_in(sl_cnt);
     meta_pack.zero_in(sl_wsub);
@@ -2126,6 +2159,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
 
     const RateCoolTableView *d_tv = meta_pack.device_ptr(sl_tv);
     const RateCoolBatchItem *d_items = meta_pack.device_ptr(sl_items);
+    const CloudyGridCache *d_gc = meta_pack.device_ptr(sl_gc);
     const std::int32_t *d_toffs = meta_pack.device_ptr(sl_toffs);
     std::int32_t *d_stiff_cnt = meta_pack.device_ptr(sl_cnt);
     std::uint32_t *d_wsub =
@@ -2141,19 +2175,19 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
 
     switch (cloudy_9species_rank) {
       case 3:
-        dispatch_rate_cool_batch_regimes<3>(d_tv, d_items, d_toffs, chunk_n, ntiles, d_queue,
+        dispatch_rate_cool_batch_regimes<3>(d_tv, d_items, d_gc, d_toffs, chunk_n, ntiles, d_queue,
                                             d_stiff_cnt, d_wsub, meta_pack, sl_cnt);
         break;
       case 4:
-        dispatch_rate_cool_batch_regimes<4>(d_tv, d_items, d_toffs, chunk_n, ntiles, d_queue,
+        dispatch_rate_cool_batch_regimes<4>(d_tv, d_items, d_gc, d_toffs, chunk_n, ntiles, d_queue,
                                             d_stiff_cnt, d_wsub, meta_pack, sl_cnt);
         break;
       case 5:
-        dispatch_rate_cool_batch_regimes<5>(d_tv, d_items, d_toffs, chunk_n, ntiles, d_queue,
+        dispatch_rate_cool_batch_regimes<5>(d_tv, d_items, d_gc, d_toffs, chunk_n, ntiles, d_queue,
                                             d_stiff_cnt, d_wsub, meta_pack, sl_cnt);
         break;
       default:
-        dispatch_rate_cool_batch_regimes<0>(d_tv, d_items, d_toffs, chunk_n, ntiles, d_queue,
+        dispatch_rate_cool_batch_regimes<0>(d_tv, d_items, d_gc, d_toffs, chunk_n, ntiles, d_queue,
                                             d_stiff_cnt, d_wsub, meta_pack, sl_cnt);
         break;
     }

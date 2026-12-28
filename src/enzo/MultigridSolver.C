@@ -1034,11 +1034,14 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
   const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
 
   /* 2) Single-loop convergence check + V-cycle (zero duplicated norm/reduction code).
-        On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
+        On subsequent Schwarz iterations (pit_base > 0 for <= 1500 patches, or pit_base >= 2
+        for all level sizes where most patches are already converged) or single-pass re-solves
         (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
         step == -1 first so patches already within tol skip the V-cycle entirely. */
   const int start_step =
-      (is_single_pass_resolve || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
+      (is_single_pass_resolve || pit_base >= 2 || (pit_base > 0 && d_ctrl->num_light <= 1500))
+          ? -1
+          : 0;
   bool converged = false;
 #pragma clang loop unroll(disable)
   for (int step = start_step; step < max_it + 200; ++step) {
