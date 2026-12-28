@@ -22,6 +22,22 @@ void DeleteFluxes(fluxes *Fluxes) {
   if (Fluxes == NULL) {
     return;
   }
+  // Fast path: device-only pooled slab guarantees LeftFluxes/RightFluxes are all NULL.
+  if (Fluxes->FluxDeviceSlab != nullptr && Fluxes->FluxHostSlab == nullptr) {
+    if (!enzo::target::unified_memory_compiled()) {
+      enzo::device_pool::free_device_slab(Fluxes->FluxDeviceSlab, Fluxes->FluxSlabBytes);
+    }
+    Fluxes->FluxDeviceSlab = nullptr;
+    Fluxes->FluxSlabBytes = 0;
+    Fluxes->FluxTotalElems = 0;
+    Fluxes->FluxNumFields = 0;
+    Fluxes->FluxRank = 0;
+    Fluxes->FluxFaceSize[0] = Fluxes->FluxFaceSize[1] = Fluxes->FluxFaceSize[2] = 0;
+    Fluxes->FluxDimOffset[0] = Fluxes->FluxDimOffset[1] = Fluxes->FluxDimOffset[2] = 0;
+    Fluxes->FluxHostValid = false;
+    Fluxes->FluxDeviceValid = false;
+    return;
+  }
   const Real *slab_begin = Fluxes->FluxHostSlab;
   const Real *slab_end = (slab_begin != nullptr) ? (slab_begin + Fluxes->FluxTotalElems) : nullptr;
   auto in_slab = [&](const Real *p) -> bool {

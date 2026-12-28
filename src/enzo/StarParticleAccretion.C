@@ -71,6 +71,21 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
   const int nloc = table.num_local_stars();
   const bool is_finest = (LevelArray[level + 1] == NULL);
 
+  const auto &recs = table.records();
+  bool any_run = false;
+  if (!is_finest) {
+    for (int i = 0; i < nloc; ++i) {
+      if (recs[static_cast<std::size_t>(i)].feedback_flag == FORMATION) {
+        any_run = true;
+        break;
+      }
+    }
+    if (!any_run) {
+      LCAPERF_STOP("StarParticleAccretion");
+      return SUCCESS;
+    }
+  }
+
   std::vector<Star> active_stars(static_cast<std::size_t>(nloc));
   std::vector<std::uint8_t> run_mask(static_cast<std::size_t>(nloc), 0U);
   std::vector<Real> bondi_r(static_cast<std::size_t>(nloc), static_cast<Real>(0));
@@ -84,11 +99,11 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
 
   // Step 1: Hydrate rank-local stars, evaluate accretion rates, and queue MBH calibration.
   for (int i = 0; i < nloc; ++i) {
-    Star &s = active_stars[static_cast<std::size_t>(i)];
-    table.record_to_star(i, s);
-    if (s.ReturnFeedbackFlag() != FORMATION && !is_finest) {
+    if (recs[static_cast<std::size_t>(i)].feedback_flag != FORMATION && !is_finest) {
       continue;
     }
+    Star &s = active_stars[static_cast<std::size_t>(i)];
+    table.record_to_star(i, s);
     run_mask[static_cast<std::size_t>(i)] = 1U;
     if (s.CalculateMassAccretion(bondi_r[static_cast<std::size_t>(i)],
                                  peak_rho[static_cast<std::size_t>(i)]) == FAIL) {

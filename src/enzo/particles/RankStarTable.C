@@ -747,6 +747,12 @@ int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
     }
   }
   rebuild_csr_partition(LevelArray);
+  for (grid *g : local_grids_) {
+    if (g != nullptr) {
+      g->ClearNewStarScanDirty();
+      g->ClearStarParticlesDirty();
+    }
+  }
   return SUCCESS;
 }
 
@@ -1525,6 +1531,25 @@ void RankStarTable::migrate_with_particles(
   }
 
   rebuild_csr_partition(nullptr);
+
+  // Migrated grids at levels >= min_level only hold particles rebinned from already-discovered
+  // grids; clear constructor-initialized NewStarScanDirty/StarParticlesDirty flags so the next
+  // discover_and_sync_local does not re-scan millions of particles or trigger Particle D2H.
+  if (initial_discovery_done_ && store.is_initialized() &&
+      num_local_grids_ == static_cast<int>(local_grids_.size())) {
+    const int min_l = std::max(0, min_level);
+    for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      const int gbeg = store.level_first_grid(l);
+      const int gend = store.level_first_grid(l + 1);
+      for (int gi = gbeg; gi < gend; ++gi) {
+        grid *g = local_grids_[static_cast<std::size_t>(gi)];
+        if (g != nullptr) {
+          g->ClearNewStarScanDirty();
+          g->ClearStarParticlesDirty();
+        }
+      }
+    }
+  }
 }
 
 // Applies a batch of star retirements and deletions collectively across MPI_COMM_WORLD while

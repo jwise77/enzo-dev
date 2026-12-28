@@ -173,7 +173,6 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
       while (NextGrid != NULL) {
         fluxes *f = &dst_objs[counter];
         *f = fluxes{};
-        InitializeFluxes(f);
         Grids[grid1]->GridData->ComputeRefinementFactors(NextGrid->GridData, RefinementFactors);
         NextGrid->GridData->ReturnFluxDims(*f, RefinementFactors);
         SubgridFluxesEstimate[grid1][counter++] = f;
@@ -183,7 +182,6 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
       /* Last slot holds the external boundary fluxes of this grid. */
       fluxes *f = &dst_objs[counter];
       *f = fluxes{};
-      InitializeFluxes(f);
       Grids[grid1]->GridData->ComputeRefinementFactors(Grids[grid1]->GridData, RefinementFactors);
       Grids[grid1]->GridData->ReturnFluxDims(*f, RefinementFactors);
       SubgridFluxesEstimate[grid1][counter] = f;
