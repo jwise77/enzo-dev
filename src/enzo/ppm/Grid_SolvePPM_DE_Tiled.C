@@ -2375,6 +2375,7 @@ struct PpmGpuDeviceContext {
   Real *d_col_ws = nullptr;
   std::size_t col_ws_bytes = 0;
   bool fuse_col_post = false;
+  int dep_tok = 0;
 };
 
 // Validates rank-local grids, memoizes field layouts and CGS units, transitions baryon,
@@ -3451,7 +3452,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   const auto sl_cw = meta_pack.reserve(h_cw_all);
   const auto sl_col = meta_pack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
   ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
-  ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
+  ctx.sl_fb = meta_pack.reserve<std::int32_t>(MAX_DIMENSION);
   const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
   enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
   enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
@@ -3505,7 +3506,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   ctx.d_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ctx.ws_bytes));
 
   if (max_ncolors > 0) {
-    constexpr std::size_t kMaxColWsBytes = std::size_t(512) * 1024u * 1024u;
+    constexpr std::size_t kMaxColWsBytes = std::size_t(1024) * 1024u * 1024u;
     const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
     const int mem_chunk = enzo::max<int>(4, static_cast<int>(kMaxColWsBytes / bytes_per_color));
     ctx.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
@@ -3542,9 +3543,16 @@ void launch_ppm_gpu_initial_pressure(const PpmBatchHostPlan &plan, PpmGpuDeviceC
   Real *d_ws = ctx.d_ws;
   const int prob_type = plan.base_sp.problem_type;
   const int self_grav = plan.base_sp.self_gravity;
+  int &dep_tok = ctx.dep_tok;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(__INTEL_LLVM_COMPILER)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_offs, d_ws)
+    is_device_ptr(d_descs, d_offs, d_ws) firstprivate(ng, total_cells, prob_type, self_grav)
+#else
+#pragma omp target teams distribute parallel for thread_limit(256)                             \
+    is_device_ptr(d_descs, d_offs, d_ws) firstprivate(ng, total_cells, prob_type, self_grav)   \
+    nowait depend(inout : dep_tok)
+#endif
 #endif
   for (std::size_t idx = 0; idx < total_cells; ++idx) {
     const int g = find_grid_index(d_offs, ng, idx);
@@ -3563,6 +3571,9 @@ void launch_ppm_gpu_stage1_dissipation(const PpmBatchHostPlan &plan, PpmGpuDevic
   if (base_sp.ppm_flattening == 0 && base_sp.ppm_diffusion == 0) {
     return;
   }
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
   const int ng = static_cast<int>(plan.h_descs.size());
   const std::size_t total_cells = plan.total_cells;
   PpmGridDesc *d_descs = ctx.d_descs;
@@ -3933,8 +3944,8 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
     const std::int32_t ntiles_s2 = tiles.pad1_256[step].ntiles();
     auto launch_s2_uniform = [&](auto clean_tag) {
       constexpr bool kClean = decltype(clean_tag)::value;
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          tiles.pad1_256[step].dev, static_cast<std::size_t>(ng), ntiles_s2,
+      enzo::batch::for_each_tile_offsets_batch_dep<256>(
+          ctx.dep_tok, tiles.pad1_256[step].dev, static_cast<std::size_t>(ng), ntiles_s2,
           [=](std::int32_t g, std::int32_t elem) noexcept {
             const PpmGridDesc &gd = d_descs[g];
             const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, -1, 1);
@@ -4046,6 +4057,9 @@ void launch_ppm_gpu_stage2_reconstruction(const PpmBatchHostPlan &plan, PpmGpuDe
     }
   } else {
     /* Standard primitive reconstruction (ConservativeReconstruction == 0) in 1 pure-SPMD pass */
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_ws, d_base_sp)
@@ -4195,12 +4209,12 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   // Specialize kernel template on Riemann solver to trim dead branches and register pressure.
   const bool do_fb_stage =
       (base_sp.riemann_fallback != 0 && base_sp.riemann_solver != kPpmRiemannHLL);
-  std::int32_t *d_fb_flag = do_fb_stage ? d_fb_flag_base : nullptr;
+  std::int32_t *d_fb_flag = do_fb_stage ? (d_fb_flag_base + step) : nullptr;
   const std::int32_t ntiles_s3 = tiles.iface_128[step].ntiles();
   auto launch_stage3 = [&](auto riemann_tag) {
     constexpr int kRiemann = decltype(riemann_tag)::value;
-    enzo::batch::for_each_tile_offsets_batch<128>(
-        tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,
+    enzo::batch::for_each_tile_offsets_batch_dep<128>(
+        ctx.dep_tok, tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,
         [=](std::int32_t g, std::int32_t elem) noexcept {
           const PpmGridDesc &gd = d_descs[g];
           const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
@@ -4230,19 +4244,29 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   }
 
   /* Stage 3b: Race-free single-pass in-place HLL fallback.
-       Skipped cleanly whenever conservative flux-positivity check (sl_fb) is 0;
-       otherwise calls noinline fallback helper so normal cells run at minimal register pressure. */
+       For small/medium AMR levels (<= 262,144 cells, covering L5-L12), keep the entire
+       sweep async on `ctx.dep_tok` with a GPU-side early-exit on `d_fb_flag[0] == 0` to
+       eliminate tens of thousands of synchronous PCIe D2H stalls; for large levels, sync
+       and skip launching empty tiles when `sl_fb[step] == 0`. */
   bool run_fb_stage = false;
-  if (do_fb_stage) {
+  const bool async_gpu_fb_guard = (do_fb_stage && total_cells <= std::size_t(262144));
+  if (do_fb_stage && !async_gpu_fb_guard) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
+    const enzo::staging::Slice<std::int32_t> sl_fb_step{
+        sl_fb.offset + static_cast<std::size_t>(step) * sizeof(std::int32_t), sizeof(std::int32_t),
+        1};
     run_fb_stage =
-        (meta_pack.download_scalar(sl_fb, 0, enzo::target::FieldGroupIndex::kCount) != 0);
+        (meta_pack.download_scalar(sl_fb_step, 0, enzo::target::FieldGroupIndex::kCount) != 0);
   }
-  if (run_fb_stage) {
-    meta_pack.zero_in(sl_fb);
-    meta_pack.upload_slice(sl_fb, 0, enzo::target::FieldGroupIndex::kCount);
-    enzo::batch::for_each_tile_offsets_batch<128>(
-        tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,
+  if (async_gpu_fb_guard || run_fb_stage) {
+    enzo::batch::for_each_tile_offsets_batch_dep<128>(
+        ctx.dep_tok, tiles.iface_128[step].dev, static_cast<std::size_t>(ng), ntiles_s3,
         [=](std::int32_t g, std::int32_t elem) noexcept {
+          if (async_gpu_fb_guard && d_fb_flag[0] == 0) {
+            return;
+          }
           const PpmGridDesc &gd = d_descs[g];
           const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
           int ix, iy, iz;
@@ -4289,7 +4313,7 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
                                                    cell, dir, i_s, is, s_dir);
         });
   }
-  return run_fb_stage;
+  return async_gpu_fb_guard || run_fb_stage;
 }
 
 // GPU Sweep Stage 4: Fused upwind passive-colour reconstruction + flux evaluation (and multi-chunk
@@ -4333,8 +4357,8 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
       auto launch_pass4ab_uniform = [&](auto upwind_only_tag) {
         constexpr bool kUpwindOnly = decltype(upwind_only_tag)::value;
         const std::int32_t ntiles_4ab = tiles.iface_256[step].ntiles();
-        enzo::batch::for_each_tile_offsets_batch<256>(
-            tiles.iface_256[step].dev, static_cast<std::size_t>(ng), ntiles_4ab,
+        enzo::batch::for_each_tile_offsets_batch_dep<256>(
+            ctx.dep_tok, tiles.iface_256[step].dev, static_cast<std::size_t>(ng), ntiles_4ab,
             [=](std::int32_t g, std::int32_t elem) noexcept {
               const PpmGridDesc &gd = d_descs[g];
               if (c0 >= gd.ncolors) {
@@ -4462,6 +4486,9 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
         launch_pass4ab_uniform(std::false_type{});
       }
     } else {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_colnum, d_ws, d_col_f, d_base_sp)
@@ -4612,6 +4639,9 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
 
     /* Multi-chunk fallback only when color_chunk < max_ncolors */
     if (!fuse_col_post) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_descs, d_offs, d_colnum, d_col_f, d_base_sp) firstprivate(prune0, prune1)
@@ -4712,8 +4742,8 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
   const int s5_lo_off = is_last_pruned ? 0 : -3;
   const int s5_hi_off = is_last_pruned ? 0 : 3;
   const std::int32_t ntiles_s5 = tiles.s5_128[step].ntiles();
-  enzo::batch::for_each_tile_offsets_batch<128>(
-      tiles.s5_128[step].dev, static_cast<std::size_t>(ng), ntiles_s5,
+  enzo::batch::for_each_tile_offsets_batch_dep<128>(
+      ctx.dep_tok, tiles.s5_128[step].dev, static_cast<std::size_t>(ng), ntiles_s5,
       [=](std::int32_t g, std::int32_t elem) noexcept {
         const PpmGridDesc &gd = d_descs[g];
         const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s5_lo_off, s5_hi_off);
@@ -4837,8 +4867,8 @@ void launch_ppm_gpu_stage6_dual_energy_sync(const PpmBatchHostPlan &plan, PpmGpu
   const int s6_lo_off = is_last_pruned ? 0 : -3;
   const int s6_hi_off = is_last_pruned ? 0 : 3;
   const std::int32_t ntiles_s6 = tiles.s6_256[step].ntiles();
-  enzo::batch::for_each_tile_offsets_batch<256>(
-      tiles.s6_256[step].dev, static_cast<std::size_t>(ng), ntiles_s6,
+  enzo::batch::for_each_tile_offsets_batch_dep<256>(
+      ctx.dep_tok, tiles.s6_256[step].dev, static_cast<std::size_t>(ng), ntiles_s6,
       [=](std::int32_t g, std::int32_t elem) noexcept {
         const PpmGridDesc &gd = d_descs[g];
         if (gd.fb.ge < 0) {
@@ -4915,10 +4945,18 @@ void launch_ppm_gpu_subgrid_flux_save(const PpmBatchHostPlan &plan, PpmGpuDevice
   PpmSweepParams *d_base_sp = ctx.d_base_sp;
   PpmSubgridFaceDesc *d_sfd = ctx.d_subfaces[dir];
   std::size_t *d_sfo = ctx.d_subface_offs[dir];
+  int &dep_tok = ctx.dep_tok;
   // Write hydro (and optional fused colour) left/right boundary fluxes on device.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(__INTEL_LLVM_COMPILER)
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
-        d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp) firstprivate(n_sf, n_fe)
+        d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp)          \
+    firstprivate(n_sf, n_fe, dir, total_cells)
+#else
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
+        d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp)          \
+    firstprivate(n_sf, n_fe, dir, total_cells) nowait depend(inout : dep_tok)
+#endif
 #endif
   for (std::size_t eidx = 0; eidx < n_fe; ++eidx) {
     const int s = find_grid_index(d_sfo, n_sf, eidx);
@@ -4990,6 +5028,9 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
     launch_ppm_gpu_subgrid_flux_save(plan, ctx, dir, d_fused_col_f);
   }
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(__INTEL_LLVM_COMPILER)
+#pragma omp taskwait
+#endif
   const std::int32_t gpu_err =
       ctx.meta_pack.download_scalar(ctx.sl_err, 0, enzo::target::FieldGroupIndex::kCount);
   release_ppm_gpu_workspaces(ctx);
@@ -5017,13 +5058,13 @@ std::size_t compute_ppm_gpu_subbatch_cell_cap(grid *const *AllGrids, int AllNumb
                                               const int *AllNumberOfColoursPerGrid,
                                               std::size_t &all_cells_out) {
   using namespace enzo::ppm;
-  constexpr std::size_t kMaxWsBytes = std::size_t(768) * 1024u * 1024u;
-  constexpr std::size_t kMaxColBytes = std::size_t(512) * 1024u * 1024u;
+  constexpr std::size_t kMaxWsBytes = std::size_t(2048) * 1024u * 1024u;
+  constexpr std::size_t kMaxColBytes = std::size_t(1024) * 1024u * 1024u;
   std::size_t ws_budget = kMaxWsBytes;
   std::size_t col_budget = kMaxColBytes;
   std::size_t free_vram = 0;
   std::size_t total_vram = 0;
-  if (enzo::device_pool::query_vram_info(&free_vram, &total_vram) && free_vram > 0) {
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && free_vram > 0) {
     const std::size_t avail_ws = free_vram / 3u;
     if (avail_ws < ws_budget) {
       ws_budget = enzo::max<std::size_t>(std::size_t(128) * 1024u * 1024u, avail_ws);
