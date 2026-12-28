@@ -2176,6 +2176,21 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
           const LWGridDesc gd = d_grids[gi];
           LWGpuRelProxy *out_rel =
               d_rel + static_cast<std::size_t>(gi) * static_cast<std::size_t>(mpg_i32);
+          // Pre-wrap proxy offsets around the grid center in FP64 so Pass 2 skips all 3-axis
+          // periodic wrap logic whenever every proxy stays strictly within +/-0.5*dw of the box.
+          const double hx = 0.5 * static_cast<double>(gd.nx - 1) * static_cast<double>(gd.cw0);
+          const double hy = 0.5 * static_cast<double>(gd.ny - 1) * static_cast<double>(gd.cw1);
+          const double hz = 0.5 * static_cast<double>(gd.nz - 1) * static_cast<double>(gd.cw2);
+          const double gcx = static_cast<double>(gd.c0) + hx;
+          const double gcy = static_cast<double>(gd.c1) + hy;
+          const double gcz = static_cast<double>(gd.c2) + hz;
+          const double dw0_d = static_cast<double>(dw0);
+          const double dw1_d = static_cast<double>(dw1);
+          const double dw2_d = static_cast<double>(dw2);
+          const double hdw0 = 0.5 * dw0_d;
+          const double hdw1 = 0.5 * dw1_d;
+          const double hdw2 = 0.5 * dw2_d;
+          bool needs_wrap = false;
           std::int32_t cnt = 0;
           std::int32_t stk[256];
           int sp = 0;
@@ -2193,10 +2208,41 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
             if (!open_it) {
               const LWStarDesc st = d_unique[nd.proxy_idx];
               if (st.kdr2 > 0.0 && cnt < mpg_i32) {
-                out_rel[cnt++] = LWGpuRelProxy{static_cast<float>(st.px - gd.c0),
-                                               static_cast<float>(st.py - gd.c1),
-                                               static_cast<float>(st.pz - gd.c2),
-                                               static_cast<float>(st.kdr2)};
+                double rx = static_cast<double>(st.px) - gcx;
+                double ry = static_cast<double>(st.py) - gcy;
+                double rz = static_cast<double>(st.pz) - gcz;
+                if (p0) {
+                  if (rx > hdw0) {
+                    rx -= dw0_d;
+                  } else if (rx < -hdw0) {
+                    rx += dw0_d;
+                  }
+                  if (fabs(rx) + hx >= hdw0) {
+                    needs_wrap = true;
+                  }
+                }
+                if (p1) {
+                  if (ry > hdw1) {
+                    ry -= dw1_d;
+                  } else if (ry < -hdw1) {
+                    ry += dw1_d;
+                  }
+                  if (fabs(ry) + hy >= hdw1) {
+                    needs_wrap = true;
+                  }
+                }
+                if (p2) {
+                  if (rz > hdw2) {
+                    rz -= dw2_d;
+                  } else if (rz < -hdw2) {
+                    rz += dw2_d;
+                  }
+                  if (fabs(rz) + hz >= hdw2) {
+                    needs_wrap = true;
+                  }
+                }
+                out_rel[cnt++] = LWGpuRelProxy{static_cast<float>(rx), static_cast<float>(ry),
+                                               static_cast<float>(rz), static_cast<float>(st.kdr2)};
               }
               continue;
             }
@@ -2205,10 +2251,42 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
               for (std::int32_t li = nd.leaf_begin; li < i_end; ++li) {
                 const LWStarDesc st = d_unique[li];
                 if (st.kdr2 > 0.0 && cnt < mpg_i32) {
-                  out_rel[cnt++] = LWGpuRelProxy{static_cast<float>(st.px - gd.c0),
-                                                 static_cast<float>(st.py - gd.c1),
-                                                 static_cast<float>(st.pz - gd.c2),
-                                                 static_cast<float>(st.kdr2)};
+                  double rx = static_cast<double>(st.px) - gcx;
+                  double ry = static_cast<double>(st.py) - gcy;
+                  double rz = static_cast<double>(st.pz) - gcz;
+                  if (p0) {
+                    if (rx > hdw0) {
+                      rx -= dw0_d;
+                    } else if (rx < -hdw0) {
+                      rx += dw0_d;
+                    }
+                    if (fabs(rx) + hx >= hdw0) {
+                      needs_wrap = true;
+                    }
+                  }
+                  if (p1) {
+                    if (ry > hdw1) {
+                      ry -= dw1_d;
+                    } else if (ry < -hdw1) {
+                      ry += dw1_d;
+                    }
+                    if (fabs(ry) + hy >= hdw1) {
+                      needs_wrap = true;
+                    }
+                  }
+                  if (p2) {
+                    if (rz > hdw2) {
+                      rz -= dw2_d;
+                    } else if (rz < -hdw2) {
+                      rz += dw2_d;
+                    }
+                    if (fabs(rz) + hz >= hdw2) {
+                      needs_wrap = true;
+                    }
+                  }
+                  out_rel[cnt++] =
+                      LWGpuRelProxy{static_cast<float>(rx), static_cast<float>(ry),
+                                    static_cast<float>(rz), static_cast<float>(st.kdr2)};
                 }
               }
               continue;
@@ -2219,7 +2297,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
               }
             }
           }
-          d_proxy_cnts[gi] = cnt;
+          d_proxy_cnts[gi] = needs_wrap ? -cnt : cnt;
         }
 
         const float dil_r2_f = static_cast<float>(active_dil_r2);
@@ -2237,40 +2315,78 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                 enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
                 const std::size_t cell = enzo::geo::grid_offset_3d(
                     ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
-                const std::int32_t cnt = d_proxy_cnts[grid_idx];
-                if (cnt == 0) {
+                const std::int32_t raw_cnt = d_proxy_cnts[grid_idx];
+                if (raw_cnt == 0) {
                   if (gd.overwrite) {
                     gd.d_kdiss[cell] = Real(0.0);
                   }
                 } else {
-                  const float x_rel = static_cast<float>(ii) * static_cast<float>(gd.cw0);
-                  const float y_rel = static_cast<float>(jj) * static_cast<float>(gd.cw1);
-                  const float z_rel = static_cast<float>(kk) * static_cast<float>(gd.cw2);
+                  const float x_rel = (static_cast<float>(ii) - 0.5f * static_cast<float>(gd.nx - 1)) *
+                                      static_cast<float>(gd.cw0);
+                  const float y_rel = (static_cast<float>(jj) - 0.5f * static_cast<float>(gd.ny - 1)) *
+                                      static_cast<float>(gd.cw1);
+                  const float z_rel = (static_cast<float>(kk) - 0.5f * static_cast<float>(gd.nz - 1)) *
+                                      static_cast<float>(gd.cw2);
                   float acc = gd.overwrite ? 0.0f : static_cast<float>(gd.d_kdiss[cell]);
                   const LWGpuRelProxy *rps =
                       d_rel +
                       static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
-                  for (std::int32_t k = 0; k < cnt; ++k) {
-                    const LWGpuRelProxy pr = rps[k];
-                    float fx = fabsf(x_rel - pr.rx);
-                    float fy = fabsf(y_rel - pr.ry);
-                    float fz = fabsf(z_rel - pr.rz);
-                    if (p0) {
-                      const float aw = dw0_f - fx;
-                      fx = (aw < fx) ? aw : fx;
+                  const float dil_l = dil_r2_f;
+                  if (raw_cnt > 0) {
+                    // Wrap-free fast path (>99.9% of AMR grids): zero periodic wrap ops or dw loads.
+                    const std::int32_t cnt = raw_cnt;
+                    if (dil_l > 0.0f) {
+#if defined(__clang__)
+#pragma clang loop unroll_count(4)
+#endif
+                      for (std::int32_t k = 0; k < cnt; ++k) {
+                        const LWGpuRelProxy pr = rps[k];
+                        const float dx = x_rel - pr.rx;
+                        const float dy = y_rel - pr.ry;
+                        const float dz = z_rel - pr.rz;
+                        const float r2 = dx * dx + dy * dy + dz * dz;
+                        const float r2c = (r2 < dil_l) ? dil_l : r2;
+                        acc += pr.kdr2 / r2c;
+                      }
+                    } else {
+                      for (std::int32_t k = 0; k < cnt; ++k) {
+                        const LWGpuRelProxy pr = rps[k];
+                        const float dx = x_rel - pr.rx;
+                        const float dy = y_rel - pr.ry;
+                        const float dz = z_rel - pr.rz;
+                        const float r2 = dx * dx + dy * dy + dz * dz;
+                        if (r2 > 0.0f) {
+                          acc += pr.kdr2 / r2;
+                        }
+                      }
                     }
-                    if (p1) {
-                      const float aw = dw1_f - fy;
-                      fy = (aw < fy) ? aw : fy;
-                    }
-                    if (p2) {
-                      const float aw = dw2_f - fz;
-                      fz = (aw < fz) ? aw : fz;
-                    }
-                    const float r2 = fx * fx + fy * fy + fz * fz;
-                    const float r2c = (r2 < dil_r2_f) ? dil_r2_f : r2;
-                    if (r2c > 0.0f) {
-                      acc += pr.kdr2 / r2c;
+                  } else {
+                    const std::int32_t cnt = -raw_cnt;
+                    const float dw0_l = dw0_f;
+                    const float dw1_l = dw1_f;
+                    const float dw2_l = dw2_f;
+                    for (std::int32_t k = 0; k < cnt; ++k) {
+                      const LWGpuRelProxy pr = rps[k];
+                      float fx = fabsf(x_rel - pr.rx);
+                      float fy = fabsf(y_rel - pr.ry);
+                      float fz = fabsf(z_rel - pr.rz);
+                      if (p0) {
+                        const float aw = dw0_l - fx;
+                        fx = (aw < fx) ? aw : fx;
+                      }
+                      if (p1) {
+                        const float aw = dw1_l - fy;
+                        fy = (aw < fy) ? aw : fy;
+                      }
+                      if (p2) {
+                        const float aw = dw2_l - fz;
+                        fz = (aw < fz) ? aw : fz;
+                      }
+                      const float r2 = fx * fx + fy * fy + fz * fz;
+                      const float r2c = (r2 < dil_l) ? dil_l : r2;
+                      if (r2c > 0.0f) {
+                        acc += pr.kdr2 / r2c;
+                      }
                     }
                   }
                   gd.d_kdiss[cell] = static_cast<Real>(acc);

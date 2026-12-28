@@ -1471,6 +1471,10 @@ void RankStarTable::migrate_with_particles(
   if (store.is_initialized()) {
     std::vector<StarRecordPOD> valid_recs;
     valid_recs.reserve(records_.size());
+    std::vector<std::size_t> batch_rec_idx;
+    std::vector<int> batch_slots;
+    batch_rec_idx.reserve(records_.size());
+    batch_slots.reserve(records_.size());
     const RankParticleSoAView hv = store.host_view();
     for (StarRecordPOD &rec : records_) {
       const int slot = store.find_special_slot(rec.id);
@@ -1485,7 +1489,8 @@ void RankStarTable::migrate_with_particles(
       if (cg != nullptr) {
         rec.grid_id = cg->GetGridID();
       }
-      // Refresh host kinematics directly, or point-read special slot when device-valid.
+      // Refresh host kinematics directly, or queue slot for one batched device gather.
+      const std::size_t out_idx = valid_recs.size();
       if (new_lvl >= min_level) {
         if (host_special_kinematics_synced ||
             store.level_residency(new_lvl) != enzo::target::Residency::kDeviceValid) {
@@ -1494,10 +1499,27 @@ void RankStarTable::migrate_with_particles(
             rec.vel[d] = hv.vel[d][slot];
           }
         } else if (cg != nullptr) {
-          store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
+          batch_rec_idx.push_back(out_idx);
+          batch_slots.push_back(slot);
         }
       }
       valid_recs.push_back(rec);
+    }
+    if (!batch_slots.empty()) {
+      const int nb = static_cast<int>(batch_slots.size());
+      std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(nb));
+      store.read_special_star_states_batch(batch_slots.data(), nb, states.data());
+      for (int bi = 0; bi < nb; ++bi) {
+        const auto &st = states[static_cast<std::size_t>(bi)];
+        if (!st.valid) {
+          continue;
+        }
+        StarRecordPOD &rec = valid_recs[batch_rec_idx[static_cast<std::size_t>(bi)]];
+        for (int d = 0; d < 3; ++d) {
+          rec.pos[d] = st.pos[d];
+          rec.vel[d] = st.vel[d];
+        }
+      }
     }
     records_.swap(valid_recs);
   }

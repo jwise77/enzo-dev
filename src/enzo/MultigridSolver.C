@@ -99,6 +99,7 @@ struct MGPersistentCtrl {
   enzo::device::CooperativeBarrierState barrier{};
   int any_active = 1;
   int unconverged = 0;
+  int any_shell_changed[2] = {};
   int num_patches = 0;
   int num_light = 0;
   int num_light_shell = 0;
@@ -1095,6 +1096,112 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
 ENZO_END_DECLARE_TARGET
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+// Persistent single-launch cooperative Schwarz kernel parameterized by team size `kPersistTPB`.
+// Defined as an out-of-line function template (not a generic lambda) to keep Clang 23's
+// OpenMP target loop emitter cleanly separated from local captures.
+template <int kPersistTPB>
+void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int outer_launches,
+                                  int skip_last_shell, int light_tpb_stride, int dev) {
+  const int total_threads = n_persist * kPersistTPB;
+#pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kPersistTPB) \
+    thread_limit(kPersistTPB) dist_schedule(static, kPersistTPB) schedule(static, 1) device(dev) \
+    is_device_ptr(d_ctrl)                                                                        \
+    firstprivate(total_threads, n_persist, outer_launches, skip_last_shell, light_tpb_stride)
+  for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
+    const int actual_nth = omp_get_num_threads();
+    const int team_id = omp_get_team_num();
+    const int tid = omp_get_thread_num();
+    if (raw_id != team_id * kPersistTPB + tid || team_id >= n_persist) {
+      continue;
+    }
+    const int beg = d_ctrl->persist_beg[team_id];
+    const int sh_end = d_ctrl->persist_shell_end[team_id];
+    const int all_end = d_ctrl->persist_all_end[team_id];
+    int epoch = 0;
+#pragma clang loop unroll(disable)
+    for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
+      if (outer_it == 0 && d_ctrl->num_light > n_persist) {
+        // Dynamic atomic work-stealing across LPT-ordered patches on outer_it == 0 eliminates
+        // SM tail stragglers across varying per-patch V-cycle counts before the first barrier.
+        const int *plist = d_ctrl->light_patches;
+        const int active_light = d_ctrl->num_light;
+#pragma clang loop unroll(disable)
+        for (;;) {
+          if (tid == 0) {
+            d_ctrl->team_cur_k[team_id] =
+                enzo::device::atomic_fetch_add_i32(&d_ctrl->work_idx[0], 1);
+          }
+          mg_team_sync();
+          const int k = d_ctrl->team_cur_k[team_id];
+          if (k >= active_light) {
+            break;
+          }
+          const int p = plist[k];
+          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, 0, light_tpb_stride);
+          mg_team_sync();
+        }
+      } else {
+        const int end_k = (outer_it == 0) ? all_end : sh_end;
+#pragma clang loop unroll(disable)
+        for (int k = beg; k < end_k; ++k) {
+          const int p = d_ctrl->persist_patches[k];
+          // Skip patches whose boundary shell changed by 0 ULPs since their last solve.
+          if (outer_it >= 1 && d_ctrl->descs[p].active == 0) {
+            continue;
+          }
+          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, light_tpb_stride);
+          mg_team_sync();
+        }
+      }
+      if (!skip_last_shell || outer_it + 1 < outer_launches) {
+        const int slot = outer_it & 1;
+        // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
+        mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+        if (team_id == 0 && tid == 0) {
+          enzo::device::store_coherent(&d_ctrl->any_shell_changed[slot ^ 1], 0);
+        }
+        bool team_shell_ch = false;
+#pragma clang loop unroll(disable)
+        for (int k = beg; k < sh_end; ++k) {
+          const int p = d_ctrl->persist_patches[k];
+          if (tid == 0) {
+            d_ctrl->descs[p].active = 0;
+          }
+          mg_team_sync();
+          const int didx = d_ctrl->descs[p].pot_dest_idx;
+          bool patch_ch = false;
+          if (didx >= 0) {
+            const enzo::grav::PotDestDesc &dd = d_ctrl->pot_dests[didx];
+            const int nsh = dd.n_shell;
+            for (int sh = tid; sh < nsh; sh += actual_nth) {
+              if (enzo::grav::apply_pot_boundary_shell_cell<true>(
+                      dd, d_ctrl->pot_overlaps, sh, true, outer_it > 0)) {
+                patch_ch = true;
+              }
+            }
+          }
+          if (patch_ch) {
+            d_ctrl->descs[p].active = 1;
+            team_shell_ch = true;
+          }
+          mg_team_sync();
+        }
+        if (team_shell_ch) {
+          enzo::device::store_coherent(&d_ctrl->any_shell_changed[slot], 1);
+        }
+        if (outer_it + 1 < outer_launches) {
+          mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+          // Exact Schwarz fixed-point exit once do_avg=true (outer_it >= 1) changes 0 cells.
+          if (outer_it >= 1 &&
+              enzo::device::load_coherent(&d_ctrl->any_shell_changed[slot]) == 0) {
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
 // Initializes host-side MGDevicePatchDesc coarsening geometry, normalized Poisson
 // weights h3 = 1/denom and h3_neg = -denom, restriction/prolongation ratios, and
 // fine_bottom (<= 32768-cell cutoff) for one patch. Adds aligned pyramid buffer
@@ -2762,75 +2869,9 @@ int MultigridSolverPersistentDevice(
   }
 
   if (use_persistent_schwarz) {
-    const int total_threads = n_persist * kLightTPB;
     const int skip_last_shell = skip_final_shell_copy ? 1 : 0;
-#pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kLightTPB) \
-    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
-    is_device_ptr(d_ctrl) firstprivate(total_threads, n_persist, outer_launches, skip_last_shell)
-    for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
-      const int actual_nth = omp_get_num_threads();
-      const int team_id = omp_get_team_num();
-      const int tid = omp_get_thread_num();
-      if (raw_id != team_id * kLightTPB + tid || team_id >= n_persist) {
-        continue;
-      }
-      const int beg = d_ctrl->persist_beg[team_id];
-      const int sh_end = d_ctrl->persist_shell_end[team_id];
-      const int all_end = d_ctrl->persist_all_end[team_id];
-      int epoch = 0;
-#pragma clang loop unroll(disable)
-      for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
-        if (outer_it == 0 && d_ctrl->num_light > n_persist) {
-          // Dynamic atomic work-stealing across LPT-ordered patches on outer_it == 0 eliminates
-          // SM tail stragglers across varying per-patch V-cycle counts before the first barrier.
-          const int *plist = d_ctrl->light_patches;
-          const int active_light = d_ctrl->num_light;
-#pragma clang loop unroll(disable)
-          for (;;) {
-            if (tid == 0) {
-              d_ctrl->team_cur_k[team_id] =
-                  enzo::device::atomic_fetch_add_i32(&d_ctrl->work_idx[0], 1);
-            }
-            mg_team_sync();
-            const int k = d_ctrl->team_cur_k[team_id];
-            if (k >= active_light) {
-              break;
-            }
-            const int p = plist[k];
-            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, 0, kLightTPB);
-            mg_team_sync();
-          }
-        } else {
-          const int end_k = (outer_it == 0) ? all_end : sh_end;
-#pragma clang loop unroll(disable)
-          for (int k = beg; k < end_k; ++k) {
-            const int p = d_ctrl->persist_patches[k];
-            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, kLightTPB);
-            mg_team_sync();
-          }
-        }
-        if (!skip_last_shell || outer_it + 1 < outer_launches) {
-          // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
-          mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
-#pragma clang loop unroll(disable)
-          for (int k = beg; k < sh_end; ++k) {
-            const int p = d_ctrl->persist_patches[k];
-            const int didx = d_ctrl->descs[p].pot_dest_idx;
-            if (didx >= 0) {
-              const enzo::grav::PotDestDesc &dd = d_ctrl->pot_dests[didx];
-              const int nsh = dd.n_shell;
-              for (int sh = tid; sh < nsh; sh += actual_nth) {
-                enzo::grav::apply_pot_boundary_shell_cell<true>(dd, d_ctrl->pot_overlaps, sh, true,
-                                                                outer_it > 0);
-              }
-            }
-          }
-          if (outer_it + 1 < outer_launches) {
-            mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
-          }
-        }
-      }
-    }
+    launch_mg_persistent_schwarz<kLightTPB>(d_ctrl, n_persist, outer_launches, skip_last_shell,
+                                            kLightTPB, dev);
   } else
     for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
       /* 1) Light patches: 1 team (512 threads) per patch, runs CONCURRENTLY with heavy patches! */

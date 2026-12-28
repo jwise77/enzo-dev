@@ -817,18 +817,17 @@ struct SubgridMarkerDeviceCache {
       return;
     }
 
-    // Pack int32 flat IDs into a pooled staging buffer and upload once to VRAM.
+    // Pack int32 flat IDs into a pooled pinned host buffer and upload once to VRAM
+    // (avoids allocating and discarding a duplicate unused StagingPack GPU slab per grid).
     const std::size_t bytes = static_cast<std::size_t>(ctx.size) * sizeof(std::int32_t);
-    enzo::staging::StagingPack stage;
-    const auto sl = stage.reserve<std::int32_t>(static_cast<std::size_t>(ctx.size));
-    stage.allocate();
-    std::int32_t *dst = stage.host_ptr(sl);
+    auto *dst = static_cast<std::int32_t *>(enzo::device_pool::alloc_host_slab(bytes));
     for (int c = 0; c < ctx.size; ++c) {
       dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
     }
     void *d_ptr_raw = enzo::device_pool::alloc_device_slab(bytes);
     enzo::device_pool::memcpy_h2d(d_ptr_raw, dst, bytes, ctx.level,
                                   enzo::target::FieldGroupIndex::kRtFields);
+    enzo::device_pool::free_host_slab(dst, bytes);
     lc.slabs.emplace_back(d_ptr_raw, bytes);
     const auto *d_typed = reinterpret_cast<const std::int32_t *>(d_ptr_raw);
     lc.cached_state[static_cast<std::size_t>(k)] = enzo_rt::kSubgridMarkerHasSlab;
