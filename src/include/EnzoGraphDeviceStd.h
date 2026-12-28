@@ -170,6 +170,37 @@ inline constexpr int TwoShock = 0;
 inline constexpr int PPM = 0;
 #endif
 
+// IEEE-754 binary64 storage bridge for FP32-only Intel SPIR-V GPUs (e.g., Iris Xe Gen12LP).
+// Preserves exact 8-byte struct ABI with host `double` pointers/fields without emitting
+// `OpCapability Float64` in SPIR-V when `CONFIG_BFLOAT_4` is active.
+#if defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4)
+#define ENZO_GRAPH_F64_AS_U64 1
+namespace enzo::graph_f64 {
+using Slot = std::uint64_t;
+inline float to_float(std::uint64_t bits) noexcept {
+  const std::uint32_t sign = static_cast<std::uint32_t>((bits >> 32) & 0x80000000ULL);
+  const std::int32_t exp64 = static_cast<std::int32_t>((bits >> 52) & 0x7FFULL);
+  const std::uint64_t frac64 = bits & 0x000FFFFFFFFFFFFFULL;
+  std::uint32_t out_bits = 0u;
+  if (exp64 == 0x7FF) {
+    out_bits = sign | 0x7F800000u | static_cast<std::uint32_t>(frac64 >> 29);
+  } else if (exp64 > 0) {
+    const std::int32_t exp32 = exp64 - 1023 + 127;
+    if (exp32 >= 255) {
+      out_bits = sign | 0x7F800000u;
+    } else if (exp32 > 0) {
+      out_bits = sign | (static_cast<std::uint32_t>(exp32) << 23) |
+                 static_cast<std::uint32_t>(frac64 >> 29);
+    }
+  }
+  return as_float(out_bits);
+}
+inline float bit_cast_u32_to_float(std::uint32_t u) noexcept {
+  return as_float(u);
+}
+}  // namespace enzo::graph_f64
+#endif
+
 #endif  // ENZO_GPU_GRAPH_DEVICE
 
 #endif  // ENZO_INCLUDE_ENZO_GRAPH_DEVICE_STD_H_

@@ -16,14 +16,19 @@
 #ifndef __PHOTONPACKAGE_H
 #define __PHOTONPACKAGE_H
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#endif
 
+#include "EnzoGraphDeviceStd.h"
 #include "EnzoTypes.h"
 #include "EnzoTarget.h"
 
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(ENZO_GPU_GRAPH_DEVICE)
+#define ENZO_PHOTON_INLINE ENZO_HD inline
+#elif defined(__GNUC__) || defined(__clang__)
 #define ENZO_PHOTON_INLINE __attribute__((always_inline)) inline
 #else
 #define ENZO_PHOTON_INLINE inline
@@ -73,6 +78,7 @@ struct PhotonRaySlot {
 
 ENZO_END_DECLARE_TARGET
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 class PhotonPackageSoA {
  public:
 #define ENZO_PHOTON_SOA_MEMBER(Type, Name, Default) Type *Name = nullptr;
@@ -226,5 +232,6 @@ inline bool PhotonOrderLess(const PhotonSoAConstView &v, std::int32_t a, std::in
 void SortPhotonSoAInPlace(PhotonPackageSoA &soa);
 
 }  // namespace enzo_rt
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 #endif /* __PHOTONPACKAGE_H */

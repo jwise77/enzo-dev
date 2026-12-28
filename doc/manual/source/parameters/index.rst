@@ -1698,9 +1698,10 @@ General Hydrodynamics Parameters
 ``UseGpuGraphs`` (external)
     Enables vendor-neutral GPU command graphs (NVIDIA CUDA Graphs, Intel
     Level Zero command lists, or AMD HIP Graphs) for supported GPU
-    offload solvers (3D ``PPM_DirectEuler`` hydrodynamics and iterative
-    multigrid self-gravity) when compiled with ``ENZO_OMP_OFFLOAD=ON``
-    and ``ENZO_GPU_GRAPHS=ON|AUTO``. Can also be enabled without modifying
+    offload solvers (3D ``PPM_DirectEuler`` hydrodynamics, iterative
+    multigrid self-gravity, and Moray adaptive ray-tracing wavefront
+    loops) when compiled with ``ENZO_OMP_OFFLOAD=ON`` and
+    ``ENZO_GPU_GRAPHS=ON|AUTO``. Can also be enabled without modifying
     parameter files by setting ``ENZO_USE_GPU_GRAPHS=1`` in the
     environment. Ignored on CPU-only builds or when no GPU graph backend
     is active.

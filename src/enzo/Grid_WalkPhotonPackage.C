@@ -58,6 +58,8 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
+#include "graph/GpuGraphBackend.h"
+#include "graph/MorayWavefrontGraph.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
@@ -2622,37 +2624,104 @@ struct MorayTransportPhaseAccess {
               }
             }
 
-            // Launch device Amanatides-Woo wavefront kernel and read back device counters.
-            const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
-            enzo_rt::RunMorayWavefrontStepDevice(
-                prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
-                static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, accum_rem_cap,
-                d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view, accum_pau_cap, d_counters,
-                d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg);
+            // Fast multi-hop GPU Command Graph path for HI-only local wavefront loops:
+            // runs multiple ping-pong hops inside VRAM without per-hop CPU counter round-trips.
+            bool ran_moray_graph = false;
+            if (hi_only_rays && enzo::graph::graphs_enabled()) {
+              auto *gbe = enzo::graph::active_backend();
+              auto &mgraph = enzo::graph::global_moray_wavefront_graph();
+              if (gbe != nullptr && gbe->is_available() &&
+                  (mgraph.is_initialized() || mgraph.init(gbe))) {
+                d_cur_q.ensure_capacity(next_cap);
+                d_cur_q.rebind_full_capacity();
+                enzo::graph::MorayGraphLaunchConfig gcfg{};
+                gcfg.d_prm = d_prm;
+                gcfg.d_grid_ctx = d_grid_ctx;
+                gcfg.q0_view = d_cur_q.d_view;
+                gcfg.q1_view = d_nxt_q.d_view;
+                gcfg.remote_view = d_remote_q.d_view;
+                gcfg.finished_view = d_finished_q.d_view;
+                gcfg.d_grid_touched = d_grid_touched;
+                gcfg.d_need_grid = d_need_grid;
+                gcfg.d_grid_ray_segments = d_grid_ray_seg;
+                gcfg.burst_hops = 16;
 
-            ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
-            const std::int32_t *h_cnt = h_cnt_pinned;
+                enzo::graph::DeviceMorayState mst{};
+                mst.parity = 0;
+                mst.n_active = static_cast<std::int32_t>(n_active);
+                mst.hop_count = 0;
+                mst.max_hops = 256;
+                mst.q_cap = static_cast<std::int32_t>(
+                    std::min(d_cur_q.capacity, d_nxt_q.capacity));
+                mst.remote_cap = accum_rem_cap;
+                mst.finished_cap = accum_fin_cap;
+                mst.paused_cap = accum_pau_cap;
+                mst.source_clustering = RadiativeTransferSourceClustering ? 1 : 0;
+                mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
+                mst.counters[enzo_rt::kCntFinished] = accum_fin_cnt;
+                mst.counters[enzo_rt::kCntPaused] = gpu_paused_cnt;
 
-            if (h_cnt[enzo_rt::kCntErr] != 0) {
-              any_err = h_cnt[enzo_rt::kCntErr];
-              break;
-            }
-            if (h_cnt[enzo_rt::kCntNeedGrid] > 0) {
-              if (!service_needed_grids()) {
-                any_err = 9;
-                break;
+                const auto gres = mgraph.run_hi_only_hops(gcfg, mst, /*max_launches=*/16);
+                if (gres.ok) {
+                  ran_moray_graph = true;
+                  if (mst.parity != 0) {
+                    d_cur_q.swap_with(d_nxt_q);
+                  }
+                  if (mst.counters[enzo_rt::kCntErr] != 0) {
+                    any_err = mst.counters[enzo_rt::kCntErr];
+                    break;
+                  }
+                  accum_rem_cnt = mst.counters[enzo_rt::kCntRemote];
+                  accum_fin_cnt = mst.counters[enzo_rt::kCntFinished];
+                  gpu_paused_cnt = mst.counters[enzo_rt::kCntPaused];
+                  if (accum_rem_cnt > 0 || accum_fin_cnt > 0) {
+                    aux_dirty = true;
+                  }
+                  n_active = static_cast<std::size_t>(mst.n_active);
+                  if ((gres.bailout_mask & enzo::graph::kMorayBailoutNeedGrid) != 0u) {
+                    if (!service_needed_grids()) {
+                      any_err = 9;
+                      break;
+                    }
+                  }
+                }
               }
             }
-            // Record live queue counts, swap ping-pong buffers, and advance active count.
-            accum_rem_cnt = h_cnt[enzo_rt::kCntRemote];
-            accum_fin_cnt = h_cnt[enzo_rt::kCntFinished];
-            gpu_paused_cnt = h_cnt[enzo_rt::kCntPaused];
-            if (accum_rem_cnt > 0 || accum_fin_cnt > 0) {
-              aux_dirty = true;
-            }
 
-            d_cur_q.swap_with(d_nxt_q);
-            n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
+            if (!ran_moray_graph) {
+              // Launch device Amanatides-Woo wavefront kernel and read back device counters.
+              const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
+              enzo_rt::RunMorayWavefrontStepDevice(
+                  prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv,
+                  d_nxt_q.d_view, static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view,
+                  accum_rem_cap, d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view,
+                  accum_pau_cap, d_counters, d_grid_touched, d_kdiss_touched, hi_only_rays,
+                  d_need_grid, d_grid_ray_seg);
+
+              ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+              const std::int32_t *h_cnt = h_cnt_pinned;
+
+              if (h_cnt[enzo_rt::kCntErr] != 0) {
+                any_err = h_cnt[enzo_rt::kCntErr];
+                break;
+              }
+              if (h_cnt[enzo_rt::kCntNeedGrid] > 0) {
+                if (!service_needed_grids()) {
+                  any_err = 9;
+                  break;
+                }
+              }
+              // Record live queue counts, swap ping-pong buffers, and advance active count.
+              accum_rem_cnt = h_cnt[enzo_rt::kCntRemote];
+              accum_fin_cnt = h_cnt[enzo_rt::kCntFinished];
+              gpu_paused_cnt = h_cnt[enzo_rt::kCntPaused];
+              if (accum_rem_cnt > 0 || accum_fin_cnt > 0) {
+                aux_dirty = true;
+              }
+
+              d_cur_q.swap_with(d_nxt_q);
+              n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
+            }
 
             // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees!
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&

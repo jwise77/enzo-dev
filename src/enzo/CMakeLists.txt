@@ -73,6 +73,22 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_sched_graph_blob_src}")
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_moray_graph_blob_src
+        SYMBOL enzo_moray_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/rt/MorayDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/RadiativeTransferRayTables.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackage.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackageFields.def"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_moray_graph_blob_src}")
 endif()
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})

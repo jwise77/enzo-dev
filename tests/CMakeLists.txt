@@ -279,6 +279,34 @@ enzo_add_unit_test(test_host_free_subtree_amr_parity
 )
 target_link_libraries(test_host_free_subtree_amr_parity PRIVATE dl)
 
+enzo_add_gpu_graph_blob(
+    OUT_SRC _enzo_test_moray_graph_blob_src
+    SYMBOL enzo_moray_blob
+    INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Moray.clcpp"
+    CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Moray.cu"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Moray_Impl.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceMorayState.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/rt/MorayDeviceKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferRayTables.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/PhotonPackage.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/PhotonPackageFields.def"
+        "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+)
+enzo_add_unit_test(test_moray_gpu_graph_parity
+    unit/test_moray_gpu_graph_parity.C
+    ${_enzo_test_moray_graph_blob_src}
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/MorayWavefrontGraph.C"
+)
+target_link_libraries(test_moray_gpu_graph_parity PRIVATE dl)
+
 add_executable(test_multigrid_cic_device unit/test_multigrid_cic_device.C)
 target_link_libraries(test_multigrid_cic_device PRIVATE enzo_lib)
 add_test(NAME test_multigrid_cic_device COMMAND test_multigrid_cic_device)

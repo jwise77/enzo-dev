@@ -1,0 +1,10 @@
+/***********************************************************************
+/
+/  MORAY RT GPU GRAPH KERNELS — INTEL LEVEL ZERO SPIR-V WRAPPER
+/
+************************************************************************/
+
+#define ENZO_GPU_GRAPH_DEVICE 1
+#define ENZO_GPU_GRAPH_LEVEL_ZERO 1
+
+#include "graph/EnzoGraphKernels_Moray_Impl.h"
