@@ -164,6 +164,7 @@ enzo_add_unit_test(test_gpu_graph_runtime
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/HipGraphBackend.C"
 )
 target_link_libraries(test_gpu_graph_runtime PRIVATE dl)
 
@@ -189,6 +190,7 @@ enzo_add_unit_test(test_ppm_gpu_graph_parity
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/HipGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/PpmLevelGraphCache.C"
 )
 target_link_libraries(test_ppm_gpu_graph_parity PRIVATE dl)
@@ -217,6 +219,7 @@ enzo_add_unit_test(test_gravity_gpu_graph_parity
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/HipGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GravityLevelGraphCache.C"
 )
 target_link_libraries(test_gravity_gpu_graph_parity PRIVATE dl)
@@ -247,6 +250,7 @@ enzo_add_unit_test(test_level_step_gpu_graph
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/HipGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelStepGraphBuilder.C"
 )
 target_link_libraries(test_level_step_gpu_graph PRIVATE dl)
@@ -273,6 +277,7 @@ enzo_add_unit_test(test_host_free_subtree_amr_parity
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/HipGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelStepGraphBuilder.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/AdaptiveHostFreeController.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/HostFreeSubtreeEngine.C"
@@ -303,6 +308,7 @@ enzo_add_unit_test(test_moray_gpu_graph_parity
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GpuGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/LevelZeroGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/CudaGraphBackend.C"
+    "${CMAKE_SOURCE_DIR}/src/enzo/graph/HipGraphBackend.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/MorayWavefrontGraph.C"
 )
 target_link_libraries(test_moray_gpu_graph_parity PRIVATE dl)

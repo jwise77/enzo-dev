@@ -1007,6 +1007,7 @@ set(ENZO_CORE_SOURCES
     graph/GpuGraphBackend.C
     graph/LevelZeroGraphBackend.C
     graph/CudaGraphBackend.C
+    graph/HipGraphBackend.C
     graph/PpmLevelGraphCache.C
     graph/GravityLevelGraphCache.C
     graph/LevelStepGraphBuilder.C

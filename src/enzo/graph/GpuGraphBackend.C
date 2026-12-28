@@ -24,6 +24,7 @@ namespace enzo::graph {
 
 std::unique_ptr<GpuGraphBackend> create_level_zero_graph_backend() noexcept;
 std::unique_ptr<GpuGraphBackend> create_cuda_graph_backend() noexcept;
+std::unique_ptr<GpuGraphBackend> create_hip_graph_backend() noexcept;
 
 namespace {
 
@@ -119,6 +120,8 @@ GpuGraphBackend *active_backend() noexcept {
     reg.backend = create_level_zero_graph_backend();
 #elif defined(ENZO_GPU_GRAPH_CUDA)
     reg.backend = create_cuda_graph_backend();
+#elif defined(ENZO_GPU_GRAPH_HIP)
+    reg.backend = create_hip_graph_backend();
 #endif
   }
   return reg.backend.get();

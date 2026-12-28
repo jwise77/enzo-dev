@@ -197,7 +197,30 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
                                       cargs_fin, 3, tail ? &tail : nullptr, tail ? 1u : 0u, n_fin);
     }
   } else {
-    ok = false;
+    // Tier B (AMD ROCm/HIP / fixed-grid fallback): predicated K-hop burst graph!
+    NodeHandle tail{};
+    const std::int32_t kNormal = 0;
+    const std::int32_t kFinalize = 1;
+    const KernelArg cargs_norm[] = {KernelArg::from(d_state), KernelArg::from(d_gc),
+                                    KernelArg::from(kNormal)};
+    const KernelArg cargs_fin[] = {KernelArg::from(d_state), KernelArg::from(d_gc),
+                                   KernelArg::from(kFinalize)};
+    const std::uint32_t gblk =
+        static_cast<std::uint32_t>((cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : 256);
+    for (int h = 0; ok && h < burst; ++h) {
+      NodeHandle n_ctrl{}, n_hop{};
+      ok &=
+          backend_->add_kernel_node(graph, k_ctrl_indirect_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
+                                    cargs_norm, 3, tail ? &tail : nullptr, tail ? 1u : 0u, n_ctrl);
+      ok &= backend_->add_kernel_node(graph, k_hop_hi_only_, Dim3{gblk, 1, 1}, Dim3{64, 1, 1}, 0,
+                                      hop_args, 10, &n_ctrl, 1, n_hop);
+      tail = n_hop;
+    }
+    if (ok) {
+      NodeHandle n_fin{};
+      ok &= backend_->add_kernel_node(graph, k_ctrl_indirect_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
+                                      cargs_fin, 3, tail ? &tail : nullptr, tail ? 1u : 0u, n_fin);
+    }
   }
 
   if (ok) {
