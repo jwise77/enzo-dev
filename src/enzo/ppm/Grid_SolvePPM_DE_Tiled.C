@@ -2242,9 +2242,12 @@ struct PpmTileSlot {
   std::vector<std::int32_t> host;
   enzo::staging::Slice<std::int32_t> slice{};
   const std::int32_t *dev = nullptr;
+  std::int32_t cached_ntiles = -1;
 
-  bool empty() const noexcept { return host.empty(); }
-  std::int32_t ntiles() const noexcept { return host.empty() ? 0 : host.back(); }
+  bool empty() const noexcept { return (cached_ntiles >= 0) ? (cached_ntiles == 0) : host.empty(); }
+  std::int32_t ntiles() const noexcept {
+    return (cached_ntiles >= 0) ? cached_ntiles : (host.empty() ? 0 : host.back());
+  }
 
   void reserve(enzo::staging::StagingPack &pack) {
     if (!host.empty()) {
@@ -2287,6 +2290,7 @@ struct PpmSweepTilePlan {
       s.host.clear();
       s.slice = {};
       s.dev = nullptr;
+      s.cached_ntiles = -1;
     });
   }
 };
@@ -3374,6 +3378,43 @@ int execute_ppm_subbatch_cpu(const PpmBatchHostPlan &plan, int ixyz) {
   return SUCCESS;
 }
 
+// 64-entry associative LRU persistent VRAM cache for geometry-invariant PPM metadata and tile
+// plans keyed by (dev, first_grid, ng, ixyz): keeps h_cell_offsets, h_cw_all, h_colnum_all,
+// h_subface_elem_offsets, and all 15 active-subbox tile-offset arrays resident in VRAM across
+// substeps and sub-batches within the same RebuildHierarchy epoch.
+struct PpmStaticMetaCache {
+  bool valid = false;
+  int dev = -1;
+  int ixyz = -1;
+  const grid *first_grid = nullptr;
+  std::uint64_t last_use = 0;
+  int ng = 0;
+  std::size_t total_cells = 0;
+  int max_rank = 0;
+  int max_ncolors = 0;
+  int ppm_diffusion = 0;
+  int cons_rec = 0;
+  int dual_energy = 0;
+  bool any_active_dir[MAX_DIMENSION] = {};
+  bool can_prune_transverse = false;
+  bool all_unif_dir_arr[MAX_DIMENSION] = {};
+  std::size_t total_face_elems[MAX_DIMENSION] = {};
+  void *d_static = nullptr;
+  std::size_t static_bytes = 0;
+  std::size_t *d_offs = nullptr;
+  int *d_colnum = nullptr;
+  std::size_t *d_subface_offs[MAX_DIMENSION] = {};
+  const std::int32_t *d_tiles[15] = {};
+  std::int32_t tile_ntiles[15] = {};
+  std::vector<int> grid_geom;  // per grid: dims[3], start[3], end[3], uniform_dx[3]
+  std::vector<int> colnum_all;
+  std::vector<int> subface_extents[MAX_DIMENSION];  // per subface: fistart, fiend, fjstart, fjend
+};
+
+constexpr int kPpmStaticCacheSlots = 64;
+static PpmStaticMetaCache g_ppm_static_cache[kPpmStaticCacheSlots];
+static std::uint64_t g_ppm_static_lru_clock = 0;
+
 // Builds GPU subgrid-face prefix sums, pruned active-subbox tile plans, coalesced metadata H2D
 // staging, and pooled 3D hydro/colour workspace allocations.
 void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDeviceContext &ctx) {
@@ -3391,125 +3432,395 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   const int max_ncolors = plan.max_ncolors;
   const bool *any_active_dir = plan.any_active_dir;
 
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    ctx.total_face_elems[d] = 0;
-    h_subface_elem_offsets[d].reserve(h_subfaces[d].size() + 1);
-    h_subface_elem_offsets[d].push_back(0);
-    for (const PpmSubgridFaceDesc &fd : h_subfaces[d]) {
-      const std::size_t nfi = static_cast<std::size_t>(fd.fiend - fd.fistart + 1);
-      const std::size_t nfj = static_cast<std::size_t>(fd.fjend - fd.fjstart + 1);
-      ctx.total_face_elems[d] += nfi * nfj;
-      h_subface_elem_offsets[d].push_back(ctx.total_face_elems[d]);
-    }
-  }
+  const int dev = enzo::target::target_device();
+  const grid *first_grid = (!plan.active_grids.empty()) ? plan.active_grids[0] : nullptr;
+  const bool can_use_static_cache =
+      (first_grid != nullptr && ixyz >= 0 && ixyz < MAX_DIMENSION);
 
-  /* Precompute exact active-subbox tile offsets for every sweep step so GPU kernels
-     never launch wasted threads on ghost cells and prune dead transverse ghost planes
-     along already-completed sweep axes (bit-exact on all active cells and subgrid fluxes;
-     disabled for single-grid SolvePPM_DE_SingleSource calls where callers may invoke
-     consecutive cycles without refreshing ghost boundaries). */
-  ctx.can_prune_transverse = (base_sp.ppm_diffusion == 0 && ng > 1);
-  for (int d = 0; d < max_rank; ++d) {
-    ctx.all_unif_dir_arr[d] = true;
-    for (int g = 0; g < ng; ++g) {
-      if (h_descs[static_cast<std::size_t>(g)].uniform_dx[d] == 0) {
-        ctx.all_unif_dir_arr[d] = false;
+  // Check associative LRU persistent VRAM static-plan cache before recomputing tile prefix sums.
+  bool static_cache_hit = false;
+  int target_slot = -1;
+  if (can_use_static_cache) {
+    std::uint64_t oldest_use = ~std::uint64_t(0);
+    int evict_slot = 0;
+    for (int si = 0; si < kPpmStaticCacheSlots; ++si) {
+      const PpmStaticMetaCache &cand = g_ppm_static_cache[si];
+      if (!cand.valid) {
+        evict_slot = si;
+        oldest_use = 0;
+      } else if (cand.last_use < oldest_use) {
+        oldest_use = cand.last_use;
+        evict_slot = si;
+      }
+      if (cand.valid && cand.dev == dev && cand.ixyz == ixyz && cand.first_grid == first_grid &&
+          cand.ng == ng && cand.total_cells == total_cells) {
+        target_slot = si;
         break;
+      }
+    }
+    if (target_slot < 0) {
+      target_slot = evict_slot;
+    }
+
+    PpmStaticMetaCache &c = g_ppm_static_cache[target_slot];
+    bool hit = (c.valid && c.dev == dev && c.ixyz == ixyz && c.first_grid == first_grid &&
+                c.ng == ng && c.total_cells == total_cells && c.max_rank == max_rank &&
+                c.max_ncolors == max_ncolors && c.ppm_diffusion == base_sp.ppm_diffusion &&
+                c.cons_rec == base_sp.cons_rec && c.dual_energy == base_sp.dual_energy &&
+                c.colnum_all.size() == h_colnum_all.size());
+    for (int d = 0; d < MAX_DIMENSION && hit; ++d) {
+      if (c.any_active_dir[d] != any_active_dir[d] ||
+          c.subface_extents[d].size() != h_subfaces[d].size() * 4u) {
+        hit = false;
+      }
+    }
+    if (hit) {
+      for (int g = 0; g < ng; ++g) {
+        const PpmGridDesc &gd = h_descs[static_cast<std::size_t>(g)];
+        const int *cg = &c.grid_geom[static_cast<std::size_t>(g) * 12u];
+        if (cg[0] != gd.dims[0] || cg[1] != gd.dims[1] || cg[2] != gd.dims[2] ||
+            cg[3] != gd.start[0] || cg[4] != gd.start[1] || cg[5] != gd.start[2] ||
+            cg[6] != gd.end[0] || cg[7] != gd.end[1] || cg[8] != gd.end[2] ||
+            cg[9] != gd.uniform_dx[0] || cg[10] != gd.uniform_dx[1] || cg[11] != gd.uniform_dx[2]) {
+          hit = false;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      for (int d = 0; d < MAX_DIMENSION && hit; ++d) {
+        const auto &sfs = h_subfaces[d];
+        const int *ce = c.subface_extents[d].data();
+        for (std::size_t s = 0; s < sfs.size(); ++s) {
+          if (ce[s * 4u + 0u] != sfs[s].fistart || ce[s * 4u + 1u] != sfs[s].fiend ||
+              ce[s * 4u + 2u] != sfs[s].fjstart || ce[s * 4u + 3u] != sfs[s].fjend) {
+            hit = false;
+            break;
+          }
+        }
+      }
+    }
+    if (hit && !h_colnum_all.empty() &&
+        std::memcmp(c.colnum_all.data(), h_colnum_all.data(), h_colnum_all.size() * sizeof(int)) !=
+            0) {
+      hit = false;
+    }
+
+    if (hit) {
+      static_cache_hit = true;
+      c.last_use = ++g_ppm_static_lru_clock;
+      ctx.can_prune_transverse = c.can_prune_transverse;
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        ctx.all_unif_dir_arr[d] = c.all_unif_dir_arr[d];
+        ctx.total_face_elems[d] = c.total_face_elems[d];
+        ctx.d_subface_offs[d] = c.d_subface_offs[d];
+      }
+      ctx.d_offs = c.d_offs;
+      ctx.d_colnum = c.d_colnum;
+      int ti = 0;
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) {
+        slot.dev = c.d_tiles[ti];
+        slot.cached_ntiles = c.tile_ntiles[ti];
+        ++ti;
+      });
+
+      // Stage ONLY the dynamic slices (descs, cw, err, fb, base_sp, subfaces) in 1 H2D.
+      auto &meta_pack = ctx.meta_pack;
+      const auto sl_descs = meta_pack.reserve(h_descs);
+      const auto sl_cw = meta_pack.reserve(h_cw_all);
+      ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
+      ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
+      const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
+      enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!h_subfaces[d].empty()) {
+          sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
+        }
+      }
+      meta_pack.allocate();
+      meta_pack.copy_in(sl_descs, h_descs);
+      meta_pack.copy_in(sl_cw, h_cw_all);
+      meta_pack.zero_in(ctx.sl_err);
+      meta_pack.zero_in(ctx.sl_fb);
+      meta_pack.copy_in_scalar(sl_sp, base_sp);
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!sl_sf[d].empty()) {
+          meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
+        }
+      }
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      ctx.d_descs = meta_pack.device_ptr(sl_descs);
+      ctx.d_cw = meta_pack.device_ptr(sl_cw);
+      ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
+      ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
+      ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!sl_sf[d].empty()) {
+          ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
+        }
       }
     }
   }
 
-  auto fill_box_toffs = [&](std::vector<std::int32_t> &out, int dir, int prune0, int prune1,
-                            int lo_off, int hi_off, std::int32_t kTile) {
-    out.clear();
-    out.reserve(static_cast<std::size_t>(ng) + 1);
-    out.push_back(0);
-    for (int g = 0; g < ng; ++g) {
-      const PpmSubBox b =
-          ppm_sweep_subbox(h_descs[static_cast<std::size_t>(g)], dir, prune0, prune1, lo_off,
-                           hi_off);
-      enzo::batch::append_tile_offset(out, b.sz[0] * b.sz[1] * b.sz[2], kTile);
+  if (!static_cache_hit) {
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      ctx.total_face_elems[d] = 0;
+      h_subface_elem_offsets[d].reserve(h_subfaces[d].size() + 1);
+      h_subface_elem_offsets[d].push_back(0);
+      for (const PpmSubgridFaceDesc &fd : h_subfaces[d]) {
+        const std::size_t nfi = static_cast<std::size_t>(fd.fiend - fd.fistart + 1);
+        const std::size_t nfj = static_cast<std::size_t>(fd.fjend - fd.fjstart + 1);
+        ctx.total_face_elems[d] += nfi * nfj;
+        h_subface_elem_offsets[d].push_back(ctx.total_face_elems[d]);
+      }
     }
-  };
-  // Emit per-step tile prefix sums sized to active subboxes (plus 1/3-cell stencils).
-  for (int step = 0; step < max_rank; ++step) {
-    const int dir = (ixyz + step) % max_rank;
-    if (!any_active_dir[dir]) {
-      continue;
-    }
-    const int prune0 = (ctx.can_prune_transverse && step >= 1) ? ixyz : -1;
-    const int prune1 = (ctx.can_prune_transverse && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
-    const bool is_last_pruned = (ctx.can_prune_transverse && step == max_rank - 1);
-    if (base_sp.cons_rec == 0 && ctx.all_unif_dir_arr[dir]) {
-      fill_box_toffs(ctx.tiles.pad1_256[step].host, dir, prune0, prune1, -1, 1, 256);
-    }
-    fill_box_toffs(ctx.tiles.iface_128[step].host, dir, prune0, prune1, 0, 1, 128);
-    if (max_ncolors > 0 && ctx.all_unif_dir_arr[dir]) {
-      fill_box_toffs(ctx.tiles.iface_256[step].host, dir, prune0, prune1, 0, 1, 256);
-    }
-    fill_box_toffs(ctx.tiles.s5_128[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
-                   is_last_pruned ? 0 : 3, 128);
-    if (base_sp.dual_energy == 1) {
-      fill_box_toffs(ctx.tiles.s6_256[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
-                     is_last_pruned ? 0 : 3, 256);
-    }
-  }
 
-  /* Acquire single packed pooled device metadata buffer (1 alloc + 1 H2D instead of up to 12) */
-  auto &meta_pack = ctx.meta_pack;
-  const auto sl_descs = meta_pack.reserve(h_descs);
-  const auto sl_offs = meta_pack.reserve(h_cell_offsets);
-  const auto sl_cw = meta_pack.reserve(h_cw_all);
-  const auto sl_col = meta_pack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
-  ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
-  ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
-  const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
-  enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
-  enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    if (!h_subfaces[d].empty()) {
-      sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
-      sl_sfo[d] = meta_pack.reserve(h_subface_elem_offsets[d]);
+    ctx.can_prune_transverse = (base_sp.ppm_diffusion == 0 && ng > 1);
+    for (int d = 0; d < max_rank; ++d) {
+      ctx.all_unif_dir_arr[d] = true;
+      for (int g = 0; g < ng; ++g) {
+        if (h_descs[static_cast<std::size_t>(g)].uniform_dx[d] == 0) {
+          ctx.all_unif_dir_arr[d] = false;
+          break;
+        }
+      }
     }
-  }
-  ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(meta_pack); });
-  // Allocate single staging slab, populate host staging image, and issue one H2D copy.
-  meta_pack.allocate();
-  meta_pack.copy_in(sl_descs, h_descs);
-  meta_pack.copy_in(sl_offs, h_cell_offsets);
-  meta_pack.copy_in(sl_cw, h_cw_all);
-  if (!h_colnum_all.empty()) {
-    meta_pack.copy_in(sl_col, h_colnum_all);
-  } else {
-    meta_pack.zero_in(sl_col);
-  }
-  meta_pack.zero_in(ctx.sl_err);
-  meta_pack.zero_in(ctx.sl_fb);
-  meta_pack.copy_in_scalar(sl_sp, base_sp);
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    if (!sl_sf[d].empty()) {
-      meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
-      meta_pack.copy_in(sl_sfo[d], h_subface_elem_offsets[d]);
-    }
-  }
-  ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.copy_in(meta_pack); });
-  // Upload packed metadata and bind device pointers across descriptors and tile tables.
-  meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  ctx.d_descs = meta_pack.device_ptr(sl_descs);
-  ctx.d_offs = meta_pack.device_ptr(sl_offs);
-  ctx.d_cw = meta_pack.device_ptr(sl_cw);
-  ctx.d_colnum = meta_pack.device_ptr(sl_col);
-  ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
-  ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
-  ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
-  for (int d = 0; d < MAX_DIMENSION; ++d) {
-    if (!sl_sf[d].empty()) {
-      ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
-      ctx.d_subface_offs[d] = meta_pack.device_ptr(sl_sfo[d]);
+    auto fill_box_toffs = [&](std::vector<std::int32_t> &out, int dir, int prune0, int prune1,
+                              int lo_off, int hi_off, std::int32_t kTile) {
+      out.clear();
+      out.reserve(static_cast<std::size_t>(ng) + 1);
+      out.push_back(0);
+      for (int g = 0; g < ng; ++g) {
+        const PpmSubBox b =
+            ppm_sweep_subbox(h_descs[static_cast<std::size_t>(g)], dir, prune0, prune1, lo_off,
+                             hi_off);
+        enzo::batch::append_tile_offset(out, b.sz[0] * b.sz[1] * b.sz[2], kTile);
+      }
+    };
+    for (int step = 0; step < max_rank; ++step) {
+      const int dir = (ixyz + step) % max_rank;
+      if (!any_active_dir[dir]) {
+        continue;
+      }
+      const int prune0 = (ctx.can_prune_transverse && step >= 1) ? ixyz : -1;
+      const int prune1 = (ctx.can_prune_transverse && step >= 2) ? ((ixyz + 1) % max_rank) : -1;
+      const bool is_last_pruned = (ctx.can_prune_transverse && step == max_rank - 1);
+      if (base_sp.cons_rec == 0 && ctx.all_unif_dir_arr[dir]) {
+        fill_box_toffs(ctx.tiles.pad1_256[step].host, dir, prune0, prune1, -1, 1, 256);
+      }
+      fill_box_toffs(ctx.tiles.iface_128[step].host, dir, prune0, prune1, 0, 1, 128);
+      if (max_ncolors > 0 && ctx.all_unif_dir_arr[dir]) {
+        fill_box_toffs(ctx.tiles.iface_256[step].host, dir, prune0, prune1, 0, 1, 256);
+      }
+      fill_box_toffs(ctx.tiles.s5_128[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
+                     is_last_pruned ? 0 : 3, 128);
+      if (base_sp.dual_energy == 1) {
+        fill_box_toffs(ctx.tiles.s6_256[step].host, dir, prune0, prune1, is_last_pruned ? 0 : -3,
+                       is_last_pruned ? 0 : 3, 256);
+      }
+    }
+
+    if (can_use_static_cache) {
+      // Pack geometry-invariant slices into persistent VRAM slab (<= 64 MiB cap) for future hits.
+      enzo::staging::StagingPack spack;
+      const auto sl_offs = spack.reserve(h_cell_offsets);
+      const auto sl_col = spack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
+      enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!h_subfaces[d].empty()) {
+          sl_sfo[d] = spack.reserve(h_subface_elem_offsets[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(spack); });
+      const std::size_t sbytes = spack.total_bytes();
+      if (sbytes > 0 && sbytes <= std::size_t(64) * 1024u * 1024u) {
+        spack.allocate();
+        spack.copy_in(sl_offs, h_cell_offsets);
+        if (!h_colnum_all.empty()) {
+          spack.copy_in(sl_col, h_colnum_all);
+        } else {
+          spack.zero_in(sl_col);
+        }
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          if (!sl_sfo[d].empty()) {
+            spack.copy_in(sl_sfo[d], h_subface_elem_offsets[d]);
+          }
+        }
+        ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.copy_in(spack); });
+
+        PpmStaticMetaCache &c = g_ppm_static_cache[target_slot];
+        if (c.d_static != nullptr) {
+          enzo::device_pool::free_device_slab(c.d_static, c.static_bytes);
+        }
+        void *d_stat = enzo::device_pool::alloc_device_slab(sbytes);
+        if (enzo::target::unified_memory_compiled()) {
+          std::memcpy(d_stat, spack.host_base(), sbytes);
+        } else {
+          enzo::device_pool::memcpy_h2d(d_stat, spack.host_base(), sbytes, 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+        }
+        auto *sb = static_cast<char *>(d_stat);
+        c.valid = true;
+        c.dev = dev;
+        c.ixyz = ixyz;
+        c.first_grid = first_grid;
+        c.last_use = ++g_ppm_static_lru_clock;
+        c.ng = ng;
+        c.total_cells = total_cells;
+        c.max_rank = max_rank;
+        c.max_ncolors = max_ncolors;
+        c.ppm_diffusion = base_sp.ppm_diffusion;
+        c.cons_rec = base_sp.cons_rec;
+        c.dual_energy = base_sp.dual_energy;
+        c.can_prune_transverse = ctx.can_prune_transverse;
+        c.d_static = d_stat;
+        c.static_bytes = sbytes;
+        c.d_offs = reinterpret_cast<std::size_t *>(sb + sl_offs.offset);
+        c.d_colnum = reinterpret_cast<int *>(sb + sl_col.offset);
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          c.any_active_dir[d] = any_active_dir[d];
+          c.all_unif_dir_arr[d] = ctx.all_unif_dir_arr[d];
+          c.total_face_elems[d] = ctx.total_face_elems[d];
+          c.d_subface_offs[d] =
+              sl_sfo[d].empty() ? nullptr : reinterpret_cast<std::size_t *>(sb + sl_sfo[d].offset);
+          c.subface_extents[d].resize(h_subfaces[d].size() * 4u);
+          for (std::size_t s = 0; s < h_subfaces[d].size(); ++s) {
+            c.subface_extents[d][s * 4u + 0u] = h_subfaces[d][s].fistart;
+            c.subface_extents[d][s * 4u + 1u] = h_subfaces[d][s].fiend;
+            c.subface_extents[d][s * 4u + 2u] = h_subfaces[d][s].fjstart;
+            c.subface_extents[d][s * 4u + 3u] = h_subfaces[d][s].fjend;
+          }
+        }
+        c.grid_geom.resize(static_cast<std::size_t>(ng) * 12u);
+        for (int g = 0; g < ng; ++g) {
+          const PpmGridDesc &gd = h_descs[static_cast<std::size_t>(g)];
+          int *cg = &c.grid_geom[static_cast<std::size_t>(g) * 12u];
+          cg[0] = gd.dims[0];
+          cg[1] = gd.dims[1];
+          cg[2] = gd.dims[2];
+          cg[3] = gd.start[0];
+          cg[4] = gd.start[1];
+          cg[5] = gd.start[2];
+          cg[6] = gd.end[0];
+          cg[7] = gd.end[1];
+          cg[8] = gd.end[2];
+          cg[9] = gd.uniform_dx[0];
+          cg[10] = gd.uniform_dx[1];
+          cg[11] = gd.uniform_dx[2];
+        }
+        c.colnum_all = h_colnum_all;
+        int ti = 0;
+        ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) {
+          c.d_tiles[ti] =
+              slot.slice.empty() ? nullptr : reinterpret_cast<const std::int32_t *>(sb + slot.slice.offset);
+          c.tile_ntiles[ti] = slot.host.empty() ? 0 : slot.host.back();
+          slot.dev = c.d_tiles[ti];
+          slot.cached_ntiles = c.tile_ntiles[ti];
+          ++ti;
+        });
+
+        ctx.d_offs = c.d_offs;
+        ctx.d_colnum = c.d_colnum;
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          ctx.d_subface_offs[d] = c.d_subface_offs[d];
+        }
+
+        // Upload dynamic slices (descs, cw, err, fb, base_sp, subfaces) into ctx.meta_pack.
+        auto &meta_pack = ctx.meta_pack;
+        const auto sl_descs = meta_pack.reserve(h_descs);
+        const auto sl_cw = meta_pack.reserve(h_cw_all);
+        ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
+        ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
+        const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
+        enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          if (!h_subfaces[d].empty()) {
+            sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
+          }
+        }
+        meta_pack.allocate();
+        meta_pack.copy_in(sl_descs, h_descs);
+        meta_pack.copy_in(sl_cw, h_cw_all);
+        meta_pack.zero_in(ctx.sl_err);
+        meta_pack.zero_in(ctx.sl_fb);
+        meta_pack.copy_in_scalar(sl_sp, base_sp);
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          if (!sl_sf[d].empty()) {
+            meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
+          }
+        }
+        meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+        ctx.d_descs = meta_pack.device_ptr(sl_descs);
+        ctx.d_cw = meta_pack.device_ptr(sl_cw);
+        ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
+        ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
+        ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          if (!sl_sf[d].empty()) {
+            ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
+          }
+        }
+        static_cache_hit = true;
+      }
+    }
+
+    if (!static_cache_hit) {
+      /* Fallback: single packed pooled device metadata buffer when static cache ineligible. */
+      auto &meta_pack = ctx.meta_pack;
+      const auto sl_descs = meta_pack.reserve(h_descs);
+      const auto sl_offs = meta_pack.reserve(h_cell_offsets);
+      const auto sl_cw = meta_pack.reserve(h_cw_all);
+      const auto sl_col = meta_pack.reserve<int>(enzo::max<std::size_t>(h_colnum_all.size(), 1));
+      ctx.sl_err = meta_pack.reserve<std::int32_t>(1);
+      ctx.sl_fb = meta_pack.reserve<std::int32_t>(1);
+      const auto sl_sp = meta_pack.reserve<PpmSweepParams>(1);
+      enzo::staging::Slice<PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
+      enzo::staging::Slice<std::size_t> sl_sfo[MAX_DIMENSION];
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!h_subfaces[d].empty()) {
+          sl_sf[d] = meta_pack.reserve(h_subfaces[d]);
+          sl_sfo[d] = meta_pack.reserve(h_subface_elem_offsets[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.reserve(meta_pack); });
+      meta_pack.allocate();
+      meta_pack.copy_in(sl_descs, h_descs);
+      meta_pack.copy_in(sl_offs, h_cell_offsets);
+      meta_pack.copy_in(sl_cw, h_cw_all);
+      if (!h_colnum_all.empty()) {
+        meta_pack.copy_in(sl_col, h_colnum_all);
+      } else {
+        meta_pack.zero_in(sl_col);
+      }
+      meta_pack.zero_in(ctx.sl_err);
+      meta_pack.zero_in(ctx.sl_fb);
+      meta_pack.copy_in_scalar(sl_sp, base_sp);
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!sl_sf[d].empty()) {
+          meta_pack.copy_in(sl_sf[d], h_subfaces[d]);
+          meta_pack.copy_in(sl_sfo[d], h_subface_elem_offsets[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.copy_in(meta_pack); });
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+      ctx.d_descs = meta_pack.device_ptr(sl_descs);
+      ctx.d_offs = meta_pack.device_ptr(sl_offs);
+      ctx.d_cw = meta_pack.device_ptr(sl_cw);
+      ctx.d_colnum = meta_pack.device_ptr(sl_col);
+      ctx.d_err_flag = meta_pack.device_ptr(ctx.sl_err);
+      ctx.d_fb_flag_base = meta_pack.device_ptr(ctx.sl_fb);
+      ctx.d_base_sp = meta_pack.device_ptr(sl_sp);
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        if (!sl_sf[d].empty()) {
+          ctx.d_subfaces[d] = meta_pack.device_ptr(sl_sf[d]);
+          ctx.d_subface_offs[d] = meta_pack.device_ptr(sl_sfo[d]);
+        }
+      }
+      ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.bind(meta_pack); });
     }
   }
-  ctx.tiles.for_each_slot(max_rank, [&](PpmTileSlot &slot) { slot.bind(meta_pack); });
 
   /* Single pooled 3D workspace slab + optional batched colour workspace */
   ctx.ws_bytes = kWsTotalFields * total_cells * sizeof(Real);
