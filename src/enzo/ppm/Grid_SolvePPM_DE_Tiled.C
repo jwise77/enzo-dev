@@ -3536,30 +3536,37 @@ void release_ppm_gpu_workspaces(PpmGpuDeviceContext &ctx) noexcept {
 // GPU Kernel 0: Computes initial 3D pressure once into `kWsPres` (read-only across all sweeps).
 void launch_ppm_gpu_initial_pressure(const PpmBatchHostPlan &plan, PpmGpuDeviceContext &ctx) {
   using namespace enzo::ppm;
-  const int ng = static_cast<int>(plan.h_descs.size());
-  const std::size_t total_cells = plan.total_cells;
-  PpmGridDesc *d_descs = ctx.d_descs;
-  std::size_t *d_offs = ctx.d_offs;
-  Real *d_ws = ctx.d_ws;
-  const int prob_type = plan.base_sp.problem_type;
-  const int self_grav = plan.base_sp.self_gravity;
-  int &dep_tok = ctx.dep_tok;
+  struct InitPresArgs {
+    PpmGridDesc *d_descs;
+    std::size_t *d_offs;
+    Real *d_ws;
+    int ng;
+    std::size_t total_cells;
+    int prob_type;
+    int self_grav;
+  };
+  const InitPresArgs args{ctx.d_descs,
+                          ctx.d_offs,
+                          ctx.d_ws,
+                          static_cast<int>(plan.h_descs.size()),
+                          plan.total_cells,
+                          plan.base_sp.problem_type,
+                          plan.base_sp.self_gravity};
+  [[maybe_unused]] int &dep_tok = ctx.dep_tok;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #if defined(__INTEL_LLVM_COMPILER)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_offs, d_ws) firstprivate(ng, total_cells, prob_type, self_grav)
+#pragma omp target teams distribute parallel for thread_limit(256) firstprivate(args)
 #else
-#pragma omp target teams distribute parallel for thread_limit(256)                             \
-    is_device_ptr(d_descs, d_offs, d_ws) firstprivate(ng, total_cells, prob_type, self_grav)   \
-    nowait depend(inout : dep_tok)
+#pragma omp target teams distribute parallel for thread_limit(256) firstprivate(args) nowait \
+    depend(inout : dep_tok)
 #endif
 #endif
-  for (std::size_t idx = 0; idx < total_cells; ++idx) {
-    const int g = find_grid_index(d_offs, ng, idx);
-    const PpmGridDesc &gd = d_descs[g];
+  for (std::size_t idx = 0; idx < args.total_cells; ++idx) {
+    const int g = find_grid_index(args.d_offs, args.ng, idx);
+    const PpmGridDesc &gd = args.d_descs[g];
     const std::size_t cell = idx - gd.cell_offset;
-    d_ws[kWsPres * total_cells + idx] = ppm_compute_pressure_cell(
-        gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p, prob_type, self_grav);
+    args.d_ws[kWsPres * args.total_cells + idx] = ppm_compute_pressure_cell(
+        gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p, args.prob_type, args.self_grav);
   }
 }
 
@@ -4938,63 +4945,73 @@ void launch_ppm_gpu_subgrid_flux_save(const PpmBatchHostPlan &plan, PpmGpuDevice
   if (n_fe == 0 || n_sf == 0) {
     return;
   }
-  const std::size_t total_cells = plan.total_cells;
-  PpmGridDesc *d_descs = ctx.d_descs;
-  int *d_colnum = ctx.d_colnum;
-  Real *d_ws = ctx.d_ws;
-  PpmSweepParams *d_base_sp = ctx.d_base_sp;
-  PpmSubgridFaceDesc *d_sfd = ctx.d_subfaces[dir];
-  std::size_t *d_sfo = ctx.d_subface_offs[dir];
-  int &dep_tok = ctx.dep_tok;
+  struct FluxSaveArgs {
+    PpmGridDesc *d_descs;
+    int *d_colnum;
+    Real *d_ws;
+    const Real *d_fused_col_f;
+    PpmSubgridFaceDesc *d_sfd;
+    std::size_t *d_sfo;
+    PpmSweepParams *d_base_sp;
+    int n_sf;
+    std::size_t n_fe;
+    int dir;
+    std::size_t total_cells;
+  };
+  const FluxSaveArgs args{ctx.d_descs,         ctx.d_colnum,       ctx.d_ws,
+                          d_fused_col_f,       ctx.d_subfaces[dir], ctx.d_subface_offs[dir],
+                          ctx.d_base_sp,       n_sf,               n_fe,
+                          dir,                 plan.total_cells};
+  [[maybe_unused]] int &dep_tok = ctx.dep_tok;
   // Write hydro (and optional fused colour) left/right boundary fluxes on device.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #if defined(__INTEL_LLVM_COMPILER)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
-        d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp)          \
-    firstprivate(n_sf, n_fe, dir, total_cells)
+#pragma omp target teams distribute parallel for thread_limit(256) firstprivate(args)
 #else
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
-        d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp)          \
-    firstprivate(n_sf, n_fe, dir, total_cells) nowait depend(inout : dep_tok)
+#pragma omp target teams distribute parallel for thread_limit(256) firstprivate(args) nowait \
+    depend(inout : dep_tok)
 #endif
 #endif
-  for (std::size_t eidx = 0; eidx < n_fe; ++eidx) {
-    const int s = find_grid_index(d_sfo, n_sf, eidx);
-    const PpmSubgridFaceDesc &sf = d_sfd[s];
-    const PpmGridDesc &gd = d_descs[sf.grid_idx];
-    const PpmSweepParams &bsp = *d_base_sp;
-    const std::size_t foff = eidx - d_sfo[s];
+  for (std::size_t eidx = 0; eidx < args.n_fe; ++eidx) {
+    const int s = find_grid_index(args.d_sfo, args.n_sf, eidx);
+    const PpmSubgridFaceDesc &sf = args.d_sfd[s];
+    const PpmGridDesc &gd = args.d_descs[sf.grid_idx];
+    const PpmSweepParams &bsp = *args.d_base_sp;
+    const std::size_t foff = eidx - args.d_sfo[s];
     std::size_t l_idx = 0, r_idx = 0;
-    subface_lr_cells(sf, gd, dir, foff, l_idx, r_idx);
+    subface_lr_cells(sf, gd, args.dir, foff, l_idx, r_idx);
     const std::size_t r_off = static_cast<std::size_t>(sf.nfields) * sf.face_size;
 
-    write_device_subface_flux(sf, foff, r_off, gd.fb.dens, d_ws[kWsDf * total_cells + l_idx],
-                              d_ws[kWsDf * total_cells + r_idx]);
-    write_device_subface_flux(sf, foff, r_off, gd.fb.te, d_ws[kWsEf * total_cells + l_idx],
-                              d_ws[kWsEf * total_cells + r_idx]);
+    write_device_subface_flux(sf, foff, r_off, gd.fb.dens,
+                              args.d_ws[kWsDf * args.total_cells + l_idx],
+                              args.d_ws[kWsDf * args.total_cells + r_idx]);
+    write_device_subface_flux(sf, foff, r_off, gd.fb.te,
+                              args.d_ws[kWsEf * args.total_cells + l_idx],
+                              args.d_ws[kWsEf * args.total_cells + r_idx]);
 
     // Save normal momentum unconditionally; transverse components only on active axes.
     for (int axis = 0; axis < 3; ++axis) {
-      const int comp = (axis - dir + 3) % 3;
+      const int comp = (axis - args.dir + 3) % 3;
       if (comp == 0 || gd.active[axis] > 1) {
         const std::size_t ws_f = (comp == 0) ? kWsUf : ((comp == 1) ? kWsVf : kWsWf);
-        const int v_f = dir_vel_field(gd.fb, dir, comp);
-        write_device_subface_flux(sf, foff, r_off, v_f, d_ws[ws_f * total_cells + l_idx],
-                                  d_ws[ws_f * total_cells + r_idx]);
+        const int v_f = dir_vel_field(gd.fb, args.dir, comp);
+        write_device_subface_flux(sf, foff, r_off, v_f, args.d_ws[ws_f * args.total_cells + l_idx],
+                                  args.d_ws[ws_f * args.total_cells + r_idx]);
       }
     }
 
     if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
-      write_device_subface_flux(sf, foff, r_off, gd.fb.ge, d_ws[kWsGef * total_cells + l_idx],
-                                d_ws[kWsGef * total_cells + r_idx]);
+      write_device_subface_flux(sf, foff, r_off, gd.fb.ge,
+                                args.d_ws[kWsGef * args.total_cells + l_idx],
+                                args.d_ws[kWsGef * args.total_cells + r_idx]);
     }
 
-    if (d_fused_col_f != nullptr) {
+    if (args.d_fused_col_f != nullptr) {
       for (int c = 0; c < gd.ncolors; ++c) {
-        const int cf = d_colnum[gd.color_offset + c];
-        const std::size_t base_c = static_cast<std::size_t>(c) * total_cells;
-        write_device_subface_flux(sf, foff, r_off, cf, d_fused_col_f[base_c + l_idx],
-                                  d_fused_col_f[base_c + r_idx]);
+        const int cf = args.d_colnum[gd.color_offset + c];
+        const std::size_t base_c = static_cast<std::size_t>(c) * args.total_cells;
+        write_device_subface_flux(sf, foff, r_off, cf, args.d_fused_col_f[base_c + l_idx],
+                                  args.d_fused_col_f[base_c + r_idx]);
       }
     }
   }

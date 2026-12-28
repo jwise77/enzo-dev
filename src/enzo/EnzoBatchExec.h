@@ -162,45 +162,48 @@ inline void for_each_tile_offsets_batch(const std::int32_t *d_tile_offs, std::si
 // `nowait depend(inout : dep_tok)` so multi-stage GPU pipelines avoid per-kernel stream syncs.
 // Callers MUST keep `dep_tok` and all referenced device buffers alive until `#pragma omp taskwait`.
 template <std::int32_t kTile = 256, std::int64_t kTileStride = kTile, typename KernelT>
-inline void for_each_tile_offsets_batch_dep(int &dep_tok, const std::int32_t *d_tile_offs,
-                                            std::size_t num_items, std::int32_t total_tiles,
-                                            KernelT kernel) {
+inline void for_each_tile_offsets_batch_dep([[maybe_unused]] int &dep_tok,
+                                            const std::int32_t *d_tile_offs, std::size_t num_items,
+                                            std::int32_t total_tiles, KernelT kernel) {
   static_assert(kTile > 0 && kTileStride > 0, "Tile size and stride must be positive");
   static_assert(std::is_trivially_copyable_v<KernelT>,
                 "Offloadable tiled batch kernels must be TriviallyCopyable");
   if (num_items == 0 || total_tiles <= 0 || d_tile_offs == nullptr) {
     return;
   }
-  const std::size_t nthr = static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(kTile);
-  const std::int32_t *toffs = d_tile_offs;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active()) {
+    struct TileDepArgs {
+      const std::int32_t *toffs;
+      std::size_t nthr;
+      std::size_t num_items;
+    };
+    const TileDepArgs targs{d_tile_offs,
+                            static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(kTile),
+                            num_items};
     const int dev = enzo::target::target_device();
     const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #if defined(__INTEL_LLVM_COMPILER)
-    (void)dep_tok;
 #pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(kTile) \
-    dist_schedule(static, kTile) device(dev) is_device_ptr(toffs)                           \
-    firstprivate(fn, nthr, num_items)
+    dist_schedule(static, kTile) device(dev) firstprivate(fn, targs)
 #else
 #pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(kTile) \
-    dist_schedule(static, kTile) device(dev) is_device_ptr(toffs)                           \
-    firstprivate(fn, nthr, num_items) nowait depend(inout : dep_tok)
+    dist_schedule(static, kTile) device(dev) firstprivate(fn, targs, total_tiles) nowait    \
+    depend(inout : dep_tok)
 #endif
-    for (std::size_t wi = 0; wi < nthr; ++wi) {
+    for (std::size_t wi = 0; wi < targs.nthr; ++wi) {
       const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
       const std::int32_t tid = static_cast<std::int32_t>(wi - static_cast<std::size_t>(bid) *
                                                                   static_cast<std::size_t>(kTile));
       const std::int32_t item =
-          static_cast<std::int32_t>(upper_bound_segment(toffs, num_items, bid));
-      const std::int64_t elem_start = static_cast<std::int64_t>(bid - toffs[item]) * kTileStride;
+          static_cast<std::int32_t>(upper_bound_segment(targs.toffs, targs.num_items, bid));
+      const std::int64_t elem_start = static_cast<std::int64_t>(bid - targs.toffs[item]) * kTileStride;
       fn.get()(item, static_cast<std::int32_t>(elem_start + tid));
     }
     return;
   }
 #endif
-  (void)dep_tok;
   for_each_tile_offsets_batch<kTile, kTileStride>(d_tile_offs, num_items, total_tiles, kernel);
 }
 
