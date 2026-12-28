@@ -118,6 +118,8 @@ void RankStarTable::clear() noexcept {
   global_mbh_count_ = 0;
   last_grid_layout_epoch_ = 0u;
   std::fill_n(last_synced_level_epoch_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
+  std::fill_n(last_clean_new_star_gen_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
+  std::fill_n(last_clean_star_dirty_gen_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
   initial_discovery_done_ = false;
   global_summary_dirty_ = true;
 }
@@ -161,6 +163,8 @@ void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
     local_grids_ = store_grids;
     grid_to_local_idx_.clear();
     last_grid_layout_epoch_ = cur_epoch;
+    std::fill_n(last_clean_new_star_gen_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
+    std::fill_n(last_clean_star_dirty_gen_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
   } else if (LevelArray != nullptr) {
     local_grids_.clear();
     grid_to_local_idx_.clear();
@@ -1199,12 +1203,20 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
   }
 
   // Step 2: Scan only NewStarScanDirty local grids (using batched GPU pre-filter when active).
+  // Skip any level in O(1) when neither NewStarScanDirtyGen nor StarParticlesDirtyGen advanced
+  // since that level was last scanned and cleared.
   std::vector<grid *> dirty_grids;
   std::vector<int> dirty_levels;
 
   if (store_ok && num_local_grids_ == static_cast<int>(local_grids_.size())) {
+    const std::uint64_t cur_ns_gen = grid::NewStarScanDirtyGen();
+    const std::uint64_t cur_sp_gen = grid::StarParticlesDirtyGen();
     const int min_l = std::max(0, min_level);
     for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (last_clean_new_star_gen_[l] == cur_ns_gen &&
+          last_clean_star_dirty_gen_[l] == cur_sp_gen) {
+        continue;
+      }
       const int gbeg = store.level_first_grid(l);
       const int gend = store.level_first_grid(l + 1);
       for (int gi = gbeg; gi < gend; ++gi) {
@@ -1222,6 +1234,8 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
           }
         }
       }
+      last_clean_new_star_gen_[l] = cur_ns_gen;
+      last_clean_star_dirty_gen_[l] = cur_sp_gen;
     }
     // Fallback linked-list traversal when RankParticleStore is uninitialized or unsized.
   } else {

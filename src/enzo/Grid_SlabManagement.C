@@ -1539,8 +1539,8 @@ void grid::AllocateParticleSlab(int capacity) {
       ParticleTypeOffsetBytes_, ParticleAttrOffsetBytes_);
   DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kParticles, ParticleSlab_,
                                    lay.total_bytes);
-  NewStarScanDirty = true;
-  StarParticlesDirty = true;
+  MarkNewStarScanDirty();
+  MarkStarParticlesDirty();
 }
 
 // Computes byte offsets and total_bytes for a 128B-padded SoA particle slab of capacity

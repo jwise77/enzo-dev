@@ -277,8 +277,10 @@ grid::grid() {
   // Step 5: Reset star/active-particle counters and MHD-CT staggered field/prolongation state.
 
   NumberOfStars = 0;
-  NewStarScanDirty = true;
-  StarParticlesDirty = true;
+  NewStarScanDirty = false;
+  StarParticlesDirty = false;
+  MarkNewStarScanDirty();
+  MarkStarParticlesDirty();
   HasNewParticlesForIndex = false;
   RecordedNumberOfParticles = 0;
 

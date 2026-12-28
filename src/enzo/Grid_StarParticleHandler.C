@@ -827,8 +827,8 @@ bool StarParticleHandlerAccess::TryStarParticleHandlerNormalStarDevice(
           d_app_recs, d_app_cnt, static_cast<std::int32_t>(app_cap), app_begin, true);
       if (app_created > 0) {
         self->MarkHasNewParticlesForIndex();
-        self->NewStarScanDirty = true;
-        self->StarParticlesDirty = true;
+        self->MarkNewStarScanDirty();
+        self->MarkStarParticlesDirty();
       }
     }
 
