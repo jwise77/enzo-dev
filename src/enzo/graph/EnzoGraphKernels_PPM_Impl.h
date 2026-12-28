@@ -37,7 +37,14 @@ ENZO_HD inline void decode_tile_item(const std::int32_t *d_toffs, std::int32_t n
 
 }  // namespace enzo::ppm::graph_detail
 
+#if defined(ENZO_GPU_GRAPH_CUDA)
+#define ENZO_PPM_LAUNCH_BOUNDS(max_t, min_b) __launch_bounds__(max_t, min_b)
+#else
+#define ENZO_PPM_LAUNCH_BOUNDS(max_t, min_b)
+#endif
+
 // Kernel 0: Initial 3D pressure evaluation into `kWsPres`.
+ENZO_PPM_LAUNCH_BOUNDS(256, 3)
 ENZO_GRAPH_GLOBAL void enzo_ppm_init_pressure(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
                                               ENZO_GRAPH_CPTR(std::size_t) d_offs,
                                               ENZO_GRAPH_PTR(Real) d_ws, std::int32_t ng,
@@ -89,6 +96,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage1b(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) 
 }
 
 // Stage 2 (uniform clean, no flattening/steepening).
+ENZO_PPM_LAUNCH_BOUNDS(256, 3)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage2_unif_clean(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
     ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
@@ -107,6 +115,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage2_unif_clean(
 }
 
 // Stage 2 (uniform full, with flattening/steepening).
+ENZO_PPM_LAUNCH_BOUNDS(256, 2)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage2_unif_full(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
     ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
@@ -182,6 +191,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage2b_cons(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridD
 }
 
 // Stage 3a: Primary Riemann solvers (TwoShock, HLLC, General).
+ENZO_PPM_LAUNCH_BOUNDS(128, 4)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_twoshock(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
     ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
@@ -202,6 +212,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_twoshock(
       do_fb_stage != 0, fb_ptr, d_ctrl, elem);
 }
 
+ENZO_PPM_LAUNCH_BOUNDS(128, 4)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_hllc(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,
                                             ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
                                             ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
@@ -224,6 +235,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_hllc(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDe
       do_fb_stage != 0, fb_ptr, d_ctrl, elem);
 }
 
+ENZO_PPM_LAUNCH_BOUNDS(128, 4)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage3_general(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
     ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_PTR(Real) d_ws,
@@ -331,6 +343,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_clear_fb_flag(ENZO_GRAPH_PTR(enzo::ppm::PpmStepC
 }
 
 // Stage 4: Passive-colour advection (uniform tiled general upwind/two-sided, plus non-uniform).
+ENZO_PPM_LAUNCH_BOUNDS(256, 3)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_unif(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
     ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_CPTR(Real) d_ws,
@@ -409,6 +422,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_multichunk_subface(
 }
 
 // Stage 5: Conservative Eulerian update + gravity source + fused passive colours.
+ENZO_PPM_LAUNCH_BOUNDS(128, 6)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage5(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
     ENZO_GRAPH_CPTR(Real) d_cw, ENZO_GRAPH_CPTR(std::int32_t) d_colnum, ENZO_GRAPH_PTR(Real) d_ws,
@@ -432,6 +446,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage5(
 }
 
 // Stage 6: Dual-energy synchronization (`pgas2d_dual`).
+ENZO_PPM_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage6(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
     ENZO_GRAPH_CPTR(Real) d_ws, ENZO_GRAPH_CPTR(enzo::ppm::PpmSweepParams) d_bsp,

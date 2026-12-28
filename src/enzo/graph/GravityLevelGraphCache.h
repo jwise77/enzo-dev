@@ -41,12 +41,18 @@ struct MgGraphBatchRequest {
   int level = -1;
 };
 
+static constexpr int kMgGraphStatLevels = 12;
+
 struct MgGraphCacheStats {
   std::uint64_t hits = 0;
   std::uint64_t misses = 0;
   std::uint64_t launches = 0;
   std::uint64_t heavy_rejects = 0;
   std::uint64_t vram_evictions = 0;
+  std::uint64_t lvl_hits[kMgGraphStatLevels] = {};
+  std::uint64_t lvl_misses[kMgGraphStatLevels] = {};
+  std::uint64_t lvl_launches[kMgGraphStatLevels] = {};
+  std::uint64_t lvl_heavy_rej[kMgGraphStatLevels] = {};
 };
 
 // Attempts to execute the batched light-patch 3D multigrid Poisson + Schwarz

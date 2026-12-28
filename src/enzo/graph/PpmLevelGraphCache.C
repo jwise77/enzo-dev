@@ -817,6 +817,15 @@ void print_ppm_graph_profile() noexcept {
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.fallback_triggers),
         static_cast<unsigned long long>(st.vram_evictions));
+    for (int lv = 0; lv < kPpmGraphStatLevels; ++lv) {
+      if (st.lvl_launches[lv] > 0 || st.lvl_misses[lv] > 0) {
+        std::printf("[OMP_GPU_GRAPH_LVL] PPM L%d: hits=%llu misses=%llu launches=%llu fb=%llu\n",
+                    lv, static_cast<unsigned long long>(st.lvl_hits[lv]),
+                    static_cast<unsigned long long>(st.lvl_misses[lv]),
+                    static_cast<unsigned long long>(st.lvl_launches[lv]),
+                    static_cast<unsigned long long>(st.lvl_fb[lv]));
+      }
+    }
   }
 }
 
@@ -941,6 +950,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
 
   if (entry == nullptr) {
     ++ppm_cache_stats().misses;
+    if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
+      ++ppm_cache_stats().lvl_misses[req.level];
+    }
     std::size_t est_bytes = enzo::ppm::kWsTotalFields * req.total_cells * sizeof(Real);
     if (req.max_ncolors > 4) {
       const std::size_t bpc = enzo::max<std::size_t>(req.total_cells, 1) * sizeof(Real);
@@ -960,6 +972,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     st.entries.push_back(std::move(fresh));
   } else {
     ++ppm_cache_stats().hits;
+    if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
+      ++ppm_cache_stats().lvl_hits[req.level];
+    }
     // Refresh live grid descriptors (slab pointers, cosmology temp_units, dt),
     // comoving cell widths `a(t)*dx`, and subgrid flux pointers into meta_pack.
     const std::size_t desc_bytes =
@@ -1007,12 +1022,18 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     return false;
   }
   ++ppm_cache_stats().launches;
+  if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
+    ++ppm_cache_stats().lvl_launches[req.level];
+  }
 
   const enzo::ppm::PpmStepControl ctrl_out =
       entry->meta_pack.download_scalar(entry->sl_ctrl, 0, enzo::target::FieldGroupIndex::kCount);
   out_err = ctrl_out.err_flag;
   if (ctrl_out.fb_used != 0) {
     ++ppm_cache_stats().fallback_triggers;
+    if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
+      ++ppm_cache_stats().lvl_fb[req.level];
+    }
   }
   return true;
 #endif

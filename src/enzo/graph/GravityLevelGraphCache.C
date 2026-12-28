@@ -440,6 +440,9 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
     if (pd.size[0] > heavy_cell_threshold && pd.fine_bottom > 0) {
       // Heavy patches use multi-SM tiled fine passes in MultigridSolverPersistentDevice.
       ++mg_cache_stats().heavy_rejects;
+      if (req.level >= 0 && req.level < kMgGraphStatLevels) {
+        ++mg_cache_stats().lvl_heavy_rej[req.level];
+      }
       return false;
     }
     e.patch_size0[static_cast<std::size_t>(p)] = pd.size[0];
@@ -593,10 +596,17 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
     e.sl_rhs_c = mp.reserve(h_rhs_c);
   }
   enzo::staging::Slice<PotShellTile> sl_st{};
+  enzo::staging::Slice<std::int32_t> sl_d2p{};
+  std::vector<std::int32_t> h_d2p;
   if (e.has_pot_shell) {
     e.sl_pd = mp.reserve<PotDestDesc>(static_cast<std::size_t>(req.num_pot_dests));
     e.sl_po = mp.reserve<PotOverlapDesc>(static_cast<std::size_t>(req.num_pot_overlaps));
     sl_st = mp.reserve(h_shell_tiles);
+    h_d2p.resize(static_cast<std::size_t>(req.num_pot_dests), -1);
+    for (std::size_t d = 0; d < h_d2p.size() && d < e.key.pot_dest_patch_idx.size(); ++d) {
+      h_d2p[d] = static_cast<std::int32_t>(e.key.pot_dest_patch_idx[d]);
+    }
+    sl_d2p = mp.reserve(h_d2p);
   }
 
   mp.allocate();
@@ -612,10 +622,12 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
     h_ctrl.rhs_scales = mp.device_ptr(e.sl_rhs_scales);
     h_ctrl.rhs_c_override = mp.device_ptr(e.sl_rhs_c);
   }
+  std::int32_t *d_dest_to_patch = nullptr;
   if (e.has_pot_shell) {
     e.d_pot_dests = mp.device_ptr(e.sl_pd);
     e.d_pot_overlaps = mp.device_ptr(e.sl_po);
     e.d_shell_tiles = mp.device_ptr(sl_st);
+    d_dest_to_patch = mp.device_ptr(sl_d2p);
     h_ctrl.pot_dests = e.d_pot_dests;
     h_ctrl.pot_overlaps = e.d_pot_overlaps;
   }
@@ -634,6 +646,7 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
     mp.copy_in(e.sl_pd, req.h_pot_dests, static_cast<std::size_t>(req.num_pot_dests));
     mp.copy_in(e.sl_po, req.h_pot_overlaps, static_cast<std::size_t>(req.num_pot_overlaps));
     mp.copy_in(sl_st, h_shell_tiles);
+    mp.copy_in(sl_d2p, h_d2p);
   }
   mp.upload(0, enzo::target::FieldGroupIndex::kCount);
 
@@ -676,7 +689,8 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
       const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
       const KernelArg args_sh[] = {
           KernelArg::from(e.d_pot_dests),   KernelArg::from(e.d_pot_overlaps),
-          KernelArg::from(e.d_shell_tiles), KernelArg::from(n_st),
+          KernelArg::from(e.d_shell_tiles), KernelArg::from(e.d_ctrl),
+          KernelArg::from(d_dest_to_patch), KernelArg::from(n_st),
           KernelArg::from(do_avg),
       };
       NodeHandle n_sh{};
@@ -709,6 +723,15 @@ void print_mg_graph_profile() noexcept {
         static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.heavy_rejects),
         static_cast<unsigned long long>(st.vram_evictions));
+    for (int lv = 0; lv < kMgGraphStatLevels; ++lv) {
+      if (st.lvl_launches[lv] > 0 || st.lvl_heavy_rej[lv] > 0) {
+        std::printf("[OMP_GPU_GRAPH_LVL] MG  L%d: hits=%llu misses=%llu launches=%llu heavy_rej=%llu\n",
+                    lv, static_cast<unsigned long long>(st.lvl_hits[lv]),
+                    static_cast<unsigned long long>(st.lvl_misses[lv]),
+                    static_cast<unsigned long long>(st.lvl_launches[lv]),
+                    static_cast<unsigned long long>(st.lvl_heavy_rej[lv]));
+      }
+    }
   }
 }
 
@@ -840,11 +863,17 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       return false;
     }
     ++mg_cache_stats().misses;
+    if (req.level >= 0 && req.level < kMgGraphStatLevels) {
+      ++mg_cache_stats().lvl_misses[req.level];
+    }
     evict_mg_cache_lru_for_budget(st, be, fresh->slab_bytes);
     entry = fresh.get();
     st.entries.push_back(std::move(fresh));
   } else {
     ++mg_cache_stats().hits;
+    if (req.level >= 0 && req.level < kMgGraphStatLevels) {
+      ++mg_cache_stats().lvl_hits[req.level];
+    }
     // Refresh any changed live device pointers (`sol[0]`, `rhs[0]`, `gmf`, shell `d_dst`/`d_src`)
     // and dynamic per-patch RHS scaling constants `c` for changing a(t).
     auto *h_descs = entry->meta_pack.host_ptr(entry->sl_descs);
@@ -917,6 +946,9 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     return false;
   }
   ++mg_cache_stats().launches;
+  if (req.level >= 0 && req.level < kMgGraphStatLevels) {
+    ++mg_cache_stats().lvl_launches[req.level];
+  }
 
   const enzo::staging::Slice<int> sl_unconv{
       entry->sl_ctrl.offset + offsetof(enzo::grav::MGPersistentCtrl, unconverged), sizeof(int), 1};
