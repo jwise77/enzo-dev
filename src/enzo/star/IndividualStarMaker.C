@@ -425,19 +425,27 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
         }
 
-        // Fix donor Bug #2: use `continue` (NEVER `break`, which aborted the rest of the x-row!),
-        // and check mass eligibility against Pop III upper/fixed mass when form_pop3 is true!
-        const double pop3_req_max_msun = (PopIIIInitialMassFunction != 0)
-                                             ? ((PopIIIUpperMassCutoff > static_cast<Real>(0))
-                                                    ? static_cast<double>(PopIIIUpperMassCutoff)
-                                                    : 300.0)
-                                             : static_cast<double>(PopIIIStarMass);
+        // Check Pop III H2 threshold before mass gate and RNG draw so non-H2-rich metal-free
+        // cells skip cleanly without consuming RNG or falling back to Pop II.
+        if (form_pop3 && MultiSpecies > 1) {
+          const double h2_frac_stencil = (bmass_msun > 0.0) ? (h2_mass_msun / bmass_msun) : 0.0;
+          if (!(h2_frac_stencil > static_cast<double>(PopIIIH2CriticalFraction))) {
+            continue;
+          }
+        }
+
+        // Fix donor Bug #2: use `continue` (NEVER `break`, which aborted the rest of the x-row!).
+        // Under AEOS IndividualStarPopIIIFormation, Pop III always gates against
+        // PopIIIUpperMassCutoff and sf_gas_mass_threshold independently of legacy
+        // PopIIIInitialMassFunction.
+        const double pop3_req_max_msun = (PopIIIUpperMassCutoff > static_cast<Real>(0))
+                                             ? static_cast<double>(PopIIIUpperMassCutoff)
+                                             : 300.0;
         const double req_upper_cutoff_msun =
             form_pop3 ? pop3_req_max_msun : static_cast<double>(params.imf_upper_mass_cutoff);
         const double max_convertible_msun = bmass_msun * static_cast<double>(params.mass_fraction);
         if (num_sf_cells <= 0 || max_convertible_msun < req_upper_cutoff_msun ||
-            (!form_pop3 &&
-             max_convertible_msun <= static_cast<double>(params.sf_gas_mass_threshold))) {
+            max_convertible_msun <= static_cast<double>(params.sf_gas_mass_threshold)) {
           continue;
         }
 
@@ -454,13 +462,6 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
             SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
         if (!(r_sf < pstar)) {
           continue;
-        }
-
-        if (form_pop3 && MultiSpecies > 1) {
-          const double h2_frac_stencil = (bmass_msun > 0.0) ? (h2_mass_msun / bmass_msun) : 0.0;
-          if (!(h2_frac_stencil > static_cast<double>(PopIIIH2CriticalFraction))) {
-            continue;
-          }
         }
 
         // Step 6: Draw stellar masses from the IMF up to 95% of the stencil gas budget.
@@ -484,9 +485,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                  (ii + static_cast<int>(draws.size())) < max_new_particles) {
             const double u_imf =
                 SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
-            const double m_draw = (PopIIIInitialMassFunction != 0 && pop3_imf.is_initialized())
-                                      ? pop3_imf.sample_mass_msun(u_imf)
-                                      : static_cast<double>(PopIIIStarMass);
+            const double m_draw = pop3_imf.is_initialized() ? pop3_imf.sample_mass_msun(u_imf)
+                                                            : static_cast<double>(PopIIIStarMass);
             if (sum_mass_msun + m_draw > 0.95 * bmass_msun) {
               break;
             }
