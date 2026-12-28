@@ -4650,12 +4650,12 @@ bool launch_ppm_gpu_stage3_riemann_and_fallback(const PpmBatchHostPlan &plan,
   const bool can_post_s4_fb =
       (do_fb_stage && base_sp.riemann_solver == kPpmRiemannHLLC && ctx.d_col_ws != nullptr &&
        ctx.fuse_col_post && ctx.all_unif_dir_arr[dir] && plan.max_ncolors > 0);
-  if (can_post_s4_fb && ntiles_s3 > 264) {
+  if (can_post_s4_fb && ntiles_s3 > 512) {
     post_s4_fb_fixup_out = true;
     return false;
   }
   const bool device_gated_fb =
-      (do_fb_stage && base_sp.riemann_solver != kPpmRiemannTwoShock && ntiles_s3 <= 264);
+      (do_fb_stage && base_sp.riemann_solver != kPpmRiemannTwoShock && ntiles_s3 <= 512);
   const bool fuse_fb_into_s4 = (device_gated_fb && ctx.fuse_col_post && ctx.all_unif_dir_arr[dir] &&
                                 plan.max_ncolors > 0);
   if (fuse_fb_into_s4) {

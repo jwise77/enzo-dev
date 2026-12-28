@@ -1429,6 +1429,66 @@ class HealpixRayTableDeviceCache {
   HealpixRayTableDeviceView view_;
 };
 
+ENZO_BEGIN_DECLARE_TARGET
+struct MorayWavefrontViews {
+  PhotonSoAConstView cur_v;
+  PhotonSoAView nxt_v;
+  PhotonSoAView remote_v;
+  PhotonSoAView finished_v;
+  PhotonSoAView paused_v;
+};
+ENZO_END_DECLARE_TARGET
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+// Persistent 4-slot device cache for MorayWavefrontViews (ping-pong cur/nxt + aux queues).
+// Eliminates per-hop 5x136-byte implicit map(tofrom) syncs AND avoids firstprivate(5 structs)
+// NVPTX register blowup (keeps RunMorayWavefrontGeneralDeviceImpl at <=162 regs / 3 blk/SM).
+inline const MorayWavefrontViews *StageMorayWavefrontViewsDevice(
+    const MorayWavefrontViews &h_views) {
+  constexpr int kSlots = 4;
+  struct WavefrontViewsCache {
+    MorayWavefrontViews h_slots[kSlots] = {};
+    bool valid[kSlots] = {};
+    int next_slot = 0;
+    int dev_id = -1;
+    MorayWavefrontViews *d_slots = nullptr;
+    ~WavefrontViewsCache() = default;
+  };
+  static WavefrontViewsCache cache;
+  const int dev = enzo::target::target_device();
+  if (cache.d_slots == nullptr || cache.dev_id != dev) {
+    if (cache.d_slots != nullptr) {
+      enzo::device_pool::free_device_slab(cache.d_slots, kSlots * sizeof(MorayWavefrontViews));
+      cache.d_slots = nullptr;
+    }
+    cache.d_slots = static_cast<MorayWavefrontViews *>(
+        enzo::device_pool::alloc_device_slab(kSlots * sizeof(MorayWavefrontViews)));
+    cache.dev_id = dev;
+    cache.next_slot = 0;
+    for (int s = 0; s < kSlots; ++s) {
+      cache.valid[s] = false;
+    }
+  }
+  for (int s = 0; s < kSlots; ++s) {
+    if (cache.valid[s] &&
+        std::memcmp(&cache.h_slots[s], &h_views, sizeof(MorayWavefrontViews)) == 0) {
+      return &cache.d_slots[s];
+    }
+  }
+  const int s = cache.next_slot;
+  cache.next_slot = (cache.next_slot + 1) % kSlots;
+  cache.h_slots[s] = h_views;
+  cache.valid[s] = true;
+  if (enzo::target::unified_memory_compiled()) {
+    std::memcpy(&cache.d_slots[s], &cache.h_slots[s], sizeof(MorayWavefrontViews));
+  } else {
+    enzo::device_pool::memcpy_h2d(&cache.d_slots[s], &cache.h_slots[s], sizeof(MorayWavefrontViews),
+                                  0, enzo::target::FieldGroupIndex::kRtFields);
+  }
+  return &cache.d_slots[s];
+}
+#endif
+
 // Pure-SPMD specialized HI-only Moray wavefront transport kernel.
 //
 // Purpose & Pipeline Role:
@@ -1454,20 +1514,32 @@ class HealpixRayTableDeviceCache {
 //   All pointer arguments carry is_device_ptr under ENZO_OMP_OFFLOAD; deposits use atomic adds.
 inline void RunMorayWavefrontHIOnlyDevice(
     const MorayStepParams *d_prm, const RTDeviceGridCtx *d_grid_ctx, std::int32_t n_active,
-    PhotonSoAConstView cur_v, PhotonSoAView nxt_v, std::int32_t next_cap, PhotonSoAView remote_v,
-    std::int32_t remote_cap, PhotonSoAView finished_v, std::int32_t finished_cap,
-    std::int32_t *d_counters, std::uint8_t *d_grid_touched, std::uint8_t *d_need_grid = nullptr,
-    unsigned long long *d_grid_ray_segments = nullptr) {
+    PhotonSoAConstView cur_v_arg, PhotonSoAView nxt_v_arg, std::int32_t next_cap,
+    PhotonSoAView remote_v_arg, std::int32_t remote_cap, PhotonSoAView finished_v_arg,
+    std::int32_t finished_cap, std::int32_t *d_counters, std::uint8_t *d_grid_touched,
+    std::uint8_t *d_need_grid = nullptr, unsigned long long *d_grid_ray_segments = nullptr) {
   if (n_active <= 0)
     return;
 
+  const MorayWavefrontViews h_views{cur_v_arg, nxt_v_arg, remote_v_arg, finished_v_arg,
+                                    PhotonSoAView{}};
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(64) \
-    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_need_grid, d_grid_ray_segments)
+  const MorayWavefrontViews *const d_views = StageMorayWavefrontViewsDevice(h_views);
+#pragma omp target teams distribute parallel for thread_limit(64)                                 \
+    is_device_ptr(d_prm, d_grid_ctx, d_views, d_counters, d_grid_touched, d_need_grid,            \
+                      d_grid_ray_segments)                                                        \
+    firstprivate(n_active, next_cap, remote_cap, finished_cap)
 #elif defined(_OPENMP)
+  const MorayWavefrontViews *const d_views = &h_views;
 #pragma omp parallel for schedule(dynamic, 4)
+#else
+  const MorayWavefrontViews *const d_views = &h_views;
 #endif
   for (std::int32_t ri = 0; ri < n_active; ri++) {
+    const PhotonSoAConstView &cur_v = d_views->cur_v;
+    const PhotonSoAView &nxt_v = d_views->nxt_v;
+    const PhotonSoAView &remote_v = d_views->remote_v;
+    const PhotonSoAView &finished_v = d_views->finished_v;
     // Step 1: Load ray packet and retire rays already at TransportEndTime or zero photons.
     const MorayStepParams &prm = *d_prm;
     const std::size_t ridx = static_cast<std::size_t>(ri);
@@ -1827,23 +1899,35 @@ inline void RegridPausedRaysInPlaceDevice(const MorayStepParams *d_prm,
 template <bool IonizingOnly, bool SingleRankAdaptive = false, bool TrackRaySegs = true>
 inline void RunMorayWavefrontGeneralDeviceImpl(
     const MorayStepParams *d_prm, const RTDeviceGridCtx *d_grid_ctx, std::int32_t n_active,
-    PhotonSoAConstView cur_v, PhotonSoAView nxt_v, std::int32_t next_cap, PhotonSoAView remote_v,
-    std::int32_t remote_cap, PhotonSoAView finished_v, std::int32_t finished_cap,
-    PhotonSoAView paused_v, std::int32_t paused_cap, std::int32_t *d_counters,
-    std::uint8_t *d_grid_touched, [[maybe_unused]] std::uint8_t *d_kdiss_touched,
-    std::uint8_t *d_need_grid = nullptr,
+    PhotonSoAConstView cur_v_arg, PhotonSoAView nxt_v_arg, std::int32_t next_cap,
+    PhotonSoAView remote_v_arg, std::int32_t remote_cap, PhotonSoAView finished_v_arg,
+    std::int32_t finished_cap, PhotonSoAView paused_v_arg, std::int32_t paused_cap,
+    std::int32_t *d_counters, std::uint8_t *d_grid_touched,
+    [[maybe_unused]] std::uint8_t *d_kdiss_touched, std::uint8_t *d_need_grid = nullptr,
     [[maybe_unused]] unsigned long long *d_grid_ray_segments = nullptr) {
   if (n_active <= 0)
     return;
 
+  const MorayWavefrontViews h_views{cur_v_arg, nxt_v_arg, remote_v_arg, finished_v_arg,
+                                    paused_v_arg};
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128)                             \
-    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_kdiss_touched, d_need_grid, \
-                      d_grid_ray_segments)
+  const MorayWavefrontViews *const d_views = StageMorayWavefrontViewsDevice(h_views);
+#pragma omp target teams distribute parallel for thread_limit(128)                                \
+    is_device_ptr(d_prm, d_grid_ctx, d_views, d_counters, d_grid_touched, d_kdiss_touched,        \
+                      d_need_grid, d_grid_ray_segments)                                           \
+    firstprivate(n_active, next_cap, remote_cap, finished_cap, paused_cap)
 #elif defined(_OPENMP)
+  const MorayWavefrontViews *const d_views = &h_views;
 #pragma omp parallel for schedule(dynamic, 4)
+#else
+  const MorayWavefrontViews *const d_views = &h_views;
 #endif
   for (std::int32_t ri = 0; ri < n_active; ri++) {
+    const PhotonSoAConstView &cur_v = d_views->cur_v;
+    const PhotonSoAView &nxt_v = d_views->nxt_v;
+    const PhotonSoAView &remote_v = d_views->remote_v;
+    const PhotonSoAView &finished_v = d_views->finished_v;
+    const PhotonSoAView &paused_v = d_views->paused_v;
     // Step 1: Load ray packet and retire rays already at TransportEndTime or zero photons.
     const MorayStepParams &prm = *d_prm;
     const std::size_t ridx = static_cast<std::size_t>(ri);

@@ -274,7 +274,8 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)              \
     is_device_ptr(d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti, d_sum_w_col, d_counts, \
-                      d_ready_mask)
+                      d_ready_mask)                                                                \
+    firstprivate(paused_cv, unready_v, chunk_beg, chunk_len, hash_mask, ss_count, unready_cap)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
@@ -381,7 +382,8 @@ void LaunchCompactAndClearMergedKernel(PhotonSoAConstView paused_cv, PhotonSoAVi
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)    \
     is_device_ptr(d_touched_slots, d_head_ray, d_sum_photons, d_sum_w_edti, d_sum_w_col, \
-                      d_ss_parent, d_ss_valid)
+                      d_ss_parent, d_ss_valid)                                           \
+    firstprivate(paused_cv, out_v, out_offset, n_unique, ss_count, adv_flag)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
@@ -431,7 +433,8 @@ void CopyDevicePhotonSlotsKernel(PhotonSoAView dst_v, PhotonSoAConstView src_v,
   }
   [[maybe_unused]] const std::int32_t n_teams = (count + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)
+#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
+    firstprivate(dst_v, src_v, count)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
@@ -1126,7 +1129,8 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
       PhotonSoAConstView src_dv = enzo_rt::make_const_view(dedup_q.d_view);
       const std::int32_t out_off = active_out_offset;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams_cp) thread_limit(256)
+#pragma omp target teams distribute parallel for num_teams(n_teams_cp) thread_limit(256) \
+    firstprivate(dst_av, src_dv, dedup_u, out_off)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
