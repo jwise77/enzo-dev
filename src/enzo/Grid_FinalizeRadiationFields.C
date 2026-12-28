@@ -51,6 +51,16 @@ ENZO_BEGIN_DECLARE_TARGET
 inline Real safe_rt_div(Real num, double denom) noexcept {
   if (num == Real(0) || denom <= 0.0)
     return Real(0);
+  if constexpr (sizeof(Real) == 4) {
+    if (denom >= 1.0e-30 && denom <= 1.0e30) {
+      float q = static_cast<float>(num) / static_cast<float>(denom);
+      if (q > 1.0e35f)
+        q = 1.0e35f;
+      else if (q < -1.0e35f)
+        q = -1.0e35f;
+      return static_cast<Real>(q);
+    }
+  }
   constexpr double kMaxVal = (sizeof(Real) == 4) ? 1.0e35 : 1.0e300;
   double q = static_cast<double>(num) / denom;
   if (q > kMaxVal)
@@ -58,6 +68,22 @@ inline Real safe_rt_div(Real num, double denom) noexcept {
   else if (q < -kMaxVal)
     q = -kMaxVal;
   return static_cast<Real>(q);
+}
+
+inline Real safe_rt_scale(Real num, float inv_f, double denom_d, bool use_f) noexcept {
+  if (num == Real(0) || denom_d <= 0.0)
+    return Real(0);
+  if constexpr (sizeof(Real) == 4) {
+    if (use_f) {
+      float q = static_cast<float>(num) * inv_f;
+      if (q > 1.0e35f)
+        q = 1.0e35f;
+      else if (q < -1.0e35f)
+        q = -1.0e35f;
+      return static_cast<Real>(q);
+    }
+  }
+  return safe_rt_div(num, denom_d);
 }
 
 // Finalizes accumulated Moray photo-ionization, photo-heating, and optional
@@ -74,11 +100,13 @@ inline void finalize_rt_cell(std::size_t index, double d_factor, bool do_he, boo
   const Real gam_v = gamma[index];
   if (kph_v != Real(0) || gam_v != Real(0)) {
     const double denom_hi = d_factor * static_cast<double>(hi[index]);
+    const bool use_f = (sizeof(Real) == 4 && denom_hi >= 1.0e-30 && denom_hi <= 1.0e30);
+    const float inv_hi = use_f ? (1.0f / static_cast<float>(denom_hi)) : 0.0f;
     if (kph_v != Real(0)) {
-      kphHI[index] = safe_rt_div(kph_v, denom_hi);
+      kphHI[index] = safe_rt_scale(kph_v, inv_hi, denom_hi, use_f);
     }
     if (gam_v != Real(0)) {
-      gamma[index] = safe_rt_div(gam_v, denom_hi);
+      gamma[index] = safe_rt_scale(gam_v, inv_hi, denom_hi, use_f);
     }
   }
 
@@ -303,12 +331,54 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     std::uint8_t err = 0;
     RTFinalizeGridDesc d{};
   };
-  std::vector<FinPrepSlot> prep(static_cast<std::size_t>(ngrids));
+  static std::vector<FinPrepSlot> prep;
+  prep.resize(static_cast<std::size_t>(ngrids));
+
+  // Pre-resolve common species/RT field indices once from the first local grid to avoid 37k
+  // redundant linear FieldType scans on every RT substep.
+  struct RefFinLayout {
+    bool valid = false;
+    int nbf = 0;
+    int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+    int HMNum = -1, H2INum = -1, H2IINum = -1;
+    int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1;
+    int kdissH2INum = -1, kphHMNum = -1, kdissH2IINum = -1;
+  };
+  RefFinLayout ref_fl{};
+  for (int gi = 0; gi < ngrids; gi++) {
+    grid *g0 = grids[gi];
+    if (g0 == nullptr || MyProcessorNumber != g0->ProcessorNumber ||
+        g0->NumberOfBaryonFields <= 0 || g0->NumberOfBaryonFields > MAX_NUMBER_OF_BARYON_FIELDS) {
+      continue;
+    }
+    int DINum = -1, DIINum = -1, HDINum = -1;
+    if (MultiSpecies >= 1) {
+      if (g0->IdentifySpeciesFields(ref_fl.DeNum, ref_fl.HINum, ref_fl.HIINum, ref_fl.HeINum,
+                                    ref_fl.HeIINum, ref_fl.HeIIINum, ref_fl.HMNum, ref_fl.H2INum,
+                                    ref_fl.H2IINum, DINum, DIINum, HDINum) == FAIL) {
+        break;
+      }
+      if (MultiSpecies <= 1) {
+        ref_fl.HMNum = ref_fl.H2INum = ref_fl.H2IINum = -1;
+      }
+    }
+    g0->IdentifyRadiativeTransferFields(ref_fl.kphHINum, ref_fl.gammaNum, ref_fl.kphHeINum,
+                                        ref_fl.kphHeIINum, ref_fl.kdissH2INum, ref_fl.kphHMNum,
+                                        ref_fl.kdissH2IINum);
+    ref_fl.nbf = g0->NumberOfBaryonFields;
+    std::memcpy(ref_fl.ft, g0->FieldType, static_cast<std::size_t>(ref_fl.nbf) * sizeof(int));
+    ref_fl.valid = true;
+    break;
+  }
 
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
 #endif
   for (int gi = 0; gi < ngrids; gi++) {
+    FinPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    sl.active = 0;
+    sl.err = 0;
     grid *g = grids[gi];
     if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
       continue;
@@ -316,26 +386,51 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     if (!rad_present && !want_fuv_bg_only)
       continue;
 
-    FinPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
+    const bool use_ref =
+        (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
+         std::memcmp(g->FieldType, ref_fl.ft, static_cast<std::size_t>(ref_fl.nbf) * sizeof(int)) ==
+             0);
     int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1, HMNum = -1,
         H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
     if (MultiSpecies >= 1 || rad_present) {
-      if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                   H2IINum, DINum, DIINum, HDINum) == FAIL) {
-        sl.err = 1;
-        continue;
-      }
-      if (MultiSpecies <= 1) {
-        HMNum = H2INum = H2IINum = -1;
+      if (use_ref) {
+        DeNum = ref_fl.DeNum;
+        HINum = ref_fl.HINum;
+        HIINum = ref_fl.HIINum;
+        HeINum = ref_fl.HeINum;
+        HeIINum = ref_fl.HeIINum;
+        HeIIINum = ref_fl.HeIIINum;
+        HMNum = ref_fl.HMNum;
+        H2INum = ref_fl.H2INum;
+        H2IINum = ref_fl.H2IINum;
+      } else {
+        if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                     H2IINum, DINum, DIINum, HDINum) == FAIL) {
+          sl.err = 1;
+          continue;
+        }
+        if (MultiSpecies <= 1) {
+          HMNum = H2INum = H2IINum = -1;
+        }
       }
     }
     int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
         kphHMNum = -1, kdissH2IINum = -1;
     if (rad_present) {
-      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                         kphHMNum, kdissH2IINum);
+      if (use_ref) {
+        kphHINum = ref_fl.kphHINum;
+        gammaNum = ref_fl.gammaNum;
+        kphHeINum = ref_fl.kphHeINum;
+        kphHeIINum = ref_fl.kphHeIINum;
+        kdissH2INum = ref_fl.kdissH2INum;
+        kphHMNum = ref_fl.kphHMNum;
+        kdissH2IINum = ref_fl.kdissH2IINum;
+      } else {
+        g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                           kphHMNum, kdissH2IINum);
+      }
     }
 
     Real CellVolume = Real(1.0);
@@ -343,6 +438,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
       CellVolume *= g->CellWidth[dim][0];
 
     RTFinalizeGridDesc &d = sl.d;
+    d = RTFinalizeGridDesc{};
     d.d_slab = g->GetDeviceBaryonSlab();
     d.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
     d.dim0 = static_cast<std::int32_t>(g->GridDimension[0]);
@@ -369,14 +465,16 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     d.f_kphHeII = static_cast<std::int16_t>(kphHeIINum);
     d.f_kdissH2I = static_cast<std::int16_t>(kdissH2INum);
     d.f_kphHM = static_cast<std::int16_t>(kphHMNum);
-    d.f_kdissH2II = static_cast<std::int16_t>(kdissH2IINum);
+    d.f_kdissH2II =
+        (RadiativeTransferH2IIDiss != FALSE) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
     d.max_kph_idx = (rad_present && g->IndexOfMaximumkph >= 0)
                         ? static_cast<std::int32_t>(g->IndexOfMaximumkph)
                         : -1;
     d.do_rt_div = rad_present ? 1 : 0;
     d.do_he = (rad_present && RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
     d.do_ms2 = (rad_present && MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
-    d.do_kdiss = (d.do_ms2 && !RadiativeTransferUseH2Shielding) ? 1 : 0;
+    d.do_kdiss =
+        (d.do_ms2 && !RadiativeTransferUseH2Shielding && !RadiativeTransferOpticallyThinH2) ? 1 : 0;
 
     if (fuv_prm.active) {
       const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
@@ -420,8 +518,10 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     sl.active = 1;
   }
 
-  std::vector<RTFinalizeGridDesc> descs;
-  std::vector<grid *> active_grids;
+  static std::vector<RTFinalizeGridDesc> descs;
+  static std::vector<grid *> active_grids;
+  descs.clear();
+  active_grids.clear();
   descs.reserve(static_cast<std::size_t>(ngrids));
   active_grids.reserve(static_cast<std::size_t>(ngrids));
   std::int64_t total_cells = 0;

@@ -910,6 +910,13 @@ struct LETGpuOctreeNode {
   std::int32_t proxy_idx;
 };
 
+struct alignas(16) LWGpuRelProxy {
+  float rx;
+  float ry;
+  float rz;
+  float kdr2;
+};
+
 inline double min_periodic_dist_sq_pt_box_dev(FLOAT px, FLOAT py, FLOAT pz, FLOAT lo0, FLOAT lo1,
                                               FLOAT lo2, FLOAT hi0, FLOAT hi1, FLOAT hi2, FLOAT dw0,
                                               FLOAT dw1, FLOAT dw2, bool p0, bool p1,
@@ -1769,6 +1776,23 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     };
     static std::vector<GridPrepSlot> prep;
     prep.resize(static_cast<std::size_t>(NumberOfGrids));
+    // Memoize kdissH2I index on the first valid local grid to avoid 37k linear FieldType scans.
+    int ref_nbf = 0;
+    int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int ref_kdiss_num = -1;
+    for (int gi = 0; gi < NumberOfGrids; ++gi) {
+      grid *g0 = Grids[gi];
+      if (g0 != NULL && g0->ProcessorNumber == MyProcessorNumber &&
+          g0->NumberOfBaryonFields > 0 &&
+          g0->NumberOfBaryonFields <= MAX_NUMBER_OF_BARYON_FIELDS) {
+        int k0 = -1, gm = -1, k1 = -1, k2 = -1, kd = -1, khm = -1, kd2 = -1;
+        g0->IdentifyRadiativeTransferFields(k0, gm, k1, k2, kd, khm, kd2);
+        ref_nbf = g0->NumberOfBaryonFields;
+        std::memcpy(ref_ft, g0->FieldType, static_cast<std::size_t>(ref_nbf) * sizeof(int));
+        ref_kdiss_num = kd;
+        break;
+      }
+    }
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
 #endif
@@ -1781,10 +1805,16 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       if (g == NULL || g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields == 0)
         continue;
 
-      int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
-          kphHMNum = -1, kdissH2IINum = -1;
-      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                         kphHMNum, kdissH2IINum);
+      int kdissH2INum = -1;
+      if (ref_nbf > 0 && g->NumberOfBaryonFields == ref_nbf &&
+          std::memcmp(g->FieldType, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int)) == 0) {
+        kdissH2INum = ref_kdiss_num;
+      } else {
+        int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kphHMNum = -1,
+            kdissH2IINum = -1;
+        g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                           kphHMNum, kdissH2IINum);
+      }
       if (kdissH2INum < 0)
         continue;
 
@@ -2107,81 +2137,89 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       const LWStarDesc *d_unique = pack.device_ptr(s_unique);
       const LETGpuOctreeNode *d_nodes = pack.device_ptr(s_nodes);
 
-      const std::size_t pid_bytes = n_gpu_grids * max_per_grid * sizeof(std::uint16_t);
-      const std::size_t pcnt_bytes = n_gpu_grids * sizeof(std::int32_t);
-      std::uint16_t *d_proxy_ids =
-          static_cast<std::uint16_t *>(enzo::device_pool::alloc_device_slab(pid_bytes));
-      std::int32_t *d_proxy_cnts =
-          static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(pcnt_bytes));
-
-      // Pass 1: 1 GPU thread per grid traverses the compact octree into d_proxy_ids.
-      const std::int32_t ng_i32 = static_cast<std::int32_t>(n_gpu_grids);
-      const std::int32_t mpg_i32 = static_cast<std::int32_t>(max_per_grid);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-      const int dev = enzo::target::target_device();
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_boxes, d_nodes, d_unique, d_proxy_ids, d_proxy_cnts)       \
-    firstprivate(ng_i32, mpg_i32, dw0, dw1, dw2, p0, p1, p2, theta_sq)
-#elif defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-      for (std::int32_t gi = 0; gi < ng_i32; ++gi) {
-        const LWGpuGridBox bx = d_boxes[gi];
-        std::uint16_t *out_ids =
-            d_proxy_ids + static_cast<std::size_t>(gi) * static_cast<std::size_t>(mpg_i32);
-        std::int32_t cnt = 0;
-        std::int32_t stk[256];
-        int sp = 0;
-        stk[sp++] = 0;
-        while (sp > 0) {
-          const std::int32_t nidx = stk[--sp];
-          const LETGpuOctreeNode nd = d_nodes[nidx];
-          bool open_it = false;
-          if (nd.leaf_count > 1 && nd.eff_size_sq > 0.0) {
-            const double min_d2 =
-                min_periodic_dist_sq_pt_box_dev(nd.px, nd.py, nd.pz, bx.lo0, bx.lo1, bx.lo2, bx.hi0,
-                                                bx.hi1, bx.hi2, dw0, dw1, dw2, p0, p1, p2);
-            open_it = (min_d2 <= 0.0) || (nd.eff_size_sq > theta_sq * min_d2);
-          }
-          if (!open_it) {
-            if (d_unique[nd.proxy_idx].kdr2 > 0.0 && cnt < mpg_i32) {
-              out_ids[cnt++] = static_cast<std::uint16_t>(nd.proxy_idx);
-            }
-            continue;
-          }
-          if (nd.is_leaf != 0) {
-            const std::int32_t i_end = nd.leaf_begin + nd.leaf_count;
-            for (std::int32_t li = nd.leaf_begin; li < i_end; ++li) {
-              if (d_unique[li].kdr2 > 0.0 && cnt < mpg_i32) {
-                out_ids[cnt++] = static_cast<std::uint16_t>(li);
-              }
-            }
-            continue;
-          }
-          for (int c = 7; c >= 0; --c) {
-            if (nd.children[c] >= 0 && sp < 256) {
-              stk[sp++] = nd.children[c];
-            }
-          }
-        }
-        d_proxy_cnts[gi] = cnt;
-      }
-
-      // Pass 2: 256-cell tiled 1/r^2 kernel reading from L1-resident d_unique proxy table.
-      // When Real is float and dil_r2/kdr2 stay safely inside FP32 normal range, keep exact
-      // FLOAT coordinate differences (preventing L12 cancellation) and compute r2 & 1/r^2
-      // division in FP32 (~5x higher throughput than FP64 divide on sm_90).
       double max_kdr2 = 0.0;
       for (const auto &st : h_unique) {
         if (st.kdr2 > max_kdr2) {
           max_kdr2 = st.kdr2;
         }
       }
-      const bool use_fp32_div =
+      const std::size_t rel_bytes = n_gpu_grids * max_per_grid * sizeof(LWGpuRelProxy);
+      const bool use_fp32_rel =
           (sizeof(Real) == 4 && active_dil_r2 >= 1.0e-30 && active_dil_r2 <= 1.0e30 &&
            max_kdr2 <= 1.0e30 && dw0 <= FLOAT(1.0e15) && dw1 <= FLOAT(1.0e15) &&
-           dw2 <= FLOAT(1.0e15));
-      if (use_fp32_div) {
+           dw2 <= FLOAT(1.0e15) && rel_bytes <= 512ull * 1024ull * 1024ull);
+
+      const std::size_t pcnt_bytes = n_gpu_grids * sizeof(std::int32_t);
+      std::int32_t *d_proxy_cnts =
+          static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(pcnt_bytes));
+      const std::int32_t ng_i32 = static_cast<std::int32_t>(n_gpu_grids);
+      const std::int32_t mpg_i32 = static_cast<std::int32_t>(max_per_grid);
+
+      if (use_fp32_rel) {
+        // Pure-FP32 relative-proxy fast path: Pass 1 computes exact FP64 (st.p - gd.c0) once
+        // per (grid, proxy) into 16B float4 LWGpuRelProxy, eliminating ALL FP64 arithmetic and
+        // indirect gathers from Pass 2 (~4x faster on sm_90 with full L12 precision).
+        LWGpuRelProxy *d_rel =
+            static_cast<LWGpuRelProxy *>(enzo::device_pool::alloc_device_slab(rel_bytes));
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+        const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_grids, d_boxes, d_nodes, d_unique, d_rel, d_proxy_cnts)    \
+    firstprivate(ng_i32, mpg_i32, dw0, dw1, dw2, p0, p1, p2, theta_sq)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+        for (std::int32_t gi = 0; gi < ng_i32; ++gi) {
+          const LWGpuGridBox bx = d_boxes[gi];
+          const LWGridDesc gd = d_grids[gi];
+          LWGpuRelProxy *out_rel =
+              d_rel + static_cast<std::size_t>(gi) * static_cast<std::size_t>(mpg_i32);
+          std::int32_t cnt = 0;
+          std::int32_t stk[256];
+          int sp = 0;
+          stk[sp++] = 0;
+          while (sp > 0) {
+            const std::int32_t nidx = stk[--sp];
+            const LETGpuOctreeNode nd = d_nodes[nidx];
+            bool open_it = false;
+            if (nd.leaf_count > 1 && nd.eff_size_sq > 0.0) {
+              const double min_d2 =
+                  min_periodic_dist_sq_pt_box_dev(nd.px, nd.py, nd.pz, bx.lo0, bx.lo1, bx.lo2,
+                                                  bx.hi0, bx.hi1, bx.hi2, dw0, dw1, dw2, p0, p1, p2);
+              open_it = (min_d2 <= 0.0) || (nd.eff_size_sq > theta_sq * min_d2);
+            }
+            if (!open_it) {
+              const LWStarDesc st = d_unique[nd.proxy_idx];
+              if (st.kdr2 > 0.0 && cnt < mpg_i32) {
+                out_rel[cnt++] = LWGpuRelProxy{static_cast<float>(st.px - gd.c0),
+                                               static_cast<float>(st.py - gd.c1),
+                                               static_cast<float>(st.pz - gd.c2),
+                                               static_cast<float>(st.kdr2)};
+              }
+              continue;
+            }
+            if (nd.is_leaf != 0) {
+              const std::int32_t i_end = nd.leaf_begin + nd.leaf_count;
+              for (std::int32_t li = nd.leaf_begin; li < i_end; ++li) {
+                const LWStarDesc st = d_unique[li];
+                if (st.kdr2 > 0.0 && cnt < mpg_i32) {
+                  out_rel[cnt++] = LWGpuRelProxy{static_cast<float>(st.px - gd.c0),
+                                                 static_cast<float>(st.py - gd.c1),
+                                                 static_cast<float>(st.pz - gd.c2),
+                                                 static_cast<float>(st.kdr2)};
+                }
+              }
+              continue;
+            }
+            for (int c = 7; c >= 0; --c) {
+              if (nd.children[c] >= 0 && sp < 256) {
+                stk[sp++] = nd.children[c];
+              }
+            }
+          }
+          d_proxy_cnts[gi] = cnt;
+        }
+
         const float dil_r2_f = static_cast<float>(active_dil_r2);
         const float dw0_f = static_cast<float>(dw0);
         const float dw1_f = static_cast<float>(dw1);
@@ -2195,51 +2233,101 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
               if (aidx < nact) {
                 int ii = 0, jj = 0, kk = 0;
                 enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
-                const std::size_t cell =
-                    enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0,
-                                              gd.gd1);
+                const std::size_t cell = enzo::geo::grid_offset_3d(
+                    ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
                 const std::int32_t cnt = d_proxy_cnts[grid_idx];
                 if (cnt == 0) {
                   if (gd.overwrite) {
                     gd.d_kdiss[cell] = Real(0.0);
                   }
                 } else {
-                  const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
-                  const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
-                  const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
+                  const float x_rel = static_cast<float>(ii) * static_cast<float>(gd.cw0);
+                  const float y_rel = static_cast<float>(jj) * static_cast<float>(gd.cw1);
+                  const float z_rel = static_cast<float>(kk) * static_cast<float>(gd.cw2);
                   float acc = gd.overwrite ? 0.0f : static_cast<float>(gd.d_kdiss[cell]);
-                  const std::uint16_t *pids =
-                      d_proxy_ids +
+                  const LWGpuRelProxy *rps =
+                      d_rel +
                       static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
                   for (std::int32_t k = 0; k < cnt; ++k) {
-                    const LWStarDesc st = d_unique[pids[k]];
-                    float fx = static_cast<float>(enzo::abs(cx - st.px));
-                    float fy = static_cast<float>(enzo::abs(cy - st.py));
-                    float fz = static_cast<float>(enzo::abs(cz - st.pz));
+                    const LWGpuRelProxy pr = rps[k];
+                    float fx = fabsf(x_rel - pr.rx);
+                    float fy = fabsf(y_rel - pr.ry);
+                    float fz = fabsf(z_rel - pr.rz);
                     if (p0) {
                       const float aw = dw0_f - fx;
-                      if (aw < fx)
-                        fx = aw;
+                      fx = (aw < fx) ? aw : fx;
                     }
                     if (p1) {
                       const float aw = dw1_f - fy;
-                      if (aw < fy)
-                        fy = aw;
+                      fy = (aw < fy) ? aw : fy;
                     }
                     if (p2) {
                       const float aw = dw2_f - fz;
-                      if (aw < fz)
-                        fz = aw;
+                      fz = (aw < fz) ? aw : fz;
                     }
                     const float r2 = fx * fx + fy * fy + fz * fz;
                     const float r2c = (r2 < dil_r2_f) ? dil_r2_f : r2;
-                    acc += static_cast<float>(st.kdr2) / r2c;
+                    acc += pr.kdr2 / r2c;
                   }
                   gd.d_kdiss[cell] = static_cast<Real>(acc);
                 }
               }
             });
+        enzo::device_pool::free_device_slab(d_rel, rel_bytes);
       } else {
+        const std::size_t pid_bytes = n_gpu_grids * max_per_grid * sizeof(std::uint16_t);
+        std::uint16_t *d_proxy_ids =
+            static_cast<std::uint16_t *>(enzo::device_pool::alloc_device_slab(pid_bytes));
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+        const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_boxes, d_nodes, d_unique, d_proxy_ids, d_proxy_cnts)       \
+    firstprivate(ng_i32, mpg_i32, dw0, dw1, dw2, p0, p1, p2, theta_sq)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+        for (std::int32_t gi = 0; gi < ng_i32; ++gi) {
+          const LWGpuGridBox bx = d_boxes[gi];
+          std::uint16_t *out_ids =
+              d_proxy_ids + static_cast<std::size_t>(gi) * static_cast<std::size_t>(mpg_i32);
+          std::int32_t cnt = 0;
+          std::int32_t stk[256];
+          int sp = 0;
+          stk[sp++] = 0;
+          while (sp > 0) {
+            const std::int32_t nidx = stk[--sp];
+            const LETGpuOctreeNode nd = d_nodes[nidx];
+            bool open_it = false;
+            if (nd.leaf_count > 1 && nd.eff_size_sq > 0.0) {
+              const double min_d2 =
+                  min_periodic_dist_sq_pt_box_dev(nd.px, nd.py, nd.pz, bx.lo0, bx.lo1, bx.lo2,
+                                                  bx.hi0, bx.hi1, bx.hi2, dw0, dw1, dw2, p0, p1, p2);
+              open_it = (min_d2 <= 0.0) || (nd.eff_size_sq > theta_sq * min_d2);
+            }
+            if (!open_it) {
+              if (d_unique[nd.proxy_idx].kdr2 > 0.0 && cnt < mpg_i32) {
+                out_ids[cnt++] = static_cast<std::uint16_t>(nd.proxy_idx);
+              }
+              continue;
+            }
+            if (nd.is_leaf != 0) {
+              const std::int32_t i_end = nd.leaf_begin + nd.leaf_count;
+              for (std::int32_t li = nd.leaf_begin; li < i_end; ++li) {
+                if (d_unique[li].kdr2 > 0.0 && cnt < mpg_i32) {
+                  out_ids[cnt++] = static_cast<std::uint16_t>(li);
+                }
+              }
+              continue;
+            }
+            for (int c = 7; c >= 0; --c) {
+              if (nd.children[c] >= 0 && sp < 256) {
+                stk[sp++] = nd.children[c];
+              }
+            }
+          }
+          d_proxy_cnts[gi] = cnt;
+        }
+
         enzo::batch::for_each_tile_offsets_batch<256>(
             d_toffs, n_gpu_grids, h_toffs.back(),
             [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
@@ -2249,9 +2337,8 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
               if (aidx < nact) {
                 int ii = 0, jj = 0, kk = 0;
                 enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
-                const std::size_t cell =
-                    enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0,
-                                              gd.gd1);
+                const std::size_t cell = enzo::geo::grid_offset_3d(
+                    ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
                 const std::int32_t cnt = d_proxy_cnts[grid_idx];
                 if (cnt == 0) {
                   if (gd.overwrite) {
@@ -2275,10 +2362,9 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                 }
               }
             });
+        enzo::device_pool::free_device_slab(d_proxy_ids, pid_bytes);
       }
-
       enzo::device_pool::free_device_slab(d_proxy_cnts, pcnt_bytes);
-      enzo::device_pool::free_device_slab(d_proxy_ids, pid_bytes);
     }
   } else if (!h_grids.empty() && h_toffs.back() > 0) {
     const std::vector<LWStarDesc> &active_stars = csr_stars;

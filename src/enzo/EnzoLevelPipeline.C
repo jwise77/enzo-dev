@@ -817,7 +817,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   bool vram_fits_overlap = true;
   if (enzo::target::gpu_active() && nloc > 0) {
     std::size_t free_b = 0, total_b = 0;
-    if (enzo::device_pool::query_vram_info(&free_b, &total_b) && free_b > 0) {
+    if (enzo::device_pool::query_vram_info_cached(0, &free_b, &total_b) && free_b > 0) {
       const std::size_t usable = free_b / 2u;
       const std::size_t floor_b = std::size_t(64) * 1024u * 1024u;
       const std::size_t budget_b = (usable > floor_b) ? usable : floor_b;
