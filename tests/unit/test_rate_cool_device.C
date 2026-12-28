@@ -955,6 +955,7 @@ void test_case9_h2_limiter_level_convergence_and_subcycles() {
     for (int s = 0; s < nsteps; ++s) {
       REQUIRE(gb.g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
     }
+    gb.g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     const int cidx = (NumberOfGhostZones * d1 + NumberOfGhostZones) * d0 + NumberOfGhostZones;
     const Real d_f = gb.g->AccessDensity()[cidx];
     const Real ge_f = gb.g->AccessGasEnergy()[cidx];
@@ -990,6 +991,7 @@ void test_case9_h2_limiter_level_convergence_and_subcycles() {
       static_cast<double>(f_L1), static_cast<double>(T_L2), static_cast<double>(f_L2),
       static_cast<double>(T_ref), rel_T_L0_L2);
   std::fflush(stdout);
+  REQUIRE(T_L0 < Real(2500.0));
   REQUIRE(rel_T_L0_L2 < 0.05);
 
   /* 9a-parity: C++/GPU vs legacy Fortran solve_rate_cool parity with H2ChemistryTimestepLimiter=1 */
