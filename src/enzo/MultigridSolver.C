@@ -1889,7 +1889,8 @@ int MultigridSolverPersistentDevice(
     [[maybe_unused]] int max_pot_shell, [[maybe_unused]] Real *out_norms,
     [[maybe_unused]] Real *out_means, [[maybe_unused]] int (*between_iters_cb)(void *, int),
     [[maybe_unused]] void *between_iters_ctx,
-    [[maybe_unused]] const std::uint8_t *h_patch_has_overlap) {
+    [[maybe_unused]] const std::uint8_t *h_patch_has_overlap,
+    [[maybe_unused]] bool skip_final_shell_copy) {
   if (num_patches <= 0 || num_pot_iters <= 0) {
     return SUCCESS;
   }
@@ -2759,9 +2760,10 @@ int MultigridSolverPersistentDevice(
 
   if (use_persistent_schwarz) {
     const int total_threads = n_persist * kLightTPB;
+    const int skip_last_shell = skip_final_shell_copy ? 1 : 0;
 #pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kLightTPB) \
     thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
-    is_device_ptr(d_ctrl) firstprivate(total_threads, n_persist, outer_launches)
+    is_device_ptr(d_ctrl) firstprivate(total_threads, n_persist, outer_launches, skip_last_shell)
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -2804,23 +2806,25 @@ int MultigridSolverPersistentDevice(
             mg_team_sync();
           }
         }
-        // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
-        mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+        if (!skip_last_shell || outer_it + 1 < outer_launches) {
+          // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
+          mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
 #pragma clang loop unroll(disable)
-        for (int k = beg; k < sh_end; ++k) {
-          const int p = d_ctrl->persist_patches[k];
-          const int didx = d_ctrl->descs[p].pot_dest_idx;
-          if (didx >= 0) {
-            const enzo::grav::PotDestDesc &dd = d_ctrl->pot_dests[didx];
-            const int nsh = dd.n_shell;
-            for (int sh = tid; sh < nsh; sh += actual_nth) {
-              enzo::grav::apply_pot_boundary_shell_cell<true>(dd, d_ctrl->pot_overlaps, sh, true,
-                                                              outer_it > 0);
+          for (int k = beg; k < sh_end; ++k) {
+            const int p = d_ctrl->persist_patches[k];
+            const int didx = d_ctrl->descs[p].pot_dest_idx;
+            if (didx >= 0) {
+              const enzo::grav::PotDestDesc &dd = d_ctrl->pot_dests[didx];
+              const int nsh = dd.n_shell;
+              for (int sh = tid; sh < nsh; sh += actual_nth) {
+                enzo::grav::apply_pot_boundary_shell_cell<true>(dd, d_ctrl->pot_overlaps, sh, true,
+                                                                outer_it > 0);
+              }
             }
           }
-        }
-        if (outer_it + 1 < outer_launches) {
-          mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+          if (outer_it + 1 < outer_launches) {
+            mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+          }
         }
       }
     }
@@ -2859,24 +2863,26 @@ int MultigridSolverPersistentDevice(
       }
 
       /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
-      if (between_iters_cb != nullptr) {
+      if (!skip_final_shell_copy || outer_it + 1 < outer_launches) {
+        if (between_iters_cb != nullptr) {
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif
-        if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
-          enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
-          return FAIL;
-        }
-      } else if (has_pot_shell) {
-        if (num_heavy > 0) {
-        /* Join both Light and Heavy streams before updating shared boundary shells. */
+          if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
+            enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+            return FAIL;
+          }
+        } else if (has_pot_shell) {
+          if (num_heavy > 0) {
+            /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif
-          launch_copy_pot_shell(outer_it, true);
-        } else {
-          /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
-          launch_copy_pot_shell(outer_it, false);
+            launch_copy_pot_shell(outer_it, true);
+          } else {
+            /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
+            launch_copy_pot_shell(outer_it, false);
+          }
         }
       }
     }

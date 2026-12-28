@@ -1260,6 +1260,7 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
 
   int iterate;
   if (level > 0) {
+    enzo::grav::ClearPreSolvedLevelPotential(level);
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_POT, level);
     LCAPERF_START("SolveForPotential");
     TIMER_START("SolveForPotential");
@@ -1350,14 +1351,33 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     if (use_fused_pot_iters) {
       /* Zero cross-rank potential cuts on this level and persistent all-SM GPU
          multigrid is available: execute all PotentialIterations (fused RhsScale +
-         V-cycles + outer-shell CopyPotentialField) inside a single GPU launch. */
+         V-cycles + outer-shell CopyPotentialField) inside a single GPU launch.
+         When called at mid-step (When == 0.5) on an unclamped gravity level without
+         CopyGravPotential, also fuse ComputeLevelGravity's final post-exchange solve
+         as iteration PotentialIterations (skipping the final shell copy) so EL_Grav
+         reuses the already-converged device potential with zero extra RHS/launch. */
       if (nloc_pot > 0) {
-        if (grid::SolveForPotentialIterativeBatch(
-                batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations,
-                pot_plan.local_dests.data(), static_cast<int>(pot_plan.local_dests.size()),
-                pot_plan.local_overlaps.data(), static_cast<int>(pot_plan.local_overlaps.size()),
-                pot_plan.max_local_shell) == FAIL) {
-          ENZO_FAIL("Error in grid::SolveForPotentialIterativeBatch.\n");
+        const bool fuse_final_grav_solve =
+            (!CopyGravPotential && ctx.When == FLOAT(0.5) && ctx.level == ctx.reallevel &&
+             level <= MaximumGravityRefinementLevel);
+        if (fuse_final_grav_solve) {
+          if (enzo::grav::SolveForPotentialIterativeBatchFusedFinal(
+                  batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations + 1,
+                  pot_plan.local_dests.data(), static_cast<int>(pot_plan.local_dests.size()),
+                  pot_plan.local_overlaps.data(), static_cast<int>(pot_plan.local_overlaps.size()),
+                  pot_plan.max_local_shell) == FAIL) {
+            ENZO_FAIL("Error in enzo::grav::SolveForPotentialIterativeBatchFusedFinal.\n");
+          }
+          enzo::grav::RecordPreSolvedLevelPotential(level, EvaluateTime, batch_pot_ptrs.data(),
+                                                    nloc_pot);
+        } else {
+          if (grid::SolveForPotentialIterativeBatch(
+                  batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime, PotentialIterations,
+                  pot_plan.local_dests.data(), static_cast<int>(pot_plan.local_dests.size()),
+                  pot_plan.local_overlaps.data(), static_cast<int>(pot_plan.local_overlaps.size()),
+                  pot_plan.max_local_shell) == FAIL) {
+            ENZO_FAIL("Error in grid::SolveForPotentialIterativeBatch.\n");
+          }
         }
         if (CopyGravPotential) {
           for (int idx = 0; idx < nloc_pot; idx++)

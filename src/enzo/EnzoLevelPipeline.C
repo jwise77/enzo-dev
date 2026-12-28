@@ -42,6 +42,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "BrickBatch.h"
+#include "PotentialBatchTypes.h"
 #include "cooling/RateCoolTypes.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
@@ -206,7 +207,10 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
       }
     }
     const double t_gb0 = ReturnWallTime();
-    grid::SolveForPotentialBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
+    if (!enzo::grav::ConsumePreSolvedLevelPotential(level, gbatch.data(),
+                                                    static_cast<int>(gbatch.size()))) {
+      grid::SolveForPotentialBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
+    }
     if (use_gpu_grav && !gbatch.empty()) {
       batched_grav_accel =
           EnzoComputeLevelGravityAccelBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);

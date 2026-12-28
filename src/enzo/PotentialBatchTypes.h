@@ -251,7 +251,16 @@ int MultigridSolverPersistentDevice(
     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell,
     Real *out_norms = nullptr, Real *out_means = nullptr,
     int (*between_iters_cb)(void *, int) = nullptr, void *between_iters_ctx = nullptr,
-    const std::uint8_t *h_patch_has_overlap = nullptr);
+    const std::uint8_t *h_patch_has_overlap = nullptr, bool skip_final_shell_copy = false);
+
+int SolveForPotentialIterativeBatchFusedFinal(
+    grid *Grids[], int NumberOfGrids, int level, FLOAT PotentialTime, int NumIterations,
+    const PotDestDesc *pot_dests, int num_pot_dests, const PotOverlapDesc *pot_overlaps,
+    int num_pot_overlaps, int max_pot_shell);
+
+void RecordPreSolvedLevelPotential(int level, FLOAT eval_time, grid *const *grids, int num_grids);
+void ClearPreSolvedLevelPotential(int level) noexcept;
+bool ConsumePreSolvedLevelPotential(int level, grid *const *grids, int num_grids);
 
 int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids, int level,
                                                 FLOAT PotentialTime, int NumIterations,
