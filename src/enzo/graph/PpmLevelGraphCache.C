@@ -981,7 +981,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   // coarse levels (> max_cells_per_sm * num_sms), and oversized slabs (> 50% of
   // graph VRAM budget) that would self-evict on every call with 0% cache hit rate.
   const std::size_t max_act = query_ppm_graph_max_active_cells();
-  const std::size_t vram_budget = enzo::device_pool::vram_cache_budget_bytes(10);
+  const std::size_t vram_budget = query_ppm_cache_vram_budget_bytes(0);
   if (req.is_chunked || (max_act > 0 && req.active_cells > max_act) ||
       (vram_budget > 0 && est_bytes > vram_budget / 2)) {
     ++ppm_cache_stats().gate_skips;

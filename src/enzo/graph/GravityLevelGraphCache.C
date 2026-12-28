@@ -549,7 +549,7 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
       enzo::target::align_up_elements(static_cast<std::size_t>(2 * np), sizeof(Real));
   const std::size_t total_slab_elems = total_rhs_elems + total_pyr_elems + scr_elems + nm_elems;
   e.slab_bytes = enzo::target::align_up_bytes(total_slab_elems * sizeof(Real));
-  const std::size_t vram_budget = enzo::device_pool::vram_cache_budget_bytes(8);
+  const std::size_t vram_budget = query_mg_cache_vram_budget_bytes(0);
   if (vram_budget > 0 && e.slab_bytes > vram_budget / 2) {
     ++mg_cache_stats().gate_skips;
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
