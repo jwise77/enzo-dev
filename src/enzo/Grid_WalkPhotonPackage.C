@@ -2656,12 +2656,21 @@ struct MorayTransportPhaseAccess {
     // (0 D2H/H2D paused-ray round-trips!). Any MPI-received paused packets stage in
     // `gpu_recv_paused_host` and upload directly onto the tail of `d_paused_q`.
     std::int32_t gpu_paused_cnt = 0;
+    std::int32_t gpu_paused_regridded = 0;
     bool d_cur_has_vram_rays = false;
     std::size_t vram_cur_count = 0;
     bool hi_only_step = (RadiativeTransferHydrogenOnly == TRUE);
     bool ionizing_only_step = true;
     PhotonPackageSoA gpu_recv_paused_host;
     std::vector<std::uint8_t> gpu_ready_sid_mask;
+
+    auto ensure_paused_regridded = [&]() {
+      if (gpu_paused_cnt > gpu_paused_regridded) {
+        enzo_rt::RegridPausedRaysInPlaceDevice(d_prm, d_grid_ctx, d_paused_q.d_view,
+                                               gpu_paused_regridded, gpu_paused_cnt, d_counters);
+        gpu_paused_regridded = gpu_paused_cnt;
+      }
+    };
 
     auto drain_recv_paused_grids_to_vram = [&]() {
       DrainPausedGridsToSoA(step, gpu_recv_paused_host);
@@ -3017,10 +3026,12 @@ struct MorayTransportPhaseAccess {
                 }
                 // Merge ready untainted SuperSource nodes directly in VRAM with zero host copy.
                 if (any_untainted_ready) {
+                  ensure_paused_regridded();
                   std::int32_t new_n_active = static_cast<std::int32_t>(n_active);
                   enzo::rt::MergePausedPhotonsDevice(
                       d_paused_q, gpu_paused_cnt, d_cur_q, static_cast<std::int32_t>(n_active),
                       new_n_active, ss_table, prm.ss_table, gpu_ready_sid_mask.data());
+                  gpu_paused_regridded = gpu_paused_cnt;
                   n_active = static_cast<std::size_t>(new_n_active);
                   last_eager_paused = gpu_paused_cnt;
                 }
@@ -3142,6 +3153,7 @@ struct MorayTransportPhaseAccess {
       int local_merges = 0;
       if (RadiativeTransferSourceClustering) {
         drain_recv_paused_grids_to_vram();
+        ensure_paused_regridded();
         if (ss_count > 0) {
           std::memset(h_ss_hist_pinned, 0,
                       static_cast<std::size_t>(ss_count) * sizeof(std::int32_t));
@@ -3164,6 +3176,7 @@ struct MorayTransportPhaseAccess {
             local_merges = enzo::rt::MergePausedPhotonsDevice(
                 d_paused_q, gpu_paused_cnt, d_cur_q, 0, merged_vram_cnt, ss_table, prm.ss_table,
                 gpu_ready_sid_mask.data());
+            gpu_paused_regridded = gpu_paused_cnt;
             if (merged_vram_cnt > 0) {
               d_cur_has_vram_rays = true;
               vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
@@ -3175,6 +3188,7 @@ struct MorayTransportPhaseAccess {
           local_merges =
               enzo::rt::MergePausedPhotonsDevice(d_paused_q, gpu_paused_cnt, d_cur_q, 0,
                                                  merged_vram_cnt, ss_table, prm.ss_table, nullptr);
+          gpu_paused_regridded = gpu_paused_cnt;
           if (merged_vram_cnt > 0) {
             d_cur_has_vram_rays = true;
             vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);

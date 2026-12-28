@@ -280,6 +280,9 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
 #endif
   for (std::int32_t k = 0; k < chunk_len; ++k) {
     const std::int32_t ri = chunk_beg + k;
+    if (paused_cv.Photons[ri] <= enzo::Real(0.0)) {
+      continue;
+    }
     const std::int32_t sid = paused_cv.SuperSourceID[ri];
     // Route unready super-source rays into the carryover queue before touching the hash table.
     // Out-of-range sid defaults to ready; writes past unready_cap still increment d_counts[1].
