@@ -288,6 +288,9 @@ if (ENZO_OMP_OFFLOAD)
     include(EnzoOpenMPOffload)
 endif()
 
+# Vendor-neutral GPU command graph offline module pipeline
+include(EnzoGpuGraphs)
+
 # Include metadata generator
 include(AutoShowConfig)
 

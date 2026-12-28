@@ -17,7 +17,15 @@
 #include <omp.h>
 #endif
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(__CUDACC__) || defined(__HIP__)
+#define ENZO_HD __host__ __device__
+#define ENZO_DEVICE_ONLY __device__
+#else
+#define ENZO_HD
+#define ENZO_DEVICE_ONLY
+#endif
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_GPU_GRAPH_DEVICE)
 #define ENZO_OMP_PRAGMA(x) _Pragma(#x)
 #if _OPENMP >= 202011
 #define ENZO_BEGIN_DECLARE_TARGET ENZO_OMP_PRAGMA(omp begin declare target)

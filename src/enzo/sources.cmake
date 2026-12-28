@@ -1012,6 +1012,9 @@ set(ENZO_UUID_SOURCES
     uuid/compare.c
     uuid/copy.c
     uuid/gen_uuid.c
+    graph/GpuGraphBackend.C
+    graph/LevelZeroGraphBackend.C
+    graph/CudaGraphBackend.C
     uuid/isnull.c
     uuid/pack.c
     uuid/parse.c
@@ -1147,6 +1150,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     particles/RankParticleKernels.C
     particles/DistributedSphereEngine.C
     mctp/MCTracerAdvect.C
+    graph/LevelZeroGraphBackend.C
 )
 
 if (ENZO_TRANSFER)

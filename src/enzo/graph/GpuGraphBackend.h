@@ -1,0 +1,168 @@
+/***********************************************************************
+/
+/  VENDOR-NEUTRAL GPU COMMAND GRAPH BACKEND INTERFACE
+/
+/  PURPOSE:
+/    Provides a minimal, zero-link-dependency command graph abstraction
+/    shared across NVIDIA (CUDA Driver API), Intel (oneAPI Level Zero),
+/    and AMD (ROCm/HIP) backends, operating directly in-place on device
+/    pointers allocated by omp_target_alloc / EnzoDevicePool.
+/
+************************************************************************/
+
+#ifndef ENZO_GRAPH_GPU_GRAPH_BACKEND_H_
+#define ENZO_GRAPH_GPU_GRAPH_BACKEND_H_
+
+#include <cstddef>
+#include <cstdint>
+
+namespace enzo::graph {
+
+enum class BackendKind : std::uint8_t {
+  kNone = 0,
+  kCuda = 1,
+  kLevelZero = 2,
+  kHip = 3,
+};
+
+struct Dim3 {
+  std::uint32_t x = 1;
+  std::uint32_t y = 1;
+  std::uint32_t z = 1;
+};
+
+// Device-resident 3D workgroup count matching Level Zero `ze_group_count_t`
+// layout (12 bytes) for hardware indirect dispatch (`gx == 0` skips execution).
+struct IndirectGroupCount {
+  std::uint32_t gx = 0;
+  std::uint32_t gy = 0;
+  std::uint32_t gz = 0;
+};
+static_assert(sizeof(IndirectGroupCount) == 12,
+              "IndirectGroupCount must be 12 bytes to match ze_group_count_t");
+
+// Value-typed kernel argument passed to add_kernel_node / add_indirect_kernel_node.
+// `ptr` points to the argument value in host memory (e.g., `&d_ptr` or `&scalar`).
+struct KernelArg {
+  const void *ptr = nullptr;
+  std::size_t size = 0;
+
+  template <typename T>
+  static KernelArg from(const T &val) noexcept {
+    return KernelArg{static_cast<const void *>(&val), sizeof(T)};
+  }
+};
+
+struct ModuleHandle {
+  void *impl = nullptr;
+  explicit operator bool() const noexcept { return impl != nullptr; }
+};
+
+struct KernelHandle {
+  void *impl = nullptr;
+  explicit operator bool() const noexcept { return impl != nullptr; }
+};
+
+struct GraphHandle {
+  void *impl = nullptr;
+  explicit operator bool() const noexcept { return impl != nullptr; }
+};
+
+struct GraphExecHandle {
+  void *impl = nullptr;
+  explicit operator bool() const noexcept { return impl != nullptr; }
+};
+
+struct NodeHandle {
+  void *impl = nullptr;
+  explicit operator bool() const noexcept { return impl != nullptr; }
+};
+
+struct CondHandle {
+  std::uint64_t value = 0;
+  explicit operator bool() const noexcept { return value != 0; }
+};
+
+// Abstract command-graph backend implemented by vendor driver-API loaders
+// (LevelZeroGraphBackend, CudaGraphBackend, and future HipGraphBackend).
+class GpuGraphBackend {
+ public:
+  virtual ~GpuGraphBackend() = default;
+
+  virtual BackendKind kind() const noexcept = 0;
+  virtual const char *name() const noexcept = 0;
+  virtual bool is_available() const noexcept = 0;
+
+  // True when hardware conditional graph nodes (WHILE / IF) are supported
+  // (Tier A, e.g., CUDA 12.4+). When false, callers use Tier B / B+ bursts.
+  virtual bool supports_conditional_nodes() const noexcept = 0;
+
+  // True when hardware indirect dispatch (device-written IndirectGroupCount)
+  // is supported (Tier B+, e.g., Level Zero 1.0+).
+  virtual bool supports_indirect_dispatch() const noexcept = 0;
+
+  // Load/unload an offline-compiled device binary (.spv / .cubin / .hsaco).
+  virtual bool load_module(const void *image, std::size_t bytes, ModuleHandle &out_mod) = 0;
+  virtual void unload_module(ModuleHandle mod) noexcept = 0;
+
+  // Resolve/release a named kernel entry point from a loaded module.
+  virtual bool get_kernel(ModuleHandle mod, const char *symbol, KernelHandle &out_kern) = 0;
+  virtual void destroy_kernel(KernelHandle kern) noexcept = 0;
+
+  // Create/destroy a mutable graph recording container.
+  virtual bool create_graph(GraphHandle &out_graph) = 0;
+  virtual void destroy_graph(GraphHandle graph) noexcept = 0;
+
+  // Append a direct kernel launch node to `graph`.
+  virtual bool add_kernel_node(GraphHandle graph, KernelHandle kern, Dim3 grid, Dim3 block,
+                               std::uint32_t shared_mem_bytes, const KernelArg *args,
+                               std::size_t num_args, const NodeHandle *deps, std::size_t num_deps,
+                               NodeHandle &out_node) = 0;
+
+  // Append a hardware indirect kernel launch reading `d_group_count` from device memory.
+  virtual bool add_indirect_kernel_node(GraphHandle graph, KernelHandle kern,
+                                        const IndirectGroupCount *d_group_count, Dim3 block,
+                                        std::uint32_t shared_mem_bytes, const KernelArg *args,
+                                        std::size_t num_args, const NodeHandle *deps,
+                                        std::size_t num_deps, NodeHandle &out_node) = 0;
+
+  // Append a byte-fill (memset) node operating on a device pointer.
+  virtual bool add_memset_node(GraphHandle graph, void *d_dst, std::uint8_t value,
+                               std::size_t bytes, const NodeHandle *deps, std::size_t num_deps,
+                               NodeHandle &out_node) = 0;
+
+  // Append a device-to-device memory copy node.
+  virtual bool add_memcpy_d2d_node(GraphHandle graph, void *d_dst, const void *d_src,
+                                   std::size_t bytes, const NodeHandle *deps, std::size_t num_deps,
+                                   NodeHandle &out_node) = 0;
+
+  // Tier A hardware conditional graph nodes (valid when supports_conditional_nodes() == true).
+  virtual bool create_conditional_handle(GraphHandle graph, std::uint32_t default_val,
+                                         CondHandle &out_cond) = 0;
+  virtual bool add_while_node(GraphHandle graph, CondHandle cond, const NodeHandle *deps,
+                              std::size_t num_deps, NodeHandle &out_node,
+                              GraphHandle &out_body_graph) = 0;
+  virtual bool add_if_node(GraphHandle graph, CondHandle cond, const NodeHandle *deps,
+                           std::size_t num_deps, NodeHandle &out_node,
+                           GraphHandle &out_body_graph) = 0;
+
+  // Finalize `graph` into a replayable executable handle (valid even after destroy_graph).
+  virtual bool instantiate(GraphHandle graph, GraphExecHandle &out_exec) = 0;
+  virtual void destroy_exec(GraphExecHandle exec) noexcept = 0;
+
+  // Submit `exec` to the backend's dedicated execution queue and wait for completion.
+  virtual bool launch(GraphExecHandle exec) = 0;
+  virtual bool sync() = 0;
+};
+
+// Returns the active GPU graph backend for the current target device, or nullptr
+// when GPU offloading is inactive, ENZO_GPU_GRAPHS is disabled, or no driver is available.
+GpuGraphBackend *active_backend() noexcept;
+
+// Releases cached backend resources prior to process exit (optional; called automatically
+// at static destruction).
+void shutdown_backend() noexcept;
+
+}  // namespace enzo::graph
+
+#endif  // ENZO_GRAPH_GPU_GRAPH_BACKEND_H_
