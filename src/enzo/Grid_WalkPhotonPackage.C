@@ -2571,9 +2571,10 @@ struct MorayTransportPhaseAccess {
     }
 
     // Control buffers (counters[6], optional ray_segments[N], grid_touched[N], kdiss_touched[N],
-    // need_grid[N], ss_hist[2*ss_count]). Skip ray_segments tracking on 1-rank non-LB runs to
-    // avoid millions of 64-bit device atomics and 300 KiB per-substep transfers.
-    const bool track_ray_seg = (NumberOfProcessors > 1 || RadiativeTransferLoadBalance != FALSE);
+    // need_grid[N], ss_hist[2*ss_count]). Skip ray_segments tracking on 1-rank non-LB runs when
+    // ray-segment diagnostics are disabled to avoid millions of 64-bit atomics and 300 KiB D2H.
+    const bool track_ray_seg = (NumberOfProcessors > 1 || RadiativeTransferLoadBalance != FALSE ||
+                                RadiativeTransferOutputRaySegments != FALSE);
     gpu.track_ray_seg = track_ray_seg;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
     const auto sl_rseg = ctrl_pack.reserve<unsigned long long>(
