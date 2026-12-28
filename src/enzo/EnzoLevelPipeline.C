@@ -46,6 +46,7 @@
 #include "cooling/RateCoolTypes.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
+#include "graph/GpuGraphBackend.h"
 
 extern int RK2SecondStepBaryonDeposit;
 extern FLOAT RK4BaryonDepositStageWhen;
@@ -453,9 +454,14 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     for (int li = 0; li < n_flat_grids; ++li) {
       b_grids[li] = fgrids[li].g;
     }
-    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids,
-                                                   level < MaximumRefinementLevel) == FAIL) {
-      prep_fail = TRUE;
+    const bool copy_old_accel = (level < MaximumRefinementLevel);
+    const bool defer_copy_old = enzo::target::gpu_active() && enzo::graph::graphs_enabled() &&
+                                !enzo::hydro::is_mhd_ct(HydroMethod);
+    if (!defer_copy_old) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids,
+                                                     copy_old_accel) == FAIL) {
+        prep_fail = TRUE;
+      }
     }
     if (!prep_fail) {
       // Coalesce subgrid-flux zeroing kernels across all grids in the batch.
@@ -495,7 +501,8 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       }
       grid::SolvePPM_DE_Batch(b_grids.data(), n_flat_grids, LevelCycleCount[level], b_nsub.data(),
                               b_sflux.data(), b_ggs.data(), b_cw.data(), b_grav.data(),
-                              b_ncol.data(), b_colnum.data(), b_minsup.data());
+                              b_ncol.data(), b_colnum.data(), b_minsup.data(),
+                              defer_copy_old ? (copy_old_accel ? 1 : 0) : -1);
     }
   } else {
     // Step 3b: Legacy Fortran host slice-sweep path; stage required slabs back to host first.

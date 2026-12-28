@@ -43,6 +43,30 @@ ENZO_HD inline void decode_tile_item(const std::int32_t *d_toffs, std::int32_t n
 #define ENZO_PPM_LAUNCH_BOUNDS(max_t, min_b)
 #endif
 
+// Kernel -1: Fused batched device-to-device CopyBaryonFieldToOld / OldAccel (4096-elem tiles).
+struct PpmCopyOldDescDev {
+  Real *dst;
+  const Real *src;
+  std::size_t count;
+};
+
+ENZO_PPM_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_ppm_copy_old(ENZO_GRAPH_CPTR(PpmCopyOldDescDev) d_descs,
+                                         ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                         std::int32_t n_descs) {
+  const std::int32_t bid = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  std::int32_t di = 0;
+  std::int32_t elem = 0;
+  enzo::ppm::graph_detail::decode_tile_item(d_toffs, n_descs, bid, lid, 4096, di, elem);
+  const PpmCopyOldDescDev desc = d_descs[di];
+  const std::size_t s0 = static_cast<std::size_t>(elem) & ~std::size_t(255u);
+  const std::size_t end = (desc.count < s0 + 4096u) ? desc.count : (s0 + 4096u);
+  for (std::size_t i = static_cast<std::size_t>(elem); i < end; i += 256u) {
+    desc.dst[i] = desc.src[i];
+  }
+}
+
 // Kernel 0: Initial 3D pressure evaluation into `kWsPres`.
 ENZO_PPM_LAUNCH_BOUNDS(256, 3)
 ENZO_GRAPH_GLOBAL void enzo_ppm_init_pressure(ENZO_GRAPH_CPTR(enzo::ppm::PpmGridDesc) d_descs,

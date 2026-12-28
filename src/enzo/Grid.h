@@ -611,6 +611,9 @@ class grid {
   int CopyBaryonFieldToOldBaryonField(bool copy_old_accel);
   static int CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids,
                                                   bool copy_old_accel = true);
+  static bool PrepareCopyOldDeviceDescs(grid *const grids[], int num_grids, bool copy_old_accel,
+                                        void *out_descs_vec);
+  static void MarkCopyOldTimeBatch(grid *const grids[], int num_grids);
   int CopyOldBaryonFieldToBaryonField();
 
   /* Copy potential field to baryon potential for output purposes. */
@@ -2004,7 +2007,8 @@ iveParticles;
                                const std::int64_t *const *GridGlobalStartPerGrid,
                                const Real *const *const *CellWidthTempPerGrid,
                                const int *GravityOnPerGrid, const int *NumberOfColoursPerGrid,
-                               const int *const *ColnumPerGrid, const Real *MinSupportCoeffPerGrid);
+                               const int *const *ColnumPerGrid, const Real *MinSupportCoeffPerGrid,
+                               int defer_copy_old_accel = -1);
 
   int xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
                   std::int64_t GridGlobalStart[], Real *CellWidthTemp[], int GravityOn,

@@ -258,6 +258,7 @@ struct PpmTopologyKey {
   std::vector<std::size_t> cell_offsets;
   std::vector<int> colnum_all;
   std::vector<enzo::ppm::PpmSubgridFaceDesc> subfaces[MAX_DIMENSION];
+  std::vector<std::size_t> copy_old_counts;
 
   bool operator==(const PpmTopologyKey &o) const noexcept {
     if (hash != o.hash || level != o.level || ng != o.ng || total_cells != o.total_cells ||
@@ -275,7 +276,7 @@ struct PpmTopologyKey {
       return false;
     }
     if (descs.size() != o.descs.size() || cell_offsets != o.cell_offsets ||
-        colnum_all != o.colnum_all) {
+        colnum_all != o.colnum_all || copy_old_counts != o.copy_old_counts) {
       return false;
     }
     for (std::size_t i = 0; i < descs.size(); ++i) {
@@ -328,6 +329,11 @@ std::uint64_t hash_ppm_request(const PpmGraphBatchRequest &req) noexcept {
       }
     }
   }
+  const std::size_t req_co = (req.h_copy_old != nullptr) ? req.copy_old_count : 0u;
+  hash_pod(h, req_co);
+  for (std::size_t i = 0; i < req_co; ++i) {
+    hash_pod(h, req.h_copy_old[i].count);
+  }
   return h;
 }
 
@@ -377,6 +383,15 @@ bool ppm_key_matches_request(const PpmTopologyKey &k, std::uint64_t req_hash,
       if (!ppm_subface_equal(k.subfaces[d][i], req.h_subfaces[d][i])) {
         return false;
       }
+    }
+  }
+  const std::size_t req_co = (req.h_copy_old != nullptr) ? req.copy_old_count : 0u;
+  if (k.copy_old_counts.size() != req_co) {
+    return false;
+  }
+  for (std::size_t i = 0; i < req_co; ++i) {
+    if (k.copy_old_counts[i] != req.h_copy_old[i].count) {
+      return false;
     }
   }
   return true;
@@ -443,6 +458,12 @@ PpmTopologyKey make_topology_key(const PpmGraphBatchRequest &req, std::uint64_t 
       key.subfaces[d].assign(req.h_subfaces[d], req.h_subfaces[d] + req.subface_counts[d]);
     }
   }
+  if (req.h_copy_old != nullptr && req.copy_old_count > 0) {
+    key.copy_old_counts.resize(req.copy_old_count);
+    for (std::size_t i = 0; i < req.copy_old_count; ++i) {
+      key.copy_old_counts[i] = req.h_copy_old[i].count;
+    }
+  }
   key.hash = precomputed_hash;
   return key;
 }
@@ -470,6 +491,7 @@ struct PpmGraphCacheEntry {
   enzo::staging::Slice<enzo::ppm::PpmGridDesc> sl_descs{};
   enzo::staging::Slice<Real> sl_cw{};
   enzo::staging::Slice<enzo::ppm::PpmSubgridFaceDesc> sl_sf[MAX_DIMENSION];
+  enzo::staging::Slice<PpmCopyOldDesc> sl_copy_old{};
   enzo::staging::Slice<enzo::ppm::PpmStepControl> sl_ctrl{};
   enzo::ppm::PpmGridDesc *d_descs = nullptr;
   std::size_t *d_offs = nullptr;
@@ -482,7 +504,12 @@ struct PpmGraphCacheEntry {
   std::size_t *d_subface_offs[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   std::size_t total_face_elems[MAX_DIMENSION] = {0, 0, 0};
   bool all_unif_dir[MAX_DIMENSION] = {true, true, true};
+  PpmCopyOldDesc *d_copy_old = nullptr;
+  std::int32_t *d_copy_old_toffs = nullptr;
+  std::int32_t n_copy_old = 0;
+  std::int32_t n_copy_old_tiles = 0;
 
+  // Non-owning views into PpmCacheState's shared high-water scratch workspaces.
   Real *d_ws = nullptr;
   std::size_t ws_bytes = 0;
   Real *d_col_ws = nullptr;
@@ -493,7 +520,7 @@ struct PpmGraphCacheEntry {
   PpmPermTilePack perm_tiles[MAX_DIMENSION];
   GraphExecHandle exec[MAX_DIMENSION];
 
-  std::size_t vram_bytes() const noexcept { return ws_bytes + col_ws_bytes; }
+  std::size_t vram_bytes() const noexcept { return meta_pack.total_bytes(); }
 
   void release(GpuGraphBackend *be) noexcept {
     if (be != nullptr) {
@@ -504,16 +531,10 @@ struct PpmGraphCacheEntry {
         }
       }
     }
-    if (d_col_ws != nullptr) {
-      enzo::device_pool::free_device_slab(d_col_ws, col_ws_bytes);
-      d_col_ws = nullptr;
-      col_ws_bytes = 0;
-    }
-    if (d_ws != nullptr) {
-      enzo::device_pool::free_device_slab(d_ws, ws_bytes);
-      d_ws = nullptr;
-      ws_bytes = 0;
-    }
+    d_col_ws = nullptr;
+    col_ws_bytes = 0;
+    d_ws = nullptr;
+    ws_bytes = 0;
   }
 };
 
@@ -526,8 +547,28 @@ struct PpmCacheState {
   bool registered_invalidator = false;
   enzo::device_pool::MappedDeviceErrorFlag err_flag{};
   enzo::device_pool::MappedDeviceErrorFlag fb_flag{};
+  // Single shared high-water scratch slabs reused across all cached AMR levels
+  // (only one PPM graph executes at a time), avoiding per-level VRAM duplication
+  // and cudaMalloc churn across RebuildHierarchy topology changes.
+  Real *shared_ws = nullptr;
+  std::size_t shared_ws_cap = 0;
+  Real *shared_col_ws = nullptr;
+  std::size_t shared_col_ws_cap = 0;
 
   PpmCacheState() noexcept { g_ppm_cache_alive.store(true, std::memory_order_release); }
+
+  void release_shared_workspaces() noexcept {
+    if (shared_col_ws != nullptr) {
+      enzo::device_pool::free_device_slab(shared_col_ws, shared_col_ws_cap);
+      shared_col_ws = nullptr;
+      shared_col_ws_cap = 0;
+    }
+    if (shared_ws != nullptr) {
+      enzo::device_pool::free_device_slab(shared_ws, shared_ws_cap);
+      shared_ws = nullptr;
+      shared_ws_cap = 0;
+    }
+  }
 
   ~PpmCacheState() {
     g_ppm_cache_alive.store(false, std::memory_order_release);
@@ -538,6 +579,7 @@ struct PpmCacheState {
       }
     }
     entries.clear();
+    release_shared_workspaces();
     err_flag.release();
     fb_flag.release();
     kernels.release();
@@ -615,8 +657,73 @@ void evict_ppm_cache_lru_for_budget(PpmCacheState &st, GpuGraphBackend *be,
   }
 }
 
-bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchRequest &req,
-                                std::int32_t *d_err_ext, std::int32_t *d_fb_used_ext) {
+inline std::size_t round_up_gran(std::size_t bytes, std::size_t gran) noexcept {
+  return (bytes + gran - 1u) & ~(gran - 1u);
+}
+
+bool ensure_shared_ppm_workspaces(PpmCacheState &st, GpuGraphBackend *be, std::size_t need_ws,
+                                  std::size_t need_col, std::size_t vram_budget) noexcept {
+  if (vram_budget > 0 && (need_ws + need_col > vram_budget)) {
+    return false;
+  }
+  const bool grow_ws = (need_ws > st.shared_ws_cap);
+  const bool grow_col = (need_col > st.shared_col_ws_cap);
+  if (!grow_ws && !grow_col) {
+    return true;
+  }
+  for (auto &ep : st.entries) {
+    if (ep) {
+      ep->release(be);
+    }
+  }
+  st.entries.clear();
+
+  constexpr std::size_t kWsGran = std::size_t(16) * 1024u * 1024u;
+  constexpr std::size_t kColGran = std::size_t(8) * 1024u * 1024u;
+  if (grow_ws) {
+    if (st.shared_ws != nullptr) {
+      enzo::device_pool::free_device_slab(st.shared_ws, st.shared_ws_cap);
+      st.shared_ws = nullptr;
+      st.shared_ws_cap = 0;
+    }
+    std::size_t target = round_up_gran(need_ws + need_ws / 4u, kWsGran);
+    if (vram_budget > 0) {
+      const std::size_t max_ws =
+          (vram_budget > std::max(need_col, st.shared_col_ws_cap))
+              ? (vram_budget - std::max(need_col, st.shared_col_ws_cap))
+              : need_ws;
+      target = std::max(need_ws, std::min(target, max_ws));
+    }
+    st.shared_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
+    if (st.shared_ws == nullptr) {
+      return false;
+    }
+    st.shared_ws_cap = target;
+  }
+  if (grow_col) {
+    if (st.shared_col_ws != nullptr) {
+      enzo::device_pool::free_device_slab(st.shared_col_ws, st.shared_col_ws_cap);
+      st.shared_col_ws = nullptr;
+      st.shared_col_ws_cap = 0;
+    }
+    std::size_t target = round_up_gran(need_col + need_col / 4u, kColGran);
+    if (vram_budget > 0) {
+      const std::size_t max_col =
+          (vram_budget > st.shared_ws_cap) ? (vram_budget - st.shared_ws_cap) : need_col;
+      target = std::max(need_col, std::min(target, max_col));
+    }
+    st.shared_col_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
+    if (st.shared_col_ws == nullptr) {
+      return false;
+    }
+    st.shared_col_ws_cap = target;
+  }
+  return true;
+}
+
+bool init_cache_entry_resources(PpmCacheState &st, GpuGraphBackend *be, PpmGraphCacheEntry &e,
+                                const PpmGraphBatchRequest &req, std::int32_t *d_err_ext,
+                                std::int32_t *d_fb_used_ext, std::size_t vram_budget) {
   using namespace enzo::ppm;
   const int ng = req.ng;
   const int max_rank = req.max_rank;
@@ -647,6 +754,36 @@ bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchReques
     }
   }
 
+  const std::size_t need_ws = kWsTotalFields * total_cells * sizeof(Real);
+  std::size_t need_col = 0;
+  if (max_ncolors > 0) {
+    const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
+    const std::size_t max_col_ws_bytes = query_ppm_color_ws_cap_bytes(bytes_per_color);
+    const int mem_chunk = enzo::max<int>(4, static_cast<int>(max_col_ws_bytes / bytes_per_color));
+    e.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
+    if (max_ncolors > 4) {
+      need_col = static_cast<std::size_t>(e.color_chunk) * bytes_per_color;
+    }
+    e.fuse_col_post = (e.color_chunk == max_ncolors);
+  }
+  if (!ensure_shared_ppm_workspaces(st, be, need_ws, need_col, vram_budget)) {
+    return false;
+  }
+  e.d_ws = st.shared_ws;
+  e.ws_bytes = need_ws;
+  e.d_col_ws = (need_col > 0) ? st.shared_col_ws : nullptr;
+  e.col_ws_bytes = need_col;
+
+  std::vector<std::int32_t> h_copy_toffs;
+  if (req.h_copy_old != nullptr && req.copy_old_count > 0) {
+    h_copy_toffs = enzo::batch::build_tile_offsets(
+        req.copy_old_count,
+        [&](std::size_t i) -> std::int32_t {
+          return static_cast<std::int32_t>(req.h_copy_old[i].count);
+        },
+        4096);
+  }
+
   auto &mp = e.meta_pack;
   e.sl_descs = mp.reserve<PpmGridDesc>(static_cast<std::size_t>(ng));
   const auto sl_offs = mp.reserve<std::size_t>(static_cast<std::size_t>(ng + 1));
@@ -661,6 +798,11 @@ bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchReques
       e.sl_sf[d] = mp.reserve(e.key.subfaces[d]);
       sl_sfo[d] = mp.reserve(h_sfo[d]);
     }
+  }
+  enzo::staging::Slice<std::int32_t> sl_co_toffs{};
+  if (!h_copy_toffs.empty()) {
+    e.sl_copy_old = mp.reserve<PpmCopyOldDesc>(req.copy_old_count);
+    sl_co_toffs = mp.reserve(h_copy_toffs);
   }
   mp.allocate();
   mp.copy_in(e.sl_descs, req.h_descs, static_cast<std::size_t>(ng));
@@ -689,6 +831,10 @@ bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchReques
       mp.copy_in(sl_sfo[d], h_sfo[d]);
     }
   }
+  if (!e.sl_copy_old.empty()) {
+    mp.copy_in(e.sl_copy_old, req.h_copy_old, req.copy_old_count);
+    mp.copy_in(sl_co_toffs, h_copy_toffs);
+  }
   mp.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   e.d_descs = mp.device_ptr(e.sl_descs);
@@ -704,26 +850,11 @@ bool init_cache_entry_resources(PpmGraphCacheEntry &e, const PpmGraphBatchReques
       e.d_subface_offs[d] = mp.device_ptr(sl_sfo[d]);
     }
   }
-
-  e.ws_bytes = kWsTotalFields * total_cells * sizeof(Real);
-  e.d_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(e.ws_bytes));
-  if (e.d_ws == nullptr) {
-    return false;
-  }
-
-  if (max_ncolors > 0) {
-    const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
-    const std::size_t max_col_ws_bytes = query_ppm_color_ws_cap_bytes(bytes_per_color);
-    const int mem_chunk = enzo::max<int>(4, static_cast<int>(max_col_ws_bytes / bytes_per_color));
-    e.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
-    if (max_ncolors > 4) {
-      e.col_ws_bytes = static_cast<std::size_t>(e.color_chunk) * bytes_per_color;
-      e.d_col_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(e.col_ws_bytes));
-      if (e.d_col_ws == nullptr) {
-        return false;
-      }
-    }
-    e.fuse_col_post = (e.color_chunk == max_ncolors);
+  if (!e.sl_copy_old.empty()) {
+    e.d_copy_old = mp.device_ptr(e.sl_copy_old);
+    e.d_copy_old_toffs = mp.device_ptr(sl_co_toffs);
+    e.n_copy_old = static_cast<std::int32_t>(req.copy_old_count);
+    e.n_copy_old_tiles = h_copy_toffs.back();
   }
   return true;
 }
@@ -851,6 +982,22 @@ bool build_perm_tiles_and_graph(GpuGraphBackend *be, const PpmGraphKernelTable &
     NodeHandle n_zero{};
     ok &= be->add_memset_node(graph, d_flags_base, 0u, kFlagBytes, nullptr, 0, n_zero);
     prev = n_zero;
+  }
+
+  // Optional Node 0b: Fused CopyBaryonFieldToOld (+ OldAccel) before PPM mutates BaryonSlab.
+  if (ok && e.n_copy_old > 0 && e.n_copy_old_tiles > 0) {
+    const KernelArg args[] = {
+        KernelArg::from(e.d_copy_old),
+        KernelArg::from(e.d_copy_old_toffs),
+        KernelArg::from(e.n_copy_old),
+    };
+    const NodeHandle deps[] = {prev};
+    NodeHandle n_copy{};
+    ok &= be->add_kernel_node(graph, kt.copy_old,
+                              Dim3{static_cast<std::uint32_t>(e.n_copy_old_tiles), 1, 1},
+                              Dim3{256, 1, 1}, 0, args, sizeof(args) / sizeof(args[0]), deps, 1,
+                              n_copy);
+    prev = n_copy;
   }
 
   // Nodes 1..N: Full 3-axis PPM_DE sweep via shared single-source recorder.
@@ -994,35 +1141,17 @@ void evict_ppm_graph_cache_entries() noexcept {
     return;
   }
   auto &st = cache_state();
-  if (st.entries.empty()) {
+  if (st.entries.empty() && st.shared_ws == nullptr && st.shared_col_ws == nullptr) {
     return;
   }
   GpuGraphBackend *be = st.kernels.backend;
-  // Evict large coarse-level entries (>= 16 MiB) first so tiny fine-level graphs
-  // (L5..L8, < 16 MiB total) survive transient VRAM pressure without re-instantiation.
-  constexpr std::size_t kLargeEntryBytes = std::size_t(16) * 1024u * 1024u;
-  bool evicted_large = false;
-  st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
-                                  [&](std::unique_ptr<PpmGraphCacheEntry> &ep) {
-                                    if (!ep) {
-                                      return true;
-                                    }
-                                    if (ep->vram_bytes() >= kLargeEntryBytes) {
-                                      ep->release(be);
-                                      evicted_large = true;
-                                      return true;
-                                    }
-                                    return false;
-                                  }),
-                   st.entries.end());
-  if (!evicted_large) {
-    for (auto &ep : st.entries) {
-      if (ep) {
-        ep->release(be);
-      }
+  for (auto &ep : st.entries) {
+    if (ep) {
+      ep->release(be);
     }
-    st.entries.clear();
   }
+  st.entries.clear();
+  st.release_shared_workspaces();
   ++ppm_cache_stats().vram_evictions;
 #endif
 }
@@ -1046,9 +1175,43 @@ void invalidate_ppm_graph_cache() noexcept {
     }
   }
   st.entries.clear();
+  st.release_shared_workspaces();
   st.err_flag.release();
   st.fb_flag.release();
   st.kernels.release();
+#endif
+}
+
+bool ppm_graph_eligible([[maybe_unused]] std::size_t active_cells,
+                        [[maybe_unused]] std::size_t total_cells, [[maybe_unused]] int max_ncolors,
+                        [[maybe_unused]] bool is_chunked) noexcept {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (!graphs_enabled() || is_chunked || total_cells == 0) {
+    return false;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available()) {
+    return false;
+  }
+  const std::size_t max_act = query_ppm_graph_max_active_cells();
+  if (max_act > 0 && active_cells > max_act) {
+    return false;
+  }
+  std::size_t est_bytes = enzo::ppm::kWsTotalFields * total_cells * sizeof(Real);
+  if (max_ncolors > 4) {
+    const std::size_t bpc = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
+    const std::size_t col_cap = query_ppm_color_ws_cap_bytes(bpc);
+    const int est_chunk =
+        enzo::min<int>(max_ncolors, enzo::max<int>(4, static_cast<int>(col_cap / bpc)));
+    est_bytes += static_cast<std::size_t>(est_chunk) * bpc;
+  }
+  const std::size_t vram_budget = query_ppm_cache_vram_budget_bytes(0);
+  if (vram_budget > 0 && est_bytes > vram_budget) {
+    return false;
+  }
+  return true;
 #endif
 }
 
@@ -1102,9 +1265,10 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   // coarse levels (> max_cells_per_sm * num_sms), and oversized slabs (> 50% of
   // graph VRAM budget) that would self-evict on every call with 0% cache hit rate.
   const std::size_t max_act = query_ppm_graph_max_active_cells();
-  const std::size_t vram_budget = query_ppm_cache_vram_budget_bytes(0);
+  const std::size_t vram_budget =
+      query_ppm_cache_vram_budget_bytes(st.shared_ws_cap + st.shared_col_ws_cap);
   if (req.is_chunked || (max_act > 0 && req.active_cells > max_act) ||
-      (vram_budget > 0 && est_bytes > vram_budget / 2)) {
+      (vram_budget > 0 && est_bytes > vram_budget)) {
     ++ppm_cache_stats().gate_skips;
     if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
       ++ppm_cache_stats().lvl_gate_skips[req.level];
@@ -1146,10 +1310,10 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
                                       }),
                        st.entries.end());
     }
-    evict_ppm_cache_lru_for_budget(st, be, est_bytes);
+    evict_ppm_cache_lru_for_budget(st, be, 0);
     auto fresh = std::make_unique<PpmGraphCacheEntry>();
     fresh->key = make_topology_key(req, req_hash);
-    if (!init_cache_entry_resources(*fresh, req, d_err_ext, d_fb_ext)) {
+    if (!init_cache_entry_resources(st, be, *fresh, req, d_err_ext, d_fb_ext, vram_budget)) {
       fresh->release(be);
       return false;
     }
@@ -1183,6 +1347,14 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
           entry->meta_pack.copy_in(entry->sl_sf[d], req.h_subfaces[d], req.subface_counts[d]);
           upload_slice_fast(be, entry->meta_pack, entry->sl_sf[d]);
         }
+      }
+    }
+    if (!entry->sl_copy_old.empty() && req.h_copy_old != nullptr && req.copy_old_count > 0) {
+      const std::size_t co_bytes = req.copy_old_count * sizeof(PpmCopyOldDesc);
+      if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_copy_old), req.h_copy_old, co_bytes) !=
+          0) {
+        entry->meta_pack.copy_in(entry->sl_copy_old, req.h_copy_old, req.copy_old_count);
+        upload_slice_fast(be, entry->meta_pack, entry->sl_copy_old);
       }
     }
   }

@@ -436,11 +436,9 @@ struct MgGraphCacheEntry {
       be->destroy_exec(exec);
       exec = GraphExecHandle{};
     }
-    if (d_slab != nullptr) {
-      enzo::device_pool::free_device_slab(d_slab, slab_bytes);
-      d_slab = nullptr;
-      slab_bytes = 0;
-    }
+    // `d_slab` is a non-owning view into MgCacheState's shared high-water scratch slab.
+    d_slab = nullptr;
+    slab_bytes = 0;
     d_nm = nullptr;
   }
 };
@@ -453,8 +451,18 @@ struct MgCacheState {
   std::uint64_t lru_tick = 0;
   bool registered_invalidator = false;
   enzo::device_pool::MappedDeviceErrorFlag unconv_flag{};
+  Real *shared_slab = nullptr;
+  std::size_t shared_slab_cap = 0;
 
   MgCacheState() noexcept { g_mg_cache_alive.store(true, std::memory_order_release); }
+
+  void release_shared_slab() noexcept {
+    if (shared_slab != nullptr) {
+      enzo::device_pool::free_device_slab(shared_slab, shared_slab_cap);
+      shared_slab = nullptr;
+      shared_slab_cap = 0;
+    }
+  }
 
   ~MgCacheState() {
     g_mg_cache_alive.store(false, std::memory_order_release);
@@ -465,6 +473,7 @@ struct MgCacheState {
       }
     }
     entries.clear();
+    release_shared_slab();
     unconv_flag.release();
     kernels.release();
   }
@@ -665,19 +674,36 @@ bool init_and_build_mg_entry(GpuGraphBackend *be, const MgKernelTable &kt, MgGra
       enzo::target::align_up_elements(static_cast<std::size_t>(2 * np), sizeof(Real));
   const std::size_t total_slab_elems = total_rhs_elems + total_pyr_elems + scr_elems + nm_elems;
   e.slab_bytes = enzo::target::align_up_bytes(total_slab_elems * sizeof(Real));
-  const std::size_t vram_budget = query_mg_cache_vram_budget_bytes(0);
-  if (vram_budget > 0 && e.slab_bytes > vram_budget / 2) {
+  const std::size_t vram_budget = query_mg_cache_vram_budget_bytes(mg_cache_state().shared_slab_cap);
+  if (vram_budget > 0 && e.slab_bytes > vram_budget) {
     ++mg_cache_stats().gate_skips;
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
       ++mg_cache_stats().lvl_gate_skips[req.level];
     }
     return false;
   }
-  evict_mg_cache_lru_for_budget(mg_cache_state(), be, e.slab_bytes);
-  e.d_slab = static_cast<Real *>(enzo::device_pool::alloc_device_slab(e.slab_bytes));
-  if (e.d_slab == nullptr) {
-    return false;
+  auto &st_mg = mg_cache_state();
+  evict_mg_cache_lru_for_budget(st_mg, be, 0);
+  if (e.slab_bytes > st_mg.shared_slab_cap) {
+    for (auto &ep : st_mg.entries) {
+      if (ep) {
+        ep->release(be);
+      }
+    }
+    st_mg.entries.clear();
+    st_mg.release_shared_slab();
+    constexpr std::size_t kMgGran = std::size_t(4) * 1024u * 1024u;
+    std::size_t target = (e.slab_bytes + e.slab_bytes / 4u + kMgGran - 1u) & ~(kMgGran - 1u);
+    if (vram_budget > 0) {
+      target = std::max(e.slab_bytes, std::min(target, vram_budget));
+    }
+    st_mg.shared_slab = static_cast<Real *>(enzo::device_pool::alloc_device_slab(target));
+    if (st_mg.shared_slab == nullptr) {
+      return false;
+    }
+    st_mg.shared_slab_cap = target;
   }
+  e.d_slab = st_mg.shared_slab;
 
   Real *d_rhs_owned = e.d_slab;
   Real *d_pyr = d_rhs_owned + total_rhs_elems;
@@ -1027,33 +1053,17 @@ void evict_mg_graph_cache_entries() noexcept {
     return;
   }
   auto &st = mg_cache_state();
-  if (st.entries.empty()) {
+  if (st.entries.empty() && st.shared_slab == nullptr) {
     return;
   }
   GpuGraphBackend *be = st.kernels.backend;
-  constexpr std::size_t kLargeEntryBytes = std::size_t(16) * 1024u * 1024u;
-  bool evicted_large = false;
-  st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
-                                  [&](std::unique_ptr<MgGraphCacheEntry> &ep) {
-                                    if (!ep) {
-                                      return true;
-                                    }
-                                    if (ep->slab_bytes >= kLargeEntryBytes) {
-                                      ep->release(be);
-                                      evicted_large = true;
-                                      return true;
-                                    }
-                                    return false;
-                                  }),
-                   st.entries.end());
-  if (!evicted_large) {
-    for (auto &ep : st.entries) {
-      if (ep) {
-        ep->release(be);
-      }
+  for (auto &ep : st.entries) {
+    if (ep) {
+      ep->release(be);
     }
-    st.entries.clear();
   }
+  st.entries.clear();
+  st.release_shared_slab();
   ++mg_cache_stats().vram_evictions;
 #endif
 }
@@ -1077,6 +1087,7 @@ void invalidate_mg_graph_cache() noexcept {
     }
   }
   st.entries.clear();
+  st.release_shared_slab();
   st.unconv_flag.release();
   st.kernels.release();
 #endif

@@ -37,6 +37,7 @@ extern const std::size_t enzo_ppm_blob_size;
 struct PpmGraphKernelTable {
   GpuGraphBackend *backend = nullptr;
   ModuleHandle mod{};
+  KernelHandle copy_old{};
   KernelHandle init_pressure{};
   KernelHandle stage1a{};
   KernelHandle stage1b{};
@@ -73,6 +74,7 @@ struct PpmGraphKernelTable {
         k = KernelHandle{};
       }
     };
+    dk(copy_old);
     dk(init_pressure);
     dk(stage1a);
     dk(stage1b);
@@ -122,6 +124,7 @@ struct PpmGraphKernelTable {
       return false;
     }
     bool ok = true;
+    ok &= be->get_kernel(mod, "enzo_ppm_copy_old", copy_old);
     ok &= be->get_kernel(mod, "enzo_ppm_init_pressure", init_pressure);
     ok &= be->get_kernel(mod, "enzo_ppm_stage1a", stage1a);
     ok &= be->get_kernel(mod, "enzo_ppm_stage1b", stage1b);

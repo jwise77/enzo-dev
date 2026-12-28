@@ -22,6 +22,12 @@
 
 namespace enzo::graph {
 
+struct PpmCopyOldDesc {
+  Real *dst = nullptr;
+  const Real *src = nullptr;
+  std::size_t count = 0;
+};
+
 struct PpmGraphBatchRequest {
   const enzo::ppm::PpmSweepParams *base_sp = nullptr;
   const enzo::ppm::PpmGridDesc *h_descs = nullptr;
@@ -42,6 +48,8 @@ struct PpmGraphBatchRequest {
   int level = -1;
   std::size_t active_cells = 0;
   bool is_chunked = false;
+  const PpmCopyOldDesc *h_copy_old = nullptr;
+  std::size_t copy_old_count = 0;
 };
 
 static constexpr int kPpmGraphStatLevels = 12;
@@ -59,6 +67,11 @@ struct PpmGraphCacheStats {
   std::uint64_t lvl_fb[kPpmGraphStatLevels] = {};
   std::uint64_t lvl_gate_skips[kPpmGraphStatLevels] = {};
 };
+
+// Returns true if a PPM batch with the given dimensions would pass the runtime
+// PPM GPU graph eligibility gates (used to decide whether to defer CopyOld).
+bool ppm_graph_eligible(std::size_t active_cells, std::size_t total_cells, int max_ncolors,
+                        bool is_chunked) noexcept;
 
 // Attempts to execute the prepared PPM_DE sub-batch via the cached GPU command
 // graph backend. Returns true on successful GPU graph execution (populating

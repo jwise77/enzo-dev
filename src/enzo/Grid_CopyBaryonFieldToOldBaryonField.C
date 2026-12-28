@@ -37,10 +37,112 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "graph/PpmLevelGraphCache.h"
 
 int grid::CopyBaryonFieldToOldBaryonField() {
   return this->CopyBaryonFieldToOldBaryonField(GridLevel < MaximumRefinementLevel &&
                                                AccelerationField[0] != NULL);
+}
+
+void grid::MarkCopyOldTimeBatch(grid *const grids[], int num_grids) {
+  if (grids == nullptr || num_grids <= 0) {
+    return;
+  }
+  for (int gi = 0; gi < num_grids; ++gi) {
+    if (grids[gi] != nullptr) {
+      grids[gi]->OldTime = grids[gi]->Time;
+    }
+  }
+}
+
+bool grid::PrepareCopyOldDeviceDescs([[maybe_unused]] grid *const grids[],
+                                     [[maybe_unused]] int num_grids,
+                                     [[maybe_unused]] bool copy_old_accel,
+                                     [[maybe_unused]] void *out_descs_vec) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (grids == nullptr || num_grids <= 0 || out_descs_vec == nullptr ||
+      !enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
+    return false;
+  }
+  auto &out_descs = *static_cast<std::vector<enzo::graph::PpmCopyOldDesc> *>(out_descs_vec);
+  out_descs.clear();
+  out_descs.reserve(static_cast<std::size_t>(num_grids) * 2u);
+  const bool copy_sab_global =
+      copy_old_accel &&
+      enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
+                                           DiskGravity, ExternalGravity);
+
+  for (int gi = 0; gi < num_grids; ++gi) {
+    grid *g = grids[gi];
+    if (g == nullptr || g->ProcessorNumber != MyProcessorNumber) {
+      continue;
+    }
+    int size = 1;
+    for (int dim = 0; dim < g->GridRank; ++dim) {
+      size *= g->GridDimension[dim];
+    }
+    for (int field = 0; field < g->NumberOfBaryonFields; ++field) {
+      if (g->BaryonField[field] == nullptr) {
+        ENZO_FAIL("BaryonField missing.\n");
+      }
+    }
+    g->EnsureOldBaryonSlab(g->NumberOfBaryonFields, size);
+    const std::size_t expected_stride = g->ComputePaddedFieldStride(size);
+    const bool d2d_baryons =
+        g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
+        g->BaryonSlab_ != nullptr && g->OldBaryonSlab_ != nullptr &&
+        g->BaryonFieldStride_ == g->OldBaryonFieldStride_ &&
+        static_cast<std::size_t>(g->BaryonFieldStride_) == expected_stride;
+    if (!d2d_baryons) {
+      out_descs.clear();
+      return false;
+    }
+
+    const bool copy_sab = copy_sab_global && (g->NumberOfBaryonFields > 0);
+    if (copy_sab) {
+      for (int field = 0; field < g->GridRank; ++field) {
+        if (g->AccelerationField[field] == nullptr) {
+          ENZO_FAIL("Error-- in CopyBF to Old, no AccelerationField.\n");
+        }
+      }
+      g->EnsureOldAccelSlab(size, false);
+      const bool d2d_sab = g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kAccel) &&
+                           g->AccelSlab_ != nullptr && g->OldAccelSlab_ != nullptr &&
+                           g->AccelFieldStride_ == g->OldAccelFieldStride_ &&
+                           static_cast<std::size_t>(g->AccelFieldStride_) == expected_stride;
+      if (!d2d_sab) {
+        out_descs.clear();
+        return false;
+      }
+    }
+  }
+
+  for (int gi = 0; gi < num_grids; ++gi) {
+    grid *g = grids[gi];
+    if (g == nullptr || g->ProcessorNumber != MyProcessorNumber) {
+      continue;
+    }
+    g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+    const std::size_t n_b = static_cast<std::size_t>(g->NumberOfBaryonFields) *
+                            static_cast<std::size_t>(g->BaryonFieldStride_);
+    if (n_b > 0) {
+      out_descs.push_back(
+          enzo::graph::PpmCopyOldDesc{g->GetDeviceOldBaryonSlab(), g->GetDeviceBaryonSlab(), n_b});
+    }
+    if (copy_sab_global && g->NumberOfBaryonFields > 0) {
+      g->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
+      const std::size_t n_a = static_cast<std::size_t>(g->GridRank) *
+                              static_cast<std::size_t>(g->OldAccelFieldStride_);
+      if (n_a > 0) {
+        out_descs.push_back(
+            enzo::graph::PpmCopyOldDesc{g->GetDeviceOldAccelSlab(), g->GetDeviceAccelSlab(), n_a});
+      }
+    }
+  }
+  return true;
+#else
+  return false;
+#endif
 }
 
 // Snapshot current baryon fields (and optionally gravity acceleration and MHD-CT magnetic

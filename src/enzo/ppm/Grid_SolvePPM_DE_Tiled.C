@@ -5077,7 +5077,8 @@ std::int32_t *get_ppm_sticky_err_device() {
 
 // Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch
 // (delegating to the cached GPU command graph backend when enabled and available).
-int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked) {
+int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
+                             grid *const *all_grids, int all_num_grids, int defer_copy_old_accel) {
   if (enzo::graph::graphs_enabled()) {
     enzo::graph::PpmGraphBatchRequest req{};
     req.base_sp = &plan.base_sp;
@@ -5121,13 +5122,47 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked) 
     req.active_cells = act_cells;
     req.is_chunked = is_chunked;
 
+    thread_local std::vector<enzo::graph::PpmCopyOldDesc> h_copy_old;
+    bool copy_old_fused = false;
+    if (defer_copy_old_accel >= 0) {
+      if (enzo::graph::ppm_graph_eligible(act_cells, plan.total_cells, plan.max_ncolors,
+                                          is_chunked) &&
+          grid::PrepareCopyOldDeviceDescs(all_grids, all_num_grids, defer_copy_old_accel != 0,
+                                          &h_copy_old)) {
+        req.h_copy_old = h_copy_old.data();
+        req.copy_old_count = h_copy_old.size();
+        copy_old_fused = true;
+      } else {
+        if (grid::CopyBaryonFieldToOldBaryonFieldBatch(all_grids, all_num_grids,
+                                                       defer_copy_old_accel != 0) == FAIL) {
+          return FAIL;
+        }
+        defer_copy_old_accel = -1;
+      }
+    }
+
     std::int32_t gpu_err = 0;
     if (enzo::graph::try_execute_ppm_graph(req, ixyz, gpu_err)) {
+      if (copy_old_fused) {
+        grid::MarkCopyOldTimeBatch(all_grids, all_num_grids);
+      }
       if (gpu_err != 0) {
         ENZO_VFAIL("SolvePPM_DE_Batch (GPU Graph): negative density/energy error code {}.\n",
                    gpu_err);
       }
       return SUCCESS;
+    }
+    if (copy_old_fused && defer_copy_old_accel >= 0) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(all_grids, all_num_grids,
+                                                     defer_copy_old_accel != 0) == FAIL) {
+        return FAIL;
+      }
+      defer_copy_old_accel = -1;
+    }
+  } else if (defer_copy_old_accel >= 0) {
+    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(all_grids, all_num_grids,
+                                                   defer_copy_old_accel != 0) == FAIL) {
+      return FAIL;
     }
   }
 
@@ -5176,14 +5211,27 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked) 
 
 // Validates, stages, and dispatches one PPM_DE sub-batch on CPU or GPU.
 int run_ppm_subbatch(const PpmSubbatchInput &in, int CycleNumber, bool use_gpu,
-                     bool is_chunked = false) {
+                     bool is_chunked = false, int defer_copy_old_accel = -1) {
   thread_local PpmBatchHostPlan plan;
   build_ppm_subbatch_plan(in, use_gpu, plan);
   if (plan.h_descs.empty() || plan.total_cells == 0) {
+    if (defer_copy_old_accel >= 0) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(in.Grids, in.NumberOfGrids,
+                                                     defer_copy_old_accel != 0) == FAIL) {
+        return FAIL;
+      }
+    }
     return SUCCESS;
   }
   const int ixyz = CycleNumber % plan.max_rank;
-  return use_gpu ? execute_ppm_subbatch_gpu(plan, ixyz, is_chunked)
+  if (!use_gpu && defer_copy_old_accel >= 0) {
+    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(in.Grids, in.NumberOfGrids,
+                                                   defer_copy_old_accel != 0) == FAIL) {
+      return FAIL;
+    }
+  }
+  return use_gpu ? execute_ppm_subbatch_gpu(plan, ixyz, is_chunked, in.Grids, in.NumberOfGrids,
+                                            defer_copy_old_accel)
                  : execute_ppm_subbatch_cpu(plan, ixyz);
 }
 
@@ -5243,7 +5291,7 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
                             const Real *const *const *AllCellWidthTempPerGrid,
                             const int *AllGravityOnPerGrid, const int *AllNumberOfColoursPerGrid,
                             const int *const *AllColnumPerGrid,
-                            const Real *AllMinSupportCoeffPerGrid) {
+                            const Real *AllMinSupportCoeffPerGrid, int defer_copy_old_accel) {
   if (AllNumberOfGrids <= 0 || AllGrids == nullptr) {
     return SUCCESS;
   }
@@ -5278,6 +5326,12 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
     const std::size_t chunk_cell_cap = compute_ppm_gpu_subbatch_cell_cap(
         AllGrids, AllNumberOfGrids, AllNumberOfColoursPerGrid, all_cells);
     if (all_cells > chunk_cell_cap) {
+      if (defer_copy_old_accel >= 0) {
+        if (grid::CopyBaryonFieldToOldBaryonFieldBatch(AllGrids, AllNumberOfGrids,
+                                                       defer_copy_old_accel != 0) == FAIL) {
+          return FAIL;
+        }
+      }
       int start = 0;
       while (start < AllNumberOfGrids) {
         std::size_t chunk_cells = 0;
@@ -5309,5 +5363,6 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
     }
   }
 
-  return run_ppm_subbatch(make_subbatch_slice(0, AllNumberOfGrids), CycleNumber, use_gpu);
+  return run_ppm_subbatch(make_subbatch_slice(0, AllNumberOfGrids), CycleNumber, use_gpu, false,
+                          defer_copy_old_accel);
 }
