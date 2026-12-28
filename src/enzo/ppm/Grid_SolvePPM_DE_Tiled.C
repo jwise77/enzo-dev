@@ -5107,7 +5107,7 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
     req.uniform_level_dt = same_dt;
     req.dt_override = dt0;
     req.level = (!plan.active_grids.empty() && plan.active_grids[0] != nullptr)
-                    ? plan.active_grids[0]->GetGridLevel()
+                    ? plan.active_grids[0]->GetLevel()
                     : -1;
 
     std::int32_t gpu_err = 0;
