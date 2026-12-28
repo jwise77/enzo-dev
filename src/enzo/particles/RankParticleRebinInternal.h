@@ -30,7 +30,8 @@ namespace enzo::particles::rebin_detail {
 ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kMortonSortMinGridParticles = 64;
 inline constexpr int kMaxChainAxis = 32;
-inline constexpr int kInlineNonDmCap = 256;
+inline constexpr int kInlineNonDmCap = 8192;
+inline constexpr int kInlineNonDmFastDownload = 64;
 inline constexpr int kSmallSortMaxParticles = 16384;
 inline constexpr int kMinTotalBigSortWarps = 2048;
 inline constexpr int kStayedStripes = 64;

@@ -1596,7 +1596,7 @@ void apply_inline_non_dm_to_host(const GpuRebinLaunchParams &prm,
       tgt.h_vel[d][abs_slot] = e.vel[d];
     }
     if (valid) {
-      if (slots.size() < 4096u) {
+      if (slots.size() < static_cast<std::size_t>(kInlineNonDmCap)) {
         slots.push_back(abs_slot);
       } else {
         slots.clear();
@@ -1843,13 +1843,9 @@ bool run_gpu_index_permute_and_non_dm(
     sort_plan = build_morton_sort_plan(prm, h_rel_offs, suffix_max_adim);
   }
 
-  // Step 1: Upload all small index/descriptor tables + non-DM inline header in one transfer.
+  // Step 1: Upload only input descriptors + 4B non-DM counter; place the 458 KiB
+  // output-only non-DM inline slot array at the tail so it costs 0 bytes H2D.
   std::size_t ccur = 0;
-  const std::size_t off_ndm_cnt = ccur;
-  ccur = align256_offset(ccur + sizeof(int));
-  const std::size_t off_ndm_inl = ccur;
-  ccur = align256_offset(ccur + static_cast<std::size_t>(kInlineNonDmCap) * sizeof(NonDmSlotPOD));
-  const std::size_t ndm_dl_bytes = ccur;
   const std::size_t off_dlbase = ccur;
   if (need_stage_a_scatter) {
     ccur = align256_offset(ccur + h_dl_base_off.size() * sizeof(int));
@@ -1870,11 +1866,15 @@ bool run_gpu_index_permute_and_non_dm(
   ccur = align256_offset(ccur + h_rel_offs.size() * sizeof(int));
   const std::size_t off_gl = ccur;
   ccur = align256_offset(ccur + h_grid_lvls.size() * sizeof(std::int8_t));
+  const std::size_t off_ndm_cnt = ccur;
+  ccur = align256_offset(ccur + sizeof(int));
+  const std::size_t off_ndm_inl = ccur;
+  const std::size_t upload_bytes = off_ndm_inl;
+  ccur = align256_offset(ccur + static_cast<std::size_t>(kInlineNonDmCap) * sizeof(NonDmSlotPOD));
 
-  // Populate pinned host staging buffer and upload all descriptors in a single H2D call.
+  // Populate pinned host staging buffer and upload only input tables + zeroed counter.
   enzo::device_pool::ScopedStagingBuffer cstage(ccur);
   auto *hc = static_cast<std::uint8_t *>(cstage.host());
-  std::memset(hc + off_ndm_cnt, 0, sizeof(int));
   if (need_stage_a_scatter) {
     std::memcpy(hc + off_dlbase, h_dl_base_off.data(), h_dl_base_off.size() * sizeof(int));
   }
@@ -1892,7 +1892,8 @@ bool run_gpu_index_permute_and_non_dm(
   }
   std::memcpy(hc + off_ro, h_rel_offs.data(), h_rel_offs.size() * sizeof(int));
   std::memcpy(hc + off_gl, h_grid_lvls.data(), h_grid_lvls.size() * sizeof(std::int8_t));
-  cstage.upload(ccur, prm.min_level, enzo::target::FieldGroupIndex::kCount);
+  std::memset(hc + off_ndm_cnt, 0, sizeof(int));
+  cstage.upload(upload_bytes, prm.min_level, enzo::target::FieldGroupIndex::kCount);
 
   auto *dc_mut = static_cast<std::uint8_t *>(cstage.device());
   const auto *dc = static_cast<const std::uint8_t *>(dc_mut);
@@ -1967,11 +1968,24 @@ bool run_gpu_index_permute_and_non_dm(
   run_gpu_gather_permute_channels(prm, ch, d_stage_a, idx_bufs.d_mass_scale, d_rw, d_ro, d_gl,
                                   d_ndm_cnt, d_ndm_inl);
 
-  // Step 5: Download inline non-DM metadata; fall back to ID/type D2H only on overflow.
-  cstage.download_slice(0, ndm_dl_bytes, prm.min_level, enzo::target::FieldGroupIndex::kCount);
+  // Step 5: Two-tier inline non-DM download: fetch count + first kInlineNonDmFastDownload slots
+  // in one tiny D2H (~3.8 KiB), then fetch only the exact overflow tail if count > 64.
+  const std::size_t fast_dl_bytes = align256_offset(
+      (off_ndm_inl - off_ndm_cnt) +
+      static_cast<std::size_t>(kInlineNonDmFastDownload) * sizeof(NonDmSlotPOD));
+  cstage.download_slice(off_ndm_cnt, fast_dl_bytes, prm.min_level,
+                        enzo::target::FieldGroupIndex::kCount);
   const int non_dm_cnt = *reinterpret_cast<const int *>(hc + off_ndm_cnt);
   non_dm_cnt_out = non_dm_cnt;
   if (non_dm_cnt <= kInlineNonDmCap) {
+    if (non_dm_cnt > kInlineNonDmFastDownload) {
+      const std::size_t tail_off =
+          off_ndm_inl + static_cast<std::size_t>(kInlineNonDmFastDownload) * sizeof(NonDmSlotPOD);
+      const std::size_t tail_bytes =
+          static_cast<std::size_t>(non_dm_cnt - kInlineNonDmFastDownload) * sizeof(NonDmSlotPOD);
+      cstage.download_slice(tail_off, tail_bytes, prm.min_level,
+                            enzo::target::FieldGroupIndex::kCount);
+    }
     const auto *inl_ptr = reinterpret_cast<const NonDmSlotPOD *>(hc + off_ndm_inl);
     std::memcpy(non_dm_inline_out, inl_ptr,
                 static_cast<std::size_t>(std::max(0, non_dm_cnt)) * sizeof(NonDmSlotPOD));

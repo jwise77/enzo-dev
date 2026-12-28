@@ -4,6 +4,7 @@
 /
 ************************************************************************/
 
+#include <cmath>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -72,18 +73,28 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
   const bool is_finest = (LevelArray[level + 1] == NULL);
 
   const auto &recs = table.records();
+  const bool need_bondi_allreduce =
+      (MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL && is_finest);
+  auto rec_can_accrete = [&](const enzo::particles::StarRecordPOD &rec) noexcept -> bool {
+    if (rec.feedback_flag != FORMATION && !is_finest) {
+      return false;
+    }
+    return (rec.type == BlackHole) ||
+           (rec.type == MBH && (MBHAccretion != 0 || (MBHFeedback >= 2 && MBHFeedback <= 5))) ||
+           (rec.naccretions > 0) ||
+           (std::fabs(static_cast<double>(rec.delta_mass_msun)) >=
+            static_cast<double>(tiny_number));
+  };
   bool any_run = false;
-  if (!is_finest) {
-    for (int i = 0; i < nloc; ++i) {
-      if (recs[static_cast<std::size_t>(i)].feedback_flag == FORMATION) {
-        any_run = true;
-        break;
-      }
+  for (int i = 0; i < nloc; ++i) {
+    if (rec_can_accrete(recs[static_cast<std::size_t>(i)])) {
+      any_run = true;
+      break;
     }
-    if (!any_run) {
-      LCAPERF_STOP("StarParticleAccretion");
-      return SUCCESS;
-    }
+  }
+  if (!any_run && !need_bondi_allreduce) {
+    LCAPERF_STOP("StarParticleAccretion");
+    return SUCCESS;
   }
 
   std::vector<Star> active_stars(static_cast<std::size_t>(nloc));
@@ -99,7 +110,7 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
 
   // Step 1: Hydrate rank-local stars, evaluate accretion rates, and queue MBH calibration.
   for (int i = 0; i < nloc; ++i) {
-    if (recs[static_cast<std::size_t>(i)].feedback_flag != FORMATION && !is_finest) {
+    if (!rec_can_accrete(recs[static_cast<std::size_t>(i)])) {
       continue;
     }
     Star &s = active_stars[static_cast<std::size_t>(i)];

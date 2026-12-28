@@ -1366,7 +1366,7 @@ void RankParticleStore::rebuild_special_table_from_range(int begin_slot, int end
       special_id_to_slot_.upsert(pid, s);
     }
     if (host_non_dm_slots_valid_ && pt != PARTICLE_TYPE_DARK_MATTER) {
-      if (host_non_dm_slots_.size() < 4096u) {
+      if (host_non_dm_slots_.size() < 8192u) {
         host_non_dm_slots_.push_back(s);
       } else {
         host_non_dm_slots_.clear();
@@ -3625,7 +3625,7 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   if (host_non_dm_slots_valid_ && ptype != PARTICLE_TYPE_DARK_MATTER) {
     if (std::find(host_non_dm_slots_.begin(), host_non_dm_slots_.end(), slot) ==
         host_non_dm_slots_.end()) {
-      if (host_non_dm_slots_.size() < 4096u) {
+      if (host_non_dm_slots_.size() < 8192u) {
         host_non_dm_slots_.push_back(slot);
       } else {
         host_non_dm_slots_.clear();
