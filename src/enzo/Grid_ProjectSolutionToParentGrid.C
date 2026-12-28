@@ -565,9 +565,9 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       c.lru_tick = ++g_proj_parent_lru_clock;
       for (int idx = 0; idx < npairs; ++idx) {
         grid *sub = c.subs[static_cast<std::size_t>(idx)];
-        grid *par = c.parents[static_cast<std::size_t>(idx)];
         sub->DebugCheck("ProjectSolutionToParentGrid (before)");
 #ifdef TRANSFER
+        grid *par = c.parents[static_cast<std::size_t>(idx)];
         if (sub->RTFieldsDirty || sub->HasRadiation)
           par->MarkRTFieldsDirty();
         if (sub->kdissH2IDirty || sub->kdissH2IActiveNonZero)
