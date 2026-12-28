@@ -137,7 +137,7 @@ std::size_t query_moray_max_rays_per_launch() noexcept {
   constexpr std::size_t kMaxRays = 33554432u;
   std::size_t free_bytes = 0;
   std::size_t total_bytes = 0;
-  if (enzo::device_pool::query_vram_info(&free_bytes, &total_bytes) && free_bytes > 0) {
+  if (enzo::device_pool::query_vram_info_cached(0, &free_bytes, &total_bytes) && free_bytes > 0) {
     // Budget ~20% of free VRAM across ~6 queues (~640 B/ray total SoA footprint).
     const std::size_t est = (free_bytes / 5u) / 640u;
     return std::clamp<std::size_t>(est, kMinRays, kMaxRays);
@@ -2621,7 +2621,10 @@ struct MorayTransportPhaseAccess {
         };
 
         // Ensure next-hop/aux VRAM queues have headroom before each local wavefront launch.
+        int wf_hop_idx = 0;
+        std::int32_t last_eager_paused = 0;
         while (n_active > 0) {
+          ++wf_hop_idx;
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
             const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
             d_nxt_q.ensure_capacity(next_cap);
@@ -2686,8 +2689,11 @@ struct MorayTransportPhaseAccess {
             n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
 
             // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees!
+            // Throttle presence probes to every 4th hop (or when paused queue grows >= 64k rays)
+            // to cut H2D/D2H syncs & merge launches 4x while preserving exact merged ray batches.
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
-                ss_count > 0) {
+                ss_count > 0 && ((wf_hop_idx & 3) == 0 || gpu_paused_cnt >= last_eager_paused + 65536)) {
+              last_eager_paused = gpu_paused_cnt;
               if (accum_rem_cnt > 0 && aux_dirty) {
                 flush_accumulated_outputs();
               }
@@ -2716,6 +2722,7 @@ struct MorayTransportPhaseAccess {
                       d_paused_q, gpu_paused_cnt, d_cur_q, static_cast<std::int32_t>(n_active),
                       new_n_active, ss_table, prm.ss_table, gpu_ready_sid_mask.data());
                   n_active = static_cast<std::size_t>(new_n_active);
+                  last_eager_paused = gpu_paused_cnt;
                 }
               }
             }
@@ -2897,6 +2904,9 @@ struct MorayTransportPhaseAccess {
     auto *h_kt = ctrl_pack.host_ptr(sl_kt);
     const auto *h_rseg = ctrl_pack.host_ptr(sl_rseg);
 
+#ifdef _OPENMP
+#pragma omp parallel for if (!overlay_active && total_grids >= 256) schedule(static)
+#endif
     for (int fid = 0; fid < total_grids; fid++) {
       if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
         continue;

@@ -1734,7 +1734,7 @@ inline void RunMorayWavefrontGeneralDevice(
     return;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(64)                              \
+#pragma omp target teams distribute parallel for thread_limit(128)                             \
     is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_kdiss_touched, d_need_grid, \
                       d_grid_ray_segments)
 #elif defined(_OPENMP)

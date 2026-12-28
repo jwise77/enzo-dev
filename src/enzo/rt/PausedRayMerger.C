@@ -81,10 +81,20 @@ inline std::size_t next_pow2_at_least(std::size_t min_val) noexcept {
   return p;
 }
 
-// Maximum paused rays hashed per GPU kernel launch (`256k` rays -> `H = 524,288` slots,
-// load factor <= 0.50 guaranteed, total pooled device scratch = 14.7 MiB <= 24 MiB on 2 GiB GPUs).
-inline constexpr std::int32_t kMaxGpuMergeChunkRays = 262144;
-inline constexpr std::int32_t kMaxGpuHashSlots = 524288;
+// Maximum paused rays hashed per GPU kernel launch: 256k on <= 2 GiB GPUs (~14.7 MiB),
+// up to 1M rays (2M slots, ~58 MiB) on high-VRAM GPUs to eliminate multi-chunk dedup passes.
+inline constexpr std::int32_t kMinGpuMergeChunkRays = 262144;
+inline constexpr std::int32_t kMaxGpuMergeChunkRaysCap = 1048576;
+inline constexpr std::int32_t kMaxGpuHashSlotsCap = 2097152;
+
+inline std::int32_t resolve_gpu_merge_chunk_rays() noexcept {
+  std::size_t free_vram = 0, total_vram = 0;
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) &&
+      free_vram >= 2ull * 1024ull * 1024ull * 1024ull) {
+    return kMaxGpuMergeChunkRaysCap;
+  }
+  return kMinGpuMergeChunkRays;
+}
 
 struct PersistentDeviceMergeWorkspace {
   void *d_slab = nullptr;
@@ -1004,9 +1014,11 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
   }
 
   // Step 2: Ensure persistent hash slab (load <= 0.50), upload ready mask, size unready queue.
-  const std::int32_t max_chunk = std::min<std::int32_t>(n_paused, kMaxGpuMergeChunkRays);
+  const std::int32_t chunk_cap = resolve_gpu_merge_chunk_rays();
+  const std::int32_t max_chunk = std::min<std::int32_t>(n_paused, chunk_cap);
   const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
-      kMaxGpuHashSlots, next_pow2_at_least(std::max<std::size_t>(4096, 2u * max_chunk))));
+      static_cast<std::size_t>(kMaxGpuHashSlotsCap),
+      next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(max_chunk)))));
   const std::int32_t ss_cnt = d_ss_view.count;
 
   PersistentDeviceMergeWorkspace &ws = device_merge_ws();
@@ -1021,15 +1033,15 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     ws.unready_tmp_q.rebind_full_capacity();
   }
 
-  // Step 3: Process paused rays in <= 256k-ray chunks via Kernel 1 (hash) and Kernel 2 (emit).
-  const bool multi_chunk = (n_paused > kMaxGpuMergeChunkRays);
+  // Step 3: Process paused rays in <= chunk_cap chunks via Kernel 1 (hash) and Kernel 2 (emit).
+  const bool multi_chunk = (n_paused > chunk_cap);
   std::int32_t total_merged = 0;
   std::int32_t total_unready = 0;
   std::int32_t cur_out_off = active_out_offset;
   const PhotonSoAConstView paused_cv = enzo_rt::make_const_view(d_paused_q.d_view);
 
-  for (std::int32_t off = 0; off < n_paused; off += kMaxGpuMergeChunkRays) {
-    const std::int32_t chunk_len = std::min<std::int32_t>(kMaxGpuMergeChunkRays, n_paused - off);
+  for (std::int32_t off = 0; off < n_paused; off += chunk_cap) {
+    const std::int32_t chunk_len = std::min<std::int32_t>(chunk_cap, n_paused - off);
     const std::int32_t zero_cnts[2] = {0, total_unready};
     ws.CopyH2D(ws.d_counts, zero_cnts, sizeof(zero_cnts));
 
@@ -1057,11 +1069,11 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     }
   }
 
-  // When `multi_chunk == true` (>256k simultaneous paused rays), per-chunk passes preserved `sid`
-  // so one final dedup pass merges cross-chunk duplicates and advances `sid -> ParentID[sid]`.
+  // When `multi_chunk == true`, per-chunk passes preserved `sid` so one final dedup pass
+  // merges cross-chunk duplicates and advances `sid -> ParentID[sid]`.
   if (multi_chunk && total_merged > 0) {
     // Step 4: Dedup cross-chunk buckets and advance SuperSourceID once.
-    if (total_merged <= kMaxGpuMergeChunkRays) {
+    if (total_merged <= chunk_cap) {
       const std::int32_t zero_cnts[2] = {0, 0};
       ws.CopyH2D(ws.d_counts, zero_cnts, sizeof(zero_cnts));
       const PhotonSoAConstView act_cv = enzo_rt::make_const_view(d_active_out_q.d_view);
