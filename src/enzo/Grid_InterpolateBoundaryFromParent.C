@@ -1755,7 +1755,7 @@ void launch_gpu_interp_r2_fast_kernels(const InterpSubDesc *d_subs, const Interp
 // Associative LRU persistent VRAM epoch cache for fast r=2 non-conservative parent prolongation
 // (both baryon and acceleration targets). Keyed by `(dev, target, count, children[0])` so all AMR
 // levels coexist without thrashing across RebuildHierarchyCycleSkip substeps with 0 H2D.
-constexpr int kSbcParentCacheSlots = 32;
+constexpr int kSbcParentCacheSlots = 64;
 
 struct SbcParentLevelCache {
   bool valid = false;
@@ -3227,7 +3227,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
   // device slab addresses are unchanged within the current RebuildHierarchy epoch.
   const int dev = enzo::target::target_device();
   grid *const first_child = Grids[local_indices[0]]->GridData;
-  const bool use_sbc_cache = (accel_mode || count <= 256);
+  const bool use_sbc_cache = (accel_mode || count <= 16384);
   int cache_hit_slot = -1;
   if (use_sbc_cache) {
     for (int k = 0; k < kSbcParentCacheSlots; ++k) {
