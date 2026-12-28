@@ -466,8 +466,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   // division followed by optional FUV/PE updates on device-resident SoA slabs.
   // Specialize on `!fuv_prm.active` so RT-only runs compile a low-register kernel
   // without the Wolfire FUV/PE photoelectric heating code.
-  auto launch_finalize_kernel = [&](auto enable_fuv_tag) {
-    constexpr bool kEnableFUV = decltype(enable_fuv_tag)::value;
+  if (fuv_prm.active) {
     enzo::batch::for_each_tile_offsets_batch<kTile>(
         d_toffs, ng, h_toffs.back(),
         [d_descs, d_hi_max, fuv_prm](std::int32_t lo, std::int32_t rem) noexcept {
@@ -483,7 +482,6 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
           Real *const slab = d.d_slab;
           const std::int64_t fs = d.field_stride;
-          // Normalize RT rates in place and capture HI at max_kph_idx for host scaling.
           if (d.do_rt_div != 0) {
             const bool do_he = (d.do_he != 0);
             const bool do_ms2 = (d.do_ms2 != 0);
@@ -509,26 +507,57 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
               d_hi_max[lo] = hi_ptr[index];
             }
           }
-          // Add isotropic HM2012 FUV background and update PE heating via slab offsets.
-          if constexpr (kEnableFUV) {
-            if (d.do_fuv != 0) {
-              auto sptr = [&](std::int16_t f) -> Real * {
-                return (f >= 0) ? (slab + static_cast<std::int64_t>(f) * fs) : nullptr;
-              };
-              finalize_fuv_pe_cell(
-                  index, fuv_prm, d.do_rt_div != 0, sptr(d.f_dens), sptr(d.f_te), sptr(d.f_ge),
-                  sptr(d.f_vx), sptr(d.f_vy), sptr(d.f_vz), sptr(d.f_bx), sptr(d.f_by),
-                  sptr(d.f_bz), sptr(d.f_hi), sptr(d.f_hii), sptr(d.f_hei), sptr(d.f_heii),
-                  sptr(d.f_heiii), sptr(d.f_hm), sptr(d.f_h2i), sptr(d.f_h2ii), sptr(d.f_de),
-                  sptr(d.f_metal), sptr(d.f_sn_colour), sptr(d.f_fuv), sptr(d.f_pe));
-            }
+          if (d.do_fuv != 0) {
+            auto sptr = [&](std::int16_t f) -> Real * {
+              return (f >= 0) ? (slab + static_cast<std::int64_t>(f) * fs) : nullptr;
+            };
+            finalize_fuv_pe_cell(
+                index, fuv_prm, d.do_rt_div != 0, sptr(d.f_dens), sptr(d.f_te), sptr(d.f_ge),
+                sptr(d.f_vx), sptr(d.f_vy), sptr(d.f_vz), sptr(d.f_bx), sptr(d.f_by), sptr(d.f_bz),
+                sptr(d.f_hi), sptr(d.f_hii), sptr(d.f_hei), sptr(d.f_heii), sptr(d.f_heiii),
+                sptr(d.f_hm), sptr(d.f_h2i), sptr(d.f_h2ii), sptr(d.f_de), sptr(d.f_metal),
+                sptr(d.f_sn_colour), sptr(d.f_fuv), sptr(d.f_pe));
           }
         });
-  };
-  if (fuv_prm.active) {
-    launch_finalize_kernel(std::true_type{});
   } else {
-    launch_finalize_kernel(std::false_type{});
+    enzo::batch::for_each_tile_offsets_batch<kTile>(
+        d_toffs, ng, h_toffs.back(), [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+          const RTFinalizeGridDesc &d = d_descs[lo];
+          const std::int32_t nxy = d.nx * d.ny;
+          const std::int32_t nact = nxy * d.nz;
+          if (rem >= nact || d.do_rt_div == 0)
+            return;
+          std::int32_t ii = 0, jj = 0, kk = 0;
+          enzo::geo::unflatten_3d_plane(rem, d.nx, nxy, ii, jj, kk);
+          const std::size_t index =
+              enzo::geo::grid_offset_3d(ii + d.gs0, jj + d.gs1, kk + d.gs2, d.dim0, d.dim1);
+
+          Real *const slab = d.d_slab;
+          const std::int64_t fs = d.field_stride;
+          const bool do_he = (d.do_he != 0);
+          const bool do_ms2 = (d.do_ms2 != 0);
+          const bool do_kdiss = (d.do_kdiss != 0);
+          const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
+          const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
+          const Real *hi_ptr = slab + static_cast<std::int64_t>(d.f_hi) * fs;
+          finalize_rt_cell(
+              index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss, hi_ptr,
+              slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
+              slab + static_cast<std::int64_t>(d.f_gamma) * fs,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
+              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
+              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
+              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
+              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
+              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
+              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
+          if (static_cast<std::int32_t>(index) == d.max_kph_idx) {
+            d_hi_max[lo] = hi_ptr[index];
+          }
+        });
   }
 
   // Step 6: Download cached HI densities only when at least one grid tracks an
