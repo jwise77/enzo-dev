@@ -20,6 +20,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__unix__)
 #include <dlfcn.h>
 #endif
@@ -62,6 +66,17 @@ std::size_t host_pool_max_cached_bytes() noexcept {
         return static_cast<std::size_t>(mb) * kMiB;
       }
     }
+#if defined(__linux__) && \
+    !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY))
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long psize = sysconf(_SC_PAGE_SIZE);
+    if (pages > 0 && psize > 0) {
+      const std::size_t ram = static_cast<std::size_t>(pages) * static_cast<std::size_t>(psize);
+      if (ram >= (std::size_t(128) << 30)) {
+        return 1024ull * kMiB;
+      }
+    }
+#endif
     return kDefaultHostPoolMaxCachedBytes;
   }();
   return cap;
@@ -2293,8 +2308,42 @@ void *alloc_host_slab(std::size_t bytes) {
     return nullptr;
   }
   const std::size_t bin = round_up_pool_bin(bytes);
-  const std::size_t max_reuse = bin + (bin >> 2);  // <= 1.25x best-fit reuse
   HostPoolState &pool = host_pool();
+#if !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD))
+  // CPU-only fast path: exact-bin lookup avoids live_slabs unordered_map node
+  // alloc/erase, pin_cv checks, and pinned_free_bins traversal on every slab.
+  {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    auto it = pool.pageable_free_bins.find(bin);
+    if (it != pool.pageable_free_bins.end() && !it->second.empty()) {
+      void *ptr = it->second.back();
+      it->second.pop_back();
+      pool.cached_bytes -= bin;
+      AtomicPoolStats &st = atomic_stats();
+      st.host_pool_hits.fetch_add(1, std::memory_order_relaxed);
+      const std::uint64_t live =
+          st.host_live_bytes.fetch_add(static_cast<std::uint64_t>(bin), std::memory_order_relaxed) +
+          static_cast<std::uint64_t>(bin);
+      update_peak(st.host_peak_bytes, live);
+      return ptr;
+    }
+  }
+  void *ptr = nullptr;
+  if (posix_memalign(&ptr, kHostPageBytes, bin) != 0 || ptr == nullptr) {
+    trim_free_caches();
+    if (posix_memalign(&ptr, kHostPageBytes, bin) != 0 || ptr == nullptr) {
+      ENZO_VFAIL("EnzoDevicePool::alloc_host_slab failed for {} bytes (bin={}).\n", bytes, bin);
+    }
+  }
+  AtomicPoolStats &st = atomic_stats();
+  st.host_pool_misses.fetch_add(1, std::memory_order_relaxed);
+  const std::uint64_t live =
+      st.host_live_bytes.fetch_add(static_cast<std::uint64_t>(bin), std::memory_order_relaxed) +
+      static_cast<std::uint64_t>(bin);
+  update_peak(st.host_peak_bytes, live);
+  return ptr;
+#else
+  const std::size_t max_reuse = bin + (bin >> 2);  // <= 1.25x best-fit reuse
   {
     std::lock_guard<std::mutex> lock(pool.mtx);
     // Prefer already-pinned slabs within 1.25x of bin size to preserve DMA speed.
@@ -2345,6 +2394,7 @@ void *alloc_host_slab(std::size_t bytes) {
       static_cast<std::uint64_t>(bin);
   update_peak(st.host_peak_bytes, live);
   return ptr;
+#endif
 }
 
 // Returns a host-pool slab `ptr` (requested size `bytes`) to its matching
@@ -2361,6 +2411,21 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
   }
   HostPoolState &pool = host_pool();
   std::size_t actual_bin = round_up_pool_bin(bytes);
+#if !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD))
+  atomic_stats().host_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
+                                           std::memory_order_relaxed);
+  const std::size_t host_cap = host_pool_max_cached_bytes();
+  if (actual_bin <= host_cap / 2) {
+    std::lock_guard<std::mutex> lock(pool.mtx);
+    if (pool.cached_bytes + actual_bin <= host_cap) {
+      pool.pageable_free_bins[actual_bin].push_back(ptr);
+      pool.cached_bytes += actual_bin;
+      return;
+    }
+  }
+  std::free(ptr);
+  return;
+#else
   bool is_pinned = false;
   bool should_free = false;
   {
@@ -2394,6 +2459,7 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     }
     std::free(ptr);
   }
+#endif
 }
 
 void pin_host_slab(const void *ptr) noexcept {

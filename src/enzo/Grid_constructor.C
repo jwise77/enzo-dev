@@ -291,7 +291,9 @@ grid::grid() {
 
   HasRadiation = FALSE;
   RTFieldsDirty = TRUE;
+  OldRTFieldsDirty = TRUE;
   kdissH2IDirty = TRUE;
+  OldKdissH2IDirty = TRUE;
   kdissH2IActiveNonZero = TRUE;
   kdissH2ICacheGen = 0;
   RTGridFlatID = -1;

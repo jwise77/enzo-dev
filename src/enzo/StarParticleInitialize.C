@@ -65,8 +65,18 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   LCAPERF_START("StarParticleInitialize");
 
   // Step 1: Refresh global particle counts and initialize star/yield/chemistry tables.
-  MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
-  NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
+  // On subcycled levels (ThisLevel > 0) without ActiveParticles, global particle counts are
+  // maintained synchronously by StarParticleFinalize/Merge/Death, so avoid a redundant
+  // per-subcycle MPI_Allreduce when counts are already self-consistent.
+  const bool can_reuse_particle_count =
+      (ThisLevel > 0 && !MetaData->FirstTimestepAfterRestart && NumberOfActiveParticles == 0 &&
+       MetaData->NumberOfParticles > 0 && NumberOfStarParticles >= 0 &&
+       NumberOfOtherParticles >= 0 &&
+       MetaData->NumberOfParticles == NumberOfStarParticles + NumberOfOtherParticles);
+  if (!can_reuse_particle_count) {
+    MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
+    NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
+  }
 
   if (PopIIIInitialMassFunction && !STARMAKE_METHOD(INDIVIDUAL_STAR)) {
     StarParticlePopIII_IMFInitialize();

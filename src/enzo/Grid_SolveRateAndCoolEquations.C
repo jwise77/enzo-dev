@@ -327,11 +327,11 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   if (!(MultiSpecies && RadiativeCooling) || NumberOfGrids <= 0 || Grids == NULL)
     return SUCCESS;
 
-  // Step 1: Delegate sequentially when single-source GPU path is inactive.
+  // Step 1: Delegate sequentially when single-source C++/GPU path is inactive.
   const bool want_ss_cool =
       !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
   const bool on_dev = enzo::target::gpu_active();
-  if (!want_ss_cool || !on_dev) {
+  if (!want_ss_cool) {
     for (int gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL) {
         if (Grids[gi]->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL)
@@ -367,10 +367,14 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
       continue;
     }
 
-    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-    Real *d_slab = g->GetDeviceBaryonSlab();
+    if (on_dev) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    } else {
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+    Real *slab = on_dev ? g->GetDeviceBaryonSlab() : g->GetBaryonSlabHost();
     const std::size_t fstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
-    if (d_slab == nullptr || fstride == 0) {
+    if (slab == nullptr || fstride == 0) {
       fallback_grids.push_back(g);
       continue;
     }
@@ -513,7 +517,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                           : -1;
 
     enzo::cooling::RateCoolBatchItem item{};
-    item.bslab = d_slab;
+    item.bslab = slab;
     item.fstride = fstride;
     item.fidx = fidx;
     item.params = enzo::cooling::build_rate_cool_params(
@@ -526,15 +530,15 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     batch_grids.push_back(g);
   }
 
-  // Step 4: Launch multi-grid GPU batch and collect warp substep telemetry.
+  // Step 4: Launch multi-grid batch (GPU or flat-segment CPU OpenMP).
   if (!batch_items.empty()) {
-    const bool collect_warp_stats = (LoadBalancing == 5);
+    const bool collect_warp_stats = on_dev && (LoadBalancing == 5);
     std::vector<std::uint32_t> warp_substeps;
     if (collect_warp_stats) {
       warp_substeps.assign(batch_items.size(), 0u);
     }
     if (enzo::cooling::run_solve_rate_cool_batch(
-            batch_items.data(), batch_items.size(), true,
+            batch_items.data(), batch_items.size(), on_dev,
             collect_warp_stats ? warp_substeps.data() : nullptr) == FAIL) {
       return FAIL;
     }

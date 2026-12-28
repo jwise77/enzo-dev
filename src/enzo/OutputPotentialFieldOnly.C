@@ -24,6 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "FastSiblingLocator.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
@@ -125,8 +126,10 @@ int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArra
 
   for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
     if (SiblingGridListStorage[lvl] != NULL) {
-      for (int g = 0; g < GridsPerLevel[lvl]; g++) {
-        delete[] SiblingGridListStorage[lvl][g].GridList;
+      if (!ConsumeBorrowedSiblingList(SiblingGridListStorage[lvl])) {
+        for (int g = 0; g < GridsPerLevel[lvl]; g++) {
+          delete[] SiblingGridListStorage[lvl][g].GridList;
+        }
       }
       delete[] SiblingGridListStorage[lvl];
       SiblingGridListStorage[lvl] = NULL;

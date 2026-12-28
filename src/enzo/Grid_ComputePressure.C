@@ -101,6 +101,60 @@ int grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyC
       enzo::target::AccessMode::kReadOnly);
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
+  // Fused single-pass OpenMP + AVX-512 fast path for DualEnergy ideal gas with MultiSpecies > 1
+  // (avoids loading unused TotalEnergy/Velocities and eliminates the serial 2nd H2 pass).
+  if (use_dual && no_interp && EOSType == 0 && !is_mhd && !is_zeus && MultiSpecies > 1 &&
+      !((ProblemType == 60 || ProblemType == 61) && SelfGravity == 1) && !(CRModel && IncludeCRs)) {
+    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
+    int HMNum = 0, H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
+        return FAIL;
+      }
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+    }
+    Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+    if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                 Time) == FAIL) {
+      if (enzo_omp::in_parallel()) {
+        enzo::print(stderr, "Error in GetUnits.\n");
+        return FAIL;
+      }
+      ENZO_FAIL("Error in GetUnits.\n");
+    }
+    const Real gm1 = Gamma - Real(1.0);
+    const Real inv_gm1 = Real(1.0) / gm1;
+    const Real tiny_v = static_cast<Real>(tiny_number);
+    const Real min_sup_gm1 = MinimumSupportEnergyCoefficient * gm1;
+    const Real *dens_p = BaryonField[DensNum];
+    const Real *ge_p = BaryonField[GENum];
+    const Real *de_p = BaryonField[DeNum];
+    const Real *hi_p = BaryonField[HINum];
+    const Real *hii_p = BaryonField[HIINum];
+    const Real *he1_p = BaryonField[HeINum];
+    const Real *he2_p = BaryonField[HeIINum];
+    const Real *he3_p = BaryonField[HeIIINum];
+    const Real *h2i_p = BaryonField[H2INum];
+    const Real *h2ii_p = BaryonField[H2IINum];
+    // Dispatch 256-cell cache-resident chunks through centralized EnzoEOS H2 pressure kernel.
+    constexpr int kChunk = 256;
+    const int nchunks = (size + kChunk - 1) / kChunk;
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 4096) num_threads(inner_nt) schedule(static)
+#endif
+    for (int ch = 0; ch < nchunks; ++ch) {
+      const int c0 = ch * kChunk;
+      const int n = enzo::min(kChunk, size - c0);
+      enzo::eos::compute_pressure_dual_h2_chunk(n, pressure + c0, dens_p + c0, ge_p + c0, de_p + c0,
+                                                hi_p + c0, hii_p + c0, he1_p + c0, he2_p + c0,
+                                                he3_p + c0, h2i_p + c0, h2ii_p + c0, gm1, inv_gm1,
+                                                tiny_v, min_sup_gm1, TemperatureUnits);
+    }
+    return SUCCESS;
+  }
+
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && size >= 4096) num_threads(inner_nt) schedule(static)
 #endif

@@ -167,46 +167,21 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
     return;
   }
 
-  // Cache per-level local owned memory bytes keyed on (LevelArray[l], grid_count,
-  // instance_id_hash) using monotonic GetGridInstanceID() to prevent allocator ABA,
-  // while always executing MPI_Allgather symmetrically across all ranks.
-  static std::array<const LevelHierarchyEntry *, MAX_DEPTH_OF_HIERARCHY> s_lvl_head{};
-  static std::array<int, MAX_DEPTH_OF_HIERARCHY> s_lvl_count{};
-  static std::array<std::uint64_t, MAX_DEPTH_OF_HIERARCHY> s_lvl_id_hash{};
-  static std::array<double, MAX_DEPTH_OF_HIERARCHY> s_lvl_my_mem{};
+  // Sum live mesh and particle memory across locally owned grids on coarse levels 0..max_coarse_level.
+  // Computed directly each call (zero function-static cache) so particle migration, star formation,
+  // and on-demand field allocations are always reflected accurately.
   const double part_bytes = static_cast<double>(PerParticleStoreBytes());
   double my_mem = 0.0;
   for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    const std::size_t lu = static_cast<std::size_t>(l);
-    int lvl_count = 0;
-    std::uint64_t id_hash = 14695981039346656037ull;
-    for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
-      grid *g = tmp->GridData;
-      ++lvl_count;
-      const std::uint64_t gid = (g != nullptr) ? g->GetGridInstanceID() : 0ull;
-      id_hash ^= gid;
-      id_hash *= 1099511628211ull;
-    }
-    if (l < max_coarse_level && s_lvl_head[lu] == LevelArray[l] && s_lvl_count[lu] == lvl_count &&
-        s_lvl_id_hash[lu] == id_hash) {
-      my_mem += s_lvl_my_mem[lu];
-      continue;
-    }
-    double lvl_mem = 0.0;
     for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
       grid *g = tmp->GridData;
       if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
         continue;
       }
-      lvl_mem += EstimateLiveGridMeshBytes(g);
+      my_mem += EstimateLiveGridMeshBytes(g);
       const int np = std::max<int>(0, g->ReturnNumberOfParticles());
-      lvl_mem += static_cast<double>(np) * part_bytes;
+      my_mem += static_cast<double>(np) * part_bytes;
     }
-    s_lvl_head[lu] = LevelArray[l];
-    s_lvl_count[lu] = lvl_count;
-    s_lvl_id_hash[lu] = id_hash;
-    s_lvl_my_mem[lu] = lvl_mem;
-    my_mem += lvl_mem;
   }
   // Symmetrically exchange rank byte totals and sum them into node-level totals.
 #ifdef USE_MPI
@@ -269,8 +244,51 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
     return true;
   };
 
+  // Build a lightweight sorted-X interval index when `chaining_mesh == nullptr` and
+  // `num_subgrids > 32` (BisectOversizedProxySubgrids) to avoid O(N_stars * N_subgrids) scans.
+  struct XBoxEntry {
+    FLOAT le_x;
+    FLOAT re_x;
+    int sg;
+  };
+  std::vector<XBoxEntry> x_sorted;
+  FLOAT max_x_width = static_cast<FLOAT>(0);
+  if (num_subgrids > 32 && (chaining_mesh == nullptr || ptr_to_sg == nullptr)) {
+    x_sorted.resize(static_cast<std::size_t>(num_subgrids));
+    for (int sg = 0; sg < num_subgrids; ++sg) {
+      const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
+      const FLOAT lx = box_le[base];
+      const FLOAT rx = box_re[base];
+      x_sorted[static_cast<std::size_t>(sg)] = {lx, rx, sg};
+      if (rx - lx > max_x_width) {
+        max_x_width = rx - lx;
+      }
+    }
+    std::sort(x_sorted.begin(), x_sorted.end(), [](const XBoxEntry &a, const XBoxEntry &b) {
+      return (a.le_x != b.le_x) ? (a.le_x < b.le_x) : (a.sg < b.sg);
+    });
+  }
+
+  // Locate covering subgrid via sorted-X interval binary search when no chaining mesh exists.
   auto locate_covering_sg = [&](const Coord pos[3]) -> int {
     if (num_subgrids <= 32 || chaining_mesh == nullptr || ptr_to_sg == nullptr) {
+      if (!x_sorted.empty()) {
+        const FLOAT px = static_cast<FLOAT>(pos[0]);
+        const FLOAT lo_x = px - max_x_width;
+        auto it_end = std::upper_bound(x_sorted.begin(), x_sorted.end(), px,
+                                       [](FLOAT val, const XBoxEntry &e) { return val < e.le_x; });
+        auto it_beg = std::lower_bound(x_sorted.begin(), it_end, lo_x,
+                                       [](const XBoxEntry &e, FLOAT val) { return e.le_x < val; });
+        int best_sg = -1;
+        for (auto it = it_beg; it != it_end; ++it) {
+          if (px < it->re_x && point_in_sg(it->sg, pos)) {
+            if (best_sg < 0 || it->sg < best_sg) {
+              best_sg = it->sg;
+            }
+          }
+        }
+        return best_sg;
+      }
       for (int sg = 0; sg < num_subgrids; ++sg) {
         if (point_in_sg(sg, pos)) {
           return sg;
@@ -1677,44 +1695,108 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   }
 
   // Accumulate fine-cell overlap volume and inverse-variance-weighted stiffness from locally owned
-  // `OldFineLevel` grids via `FastSiblingLocatorFindSiblings`.
+  // `OldFineLevel` grids via `FastSiblingLocatorFindSiblings` (OpenMP parallel for large levels).
+  std::vector<grid *> local_old_grids;
   for (LevelHierarchyEntry *old_lhe = OldFineLevel; old_lhe != nullptr;
        old_lhe = old_lhe->NextGridThisLevel) {
     grid *og = old_lhe->GridData;
-    if (og == nullptr || og->ReturnProcessorNumber() != MyProcessorNumber) {
-      continue;
+    if (og != nullptr && og->ReturnProcessorNumber() == MyProcessorNumber) {
+      local_old_grids.push_back(og);
     }
-    int orank = rank_ndim;
-    int odims[MAX_DIMENSION] = {1, 1, 1};
-    FLOAT ole[MAX_DIMENSION] = {};
-    FLOAT ore[MAX_DIMENSION] = {};
-    og->ReturnGridInfo(&orank, odims, ole, ore);
+  }
+  const int n_loc_old = static_cast<int>(local_old_grids.size());
+  if (n_loc_old > 0) {
+    struct OldOverlapHit {
+      int sg;
+      double ovlp;
+      double ovlp_eta;
+      double ovlp_inv_var;
+    };
+    const int nthr_old =
+        (n_loc_old >= 8 && enzo_omp::max_threads() > 1) ? enzo_omp::max_threads() : 1;
+    if (nthr_old == 1) {
+      // Serial path for small old-grid counts: accumulate directly into local_dyn.
+      for (int oi = 0; oi < n_loc_old; ++oi) {
+        grid *og = local_old_grids[static_cast<std::size_t>(oi)];
+        int orank = rank_ndim;
+        int odims[MAX_DIMENSION] = {1, 1, 1};
+        FLOAT ole[MAX_DIMENSION] = {};
+        FLOAT ore[MAX_DIMENSION] = {};
+        og->ReturnGridInfo(&orank, odims, ole, ore);
 
-    SiblingGridList sib_list{};
-    og->FastSiblingLocatorFindSiblings(&chaining_mesh, &sib_list, left_bc, right_bc);
-    const double eta_old = static_cast<double>(og->GetLoadBalanceStiffnessEta());
-    const double inv_var_old =
-        1.0 / std::max(1.0e-4, static_cast<double>(og->GetLoadBalanceStiffnessVar()));
+        SiblingGridList sib_list{};
+        og->FastSiblingLocatorFindSiblings(&chaining_mesh, &sib_list, left_bc, right_bc);
+        const double eta_old = static_cast<double>(og->GetLoadBalanceStiffnessEta());
+        const double inv_var_old =
+            1.0 / std::max(1.0e-4, static_cast<double>(og->GetLoadBalanceStiffnessVar()));
 
-    for (int s = 0; s < sib_list.NumberOfSiblings; ++s) {
-      auto it = ptr_to_sg.find(sib_list.GridList[s]);
-      if (it == ptr_to_sg.end()) {
-        continue;
+        for (int s = 0; s < sib_list.NumberOfSiblings; ++s) {
+          auto it = ptr_to_sg.find(sib_list.GridList[s]);
+          if (it == ptr_to_sg.end()) {
+            continue;
+          }
+          const int sg = it->second;
+          const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
+          const double ovlp = ComputeBoxOverlapFineCells(rank_ndim, ole, ore, &sg_le[base],
+                                                         &sg_re[base], &sg_cw[base]);
+          if (ovlp > 0.0) {
+            SubgridDynamicReducePOD &pod = local_dyn[static_cast<std::size_t>(sg)];
+            pod.max_rank_overlap_cells += ovlp;
+            pod.best_old_proc = MyProcessorNumber;
+            pod.total_old_overlap_cells += ovlp;
+            pod.sum_vol_eta += ovlp * eta_old;
+            pod.sum_vol_inv_var += ovlp * inv_var_old;
+          }
+        }
+        delete[] sib_list.GridList;
       }
-      const int sg = it->second;
-      const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
-      const double ovlp =
-          ComputeBoxOverlapFineCells(rank_ndim, ole, ore, &sg_le[base], &sg_re[base], &sg_cw[base]);
-      if (ovlp > 0.0) {
-        SubgridDynamicReducePOD &pod = local_dyn[static_cast<std::size_t>(sg)];
-        pod.max_rank_overlap_cells += ovlp;
-        pod.best_old_proc = MyProcessorNumber;
-        pod.total_old_overlap_cells += ovlp;
-        pod.sum_vol_eta += ovlp * eta_old;
-        pod.sum_vol_inv_var += ovlp * inv_var_old;
+    } else {
+      // Parallel OpenMP overlap collection into per-old-grid hit lists, merged deterministically.
+      std::vector<std::vector<OldOverlapHit>> per_old_hits(static_cast<std::size_t>(n_loc_old));
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(nthr_old) schedule(dynamic, 4)
+#endif
+      for (int oi = 0; oi < n_loc_old; ++oi) {
+        grid *og = local_old_grids[static_cast<std::size_t>(oi)];
+        int orank = rank_ndim;
+        int odims[MAX_DIMENSION] = {1, 1, 1};
+        FLOAT ole[MAX_DIMENSION] = {};
+        FLOAT ore[MAX_DIMENSION] = {};
+        og->ReturnGridInfo(&orank, odims, ole, ore);
+
+        SiblingGridList sib_list{};
+        og->FastSiblingLocatorFindSiblings(&chaining_mesh, &sib_list, left_bc, right_bc);
+        const double eta_old = static_cast<double>(og->GetLoadBalanceStiffnessEta());
+        const double inv_var_old =
+            1.0 / std::max(1.0e-4, static_cast<double>(og->GetLoadBalanceStiffnessVar()));
+        auto &hits = per_old_hits[static_cast<std::size_t>(oi)];
+        hits.reserve(static_cast<std::size_t>(sib_list.NumberOfSiblings));
+        for (int s = 0; s < sib_list.NumberOfSiblings; ++s) {
+          auto it = ptr_to_sg.find(sib_list.GridList[s]);
+          if (it == ptr_to_sg.end()) {
+            continue;
+          }
+          const int sg = it->second;
+          const std::size_t base = static_cast<std::size_t>(sg) * MAX_DIMENSION;
+          const double ovlp = ComputeBoxOverlapFineCells(rank_ndim, ole, ore, &sg_le[base],
+                                                         &sg_re[base], &sg_cw[base]);
+          if (ovlp > 0.0) {
+            hits.push_back({sg, ovlp, ovlp * eta_old, ovlp * inv_var_old});
+          }
+        }
+        delete[] sib_list.GridList;
+      }
+      for (const auto &hits : per_old_hits) {
+        for (const auto &h : hits) {
+          SubgridDynamicReducePOD &pod = local_dyn[static_cast<std::size_t>(h.sg)];
+          pod.max_rank_overlap_cells += h.ovlp;
+          pod.best_old_proc = MyProcessorNumber;
+          pod.total_old_overlap_cells += h.ovlp;
+          pod.sum_vol_eta += h.ovlp_eta;
+          pod.sum_vol_inv_var += h.ovlp_inv_var;
+        }
       }
     }
-    delete[] sib_list.GridList;
   }
 
   // Reduce per-subgrid particle counts, overlap volumes, and stiffness moments to root.

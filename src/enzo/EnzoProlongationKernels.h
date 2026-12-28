@@ -68,20 +68,14 @@ inline ProlongMethod classify_prolong_method(bool is_debug, bool no_interp, bool
 // Begin target-offloadable scalar-only prolongation kernels (maxLOCAL = 0).
 ENZO_BEGIN_DECLARE_TARGET
 
-// Computes monotonic SecondOrderA 3D slopes (fx, fy, fz) from the 8 cell-corner
-// averages (w000..w111) and cell-centered mean `fbar` using scalar registers
-// only (`maxLOCAL = 0`). Inputs/outputs are in field units (specific or conserved
-// depending on caller). Latches device error 1 (NaN `fbar`) or 2 (NaN slope sum)
-// into `d_err` if non-null. Safe for host and target-offloaded execution.
-inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Real w100, Real w010,
-                                                       Real w110, Real w001, Real w101, Real w011,
-                                                       Real w111, Real tiny_val, Real eps_denom,
-                                                       std::int32_t *d_err, Real &fx, Real &fy,
-                                                       Real &fz) noexcept {
-  if (fbar != fbar) {
-    enzo::exec::latch_device_error(d_err, 1);
-  }
-
+// Branchless value-returning core of monotonic SecondOrderA 3D slope limiting
+// from the 8 cell-corner averages (w000..w111) and cell-centered mean `fbar`.
+// Returns 0 on success, 1 on NaN `fbar`, or 2 on NaN slope sum.
+inline int compute_second_order_a_slopes_from_corners_val(Real fbar, Real w000, Real w100,
+                                                          Real w010, Real w110, Real w001,
+                                                          Real w101, Real w011, Real w111,
+                                                          Real tiny_val, Real eps_denom, Real &fx,
+                                                          Real &fy, Real &fz) noexcept {
   Real delf0 = enzo::min(enzo::abs(fbar - w000), enzo::abs(fbar - w111)) *
                ((fbar - w000 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
   if ((w111 - fbar) * (fbar - w000) <= Real(0.0)) {
@@ -108,25 +102,35 @@ inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Rea
 
   // Clamp `sprime` in [0, 1] so the main-diagonal difference `delf0` matches the
   // three opposing diagonal sums; use a signed `1e-5 * tiny_val` floor if zero.
+  // FP32 multiplies by reciprocal for AVX-512 throughput; FP64 uses exact divisions
+  // to preserve strict bitwise answer parity.
+  const Real dsum = delf1 + delf2 + delf3;
+  const bool d0_zero = (delf0 == Real(0.0));
+  const Real delf0_safe =
+      d0_zero ? (Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val)) : delf0;
   Real sprime = Real(1.0);
-  if (delf0 == Real(0.0)) {
-    const Real dsum = delf1 + delf2 + delf3;
-    delf0 = Real(1.0e-5) * ((dsum >= Real(0.0)) ? tiny_val : -tiny_val);
-    sprime = Real(1.0);
+  Real chi1 = Real(1.0);
+  Real chi2 = Real(1.0);
+  Real chi3 = Real(1.0);
+  if constexpr (sizeof(Real) == 4) {
+    const Real inv_delf0 = Real(1.0) / delf0_safe;
+    sprime = d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum * inv_delf0, Real(0.0)), Real(1.0));
+    chi1 = (delf1 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi2 = (delf2 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi3 = (delf3 * inv_delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
   } else {
-    const Real sr = (delf1 + delf2 + delf3) / delf0;
-    sprime = enzo::min(enzo::max(sr, Real(0.0)), Real(1.0));
+    sprime = d0_zero ? Real(1.0) : enzo::min(enzo::max(dsum / delf0_safe, Real(0.0)), Real(1.0));
+    chi1 = (delf1 / delf0_safe > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi2 = (delf2 / delf0_safe > Real(0.0)) ? Real(0.0) : Real(1.0);
+    chi3 = (delf3 / delf0_safe > Real(0.0)) ? Real(0.0) : Real(1.0);
   }
-
-  Real chi1 = (delf1 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-  Real chi2 = (delf2 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
-  Real chi3 = (delf3 / delf0 > Real(0.0)) ? Real(0.0) : Real(1.0);
 
   chi1 = (Real(1.0) - sprime) * chi1 + sprime * (Real(1.0) - chi1);
   chi2 = (Real(1.0) - sprime) * chi2 + sprime * (Real(1.0) - chi2);
   chi3 = (Real(1.0) - sprime) * chi3 + sprime * (Real(1.0) - chi3);
 
-  if (sprime != Real(0.0) && sprime != Real(1.0)) {
+  const bool mid_sprime = (sprime != Real(0.0) && sprime != Real(1.0));
+  if (mid_sprime) {
     chi1 = Real(0.0);
     chi2 = Real(0.0);
     chi3 = Real(0.0);
@@ -134,26 +138,39 @@ inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Rea
 
   // Scale sign-consistent opposing diagonals by `frac` in [0, 1] to preserve
   // monotonicity and zero-mean balance, then sum pairs into (fx, fy, fz).
-  Real frac = -((-delf0 * sprime) + (Real(1.0) - chi1) * delf1 + (Real(1.0) - chi2) * delf2 +
+  Real frac = -((-delf0_safe * sprime) + (Real(1.0) - chi1) * delf1 + (Real(1.0) - chi2) * delf2 +
                 (Real(1.0) - chi3) * delf3) /
               (chi1 * delf1 + chi2 * delf2 + chi3 * delf3 + eps_denom);
   frac = enzo::min(frac, Real(1.0));
-  if (chi1 + chi2 + chi3 == Real(0.0)) {
-    frac = Real(0.0);
-  }
+  frac = (chi1 + chi2 + chi3 == Real(0.0)) ? Real(0.0) : frac;
   frac = enzo::max(frac, Real(0.0));
 
   const Real delf1new = frac * chi1 * delf1 + (Real(1.0) - chi1) * delf1;
   const Real delf2new = frac * chi2 * delf2 + (Real(1.0) - chi2) * delf2;
   const Real delf3new = frac * chi3 * delf3 + (Real(1.0) - chi3) * delf3;
   const Real sum_d = delf1new + delf2new + delf3new;
-  if (sum_d != sum_d) {
-    enzo::exec::latch_device_error(d_err, 2);
-  }
 
   fx = delf2new + delf3new;
   fy = delf1new + delf3new;
   fz = delf1new + delf2new;
+  return (fbar != fbar) ? 1 : ((sum_d != sum_d) ? 2 : 0);
+}
+
+// Computes monotonic SecondOrderA 3D slopes (fx, fy, fz) from the 8 cell-corner
+// averages (w000..w111) and cell-centered mean `fbar` using scalar registers
+// only (`maxLOCAL = 0`). Inputs/outputs are in field units (specific or conserved
+// depending on caller). Latches device error 1 (NaN `fbar`) or 2 (NaN slope sum)
+// into `d_err` if non-null. Safe for host and target-offloaded execution.
+inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Real w100, Real w010,
+                                                       Real w110, Real w001, Real w101, Real w011,
+                                                       Real w111, Real tiny_val, Real eps_denom,
+                                                       std::int32_t *d_err, Real &fx, Real &fy,
+                                                       Real &fz) noexcept {
+  const int err = compute_second_order_a_slopes_from_corners_val(
+      fbar, w000, w100, w010, w110, w001, w101, w011, w111, tiny_val, eps_denom, fx, fy, fz);
+  if (err != 0) {
+    enzo::exec::latch_device_error(d_err, err);
+  }
 }
 
 // Computes the 8 cell-corner averages and monotonic SecondOrderA slopes from a
@@ -515,6 +532,221 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
               for (int i1 = 0; i1 < r0; ++i1) {
                 Real &qc = child_q[row + static_cast<std::size_t>(ci0 + i1)];
                 qc = q_bar + theta * (qc - q_bar);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// Host-side vectorized single-y Z-pair builder for sliding-Y SecondOrderA prolongation:
+// loads only 3 parent Z-rows `(y, z-1..z+1)` per y-step instead of 9, cutting parent
+// loads and temporal blends 3x across consecutive y rows while preserving exact sums.
+template <typename ParentLoaderT>
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
+inline void build_second_order_a_zpair_row(const ParentLoaderT &load_p, int x0, int y, int z,
+                                           int len, enzo::RestrictPtr<Real> a0_out,
+                                           enzo::RestrictPtr<Real> a1_out,
+                                           enzo::RestrictPtr<Real> mid_out) noexcept {
+  const int z0 = z - 1;
+  const int z1 = z;
+  const int z2 = z + 1;
+  for (int t = 0; t < len; ++t) {
+    const int px = x0 + t;
+    const Real p0 = load_p(px, y, z0);
+    const Real p1 = load_p(px, y, z1);
+    const Real p2 = load_p(px, y, z2);
+    a0_out[t] = p0 + p1;
+    a1_out[t] = p1 + p2;
+    mid_out[t] = p1;
+  }
+}
+
+// Host-side vectorized 2x2 (y,z) row-sum builder for SecondOrderA prolongation:
+// reads each parent cell in the 3x3 y-z stencil once along x (3x fewer loads &
+// temporal blends than per-cell 3x3x3 stencil loads).
+template <typename ParentLoaderT>
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
+inline void build_second_order_a_yz_sums_row(const ParentLoaderT &load_p, int x0, int y, int z,
+                                             int len, enzo::RestrictPtr<Real> s00,
+                                             enzo::RestrictPtr<Real> s10,
+                                             enzo::RestrictPtr<Real> s01,
+                                             enzo::RestrictPtr<Real> s11,
+                                             enzo::RestrictPtr<Real> mid) noexcept {
+  const int y0 = y - 1;
+  const int y1 = y;
+  const int y2 = y + 1;
+  const int z0 = z - 1;
+  const int z1 = z;
+  const int z2 = z + 1;
+  for (int t = 0; t < len; ++t) {
+    const int px = x0 + t;
+    const Real p00 = load_p(px, y0, z0);
+    const Real p10 = load_p(px, y1, z0);
+    const Real p20 = load_p(px, y2, z0);
+    const Real p01 = load_p(px, y0, z1);
+    const Real p11 = load_p(px, y1, z1);
+    const Real p21 = load_p(px, y2, z1);
+    const Real p02 = load_p(px, y0, z2);
+    const Real p12 = load_p(px, y1, z2);
+    const Real p22 = load_p(px, y2, z2);
+    const Real a00 = p00 + p01;
+    const Real a10 = p10 + p11;
+    const Real a20 = p20 + p21;
+    const Real a01 = p01 + p02;
+    const Real a11 = p11 + p12;
+    const Real a21 = p21 + p22;
+    s00[t] = a00 + a10;
+    s10[t] = a10 + a20;
+    s01[t] = a01 + a11;
+    s11[t] = a11 + a21;
+    mid[t] = p11;
+  }
+}
+
+// Host-side SIMD evaluation of r=2 SecondOrderA quarter-slopes `(fbar, qx, qy, qz)`
+// across a contiguous x-segment of `n` coarse cells from precomputed 2x2 y-z row sums.
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
+inline int compute_second_order_a_r2_quarter_slopes_row(
+    int n, enzo::RestrictPtr<const Real> s00, enzo::RestrictPtr<const Real> s10,
+    enzo::RestrictPtr<const Real> s01, enzo::RestrictPtr<const Real> s11,
+    enzo::RestrictPtr<const Real> mid, Real tiny_val, Real eps_denom,
+    enzo::RestrictPtr<Real> fbar_out, enzo::RestrictPtr<Real> qx_out,
+    enzo::RestrictPtr<Real> qy_out, enzo::RestrictPtr<Real> qz_out) noexcept {
+  int any_err = 0;
+  for (int t = 0; t < n; ++t) {
+    const Real fbar = mid[t + 1];
+    const Real w000 = Real(0.125) * (s00[t] + s00[t + 1]);
+    const Real w100 = Real(0.125) * (s00[t + 1] + s00[t + 2]);
+    const Real w010 = Real(0.125) * (s10[t] + s10[t + 1]);
+    const Real w110 = Real(0.125) * (s10[t + 1] + s10[t + 2]);
+    const Real w001 = Real(0.125) * (s01[t] + s01[t + 1]);
+    const Real w101 = Real(0.125) * (s01[t + 1] + s01[t + 2]);
+    const Real w011 = Real(0.125) * (s11[t] + s11[t + 1]);
+    const Real w111 = Real(0.125) * (s11[t + 1] + s11[t + 2]);
+    Real fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+    const int err = compute_second_order_a_slopes_from_corners_val(
+        fbar, w000, w100, w010, w110, w001, w101, w011, w111, tiny_val, eps_denom, fx, fy, fz);
+    any_err |= err;
+    fbar_out[t] = fbar;
+    qx_out[t] = Real(0.25) * fx;
+    qy_out[t] = Real(0.25) * fy;
+    qz_out[t] = Real(0.25) * fz;
+  }
+  return any_err;
+}
+
+// Host-side SIMD store of `2*n` contiguous child cells along x for one (j1, k1)
+// sub-row of an r=2 SecondOrderA prolongation segment.
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
+inline void write_r2_soa_row_fast_host(int n, enzo::RestrictPtr<Real> out,
+                                       enzo::RestrictPtr<const Real> fbar_b,
+                                       enzo::RestrictPtr<const Real> qx_b,
+                                       enzo::RestrictPtr<const Real> qy_b,
+                                       enzo::RestrictPtr<const Real> qz_b, Real sy,
+                                       Real sz) noexcept {
+  for (int u = 0; u < n; ++u) {
+    const Real base = fbar_b[u] + sy * qy_b[u] + sz * qz_b[u];
+    const Real qx = qx_b[u];
+    out[2 * u] = base - qx;
+    out[2 * u + 1] = base + qx;
+  }
+}
+
+// Host-side 3D r=2 SecondOrderA full-grid prolongation directly from `load_p`
+// into child field `dst_f` (`gd0 x gd1 x gd2`, coarse range `cdim0 x cdim1 x cdim2`).
+template <typename ParentLoaderT>
+#if defined(__clang__) && (defined(__x86_64__) || defined(_M_X64))
+__attribute__((min_vector_width(512)))
+#endif
+inline void prolong_r2_soa_full_host_3d(const ParentLoaderT &load_p, enzo::RestrictPtr<Real> dst_f,
+                                        int gd0, int gd1, int gd2, int base_i, int base_j,
+                                        int base_k, int cdim0, int cdim1, int cdim2, int off0,
+                                        int off1, int off2, Real tiny_val, Real eps_denom,
+                                        std::int32_t &err_out) noexcept {
+  const std::size_t gd0_s = static_cast<std::size_t>(gd0);
+  const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
+  constexpr int kChunk = 128;
+  alignas(64) Real s00[kChunk + 2], s10[kChunk + 2], s01[kChunk + 2], s11[kChunk + 2];
+  alignas(64) Real mid[kChunk + 2];
+  alignas(64) Real fbar_b[kChunk], qx_b[kChunk], qy_b[kChunk], qz_b[kChunk];
+
+  // Clamp coarse x-range [i_min, i_max) to cells that project into [0, gd0).
+  int i_min = 0;
+  while (i_min < cdim0 && i_min * 2 - off0 + 1 < 0) {
+    ++i_min;
+  }
+  int i_max = cdim0;
+  while (i_max > i_min && (i_max - 1) * 2 - off0 >= gd0) {
+    --i_max;
+  }
+  if (i_min >= i_max) {
+    return;
+  }
+
+  for (int k = 0; k < cdim2; ++k) {
+    const int ck_lo = k * 2 - off2;
+    if (ck_lo + 1 < 0 || ck_lo >= gd2) {
+      continue;
+    }
+    for (int j = 0; j < cdim1; ++j) {
+      const int cj_lo = j * 2 - off1;
+      if (cj_lo + 1 < 0 || cj_lo >= gd1) {
+        continue;
+      }
+      for (int c_lo = i_min; c_lo < i_max; c_lo += kChunk) {
+        const int n = enzo::min(kChunk, i_max - c_lo);
+        build_second_order_a_yz_sums_row(load_p, base_i + c_lo - 1, base_j + j, base_k + k, n + 2,
+                                         s00, s10, s01, s11, mid);
+        const int err = compute_second_order_a_r2_quarter_slopes_row(
+            n, s00, s10, s01, s11, mid, tiny_val, eps_denom, fbar_b, qx_b, qy_b, qz_b);
+        if (err != 0 && err_out == 0) {
+          err_out = err;
+        }
+        // Compute limited quarter-cell slopes on 128-cell cache-resident x-chunks, then
+        // scatter all 4 (j1, k1) child rows using SIMD interior writes plus boundary peels.
+        const int t_fast_lo = (c_lo * 2 - off0 < 0) ? 1 : 0;
+        const int t_fast_hi = ((c_lo + n - 1) * 2 - off0 + 1 >= gd0) ? (n - 1) : n;
+        for (int k1 = 0; k1 < 2; ++k1) {
+          const int ck = ck_lo + k1;
+          if (ck < 0 || ck >= gd2) {
+            continue;
+          }
+          const Real sz = (k1 == 0) ? Real(-1.0) : Real(1.0);
+          const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+          for (int j1 = 0; j1 < 2; ++j1) {
+            const int cj = cj_lo + j1;
+            if (cj < 0 || cj >= gd1) {
+              continue;
+            }
+            const Real sy = (j1 == 0) ? Real(-1.0) : Real(1.0);
+            Real *dst_row = dst_f + k_off + static_cast<std::size_t>(cj) * gd0_s;
+            if (t_fast_lo > 0) {
+              const int ci1 = c_lo * 2 - off0 + 1;
+              if (ci1 >= 0 && ci1 < gd0) {
+                dst_row[ci1] = fbar_b[0] + sy * qy_b[0] + sz * qz_b[0] + qx_b[0];
+              }
+            }
+            if (t_fast_hi > t_fast_lo) {
+              write_r2_soa_row_fast_host(
+                  t_fast_hi - t_fast_lo, dst_row + (c_lo + t_fast_lo) * 2 - off0,
+                  fbar_b + t_fast_lo, qx_b + t_fast_lo, qy_b + t_fast_lo, qz_b + t_fast_lo, sy, sz);
+            }
+            if (t_fast_hi < n && t_fast_hi >= t_fast_lo) {
+              const int t = n - 1;
+              const int ci0 = (c_lo + t) * 2 - off0;
+              if (ci0 >= 0 && ci0 < gd0) {
+                dst_row[ci0] = fbar_b[t] + sy * qy_b[t] + sz * qz_b[t] - qx_b[t];
               }
             }
           }

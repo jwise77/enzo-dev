@@ -34,6 +34,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 
 // Frees the NumberOfGrids-element SUBlingList array of LevelHierarchyEntry
 // linked lists created by CreateSUBlingList (no-op if FluxCorrection == 0).
@@ -41,6 +42,10 @@
 int DeleteSUBlingList(int NumberOfGrids, LevelHierarchyEntry **SUBlingList) {
   if (FluxCorrection == 0)
     return SUCCESS;
+  if (ConsumeBorrowedSublingList(SUBlingList)) {
+    delete[] SUBlingList;
+    return SUCCESS;
+  }
   LevelHierarchyEntry *LastEntry, *NextEntry;
 
   /* Walk and free each coarse grid's linked list of SUBling entries. */

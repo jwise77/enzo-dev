@@ -50,6 +50,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiExchange.h"
@@ -1288,22 +1289,23 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     std::vector<int> light_pot_grids;
     heavy_pot_grids.reserve(nloc_pot);
     light_pot_grids.reserve(nloc_pot);
-    const double pot_heavy_thresh = (pot_max_t > 1) ? (pot_total_work * 0.25) : 1.0e30;
+    const double pot_heavy_thresh = (pot_max_t > 1) ? (pot_total_work * 0.45) : 1.0e30;
     for (int idx = 0; idx < nloc_pot; idx++) {
       int g1 = local_pot_grids[idx];
       double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
-      if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 65536.0 && w > pot_heavy_thresh) ||
-                            (w >= 32768.0 && w > pot_total_work * 0.50))) {
+      if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 65536.0 && w > pot_heavy_thresh))) {
         heavy_pot_grids.push_back(g1);
       } else {
         light_pot_grids.push_back(g1);
       }
     }
     CopyPotentialFieldAverage = 1;
-    const bool use_pot_batch =
-        (use_gpu_pdf && nloc_pot >= 1 && MetaData->TopGridRank == 3) ||
-        (pot_max_t > 1 && nloc_pot >= 2 && nloc_pot <= 32 && nloc_pot < pot_max_t &&
-         pot_total_work >= 32768.0 && MetaData->TopGridRank == 3);
+    // On CPU, MultigridSolverBatch incurs 16 OpenMP barriers per V-cycle; only use it when
+    // nloc_pot == 2 with large total work (>= 131072 cells) where outer parallelism would leave
+    // most threads idle. For nloc_pot >= 3, outer-grid parallel fused RB-GS has 0 inner barriers.
+    const bool use_pot_batch = (use_gpu_pdf && nloc_pot >= 1 && MetaData->TopGridRank == 3) ||
+                               (pot_max_t > 2 && nloc_pot == 2 && pot_total_work >= 131072.0 &&
+                                MetaData->TopGridRank == 3);
     std::vector<grid *> batch_pot_ptrs;
     if (use_pot_batch) {
       batch_pot_ptrs.reserve(nloc_pot);
@@ -1317,8 +1319,9 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
     const bool use_host_pot_plan = pot_mpi_barriers_safe && !use_gpu_pdf &&
                                    NumberOfProcessors > 1 && MetaData->TopGridRank == 3 &&
                                    PotentialIterations >= 1;
-    enzo::grav::LevelPotentialExchangePlan pot_plan;
-    // Ensure device/host potential slabs exist before building peer exchange plans.
+    enzo::grav::LevelPotentialExchangePlan local_gpu_pot_plan;
+    enzo::grav::LevelPotentialExchangePlan *pot_plan_ptr = &local_gpu_pot_plan;
+    // Ensure device/host potential slabs exist before building/reusing peer exchange plans.
     if (use_gpu_pot_plan || use_host_pot_plan) {
       for (int idx = 0; idx < nloc_pot; ++idx) {
         grid *pg = Grids[local_pot_grids[idx]]->GridData;
@@ -1333,9 +1336,15 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           }
         }
       }
-      enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
-                                                  pot_plan, use_gpu_pot_plan);
+      if (use_host_pot_plan) {
+        pot_plan_ptr = &enzo::grav::GetCachedHostLevelPotentialExchangePlan(
+            level, Grids, NumberOfGrids, SiblingList, MetaData);
+      } else {
+        enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
+                                                    local_gpu_pot_plan, true);
+      }
     }
+    enzo::grav::LevelPotentialExchangePlan &pot_plan = *pot_plan_ptr;
     const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&
                                      enzo::grav::QueryPersistentMultigridTeams() > 0;
     if (use_fused_pot_iters) {
@@ -1501,9 +1510,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
       }
 
       // Precompute scaled Poisson RHS once across PotentialIterations using pooled scratch
-      // and drive halo exchanges through persistent MPI_Recv_init / MPI_Send_init requests.
-      std::vector<Real> pot_send_buf;
-      std::vector<Real> pot_recv_buf;
+      // and drive halo exchanges through persistent MPI_Recv_init / MPI_Send_init requests
+      // backed by ScratchScope slabs (avoiding mmap/zero-fill/munmap cycles per step).
       enzo::ScratchScope rhs_scratch;
       std::vector<int> g1_to_loc(static_cast<std::size_t>(NumberOfGrids), -1);
       std::vector<std::size_t> pot_rhs_off(static_cast<std::size_t>(nloc_pot), 0);
@@ -1562,8 +1570,14 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         }
       }
 
+      Real *pot_send_ptr = (pot_plan.total_send_elems > 0)
+                               ? rhs_scratch.alloc<Real>(pot_plan.total_send_elems)
+                               : nullptr;
+      Real *pot_recv_ptr = (pot_plan.total_recv_elems > 0)
+                               ? rhs_scratch.alloc<Real>(pot_plan.total_recv_elems)
+                               : nullptr;
       enzo::grav::HostPotentialExchangeSession pot_session;
-      pot_session.init(pot_plan, level, pot_send_buf, pot_recv_buf);
+      pot_session.init(pot_plan, level, pot_send_ptr, pot_recv_ptr);
 
       for (iterate = 0; iterate < PotentialIterations; ++iterate) {
         const bool do_avg = (iterate > 0);
@@ -1991,8 +2005,10 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     int num_grids = 0;
     ~OwnedSiblingListGuard() {
       if (list != NULL) {
-        for (int g = 0; g < num_grids; ++g) {
-          delete[] list[g].GridList;
+        if (!ConsumeBorrowedSiblingList(list)) {
+          for (int g = 0; g < num_grids; ++g) {
+            delete[] list[g].GridList;
+          }
         }
         delete[] list;
       }

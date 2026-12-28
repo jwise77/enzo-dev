@@ -131,6 +131,9 @@ void SetRadiation(char value) {
 int ReturnRTFieldsDirty(void) const {
   return RTFieldsDirty;
 }
+int ReturnOldRTFieldsDirty(void) const {
+  return OldRTFieldsDirty;
+}
 void MarkRTFieldsDirty(void) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -139,6 +142,12 @@ void MarkRTFieldsDirty(void) {
 }
 int ReturnKdissH2IDirty(void) const {
   return kdissH2IDirty;
+}
+int ReturnKdissH2IActiveNonZero(void) const {
+  return kdissH2IActiveNonZero;
+}
+int ReturnOldKdissH2IDirty(void) const {
+  return OldKdissH2IDirty;
 }
 // Mark the grid's H2I photodissociation field (kdissH2I) as stale and clear
 // its cache generation token so downstream chemistry recomputes fresh rates.

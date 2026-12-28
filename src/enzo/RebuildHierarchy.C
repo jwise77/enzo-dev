@@ -126,8 +126,10 @@ void PopulateRebuiltIntermediateLevelHalos(LevelHierarchyEntry *LevelArray[], in
     }
     SiblingGridList *FineSiblingList = new SiblingGridList[n_fine]();
     auto cleanup = [&]() {
-      for (int fg = 0; fg < n_fine; ++fg) {
-        delete[] FineSiblingList[fg].GridList;
+      if (!ConsumeBorrowedSiblingList(FineSiblingList)) {
+        for (int fg = 0; fg < n_fine; ++fg) {
+          delete[] FineSiblingList[fg].GridList;
+        }
       }
       delete[] FineSiblingList;
       delete[] FineGrids;

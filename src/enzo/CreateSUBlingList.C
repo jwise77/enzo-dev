@@ -38,6 +38,7 @@
 #include <string.h>
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -60,57 +61,66 @@ namespace {
 
 struct LevelSUBlingCacheEntry {
   bool valid = false;
+  int active_borrows = 0;
   int rank = 0;
-  std::uint64_t coarse_hash = 0;
-  std::uint64_t child_hash = 0;
   boundary_type left_bc[MAX_DIMENSION] = {};
   boundary_type right_bc[MAX_DIMENSION] = {};
   std::vector<HierarchyEntry *> coarse_entries;
   std::vector<grid *> coarse_grids;
   std::vector<std::uint64_t> coarse_instance_ids;
+  std::vector<HierarchyEntry *> coarse_child_ptrs;
   std::vector<HierarchyEntry *> child_entries;
   std::vector<grid *> child_grids;
   std::vector<std::uint64_t> child_instance_ids;
-  std::vector<int> pairs;  // [2*i] = CoarseGrid, [2*i+1] = SUBling
+  std::vector<LevelHierarchyEntry> cached_nodes;
+  std::vector<LevelHierarchyEntry *> cached_heads;
 };
 
 static std::array<LevelSUBlingCacheEntry, MAX_DEPTH_OF_HIERARCHY> g_subling_cache;
+static std::vector<std::pair<LevelHierarchyEntry **, int>> g_borrowed_subling_lists;
 
-inline std::uint64_t subling_fnv_bytes(std::uint64_t h, const void *ptr,
-                                       std::size_t nbytes) noexcept {
-  const auto *b = static_cast<const unsigned char *>(ptr);
-  for (std::size_t i = 0; i < nbytes; ++i) {
-    h ^= static_cast<std::uint64_t>(b[i]);
-    h *= 1099511628211ull;
+// Rebuilds contiguous cached LevelHierarchyEntry nodes and per-coarse-grid head pointers
+// from flattened `(coarse_grid, subling)` index pairs in `pairs[0..2*npairs-1]`.
+// Caller must guarantee `ce.active_borrows == 0` so no live borrowed view is invalidated.
+inline void rebuild_cached_subling_nodes(LevelSUBlingCacheEntry &ce, int num_coarse,
+                                         HierarchyEntry **ChildGrids, const int *pairs,
+                                         int npairs) {
+  ce.cached_heads.assign(static_cast<std::size_t>(num_coarse), nullptr);
+  ce.cached_nodes.resize(static_cast<std::size_t>(npairs));
+  for (int i = 0; i < npairs; ++i) {
+    const int coarse_grid = pairs[2 * i];
+    const int subling = pairs[2 * i + 1];
+    LevelHierarchyEntry &node = ce.cached_nodes[static_cast<std::size_t>(i)];
+    node.GridHierarchyEntry = ChildGrids[subling];
+    node.GridData = ChildGrids[subling]->GridData;
+    LevelHierarchyEntry *&head = ce.cached_heads[static_cast<std::size_t>(coarse_grid)];
+    if (head != nullptr) {
+      node.NextGridThisLevel = head->NextGridThisLevel;
+      head->NextGridThisLevel = &node;
+    } else {
+      node.NextGridThisLevel = nullptr;
+      head = &node;
+    }
   }
-  return h;
 }
 
-// Computes an FNV-1a hash over grid count, edge bytes, and optional parent links
-// to validate cached per-level SUBling lists without losing FLOAT precision.
-inline std::uint64_t compute_subling_level_hash(HierarchyEntry **Grids, int N, int top_rank,
-                                                bool include_parent_links) noexcept {
-  std::uint64_t h = 14695981039346656037ull;
-  h = subling_fnv_bytes(h, &N, sizeof(N));
-  for (int g = 0; g < N; ++g) {
-    grid *gd = Grids[g]->GridData;
-    int r = top_rank;
-    int dims[MAX_DIMENSION] = {1, 1, 1};
-    FLOAT le[MAX_DIMENSION] = {};
-    FLOAT re[MAX_DIMENSION] = {};
-    gd->ReturnGridInfo(&r, dims, le, re);
-    for (int d = 0; d < r; ++d) {
-      h = subling_fnv_bytes(h, &dims[d], sizeof(dims[d]));
-      h = subling_fnv_bytes(h, &le[d], sizeof(le[d]));
-      h = subling_fnv_bytes(h, &re[d], sizeof(re[d]));
-    }
-    if (include_parent_links) {
-      const std::uintptr_t child_ptr =
-          reinterpret_cast<std::uintptr_t>(Grids[g]->NextGridNextLevel);
-      h = subling_fnv_bytes(h, &child_ptr, sizeof(child_ptr));
+// Clones cached per-coarse-grid SUBling linked lists into heap-owned LevelHierarchyEntry
+// nodes when another caller already holds a borrowed view of `ce.cached_nodes`.
+inline void clone_cached_subling_nodes_owned(const LevelSUBlingCacheEntry &ce, int num_coarse,
+                                             LevelHierarchyEntry **out_list) {
+  for (int cg = 0; cg < num_coarse; ++cg) {
+    out_list[cg] = nullptr;
+    LevelHierarchyEntry **tail = &out_list[cg];
+    for (const LevelHierarchyEntry *src = ce.cached_heads[static_cast<std::size_t>(cg)];
+         src != nullptr; src = src->NextGridThisLevel) {
+      LevelHierarchyEntry *copy = new LevelHierarchyEntry;
+      copy->GridHierarchyEntry = src->GridHierarchyEntry;
+      copy->GridData = src->GridData;
+      copy->NextGridThisLevel = nullptr;
+      *tail = copy;
+      tail = &copy->NextGridThisLevel;
     }
   }
-  return h;
 }
 
 }  // namespace
@@ -121,6 +131,36 @@ void InvalidateCachedSublingLists() noexcept {
   for (auto &ce : g_subling_cache) {
     ce.valid = false;
   }
+}
+
+// Invalidates cached SUBling face-sharing tables touching `level` (both as coarse
+// level `level` and as fine child level for coarse level `level - 1`).
+void InvalidateCachedSublingList(int level) noexcept {
+  if (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) {
+    g_subling_cache[static_cast<std::size_t>(level)].valid = false;
+  }
+  if (level - 1 >= 0 && level - 1 < MAX_DEPTH_OF_HIERARCHY) {
+    g_subling_cache[static_cast<std::size_t>(level - 1)].valid = false;
+  }
+}
+
+// Returns true, decrements the level borrow counter, and unregisters `subling_list`
+// if its node pointers alias a cached `LevelSUBlingCacheEntry` (so `DeleteSUBlingList`
+// frees only the outer array).
+bool ConsumeBorrowedSublingList(LevelHierarchyEntry **subling_list) noexcept {
+  for (std::size_t i = 0; i < g_borrowed_subling_lists.size(); ++i) {
+    if (g_borrowed_subling_lists[i].first == subling_list) {
+      const int lvl = g_borrowed_subling_lists[i].second;
+      if (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
+          g_subling_cache[static_cast<std::size_t>(lvl)].active_borrows > 0) {
+        g_subling_cache[static_cast<std::size_t>(lvl)].active_borrows -= 1;
+      }
+      g_borrowed_subling_lists[i] = g_borrowed_subling_lists.back();
+      g_borrowed_subling_lists.pop_back();
+      return true;
+    }
+  }
+  return false;
 }
 
 /*
@@ -174,18 +214,11 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   }
 
   // Per-level cache keyed on HierarchyEntry*, grid*, monotonic GridInstanceID_,
-  // and full-precision FLOAT geometry hashes. Safe across ranks because LevelArray
-  // hierarchy grids are constructed and destroyed symmetrically on all ranks.
+  // NextGridNextLevel links, and BCs. Returns a zero-allocation borrowed node view.
   const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
-  std::uint64_t chash = 0;
-  std::uint64_t khash = 0;
   if (use_cache) {
-    chash = compute_subling_level_hash(Grids, NumberOfGrids, MetaData->TopGridRank, true);
-    khash =
-        compute_subling_level_hash(ChildGrids, NumberOfChildGrids, MetaData->TopGridRank, false);
     LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
-    bool hit = ce.valid && ce.rank == MetaData->TopGridRank && ce.coarse_hash == chash &&
-               ce.child_hash == khash &&
+    bool hit = ce.valid && ce.rank == MetaData->TopGridRank &&
                static_cast<int>(ce.coarse_grids.size()) == NumberOfGrids &&
                static_cast<int>(ce.child_grids.size()) == NumberOfChildGrids;
     if (hit) {
@@ -197,18 +230,20 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
         }
       }
     }
+    // Verify coarse-grid pointers, monotonic instance IDs, and child links.
     if (hit) {
       for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
         const std::size_t gi = static_cast<std::size_t>(grid1);
         if (ce.coarse_entries[gi] != Grids[grid1] ||
             ce.coarse_grids[gi] != Grids[grid1]->GridData ||
-            ce.coarse_instance_ids[gi] != Grids[grid1]->GridData->GetGridInstanceID()) {
+            ce.coarse_instance_ids[gi] != Grids[grid1]->GridData->GetGridInstanceID() ||
+            ce.coarse_child_ptrs[gi] != Grids[grid1]->NextGridNextLevel) {
           hit = false;
           break;
         }
       }
     }
-    // Validate cached hierarchy pointers, GridInstanceIDs, and boundary conditions.
+    // Verify fine child-grid pointers and monotonic instance IDs.
     if (hit) {
       for (grid1 = 0; grid1 < NumberOfChildGrids; ++grid1) {
         const std::size_t gi = static_cast<std::size_t>(grid1);
@@ -221,25 +256,15 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       }
     }
     if (hit) {
-      for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-        (*SUBlingList)[grid1] = NULL;
-      }
-      const int npairs = static_cast<int>(ce.pairs.size() / 2u);
-      for (i = 0; i < npairs; ++i) {
-        const int CoarseGrid = ce.pairs[static_cast<std::size_t>(2 * i)];
-        const int SUBling = ce.pairs[static_cast<std::size_t>(2 * i + 1)];
-        if ((*SUBlingList)[CoarseGrid] != NULL) {
-          LastEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
-          (*SUBlingList)[CoarseGrid]->NextGridThisLevel = new LevelHierarchyEntry;
-          NextEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
-        } else {
-          LastEntry = NULL;
-          (*SUBlingList)[CoarseGrid] = new LevelHierarchyEntry;
-          NextEntry = (*SUBlingList)[CoarseGrid];
+      if (ce.active_borrows == 0) {
+        if (NumberOfGrids > 0) {
+          memcpy(*SUBlingList, ce.cached_heads.data(),
+                 static_cast<std::size_t>(NumberOfGrids) * sizeof(LevelHierarchyEntry *));
         }
-        NextEntry->GridHierarchyEntry = ChildGrids[SUBling];
-        NextEntry->GridData = ChildGrids[SUBling]->GridData;
-        NextEntry->NextGridThisLevel = LastEntry;
+        ce.active_borrows += 1;
+        g_borrowed_subling_lists.emplace_back(*SUBlingList, level);
+      } else {
+        clone_cached_subling_nodes_owned(ce, NumberOfGrids, *SUBlingList);
       }
       delete[] Grids;
       delete[] ChildGrids;
@@ -351,12 +376,10 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 #endif /* USE_MPI */
   }  // ENDELSE (NumberOfProcessors == 1)
 
-  if (use_cache) {
+  if (use_cache && g_subling_cache[static_cast<std::size_t>(level)].active_borrows == 0) {
     LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
     ce.valid = true;
     ce.rank = MetaData->TopGridRank;
-    ce.coarse_hash = chash;
-    ce.child_hash = khash;
     for (int d = 0; d < MAX_DIMENSION; ++d) {
       ce.left_bc[d] = MetaData->LeftFaceBoundaryCondition[d];
       ce.right_bc[d] = MetaData->RightFaceBoundaryCondition[d];
@@ -364,11 +387,13 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     ce.coarse_entries.resize(static_cast<std::size_t>(NumberOfGrids));
     ce.coarse_grids.resize(static_cast<std::size_t>(NumberOfGrids));
     ce.coarse_instance_ids.resize(static_cast<std::size_t>(NumberOfGrids));
+    ce.coarse_child_ptrs.resize(static_cast<std::size_t>(NumberOfGrids));
     for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
       const std::size_t gi = static_cast<std::size_t>(grid1);
       ce.coarse_entries[gi] = Grids[grid1];
       ce.coarse_grids[gi] = Grids[grid1]->GridData;
       ce.coarse_instance_ids[gi] = Grids[grid1]->GridData->GetGridInstanceID();
+      ce.coarse_child_ptrs[gi] = Grids[grid1]->NextGridNextLevel;
     }
     ce.child_entries.resize(static_cast<std::size_t>(NumberOfChildGrids));
     ce.child_grids.resize(static_cast<std::size_t>(NumberOfChildGrids));
@@ -379,44 +404,44 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
       ce.child_grids[gi] = ChildGrids[grid1]->GridData;
       ce.child_instance_ids[gi] = ChildGrids[grid1]->GridData->GetGridInstanceID();
     }
-    ce.pairs.assign(GlobalSUBlingIDs, GlobalSUBlingIDs + 2 * TotalNumberOfSUBlings);
-  }
+    rebuild_cached_subling_nodes(ce, NumberOfGrids, ChildGrids, GlobalSUBlingIDs,
+                                 TotalNumberOfSUBlings);
+    if (NumberOfGrids > 0) {
+      memcpy(*SUBlingList, ce.cached_heads.data(),
+             static_cast<std::size_t>(NumberOfGrids) * sizeof(LevelHierarchyEntry *));
+    }
+    ce.active_borrows += 1;
+    g_borrowed_subling_lists.emplace_back(*SUBlingList, level);
+  } else {
+    // Step 4: Uncached fallback populates heap-allocated linked lists.
+    int CoarseGrid, SUBling;
+    NextEntry = NULL;
+    LastEntry = NULL;
 
-  // Step 4: Populate (*SUBlingList)[CoarseGrid] linked lists from the global
-  // (coarse_id, subling_id) pairs.
-
-  int CoarseGrid, SUBling;
-  //*SUBlingList = new LevelHierarchyEntry*[NumberOfGrids];
-  NextEntry = NULL;
-  LastEntry = NULL;
-
-  if (NumberOfProcessors == 1) {
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-      (*SUBlingList)[grid1] = NULL;
-  }
-
-  for (i = 0; i < TotalNumberOfSUBlings; i++) {
-    CoarseGrid = GlobalSUBlingIDs[2 * i];
-    SUBling = GlobalSUBlingIDs[2 * i + 1];
-
-    // If a SUBling already exists, insert after the head node
-    if ((*SUBlingList)[CoarseGrid] != NULL) {
-      LastEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
-      (*SUBlingList)[CoarseGrid]->NextGridThisLevel = new LevelHierarchyEntry;
-      NextEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
+    if (NumberOfProcessors == 1) {
+      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+        (*SUBlingList)[grid1] = NULL;
     }
 
-    // If no SUBling, create the head node
-    else {
-      LastEntry = NULL;
-      (*SUBlingList)[CoarseGrid] = new LevelHierarchyEntry;
-      NextEntry = (*SUBlingList)[CoarseGrid];
-    }
+    for (i = 0; i < TotalNumberOfSUBlings; i++) {
+      CoarseGrid = GlobalSUBlingIDs[2 * i];
+      SUBling = GlobalSUBlingIDs[2 * i + 1];
 
-    NextEntry->GridHierarchyEntry = ChildGrids[SUBling];
-    NextEntry->GridData = ChildGrids[SUBling]->GridData;
-    NextEntry->NextGridThisLevel = LastEntry;
-  }  // ENDFOR grid1
+      if ((*SUBlingList)[CoarseGrid] != NULL) {
+        LastEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
+        (*SUBlingList)[CoarseGrid]->NextGridThisLevel = new LevelHierarchyEntry;
+        NextEntry = (*SUBlingList)[CoarseGrid]->NextGridThisLevel;
+      } else {
+        LastEntry = NULL;
+        (*SUBlingList)[CoarseGrid] = new LevelHierarchyEntry;
+        NextEntry = (*SUBlingList)[CoarseGrid];
+      }
+
+      NextEntry->GridHierarchyEntry = ChildGrids[SUBling];
+      NextEntry->GridData = ChildGrids[SUBling]->GridData;
+      NextEntry->NextGridThisLevel = LastEntry;
+    }
+  }
 
   /* Cleanup */
 

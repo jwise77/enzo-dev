@@ -42,8 +42,17 @@ void WriteListOfInts(FILE *fptr, int N, int nums[]);
 grid::~grid() {
   int i, j;
 
-  enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
-  InvalidateCachedSiblingLists();
+  if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_level(GridLevel);
+    InvalidateCachedSiblingList(GridLevel);
+    InvalidateCachedSublingList(GridLevel);
+    InvalidateCachedHostPotentialPlan(GridLevel);
+  } else {
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+    InvalidateCachedSiblingLists();
+    InvalidateCachedSublingLists();
+    InvalidateCachedHostPotentialPlans();
+  }
 
   for (i = 0; i < MAX_DIMENSION; i++) {
     delete[] CellLeftEdge[i];

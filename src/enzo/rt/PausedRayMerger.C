@@ -825,15 +825,24 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
     return 0;
   }
 
-  // Allocate an ephemeral power-of-two table with load <= 0.50 for paused packets only.
+  // Reuse thread-local power-of-two table with load <= 0.50 (O(n_touched) clear, zero heap allocs).
   const std::size_t hcap = next_pow2_at_least(std::max<std::size_t>(64, 2 * n_paused));
   const std::size_t mask = hcap - 1u;
-  std::vector<std::int32_t> head_out_idx(hcap, -1);
-  std::vector<double> sum_p(hcap, 0.0);
-  std::vector<double> sum_dt(hcap, 0.0);
-  std::vector<double> sum_col(hcap, 0.0);
-  std::vector<std::size_t> touched;
-  touched.reserve(n_paused);
+  thread_local std::vector<std::int32_t> head_out_idx;
+  thread_local std::vector<double> sum_p;
+  thread_local std::vector<double> sum_dt;
+  thread_local std::vector<double> sum_col;
+  thread_local std::vector<std::size_t> touched;
+  if (head_out_idx.size() < hcap) {
+    head_out_idx.assign(hcap, -1);
+    sum_p.resize(hcap);
+    sum_dt.resize(hcap);
+    sum_col.resize(hcap);
+  }
+  touched.clear();
+  if (touched.capacity() < n_paused) {
+    touched.reserve(n_paused);
+  }
 
   const std::size_t orig_sz = outgoing.size();
   std::size_t write_idx = 0;
@@ -890,9 +899,10 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
     }
   }
 
-  // Finalize summed photon counts and photon-weighted averages, then trim compacted tail.
+  // Finalize summed photon counts and photon-weighted averages, reset touched slots, trim tail.
   for (std::size_t slot : touched) {
     RemotePhotonPacket &dst = outgoing[static_cast<std::size_t>(head_out_idx[slot])];
+    head_out_idx[slot] = -1;
     const double sp = sum_p[slot];
     dst.pkt.buffer.Photons = static_cast<enzo::Real>(sp);
     if (sp > 0.0) {

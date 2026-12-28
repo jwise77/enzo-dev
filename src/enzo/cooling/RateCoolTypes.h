@@ -24,9 +24,15 @@ namespace enzo::cooling {
 ENZO_BEGIN_DECLARE_TARGET
 constexpr int kFastMaxIters = 16;
 constexpr int kMaxSubcycleIters = 10000;
+constexpr int kPackedCool9SpStride = 18;
+constexpr int kPackedChem9SpStride = 32;
 ENZO_END_DECLARE_TARGET
 
 struct RateCoolTableView {
+  /* Host-only packed AoS 9-species rate tables (nullptr on device). */
+  const Real *packed_cool_9sp = nullptr;
+  const Real *packed_chem_9sp = nullptr;
+  int packed_nratec = 0;
   /* 6-species rates (nratec) */
   const Real *k1 = nullptr;
   const Real *k2 = nullptr;
