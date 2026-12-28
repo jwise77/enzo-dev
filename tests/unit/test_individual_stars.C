@@ -2080,6 +2080,229 @@ void test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine() {
   delete g_root;
 }
 
+// ============================================================================
+// 9. AEOS Pop III Mass Gate & Continuous IMF Sampling Without Legacy Switch
+// ============================================================================
+void test_pop3_imf_gate_without_legacy_flag() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  meta.Time = Coord(0.1);
+  ComovingCoordinates = FALSE;
+  GlobalDensityUnits = Real(1.67262171e-24);
+  GlobalLengthUnits = Real(3.08567758e20);  // 100 pc
+  GlobalTimeUnits = Real(3.15576e13);       // 1 Myr
+  GlobalMassUnits =
+      static_cast<double>(GlobalDensityUnits) * std::pow(static_cast<double>(GlobalLengthUnits), 3);
+  NumberOfGhostZones = 3;
+
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = 1;
+  MultiSpecies = 2;
+  MultiMetals = 0;
+  NumberOfParticleAttributes = 4;
+  StarParticleCreation = (1 << INDIVIDUAL_STAR);
+  StarParticleFeedback = (1 << INDIVIDUAL_STAR);
+  StarMakerUseJeansMass = FALSE;
+  StarMakerOverDensityThreshold = Real(0.1);
+  StarMakerMassEfficiency = Real(100.0);
+
+  // Legacy PopIIIInitialMassFunction stays FALSE (0) exactly as in AEOS h277.enzo.
+  PopIIIInitialMassFunction = FALSE;
+  PopIIIStarMass = Real(20.0);
+  PopIIILowerMassCutoff = Real(1.0);
+  PopIIIUpperMassCutoff = Real(300.0);
+  PopIIIMetalCriticalFraction = Real(1.295e-7);
+  PopIIIH2CriticalFraction = Real(5.0e-4);
+
+  auto &chem_cfg = enzo::chem::GlobalConfig();
+  chem_cfg.clear();
+  chem_cfg.pop3_formation = 1;
+
+  auto &params = enzo::star::GlobalIndividualStarParams();
+  params.reset_defaults();
+  params.mass_fraction = Real(0.5);
+  params.sf_gas_mass_threshold = Real(100.0);
+  params.imf_seed = 42;
+  params.check_velocity_div = 0;
+  params.secondary_overdensity_threshold = Real(0.1);
+
+  enzo::star::PrimaryImfTable().clear();
+  enzo::star::PopIIIImfTable().clear();
+  check(
+      enzo::star::EnsureIndividualStarTablesInitialized(/*need_radiation_tables=*/false) == SUCCESS,
+      "EnsureIndividualStarTablesInitialized builds PopIIIImfTable with "
+      "PopIIIInitialMassFunction=0");
+  check(enzo::star::PopIIIImfTable().is_initialized(),
+        "PopIIIImfTable is initialized when IndividualStarPopIIIFormation=1");
+
+  auto run_case = [&](double target_stencil_msun, double h2_frac, int &created_out,
+                      std::vector<double> &masses_out, std::vector<int> &ptypes_out,
+                      double &rel_mass_err_out) {
+    auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+    chem_tbl.clear();
+    chem_tbl.ensure_schema(chem_cfg);
+
+    enzo::init::FieldSchema schema;
+    schema.add_hydro(3, true, true);
+    schema.add_species(2);
+    schema.add_metals(true);
+
+    int dims[MAX_DIMENSION] = {6 + 2 * NumberOfGhostZones, 6 + 2 * NumberOfGhostZones,
+                               6 + 2 * NumberOfGhostZones};
+    Coord le[MAX_DIMENSION] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+    Coord re[MAX_DIMENSION] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+    grid gd;
+    gd.SetProcessorNumber(MyProcessorNumber);
+    gd.SetGridID(17);
+    gd.PrepareGrid(3, dims, le, re, 0);
+    gd.SetTime(Coord(0.1));
+    gd.SetTimeStep(Real(0.5));
+    gd.ApplyFieldSchema(schema);
+    gd.AllocateGrids();
+
+    const double dx = static_cast<double>(gd.GetCellWidthSafe(0));
+    const double cell_to_msun = (dx * dx * dx * GlobalMassUnits) / SolarMass;
+    const Real rho_bg = Real(1.0e-4);
+    const Real rho_center = static_cast<Real>(target_stencil_msun / cell_to_msun);
+
+    const int f_d = gd.FindBaryonFieldIndex(Density);
+    const int f_te = gd.FindBaryonFieldIndex(TotalEnergy);
+    const int f_ge = gd.FindBaryonFieldIndex(InternalEnergy);
+    const int f_vx = gd.FindBaryonFieldIndex(Velocity1);
+    const int f_vy = gd.FindBaryonFieldIndex(Velocity2);
+    const int f_vz = gd.FindBaryonFieldIndex(Velocity3);
+    const int f_hi = gd.FindBaryonFieldIndex(HIDensity);
+    const int f_hii = gd.FindBaryonFieldIndex(HIIDensity);
+    const int f_hei = gd.FindBaryonFieldIndex(HeIDensity);
+    const int f_heii = gd.FindBaryonFieldIndex(HeIIDensity);
+    const int f_heiii = gd.FindBaryonFieldIndex(HeIIIDensity);
+    const int f_hm = gd.FindBaryonFieldIndex(HMDensity);
+    const int f_h2i = gd.FindBaryonFieldIndex(H2IDensity);
+    const int f_h2ii = gd.FindBaryonFieldIndex(H2IIDensity);
+    const int f_de = gd.FindBaryonFieldIndex(ElectronDensity);
+    const int f_z = gd.FindBaryonFieldIndex(Metallicity);
+
+    auto fill_cell = [&](int idx, Real rho_v) {
+      gd.AccessBaryonField(f_d)[idx] = rho_v;
+      gd.AccessBaryonField(f_te)[idx] = Real(0.1);
+      gd.AccessBaryonField(f_ge)[idx] = Real(0.1);
+      gd.AccessBaryonField(f_vx)[idx] = Real(0.0);
+      gd.AccessBaryonField(f_vy)[idx] = Real(0.0);
+      gd.AccessBaryonField(f_vz)[idx] = Real(0.0);
+      gd.AccessBaryonField(f_hi)[idx] = static_cast<Real>(0.76 - h2_frac) * rho_v;
+      gd.AccessBaryonField(f_hii)[idx] = Real(1.0e-6) * rho_v;
+      gd.AccessBaryonField(f_hei)[idx] = Real(0.24) * rho_v;
+      gd.AccessBaryonField(f_heii)[idx] = Real(1.0e-6) * rho_v;
+      gd.AccessBaryonField(f_heiii)[idx] = Real(1.0e-7) * rho_v;
+      gd.AccessBaryonField(f_hm)[idx] = Real(0.0);
+      gd.AccessBaryonField(f_h2i)[idx] = static_cast<Real>(h2_frac) * rho_v;
+      gd.AccessBaryonField(f_h2ii)[idx] = Real(0.0);
+      gd.AccessBaryonField(f_de)[idx] = Real(1.0e-6) * rho_v;
+      gd.AccessBaryonField(f_z)[idx] = Real(1.0e-12) * rho_v;
+    };
+
+    const int sz = gd.GetGridSize();
+    for (int c = 0; c < sz; ++c) {
+      fill_cell(c, rho_bg);
+    }
+    const int center = (5 * dims[1] + 5) * dims[0] + 5;
+    fill_cell(center, rho_center);
+
+    auto sum_active_gas_msun = [&]() -> double {
+      double tot = 0.0;
+      const Real *rho = gd.AccessBaryonField(f_d);
+      for (int k = gd.GetGridStartIndex(2); k <= gd.GetGridEndIndex(2); ++k) {
+        for (int j = gd.GetGridStartIndex(1); j <= gd.GetGridEndIndex(1); ++j) {
+          for (int i = gd.GetGridStartIndex(0); i <= gd.GetGridEndIndex(0); ++i) {
+            tot += static_cast<double>(rho[(k * dims[1] + j) * dims[0] + i]) * cell_to_msun;
+          }
+        }
+      }
+      return tot;
+    };
+
+    const double gas_before = sum_active_gas_msun();
+    std::vector<Real> temp(static_cast<std::size_t>(sz), Real(50.0));
+    std::vector<Real> dm(static_cast<std::size_t>(sz), Real(0.0));
+    LevelCycleCount[0] = 7;
+
+    grid tg;
+    tg.AllocateNewParticles(256);
+    created_out = 0;
+    check(enzo::star::RunIndividualStarMakerOnGrid(gd, dm.data(), temp.data(), Real(0.5), 256,
+                                                   created_out, tg, false, 0) == SUCCESS,
+          "RunIndividualStarMakerOnGrid succeeds for Pop III gate/IMF test");
+    const double gas_after = sum_active_gas_msun();
+    masses_out.clear();
+    ptypes_out.clear();
+    double sum_star_msun = 0.0;
+    for (int p = 0; p < created_out; ++p) {
+      const double m_p = static_cast<double>(tg.GetParticleAttributeAt(3, p));
+      masses_out.push_back(m_p);
+      ptypes_out.push_back(tg.GetParticleTypeAt(p));
+      sum_star_msun += m_p;
+    }
+    rel_mass_err_out =
+        std::fabs((gas_after + sum_star_msun) - gas_before) / std::max(gas_before, 1.0);
+    chem_tbl.clear();
+  };
+
+  // Sub-check A: 400 Msun stencil (max_convertible = 200 < 300 Msun) must form 0 stars.
+  int n_a = -1;
+  std::vector<double> m_a;
+  std::vector<int> t_a;
+  double err_a = 0.0;
+  run_case(400.0, 1.0e-2, n_a, m_a, t_a, err_a);
+  check(n_a == 0,
+        "AEOS Pop III gate rejects 400 Msun stencil (< 600 Msun) even with "
+        "PopIIIInitialMassFunction=0");
+
+  // Sub-check B: 1500 Msun stencil with low H2 (1e-5 <= 5e-4) must form 0 stars.
+  int n_b = -1;
+  std::vector<double> m_b;
+  std::vector<int> t_b;
+  double err_b = 0.0;
+  run_case(1500.0, 1.0e-5, n_b, m_b, t_b, err_b);
+  check(n_b == 0, "AEOS Pop III H2 gate rejects 1500 Msun metal-free stencil when f_H2 <= 5e-4");
+
+  // Sub-check C: 1500 Msun H2-rich stencil samples continuous Pop III IMF in [1, 300] Msun.
+  int n_c = -1;
+  std::vector<double> m_c;
+  std::vector<int> t_c;
+  double err_c = 0.0;
+  run_case(1500.0, 1.0e-2, n_c, m_c, t_c, err_c);
+  bool all_pop3_type = (n_c >= 1);
+  bool all_in_range = (n_c >= 1);
+  bool any_non_fixed_20 = false;
+  for (int p = 0; p < n_c; ++p) {
+    if (t_c[static_cast<std::size_t>(p)] != -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
+      all_pop3_type = false;
+    }
+    const double mp = m_c[static_cast<std::size_t>(p)];
+    if (mp < 1.0 || mp > 300.0) {
+      all_in_range = false;
+    }
+    if (std::fabs(mp - 20.0) > 1.0e-3) {
+      any_non_fixed_20 = true;
+    }
+  }
+  check(n_c >= 1 && all_pop3_type,
+        "AEOS Pop III forms -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII stars above 600 Msun gate");
+  check(all_in_range && any_non_fixed_20,
+        "AEOS Pop III samples continuous IMF in [1, 300] Msun (not fixed 20 Msun) with "
+        "PopIIIInitialMassFunction=0");
+  check(err_c < ((sizeof(Real) == 4) ? 2.0e-4 : 1.0e-10),
+        "Exact gas-to-star mass conservation in AEOS Pop III formation");
+
+  // Restore defaults so subsequent tests start clean.
+  SetDefaultGlobalValues(meta);
+  chem_cfg.clear();
+  params.reset_defaults();
+  enzo::star::PrimaryImfTable().clear();
+  enzo::star::PopIIIImfTable().clear();
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -2103,6 +2326,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_individual_star_maker_on_grid();
   test_wd_mass_conservation_and_maker_rng_decorrelation();
   test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine();
+  test_pop3_imf_gate_without_legacy_flag();
 
   int global_failures = g_failures;
 #ifdef USE_MPI

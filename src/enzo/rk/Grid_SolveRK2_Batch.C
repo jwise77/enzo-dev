@@ -41,6 +41,7 @@
 #include "EnzoEOS.h"
 #include "EnzoGridContext.h"
 #include "EnzoHydroStageCommon.h"
+#include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
@@ -603,7 +604,8 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
   }
 
   // Bind transient SSP-RK(5,4) low-storage accumulator slabs across stages 2..4.
-  if (sp.time_stepping == 4 && sp.stage >= 2) {
+  // Skip on final-stage fallback because rk_fallback_stage_weights(4, 4) does not read u_acc.
+  if (sp.time_stepping == 4 && sp.stage >= 2 && !(sp.fallback > 0 && sp.stage == sp.final_stage)) {
     const std::size_t u_acc_elems =
         static_cast<std::size_t>(sp.eq.ntotal) * static_cast<std::size_t>(gd.active_size);
     const int b_acc_elems[3] = {is_mhd_ct ? gd.mag_size[0] : 0, is_mhd_ct ? gd.mag_size[1] : 0,
@@ -3991,6 +3993,21 @@ inline void ct_restore_old_mag_and_zero_elec(grid *g, bool on_device) {
   }
 }
 
+// Reverts a single grid's baryon fields, staggered CT magnetic/electric fields, dense-output
+// slopes, and AMR subgrid flux registers back to their pre-step (t^n) state prior to a
+// zero-order LLF fallback retry. Shared across CPU, GPU, and synchronized CT component retries.
+inline void revert_grid_for_rk_fallback(grid *g, bool is_mhd_ct, bool on_device, int nsub,
+                                        fluxes *const *sf) {
+  g->InvalidateDenseOutputSlopes();
+  g->CopyOldBaryonFieldToBaryonField();
+  if (is_mhd_ct) {
+    ct_restore_old_mag_and_zero_elec(g, on_device);
+  }
+  if (sf != nullptr && nsub > 0) {
+    g->ZeroFluxes(const_cast<fluxes **>(sf), nsub);
+  }
+}
+
 ENZO_BEGIN_DECLARE_TARGET
 // Populates one padded CT face-EMF entry (f_a, p_t1, p_t2) along `axis` by reading active
 // faces straight from `d_flux` or evaluating the thin transverse halo strip directly via
@@ -5263,8 +5280,8 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
 // Residency: releases `sess` on completion of `kFull`/`kBoundaryAndUpdate` or on any error.
 int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
                      int ngrids, int level, int stage, int fallback, RkRegionMode mode,
-                     std::uint8_t *dep_tok, RkOverlapSession *session_ptr,
-                     int recon_override = -1) {
+                     std::uint8_t *dep_tok, RkOverlapSession *session_ptr, int recon_override = -1,
+                     int *out_grid_fail = nullptr) {
   // Step 1: Prepare a new GPU session unless resuming an active async overlap session.
   RkOverlapSession local_sess;
   RkOverlapSession &sess = (session_ptr != nullptr) ? *session_ptr : local_sess;
@@ -5732,11 +5749,21 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
   // Step 4: Update primitive variables on GPU and download per-grid atomic failure latches.
   launch_gpu_rk_update_and_check(sess, &any_fail, grid_fail.data());
 
-  // Step 5: On failure outside fallback, revert only failing grids D2D and retry with LLF.
+  // Step 5: On failure outside fallback, either report deferred failure flags to caller or
+  // revert only failing grids D2D and retry with LLF.
   if (any_fail != 0) {
     if (fallback > 0) {
       sess.release();
       return FAIL;
+    }
+    if (out_grid_fail != nullptr) {
+      for (int gi = 0; gi < sess.num_grids; ++gi) {
+        if (grid_fail[gi] != 0) {
+          out_grid_fail[gi] = 1;
+        }
+      }
+      sess.release();
+      return SUCCESS;
     }
     /* Zero-order LLF fallback on failed grid(s) only (device-resident D2D restore). */
     std::vector<grid *> fb_grids;
@@ -5747,17 +5774,13 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
         continue;
       }
       grid *g = grids[gi];
-      g->InvalidateDenseOutputSlopes();
-      g->CopyOldBaryonFieldToBaryonField();
-      if (sess.stage_params.is_mhd_ct != 0) {
-        ct_restore_old_mag_and_zero_elec(g, /*on_device=*/true);
-      }
-      if (nsub_arr != nullptr && sflux_arr != nullptr) {
-        g->ZeroFluxes(const_cast<fluxes **>(sflux_arr[gi]), nsub_arr[gi]);
-      }
+      const int nsub_g = (nsub_arr != nullptr) ? nsub_arr[gi] : 0;
+      fluxes *const *sf_g = (sflux_arr != nullptr) ? sflux_arr[gi] : nullptr;
+      revert_grid_for_rk_fallback(g, sess.stage_params.is_mhd_ct != 0, /*on_device=*/true, nsub_g,
+                                  sf_g);
       fb_grids.push_back(g);
-      fb_nsub.push_back((nsub_arr != nullptr) ? nsub_arr[gi] : 0);
-      fb_sflux.push_back((sflux_arr != nullptr) ? sflux_arr[gi] : nullptr);
+      fb_nsub.push_back(nsub_g);
+      fb_sflux.push_back(sf_g);
     }
     sess.release();
     if (!fb_grids.empty()) {
@@ -5779,14 +5802,7 @@ int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStagePa
                                int stage, int level, int nsub, fluxes *const *sf) {
   if (run_single_grid_cpu(g, sp, level, nsub, sf) == FAIL) {
     enzo::print(stderr, "SolveRK2_Batch (stage={}): Falling back to zero order\n", stage);
-    g->InvalidateDenseOutputSlopes();
-    g->CopyOldBaryonFieldToBaryonField();
-    if (sp.is_mhd_ct != 0) {
-      ct_restore_old_mag_and_zero_elec(g, /*on_device=*/false);
-    }
-    if (sf != nullptr && nsub > 0) {
-      g->ZeroFluxes(const_cast<fluxes **>(sf), nsub);
-    }
+    revert_grid_for_rk_fallback(g, sp.is_mhd_ct != 0, /*on_device=*/false, nsub, sf);
     if (run_single_grid_cpu(g, sp_fb, level, nsub, sf) == FAIL) {
       enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
       return FAIL;
@@ -5799,7 +5815,51 @@ int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStagePa
 
 }  // namespace enzo::rk
 
-// Public batched entry point for HD_RK and MHD_RK time integration (stages 0 and 1).
+// Releases transient SSP-RK(5,4) accumulator slabs and refreshes CurrentMaximumDensity once
+// after the final RK stage completes (invoked directly by kInternal or after synchronized CT
+// fallback consensus by deferred callers).
+void grid::FinalizeRK2_BatchStage(grid *const grids[], int num_grids, int stage) {
+  if (num_grids <= 0 || grids == nullptr) {
+    return;
+  }
+  const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  if (stage != final_stage) {
+    return;
+  }
+  std::vector<grid *> loc_grids;
+  loc_grids.reserve(static_cast<std::size_t>(num_grids));
+  for (int i = 0; i < num_grids; ++i) {
+    grid *g = grids[i];
+    if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+        g->ReturnNumberOfBaryonFields() == 0) {
+      continue;
+    }
+    loc_grids.push_back(g);
+  }
+  if (loc_grids.empty()) {
+    return;
+  }
+  const int nloc = static_cast<int>(loc_grids.size());
+  if (TimeStepping == 4) {
+    for (int i = 0; i < nloc; ++i) {
+      loc_grids[i]->ReleaseRk4Accumulator();
+    }
+  }
+  const bool is_mhd_ct = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+  const bool is_mhd = (HydroMethod == MHD_RK) || is_mhd_ct;
+  [[maybe_unused]] const bool force_cpu =
+      (UseSGSModel != 0) || (is_mhd && !is_mhd_ct && UseMagneticSupernovaFeedback != 0) ||
+      (is_mhd && !is_mhd_ct && stage == final_stage && StellarWindFeedback != 0);
+  const bool run_on_gpu =
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::target::gpu_active() && !force_cpu;
+#else
+      false;
+#endif
+  enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc, run_on_gpu);
+}
+
+// Public batched entry point for HD_RK and MHD_RK time integration (stages 0..final_stage).
 //
 // Execution routing & bucketing: groups rank-local active baryon grids by effective
 // `LocalReconstructionOrder` (heterogeneous orders require `RkRegionMode::kFull`). When GPU
@@ -5808,31 +5868,53 @@ int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStagePa
 // floor). Otherwise runs CPU grids via outer grid-level OpenMP (when b_count >= max_nt or
 // small grids) or intra-grid fused OpenMP, guarded against escaping C++ exceptions.
 //
+// Synchronized CT fallback: under staggered MHD-CT with multiple grids, positivity fallback
+// must revert and retry entire touching sibling components together so shared-edge EMFs remain
+// single-valued across subgrid and MPI seams. Default `kInternal` mode synchronizes touching
+// non-periodic sibling seams locally (`meta = nullptr`); periodic and multi-rank CT levels must
+// use `LevelPipeline::AdvanceLevelRK2Stage` (or explicit `kDefer` + `ExpandTouchingGridMask`
+// with `MetaData` + `kRevertAndRetry` + `FinalizeRK2_BatchStage`).
+//
 // Algorithm steps:
 //   Step 1: Filter rank-local grids with baryon fields and detect heterogeneous recon orders.
-//   Step 2: Define bucket dispatcher covering VRAM-budgeted GPU and OpenMP CPU paths.
-//   Step 3: Execute single uniform bucket or loop over the 7 reconstruction-order buckets.
-//   Step 4: Refresh global CurrentMaximumDensity once when `final_stage` completes.
+//   Step 2: Handle synchronized CT fallback routing (`kInternal` multi-grid, `kRevertAndRetry`).
+//   Step 3: Define bucket dispatcher covering VRAM-budgeted GPU and OpenMP CPU paths.
+//   Step 4: Execute single uniform bucket or loop over the 7 reconstruction-order buckets.
+//   Step 5: Run `FinalizeRK2_BatchStage` on `kInternal` completion (deferred callers invoke it
+//           once after fallback consensus so discarded nominal states never poison diagnostics).
 //
 // MPI/OpenMP invariants: processes only `MyProcessorNumber` grids; `ParallelExceptionGuard`
 // marshals exceptions out of OpenMP parallel regions before reporting failure.
 int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                          const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
-                         [[maybe_unused]] int region_mode, [[maybe_unused]] std::uint8_t *dep_tok,
-                         [[maybe_unused]] void *session_void) {
+                         int region_mode, [[maybe_unused]] std::uint8_t *dep_tok,
+                         [[maybe_unused]] void *session_void, int fallback_mode,
+                         int *failed_flags) {
+  const auto fb_mode = static_cast<enzo::rk::RkFallbackMode>(fallback_mode);
+  const auto mode = static_cast<enzo::rk::RkRegionMode>(region_mode);
+  if (fb_mode == enzo::rk::RkFallbackMode::kDefer && failed_flags == nullptr) {
+    ENZO_FAIL("SolveRK2_Batch: RkFallbackMode::kDefer requires non-null failed_flags.\n");
+  }
+  if (fb_mode != enzo::rk::RkFallbackMode::kInternal && mode != enzo::rk::RkRegionMode::kFull) {
+    ENZO_FAIL("SolveRK2_Batch: kDefer/kRevertAndRetry require RkRegionMode::kFull.\n");
+  }
+  if (fb_mode == enzo::rk::RkFallbackMode::kDefer && num_grids > 0) {
+    std::memset(failed_flags, 0, static_cast<std::size_t>(num_grids) * sizeof(int));
+  }
   if (num_grids <= 0 || grids == nullptr) {
     return SUCCESS;
   }
-  [[maybe_unused]] const auto mode = static_cast<enzo::rk::RkRegionMode>(region_mode);
   [[maybe_unused]] auto *session_ptr = static_cast<enzo::rk::RkOverlapSession *>(session_void);
 
-  // Step 1: Gather rank-local active baryon grids.
+  // Step 1: Gather rank-local active baryon grids and track caller indices.
   std::vector<grid *> loc_grids;
   std::vector<int> loc_nsub;
   std::vector<fluxes *const *> loc_sflux;
+  std::vector<int> loc_orig_idx;
   loc_grids.reserve(static_cast<std::size_t>(num_grids));
   loc_nsub.reserve(static_cast<std::size_t>(num_grids));
   loc_sflux.reserve(static_cast<std::size_t>(num_grids));
+  loc_orig_idx.reserve(static_cast<std::size_t>(num_grids));
   for (int i = 0; i < num_grids; ++i) {
     grid *g = grids[i];
     if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
@@ -5842,40 +5924,111 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     loc_grids.push_back(g);
     loc_nsub.push_back((num_subgrids != nullptr) ? num_subgrids[i] : 0);
     loc_sflux.push_back((subgrid_fluxes != nullptr) ? subgrid_fluxes[i] : nullptr);
+    loc_orig_idx.push_back(i);
   }
   if (loc_grids.empty()) {
     return SUCCESS;
   }
 
-  /* Check if local grids use heterogeneous per-patch reconstruction orders (PR 6B buckets). */
   const int nloc_all = static_cast<int>(loc_grids.size());
-  const int first_recon = enzo::hp::recon_method_for_order(
-      loc_grids[0]->GetLocalReconstructionOrder(), ReconstructionMethod, HPParams);
-  bool mixed_orders = false;
-  for (int i = 1; i < nloc_all; ++i) {
-    if (enzo::hp::recon_method_for_order(loc_grids[i]->GetLocalReconstructionOrder(),
-                                         ReconstructionMethod, HPParams) != first_recon) {
-      mixed_orders = true;
-      break;
-    }
-  }
-  const int single_recon_override = first_recon;
-
   const bool is_mhd_ct = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
   const bool is_mhd = (HydroMethod == MHD_RK) || is_mhd_ct;
   const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
   [[maybe_unused]] const bool force_cpu =
       (UseSGSModel != 0) || (is_mhd && !is_mhd_ct && UseMagneticSupernovaFeedback != 0) ||
       (is_mhd && !is_mhd_ct && stage == final_stage && StellarWindFeedback != 0);
-
-  // Step 2: Dispatch one homogeneous reconstruction bucket across GPU sub-batches or CPU OMP.
-  auto dispatch_bucket = [&](grid *const *b_grids, const int *b_nsub, fluxes *const *const *b_sflux,
-                             int b_count, int b_recon) -> int {
+  const bool run_on_gpu =
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-    if (enzo::target::gpu_active() && !force_cpu) {
+      enzo::target::gpu_active() && !force_cpu;
+#else
+      false;
+#endif
+
+  // Step 2: Synchronize touching CT sibling components automatically for direct multi-grid
+  // callers using default kInternal mode.
+  if (fb_mode == enzo::rk::RkFallbackMode::kInternal && is_mhd_ct && nloc_all > 1) {
+    std::vector<int> local_fail(static_cast<std::size_t>(nloc_all), 0);
+    const int nom_rc =
+        grid::SolveRK2_Batch(loc_grids.data(), nloc_all, stage, level, loc_nsub.data(),
+                             loc_sflux.data(), region_mode, dep_tok, session_void,
+                             static_cast<int>(enzo::rk::RkFallbackMode::kDefer), local_fail.data());
+    if (nom_rc == FAIL) {
+      return FAIL;
+    }
+    bool any_failed = false;
+    for (int f : local_fail) {
+      if (f != 0) {
+        any_failed = true;
+        break;
+      }
+    }
+    if (!any_failed) {
+      grid::FinalizeRK2_BatchStage(loc_grids.data(), nloc_all, stage);
+      return SUCCESS;
+    }
+    enzo::amr::ExpandTouchingGridMask(loc_grids.data(), nloc_all, /*meta=*/nullptr,
+                                      local_fail.data());
+    std::vector<grid *> fb_grids;
+    std::vector<int> fb_nsub;
+    std::vector<fluxes *const *> fb_sflux;
+    for (int i = 0; i < nloc_all; ++i) {
+      if (local_fail[static_cast<std::size_t>(i)] != 0) {
+        fb_grids.push_back(loc_grids[static_cast<std::size_t>(i)]);
+        fb_nsub.push_back(loc_nsub[static_cast<std::size_t>(i)]);
+        fb_sflux.push_back(loc_sflux[static_cast<std::size_t>(i)]);
+      }
+    }
+    enzo::print(stderr,
+                "SolveRK2_Batch (stage={}): Falling back to zero order ({} grid(s) in CT "
+                "component)\n",
+                stage, fb_grids.size());
+    const int fb_rc = grid::SolveRK2_Batch(
+        fb_grids.data(), static_cast<int>(fb_grids.size()), stage, level, fb_nsub.data(),
+        fb_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr,
+        static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry), nullptr);
+    if (fb_rc == SUCCESS) {
+      grid::FinalizeRK2_BatchStage(loc_grids.data(), nloc_all, stage);
+    }
+    return fb_rc;
+  }
+
+  // Revert every grid in the batch back to t^n before forced zero-order LLF fallback retry.
+  if (fb_mode == enzo::rk::RkFallbackMode::kRevertAndRetry) {
+    for (int i = 0; i < nloc_all; ++i) {
+      enzo::rk::revert_grid_for_rk_fallback(loc_grids[static_cast<std::size_t>(i)], is_mhd_ct,
+                                            run_on_gpu, loc_nsub[static_cast<std::size_t>(i)],
+                                            loc_sflux[static_cast<std::size_t>(i)]);
+    }
+  }
+
+  /* Check if local grids use heterogeneous per-patch reconstruction orders (PR 6B buckets). */
+  const bool forced_fallback = (fb_mode == enzo::rk::RkFallbackMode::kRevertAndRetry);
+  const int first_recon = forced_fallback ? ZERO
+                                          : enzo::hp::recon_method_for_order(
+                                                loc_grids[0]->GetLocalReconstructionOrder(),
+                                                ReconstructionMethod, HPParams);
+  bool mixed_orders = false;
+  if (!forced_fallback) {
+    for (int i = 1; i < nloc_all; ++i) {
+      if (enzo::hp::recon_method_for_order(loc_grids[i]->GetLocalReconstructionOrder(),
+                                           ReconstructionMethod, HPParams) != first_recon) {
+        mixed_orders = true;
+        break;
+      }
+    }
+  }
+  const int single_recon_override = first_recon;
+
+  // Step 3: Dispatch one homogeneous reconstruction bucket across GPU sub-batches or CPU OMP.
+  auto dispatch_bucket = [&](grid *const *b_grids, const int *b_nsub, fluxes *const *const *b_sflux,
+                             const int *b_orig, int b_count, int b_recon) -> int {
+    const int fb_flag = forced_fallback ? 1 : 0;
+    const bool defer_fb = (fb_mode == enzo::rk::RkFallbackMode::kDefer);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (run_on_gpu) {
       if (mode != enzo::rk::RkRegionMode::kFull) {
-        return enzo::rk::run_gpu_subbatch(b_grids, b_nsub, b_sflux, b_count, level, stage,
-                                          /*fallback=*/0, mode, dep_tok, session_ptr, b_recon);
+        return enzo::rk::run_gpu_subbatch(b_grids, b_nsub, b_sflux, b_count, level, stage, fb_flag,
+                                          mode, dep_tok, session_ptr, b_recon);
       }
       std::size_t free_b = 0, total_b = 0;
       std::size_t budget_b = std::size_t(512) * 1024u * 1024u;
@@ -5901,11 +6054,28 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
           used_b += est_b;
           ++end;
         }
+        const int sub_n = end - start;
+        std::vector<int> sub_fail;
+        int *sub_fail_ptr = nullptr;
+        if (defer_fb) {
+          sub_fail.assign(static_cast<std::size_t>(sub_n), 0);
+          sub_fail_ptr = sub_fail.data();
+        }
         const int rc = enzo::rk::run_gpu_subbatch(
-            b_grids + start, b_nsub + start, b_sflux + start, end - start, level, stage,
-            /*fallback=*/0, enzo::rk::RkRegionMode::kFull, nullptr, nullptr, b_recon);
+            b_grids + start, b_nsub + start, b_sflux + start, sub_n, level, stage, fb_flag,
+            enzo::rk::RkRegionMode::kFull, nullptr, nullptr, b_recon, sub_fail_ptr);
         if (rc == FAIL) {
+          if (forced_fallback) {
+            enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
+          }
           return FAIL;
+        }
+        if (defer_fb && failed_flags != nullptr && b_orig != nullptr) {
+          for (int k = 0; k < sub_n; ++k) {
+            if (sub_fail[static_cast<std::size_t>(k)] != 0) {
+              failed_flags[b_orig[start + k]] = 1;
+            }
+          }
         }
         start = end;
       }
@@ -5916,7 +6086,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
     const FLOAT ref_time = b_grids[0]->ReturnTime() + stage_when * b_grids[0]->ReturnTimeStep();
     const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(
-        stage, level, /*fallback=*/0, ref_time, b_grids[0]->PPMDiffusionParameter,
+        stage, level, /*fallback=*/fb_flag, ref_time, b_grids[0]->PPMDiffusionParameter,
         b_grids[0]->PPMFlatteningParameter, b_grids[0]->PPMSteepeningParameter, b_recon);
     const enzo::rk::RkStageParams sp_fb = enzo::rk::build_stage_params(
         stage, level, /*fallback=*/1, ref_time, b_grids[0]->PPMDiffusionParameter,
@@ -5934,8 +6104,23 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
 #endif
     for (int gi = 0; gi < b_count; ++gi) {
       exc_guard.run([&]() -> int {
-        const int rc = enzo::rk::run_cpu_grid_with_fallback(b_grids[gi], sp, sp_fb, stage, level,
-                                                            b_nsub[gi], b_sflux[gi]);
+        int rc = SUCCESS;
+        if (defer_fb) {
+          if (enzo::rk::run_single_grid_cpu(b_grids[gi], sp, level, b_nsub[gi], b_sflux[gi]) ==
+              FAIL) {
+            if (failed_flags != nullptr && b_orig != nullptr) {
+              failed_flags[b_orig[gi]] = 1;
+            }
+          }
+        } else if (forced_fallback) {
+          rc = enzo::rk::run_single_grid_cpu(b_grids[gi], sp_fb, level, b_nsub[gi], b_sflux[gi]);
+          if (rc == FAIL) {
+            enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
+          }
+        } else {
+          rc = enzo::rk::run_cpu_grid_with_fallback(b_grids[gi], sp, sp_fb, stage, level,
+                                                    b_nsub[gi], b_sflux[gi]);
+        }
         if (rc == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -5951,15 +6136,15 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     return (any_cpu_fail != 0) ? FAIL : SUCCESS;
   };
 
-  // Step 3: Route uniform batch directly or partition mixed-order patches into 7 buckets.
+  // Step 4: Route uniform batch directly or partition mixed-order patches into 7 buckets.
   if (mixed_orders && mode != enzo::rk::RkRegionMode::kFull) {
     ENZO_FAIL(
         "SolveRK2_Batch: mixed LocalReconstructionOrder is only supported with "
         "RkRegionMode::kFull.\n");
   }
   if (!mixed_orders) {
-    const int rc = dispatch_bucket(loc_grids.data(), loc_nsub.data(), loc_sflux.data(), nloc_all,
-                                   single_recon_override);
+    const int rc = dispatch_bucket(loc_grids.data(), loc_nsub.data(), loc_sflux.data(),
+                                   loc_orig_idx.data(), nloc_all, single_recon_override);
     if (rc == FAIL) {
       return FAIL;
     }
@@ -5969,20 +6154,23 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     std::vector<grid *> bg;
     std::vector<int> bn;
     std::vector<fluxes *const *> bf;
+    std::vector<int> bo;
     for (int b_recon : kReconBuckets) {
       bg.clear();
       bn.clear();
       bf.clear();
+      bo.clear();
       for (int i = 0; i < nloc_all; ++i) {
         if (enzo::hp::recon_method_for_order(loc_grids[i]->GetLocalReconstructionOrder(),
                                              ReconstructionMethod, HPParams) == b_recon) {
           bg.push_back(loc_grids[i]);
           bn.push_back(loc_nsub[i]);
           bf.push_back(loc_sflux[i]);
+          bo.push_back(loc_orig_idx[i]);
         }
       }
       if (!bg.empty()) {
-        if (dispatch_bucket(bg.data(), bn.data(), bf.data(), static_cast<int>(bg.size()),
+        if (dispatch_bucket(bg.data(), bn.data(), bf.data(), bo.data(), static_cast<int>(bg.size()),
                             b_recon) == FAIL) {
           return FAIL;
         }
@@ -5990,21 +6178,11 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     }
   }
 
-  // Step 4: Refresh density-trigger diagnostics once after completing the final RK stage.
-  const bool ran_gpu =
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-      enzo::target::gpu_active() && !force_cpu;
-#else
-      false;
-#endif
-  if (stage == final_stage && (mode == enzo::rk::RkRegionMode::kFull ||
-                               mode == enzo::rk::RkRegionMode::kBoundaryAndUpdate)) {
-    if (TimeStepping == 4) {
-      for (int i = 0; i < nloc_all; ++i) {
-        loc_grids[i]->ReleaseRk4Accumulator();
-      }
-    }
-    enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc_all, ran_gpu);
+  // Step 5: Refresh density-trigger diagnostics once after completing the final RK stage.
+  if (fb_mode == enzo::rk::RkFallbackMode::kInternal &&
+      (mode == enzo::rk::RkRegionMode::kFull ||
+       mode == enzo::rk::RkRegionMode::kBoundaryAndUpdate)) {
+    grid::FinalizeRK2_BatchStage(loc_grids.data(), nloc_all, stage);
   }
   return SUCCESS;
 }

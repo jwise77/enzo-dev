@@ -36,7 +36,14 @@ class ProtoSubgrid;
 
 namespace enzo::amr {
 struct LevelFlaggingAndNestingPlan;
+
+bool GridBoxesTouchOrOverlap(grid *a, grid *b, int rank, const TopGridData *meta) noexcept;
+void ExpandTouchingGridMask(grid *const *grids, int num_grids, const TopGridData *meta, int *mask);
 }  // namespace enzo::amr
+
+int ComputeHPOrderAndCTConsensusForLevel(grid *const *grids, int num_grids,
+                                         const TopGridData *MetaData,
+                                         LevelHierarchyEntry *fine_level = nullptr);
 
 namespace enzo::level {
 

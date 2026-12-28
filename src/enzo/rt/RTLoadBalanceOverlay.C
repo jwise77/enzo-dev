@@ -1065,16 +1065,19 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   }
 
   Real dom_w[3] = {Real(1), Real(1), Real(1)};
+  Coord dom_w_coord[3] = {Coord(1), Coord(1), Coord(1)};
   for (int d = 0; d < 3; ++d) {
-    dom_w[d] = static_cast<Real>(DomainRightEdge[d] - DomainLeftEdge[d]);
+    dom_w_coord[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+    dom_w[d] = static_cast<Real>(dom_w_coord[d]);
   }
+  const Coord max_ray_len_code =
+      enzo_rt::ComputeMaxRayLengthCode(RadiativeTransferRayMaximumLength, dom_w_coord);
   std::vector<double> pred_segs;
-  EstimatePredictedRaySegments(geoms.data(), total_grids_, prior_segs.data(), prior_rad.data(),
-                               all_priors.empty() ? nullptr : all_priors.data(),
-                               static_cast<int>(all_priors.size()),
-                               RadiativeTransferInitialHEALPixLevel, RadiativeTransferRaysPerCell,
-                               static_cast<Coord>(RadiativeTransferRayMaximumLength), dom_w,
-                               RadiativeTransferPeriodicBoundary != FALSE, pred_segs);
+  EstimatePredictedRaySegments(
+      geoms.data(), total_grids_, prior_segs.data(), prior_rad.data(),
+      all_priors.empty() ? nullptr : all_priors.data(), static_cast<int>(all_priors.size()),
+      RadiativeTransferInitialHEALPixLevel, RadiativeTransferRaysPerCell, max_ray_len_code, dom_w,
+      RadiativeTransferPeriodicBoundary != FALSE, pred_segs);
 
   const bool det_lb = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
   const bool gpu_on = enzo::target::gpu_active();

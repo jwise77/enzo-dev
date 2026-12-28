@@ -60,10 +60,52 @@ inline constexpr std::size_t kCachedHealpixEntries = 65532;  // sum_{l=0}^6 12*4
 inline constexpr enzo::Real kMinTauIfront = enzo::Real(0.1);
 inline constexpr enzo::Real kTauDeletePhoton = enzo::Real(10.0);
 inline constexpr enzo::Real kTauThickLimit = enzo::Real(20.0);
+// Minimum H2 self-shielding transmission factor f_sh(N_H2, b5) below which a shielded
+// Lyman-Werner ray is retired (WG11: N_H2 ~ 4.4e21 cm^-2; DB96: N_H2 = 1e22 cm^-2).
+inline constexpr enzo::Real kMinH2ShieldDelete = enzo::Real(1.0e-6);
 // Indexed by Moray photon type: {iHI, iHeI, iHeII, LW, IR, XRAYS} [eV]
 inline constexpr enzo::Real kEnergyThresholds[6] = {enzo::Real(13.6),  enzo::Real(24.6),
                                                     enzo::Real(54.4),  enzo::Real(11.2),
                                                     enzo::Real(0.755), enzo::Real(100.0)};
+
+// Convert RadiativeTransferRayMaximumLength (in domain-width box units) to code length.
+// Scaling by max_d (DomainRightEdge[d] - DomainLeftEdge[d]) preserves exact 1:1 behavior
+// for [0, 1]^3 domains while avoiding premature truncation in non-unit boxes.
+template <typename WidthT>
+ENZO_RT_INLINE enzo::Coord ComputeMaxRayLengthCode(enzo::Real ray_max_length_box_units,
+                                                   const WidthT domain_width[3]) noexcept {
+  const enzo::Coord w0 = static_cast<enzo::Coord>(domain_width[0]);
+  const enzo::Coord w1 = static_cast<enzo::Coord>(domain_width[1]);
+  const enzo::Coord w2 = static_cast<enzo::Coord>(domain_width[2]);
+  const enzo::Coord max_w = enzo::max(w0, enzo::max(w1, w2));
+  const enzo::Coord scale = (max_w > enzo::Coord(0.0)) ? max_w : enzo::Coord(1.0);
+  return static_cast<enzo::Coord>(ray_max_length_box_units) * scale;
+}
+
+// Return whether photon_type is subject to the recombination-calibrated MinimumPhotonFlux
+// deletion floor. Non-ionizing LW (3) and IR (4) bands are exempt so weak SMS/Pop III LW
+// and IR rays are not truncated by the dx^-2 HII-recombination floor in deep AMR patches.
+ENZO_RT_INLINE bool UsesMinimumPhotonFluxFloor(std::int32_t photon_type) noexcept {
+  return (photon_type != 3) && (photon_type != 4);
+}
+
+// Compute the column-density (cm^-2) or optical-depth retirement ceiling for a Moray ray
+// by photon_type. Continuum bands (HI/HeI/HeII/IR/XRAYS, and unshielded LW) retire at
+// tau = kTauDeletePhoton (e^-10 ~ 4.5e-5); dust FUV retires at 2 * kTauDeletePhoton;
+// shielded LW delegates retirement to f_sh < kMinH2ShieldDelete (returning 1e30 here).
+ENZO_RT_INLINE enzo::Real ComputeTauDeleteColumn(std::int32_t photon_type, double sigma_cm2,
+                                                 bool use_h2_shielding) noexcept {
+  if (photon_type == 8) {  // FUVPEHEATING (ColumnDensity tracks dust optical depth tau_FUV)
+    return enzo::Real(2.0) * kTauDeletePhoton;
+  }
+  if (photon_type == 3 && use_h2_shielding) {  // Shielded LW retires on f_sh < kMinH2ShieldDelete
+    return enzo::Real(1.0e30);
+  }
+  if ((photon_type >= 0 && photon_type <= 5) && sigma_cm2 > 0.0) {
+    return static_cast<enzo::Real>(static_cast<double>(kTauDeletePhoton) / sigma_cm2);
+  }
+  return enzo::Real(1.0e30);
+}
 
 ENZO_RT_INLINE constexpr std::int64_t HealpixNside(std::int32_t lvl) noexcept {
   return std::int64_t(1) << lvl;

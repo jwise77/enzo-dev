@@ -1306,6 +1306,326 @@ int main(int argc, char **argv) {
     EnabledActiveParticlesCount = saved_eap;
   }
 
+  // 10. Verify domain-width scaling of RadiativeTransferRayMaximumLength, per-band tau_delete
+  //     (continuum tau=10 for HI/HeI/HeII/XRAYS/IR and unshielded LW, WG11 f_sh < 1e-6 for
+  //     shielded LW), and MinimumPhotonFlux exemption for LW/IR on both CPU and GPU paths.
+  {
+    const enzo::Coord unit_w[3] = {enzo::Coord(1.0), enzo::Coord(1.0), enzo::Coord(1.0)};
+    const enzo::Coord big_w[3] = {enzo::Coord(24.0), enzo::Coord(24.0), enzo::Coord(24.0)};
+    const enzo::Coord rect_w[3] = {enzo::Coord(10.0), enzo::Coord(24.0), enzo::Coord(8.0)};
+    const enzo::Coord zero_w[3] = {enzo::Coord(0.0), enzo::Coord(0.0), enzo::Coord(0.0)};
+    const double rtol_len =
+        (sizeof(enzo::Real) == 4 || sizeof(enzo::Coord) == 4) ? 1.0e-5 : 1.0e-12;
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeMaxRayLengthCode(enzo::Real(1.7320508), unit_w)) -
+                      1.7320508) < rtol_len * 2.0);
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeMaxRayLengthCode(enzo::Real(1.7320508), big_w)) -
+                      1.7320508 * 24.0) < rtol_len * 48.0);
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeMaxRayLengthCode(enzo::Real(1.7320508), rect_w)) -
+                      1.7320508 * 24.0) < rtol_len * 48.0);
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeMaxRayLengthCode(enzo::Real(1.7320508), zero_w)) -
+                      1.7320508) < rtol_len * 2.0);
+
+    REQUIRE(enzo_rt::UsesMinimumPhotonFluxFloor(enzo_rt::kPhotonHI));
+    REQUIRE(enzo_rt::UsesMinimumPhotonFluxFloor(enzo_rt::kPhotonHeI));
+    REQUIRE(enzo_rt::UsesMinimumPhotonFluxFloor(enzo_rt::kPhotonHeII));
+    REQUIRE(enzo_rt::UsesMinimumPhotonFluxFloor(enzo_rt::kPhotonXRay));
+    REQUIRE(enzo_rt::UsesMinimumPhotonFluxFloor(enzo_rt::kPhotonFUV));
+    REQUIRE(!enzo_rt::UsesMinimumPhotonFluxFloor(enzo_rt::kPhotonLW));
+    REQUIRE(!enzo_rt::UsesMinimumPhotonFluxFloor(enzo_rt::kPhotonIR));
+
+    const double sig_hi = 6.3e-18;
+    const double sig_ir = static_cast<double>(enzo_rt::ComputeIRCrossSectionCGS(enzo::Real(2.0)));
+    REQUIRE(sig_ir > 3.0e-17 && sig_ir < 4.0e-17);
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeTauDeleteColumn(enzo_rt::kPhotonHI, sig_hi, false)) -
+                      10.0 / sig_hi) /
+                (10.0 / sig_hi) <
+            1.0e-5);
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeTauDeleteColumn(enzo_rt::kPhotonIR, sig_ir, false)) -
+                      10.0 / sig_ir) /
+                (10.0 / sig_ir) <
+            1.0e-5);
+    REQUIRE(enzo_rt::ComputeTauDeleteColumn(enzo_rt::kPhotonIR, 0.0, false) > enzo::Real(1.0e29));
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeTauDeleteColumn(enzo_rt::kPhotonLW, sigmaH2I_LW, false)) -
+                      10.0 / sigmaH2I_LW) /
+                (10.0 / sigmaH2I_LW) <
+            1.0e-5);
+    REQUIRE(enzo_rt::ComputeTauDeleteColumn(enzo_rt::kPhotonLW, sigmaH2I_LW, true) >
+            enzo::Real(1.0e29));
+    REQUIRE(std::fabs(static_cast<double>(
+                          enzo_rt::ComputeTauDeleteColumn(enzo_rt::kPhotonFUV, 0.0, false)) -
+                      20.0) < 1.0e-5);
+
+    // Live CPU + GPU RunMorayWavefrontStepDevice verification of:
+    //   (a) LW & IR exempt from MinimumPhotonFlux while HI still obeys it
+    //   (b) Shielded WG11 LW survives past 2.7e18 cm^-2 and retires at f_sh < kMinH2ShieldDelete
+    //   (c) IR accumulates N_H- and retires at tau_IR = 10
+    const bool use_dev = enzo::target::gpu_active();
+    enzo_rt::HealpixRayTable &ray_table = enzo_rt::HealpixRayTable::Instance();
+    ray_table.EnsureBuilt(enzo::Real(4.0));
+
+    // Pick the level-3 HEALPix pixel most closely aligned with +x.
+    std::int64_t best_ipix = 0;
+    double best_ux = -2.0;
+    for (std::int64_t p = 0; p < enzo_rt::HealpixNpix(3); ++p) {
+      enzo_rt::RayDirData rd_tmp;
+      ray_table.GetRayDir(3, p, rd_tmp);
+      if (static_cast<double>(rd_tmp.dir_vec[0]) > best_ux) {
+        best_ux = static_cast<double>(rd_tmp.dir_vec[0]);
+        best_ipix = p;
+      }
+    }
+    REQUIRE(best_ux > 0.99);
+
+    auto run_single_ray_case = [&](std::int32_t ray_type, enzo::Real ray_energy, double ray_xsec,
+                                   enzo::Real min_flux, enzo::Real hi_dens, enzo::Real h2i_dens,
+                                   enzo::Real hm_dens, int use_h2_shield, int h2_shield_type,
+                                   bool on_dev, int &out_max_i_hit, int &out_cells_hit) {
+      const int nx = 16, ny = 8, nz = 8;
+      const int ncells = nx * ny * nz;
+      const int nfields = 10;  // 0:dens, 1:HI, 2:H2I, 3:HM, 4:kphHI, 5:gamma, 6:kdissH2I, 7:kphHM,
+                               // 8:HeI, 9:HeII
+      std::vector<enzo::Real> slab(static_cast<std::size_t>(nfields) * ncells, enzo::Real(0.0));
+      std::vector<enzo::Real> temp_buf(static_cast<std::size_t>(ncells), enzo::Real(500.0));
+      for (int c = 0; c < ncells; ++c) {
+        slab[0 * ncells + c] = enzo::Real(1.0);
+        slab[1 * ncells + c] = hi_dens;
+        slab[2 * ncells + c] = h2i_dens;
+        slab[3 * ncells + c] = hm_dens;
+      }
+
+      const enzo::Coord dx_val = enzo::Coord(1.0);
+      enzo_rt::MorayStepParams prm{};
+      prm.LengthUnits = enzo::Coord(1.0e18);  // 1e18 cm per code length
+      prm.DensityUnits = enzo::Coord(mh);     // ConvertToProperNumberDensity = 1 cm^-3
+      prm.VelocityUnits = enzo::Coord(1.0e5);
+      prm.LightSpeed = enzo::Coord(1.0e6);
+      prm.c_inv = enzo::Coord(1.0e-6);
+      prm.ConvertToProperNumberDensity = enzo::Coord(1.0);
+      prm.PhotonTime = enzo::Coord(0.0);
+      prm.dtPhoton = enzo::Coord(1.0e-3);
+      prm.TransportEndTime = enzo::Coord(1.0);
+      prm.WalkEndTime = enzo::Coord(1.0);
+      prm.SplitWithinRadius = enzo::Coord(0.0);  // disable splitting for single-ray test
+      prm.DomainLeftEdge[0] = prm.DomainLeftEdge[1] = prm.DomainLeftEdge[2] = enzo::Coord(0.0);
+      prm.DomainRightEdge[0] = enzo::Coord(nx);
+      prm.DomainRightEdge[1] = enzo::Coord(ny);
+      prm.DomainRightEdge[2] = enzo::Coord(nz);
+      prm.DomainWidth[0] = enzo::Coord(nx);
+      prm.DomainWidth[1] = enzo::Coord(ny);
+      prm.DomainWidth[2] = enzo::Coord(nz);
+      prm.total_grids = 1;
+      prm.MultiSpecies = 2;
+      prm.RadiativeTransferHydrogenOnly = 0;
+      prm.RadiativeTransferAdaptiveTimestep = 1;
+      prm.RadiativeTransferUseH2Shielding = use_h2_shield;
+      prm.RadiativeTransferH2ShieldType = h2_shield_type;
+      prm.RadiativeTransferH2IIDiss = 0;
+      if (on_dev) {
+        prm.ray_table = enzo_rt::HealpixRayTableDeviceCache::Instance().EnsureOnDevice(
+            ray_table, enzo::Real(4.0));
+      } else {
+        prm.ray_table.entries = ray_table.entries_.data();
+        prm.ray_table.level_offset = ray_table.level_offset;
+        prm.ray_table.omega = ray_table.omega;
+        prm.ray_table.dtheta = ray_table.dtheta;
+        prm.ray_table.split_unit_factor = ray_table.split_unit_factor;
+      }
+
+      enzo_rt::RTDeviceGridCtx h_ctx{};
+      h_ctx.level = 0;
+      h_ctx.grid_num = 0;
+      h_ctx.proc = 0;
+      h_ctx.parent_fid = -1;
+      h_ctx.is_local = 1;
+      h_ctx.valid = 1;
+      h_ctx.size = ncells;
+      h_ctx.GridDimension[0] = nx;
+      h_ctx.GridDimension[1] = ny;
+      h_ctx.GridDimension[2] = nz;
+      h_ctx.GridStartIndex[0] = h_ctx.GridStartIndex[1] = h_ctx.GridStartIndex[2] = 0;
+      h_ctx.GridEndIndex[0] = nx - 1;
+      h_ctx.GridEndIndex[1] = ny - 1;
+      h_ctx.GridEndIndex[2] = nz - 1;
+      h_ctx.GridLeftEdge[0] = h_ctx.GridLeftEdge[1] = h_ctx.GridLeftEdge[2] = enzo::Coord(0.0);
+      h_ctx.GridRightEdge[0] = enzo::Coord(nx);
+      h_ctx.GridRightEdge[1] = enzo::Coord(ny);
+      h_ctx.GridRightEdge[2] = enzo::Coord(nz);
+      for (int d = 0; d < 3; ++d) {
+        h_ctx.dx[d] = dx_val;
+        h_ctx.inv_dx[d] = enzo::Coord(1.0);
+        h_ctx.dxhalf[d] = enzo::Coord(0.5);
+      }
+      h_ctx.offset[0] = 1;
+      h_ctx.offset[1] = nx;
+      h_ctx.offset[2] = nx * ny;
+      h_ctx.dx0 = enzo::Real(1.0);
+      h_ctx.dxhalf0 = enzo::Real(0.5);
+      h_ctx.Volume_inv = enzo::Coord(1.0);
+      h_ctx.Area_inv = enzo::Coord(1.0);
+      h_ctx.MinimumPhotonFlux = min_flux;
+      h_ctx.all_self_marker = 1;
+      h_ctx.field_stride = ncells;
+      h_ctx.f_dens = 0;
+      h_ctx.f_hi = 1;
+      h_ctx.f_h2i = 2;
+      h_ctx.f_hm = 3;
+      h_ctx.f_kph0 = 4;
+      h_ctx.f_gamma = 5;
+      h_ctx.f_kdissH2I = 6;
+      h_ctx.f_kphHM = 7;
+      h_ctx.f_hei = 8;
+      h_ctx.f_heii = 9;
+
+      PhotonPackageSoA q_in;
+      PhotonRaySlot ray{};
+      ray.Photons = enzo::Real(1.0e20);
+      ray.Radius = enzo::Coord(0.0);
+      ray.SourcePositionX = enzo::Coord(0.5);
+      ray.SourcePositionY = enzo::Coord(ny * 0.5);
+      ray.SourcePositionZ = enzo::Coord(nz * 0.5);
+      ray.ipix = best_ipix;
+      ray.level = 3;
+      ray.Type = ray_type;
+      ray.Energy = ray_energy;
+      ray.CrossSection = ray_xsec;
+      ray.ColumnDensity = enzo::Real(0.0);
+      ray.EmissionTimeInterval = enzo::Coord(1.0e-3);
+      ray.EmissionTime = enzo::Coord(0.0);
+      ray.CurrentTime = enzo::Coord(0.0);
+      ray.SuperSourceID = -1;
+      ray.GridFlatID = 0;
+      q_in.append(ray);
+
+      std::int32_t h_cnt[enzo_rt::kNumCounters] = {};
+      std::uint8_t h_gt[1] = {0}, h_kt[1] = {0};
+      PhotonPackageSoA q_nxt;
+      q_nxt.clear();
+
+      if (on_dev) {
+        const std::size_t slab_bytes = slab.size() * sizeof(enzo::Real);
+        const std::size_t temp_bytes = temp_buf.size() * sizeof(enzo::Real);
+        auto *d_slab = static_cast<enzo::Real *>(enzo::device_pool::alloc_device_slab(slab_bytes));
+        auto *d_temp = static_cast<enzo::Real *>(enzo::device_pool::alloc_device_slab(temp_bytes));
+        enzo::device_pool::memcpy_h2d(d_slab, slab.data(), slab_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kBaryons);
+        enzo::device_pool::memcpy_h2d(d_temp, temp_buf.data(), temp_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+        h_ctx.d_baryon_slab = d_slab;
+        h_ctx.d_temp_h2_shield = d_temp;
+
+        auto *d_prm = static_cast<enzo_rt::MorayStepParams *>(
+            enzo::device_pool::alloc_device_slab(sizeof(prm)));
+        auto *d_ctx = static_cast<enzo_rt::RTDeviceGridCtx *>(
+            enzo::device_pool::alloc_device_slab(sizeof(h_ctx)));
+        auto *d_cnt =
+            static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(h_cnt)));
+        auto *d_gt = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(1));
+        auto *d_kt = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(1));
+        enzo::device_pool::memcpy_h2d(d_prm, &prm, sizeof(prm), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+        enzo::device_pool::memcpy_h2d(d_ctx, &h_ctx, sizeof(h_ctx), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+        enzo::device_pool::memcpy_h2d(d_cnt, h_cnt, sizeof(h_cnt), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+        enzo::device_pool::memcpy_h2d(d_gt, h_gt, 1, 0, enzo::target::FieldGroupIndex::kCount);
+        enzo::device_pool::memcpy_h2d(d_kt, h_kt, 1, 0, enzo::target::FieldGroupIndex::kCount);
+
+        enzo_rt::DevicePhotonQueue dq_cur, dq_nxt;
+        dq_cur.upload_from_host(q_in, 0, 1);
+        dq_nxt.ensure_capacity(16);
+        dq_nxt.rebind_full_capacity();
+        PhotonSoAView empty_v;
+        enzo_rt::RunMorayWavefrontStepDevice(
+            prm, d_prm, d_ctx, 1, enzo_rt::make_const_view(dq_cur.d_view), dq_nxt.d_view,
+            static_cast<std::int32_t>(dq_nxt.capacity), empty_v, 0, empty_v, 0, empty_v, 0, d_cnt,
+            d_gt, d_kt, false, nullptr);
+        enzo::device_pool::memcpy_d2h(h_cnt, d_cnt, sizeof(h_cnt), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+        enzo::device_pool::memcpy_d2h(slab.data(), d_slab, slab_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kBaryons);
+        dq_cur.release();
+        dq_nxt.release();
+        enzo::device_pool::free_device_slab(d_kt, 1);
+        enzo::device_pool::free_device_slab(d_gt, 1);
+        enzo::device_pool::free_device_slab(d_cnt, sizeof(h_cnt));
+        enzo::device_pool::free_device_slab(d_ctx, sizeof(h_ctx));
+        enzo::device_pool::free_device_slab(d_prm, sizeof(prm));
+        enzo::device_pool::free_device_slab(d_temp, temp_bytes);
+        enzo::device_pool::free_device_slab(d_slab, slab_bytes);
+      } else {
+        h_ctx.d_baryon_slab = slab.data();
+        h_ctx.d_temp_h2_shield = temp_buf.data();
+        q_nxt.reserve(16);
+        q_nxt.set_size_unchecked(16);
+        PhotonSoAView empty_v;
+        enzo_rt::RunMorayWavefrontStepDevice(prm, &prm, &h_ctx, 1, q_in.const_view(), q_nxt.view(),
+                                             16, empty_v, 0, empty_v, 0, empty_v, 0, h_cnt, h_gt,
+                                             h_kt, false, nullptr);
+      }
+      REQUIRE(h_cnt[enzo_rt::kCntErr] == 0);
+
+      const int out_field =
+          (ray_type == enzo_rt::kPhotonHI) ? 4 : ((ray_type == enzo_rt::kPhotonLW) ? 6 : 7);
+      out_max_i_hit = -1;
+      out_cells_hit = 0;
+      for (int k = 0; k < nz; ++k) {
+        for (int j = 0; j < ny; ++j) {
+          for (int i = 0; i < nx; ++i) {
+            const int idx = (k * ny + j) * nx + i;
+            if (slab[static_cast<std::size_t>(out_field) * ncells + idx] > enzo::Real(0.0)) {
+              out_cells_hit++;
+              if (i > out_max_i_hit) {
+                out_max_i_hit = i;
+              }
+            }
+          }
+        }
+      }
+    };
+
+    {
+      const bool on_dev = use_dev;
+      int max_i = -1, n_hit = 0;
+
+      // (a) Huge MinimumPhotonFlux deletes HI immediately, while LW and IR cross the full grid.
+      run_single_ray_case(enzo_rt::kPhotonHI, enzo::Real(16.0), sig_hi, enzo::Real(1.0e30),
+                          enzo::Real(1.0e-6), enzo::Real(1.0e-6), enzo::Real(1.0e-6), 1, 1, on_dev,
+                          max_i, n_hit);
+      REQUIRE(max_i == 0 && n_hit == 1);
+
+      run_single_ray_case(enzo_rt::kPhotonLW, enzo::Real(12.8), sigmaH2I_LW, enzo::Real(1.0e30),
+                          enzo::Real(1.0e-6), enzo::Real(1.0e-6), enzo::Real(1.0e-6), 1, 1, on_dev,
+                          max_i, n_hit);
+      REQUIRE(max_i == 15);
+
+      run_single_ray_case(enzo_rt::kPhotonIR, enzo::Real(2.0), sig_ir, enzo::Real(1.0e30),
+                          enzo::Real(1.0e-6), enzo::Real(1.0e-6), enzo::Real(1.0e-6), 1, 1, on_dev,
+                          max_i, n_hit);
+      REQUIRE(max_i == 15);
+
+      // (b) WG11-shielded LW with dN_H2 = 1.5e21 cm^-2 per cell (>500x legacy 2.7e18 kill):
+      //     must penetrate >= 3 cells (f_sh > 1e-6) and retire cleanly once f_sh < 1e-6.
+      run_single_ray_case(enzo_rt::kPhotonLW, enzo::Real(12.8), sigmaH2I_LW, enzo::Real(0.0),
+                          enzo::Real(1.0e-6), enzo::Real(1.5e3), enzo::Real(1.0e-6), 1, 1, on_dev,
+                          max_i, n_hit);
+      REQUIRE(max_i >= 2 && max_i <= 6);
+
+      // (c) IR with tau_IR = 4.0 per cell: must penetrate 3 cells (tau = 12 > 10) and retire.
+      const enzo::Real n_hm_tau4 = static_cast<enzo::Real>(4.0 / (sig_ir * 1.0e18));
+      run_single_ray_case(enzo_rt::kPhotonIR, enzo::Real(2.0), sig_ir, enzo::Real(0.0),
+                          enzo::Real(1.0e-6), enzo::Real(1.0e-6), n_hm_tau4, 1, 1, on_dev, max_i,
+                          n_hit);
+      REQUIRE(max_i >= 2 && max_i <= 4);
+    }
+  }
+
   std::puts("test_photon_soa_dda PASSED");
   return 0;
 }

@@ -1061,7 +1061,7 @@ struct MorayTransportStepCtx {
   FLOAT WalkEndTime = FLOAT(0.0);
   Real RaysPerCell = Real(1.0);
   Real ConvertToProperNumberDensity = Real(1.0);
-  FLOAT SplitWithinRadius = FLOAT(2.0);
+  FLOAT SplitWithinRadius = enzo_rt::HugeRayDist();
   Real DomainWidth[MAX_DIMENSION] = {};
   double rp_unit_denom = 1.0;
   Real level_min_flux[MAX_DEPTH_OF_HIERARCHY] = {};
@@ -1306,9 +1306,13 @@ struct MorayTransportPhaseAccess {
     const double len_u3 = len_u * len_u * len_u;
     const double MassUnits = static_cast<double>(DensityUnits) * len_u3;
     const double RT_Units = static_cast<double>(TimeUnits) / len_u3;
+    for (int dim = 0; dim < MAX_DIMENSION; dim++)
+      step.DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     const Real LightSpeed = RadiativeTransferPropagationSpeedFraction * (clight / VelocityUnits);
     const Real c_inv = Real(1.0) / LightSpeed;
-    const Real LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
+    const FLOAT MaxRayLengthCode =
+        enzo_rt::ComputeMaxRayLengthCode(RadiativeTransferRayMaximumLength, step.DomainWidth);
+    const Real LightCrossingTime = static_cast<Real>(MaxRayLengthCode) * (VelocityUnits) /
                                    (clight * RadiativeTransferPropagationSpeedFraction);
     const FLOAT TransportEndTime = RadiativeTransferAdaptiveTimestep
                                        ? (PhotonTime + LightCrossingTime)
@@ -1320,9 +1324,7 @@ struct MorayTransportPhaseAccess {
     const FLOAT SplitWithinRadius =
         (RadiativeTransferSplitPhotonRadius > 0)
             ? RadiativeTransferSplitPhotonRadius * (kpc_cm / LengthUnits)
-            : FLOAT(2.0);
-    for (int dim = 0; dim < MAX_DIMENSION; dim++)
-      step.DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
+            : enzo_rt::HugeRayDist();
 
     step.DensityUnits = DensityUnits;
     step.LengthUnits = LengthUnits;
@@ -3915,23 +3917,20 @@ struct MorayTransportPhaseAccess {
                       phys_cache.MinTauIfront =
                           (ms_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kMinTauIfront / ms_cm2)
                                          : Real(1.0e30);
-                      phys_cache.tau_delete =
-                          (ms_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kTauDeletePhoton / ms_cm2)
-                                         : Real(1.0e30);
+                      phys_cache.tau_delete = enzo_rt::ComputeTauDeleteColumn(type, ms_cm2, false);
                     } else if (type == FUVPEHEATING) {
                       phys_cache.MinTauIfront = Real(1.0e30);
-                      phys_cache.tau_delete = Real(2.0) * enzo_rt::kTauDeletePhoton;
+                      phys_cache.tau_delete = enzo_rt::ComputeTauDeleteColumn(type, 0.0, false);
                     } else {
+                      const double sig_cm2 =
+                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
+                              ? static_cast<double>(phys_cache.sigma[type] / LengthUnits)
+                              : 0.0;
                       phys_cache.MinTauIfront =
-                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                              ? static_cast<Real>(enzo_rt::kMinTauIfront /
-                                                  (phys_cache.sigma[type] / LengthUnits))
-                              : Real(1.0e30);
-                      phys_cache.tau_delete =
-                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                              ? static_cast<Real>(enzo_rt::kTauDeletePhoton /
-                                                  (phys_cache.sigma[type] / LengthUnits))
-                              : Real(1.0e30);
+                          (sig_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kMinTauIfront / sig_cm2)
+                                          : Real(1.0e30);
+                      phys_cache.tau_delete = enzo_rt::ComputeTauDeleteColumn(
+                          type, sig_cm2, RadiativeTransferUseH2Shielding != FALSE);
                     }
                     // Compute emission_dt_inv, excess-energy factors, and background flux floor.
                     phys_cache.emission_dt_inv = FLOAT(1.0) / cur_ray.EmissionTimeInterval;
@@ -4143,7 +4142,9 @@ struct MorayTransportPhaseAccess {
                     const Real rp_v1_r = static_cast<Real>(rp_v1);
                     const Real rp_v2_r = static_cast<Real>(rp_v2);
                     const Real stop_flux_k = enzo::max(
-                        static_cast<Real>(ctx.MinimumPhotonFlux * (ctx.Area_inv * rd.omega)),
+                        enzo_rt::UsesMinimumPhotonFluxFloor(type)
+                            ? static_cast<Real>(ctx.MinimumPhotonFlux * (ctx.Area_inv * rd.omega))
+                            : Real(0.0),
                         bg_flux_k);
 
                     const int gs0 = ctx.GridStartIndex[0];
@@ -4268,6 +4269,7 @@ struct MorayTransportPhaseAccess {
 
                       // Attenuate HI/HeI/HeII ionizing rays; stop early past kTauThickLimit.
                       FLOAT dP = FLOAT(0.0);
+                      bool lw_shield_dead = false;
                       if (type == iHI || type == iHeI || type == iHeII) {
                         if (use_buf) {
                           // Single-cache-line AoS fast path (0 atomics, hoisted scales, unrolled).
@@ -4383,6 +4385,9 @@ struct MorayTransportPhaseAccess {
                             dP_raw = h2_thin ? FLOAT(0.0)
                                              : (cur_ray.Photons * (Real(1.0) - shield2 / shield1));
                             dP = dP_raw;
+                            if (!h2_thin && shield2 < enzo_rt::kMinH2ShieldDelete) {
+                              lw_shield_dead = true;
+                            }
                             const Real dkdiss = enzo::max<Real>(
                                 static_cast<Real>(slice_factor2 * cur_ray.Photons * dissrate),
                                 tiny_number);
@@ -4446,6 +4451,8 @@ struct MorayTransportPhaseAccess {
                           AddScalarField(ctx.kphHM, index, dkph_hm, (nthr == 1));
                           AddTileOrField(tile_base, tile_stride_u, 3, ctx.gamma, act_idx, index,
                                          dgamma_ir, use_buf, no_atomic);
+                          cur_ray.ColumnDensity +=
+                              static_cast<Real>(thisDensity * ddr * LengthUnits);
 
                           AccumulateH2IIDissociation(
                               ctx, cur_ray, index, ddr, ConvertToProperNumberDensity, sigma[H2II],
@@ -4608,7 +4615,7 @@ struct MorayTransportPhaseAccess {
                       }
 
                       if (cur_ray.Photons < stop_flux_k * static_cast<Real>(s_face * s_face) ||
-                          cur_ray.ColumnDensity > tau_delete) {
+                          cur_ray.ColumnDensity > tau_delete || lw_shield_dead) {
                         ray_alive = false;
                         break;
                       }

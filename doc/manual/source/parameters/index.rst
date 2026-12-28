@@ -3668,7 +3668,11 @@ Radiative Transfer (Ray Tracing) Parameters
 ``RadiativeTransferHydrogenOnly`` (external)
     When turned on, the photo-ionization fields are only created for hydrogen.  Default: 0
 ``RadiativeTransferRayMaximumLength`` (external)
-    The maximum length that a ray is allowed to travel in box units. The default value is 1.7320508 (i.e. sqrt(3.0)) so a ray covers the entire periodic region with some doubling up inevitably. Setting it to a smaller value will reduce the computational cost.
+    The maximum length that a ray is allowed to travel in domain-width box units
+    (multiplied internally by ``max(DomainRightEdge - DomainLeftEdge)`` so non-unit
+    domains traverse the full box consistently). The default value is 1.7320508
+    (i.e. sqrt(3.0)) so a ray covers the entire diagonal of a cubic domain. Setting
+    it to a smaller value will reduce the computational cost.
     Default: 1.7320508
 ``RadiativeTransferUseH2Shielding`` (external)
     Should H2 self-shielding be used.  Default: True
