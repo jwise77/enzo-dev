@@ -1742,10 +1742,10 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   const std::uint64_t current_gen =
       !any_luminous_sources ? 0u : (use_gpu_tree_csr ? 0u : let.generation());
 
-  thread_local std::vector<LWGridDesc> h_grids;
-  thread_local std::vector<LWGpuGridBox> h_boxes;
-  thread_local std::vector<std::int32_t> h_toffs;
-  thread_local std::vector<LWHostJob> host_jobs;
+  static std::vector<LWGridDesc> h_grids;
+  static std::vector<LWGpuGridBox> h_boxes;
+  static std::vector<std::int32_t> h_toffs;
+  static std::vector<LWHostJob> host_jobs;
   h_grids.clear();
   h_boxes.clear();
   h_toffs.clear();
@@ -1767,7 +1767,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       int kdiss_num = -1;
       bool can_overwrite = false;
     };
-    thread_local std::vector<GridPrepSlot> prep;
+    static std::vector<GridPrepSlot> prep;
     prep.resize(static_cast<std::size_t>(NumberOfGrids));
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
@@ -1775,6 +1775,8 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     for (int gi = 0; gi < NumberOfGrids; ++gi) {
       GridPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
       sl.kind = 0;
+      sl.gd.star_offset = 0;
+      sl.gd.star_count = 0;
       grid *g = Grids[gi];
       if (g == NULL || g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields == 0)
         continue;

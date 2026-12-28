@@ -367,9 +367,11 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   /* Hoist flat local grid lists across RT substeps within this EvolvePhotons call and
      rebuild only when the ATPHR overlay mutates grid ownership. Skip LPT sorting when
-     GPU offload handles RT batches (tiled GPU kernels are order-independent). */
-  thread_local std::vector<grid *> AllLocalGrids;
-  thread_local std::vector<grid *> AllLocalGridsNotTop;
+     GPU offload handles RT batches (tiled GPU kernels are order-independent). Use static
+     storage (not thread_local) because OpenMP worker threads read AllLocalGrids inside
+     parallel loops below. */
+  static std::vector<grid *> AllLocalGrids;
+  static std::vector<grid *> AllLocalGridsNotTop;
   bool local_lists_dirty = true;
   auto rebuild_local_grid_lists = [&]() {
     if (!local_lists_dirty) {
