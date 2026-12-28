@@ -1912,7 +1912,11 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
                                     paused_v_arg};
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   const MorayWavefrontViews *const d_views = StageMorayWavefrontViewsDevice(h_views);
-#pragma omp target teams distribute parallel for thread_limit(128)                                \
+  constexpr std::int32_t kWfRegCapTL =
+      (IonizingOnly && SingleRankAdaptive && !TrackRaySegs) ? 512 : 128;
+  const std::int32_t wf_nteams = (n_active + 127) / 128;
+#pragma omp target teams distribute parallel for num_teams(wf_nteams) num_threads(128)            \
+    thread_limit(kWfRegCapTL) dist_schedule(static, 128)                                          \
     is_device_ptr(d_prm, d_grid_ctx, d_views, d_counters, d_grid_touched, d_kdiss_touched,        \
                       d_need_grid, d_grid_ray_segments)                                           \
     firstprivate(n_active, next_cap, remote_cap, finished_cap, paused_cap)

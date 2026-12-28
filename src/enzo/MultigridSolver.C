@@ -1209,7 +1209,8 @@ void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int o
       const int slot = outer_it & 1;
       const bool has_post_barrier = (!skip_last_shell || outer_it + 1 < outer_launches);
       const int active_steal = (outer_it == 0) ? d_ctrl->num_light : d_ctrl->num_light_shell;
-      if (has_post_barrier && active_steal > n_persist) {
+      const bool do_steal = (active_steal > n_persist);
+      if (do_steal) {
         // Dynamic atomic work-stealing across LPT-ordered patches on outer_it >= 0 eliminates
         // SM tail stragglers across varying per-patch V-cycle counts and converged skips.
         const int *plist =
@@ -1292,6 +1293,13 @@ void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int o
               enzo::device::load_coherent(&d_ctrl->any_shell_changed[slot]) == 0) {
             break;
           }
+        }
+      } else if (do_steal) {
+        // Final iteration with skip_last_shell: synchronize and reset work_idx[slot]
+        // so persistent VRAM-cached MGPersistentCtrl stays clean with 0 B H2D on reuse.
+        mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+        if (team_id == 0 && tid == 0) {
+          enzo::device::store_coherent(&d_ctrl->work_idx[slot], 0);
         }
       }
     }
@@ -2108,7 +2116,7 @@ int MultigridSolverPersistentDevice(
   }
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
-  constexpr int kLightTPB = 512;
+  constexpr int kLightTPB = 640;
   constexpr int kNormTeams = 32;
 
   // Per-level persistent VRAM cache for single-launch cooperative Schwarz multigrid:

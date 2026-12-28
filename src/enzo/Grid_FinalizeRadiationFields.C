@@ -741,7 +741,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     const auto *d_toffs = pack.device_ptr(s_toffs);
     auto *d_hi_max = any_max ? pack.device_ptr(s_hi_max) : nullptr;
 
-    enzo::batch::for_each_tile_offsets_batch<kTile>(
+    enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
         d_toffs, ng, h_toffs.back(),
         [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
           const RTFinalizeSlimDesc &d = d_descs[lo];
