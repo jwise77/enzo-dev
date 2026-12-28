@@ -1216,8 +1216,6 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       if (MHD_ProjectB == TRUE) {
         // Project face-centered MHDCT magnetic fields onto coincident parent faces,
         // skipping interior subgrid faces via skip_{i,j,k} = Refinement[axis].
-        enzo::print(stderr, "PROJB my proc {} parent proc {}\n", MyProcessorNumber,
-                    ParentGrid.ReturnProcessorNumber());
         int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1};
 
         for (field = 0; field < 3; field++) {
@@ -1227,7 +1225,6 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
             MHDParentSize[field] *= MHDParentDim[field][dim];
           }
           if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
-            enzo::print(stderr, "allocating magnetic field\n");
             ParentGrid.FreeMagneticFieldSlot(field);
             ParentGrid.MagneticField[field] = new Real[MHDParentSize[field]];
           }
