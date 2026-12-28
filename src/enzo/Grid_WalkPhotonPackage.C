@@ -2373,6 +2373,7 @@ struct MorayTransportPhaseAccess {
     bool d_cur_has_vram_rays = false;
     std::size_t vram_cur_count = 0;
     bool hi_only_step = (RadiativeTransferHydrogenOnly == TRUE);
+    bool ionizing_only_step = true;
     PhotonPackageSoA gpu_recv_paused_host;
     std::vector<std::uint8_t> gpu_ready_sid_mask;
 
@@ -2404,8 +2405,12 @@ struct MorayTransportPhaseAccess {
         if (!g_queue_a.empty()) {
           bool pre_act_vram = false;
           for (std::size_t ri = 0; ri < g_queue_a.size(); ++ri) {
-            if (g_queue_a.Type[ri] != iHI) {
+            const std::int32_t rtype = g_queue_a.Type[ri];
+            if (rtype != iHI) {
               hi_only_step = false;
+            }
+            if (rtype < iHI || rtype > iHeII) {
+              ionizing_only_step = false;
             }
             if (activate_grid_on_device(g_queue_a.GridFlatID[ri])) {
               pre_act_vram = true;
@@ -2442,16 +2447,23 @@ struct MorayTransportPhaseAccess {
           if (pre_activated) {
             sync_activated_dctx();
           }
-          if (hi_only_step) {
+          if (hi_only_step || ionizing_only_step) {
             for (std::size_t ri = 0; ri < n_active; ri++) {
-              if (g_queue_a.Type[ri] != iHI) {
+              const std::int32_t rtype = g_queue_a.Type[ri];
+              if (rtype != iHI) {
                 hi_only_step = false;
+              }
+              if (rtype < iHI || rtype > iHeII) {
+                ionizing_only_step = false;
+              }
+              if (!hi_only_step && !ionizing_only_step) {
                 break;
               }
             }
           }
         }
         const bool hi_only_rays = hi_only_step;
+        const bool ionizing_only_rays = ionizing_only_step;
         bool host_backed = (n_active > kMaxRaysPerLaunch);
         if (d_cur_has_vram_rays) {
           if (host_backed) {
@@ -2662,7 +2674,8 @@ struct MorayTransportPhaseAccess {
                 prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
                 static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, accum_rem_cap,
                 d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view, accum_pau_cap, d_counters,
-                d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg);
+                d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg,
+                ionizing_only_rays);
 
             ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
             const std::int32_t *h_cnt = h_cnt_pinned;
@@ -2750,7 +2763,8 @@ struct MorayTransportPhaseAccess {
                   prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
                   static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
                   d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
-                  d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg);
+                  d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg,
+                  ionizing_only_rays);
 
               ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
               const std::int32_t *h_cnt = h_cnt_pinned;

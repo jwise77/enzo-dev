@@ -2175,6 +2175,9 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
            dw2 <= FLOAT(1.0e15));
       if (use_fp32_div) {
         const float dil_r2_f = static_cast<float>(active_dil_r2);
+        const float dw0_f = static_cast<float>(dw0);
+        const float dw1_f = static_cast<float>(dw1);
+        const float dw2_f = static_cast<float>(dw2);
         enzo::batch::for_each_tile_offsets_batch<256>(
             d_toffs, n_gpu_grids, h_toffs.back(),
             [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
@@ -2202,18 +2205,24 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                       static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
                   for (std::int32_t k = 0; k < cnt; ++k) {
                     const LWStarDesc st = d_unique[pids[k]];
-                    FLOAT dx = enzo::abs(cx - st.px);
-                    FLOAT dy = enzo::abs(cy - st.py);
-                    FLOAT dz = enzo::abs(cz - st.pz);
-                    if (p0 && dw0 - dx < dx)
-                      dx = dw0 - dx;
-                    if (p1 && dw1 - dy < dy)
-                      dy = dw1 - dy;
-                    if (p2 && dw2 - dz < dz)
-                      dz = dw2 - dz;
-                    const float fx = static_cast<float>(dx);
-                    const float fy = static_cast<float>(dy);
-                    const float fz = static_cast<float>(dz);
+                    float fx = static_cast<float>(enzo::abs(cx - st.px));
+                    float fy = static_cast<float>(enzo::abs(cy - st.py));
+                    float fz = static_cast<float>(enzo::abs(cz - st.pz));
+                    if (p0) {
+                      const float aw = dw0_f - fx;
+                      if (aw < fx)
+                        fx = aw;
+                    }
+                    if (p1) {
+                      const float aw = dw1_f - fy;
+                      if (aw < fy)
+                        fy = aw;
+                    }
+                    if (p2) {
+                      const float aw = dw2_f - fz;
+                      if (aw < fz)
+                        fz = aw;
+                    }
                     const float r2 = fx * fx + fy * fy + fz * fz;
                     const float r2c = (r2 < dil_r2_f) ? dil_r2_f : r2;
                     acc += static_cast<float>(st.kdr2) / r2c;

@@ -354,6 +354,38 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   int NumberOfSources = 0;
   bool DeleteSources = FALSE;
 
+  /* Hoist flat LPT-sorted local grid lists across RT substeps within this EvolvePhotons
+     call and rebuild only when the ATPHR overlay mutates grid ownership. */
+  std::vector<grid *> AllLocalGrids;
+  std::vector<grid *> AllLocalGridsNotTop;
+  bool local_lists_dirty = true;
+  auto rebuild_local_grid_lists = [&]() {
+    if (!local_lists_dirty) {
+      return;
+    }
+    AllLocalGrids.clear();
+    AllLocalGridsNotTop.clear();
+    int tot_n = 0;
+    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
+      tot_n += nGrids[lvl];
+    AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
+    AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
+    for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+      for (i = 0; i < nGrids[lvl]; i++) {
+        grid *g = Grids[lvl][i]->GridData;
+        if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+          AllLocalGrids.push_back(g);
+          if (enzo::rt::is_evolve_photons_lw_level(lvl))
+            AllLocalGridsNotTop.push_back(g);
+        }
+      }
+    }
+    auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
+    std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
+    std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
+    local_lists_dirty = false;
+  };
+
   // Step 2: Advance the RT clock in dtPhoton substeps until it reaches GridTime.
   while (GridTime > PhotonTime) {
     /* Recalculate timestep if this isn't the first loop.  We already
@@ -443,34 +475,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (debug)
       enzo::print(stdout, "{} SRC(s)\n", NumberOfSources);
 
-    /* Build flat list of local grids sorted by descending active size (LPT) so both the
-       NumberOfSources == 0 FUV background / post-last-source zeroing branch and the active
-       ray-tracing pipeline operate on the exact local grid set. */
-    std::vector<grid *> AllLocalGrids;
-    std::vector<grid *> AllLocalGridsNotTop;
-    auto rebuild_local_grid_lists = [&]() {
-      AllLocalGrids.clear();
-      AllLocalGridsNotTop.clear();
-      int tot_n = 0;
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-        tot_n += nGrids[lvl];
-      AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
-      AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-        for (i = 0; i < nGrids[lvl]; i++) {
-          grid *g = Grids[lvl][i]->GridData;
-          if (g->ReturnProcessorNumber() == MyProcessorNumber) {
-            AllLocalGrids.push_back(g);
-            if (enzo::rt::is_evolve_photons_lw_level(lvl))
-              AllLocalGridsNotTop.push_back(g);
-          }
-        }
-      }
-      auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
-      std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
-      std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
-    };
-
     if (NumberOfSources == 0) {
       rebuild_local_grid_lists();
       const int n_all_bg = static_cast<int>(AllLocalGrids.size());
@@ -555,6 +559,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         ENZO_FAIL("Error in RTLoadBalanceOverlay::Teardown (many_bins).\n");
       }
       overlay_initialized = false;
+      local_lists_dirty = true;
     }
     if (!overlay_initialized) {
       enzo_omp::ScopedProfile prof_rt_ov(enzo_omp::PROF_RT_OV_SETUP, level);
@@ -568,6 +573,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         }
         if (rt_overlay.has_tier1_moves()) {
           lw_retained_this_call = false;
+          local_lists_dirty = true;
         }
       } else {
         enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_REFRESH, level);
@@ -1116,6 +1122,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         allow_breakout_retier = false;
         lw_retained_this_call = false;
         force_ss_rebuild_next_substep = true;
+        local_lists_dirty = true;
       }
     }
 
