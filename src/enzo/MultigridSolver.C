@@ -222,7 +222,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(enzo::RestrictPtr<const Real> 
 // Computes 3D quadratic-spline (3x3x3 stencil, scaled by 0.52) multigrid restriction from
 // fine grid `src` (sd1 x sd2 x sd3) to coarse cell (i, j, k) of (dd1 x dd2 x dd3); boundary
 // faces copy nearest clamped fine cell. Uses L2-coherent loads when `CoherentL2` is true.
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
                                                 int sd3, int dd1, int dd2, int dd3,
                                                 const Real *fact, int i, int j, int k) noexcept {
@@ -249,6 +249,32 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
     if (k1 >= sd3)
       k1 = sd3 - 1;
     return mg_load_val<CoherentL2>(&src[k1 * splane + j1 * sd1 + i1]);
+  }
+
+  const auto s = [&](int sidx) noexcept -> Real { return mg_load_val<CoherentL2>(&src[sidx]); };
+
+  // Exact 2:1 coarsening fast path (fact == 2.0 on all 3 axes -> weights 1/8, 3/4, 1/8).
+  // When SkipBlack is true (immediately after Black RB-GS), all 14 odd-parity stencil
+  // neighbors have zero residual, collapsing the 27-point stencil to 13 exact Red loads.
+  if constexpr (SkipBlack) {
+    if (sd1 == 2 * dd1 - 1 && sd2 == 2 * dd2 - 1 && sd3 == 2 * dd3 - 1) {
+      const int i1 = i << 1;
+      const int j1 = j << 1;
+      const int k1 = k << 1;
+      const int skm = (k1 - 1) * splane;
+      const int sk0 = k1 * splane;
+      const int skp = (k1 + 1) * splane;
+      const int sjm = (j1 - 1) * sd1;
+      const int sj0 = j1 * sd1;
+      const int sjp = (j1 + 1) * sd1;
+      const Real center = s(sk0 + sj0 + i1);
+      const Real edges =
+          s(skm + sjm + i1) + s(skm + sj0 + i1 - 1) + s(skm + sj0 + i1 + 1) + s(skm + sjp + i1) +
+          s(sk0 + sjm + i1 - 1) + s(sk0 + sjm + i1 + 1) + s(sk0 + sjp + i1 - 1) +
+          s(sk0 + sjp + i1 + 1) + s(skp + sjm + i1) + s(skp + sj0 + i1 - 1) +
+          s(skp + sj0 + i1 + 1) + s(skp + sjp + i1);
+      return Real(0.52 * 27.0 / 64.0) * center + Real(0.52 * 3.0 / 256.0) * edges;
+    }
   }
 
   // Compute separable 3-point quadratic B-spline restriction weights along z, y, and x.
@@ -280,7 +306,6 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> sr
   const int sjm = (j1 - 1) * sd1;
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
-  const auto s = [&](int sidx) noexcept -> Real { return mg_load_val<CoherentL2>(&src[sidx]); };
 
   Real acc = Real(0.0);
   ENZO_MG_NO_UNROLL
@@ -480,7 +505,7 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_gs_point_fdiv_3d(const MGDevicePatchDesc &pd
   }
 }
 
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_defect_cell_fdiv_3d(const MGDevicePatchDesc &pd, int dep,
                                                   int idx) noexcept {
   const int d1 = static_cast<int>(pd.dims[dep][0]);
@@ -489,8 +514,10 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_cell_fdiv_3d(const MGDevicePatchDesc &pd, i
   const int plane = d1 * d2;
   int i = 0, j = 0, k = 0;
   mg_fdiv_unflatten_3d(idx, d1, plane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
+  const bool is_int = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1);
+  const bool eval_cell = is_int && (!SkipBlack || (((i + j + k) & 1) == 0));
   const Real dval =
-      (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1)
+      eval_cell
           ? mg_defect_cell_3d<CoherentL2>(pd.sol[dep], pd.rhs[dep], idx, d1, plane, pd.h3_neg[dep])
           : Real(0.0);
   mg_store_val<CoherentL2>(&pd.def[dep][idx], dval);
@@ -575,7 +602,9 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int de
 
 // Strided team-parallel 7-point Poisson defect evaluation `rhs - L(sol)` over Q15 slice
 // [flo, fhi) at depth `dep`; when `zero_bdy` is true, also zeros boundary shells.
-template <bool CoherentL2 = false>
+// When `SkipBlack` is true (immediately after a Black RB-GS pass), Black interior cells
+// (`((i+j+k)&1)==1`) have zero exact residual and store 0 without reading the 7-point stencil.
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int dep, bool zero_bdy,
                                               std::uint32_t flo, std::uint32_t fhi, int tid,
                                               int stride) noexcept {
@@ -594,7 +623,7 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
     const int c_hi = mg_frac_idx(sz, fhi);
     ENZO_MG_NO_UNROLL
     for (int idx = c_lo + tid; idx < c_hi; idx += stride) {
-      mg_defect_cell_fdiv_3d<CoherentL2>(pd, dep, idx);
+      mg_defect_cell_fdiv_3d<CoherentL2, SkipBlack>(pd, dep, idx);
     }
   } else {
     const int nx = d1 - 2;
@@ -613,15 +642,22 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
       int ii = 0, jj = 0, kk = 0;
       mg_fdiv_unflatten_3d(c, nx, nxy, fnx, fnxy, ii, jj, kk);
       const int idx = (kk + 1) * plane + (jj + 1) * d1 + (ii + 1);
-      mg_store_val<CoherentL2>(&def[idx],
-                               mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
+      if constexpr (SkipBlack) {
+        const Real dv = (((ii + jj + kk + 3) & 1) == 0)
+                            ? mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg)
+                            : Real(0.0);
+        mg_store_val<CoherentL2>(&def[idx], dv);
+      } else {
+        mg_store_val<CoherentL2>(&def[idx],
+                                 mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg));
+      }
     }
   }
 }
 
 // Strided team-parallel restriction of `def[dep]` into `rhs[dep+1]` (and zeroing `sol[dep+1]`)
 // over Q15 fractional slice [flo, fhi) of the coarse grid.
-template <bool CoherentL2 = false>
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int dep,
                                                 std::uint32_t flo, std::uint32_t fhi, int tid,
                                                 int stride) noexcept {
@@ -646,8 +682,8 @@ ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int
     int i = 0, j = 0, k = 0;
     mg_fdiv_unflatten_3d(c, dd1, dplane, fd1, fpl, i, j, k);
     mg_store_val<CoherentL2>(
-        &rhs_dst[c],
-        mg_restrict_point_3d<CoherentL2>(def_src, sd1, sd2, sd3, dd1, dd2, dd3, fact, i, j, k));
+        &rhs_dst[c], mg_restrict_point_3d<CoherentL2, SkipBlack>(def_src, sd1, sd2, sd3, dd1, dd2,
+                                                                 dd3, fact, i, j, k));
     mg_store_val<CoherentL2>(&sol_dst[c], Real(0.0));
   }
 }
@@ -684,7 +720,9 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
 
 // Strided team-parallel accumulation of interior squared defect (`out_sq`) and total |sol|
 // (`out_mn`) over Q15 fractional slice [flo, fhi) of the finest grid (`dep == 0`).
-template <bool CoherentL2 = false>
+// When `SkipBlack` is true (immediately after a Black RB-GS pass), Black interior cells have
+// zero exact residual so only Red interior cells evaluate the 7-point defect stencil.
+template <bool CoherentL2 = false, bool SkipBlack = false>
 ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::uint32_t flo,
                                             std::uint32_t fhi, int tid, int stride, Real &out_sq,
                                             Real &out_mn) noexcept {
@@ -707,7 +745,8 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
     loc_mn += enzo::abs(mg_load_val<CoherentL2>(&sol[idx]));
     int i = 0, j = 0, k = 0;
     mg_fdiv_unflatten_3d(idx, d1, plane, fd1, fpl, i, j, k);
-    if (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1) {
+    if (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1 && i > 0 && i < d1 - 1 &&
+        (!SkipBlack || (((i + j + k) & 1) == 0))) {
       const Real dv = mg_defect_cell_3d<CoherentL2>(sol, rhs, idx, d1, plane, h3_neg);
       loc_sq += dv * dv;
     }
@@ -937,10 +976,10 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
     }
     if (dep < bot) {
       if (!did_defect) {
-        mg_defect_1d_slice<CoherentL2>(pd, dep, zero_bdy, 0u, 32768u, tid, actual_nth);
+        mg_defect_1d_slice<CoherentL2, true>(pd, dep, zero_bdy, 0u, 32768u, tid, actual_nth);
         mg_team_sync();
       }
-      mg_restrict_1d_slice<CoherentL2>(pd, dep, 0u, 32768u, tid, actual_nth);
+      mg_restrict_1d_slice<CoherentL2, true>(pd, dep, 0u, 32768u, tid, actual_nth);
       mg_team_sync();
     }
   }
@@ -1062,7 +1101,11 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
     // Reuse fused wavefront post-smooth norm when available; otherwise scan level 0,
     // reduce (sq, mean) across the team, and broadcast convergence via t_sq[0].
     if (!have_norm) {
-      mg_norm_1d_slice<false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
+      if (step >= 0) {
+        mg_norm_1d_slice<false, true>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
+      } else {
+        mg_norm_1d_slice<false, false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
+      }
     }
     Real s_sq = Real(0.0);
     Real s_mn = Real(0.0);

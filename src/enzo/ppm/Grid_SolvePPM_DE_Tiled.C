@@ -5427,7 +5427,7 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
 
   static int s_ppm_err_calls = 0;
   ++s_ppm_err_calls;
-  if (s_ppm_err_calls >= 16 || plan.total_cells >= std::size_t(262144)) {
+  if (s_ppm_err_calls >= 16 || plan.total_cells >= std::size_t(16777216)) {
     s_ppm_err_calls = 0;
     std::int32_t gpu_err = 0;
     if (enzo::target::unified_memory_compiled()) {
