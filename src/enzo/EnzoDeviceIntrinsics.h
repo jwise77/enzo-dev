@@ -677,6 +677,64 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
 #endif
 }
 
+// Warp-coalesced floating-point atomic addition into `*dst`. On NVPTX FP32, merges
+// active lanes targeting the identical address via `match.any.sync` + `shfl.sync` so
+// heavily contended coarsened deposits (e.g. L4..L12 -> L0 GMF) issue 1 atomic per
+// distinct target cell per warp instead of 32 colliding atomics.
+template <typename ScalarT>
+ENZO_DEV_ALWAYS_INLINE void warp_atomic_add_coalesced(ScalarT *dst, ScalarT val) noexcept {
+  if (val == ScalarT(0)) {
+    return;
+  }
+#if defined(__NVPTX__)
+  if constexpr (sizeof(ScalarT) == 4) {
+    const std::uint32_t active = warp_active_mask();
+    if (active == 0u) {
+      return;
+    }
+    const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(dst);
+    const std::int32_t addr_lo = static_cast<std::int32_t>(addr & 0xFFFFFFFFu);
+    const std::int32_t addr_hi = static_cast<std::int32_t>(addr >> 32);
+    const std::uint32_t peers =
+        warp_match_any_i32(active, addr_lo) & warp_match_any_i32(active, addr_hi);
+    const std::int32_t my_lane = warp_lane_id();
+    if (active == 0xFFFFFFFFu && peers == 0xFFFFFFFFu) {
+      const float sum = warp_reduce_sum_f32_full(static_cast<float>(val));
+      if (my_lane == 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        *dst += static_cast<ScalarT>(sum);
+      }
+      return;
+    }
+    const std::int32_t leader = __builtin_ctz(peers);
+    const std::int32_t my_bits = __builtin_bit_cast(std::int32_t, static_cast<float>(val));
+    float sum = 0.0f;
+    std::uint32_t rem = peers;
+    while (rem != 0u) {
+      const std::int32_t src = __builtin_ctz(rem);
+      rem &= (rem - 1u);
+      const std::int32_t bits = __nvvm_shfl_sync_idx_i32(peers, my_bits, src, 31);
+      if (my_lane == leader) {
+        sum += __builtin_bit_cast(float, bits);
+      }
+    }
+    if (my_lane == leader) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      *dst += static_cast<ScalarT>(sum);
+    }
+    return;
+  }
+#endif
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *dst += val;
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::device

@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -62,39 +63,55 @@ inline Real safe_rt_div(Real num, double denom) noexcept {
 // Finalizes accumulated Moray photo-ionization, photo-heating, and optional
 // He / H2 / H- / H2+ dissociation rates at cell index by dividing each sum by
 // d_factor * species_density (with a 0.25 factor for HeI/HeII, reflecting
-// m_He / m_H = 4 in Enzo mass-density fields). Inputs and outputs are in-place
-// device- or host-resident baryon arrays; returns hi[index] for I-front scaling.
-inline Real finalize_rt_cell(std::size_t index, double d_factor, bool do_he, bool do_ms2,
+// m_He / m_H = 4 in Enzo mass-density fields). Skips species loads and writes
+// when accumulated rates are zero (identical to safe_rt_div(0, denom) == 0).
+inline void finalize_rt_cell(std::size_t index, double d_factor, bool do_he, bool do_ms2,
                              bool do_kdiss, const Real *hi, Real *kphHI, Real *gamma,
                              const Real *hei, Real *kphHeI, const Real *heii, Real *kphHeII,
                              const Real *h2i, Real *kdissH2I, const Real *hm, Real *kphHM,
                              const Real *h2ii, Real *kdissH2II) noexcept {
-  const Real hi_val = hi[index];
-  const double denom_hi = d_factor * static_cast<double>(hi_val);
-  kphHI[index] = safe_rt_div(kphHI[index], denom_hi);
-  gamma[index] = safe_rt_div(gamma[index], denom_hi);
+  const Real kph_v = kphHI[index];
+  const Real gam_v = gamma[index];
+  if (kph_v != Real(0) || gam_v != Real(0)) {
+    const double denom_hi = d_factor * static_cast<double>(hi[index]);
+    if (kph_v != Real(0)) {
+      kphHI[index] = safe_rt_div(kph_v, denom_hi);
+    }
+    if (gam_v != Real(0)) {
+      gamma[index] = safe_rt_div(gam_v, denom_hi);
+    }
+  }
 
   if (do_he) {
-    const Real hei_val = hei[index];
-    const Real heii_val = heii[index];
-    kphHeI[index] = safe_rt_div(kphHeI[index], 0.25 * d_factor * static_cast<double>(hei_val));
-    kphHeII[index] = safe_rt_div(kphHeII[index], 0.25 * d_factor * static_cast<double>(heii_val));
+    const Real kph1_v = kphHeI[index];
+    if (kph1_v != Real(0)) {
+      kphHeI[index] = safe_rt_div(kph1_v, 0.25 * d_factor * static_cast<double>(hei[index]));
+    }
+    const Real kph2_v = kphHeII[index];
+    if (kph2_v != Real(0)) {
+      kphHeII[index] = safe_rt_div(kph2_v, 0.25 * d_factor * static_cast<double>(heii[index]));
+    }
   }
   if (do_ms2) {
     if (do_kdiss) {
-      const Real h2i_val = h2i[index];
-      kdissH2I[index] = safe_rt_div(kdissH2I[index], d_factor * static_cast<double>(h2i_val));
+      const Real kd_v = kdissH2I[index];
+      if (kd_v != Real(0)) {
+        kdissH2I[index] = safe_rt_div(kd_v, d_factor * static_cast<double>(h2i[index]));
+      }
     }
     if (kphHM != nullptr && hm != nullptr) {
-      const Real hm_val = hm[index];
-      kphHM[index] = safe_rt_div(kphHM[index], d_factor * static_cast<double>(hm_val));
+      const Real hm_v = kphHM[index];
+      if (hm_v != Real(0)) {
+        kphHM[index] = safe_rt_div(hm_v, d_factor * static_cast<double>(hm[index]));
+      }
     }
     if (kdissH2II != nullptr && h2ii != nullptr) {
-      const Real h2ii_val = h2ii[index];
-      kdissH2II[index] = safe_rt_div(kdissH2II[index], d_factor * static_cast<double>(h2ii_val));
+      const Real kd2_v = kdissH2II[index];
+      if (kd2_v != Real(0)) {
+        kdissH2II[index] = safe_rt_div(kd2_v, d_factor * static_cast<double>(h2ii[index]));
+      }
     }
   }
-  return hi_val;
 }
 
 struct RTFinalizeFUVParams {
@@ -447,60 +464,72 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
   // Step 5: Map each tile element back to its active 3D index and apply RT rate
   // division followed by optional FUV/PE updates on device-resident SoA slabs.
-  enzo::batch::for_each_tile_offsets_batch<kTile>(
-      d_toffs, ng, h_toffs.back(),
-      [d_descs, d_hi_max, fuv_prm](std::int32_t lo, std::int32_t rem) noexcept {
-        const RTFinalizeGridDesc &d = d_descs[lo];
-        const std::int32_t nxy = d.nx * d.ny;
-        const std::int32_t nact = nxy * d.nz;
-        if (rem >= nact)
-          return;
-        std::int32_t ii = 0, jj = 0, kk = 0;
-        enzo::geo::unflatten_3d_plane(rem, d.nx, nxy, ii, jj, kk);
-        const std::size_t index =
-            enzo::geo::grid_offset_3d(ii + d.gs0, jj + d.gs1, kk + d.gs2, d.dim0, d.dim1);
+  // Specialize on `!fuv_prm.active` so RT-only runs compile a low-register kernel
+  // without the Wolfire FUV/PE photoelectric heating code.
+  auto launch_finalize_kernel = [&](auto enable_fuv_tag) {
+    constexpr bool kEnableFUV = decltype(enable_fuv_tag)::value;
+    enzo::batch::for_each_tile_offsets_batch<kTile>(
+        d_toffs, ng, h_toffs.back(),
+        [d_descs, d_hi_max, fuv_prm](std::int32_t lo, std::int32_t rem) noexcept {
+          const RTFinalizeGridDesc &d = d_descs[lo];
+          const std::int32_t nxy = d.nx * d.ny;
+          const std::int32_t nact = nxy * d.nz;
+          if (rem >= nact)
+            return;
+          std::int32_t ii = 0, jj = 0, kk = 0;
+          enzo::geo::unflatten_3d_plane(rem, d.nx, nxy, ii, jj, kk);
+          const std::size_t index =
+              enzo::geo::grid_offset_3d(ii + d.gs0, jj + d.gs1, kk + d.gs2, d.dim0, d.dim1);
 
-        Real *const slab = d.d_slab;
-        const std::int64_t fs = d.field_stride;
-        // Normalize RT rates in place and capture HI at max_kph_idx for host scaling.
-        if (d.do_rt_div != 0) {
-          const bool do_he = (d.do_he != 0);
-          const bool do_ms2 = (d.do_ms2 != 0);
-          const bool do_kdiss = (d.do_kdiss != 0);
-          const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
-          const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
-          const Real hi_val = finalize_rt_cell(
-              index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss,
-              slab + static_cast<std::int64_t>(d.f_hi) * fs,
-              slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
-              slab + static_cast<std::int64_t>(d.f_gamma) * fs,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
-              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
-              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
-              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
-              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
-              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
-              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
-          if (static_cast<std::int32_t>(index) == d.max_kph_idx) {
-            d_hi_max[lo] = hi_val;
+          Real *const slab = d.d_slab;
+          const std::int64_t fs = d.field_stride;
+          // Normalize RT rates in place and capture HI at max_kph_idx for host scaling.
+          if (d.do_rt_div != 0) {
+            const bool do_he = (d.do_he != 0);
+            const bool do_ms2 = (d.do_ms2 != 0);
+            const bool do_kdiss = (d.do_kdiss != 0);
+            const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
+            const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
+            const Real *hi_ptr = slab + static_cast<std::int64_t>(d.f_hi) * fs;
+            finalize_rt_cell(
+                index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss, hi_ptr,
+                slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
+                slab + static_cast<std::int64_t>(d.f_gamma) * fs,
+                do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
+                do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
+                do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
+                do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
+                do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
+                do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
+                do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
+                do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
+                do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
+                do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
+            if (static_cast<std::int32_t>(index) == d.max_kph_idx) {
+              d_hi_max[lo] = hi_ptr[index];
+            }
           }
-        }
-        // Add isotropic HM2012 FUV background and update PE heating via slab offsets.
-        if (d.do_fuv != 0) {
-          auto sptr = [&](std::int16_t f) -> Real * {
-            return (f >= 0) ? (slab + static_cast<std::int64_t>(f) * fs) : nullptr;
-          };
-          finalize_fuv_pe_cell(index, fuv_prm, d.do_rt_div != 0, sptr(d.f_dens), sptr(d.f_te),
-                               sptr(d.f_ge), sptr(d.f_vx), sptr(d.f_vy), sptr(d.f_vz), sptr(d.f_bx),
-                               sptr(d.f_by), sptr(d.f_bz), sptr(d.f_hi), sptr(d.f_hii),
-                               sptr(d.f_hei), sptr(d.f_heii), sptr(d.f_heiii), sptr(d.f_hm),
-                               sptr(d.f_h2i), sptr(d.f_h2ii), sptr(d.f_de), sptr(d.f_metal),
-                               sptr(d.f_sn_colour), sptr(d.f_fuv), sptr(d.f_pe));
-        }
-      });
+          // Add isotropic HM2012 FUV background and update PE heating via slab offsets.
+          if constexpr (kEnableFUV) {
+            if (d.do_fuv != 0) {
+              auto sptr = [&](std::int16_t f) -> Real * {
+                return (f >= 0) ? (slab + static_cast<std::int64_t>(f) * fs) : nullptr;
+              };
+              finalize_fuv_pe_cell(
+                  index, fuv_prm, d.do_rt_div != 0, sptr(d.f_dens), sptr(d.f_te), sptr(d.f_ge),
+                  sptr(d.f_vx), sptr(d.f_vy), sptr(d.f_vz), sptr(d.f_bx), sptr(d.f_by),
+                  sptr(d.f_bz), sptr(d.f_hi), sptr(d.f_hii), sptr(d.f_hei), sptr(d.f_heii),
+                  sptr(d.f_heiii), sptr(d.f_hm), sptr(d.f_h2i), sptr(d.f_h2ii), sptr(d.f_de),
+                  sptr(d.f_metal), sptr(d.f_sn_colour), sptr(d.f_fuv), sptr(d.f_pe));
+            }
+          }
+        });
+  };
+  if (fuv_prm.active) {
+    launch_finalize_kernel(std::true_type{});
+  } else {
+    launch_finalize_kernel(std::false_type{});
+  }
 
   // Step 6: Download cached HI densities only when at least one grid tracks an
   // I-front maximum cell, then finalize MaximumkphIfront on host.

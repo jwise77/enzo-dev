@@ -794,10 +794,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (RadiativeTransferAdaptiveTimestep) {
       enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (n_all_loc > 1) schedule(static)
 #endif
-      for (int gi = 0; gi < n_all_loc; gi++)
+      for (int gi = 0; gi < n_all_loc; gi++) {
         del_exc.run([&]() { return AllLocalGrids[gi]->DeletePhotonPackages(); });
+        AllLocalGrids[gi]->SetNumberOfPhotonPackages(0);
+      }
       if (del_exc.check_or_rethrow() == FAIL) {
         ENZO_FAIL("Error in DeletePhotonPackages.\n");
       }
@@ -818,12 +820,14 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     PhotonTime += dtPhoton;
 
     /* Sync photon counts after ray tracing (zero MPI when adaptive timestep zeroed all counts;
-       non-blocking MPI_Iallreduce overlapped with finalization/chemistry otherwise). */
+       on 1 rank, the parallel DeletePhotonPackages loop above already zeroed every grid). */
 
     void *photon_sync_handle = nullptr;
     START_PERF();
     if (RadiativeTransferAdaptiveTimestep) {
-      CommunicationZeroNumberOfPhotons(LevelArray);
+      if (NumberOfProcessors > 1) {
+        CommunicationZeroNumberOfPhotons(LevelArray);
+      }
     } else if (NumberOfProcessors > 1) {
       photon_sync_handle = CommunicationBeginSyncNumberOfPhotons(LevelArray);
     }

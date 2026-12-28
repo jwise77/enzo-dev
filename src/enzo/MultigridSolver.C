@@ -1901,7 +1901,7 @@ int MultigridSolverPersistentDevice(
   }
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
-  constexpr int kLightTPB = 512;
+  constexpr int kLightTPB = 256;
   constexpr int kNormTeams = 32;
 
   thread_local std::vector<MGDevicePatchDesc> h_descs;
@@ -1957,14 +1957,21 @@ int MultigridSolverPersistentDevice(
     int start_sh;
   };
   constexpr int kShellTile = 256;
-  std::vector<PotShellTile> h_shell_tiles;
+  thread_local std::vector<PotShellTile> h_shell_tiles;
+  h_shell_tiles.clear();
   bool all_pot_dests_matched = true;
   if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
       h_pot_overlaps != nullptr && max_pot_shell > 0) {
-    std::unordered_map<const Real *, int> sol_to_patch;
-    sol_to_patch.reserve(static_cast<std::size_t>(num_patches) * 2u);
-    for (int p = 0; p < num_patches; ++p) {
-      sol_to_patch[h_descs[static_cast<std::size_t>(p)].sol[0]] = p;
+    thread_local std::vector<std::pair<const Real *, int>> sol_to_patch;
+    const bool use_linear_match = (num_patches <= 32);
+    if (!use_linear_match) {
+      sol_to_patch.resize(static_cast<std::size_t>(num_patches));
+      for (int p = 0; p < num_patches; ++p) {
+        sol_to_patch[static_cast<std::size_t>(p)] = {
+            h_descs[static_cast<std::size_t>(p)].sol[0], p};
+      }
+      std::sort(sol_to_patch.begin(), sol_to_patch.end(),
+                [](const auto &a, const auto &b) noexcept { return a.first < b.first; });
     }
     h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
     for (int d = 0; d < num_pot_dests; ++d) {
@@ -1973,9 +1980,27 @@ int MultigridSolverPersistentDevice(
         for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
           h_shell_tiles.push_back({d, sh0});
         }
-        auto it = sol_to_patch.find(h_pot_dests[d].d_dst);
-        if (it != sol_to_patch.end()) {
-          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(it->second)];
+        const Real *dst_ptr = h_pot_dests[d].d_dst;
+        int matched_p = -1;
+        if (use_linear_match) {
+          for (int p = 0; p < num_patches; ++p) {
+            if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
+              matched_p = p;
+              break;
+            }
+          }
+        } else {
+          auto it = std::lower_bound(
+              sol_to_patch.begin(), sol_to_patch.end(), dst_ptr,
+              [](const std::pair<const Real *, int> &entry, const Real *key) noexcept {
+                return entry.first < key;
+              });
+          if (it != sol_to_patch.end() && it->first == dst_ptr) {
+            matched_p = it->second;
+          }
+        }
+        if (matched_p >= 0) {
+          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(matched_p)];
           pd.has_shell_overlap = 1;
           if (pd.pot_dest_idx >= 0) {
             all_pot_dests_matched = false;

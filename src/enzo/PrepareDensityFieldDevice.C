@@ -23,6 +23,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoBatchExec.h"
 #include "EnzoBoxGeometry.h"
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -667,10 +668,7 @@ void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d
           const std::size_t gidx =
               enzo::geo::grid_offset_3d(bg.go0 + i1, bg.go1 + j1, bg.go2 + k1, bg.gdim0, bg.gdim1);
           const Real add_val = bg.weight * rho_v;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-          bg.d_gmf[gidx] += add_val;
+          enzo::device::warp_atomic_add_coalesced(&bg.d_gmf[gidx], add_val);
         }
       });
 }
