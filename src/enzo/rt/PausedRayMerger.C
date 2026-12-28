@@ -112,6 +112,12 @@ struct PersistentDeviceMergeWorkspace {
   std::uint8_t *d_ready_mask = nullptr;
   std::size_t ready_mask_cap = 0;
 
+  // Pinned host staging buffer for small control transfers (d_counts + d_ready_mask).
+  void *h_ctrl_slab = nullptr;
+  std::size_t h_ctrl_bytes = 0;
+  std::int32_t *h_counts_pinned = nullptr;
+  std::uint8_t *h_mask_pinned = nullptr;
+
   enzo_rt::DevicePhotonQueue unready_tmp_q;
 
   // Intentionally no static-destructor device_pool free at process exit (matches MorayDeviceKernels).
@@ -121,6 +127,13 @@ struct PersistentDeviceMergeWorkspace {
   // metadata to empty defaults, and releases unready_tmp_q. Invoked explicitly (not from the
   // static destructor) before device-pool teardown.
   void Release() noexcept {
+    if (h_ctrl_slab != nullptr) {
+      enzo::device_pool::free_host_slab(h_ctrl_slab, h_ctrl_bytes);
+      h_ctrl_slab = nullptr;
+      h_ctrl_bytes = 0;
+      h_counts_pinned = nullptr;
+      h_mask_pinned = nullptr;
+    }
     if (d_slab != nullptr) {
       if (host_backed_slab) {
         enzo::device_pool::free_host_slab(d_slab, slab_bytes);
@@ -192,6 +205,16 @@ struct PersistentDeviceMergeWorkspace {
     hash_cap = hcap;
     ready_mask_cap = mcap;
     dev_id = dev;
+
+    const std::size_t ho_mask = enzo::staging::align128(4 * sizeof(std::int32_t));
+    h_ctrl_bytes = enzo::staging::align128(ho_mask + mcap * sizeof(std::uint8_t));
+    h_ctrl_slab = enzo::device_pool::alloc_host_slab(h_ctrl_bytes);
+    if (use_dev && h_ctrl_slab != nullptr) {
+      enzo::device_pool::pin_host_slab(h_ctrl_slab);
+    }
+    char *hbase = static_cast<char *>(h_ctrl_slab);
+    h_counts_pinned = reinterpret_cast<std::int32_t *>(hbase);
+    h_mask_pinned = reinterpret_cast<std::uint8_t *>(hbase + ho_mask);
 
     // Initialize `d_head_ray[0..hcap-1] = -1` once on allocation; subsequent calls clear ONLY the
     // `n_unique` touched slots in Kernel 2 (`O(n_unique)`, zero full-table memset!).
@@ -1026,8 +1049,9 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
 
   const std::uint8_t *d_mask_ptr = nullptr;
   if (h_ready_sid_mask != nullptr && ss_cnt > 0) {
-    ws.CopyH2D(ws.d_ready_mask, h_ready_sid_mask,
-               static_cast<std::size_t>(ss_cnt) * sizeof(std::uint8_t));
+    const std::size_t mbytes = static_cast<std::size_t>(ss_cnt) * sizeof(std::uint8_t);
+    std::memcpy(ws.h_mask_pinned, h_ready_sid_mask, mbytes);
+    ws.CopyH2D(ws.d_ready_mask, ws.h_mask_pinned, mbytes);
     d_mask_ptr = ws.d_ready_mask;
     ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(n_paused));
     ws.unready_tmp_q.rebind_full_capacity();
@@ -1042,8 +1066,9 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
 
   for (std::int32_t off = 0; off < n_paused; off += chunk_cap) {
     const std::int32_t chunk_len = std::min<std::int32_t>(chunk_cap, n_paused - off);
-    const std::int32_t zero_cnts[2] = {0, total_unready};
-    ws.CopyH2D(ws.d_counts, zero_cnts, sizeof(zero_cnts));
+    ws.h_counts_pinned[0] = 0;
+    ws.h_counts_pinned[1] = total_unready;
+    ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
 
     const PhotonSoAView unready_v =
         (d_mask_ptr != nullptr) ? ws.unready_tmp_q.d_view : PhotonSoAView{};
@@ -1054,10 +1079,9 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
         paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
         ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, d_mask_ptr, ss_cnt, unready_v, unready_cap);
 
-    std::int32_t h_cnts[2] = {0, 0};
-    ws.CopyD2H(h_cnts, ws.d_counts, sizeof(h_cnts));
-    const std::int32_t n_unique = h_cnts[0];
-    total_unready = h_cnts[1];
+    ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
+    const std::int32_t n_unique = ws.h_counts_pinned[0];
+    total_unready = ws.h_counts_pinned[1];
 
     if (n_unique > 0) {
       LaunchCompactAndClearMergedKernel(
@@ -1074,16 +1098,16 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
   if (multi_chunk && total_merged > 0) {
     // Step 4: Dedup cross-chunk buckets and advance SuperSourceID once.
     if (total_merged <= chunk_cap) {
-      const std::int32_t zero_cnts[2] = {0, 0};
-      ws.CopyH2D(ws.d_counts, zero_cnts, sizeof(zero_cnts));
+      ws.h_counts_pinned[0] = 0;
+      ws.h_counts_pinned[1] = 0;
+      ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
       const PhotonSoAConstView act_cv = enzo_rt::make_const_view(d_active_out_q.d_view);
       LaunchHashAccumulatePausedKernel(act_cv, active_out_offset, total_merged, hcap - 1,
                                        ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
                                        ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, nullptr, 0,
                                        PhotonSoAView{}, 0);
-      std::int32_t h_cnts2[2] = {0, 0};
-      ws.CopyD2H(h_cnts2, ws.d_counts, sizeof(h_cnts2));
-      const std::int32_t dedup_u = h_cnts2[0];
+      ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
+      const std::int32_t dedup_u = ws.h_counts_pinned[0];
       enzo_rt::DevicePhotonQueue dedup_q;
       dedup_q.ensure_capacity(static_cast<std::size_t>(dedup_u));
       dedup_q.rebind_full_capacity();

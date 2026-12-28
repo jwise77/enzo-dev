@@ -3198,9 +3198,12 @@ struct MorayTransportPhaseAccess {
       break;
     }
 
-    // Step 3: Single coalesced pinned D2H readback of control flags & ray segments (1 PCIe call).
+    // Step 3: Single coalesced pinned D2H readback covering only [sl_rseg..sl_kt] (or [sl_gt..sl_kt]
+    // when ray-segment tracking is disabled), skipping unused sl_need / sl_ss_hist tail bytes.
+    const std::size_t dl_beg = gpu.track_ray_seg ? sl_rseg.offset : sl_gt.offset;
+    const std::size_t dl_end = sl_kt.offset + sl_kt.bytes;
     ctrl_pack.download_slice(
-        enzo::staging::Slice<std::uint8_t>{0, ctrl_pack.total_bytes(), ctrl_pack.total_bytes()}, 0,
+        enzo::staging::Slice<std::uint8_t>{dl_beg, dl_end - dl_beg, dl_end - dl_beg}, 0,
         enzo::target::FieldGroupIndex::kCount);
     auto *h_gt = ctrl_pack.host_ptr(sl_gt);
     auto *h_kt = ctrl_pack.host_ptr(sl_kt);

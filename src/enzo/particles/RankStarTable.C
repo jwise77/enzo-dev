@@ -827,6 +827,7 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
       int lgi = find_local_grid_index(g);
       bool any_unenrolled = false;
       const bool use_point_reads = (cand_local_idx.size() <= 256u);
+      std::vector<int> star_point_slots;
       for (int pi : cand_local_idx) {
         const int pt = type_p[pi];
         const int existing = find_index_by_id(id_p[pi]);
@@ -844,25 +845,32 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
           if (RankStarChemicalTable::instance().has_active_binary_stage(id_p[pi])) {
             any_unenrolled = true;
           }
-          // Point-read code-time birth/lifetime attributes for sparse PARTICLE_TYPE_STAR checks.
+          // Defer PARTICLE_TYPE_STAR attribute checks into one batched GPU gather + D2H.
         } else if (use_point_reads && pt == PARTICLE_TYPE_STAR) {
-          Coord pos_tmp[3] = {0, 0, 0};
-          Real vel_tmp[3] = {0, 0, 0};
-          Real mass_tmp = 0;
-          Real attr_tmp[3] = {0, 0, 0};
-          int n_attrs = 0;
-          if (store.read_special_star_state(slice_b + pi, pos_tmp, vel_tmp, mass_tmp, attr_tmp,
-                                            n_attrs)) {
-            const Coord bt = (n_attrs >= 1) ? static_cast<Coord>(attr_tmp[0]) : Coord(0);
-            const Real lt = (n_attrs >= 2) ? attr_tmp[1] : Real(0);
-            if (enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn)) {
+          star_point_slots.push_back(slice_b + pi);
+        } else {
+          any_unenrolled = true;
+        }
+      }
+      if (!any_unenrolled && !star_point_slots.empty()) {
+        const int nps = static_cast<int>(star_point_slots.size());
+        std::vector<RankParticleStore::SpecialStarStatePOD> st_batch(
+            static_cast<std::size_t>(nps));
+        store.read_special_star_states_batch(star_point_slots.data(), nps, st_batch.data());
+        for (int bi = 0; bi < nps; ++bi) {
+          const auto &st = st_batch[static_cast<std::size_t>(bi)];
+          if (st.valid) {
+            const Coord bt = (st.num_attrs >= 1) ? static_cast<Coord>(st.attr[0]) : Coord(0);
+            const Real lt = (st.num_attrs >= 2) ? st.attr[1] : Real(0);
+            if (enzo::star::IsRuntimeNewStarCandidate(PARTICLE_TYPE_STAR, now, bt, lt, rad_fb,
+                                                      mag_sn)) {
               any_unenrolled = true;
+              break;
             }
           } else {
             any_unenrolled = true;
+            break;
           }
-        } else {
-          any_unenrolled = true;
         }
       }
       if (!any_unenrolled) {
@@ -969,38 +977,57 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
   const double mass_conv = compute_grid_mass_conversion_msun(g);
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
 
+  if (store_backed) {
+    // Store-backed path: batch-gather all special slots on grid g in 1 coalesced D2H call.
+    std::vector<std::size_t> batch_ridx;
+    std::vector<int> batch_slots;
+    for (std::size_t ri = 0; ri < records_.size(); ++ri) {
+      StarRecordPOD &rec = records_[ri];
+      if (rec.local_grid_idx != lgi || rec.type == 0 || rec.type == kDeletedParticleType) {
+        continue;
+      }
+      rec.level = level;
+      rec.grid_id = g->GetGridID();
+      const int slot = store.find_special_slot(rec.id);
+      if (slot >= 0) {
+        batch_ridx.push_back(ri);
+        batch_slots.push_back(slot);
+      }
+    }
+    if (!batch_slots.empty()) {
+      const int nb = static_cast<int>(batch_slots.size());
+      std::vector<RankParticleStore::SpecialStarStatePOD> st_batch(static_cast<std::size_t>(nb));
+      store.read_special_star_states_batch(batch_slots.data(), nb, st_batch.data());
+      for (int bi = 0; bi < nb; ++bi) {
+        const auto &st = st_batch[static_cast<std::size_t>(bi)];
+        if (!st.valid) {
+          continue;
+        }
+        StarRecordPOD &rec = records_[batch_ridx[static_cast<std::size_t>(bi)]];
+        for (int d = 0; d < 3; ++d) {
+          rec.pos[d] = st.pos[d];
+          rec.vel[d] = st.vel[d];
+        }
+        if (rec.type > 0 && st.num_attrs >= 3) {
+          rec.birth_time = static_cast<Coord>(st.attr[0]);
+          rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * st.attr[1];
+          rec.metallicity = st.attr[2];
+        }
+        if (rec.type == PARTICLE_TYPE_STAR) {
+          rec.mass_msun = static_cast<Real>(static_cast<double>(st.mass) * mass_conv);
+        }
+      }
+    }
+    return SUCCESS;
+  }
+
   for (StarRecordPOD &rec : records_) {
     if (rec.local_grid_idx != lgi || rec.type == 0 || rec.type == kDeletedParticleType) {
       continue;
     }
     rec.level = level;
     rec.grid_id = g->GetGridID();
-    // Store-backed path: point-read special slot to avoid touching bulk dark-matter arrays.
-    if (store_backed) {
-      const int slot = store.find_special_slot(rec.id);
-      if (slot >= 0) {
-        Coord pos_tmp[3] = {0, 0, 0};
-        Real vel_tmp[3] = {0, 0, 0};
-        Real mass_tmp = 0;
-        Real attr_tmp[3] = {0, 0, 0};
-        int n_attrs = 0;
-        if (store.read_special_star_state(slot, pos_tmp, vel_tmp, mass_tmp, attr_tmp, n_attrs)) {
-          for (int d = 0; d < 3; ++d) {
-            rec.pos[d] = pos_tmp[d];
-            rec.vel[d] = vel_tmp[d];
-          }
-          if (rec.type > 0 && n_attrs >= 3) {
-            rec.birth_time = static_cast<Coord>(attr_tmp[0]);
-            rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * attr_tmp[1];
-            rec.metallicity = attr_tmp[2];
-          }
-          if (rec.type == PARTICLE_TYPE_STAR) {
-            rec.mass_msun = static_cast<Real>(static_cast<double>(mass_tmp) * mass_conv);
-          }
-        }
-      }
-      // Standalone non-store fallback: scan grid particles on host and reuse sidecar slot.
-    } else if (g->ReturnNumberOfParticles() > 0) {
+    if (g->ReturnNumberOfParticles() > 0) {
       g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
       const int np = g->ReturnNumberOfParticles();
       for (int i = 0; i < np; ++i) {

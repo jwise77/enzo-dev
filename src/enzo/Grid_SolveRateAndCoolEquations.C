@@ -346,9 +346,12 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   if ((RadiativeTransferFLD) && (RadiativeTransfer == 0))
     RTcoupled = 0;
 
-  std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
-  std::vector<grid *> batch_grids;
-  std::vector<grid *> fallback_grids;
+  static std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
+  static std::vector<grid *> batch_grids;
+  static std::vector<grid *> fallback_grids;
+  batch_items.clear();
+  batch_grids.clear();
+  fallback_grids.clear();
   batch_items.reserve(static_cast<std::size_t>(NumberOfGrids));
   batch_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
 
@@ -365,9 +368,11 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     enzo::cooling::RateCoolParams params{};
   };
 
-  std::vector<RateCoolEpochTemplate> epochs;
+  static std::vector<RateCoolEpochTemplate> epochs;
+  epochs.clear();
   epochs.reserve(16);
-  std::vector<int> grid_epoch(static_cast<std::size_t>(NumberOfGrids), -1);
+  static std::vector<int> grid_epoch;
+  grid_epoch.assign(static_cast<std::size_t>(NumberOfGrids), -1);
   const int base_metal_cooling = MetalCooling;
   const int use_mhd_int = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
@@ -447,7 +452,63 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     std::uint8_t missing_metal = 0;
     enzo::cooling::RateCoolBatchItem item{};
   };
-  std::vector<CoolPrepSlot> prep(static_cast<std::size_t>(NumberOfGrids));
+  static std::vector<CoolPrepSlot> prep;
+  prep.resize(static_cast<std::size_t>(NumberOfGrids));
+
+  // Pre-resolve common baryon/species/RT/colour layout once from the first local grid so
+  // 37k-grid RT_Coupled and level cooling batches avoid 4x linear FieldType scans per grid.
+  struct RefCoolFieldLayout {
+    bool valid = false;
+    int nbf = 0;
+    int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0;
+    int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+    int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+    int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1;
+    int kdissH2INum = -1, kphHMNum = -1, kdissH2IINum = -1;
+    enzo::ctx::ColourFieldIndices colours{};
+    int kdiss_ft = -1, pe_ft = -1;
+  };
+  RefCoolFieldLayout ref_fl{};
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
+    if (grid_epoch[static_cast<std::size_t>(gi)] < 0) {
+      continue;
+    }
+    grid *g0 = Grids[gi];
+    const int nbf0 = g0->ReturnNumberOfBaryonFields();
+    if (nbf0 <= 0 || nbf0 > MAX_NUMBER_OF_BARYON_FIELDS) {
+      continue;
+    }
+    if (g0->IdentifyPhysicalQuantities(ref_fl.DensNum, ref_fl.GENum, ref_fl.Vel1Num, ref_fl.Vel2Num,
+                                       ref_fl.Vel3Num, ref_fl.TENum, ref_fl.B1Num, ref_fl.B2Num,
+                                       ref_fl.B3Num) == FAIL) {
+      break;
+    }
+    if (g0->IdentifySpeciesFields(ref_fl.DeNum, ref_fl.HINum, ref_fl.HIINum, ref_fl.HeINum,
+                                  ref_fl.HeIINum, ref_fl.HeIIINum, ref_fl.HMNum, ref_fl.H2INum,
+                                  ref_fl.H2IINum, ref_fl.DINum, ref_fl.DIINum,
+                                  ref_fl.HDINum) == FAIL) {
+      break;
+    }
+    g0->IdentifyRadiativeTransferFields(ref_fl.kphHINum, ref_fl.gammaNum, ref_fl.kphHeINum,
+                                        ref_fl.kphHeIINum, ref_fl.kdissH2INum, ref_fl.kphHMNum,
+                                        ref_fl.kdissH2IINum);
+    if (g0->IdentifyColourFields(ref_fl.colours.SNColour, ref_fl.colours.Metal,
+                                 ref_fl.colours.MetalIa, ref_fl.colours.MetalII,
+                                 ref_fl.colours.MBHColour, ref_fl.colours.Galaxy1Colour,
+                                 ref_fl.colours.Galaxy2Colour) == FAIL) {
+      break;
+    }
+    g0->ReturnFieldType(ref_fl.ft);
+    ref_fl.nbf = nbf0;
+    if (need_ft_scan) {
+      ref_fl.kdiss_ft = FindField(kdissH2I, ref_fl.ft, nbf0);
+      ref_fl.pe_ft = FindField(PeHeatingRate, ref_fl.ft, nbf0);
+    }
+    ref_fl.valid = true;
+    break;
+  }
 
   bool all_dev_ready = on_dev;
   if (on_dev && NumberOfGrids >= 64) {
@@ -504,34 +565,72 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     const Real dx_val =
         static_cast<Real>((right[0] - left[0]) / FLOAT(end_idx[0] - start_idx[0] + 1));
 
-    // Step 3: Identify hydro, species, RT, and colour indices for grid g.
+    // Step 3: Identify hydro, species, RT, and colour indices for grid g (O(1) signature hit).
+    int g_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    const int nbf_g = g->ReturnNumberOfBaryonFields();
+    bool use_ref = false;
+    if (ref_fl.valid && nbf_g == ref_fl.nbf) {
+      g->ReturnFieldType(g_ft);
+      use_ref = (std::memcmp(g_ft, ref_fl.ft, static_cast<std::size_t>(nbf_g) * sizeof(int)) == 0);
+    } else if (need_ft_scan) {
+      g->ReturnFieldType(g_ft);
+    }
     int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
     int B1Num = 0, B2Num = 0, B3Num = 0;
-    if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                      B2Num, B3Num) == FAIL) {
-      sl.err = 1;
-      continue;
-    }
-
     int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
     int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
-    if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                 H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      sl.err = 2;
-      continue;
-    }
-
     int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
         kphHMNum = -1, kdissH2IINum = -1;
-    g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                       kphHMNum, kdissH2IINum);
-
     enzo::ctx::ColourFieldIndices colours{};
-    if (g->IdentifyColourFields(colours.SNColour, colours.Metal, colours.MetalIa, colours.MetalII,
-                                colours.MBHColour, colours.Galaxy1Colour,
-                                colours.Galaxy2Colour) == FAIL) {
-      sl.err = 3;
-      continue;
+    if (use_ref) {
+      DensNum = ref_fl.DensNum;
+      GENum = ref_fl.GENum;
+      TENum = ref_fl.TENum;
+      Vel1Num = ref_fl.Vel1Num;
+      Vel2Num = ref_fl.Vel2Num;
+      Vel3Num = ref_fl.Vel3Num;
+      B1Num = ref_fl.B1Num;
+      B2Num = ref_fl.B2Num;
+      B3Num = ref_fl.B3Num;
+      DeNum = ref_fl.DeNum;
+      HINum = ref_fl.HINum;
+      HIINum = ref_fl.HIINum;
+      HeINum = ref_fl.HeINum;
+      HeIINum = ref_fl.HeIINum;
+      HeIIINum = ref_fl.HeIIINum;
+      HMNum = ref_fl.HMNum;
+      H2INum = ref_fl.H2INum;
+      H2IINum = ref_fl.H2IINum;
+      DINum = ref_fl.DINum;
+      DIINum = ref_fl.DIINum;
+      HDINum = ref_fl.HDINum;
+      kphHINum = ref_fl.kphHINum;
+      gammaNum = ref_fl.gammaNum;
+      kphHeINum = ref_fl.kphHeINum;
+      kphHeIINum = ref_fl.kphHeIINum;
+      kdissH2INum = ref_fl.kdissH2INum;
+      kphHMNum = ref_fl.kphHMNum;
+      kdissH2IINum = ref_fl.kdissH2IINum;
+      colours = ref_fl.colours;
+    } else {
+      if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                        B2Num, B3Num) == FAIL) {
+        sl.err = 1;
+        continue;
+      }
+      if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                   H2IINum, DINum, DIINum, HDINum) == FAIL) {
+        sl.err = 2;
+        continue;
+      }
+      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                         kphHMNum, kdissH2IINum);
+      if (g->IdentifyColourFields(colours.SNColour, colours.Metal, colours.MetalIa, colours.MetalII,
+                                  colours.MBHColour, colours.Galaxy1Colour,
+                                  colours.Galaxy2Colour) == FAIL) {
+        sl.err = 3;
+        continue;
+      }
     }
     const int MetalFieldPresent = colours.has_metals() ? TRUE : FALSE;
     int grid_metal_cooling = base_metal_cooling;
@@ -568,17 +667,13 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.kphHI = addRT ? kphHINum : -1;
     fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;
-    int g_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-    if (need_ft_scan) {
-      g->ReturnFieldType(g_ft);
-    }
-    fidx.kdissH2I =
-        (addRT && MultiSpecies > 1)
-            ? kdissH2INum
-            : (ot_lw_only ? FindField(kdissH2I, g_ft, g->ReturnNumberOfBaryonFields()) : -1);
+    fidx.kdissH2I = (addRT && MultiSpecies > 1)
+                        ? kdissH2INum
+                        : (ot_lw_only ? (use_ref ? ref_fl.kdiss_ft : FindField(kdissH2I, g_ft, nbf_g))
+                                      : -1);
     fidx.photogamma = addRT ? gammaNum : -1;
     fidx.pe_heating = (indiv_p.fuv_heating != 0)
-                          ? FindField(PeHeatingRate, g_ft, g->ReturnNumberOfBaryonFields())
+                          ? (use_ref ? ref_fl.pe_ft : FindField(PeHeatingRate, g_ft, nbf_g))
                           : -1;
 
     const RateCoolEpochTemplate &ep = epochs[static_cast<std::size_t>(ep_idx)];

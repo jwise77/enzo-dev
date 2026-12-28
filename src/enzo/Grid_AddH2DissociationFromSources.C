@@ -2144,10 +2144,12 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
         }
       }
       const std::size_t rel_bytes = n_gpu_grids * max_per_grid * sizeof(LWGpuRelProxy);
+      const bool dil_ok =
+          (active_dil_r2 == 0.0 || (active_dil_r2 >= 1.0e-30 && active_dil_r2 <= 1.0e30));
       const bool use_fp32_rel =
-          (sizeof(Real) == 4 && active_dil_r2 >= 1.0e-30 && active_dil_r2 <= 1.0e30 &&
-           max_kdr2 <= 1.0e30 && dw0 <= FLOAT(1.0e15) && dw1 <= FLOAT(1.0e15) &&
-           dw2 <= FLOAT(1.0e15) && rel_bytes <= 512ull * 1024ull * 1024ull);
+          (sizeof(Real) == 4 && dil_ok && max_kdr2 <= 1.0e30 && dw0 <= FLOAT(1.0e15) &&
+           dw1 <= FLOAT(1.0e15) && dw2 <= FLOAT(1.0e15) &&
+           rel_bytes <= 1024ull * 1024ull * 1024ull);
 
       const std::size_t pcnt_bytes = n_gpu_grids * sizeof(std::int32_t);
       std::int32_t *d_proxy_cnts =
@@ -2267,7 +2269,9 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
                     }
                     const float r2 = fx * fx + fy * fy + fz * fz;
                     const float r2c = (r2 < dil_r2_f) ? dil_r2_f : r2;
-                    acc += pr.kdr2 / r2c;
+                    if (r2c > 0.0f) {
+                      acc += pr.kdr2 / r2c;
+                    }
                   }
                   gd.d_kdiss[cell] = static_cast<Real>(acc);
                 }
