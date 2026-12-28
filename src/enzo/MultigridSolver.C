@@ -1901,7 +1901,7 @@ int MultigridSolverPersistentDevice(
   }
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
-  constexpr int kLightTPB = 256;
+  constexpr int kLightTPB = 512;
   constexpr int kNormTeams = 32;
 
   thread_local std::vector<MGDevicePatchDesc> h_descs;
@@ -2775,12 +2775,34 @@ int MultigridSolverPersistentDevice(
       int epoch = 0;
 #pragma clang loop unroll(disable)
       for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
-        const int end_k = (outer_it == 0) ? all_end : sh_end;
+        if (outer_it == 0 && d_ctrl->num_light > n_persist) {
+          // Dynamic atomic work-stealing across LPT-ordered patches on outer_it == 0 eliminates
+          // SM tail stragglers across varying per-patch V-cycle counts before the first barrier.
+          const int *plist = d_ctrl->light_patches;
+          const int active_light = d_ctrl->num_light;
 #pragma clang loop unroll(disable)
-        for (int k = beg; k < end_k; ++k) {
-          const int p = d_ctrl->persist_patches[k];
-          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, kLightTPB);
-          mg_team_sync();
+          for (;;) {
+            if (tid == 0) {
+              d_ctrl->team_cur_k[team_id] =
+                  enzo::device::atomic_fetch_add_i32(&d_ctrl->work_idx[0], 1);
+            }
+            mg_team_sync();
+            const int k = d_ctrl->team_cur_k[team_id];
+            if (k >= active_light) {
+              break;
+            }
+            const int p = plist[k];
+            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, 0, kLightTPB);
+            mg_team_sync();
+          }
+        } else {
+          const int end_k = (outer_it == 0) ? all_end : sh_end;
+#pragma clang loop unroll(disable)
+          for (int k = beg; k < end_k; ++k) {
+            const int p = d_ctrl->persist_patches[k];
+            mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, kLightTPB);
+            mg_team_sync();
+          }
         }
         // Drain L1-private patch solves before L2-coherent (CoherentL2=true) shell copies.
         mg_grid_barrier(d_ctrl, n_persist, tid, epoch);

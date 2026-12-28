@@ -1877,11 +1877,6 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
               enzo::device_pool::zero_device_slab(d_attr_[a] + begin, nsz * sizeof(Real));
             }
           }
-          // Always sync compact host id/type metadata so special_id_to_slot_ is complete.
-          enzo::device_pool::memcpy_d2h(h_id_ + begin, d_id_ + begin, nsz * sizeof(PINT), lvl,
-                                        enzo::target::FieldGroupIndex::kParticles);
-          enzo::device_pool::memcpy_d2h(h_type_ + begin, d_type_ + begin, nsz * sizeof(int), lvl,
-                                        enzo::target::FieldGroupIndex::kParticles);
         } else {
           // Host ingest path: pull grid host-valid and copy position/velocity/mass slabs.
           g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
@@ -1949,6 +1944,12 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
       const int lvl_begin = level_offsets_[lvl];
       const std::size_t nsz = static_cast<std::size_t>(lvl_count);
       const auto grp = enzo::target::FieldGroupIndex::kParticles;
+      // Coalesce per-level host id/type metadata sync into two bulk D2H transfers instead of
+      // two per-grid synchronous D2H calls across thousands of AMR grids.
+      enzo::device_pool::memcpy_d2h(h_id_ + lvl_begin, d_id_ + lvl_begin, nsz * sizeof(PINT), lvl,
+                                    grp);
+      enzo::device_pool::memcpy_d2h(h_type_ + lvl_begin, d_type_ + lvl_begin, nsz * sizeof(int),
+                                    lvl, grp);
       enzo::device_pool::memcpy_h2d(d_local_grid_idx_ + lvl_begin, h_local_grid_idx_ + lvl_begin,
                                     nsz * sizeof(int), lvl, grp);
       enzo::device_pool::memcpy_h2d(d_level_ + lvl_begin, h_level_ + lvl_begin,

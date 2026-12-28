@@ -14,6 +14,7 @@
 #endif /* USE_MPI */
 
 #include <stdio.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -71,6 +72,7 @@ struct SubCoverBox {
   int lo0, hi0;
   int lo1, hi1;
   int lo2, hi2;
+  int max_hi2_prefix;
 };
 
 // Shared source/destination active-box and refinement mapping metadata embedded in both
@@ -167,17 +169,45 @@ struct RemoteOverlapSubBox {
 // Non-empty 1-element sentinel vector used when staging an empty `h_boxes` vector so device
 // kernels always receive a valid non-null `const SubCoverBox *` pointer.
 const std::vector<SubCoverBox> &non_empty_cover_boxes(const std::vector<SubCoverBox> &h_boxes) {
-  static const std::vector<SubCoverBox> kDummyBoxes(1, SubCoverBox{0, -1, 0, -1, 0, -1});
+  static const std::vector<SubCoverBox> kDummyBoxes(1, SubCoverBox{0, -1, 0, -1, 0, -1, -1});
   return h_boxes.empty() ? kDummyBoxes : h_boxes;
 }
 
 ENZO_BEGIN_DECLARE_TARGET
 inline bool is_cell_covered_by_subbox(int ci, int cj, int ck, int box_start, int box_end,
                                       const SubCoverBox *d_bx) noexcept {
-  for (int b = box_start; b < box_end; ++b) {
+  const int n = box_end - box_start;
+  if (n <= 0) {
+    return false;
+  }
+  if (n <= 8) {
+    for (int b = box_start; b < box_end; ++b) {
+      const SubCoverBox sb = d_bx[b];
+      if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
+          ck <= sb.hi2) {
+        return true;
+      }
+    }
+    return false;
+  }
+  // Boxes in [box_start, box_end) are sorted ascending by lo2 with prefix-max hi2.
+  // Binary-search the last box with lo2 <= ck and scan backwards while max_hi2_prefix >= ck.
+  int lo = box_start;
+  int hi = box_end;
+  while (lo < hi) {
+    const int mid = lo + ((hi - lo) >> 1);
+    if (d_bx[mid].lo2 <= ck) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  for (int b = lo - 1; b >= box_start; --b) {
     const SubCoverBox sb = d_bx[b];
-    if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
-        ck <= sb.hi2) {
+    if (sb.max_hi2_prefix < ck) {
+      break;
+    }
+    if (ck <= sb.hi2 && cj >= sb.lo1 && cj <= sb.hi1 && ci >= sb.lo0 && ci <= sb.hi0) {
       return true;
     }
   }
@@ -1400,6 +1430,20 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
     box_end = static_cast<int>(h_boxes.size());
+    if (box_end - box_start > 8) {
+      std::sort(h_boxes.begin() + box_start, h_boxes.begin() + box_end,
+                [](const SubCoverBox &a, const SubCoverBox &b) noexcept {
+                  return a.lo2 < b.lo2;
+                });
+      int run_max = h_boxes[static_cast<std::size_t>(box_start)].hi2;
+      h_boxes[static_cast<std::size_t>(box_start)].max_hi2_prefix = run_max;
+      for (int bi = box_start + 1; bi < box_end; ++bi) {
+        if (h_boxes[static_cast<std::size_t>(bi)].hi2 > run_max) {
+          run_max = h_boxes[static_cast<std::size_t>(bi)].hi2;
+        }
+        h_boxes[static_cast<std::size_t>(bi)].max_hi2_prefix = run_max;
+      }
+    }
   };
 
   // Compute target GMF offset, fractional start, and padded deposit region bounds for `src`.
