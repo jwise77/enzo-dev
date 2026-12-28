@@ -32,6 +32,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "EnzoBoxGeometry.h"
+#include "LevelAdjacencyCache.h"
 #include "PotentialBatchTypes.h"
 
 /* function prototypes */
@@ -2120,6 +2121,9 @@ int MultigridSolverPersistentDevice(
     int cached_outer_launches = 1;
     bool cached_skip_last_shell = false;
     int calls_since_unconv_check = 0;
+    std::uint64_t lvl_epoch = 0;
+    const void *pot_dests_ptr = nullptr;
+    const void *pot_overlaps_ptr = nullptr;
     void *d_slab = nullptr;
     std::size_t slab_bytes = 0;
     void *d_meta = nullptr;
@@ -2138,6 +2142,10 @@ int MultigridSolverPersistentDevice(
     std::vector<PotOverlapDesc> pot_overlaps;
   };
   static PersistentMGLevelCache g_mg_level_cache[MAX_DEPTH_OF_HIERARCHY];
+  const std::uint64_t cur_lvl_epoch =
+      (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+          ? GetLevelSiblingEpoch(cache_level)
+          : 0u;
   const bool cache_eligible =
       (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY && between_iters_cb == nullptr &&
        out_norms == nullptr && out_means == nullptr && h_patch_has_overlap == nullptr &&
@@ -2166,12 +2174,15 @@ int MultigridSolverPersistentDevice(
         }
       }
     }
-    if (hit && c.num_pot_dests > 0 &&
+    const bool fast_pot_plan_match =
+        (cur_lvl_epoch != 0u && cur_lvl_epoch == c.lvl_epoch &&
+         h_pot_dests == c.pot_dests_ptr && h_pot_overlaps == c.pot_overlaps_ptr);
+    if (hit && !fast_pot_plan_match && c.num_pot_dests > 0 &&
         std::memcmp(c.pot_dests.data(), h_pot_dests,
                     static_cast<std::size_t>(num_pot_dests) * sizeof(PotDestDesc)) != 0) {
       hit = false;
     }
-    if (hit && c.num_pot_overlaps > 0 &&
+    if (hit && !fast_pot_plan_match && c.num_pot_overlaps > 0 &&
         std::memcmp(c.pot_overlaps.data(), h_pot_overlaps,
                     static_cast<std::size_t>(num_pot_overlaps) * sizeof(PotOverlapDesc)) != 0) {
       hit = false;
@@ -3243,6 +3254,9 @@ int MultigridSolverPersistentDevice(
     c.cached_outer_launches = no_overlap_persist ? 1 : outer_launches;
     c.cached_skip_last_shell = (no_overlap_persist || skip_final_shell_copy);
     c.calls_since_unconv_check = 0;
+    c.lvl_epoch = cur_lvl_epoch;
+    c.pot_dests_ptr = h_pot_dests;
+    c.pot_overlaps_ptr = h_pot_overlaps;
     c.d_slab = d_slab;
     c.slab_bytes = total_slab_bytes;
     c.d_meta = d_cached_meta;

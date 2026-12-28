@@ -43,7 +43,6 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 #include "Hierarchy.h"
-#include "LevelAdjacencyCache.h"
 #include "TopGridData.h"
 #include "communication.h"
 #include "mpi/EnzoMpiExchange.h"
@@ -1012,39 +1011,6 @@ struct ComfLevelCache {
   std::vector<const Real *> dsts;
 };
 
-struct Pgm2aLevelCache {
-  bool valid = false;
-  int dev = -1;
-  int level = -1;
-  int ng = 0;
-  const grid *first_grid = nullptr;
-  std::uint64_t lvl_epoch = 0;
-  std::uint64_t hier_epoch = 0;
-  std::uint64_t sib_sig = 0;
-  Real avg_dens = Real(0.0);
-  bool leaf_bary_cached = false;
-  std::uint64_t last_use = 0;
-  void *d_slab = nullptr;
-  std::size_t slab_bytes = 0;
-  const BaryDepDesc *d_bdeps = nullptr;
-  const std::int32_t *d_btoffs = nullptr;
-  const SubCoverBox *d_boxes = nullptr;
-  std::int32_t n_bdeps = 0;
-  std::int32_t b_total_tiles = 0;
-  const GravOverlapBoxDesc *d_ovl = nullptr;
-  const std::int32_t *d_otoffs = nullptr;
-  std::int32_t n_ovl = 0;
-  std::int32_t o_total_tiles = 0;
-  const ComovSubDesc *d_comov = nullptr;
-  const std::int32_t *d_ctoffs = nullptr;
-  std::int32_t n_comov = 0;
-  std::int32_t c_total_tiles = 0;
-  std::vector<grid *> grids;
-  std::vector<const Real *> gmf_ptrs;
-  std::vector<const Real *> pmf_ptrs;
-  std::vector<const Real *> bary_ptrs;
-};
-
 constexpr int kPdfLevelCacheSlots = 32;
 static Pgm1LevelCache g_pgm1_cache[kPdfLevelCacheSlots];
 static std::uint64_t g_pgm1_lru = 0;
@@ -1052,8 +1018,6 @@ static Pgm2bLevelCache g_pgm2b_cache[kPdfLevelCacheSlots];
 static std::uint64_t g_pgm2b_lru = 0;
 static ComfLevelCache g_comf_cache[kPdfLevelCacheSlots];
 static std::uint64_t g_comf_lru = 0;
-static Pgm2aLevelCache g_pgm2a_cache[kPdfLevelCacheSlots];
-static std::uint64_t g_pgm2a_lru = 0;
 
 // Enumerates periodic sibling particle-mass-field (PMF) overlaps against cur's GMF.
 // Outputs local GravOverlapBoxDesc records (and optional tile offsets) plus optional remote
@@ -1513,7 +1477,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
 // are padded with align_up_elements.
 bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                          int EndGrid, SiblingGridList SiblingList[],
-                                                         TopGridData *MetaData, int level,
+                                                         TopGridData *MetaData, int /*level*/,
                                                          FLOAT When) {
   if (!enzo::target::gpu_active() || Grids == NULL || SiblingList == NULL || MetaData == NULL ||
       EndGrid <= StartGrid) {
@@ -1524,113 +1488,6 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   }
   if (ComovingCoordinates && GravitationalConstant != 1) {
     return false;
-  }
-
-  // Step 0: Check single-rank persistent VRAM epoch cache:
-  //   - Level-only sibling PMF overlaps + comoving subtract are keyed by GetLevelSiblingEpoch(level)
-  //     so finer-level rebuilds never invalidate them (eliminates periodic sibling discovery & H2D).
-  //   - On leaf levels (no descendants), self baryon deposits are also cached in the same VRAM slab.
-  const int ng = EndGrid - StartGrid;
-  const int dev = enzo::target::target_device();
-  const Real avg_dens =
-      (ProblemType == 50 || ProblemType == 60 || ProblemType == 61) ? Real(0.0) : Real(1.0);
-  const bool can_cache = (NumberOfProcessors <= 1 && StartGrid == 0 && ng > 0 &&
-                          !SelfGravityGasOff && RK2SecondStepBaryonDeposit == 0 &&
-                          HydroMethod < 3);
-  int cache_slot = -1;
-  bool sib_comov_hit = false;
-  std::uint64_t sib_sig_cur = 0;
-  const std::uint64_t cur_lvl_epoch = GetLevelSiblingEpoch(level);
-  const std::uint64_t cur_hier_epoch = GetHierarchySiblingEpoch();
-  if (can_cache) {
-    const grid *fg = Grids[0]->GridData;
-    std::uint64_t h = 0xcbf29ce484222325ull;
-    for (int g1 = 0; g1 < ng; ++g1) {
-      h ^= static_cast<std::uint64_t>(SiblingList[g1].NumberOfSiblings) + 0x9e3779b97f4a7c15ull +
-           (h << 6) + (h >> 2);
-      h ^= reinterpret_cast<std::uintptr_t>(SiblingList[g1].GridList) + 0x9e3779b97f4a7c15ull +
-           (h << 6) + (h >> 2);
-    }
-    sib_sig_cur = h;
-    std::uint64_t oldest = ~std::uint64_t(0);
-    int evict = 0;
-    for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
-      const Pgm2aLevelCache &cand = g_pgm2a_cache[si];
-      if (!cand.valid) {
-        evict = si;
-        oldest = 0;
-      } else if (cand.last_use < oldest) {
-        oldest = cand.last_use;
-        evict = si;
-      }
-      if (cand.valid && cand.dev == dev && cand.level == level && cand.ng == ng &&
-          cand.first_grid == fg && cand.lvl_epoch == cur_lvl_epoch &&
-          cand.sib_sig == sib_sig_cur && cand.avg_dens == avg_dens) {
-        cache_slot = si;
-        break;
-      }
-    }
-    if (cache_slot < 0) {
-      cache_slot = evict;
-    }
-    Pgm2aLevelCache &c = g_pgm2a_cache[cache_slot];
-    if (c.valid && c.dev == dev && c.level == level && c.ng == ng && c.first_grid == fg &&
-        c.lvl_epoch == cur_lvl_epoch && c.sib_sig == sib_sig_cur && c.avg_dens == avg_dens) {
-      bool hit_sc = true;
-      bool hit_leaf_bary = (c.leaf_bary_cached && c.hier_epoch == cur_hier_epoch);
-      for (int i = 0; i < ng; ++i) {
-        HierarchyEntry *he = Grids[i];
-        grid *g = he->GridData;
-        const std::size_t iu = static_cast<std::size_t>(i);
-        if (g != c.grids[iu] || g->ProcessorNumber != MyProcessorNumber ||
-            g->GravitatingMassFieldCellSize <= FLOAT(0.0) ||
-            g->GravitatingMassFieldParticlesCellSize <= FLOAT(0.0) ||
-            g->GetDeviceGravitatingMassField() != c.gmf_ptrs[iu] ||
-            g->GetDeviceGravitatingMassFieldParticles() != c.pmf_ptrs[iu] ||
-            !g->GetDeviceState().is_device_valid(
-                enzo::target::FieldGroupIndex::kGravMassParticles)) {
-          hit_sc = false;
-          hit_leaf_bary = false;
-          break;
-        }
-        if (hit_leaf_bary &&
-            (he->NextGridNextLevel != NULL || g->GetDeviceBaryonSlab() != c.bary_ptrs[iu] ||
-             !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons))) {
-          hit_leaf_bary = false;
-        }
-      }
-      if (hit_sc) {
-        c.last_use = ++g_pgm2a_lru;
-        sib_comov_hit = true;
-        if (hit_leaf_bary) {
-          for (int i = 0; i < ng; ++i) {
-            Grids[i]->GridData->RequireOnDevice(enzo::target::kGravMass,
-                                                enzo::target::AccessMode::kReadWrite);
-          }
-          if (c.n_bdeps > 0 && c.b_total_tiles > 0) {
-            run_baryon_dep_kernel_device(c.d_bdeps, c.d_btoffs, c.n_bdeps, c.b_total_tiles,
-                                         c.d_boxes);
-          }
-          if (c.n_ovl > 0 && c.o_total_tiles > 0) {
-            launch_local_overlap_boxes_device(c.d_ovl, c.d_otoffs, c.n_ovl, c.o_total_tiles,
-                                              /*overwrite=*/false);
-          }
-          if (c.n_comov > 0 && c.c_total_tiles > 0 && avg_dens != Real(0.0)) {
-            const ComovSubDesc *d_cm = c.d_comov;
-            for_each_tile_offsets_batch<256>(
-                c.d_ctoffs, c.n_comov, c.c_total_tiles,
-                [d_cm, avg_dens](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-                  const ComovSubDesc cd = d_cm[desc_idx];
-                  const int idx = static_cast<int>(idx_i32);
-                  if (idx < cd.size) {
-                    cd.d_gmf[idx] -= avg_dens;
-                  }
-                });
-          }
-          return true;
-        }
-      }
-    }
   }
 
   // Step 1: Validate 3D rank across level grids and all gas-bearing descendants.
@@ -1695,6 +1552,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   h_ctoffs.clear();
   h_ctoffs.push_back(0);
 
+  const int ng = EndGrid - StartGrid;
   h_bdeps.reserve(static_cast<std::size_t>(ng) * 4);
   h_btoffs.reserve(static_cast<std::size_t>(ng) * 4 + 1);
   h_ovl.reserve(static_cast<std::size_t>(ng) * 6);
@@ -1954,8 +1812,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
 #endif
 
   // Step 3: Collect local and remote baryon deposits, sibling PMF overlaps, and comoving list.
-  const bool par_sib = (!sib_comov_hit && ng >= 32);
-  bool any_descendant = false;
+  const bool par_sib = (ng >= 32);
 
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     HierarchyEntry *he = Grids[g1];
@@ -2002,7 +1859,6 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
         add_baryon_dep(he, cur, true, nullptr, nullptr, nullptr, h_bdeps, h_btoffs);
       }
       if (he->NextGridNextLevel != NULL) {
-        any_descendant = true;
         stack.push_back(he->NextGridNextLevel);
         while (!stack.empty()) {
           HierarchyEntry *desc = stack.back();
@@ -2043,14 +1899,14 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
-    if (!sib_comov_hit && !par_sib) {
+    if (!par_sib) {
       // Serial fallback for small grid counts: discover sibling PMF overlaps inline.
       discover_sibling_pmf_overlaps_for_grid(cur, d_dst_gmf, SiblingList[g1], MetaData,
                                              /*allow_init_and_remote=*/true, h_ovl, &h_otoffs,
                                              sib_send_ptr, sib_recv_ptr);
     }
 
-    if (!sib_comov_hit && ComovingCoordinates && p1 == MyProcessorNumber) {
+    if (ComovingCoordinates && p1 == MyProcessorNumber) {
       const int gsize = cur->GravitatingMassFieldDimension[0] *
                         cur->GravitatingMassFieldDimension[1] *
                         cur->GravitatingMassFieldDimension[2];
@@ -2176,176 +2032,12 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
 #endif
 
   // Step 6: Coalesce local baryon deposits, sibling particle-mass overlaps, and
-  // ComovingGravitySourceTerm descriptors + compact tile offsets into a single H2D upload
-  // (or reuse persistent VRAM cache for level-only sibling+comov, plus leaf-level baryons).
+  // ComovingGravitySourceTerm descriptors + compact tile offsets into a single H2D upload.
+  const Real avg_dens =
+      (ProblemType == 50 || ProblemType == 60 || ProblemType == 61) ? Real(0.0) : Real(1.0);
   const bool run_bary = (!h_bdeps.empty() && h_btoffs.back() > 0);
   const bool run_ovl = (!h_ovl.empty() && h_otoffs.back() > 0);
   const bool run_comov = (!h_comov.empty() && h_ctoffs.back() > 0 && avg_dens != Real(0.0));
-
-  if (sib_comov_hit && cache_slot >= 0) {
-    // Fast hybrid hit: upload ONLY dynamic baryon deposits via pooled StagingPack, then fire
-    // cached VRAM sibling-PMF overlap and comoving subtract kernels with 0 extra H2D!
-    if (run_bary) {
-      enzo::staging::StagingPack bpack;
-      const auto [s_bd, s_bt, s_bx] = bpack.upload_all(
-          0, enzo::target::FieldGroupIndex::kCount, h_bdeps, h_btoffs, non_empty_cover_boxes(h_boxes));
-      run_baryon_dep_kernel_device(bpack.device_ptr(s_bd), bpack.device_ptr(s_bt),
-                                   static_cast<std::int32_t>(h_bdeps.size()), h_btoffs.back(),
-                                   bpack.device_ptr(s_bx));
-    }
-    const Pgm2aLevelCache &c = g_pgm2a_cache[cache_slot];
-    if (c.n_ovl > 0 && c.o_total_tiles > 0) {
-      launch_local_overlap_boxes_device(c.d_ovl, c.d_otoffs, c.n_ovl, c.o_total_tiles,
-                                        /*overwrite=*/false);
-    }
-    if (c.n_comov > 0 && c.c_total_tiles > 0 && avg_dens != Real(0.0)) {
-      const ComovSubDesc *d_cm = c.d_comov;
-      for_each_tile_offsets_batch<256>(
-          c.d_ctoffs, c.n_comov, c.c_total_tiles,
-          [d_cm, avg_dens](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-            const ComovSubDesc cd = d_cm[desc_idx];
-            const int idx = static_cast<int>(idx_i32);
-            if (idx < cd.size) {
-              cd.d_gmf[idx] -= avg_dens;
-            }
-          });
-    }
-    return true;
-  }
-
-  if (can_cache && cache_slot >= 0 && h_drifts.empty()) {
-    const bool cache_leaf_bary = (!any_descendant && run_bary);
-    Pgm2aLevelCache &c = g_pgm2a_cache[cache_slot];
-    if (c.d_slab != nullptr) {
-      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-      c.d_slab = nullptr;
-      c.slab_bytes = 0;
-    }
-    c.valid = true;
-    c.dev = dev;
-    c.level = level;
-    c.ng = ng;
-    c.first_grid = Grids[0]->GridData;
-    c.lvl_epoch = cur_lvl_epoch;
-    c.hier_epoch = cur_hier_epoch;
-    c.sib_sig = sib_sig_cur;
-    c.avg_dens = avg_dens;
-    c.leaf_bary_cached = cache_leaf_bary;
-    c.last_use = ++g_pgm2a_lru;
-    c.n_bdeps = cache_leaf_bary ? static_cast<std::int32_t>(h_bdeps.size()) : 0;
-    c.b_total_tiles = cache_leaf_bary ? h_btoffs.back() : 0;
-    c.n_ovl = run_ovl ? static_cast<std::int32_t>(h_ovl.size()) : 0;
-    c.o_total_tiles = run_ovl ? h_otoffs.back() : 0;
-    c.n_comov = run_comov ? static_cast<std::int32_t>(h_comov.size()) : 0;
-    c.c_total_tiles = run_comov ? h_ctoffs.back() : 0;
-    c.d_bdeps = nullptr;
-    c.d_btoffs = nullptr;
-    c.d_boxes = nullptr;
-    c.d_ovl = nullptr;
-    c.d_otoffs = nullptr;
-    c.d_comov = nullptr;
-    c.d_ctoffs = nullptr;
-    c.grids.resize(static_cast<std::size_t>(ng));
-    c.gmf_ptrs.resize(static_cast<std::size_t>(ng));
-    c.pmf_ptrs.resize(static_cast<std::size_t>(ng));
-    c.bary_ptrs.resize(static_cast<std::size_t>(ng));
-    for (int i = 0; i < ng; ++i) {
-      grid *g = Grids[i]->GridData;
-      const std::size_t iu = static_cast<std::size_t>(i);
-      c.grids[iu] = g;
-      c.gmf_ptrs[iu] = g->GetDeviceGravitatingMassField();
-      c.pmf_ptrs[iu] = g->GetDeviceGravitatingMassFieldParticles();
-      c.bary_ptrs[iu] = g->GetDeviceBaryonSlab();
-    }
-    if (cache_leaf_bary || run_ovl || run_comov) {
-      enzo::staging::StagingPack spack;
-      enzo::staging::Slice<BaryDepDesc> s_bd{};
-      enzo::staging::Slice<std::int32_t> s_bt{};
-      enzo::staging::Slice<SubCoverBox> s_bx{};
-      enzo::staging::Slice<GravOverlapBoxDesc> s_ov{};
-      enzo::staging::Slice<std::int32_t> s_ot{};
-      enzo::staging::Slice<ComovSubDesc> s_cm{};
-      enzo::staging::Slice<std::int32_t> s_ct{};
-      if (cache_leaf_bary) {
-        s_bd = spack.reserve(h_bdeps);
-        s_bt = spack.reserve(h_btoffs);
-        s_bx = spack.reserve(non_empty_cover_boxes(h_boxes));
-      }
-      if (run_ovl) {
-        s_ov = spack.reserve(h_ovl);
-        s_ot = spack.reserve(h_otoffs);
-      }
-      if (run_comov) {
-        s_cm = spack.reserve(h_comov);
-        s_ct = spack.reserve(h_ctoffs);
-      }
-      spack.allocate();
-      if (cache_leaf_bary) {
-        spack.copy_in(s_bd, h_bdeps);
-        spack.copy_in(s_bt, h_btoffs);
-        spack.copy_in(s_bx, non_empty_cover_boxes(h_boxes));
-      }
-      if (run_ovl) {
-        spack.copy_in(s_ov, h_ovl);
-        spack.copy_in(s_ot, h_otoffs);
-      }
-      if (run_comov) {
-        spack.copy_in(s_cm, h_comov);
-        spack.copy_in(s_ct, h_ctoffs);
-      }
-      const std::size_t sbytes = spack.total_bytes();
-      void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(d_raw, spack.host_base(), sbytes);
-      } else {
-        enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
-                                      enzo::target::FieldGroupIndex::kCount);
-      }
-      auto *db = static_cast<char *>(d_raw);
-      c.d_slab = d_raw;
-      c.slab_bytes = sbytes;
-      if (cache_leaf_bary) {
-        c.d_bdeps = reinterpret_cast<const BaryDepDesc *>(db + s_bd.offset);
-        c.d_btoffs = reinterpret_cast<const std::int32_t *>(db + s_bt.offset);
-        c.d_boxes = reinterpret_cast<const SubCoverBox *>(db + s_bx.offset);
-      }
-      if (run_ovl) {
-        c.d_ovl = reinterpret_cast<const GravOverlapBoxDesc *>(db + s_ov.offset);
-        c.d_otoffs = reinterpret_cast<const std::int32_t *>(db + s_ot.offset);
-      }
-      if (run_comov) {
-        c.d_comov = reinterpret_cast<const ComovSubDesc *>(db + s_cm.offset);
-        c.d_ctoffs = reinterpret_cast<const std::int32_t *>(db + s_ct.offset);
-      }
-    }
-    if (cache_leaf_bary) {
-      run_baryon_dep_kernel_device(c.d_bdeps, c.d_btoffs, c.n_bdeps, c.b_total_tiles, c.d_boxes);
-    } else if (run_bary) {
-      enzo::staging::StagingPack bpack;
-      const auto [s_bd, s_bt, s_bx] = bpack.upload_all(
-          0, enzo::target::FieldGroupIndex::kCount, h_bdeps, h_btoffs, non_empty_cover_boxes(h_boxes));
-      run_baryon_dep_kernel_device(bpack.device_ptr(s_bd), bpack.device_ptr(s_bt),
-                                   static_cast<std::int32_t>(h_bdeps.size()), h_btoffs.back(),
-                                   bpack.device_ptr(s_bx));
-    }
-    if (run_ovl) {
-      launch_local_overlap_boxes_device(c.d_ovl, c.d_otoffs, c.n_ovl, c.o_total_tiles,
-                                        /*overwrite=*/false);
-    }
-    if (run_comov) {
-      const ComovSubDesc *d_cm = c.d_comov;
-      for_each_tile_offsets_batch<256>(
-          c.d_ctoffs, c.n_comov, c.c_total_tiles,
-          [d_cm, avg_dens](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-            const ComovSubDesc cd = d_cm[desc_idx];
-            const int idx = static_cast<int>(idx_i32);
-            if (idx < cd.size) {
-              cd.d_gmf[idx] -= avg_dens;
-            }
-          });
-    }
-    return true;
-  }
 
   static const std::vector<BaryDepDesc> kEmptyBary;
   static const std::vector<std::int32_t> kEmptyToffs;
