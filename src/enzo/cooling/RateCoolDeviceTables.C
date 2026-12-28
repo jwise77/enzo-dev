@@ -1946,21 +1946,20 @@ struct StiffBatchWorkItem {
 // 32-thread warp padding (ns_padded) to finish subcycles [17, kMaxSubcycleIters]
 // and accumulate warp-max excess iterations into d_wsub.
 template <int kSpecCloudyRank>
-void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
-                                      const RateCoolBatchItem *d_items,
-                                      const CloudyGridCache *d_gc, bool gc_uniform,
-                                      const std::int32_t *d_toffs, std::size_t chunk_n,
-                                      std::int32_t ntiles, StiffBatchWorkItem *d_queue,
-                                      std::int32_t *d_stiff_cnt, std::uint32_t *d_wsub,
-                                      enzo::staging::StagingPack &meta_pack,
-                                      const enzo::staging::Slice<std::int32_t> &sl_cnt) {
+[[gnu::noinline]] void dispatch_rate_cool_batch_regimes(
+    const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items, const CloudyGridCache *d_gc,
+    bool gc_uniform, const std::int32_t *d_toffs, std::size_t chunk_n, std::int32_t ntiles,
+    StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt, std::uint32_t *d_wsub,
+    enzo::staging::StagingPack &meta_pack, const enzo::staging::Slice<std::int32_t> &sl_cnt,
+    [[maybe_unused]] int launch_nth_stiff = 128) {
   constexpr std::int32_t kTile = 128;
   // Compact stiff cells after 4 subcycles instead of 16 so 31 converged threads in a warp
   // do not stall for 12 idle Cloudy/BDF iterations waiting on 1 moderately stiff cell;
   // unconverged cells resume bit-identically in compacted Regime 2.
   constexpr int kBatchFastMaxIters = 4;
-  /* Regime 1: up to kBatchFastMaxIters = 4 subcycles over all tiled active cells */
-  enzo::batch::for_each_tile_offsets_batch<kTile>(
+  /* Regime 1: up to kBatchFastMaxIters = 4 subcycles over all tiled active cells;
+     thread_limit(384) caps REG <= 168 for 3 blocks/SM (+50% occupancy on Hopper). */
+  enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 384>(
       d_toffs, chunk_n, ntiles,
       [d_tv, d_items, d_gc, gc_uniform, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
                                                                       std::int32_t aidx_i32)
@@ -2002,7 +2001,8 @@ void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
     const std::size_t ns_padded = ((ns + 31u) / 32u) * 32u;
     [[maybe_unused]] const int n_teams_stiff = static_cast<int>((ns_padded + 127u) / 128u);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams_stiff) thread_limit(128) \
+#pragma omp target teams distribute parallel for num_teams(n_teams_stiff) \
+    num_threads(launch_nth_stiff) thread_limit(384)                       \
     is_device_ptr(d_tv, d_items, d_gc, d_queue, d_wsub) firstprivate(gc_uniform)
 #endif
     for (std::size_t sidx = 0; sidx < ns_padded; ++sidx) {
