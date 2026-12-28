@@ -490,6 +490,12 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     if (UseGpuGraphs != 0) {
       sec.write("UseGpuGraphs", UseGpuGraphs);
     }
+    if (HostFreeAMRMode != 0) {
+      sec.write("HostFreeAMRMode", HostFreeAMRMode);
+      sec.write("HostFreeAMRMinLevel", HostFreeAMRMinLevel);
+      sec.write("HostFreeAMRVramBudgetFrac", HostFreeAMRVramBudgetFrac);
+      sec.write("HostFreeAMRTuneInterval", HostFreeAMRTuneInterval);
+    }
     sec.write("TimeStepping", TimeStepping);
     sec.write("Theta_Limiter", Theta_Limiter);
     // Coordinate, EOS, and floors; omit unset MHD-CT floor defaults to avoid locking them in.

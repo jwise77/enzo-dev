@@ -138,6 +138,29 @@ struct DeviceSubtreeState {
   enzo::ppm::PpmStepControl ppm_ctrl[kMaxGraphHierarchyDepth] = {};
 };
 
+inline void init_subtree_state(DeviceSubtreeState &st, std::int32_t l_crit, std::int32_t l_max,
+                               Coord t0, Coord dt_parent, Real courant = Real(0.4),
+                               Real gamma = Real(5.0 / 3.0), int dual_energy = 1) noexcept {
+  st = DeviceSubtreeState{};
+  st.l_crit = l_crit;
+  st.l_max = l_max;
+  st.cur_level = l_crit;
+  st.phase = kPhaseStepDown;
+  st.courant_safety = courant;
+  st.gamma = gamma;
+  st.dual_energy = dual_energy;
+  for (int l = 0; l < kMaxGraphHierarchyDepth; ++l) {
+    st.time[l] = t0;
+    st.old_time[l] = t0;
+    st.a_cur[l] = Coord(1.0);
+    st.a_half[l] = Coord(1.0);
+    st.min_next_star_event_time[l] = Coord(1.0e20);
+  }
+  if (l_crit >= 0 && l_crit < kMaxGraphHierarchyDepth) {
+    st.dt_parent[l_crit] = dt_parent;
+  }
+}
+
 }  // namespace enzo::graph
 
 #endif  // ENZO_GRAPH_DEVICE_SUBTREE_STATE_H_

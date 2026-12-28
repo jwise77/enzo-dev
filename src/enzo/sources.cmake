@@ -1004,6 +1004,14 @@ set(ENZO_CORE_SOURCES
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C
     rk/Grid_ComputeHPSmoothness_Device.C
+    graph/GpuGraphBackend.C
+    graph/LevelZeroGraphBackend.C
+    graph/CudaGraphBackend.C
+    graph/PpmLevelGraphCache.C
+    graph/GravityLevelGraphCache.C
+    graph/LevelStepGraphBuilder.C
+    graph/AdaptiveHostFreeController.C
+    graph/HostFreeSubtreeEngine.C
 )
 
 # Bundled UUID sources compiled only when ENZO_USE_UUID is ON
@@ -1012,12 +1020,6 @@ set(ENZO_UUID_SOURCES
     uuid/compare.c
     uuid/copy.c
     uuid/gen_uuid.c
-    graph/GpuGraphBackend.C
-    graph/LevelZeroGraphBackend.C
-    graph/CudaGraphBackend.C
-    graph/PpmLevelGraphCache.C
-    graph/GravityLevelGraphCache.C
-    graph/LevelStepGraphBuilder.C
     uuid/isnull.c
     uuid/pack.c
     uuid/parse.c
