@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <math.h>
+#include <atomic>
+#include <cstdint>
+#include <deque>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -20,6 +23,7 @@
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -33,21 +37,73 @@
 
 namespace {
 
+constexpr std::size_t kMaxTrackedFluxArenas = 64u;
+
+struct ArenaDevRange {
+  std::atomic<std::uintptr_t> lo{0};
+  std::atomic<std::uintptr_t> hi{0};
+};
+
+ArenaDevRange g_flux_arena_ranges[kMaxTrackedFluxArenas];
+std::atomic<std::size_t> g_flux_arena_range_count{0};
+
 struct LevelFluxArena {
   std::vector<fluxes *> ptr_table;
   std::vector<fluxes> flux_objs;
+  void *dev_slab = nullptr;
+  std::size_t dev_slab_cap = 0;
+  int dev_slab_id = -1;
   bool in_use = false;
+  // Intentionally no custom destructor freeing dev_slab to avoid racing with
+  // libomptarget / CUDA runtime teardown at process exit.
 };
 
 struct FluxArenaPool {
   std::mutex mtx;
-  std::vector<LevelFluxArena> arenas;
+  std::deque<LevelFluxArena> arenas;
   std::unordered_map<fluxes ***, std::size_t> active;
 };
 
 FluxArenaPool &flux_arena_pool() {
   static FluxArenaPool pool;
   return pool;
+}
+
+inline std::size_t align128_flux(std::size_t n) noexcept {
+  return (n + std::size_t(127)) & ~std::size_t(127);
+}
+
+// Compute face sizes, offsets, and total slab bytes for one fluxes object without allocating.
+inline void init_flux_slab_geometry(fluxes *f, int rank, int nbf) noexcept {
+  if (rank <= 0 || nbf <= 0) {
+    return;
+  }
+  std::size_t total_elems = 0;
+  for (int dim = 0; dim < rank; ++dim) {
+    for (int j = rank; j < MAX_DIMENSION; ++j) {
+      f->LeftFluxStartGlobalIndex[dim][j] = 0;
+      f->LeftFluxEndGlobalIndex[dim][j] = 0;
+      f->RightFluxStartGlobalIndex[dim][j] = 0;
+      f->RightFluxEndGlobalIndex[dim][j] = 0;
+    }
+    int fsz = 1;
+    for (int j = 0; j < rank; ++j) {
+      const int len = static_cast<int>(f->LeftFluxEndGlobalIndex[dim][j] -
+                                       f->LeftFluxStartGlobalIndex[dim][j] + 1);
+      fsz *= (len > 0) ? len : 0;
+    }
+    f->FluxFaceSize[dim] = fsz;
+    f->FluxDimOffset[dim] = total_elems;
+    total_elems += 2u * static_cast<std::size_t>(nbf) * static_cast<std::size_t>(fsz);
+  }
+  for (int dim = rank; dim < MAX_DIMENSION; ++dim) {
+    f->FluxFaceSize[dim] = 0;
+    f->FluxDimOffset[dim] = 0;
+  }
+  f->FluxRank = rank;
+  f->FluxNumFields = nbf;
+  f->FluxTotalElems = total_elems;
+  f->FluxSlabBytes = total_elems * sizeof(Real);
 }
 
 // Acquire an idle LevelFluxArena slot from FluxArenaPool (growing ptr_table/flux_objs capacity
@@ -78,7 +134,70 @@ std::size_t acquire_flux_arena(fluxes ***key, std::size_t total_ptrs, std::size_
   return slot;
 }
 
+// Ensure arena `slot` owns a contiguous GPU device slab of at least `need_bytes`,
+// updating its lock-free address range for DeleteFluxes. Returns nullptr if slot exceeds
+// tracking capacity or allocation is unavailable.
+void *ensure_flux_arena_device_slab(std::size_t slot, std::size_t need_bytes) {
+  if (slot >= kMaxTrackedFluxArenas || need_bytes == 0) {
+    return nullptr;
+  }
+  const int cur_dev = enzo::target::target_device();
+  FluxArenaPool &pool = flux_arena_pool();
+  std::lock_guard<std::mutex> lock(pool.mtx);
+  LevelFluxArena &a = pool.arenas[slot];
+  if (a.dev_slab == nullptr || a.dev_slab_cap < need_bytes || a.dev_slab_id != cur_dev) {
+    // Clear tracked range BEFORE returning old slab to device_pool so recycled pool
+    // pointers never alias a stale arena range.
+    g_flux_arena_ranges[slot].hi.store(0u, std::memory_order_release);
+    g_flux_arena_ranges[slot].lo.store(0u, std::memory_order_release);
+    if (a.dev_slab != nullptr) {
+      enzo::device_pool::free_device_slab(a.dev_slab, a.dev_slab_cap);
+      a.dev_slab = nullptr;
+      a.dev_slab_cap = 0;
+      a.dev_slab_id = -1;
+    }
+    const std::size_t alloc_bytes = align128_flux(need_bytes + need_bytes / 4u);
+    void *dptr = enzo::device_pool::alloc_device_slab(alloc_bytes);
+    if (dptr == nullptr) {
+      return nullptr;
+    }
+    a.dev_slab = dptr;
+    a.dev_slab_cap = alloc_bytes;
+    a.dev_slab_id = cur_dev;
+    const std::uintptr_t lo = reinterpret_cast<std::uintptr_t>(dptr);
+    g_flux_arena_ranges[slot].lo.store(lo, std::memory_order_relaxed);
+    g_flux_arena_ranges[slot].hi.store(lo + alloc_bytes, std::memory_order_release);
+    std::size_t cur_cnt = g_flux_arena_range_count.load(std::memory_order_relaxed);
+    if (slot + 1u > cur_cnt) {
+      g_flux_arena_range_count.store(slot + 1u, std::memory_order_release);
+    }
+  }
+  return a.dev_slab;
+}
+
 }  // namespace
+
+// Lock-free check whether `ptr` lies inside any LevelFluxArena contiguous GPU slab.
+bool IsLevelFluxArenaDevicePtr(const void *ptr) noexcept {
+  if (ptr == nullptr) {
+    return false;
+  }
+  const std::size_t n = g_flux_arena_range_count.load(std::memory_order_acquire);
+  if (n == 0u) {
+    return false;
+  }
+  const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(ptr);
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::uintptr_t hi = g_flux_arena_ranges[i].hi.load(std::memory_order_acquire);
+    if (addr < hi) {
+      const std::uintptr_t lo = g_flux_arena_ranges[i].lo.load(std::memory_order_relaxed);
+      if (addr >= lo) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 // Release the LevelFluxArena bound to SubgridFluxesEstimate back to FluxArenaPool for reuse,
 // retaining allocated vector capacity. Returns false if key is NULL or not currently active.
@@ -152,6 +271,8 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
   fluxes *obj_base = arena.flux_objs.data();
   const std::size_t *const ptr_off_p = ptr_off.data();
   const std::size_t *const obj_off_p = obj_off.data();
+  const bool use_gpu_arena = (total_objs > 0 && enzo::target::gpu_active() &&
+                              !enzo::target::unified_memory_compiled());
 
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
@@ -167,14 +288,20 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
     // Only the owning MPI rank allocates and sizes subgrid and external-boundary fluxes.
     if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
       int RefinementFactors[MAX_DIMENSION];
+      grid *const g = Grids[grid1]->GridData;
+      const int g_rank = use_gpu_arena ? g->GetGridRank() : 0;
+      const int g_nbf = use_gpu_arena ? g->ReturnNumberOfBaryonFields() : 0;
       fluxes *dst_objs = obj_base + obj_off_p[static_cast<std::size_t>(grid1)];
       int counter = 0;
       HierarchyEntry *NextGrid = Grids[grid1]->NextGridNextLevel;
       while (NextGrid != NULL) {
         fluxes *f = &dst_objs[counter];
         *f = fluxes{};
-        Grids[grid1]->GridData->ComputeRefinementFactors(NextGrid->GridData, RefinementFactors);
+        g->ComputeRefinementFactors(NextGrid->GridData, RefinementFactors);
         NextGrid->GridData->ReturnFluxDims(*f, RefinementFactors);
+        if (use_gpu_arena) {
+          init_flux_slab_geometry(f, g_rank, g_nbf);
+        }
         SubgridFluxesEstimate[grid1][counter++] = f;
         NextGrid = NextGrid->NextGridThisLevel;
       }
@@ -182,9 +309,57 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
       /* Last slot holds the external boundary fluxes of this grid. */
       fluxes *f = &dst_objs[counter];
       *f = fluxes{};
-      Grids[grid1]->GridData->ComputeRefinementFactors(Grids[grid1]->GridData, RefinementFactors);
-      Grids[grid1]->GridData->ReturnFluxDims(*f, RefinementFactors);
+      g->ComputeRefinementFactors(g, RefinementFactors);
+      g->ReturnFluxDims(*f, RefinementFactors);
+      if (use_gpu_arena) {
+        init_flux_slab_geometry(f, g_rank, g_nbf);
+      }
       SubgridFluxesEstimate[grid1][counter] = f;
+    }
+  }
+
+  // Back all local fluxes for this level from ONE persistent grow-only GPU device slab
+  // with ONE zero_device_slab call (eliminates millions of per-subgrid alloc/memset/free ops).
+  if (use_gpu_arena) {
+    static thread_local std::vector<std::size_t> dev_off;
+    dev_off.resize(total_objs);
+    std::size_t total_dev_bytes = 0;
+    for (std::size_t i = 0; i < total_objs; ++i) {
+      const std::size_t b = obj_base[i].FluxSlabBytes;
+      dev_off[i] = total_dev_bytes;
+      if (b > 0) {
+        total_dev_bytes += align128_flux(b);
+      }
+    }
+    constexpr std::size_t kMaxArenaDevBytes = std::size_t(1024) * 1024u * 1024u;
+    char *dev_base = nullptr;
+    if (total_dev_bytes > 0 && total_dev_bytes <= kMaxArenaDevBytes) {
+      dev_base = static_cast<char *>(ensure_flux_arena_device_slab(arena_slot, total_dev_bytes));
+    }
+    if (dev_base != nullptr) {
+      enzo::device_pool::zero_device_slab(dev_base, total_dev_bytes);
+      const std::size_t *const dev_off_p = dev_off.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (total_objs >= 512) schedule(static)
+#endif
+      for (std::size_t i = 0; i < total_objs; ++i) {
+        fluxes &f = obj_base[i];
+        if (f.FluxSlabBytes > 0) {
+          f.FluxDeviceSlab = reinterpret_cast<Real *>(dev_base + dev_off_p[i]);
+          f.FluxDeviceValid = true;
+          f.FluxHostValid = false;
+        }
+      }
+    } else if (total_dev_bytes > 0) {
+      for (std::size_t i = 0; i < total_objs; ++i) {
+        fluxes &f = obj_base[i];
+        f.FluxSlabBytes = 0;
+        f.FluxTotalElems = 0;
+        f.FluxNumFields = 0;
+        f.FluxRank = 0;
+        f.FluxFaceSize[0] = f.FluxFaceSize[1] = f.FluxFaceSize[2] = 0;
+        f.FluxDimOffset[0] = f.FluxDimOffset[1] = f.FluxDimOffset[2] = 0;
+      }
     }
   }
 

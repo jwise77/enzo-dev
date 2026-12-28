@@ -15,16 +15,20 @@
 #include "EnzoDevicePool.h"
 #include "Fluxes.h"
 
+bool IsLevelFluxArenaDevicePtr(const void *ptr) noexcept;
+
 // Releases all face-flux storage on Fluxes. Individually allocated LeftFluxes /
 // RightFluxes arrays outside FluxHostSlab are deleted, pooled device/host slabs
-// are returned to enzo::device_pool, and all slab metadata and flags are reset.
+// are returned to enzo::device_pool (unless sub-allocated from LevelFluxArena),
+// and all slab metadata and flags are reset.
 void DeleteFluxes(fluxes *Fluxes) {
   if (Fluxes == NULL) {
     return;
   }
   // Fast path: device-only pooled slab guarantees LeftFluxes/RightFluxes are all NULL.
   if (Fluxes->FluxDeviceSlab != nullptr && Fluxes->FluxHostSlab == nullptr) {
-    if (!enzo::target::unified_memory_compiled()) {
+    if (!enzo::target::unified_memory_compiled() &&
+        !IsLevelFluxArenaDevicePtr(Fluxes->FluxDeviceSlab)) {
       enzo::device_pool::free_device_slab(Fluxes->FluxDeviceSlab, Fluxes->FluxSlabBytes);
     }
     Fluxes->FluxDeviceSlab = nullptr;
@@ -59,7 +63,8 @@ void DeleteFluxes(fluxes *Fluxes) {
   // Release pooled device/host slabs (unified memory aliases one allocation) and reset.
   if (Fluxes->FluxDeviceSlab != nullptr) {
     if (!enzo::target::unified_memory_compiled() &&
-        Fluxes->FluxDeviceSlab != Fluxes->FluxHostSlab) {
+        Fluxes->FluxDeviceSlab != Fluxes->FluxHostSlab &&
+        !IsLevelFluxArenaDevicePtr(Fluxes->FluxDeviceSlab)) {
       enzo::device_pool::free_device_slab(Fluxes->FluxDeviceSlab, Fluxes->FluxSlabBytes);
     }
     Fluxes->FluxDeviceSlab = nullptr;
