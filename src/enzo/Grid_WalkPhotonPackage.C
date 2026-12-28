@@ -3195,12 +3195,18 @@ struct MorayTransportPhaseAccess {
             d_cur_q.swap_with(d_nxt_q);
             n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
 
-            // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees!
-            // Throttle presence probes to every 8th hop (or when paused queue grows >= 128k rays)
-            // to cut H2D/D2H syncs & merge launches 8x while preserving exact merged ray batches.
+            // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees.
+            // On multi-rank MPI, probe every 8th hop (or +128k paused rays) to overlap local
+            // subtree merges ahead of MPI barriers. On single-rank runs, there is no MPI wait
+            // and the natural wavefront frontier (n_active == 0) already merges all ready
+            // SuperSource nodes in one coalesced VRAM pass, so only trigger an eager flush as
+            // a 2M-ray VRAM safety valve (eliminates ~4.7k hist probes & ~6k tiny merges/cyc).
+            const bool eager_due =
+                (NumberOfProcessors > 1)
+                    ? ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)
+                    : (gpu_paused_cnt >= last_eager_paused + 2097152);
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
-                ss_count > 0 &&
-                ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)) {
+                ss_count > 0 && eager_due) {
               last_eager_paused = gpu_paused_cnt;
               if (accum_rem_cnt > 0 && aux_dirty) {
                 flush_accumulated_outputs();
