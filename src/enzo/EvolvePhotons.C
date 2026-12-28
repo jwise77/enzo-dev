@@ -301,11 +301,22 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   }  // ENDFOR RS
 
   /* Clear ray tracing timers and assign stable global FlatIDs across Grids[lvl][gi] */
+  int level_flat_base[MAX_DEPTH_OF_HIERARCHY] = {};
   int total_flat_grids = 0;
   for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
-    for (i = 0; i < nGrids[lvl]; i++, total_flat_grids++) {
-      Grids[lvl][i]->GridData->SetRTGridFlatID(total_flat_grids);
-      Grids[lvl][i]->GridData->ResetCost(2);
+    level_flat_base[lvl] = total_flat_grids;
+    total_flat_grids += nGrids[lvl];
+  }
+  for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+    const int n_l = nGrids[lvl];
+    const int base_l = level_flat_base[lvl];
+#ifdef _OPENMP
+#pragma omp parallel for if (n_l >= 256) schedule(static)
+#endif
+    for (int gi = 0; gi < n_l; gi++) {
+      grid *g = Grids[lvl][gi]->GridData;
+      g->SetRTGridFlatID(base_l + gi);
+      g->ResetCost(2);
     }
   }
 
@@ -354,10 +365,11 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   int NumberOfSources = 0;
   bool DeleteSources = FALSE;
 
-  /* Hoist flat LPT-sorted local grid lists across RT substeps within this EvolvePhotons
-     call and rebuild only when the ATPHR overlay mutates grid ownership. */
-  std::vector<grid *> AllLocalGrids;
-  std::vector<grid *> AllLocalGridsNotTop;
+  /* Hoist flat local grid lists across RT substeps within this EvolvePhotons call and
+     rebuild only when the ATPHR overlay mutates grid ownership. Skip LPT sorting when
+     GPU offload handles RT batches (tiled GPU kernels are order-independent). */
+  thread_local std::vector<grid *> AllLocalGrids;
+  thread_local std::vector<grid *> AllLocalGridsNotTop;
   bool local_lists_dirty = true;
   auto rebuild_local_grid_lists = [&]() {
     if (!local_lists_dirty) {
@@ -371,18 +383,21 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
     AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
     for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+      const bool keep_lw = enzo::rt::is_evolve_photons_lw_level(lvl);
       for (i = 0; i < nGrids[lvl]; i++) {
         grid *g = Grids[lvl][i]->GridData;
         if (g->ReturnProcessorNumber() == MyProcessorNumber) {
           AllLocalGrids.push_back(g);
-          if (enzo::rt::is_evolve_photons_lw_level(lvl))
+          if (keep_lw)
             AllLocalGridsNotTop.push_back(g);
         }
       }
     }
-    auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
-    std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
-    std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
+    if (!enzo::level::LevelPipeline::DeviceOffloadActive()) {
+      auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
+      std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
+      std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
+    }
     local_lists_dirty = false;
   };
 

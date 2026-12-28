@@ -2792,10 +2792,11 @@ struct MorayTransportPhaseAccess {
             n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
 
             // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees!
-            // Throttle presence probes to every 4th hop (or when paused queue grows >= 64k rays)
-            // to cut H2D/D2H syncs & merge launches 4x while preserving exact merged ray batches.
+            // Throttle presence probes to every 8th hop (or when paused queue grows >= 128k rays)
+            // to cut H2D/D2H syncs & merge launches 8x while preserving exact merged ray batches.
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
-                ss_count > 0 && ((wf_hop_idx & 3) == 0 || gpu_paused_cnt >= last_eager_paused + 65536)) {
+                ss_count > 0 &&
+                ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)) {
               last_eager_paused = gpu_paused_cnt;
               if (accum_rem_cnt > 0 && aux_dirty) {
                 flush_accumulated_outputs();
