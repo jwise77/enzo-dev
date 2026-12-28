@@ -1689,14 +1689,14 @@ void launch_gpu_interp_r2_fast_kernels(const InterpSubDesc *d_subs, const Interp
   const Real tiny_val = static_cast<Real>(tiny_number);
   const Real eps_denom = static_cast<Real>(1.0e-35);
   if (all_only_new) {
-    enzo::batch::for_each_tile_offsets_batch<128, 128, 768>(
+    enzo::batch::for_each_tile_offsets_batch<128, 128, 1024>(
         d_toffs_f, static_cast<std::size_t>(nb), ntiles_f,
         [=](std::int32_t sub_idx, std::int32_t lin) {
           prolong_r2_soa_field_shell_item<true>(d_subs, d_metas, d_err, tiny_val, eps_denom,
                                                 sub_idx, lin);
         });
   } else {
-    enzo::batch::for_each_tile_offsets_batch<128, 128, 768>(
+    enzo::batch::for_each_tile_offsets_batch<128, 128, 1024>(
         d_toffs_f, static_cast<std::size_t>(nb), ntiles_f,
         [=](std::int32_t sub_idx, std::int32_t lin) {
           prolong_r2_soa_field_shell_item<false>(d_subs, d_metas, d_err, tiny_val, eps_denom,

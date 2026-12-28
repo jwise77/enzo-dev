@@ -1457,9 +1457,21 @@ struct MorayTransportPhaseAccess {
     step.local_fids.clear();
     step.local_valid_fids.clear();
     {
-      int fid = 0;
+      int level_base[MAX_DEPTH_OF_HIERARCHY] = {};
+      int fid_cursor = 0;
       for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
-        for (int gi = 0; gi < nGrids[lvl]; gi++, fid++) {
+        level_base[lvl] = fid_cursor;
+        fid_cursor += nGrids[lvl];
+      }
+      const bool all_local_single_rank = (NumberOfProcessors == 1 && !overlay_active);
+      for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+        const int nl = nGrids[lvl];
+        const int base = level_base[lvl];
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && nl >= 256) schedule(static)
+#endif
+        for (int gi = 0; gi < nl; gi++) {
+          const int fid = base + gi;
           HierarchyEntry *he = Grids[lvl][gi];
           grid *g = he->GridData;
           g->RTGridFlatID = fid;
@@ -1474,11 +1486,24 @@ struct MorayTransportPhaseAccess {
           ctx.is_local = (g->ProcessorNumber == MyProcessorNumber) || ctx.is_secondary_replica;
           ctx.all_self_marker = (he->NextGridNextLevel == NULL);
           ctx.valid = false;
-          if (ctx.is_local) {
+          if (g->ProcessorNumber == MyProcessorNumber) {
+            g->SetRTRaySegmentsLastStep(0);
+          }
+        }
+      }
+      if (all_local_single_rank) {
+        step.local_fids.resize(static_cast<std::size_t>(total_grids));
+#ifdef _OPENMP
+#pragma omp parallel for if (rt_max_t > 1 && total_grids >= 1024) schedule(static)
+#endif
+        for (int fid = 0; fid < total_grids; ++fid) {
+          step.local_fids[static_cast<std::size_t>(fid)] = fid;
+        }
+      } else {
+        step.local_fids.reserve(static_cast<std::size_t>(total_grids));
+        for (int fid = 0; fid < total_grids; ++fid) {
+          if (grid_ctx[fid].is_local) {
             step.local_fids.push_back(fid);
-            if (g->ProcessorNumber == MyProcessorNumber) {
-              g->SetRTRaySegmentsLastStep(0);
-            }
           }
         }
       }

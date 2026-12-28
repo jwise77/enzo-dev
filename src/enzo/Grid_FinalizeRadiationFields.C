@@ -689,9 +689,14 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     enzo::rt::g_last_moray_step_ionizing_only = false;
     static std::vector<RTFinalizeSlimDesc> slim_descs;
     slim_descs.resize(ng);
+    const RTFinalizeGridDesc *const src_arr = descs.data();
+    RTFinalizeSlimDesc *const dst_arr = slim_descs.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (ng >= 256) schedule(static)
+#endif
     for (std::size_t i = 0; i < ng; ++i) {
-      const RTFinalizeGridDesc &src = descs[i];
-      RTFinalizeSlimDesc &dst = slim_descs[i];
+      const RTFinalizeGridDesc &src = src_arr[i];
+      RTFinalizeSlimDesc &dst = dst_arr[i];
       dst.d_slab = src.d_slab;
       dst.field_stride = src.field_stride;
       dst.factor = src.factor;
