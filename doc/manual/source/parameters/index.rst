@@ -2401,6 +2401,14 @@ Simple Cooling Options
     Should CIE (`Ripamonti & Abel 2004 <http://adsabs.harvard.edu/abs/2004MNRAS.348.1019R>`) cooling be included at high densities?
 ``H2OpticalDepthApproximation`` (external)
     Should the H2 cooling be attenuated? Taken from `Ripamonti & Abel 2004 <http://adsabs.harvard.edu/abs/2004MNRAS.348.1019R>`. Default: 1?
+``H2ChemistryTimestepLimiter`` (external)
+    When set to ``1``, enables an implicit-aware :math:`\mathrm{H}_2`
+    sub-cycle timestep limiter together with a collisional-dissociation
+    (:math:`k_{13}(T)`) cooling sensitivity bound in the 9/12-species
+    non-equilibrium rate/cooling solver, eliminating AMR
+    level-timestep divergence across the :math:`4000\text{--}8000\,\mathrm{K}`
+    :math:`\mathrm{H}_2` cooling onset while keeping stiff-equilibrium
+    subcycle counts bounded. Default: 0 (legacy behavior)
 ``H2FormationOnDust`` (external)
     Turns on H2 formation on dust grains and gas-grain heat transfer following `Omukai (2000) <http://adsabs.harvard.edu/abs/2000ApJ...534..809O>`. Default: 0 (OFF)
 ``NumberOfDustTemperatureBins`` (external)

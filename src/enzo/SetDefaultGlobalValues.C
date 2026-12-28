@@ -530,6 +530,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ThreeBodyRate = 0;                // ABN02
   CIECooling = 1;
   H2OpticalDepthApproximation = 1;
+  H2ChemistryTimestepLimiter = 0;
   H2FormationOnDust = FALSE;
   GloverChemistryModel = 0;          // 0ff
   CRModel = 0;                       // off

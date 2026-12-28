@@ -1719,6 +1719,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   p.iradstep = rt_step;
   p.irt_honly = RadiativeTransferHydrogenOnly;
   p.ih2optical = H2OpticalDepthApproximation;
+  p.ih2limiter = H2ChemistryTimestepLimiter;
   p.iciecool = CIECooling;
   p.ithreebody = ThreeBodyRate;
   p.icmbTfloor = CloudyCoolingData.CMBTemperatureFloor;

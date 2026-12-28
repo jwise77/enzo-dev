@@ -1458,7 +1458,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
          the denominator is <= 0 and no extra subcycles are forced. Using
          max(st.HM, HM_eq) avoids burning 0.5*dt on iter=1 when HM starts floored. */
       Real h2_ac_save = Real(0.0);
-      if ((kCloudy9Species || p.ispecies > 1) && iter <= 50) {
+      if (p.ih2limiter != 0 && (kCloudy9Species || p.ispecies > 1) && iter <= 50) {
         const bool include_dust = !kCloudy9Species && (p.idust > 0);
         const Real hm_denom = (rates.k8() + rates.k15()) * st.HI +
                               (rates.k16() + rates.k17()) * st.HII + rates.k14() * st.de + p.k27;
@@ -1504,8 +1504,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
          the steep k13(T) knee (|d ln k13 / d ln T| ~ 8-12 at 4000-8000 K), a 10%
          temperature step shifts H2_eq(T) by >2x. Bound |Delta H2_eq / H2_eq| <= 10%
          so operator-split cooling + H2 growth is independent of AMR level dt. */
-      if ((kCloudy9Species || p.ispecies > 1) && edot < 0.0 && h2_ac_save > p.tiny_val &&
-          iter <= 50) {
+      if (p.ih2limiter != 0 && (kCloudy9Species || p.ispecies > 1) && edot < 0.0 &&
+          h2_ac_save > p.tiny_val && iter <= 50) {
         const Real k13_lo = tv.k13[r_idx];
         const Real k13_hi = tv.k13[r_idx + 1];
         const Real k13_mid = Real(0.5) * (k13_lo + k13_hi);

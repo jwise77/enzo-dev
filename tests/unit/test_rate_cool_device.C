@@ -909,6 +909,7 @@ void test_case9_h2_limiter_level_convergence_and_subcycles() {
   setup_units_and_rates(2);
   CIECooling = 1;
   H2OpticalDepthApproximation = 1;
+  H2ChemistryTimestepLimiter = 1;
 
   auto run_steps = [&](int nsteps, double total_time_myr, Real n_cm3, Real T_init, Real f_hii,
                        Real f_h2, Real &out_T, Real &out_fH2) {
@@ -991,6 +992,23 @@ void test_case9_h2_limiter_level_convergence_and_subcycles() {
   std::fflush(stdout);
   REQUIRE(rel_T_L0_L2 < 0.05);
 
+  /* 9a-parity: C++/GPU vs legacy Fortran solve_rate_cool parity with H2ChemistryTimestepLimiter=1 */
+  Real T_cpp = 0, f_cpp = 0, T_f90 = 0, f_f90 = 0;
+  enzo::cooling::SetForceLegacyFortranCooling(false);
+  run_steps(3, 0.10, Real(1344.0), Real(8000.0), Real(1.0e-4), Real(0.0), T_cpp, f_cpp);
+  enzo::cooling::SetForceLegacyFortranCooling(true);
+  run_steps(3, 0.10, Real(1344.0), Real(8000.0), Real(1.0e-4), Real(0.0), T_f90, f_f90);
+  enzo::cooling::SetForceLegacyFortranCooling(false);
+  const double rel_T_par =
+      std::fabs(static_cast<double>(T_cpp - T_f90)) / std::fabs(static_cast<double>(T_f90));
+  const double rel_f_par =
+      std::fabs(static_cast<double>(f_cpp - f_f90)) / std::fabs(static_cast<double>(f_f90));
+  std::printf(
+      "[CASE 9a-parity] H2ChemistryTimestepLimiter=1 C++ vs Fortran: rel_T=%.3e rel_fH2=%.3e\n",
+      rel_T_par, rel_f_par);
+  REQUIRE(rel_T_par < cool_rel_tol());
+  REQUIRE(rel_f_par < cool_rel_tol());
+
   /* 9b: Direct subcycle count check via rc_advance_rate_cool_cell across 5 regimes. */
   Real DU, LU, TU, TIU, VU;
   REQUIRE(GetUnits(&DU, &LU, &TU, &TIU, &VU, FLOAT(0.0)) == SUCCESS);
@@ -1046,6 +1064,7 @@ void test_case9_h2_limiter_level_convergence_and_subcycles() {
   p.imethod = PPM_DirectEuler;
   p.ih2co = 1;
   p.ih2optical = 1;
+  p.ih2limiter = 1;
   p.iciecool = 1;
   p.ithreebody = 0;
   p.iradtrans = 1;
@@ -1126,6 +1145,7 @@ void test_case9_h2_limiter_level_convergence_and_subcycles() {
     REQUIRE(ok);
     REQUIRE(st.iter <= rc.max_expected_iter);
   }
+  H2ChemistryTimestepLimiter = 0;
 }
 
 }  // namespace

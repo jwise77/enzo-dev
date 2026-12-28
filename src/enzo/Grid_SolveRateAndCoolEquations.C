@@ -66,9 +66,9 @@ extern "C" void FORTRAN_NAME(solve_rate_cool)(
     Real *inutot, int *iradtype, int *nfreq, int *imetalregen, int *iradshield, Real *avgsighp,
     Real *avgsighep, Real *avgsighe2p, int *iradtrans, int *iradcoupled, int *iradstep, int *ierr,
     int *irt_honly, Real *kphHI, Real *kphHeI, Real *kphHeII, Real *kdissH2I, Real *photogamma,
-    int *ih2optical, int *iciecool, int *ithreebody, Real *ciecoa, int *icmbTfloor, int *iClHeat,
-    Real *clEleFra, int *clGridRank, int *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3,
-    Real *clPar4, Real *clPar5, int *clDataSize, Real *clCooling, Real *clHeating);
+    int *ih2optical, int *ih2limiter, int *iciecool, int *ithreebody, Real *ciecoa, int *icmbTfloor,
+    int *iClHeat, Real *clEleFra, int *clGridRank, int *clGridDim, Real *clPar1, Real *clPar2,
+    Real *clPar3, Real *clPar4, Real *clPar5, int *clDataSize, Real *clCooling, Real *clHeating);
 
 // Purpose: Advances multi-species chemical abundances and radiative
 // heating/cooling for one grid, selecting the single-source C++/GPU solver
@@ -275,9 +275,10 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
       &RTcoupled, &RTCoupledSolverIntermediateStep, &ierr, &RadiativeTransferHydrogenOnly,
       BaryonField[ctx.rt.kphHI], BaryonField[ctx.rt.kphHeI], BaryonField[ctx.rt.kphHeII],
       BaryonField[ctx.rt.kdissH2I], BaryonField[ctx.rt.gamma], &H2OpticalDepthApproximation,
-      &CIECooling, &ThreeBodyRate, CoolData.cieco, &CloudyCoolingData.CMBTemperatureFloor,
-      &CloudyCoolingData.IncludeCloudyHeating, &CloudyCoolingData.CloudyElectronFractionFactor,
-      &CloudyCoolingData.CloudyCoolingGridRank, CloudyCoolingData.CloudyCoolingGridDimension,
+      &H2ChemistryTimestepLimiter, &CIECooling, &ThreeBodyRate, CoolData.cieco,
+      &CloudyCoolingData.CMBTemperatureFloor, &CloudyCoolingData.IncludeCloudyHeating,
+      &CloudyCoolingData.CloudyElectronFractionFactor, &CloudyCoolingData.CloudyCoolingGridRank,
+      CloudyCoolingData.CloudyCoolingGridDimension,
       CloudyCoolingData.CloudyCoolingGridParameters[0],
       CloudyCoolingData.CloudyCoolingGridParameters[1],
       CloudyCoolingData.CloudyCoolingGridParameters[2],

@@ -34,7 +34,7 @@
     iradshield, avgsighp, avgsighep, avgsighe2p, &
     iradtrans, iradcoupled, iradstep, ierr, irt_honly, &
     kphHI, kphHeI, kphHeII, kdissH2I, photogamma, &
-    ih2optical, iciecool, ithreebody, ciecoa, &
+    ih2optical, ih2limiter, iciecool, ithreebody, ciecoa, &
     icmbTfloor, iClHeat, &
     clEleFra, clGridRank, clGridDim, &
     clPar1, clPar2, clPar3, clPar4, clPar5, &
@@ -133,7 +133,7 @@
                                    imethod, idual, iexpand, ih2co, ipiht, ispecies, imetal, idim, &
                                    iradtype, nfreq, imetalregen, iradshield, iradtrans, &
                                    iradcoupled, iradstep, n_xe, imcool, idust, irt_honly, &
-                                   igammah, ih2optical, iciecool, ithreebody, imax, &
+                                   igammah, ih2optical, ih2limiter, iciecool, ithreebody, imax, &
                                    ndratec
     R_PREC, intent(in) :: dx
     R_PREC, intent(in) :: dt, aye, temstart, temend, eta1, eta2, gamma, &
@@ -494,7 +494,7 @@
                                    dt - r_ws(i, WS_TTOT), 0.5_RKIND*dt)
 
 !              Implicit-aware H2 subcycle limiter (9/12-species), matching RateCoolKernels.h
-            if (ispecies .gt. 1 .and. iter .le. 50) then
+            if (ih2limiter .ne. 0 .and. ispecies .gt. 1 .and. iter .le. 50) then
               hm_denom = (r_ws(i, WS_K8) + r_ws(i, WS_K15))*HI(i, j, k) + &
                          (r_ws(i, WS_K16) + r_ws(i, WS_K17))*HII(i, j, k) + &
                          r_ws(i, WS_K14)*de(i, j, k) + k27
@@ -611,7 +611,8 @@
             r_ws(i, WS_DTIT) = min(dt_cool_val, dt - r_ws(i, WS_TTOT), r_ws(i, WS_DTIT))
 
 !              Collisional-dissociation equilibrium cooling limiter (matching RateCoolKernels.h)
-            if (ispecies .gt. 1 .and. l_ws(i, LWS_EDOT) .lt. 0.0_real64 .and. iter .le. 50) then
+            if (ih2limiter .ne. 0 .and. ispecies .gt. 1 .and. &
+                l_ws(i, LWS_EDOT) .lt. 0.0_real64 .and. iter .le. 50) then
               h2_ac = r_ws(i, WS_K13)*HI(i, j, k) + r_ws(i, WS_K11)*HII(i, j, k) + &
                       r_ws(i, WS_K12)*de(i, j, k) + k29 + r_ws(i, WS_K31S)
               if (h2_ac .gt. tiny) then

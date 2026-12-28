@@ -164,6 +164,7 @@ struct RateCoolParams {
   int iradstep = 0;
   int irt_honly = 0;
   int ih2optical = 1;
+  int ih2limiter = 0;
   int iciecool = 0;
   int ithreebody = 0;
   int icmbTfloor = 0;
