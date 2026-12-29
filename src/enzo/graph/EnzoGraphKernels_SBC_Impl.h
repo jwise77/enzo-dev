@@ -17,6 +17,7 @@
 #include "EnzoAccelKernels.h"
 #include "EnzoHaloCopyBlock.h"
 #include "PotentialBatchTypes.h"
+#include "graph/CflDeviceKernels.h"
 #include "graph/EnzoGraphKernelCompat.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
@@ -416,5 +417,96 @@ ENZO_GRAPH_GLOBAL void enzo_comoving_fast(ENZO_GRAPH_CPTR(enzo::pdf::ComovingFas
       (tile_id - d_toffs[seg]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   enzo::pdf::comoving_fast_item(d_descs, seg, local, idual_l, icr_l);
 }
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+namespace enzo::cfl::graph_detail {
+
+__device__ inline void atomic_min_positive_real(enzo::Real *d_out, enzo::Real val) noexcept {
+  if (!(val >= enzo::Real(0.0))) {
+    return;
+  }
+  if constexpr (sizeof(enzo::Real) == 4) {
+    const unsigned int bits = __float_as_uint(static_cast<float>(val));
+    atomicMin(reinterpret_cast<unsigned int *>(d_out), bits);
+  } else {
+    const unsigned long long bits =
+        static_cast<unsigned long long>(__double_as_longlong(static_cast<double>(val)));
+    atomicMin(reinterpret_cast<unsigned long long *>(d_out), bits);
+  }
+}
+
+__device__ inline enzo::Real block_reduce_min_256(enzo::Real val, enzo::Real *smem) noexcept {
+  const int tid = static_cast<int>(threadIdx.x);
+  smem[tid] = val;
+  __syncthreads();
+  for (int off = 128; off > 0; off >>= 1) {
+    if (tid < off) {
+      const enzo::Real other = smem[tid + off];
+      if (other < smem[tid]) {
+        smem[tid] = other;
+      }
+    }
+    __syncthreads();
+  }
+  return smem[0];
+}
+
+}  // namespace enzo::cfl::graph_detail
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_cfl_mesh_min(ENZO_GRAPH_CPTR(enzo::cfl::CflGridDesc) d_descs,
+                                         ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                         ENZO_GRAPH_PTR(enzo::Real) d_out, std::int32_t n_descs,
+                                         std::int32_t total_tiles,
+                                         enzo::cfl::CflScalarParams sp) {
+  __shared__ enzo::Real smem[256];
+  enzo::Real best = sp.huge_v;
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < total_tiles; tile_id += stride) {
+    const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_descs, tile_id);
+    const std::int32_t lin = (tile_id - d_toffs[d]) * 256 + lid;
+    const enzo::Real v = enzo::cfl::eval_cfl_grid_item(d_descs[d], lin, sp);
+    if (v < best) {
+      best = v;
+    }
+  }
+  const enzo::Real blk_min = enzo::cfl::graph_detail::block_reduce_min_256(best, smem);
+  if (lid == 0 && blk_min < sp.huge_v) {
+    enzo::cfl::graph_detail::atomic_min_positive_real(d_out, blk_min);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_cfl_part_uniform_min(
+    ENZO_GRAPH_CPTR(enzo::Real) vx, ENZO_GRAPH_CPTR(enzo::Real) vy,
+    ENZO_GRAPH_CPTR(enzo::Real) vz, ENZO_GRAPH_CPTR(int) ptype,
+    ENZO_GRAPH_PTR(enzo::Real) d_out, std::int32_t lvl_begin, std::int32_t n_lvl,
+    std::int32_t ndim, std::int32_t deleted_type, enzo::Real dc0, enzo::Real dc1, enzo::Real dc2,
+    enzo::Real tiny_v, enzo::Real huge_v) {
+  __shared__ enzo::Real smem[256];
+  enzo::Real best = huge_v;
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
+  for (std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); i < n_lvl; i += stride) {
+    const std::int32_t p = lvl_begin + i;
+    if (ptype[p] == deleted_type) {
+      continue;
+    }
+    const enzo::Real vy_v = (ndim > 1 && vy != nullptr) ? vy[p] : enzo::Real(0.0);
+    const enzo::Real vz_v = (ndim > 2 && vz != nullptr) ? vz[p] : enzo::Real(0.0);
+    const enzo::Real v =
+        enzo::cfl::eval_particle_cfl_dt(vx[p], vy_v, vz_v, ndim, dc0, dc1, dc2, tiny_v);
+    if (v < best) {
+      best = v;
+    }
+  }
+  const enzo::Real blk_min = enzo::cfl::graph_detail::block_reduce_min_256(best, smem);
+  if (ENZO_GRAPH_LID_X() == 0 && blk_min < huge_v) {
+    enzo::cfl::graph_detail::atomic_min_positive_real(d_out, blk_min);
+  }
+}
+#endif
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_

@@ -24,6 +24,9 @@
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -3357,15 +3360,25 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
     const Real dc0 = uniform_w.dc0;
     const Real dc1 = uniform_w.dc1;
     const Real dc2 = uniform_w.dc2;
-    dtp = enzo::exec::parallel_reduce_min<Real>(n_lvl, huge_v, pol, [=](int i) -> Real {
-      const int p = lvl_begin + i;
-      if (ptype[p] == kDeletedParticleType) {
-        return huge_v;
-      }
-      const Real vy_v = (ndim > 1 && vy != nullptr) ? vy[p] : Real(0);
-      const Real vz_v = (ndim > 2 && vz != nullptr) ? vz[p] : Real(0);
-      return particle_cfl_cell_dt(vx[p], vy_v, vz_v, ndim, dc0, dc1, dc2, tiny_v);
-    });
+    bool launched_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (use_gpu) {
+      launched_direct = enzo::sbc::runtime::try_launch_cfl_part_uniform_min_direct(
+          vx, vy, vz, ptype, lvl_begin, n_lvl, ndim, kDeletedParticleType, dc0, dc1, dc2, tiny_v,
+          huge_v, dtp);
+    }
+#endif
+    if (!launched_direct) {
+      dtp = enzo::exec::parallel_reduce_min<Real>(n_lvl, huge_v, pol, [=](int i) -> Real {
+        const int p = lvl_begin + i;
+        if (ptype[p] == kDeletedParticleType) {
+          return huge_v;
+        }
+        const Real vy_v = (ndim > 1 && vy != nullptr) ? vy[p] : Real(0);
+        const Real vz_v = (ndim > 2 && vz != nullptr) ? vz[p] : Real(0);
+        return particle_cfl_cell_dt(vx[p], vy_v, vz_v, ndim, dc0, dc1, dc2, tiny_v);
+      });
+    }
   } else {
     // Heterogeneous path: stage CflGridWidthPOD table on device when cell widths differ.
     enzo::staging::StagingPack pack;

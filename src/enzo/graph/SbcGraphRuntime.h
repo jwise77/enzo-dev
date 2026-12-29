@@ -22,6 +22,7 @@
 #include "EnzoHaloCopyBlock.h"
 #include "EnzoTypes.h"
 #include "PotentialBatchTypes.h"
+#include "graph/CflDeviceKernels.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
@@ -141,6 +142,18 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
 bool try_launch_comoving_fast_direct(const enzo::pdf::ComovingFastGridDesc *d_descs,
                                      const std::int32_t *d_toffs, std::size_t ng,
                                      std::int32_t total_tiles, int idual_l, int icr_l);
+
+// Direct stream-ordered min-reduction for batched mesh CFL timestep (single `sync()`).
+bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,
+                                    const std::int32_t *d_toffs, std::size_t n_descs,
+                                    std::int32_t total_tiles,
+                                    const enzo::cfl::CflScalarParams &sp, Real &out_dt);
+
+// Direct stream-ordered min-reduction for uniform-cell rank particle CFL timestep (single `sync()`).
+bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, const Real *vz,
+                                            const int *ptype, int lvl_begin, int n_lvl, int ndim,
+                                            int deleted_type, Real dc0, Real dc1, Real dc2,
+                                            Real tiny_v, Real huge_v, Real &out_dt);
 
 }  // namespace enzo::sbc::runtime
 

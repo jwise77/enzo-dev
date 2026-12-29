@@ -97,6 +97,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/CflDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
