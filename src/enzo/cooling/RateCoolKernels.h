@@ -168,9 +168,9 @@ ENZO_HD inline double rc_kappa_gr(double td, double t_subl, double tiny_v) noexc
    Steps:
      Step 1: Up to 50 finite-difference Newton iterations when Tgas <= t_subl (1500 K).
      Step 2: Up to 30 bisection steps on [trad, tgas] if Newton fails or Tgas > t_subl. */
-ENZO_NOINLINE inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_r,
-                                        Real tiny_r) noexcept {
-  const double radf = 4.0 * sigma_sb;
+ENZO_HD ENZO_NOINLINE inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r,
+                                                Real trad_r, Real tiny_r) noexcept {
+  const double radf = 4.0 * enzo::phys::sigma_sb;
   const double t_subl = 1.5e3;
   const double tol = 1.0e-5;
   const double bi_tol = 1.0e-3;
@@ -680,7 +680,7 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_edot_ranked(const RateCoolTableView &tv,
 
 /* Runtime-rank dispatcher to rc_cloudy_edot_ranked<1..5> for the general (non-specialized)
    cooling path. ENZO_NOINLINE keeps the 5-way switch out of caller GPU register frames. */
-ENZO_NOINLINE inline Real rc_cloudy_edot(
+ENZO_HD ENZO_NOINLINE inline Real rc_cloudy_edot(
     const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real de, Real rhoH,
     Real metallicity, Real logtem, CloudyCellCache *ENZO_RC_NOESCAPE cache = nullptr) noexcept {
   switch (tv.cl_rank) {
