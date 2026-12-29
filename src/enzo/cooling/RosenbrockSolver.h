@@ -139,14 +139,27 @@ inline double rc_ros_ntot(const RateCoolParams &p, const double *y, double metal
   return enzo::max(n_tot, static_cast<double>(p.tiny_val));
 }
 
-/* Compute specific internal energy corresponding to p.temstart at current composition. */
+/* Compute specific internal energy corresponding to p.temstart at current composition,
+   accounting for molecular hydrogen internal degrees of freedom (gamma_eff) when kNsp >= 9. */
 template <int kNsp>
 inline double rc_ros_u_floor(const RateCoolParams &p, const double *y, double d,
                              double metal) noexcept {
   const double n_tot = rc_ros_ntot<kNsp>(p, y, metal);
   const double tiny_d = static_cast<double>(p.tiny_val);
-  const double denom = enzo::max(
-      static_cast<double>(p.utem) * (static_cast<double>(p.gamma) - 1.0) * d, tiny_d);
+  double gm1_eff = static_cast<double>(p.gamma) - 1.0;
+  if constexpr (kNsp >= 9) {
+    const Real nH2 =
+        static_cast<Real>(0.5 * (enzo::max(y[kRosH2I], 0.0) + enzo::max(y[kRosH2II], 0.0)));
+    const Real nother = static_cast<Real>(
+        0.25 * (enzo::max(y[kRosHeI], 0.0) + enzo::max(y[kRosHeII], 0.0) +
+                enzo::max(y[kRosHeIII], 0.0)) +
+        enzo::max(y[kRosHI], 0.0) + enzo::max(y[kRosHII], 0.0) + enzo::max(y[kRosDe], 0.0));
+    const Real gamma2 = enzo::eos::compute_h2_gamma_eff(p.temstart, nother, nH2, p.gamma);
+    if (enzo::abs(p.gamma - Real(1.0)) > Real(10.0) * enzo::real_epsilon) {
+      gm1_eff = static_cast<double>(gamma2) - 1.0;
+    }
+  }
+  const double denom = enzo::max(static_cast<double>(p.utem) * gm1_eff * d, tiny_d);
   return enzo::max((static_cast<double>(p.temstart) * n_tot) / denom, tiny_d);
 }
 
@@ -190,9 +203,9 @@ inline void rc_ros_enforce_conservation(const RateCoolParams &p, double d, doubl
     y[kRosH2II] = enzo::max(y[kRosH2II], tiny_d);
     totalH += y[kRosHM] + y[kRosH2I] + y[kRosH2II];
   }
+  /* Renormalize H and He families to their primordial mass fractions (fh, 1 - fh). */
   const double fh = static_cast<double>(p.fh);
-  const double metalfree =
-      kHasEnergy ? ((p.imetal == 1) ? (d - metal) : d) : (totalH + totalHe);
+  const double metalfree = kHasEnergy ? ((p.imetal == 1) ? (d - metal) : d) : (totalH + totalHe);
   const double correctH = fh * metalfree / totalH;
   y[kRosHI] *= correctH;
   y[kRosHII] *= correctH;
@@ -205,6 +218,7 @@ inline void rc_ros_enforce_conservation(const RateCoolParams &p, double d, doubl
     y[kRosH2I] *= correctH;
     y[kRosH2II] *= correctH;
   }
+  /* Enforce deuterium mass conservation DI + DII + (2/3)*HDI = fh * dtoh * mf_d. */
   if constexpr (kNsp >= 12) {
     y[kRosDI] = enzo::max(y[kRosDI], tiny_d);
     y[kRosDII] = enzo::max(y[kRosDII], tiny_d);
@@ -216,6 +230,7 @@ inline void rc_ros_enforce_conservation(const RateCoolParams &p, double d, doubl
     y[kRosDII] *= correctD;
     y[kRosHDI] *= correctD;
   }
+  /* Recompute charge-neutral electron density from ionic species. */
   double de_v = y[kRosHII] + 0.25 * y[kRosHeII] + 0.5 * y[kRosHeIII];
   if constexpr (kNsp >= 9) {
     de_v = de_v - y[kRosHM] + 0.5 * y[kRosH2II];
@@ -381,25 +396,25 @@ inline void rc_ros_eval_rhs(const RateCoolTableView &tv, const RateCoolParams &p
     const double h2ii_n = 0.5 * H2II;
 
     /* Number-density-equivalent reaction rates (m_H * R_i in proper code units). */
-    const double r7 = k7 * HI * de;                            /* H + e -> H- + gamma */
-    const double r8 = k8 * HM * HI;                            /* H- + H -> H2 + e */
-    const double r9 = k9 * HI * HII;                           /* H + H+ -> H2+ + gamma */
-    const double r10 = k10 * h2ii_n * HI;                      /* H2+ + H -> H2 + H+ */
-    const double r11 = k11 * h2_n * HII;                       /* H2 + H+ -> H2+ + H */
-    const double r12 = k12 * h2_n * de;                        /* H2 + e -> 2H + e */
-    const double r13 = k13 * h2_n * HI;                        /* H2 + H -> 3H */
-    const double r14 = k14 * HM * de;                          /* H- + e -> H + 2e */
-    const double r15 = k15 * HM * HI;                          /* H- + H -> 2H + e */
-    const double r16 = k16 * HM * HII;                         /* H- + H+ -> 2H */
-    const double r17 = k17 * HM * HII;                         /* H- + H+ -> H2+ + e */
-    const double r18 = k18 * h2ii_n * de;                      /* H2+ + e -> 2H */
-    const double r19 = k19 * h2ii_n * HM;                      /* H2+ + H- -> H2 + H */
-    const double r22 = k22 * HI * HI * HI;                     /* 3H -> H2 + H */
-    const double r27 = static_cast<double>(p.k27) * HM;        /* H- + gamma -> H + e */
-    const double r28 = static_cast<double>(p.k28) * h2ii_n;    /* H2+ + gamma -> H + H+ */
-    const double r29 = static_cast<double>(p.k29) * h2_n;      /* H2 + gamma -> H2+ + e */
-    const double r30 = static_cast<double>(p.k30) * h2ii_n;    /* H2+ + gamma -> 2H+ + e */
-    const double r31 = k31s * h2_n;                            /* H2 + gamma -> 2H */
+    const double r7 = k7 * HI * de;                         /* H + e -> H- + gamma */
+    const double r8 = k8 * HM * HI;                         /* H- + H -> H2 + e */
+    const double r9 = k9 * HI * HII;                        /* H + H+ -> H2+ + gamma */
+    const double r10 = k10 * h2ii_n * HI;                   /* H2+ + H -> H2 + H+ */
+    const double r11 = k11 * h2_n * HII;                    /* H2 + H+ -> H2+ + H */
+    const double r12 = k12 * h2_n * de;                     /* H2 + e -> 2H + e */
+    const double r13 = k13 * h2_n * HI;                     /* H2 + H -> 3H */
+    const double r14 = k14 * HM * de;                       /* H- + e -> H + 2e */
+    const double r15 = k15 * HM * HI;                       /* H- + H -> 2H + e */
+    const double r16 = k16 * HM * HII;                      /* H- + H+ -> 2H */
+    const double r17 = k17 * HM * HII;                      /* H- + H+ -> H2+ + e */
+    const double r18 = k18 * h2ii_n * de;                   /* H2+ + e -> 2H */
+    const double r19 = k19 * h2ii_n * HM;                   /* H2+ + H- -> H2 + H */
+    const double r22 = k22 * HI * HI * HI;                  /* 3H -> H2 + H */
+    const double r27 = static_cast<double>(p.k27) * HM;     /* H- + gamma -> H + e */
+    const double r28 = static_cast<double>(p.k28) * h2ii_n; /* H2+ + gamma -> H + H+ */
+    const double r29 = static_cast<double>(p.k29) * h2_n;   /* H2 + gamma -> H2+ + e */
+    const double r30 = static_cast<double>(p.k30) * h2ii_n; /* H2+ + gamma -> 2H+ + e */
+    const double r31 = k31s * h2_n;                         /* H2 + gamma -> 2H */
 
     /* Stoichiometrically exact mass-density derivatives (sum over H species == 0). */
     f[kRosHI] += -r7 - r8 - r9 - r10 + r11 + 2.0 * (r12 + r13 + r16 + r18 + r31 - r22) + r14 + r15 +
@@ -425,9 +440,9 @@ inline void rc_ros_eval_rhs(const RateCoolTableView &tv, const RateCoolParams &p
       const Real ncrd1 = rc_interp1d(tv.ncrd1, r_idx, r_tdef);
       const Real ncrd2 = rc_interp1d(tv.ncrd2, r_idx, r_tdef);
       const bool include_dust = (!kCloudy9Species && p.idust > 0);
-      edot += static_cast<double>(p.chunit) *
-              rc_eval_omukai_h2_delta(HI_pos, H2I_pos, k22_r, k13_r, p.dom, ncrn, ncrd1, ncrd2,
-                                      h2dust_v, rhoH, include_dust);
+      edot += static_cast<double>(p.chunit) * rc_eval_omukai_h2_delta(HI_pos, H2I_pos, k22_r, k13_r,
+                                                                      p.dom, ncrn, ncrd1, ncrd2,
+                                                                      h2dust_v, rhoH, include_dust);
     }
   }
 
@@ -450,7 +465,8 @@ inline void rc_ros_eval_rhs(const RateCoolTableView &tv, const RateCoolParams &p
     const double r53 = (2.0 / 3.0) * k53 * HII * HDI;
     const double r54 = 0.5 * k54 * H2I * DI;
     const double r55 = (2.0 / 3.0) * k55 * HI * HDI;
-    const double r56 = k56 * HM * DI;
+    /* Factor 2 includes [57) D- + H -> HD + e-] per calc_rates.F:668 while conserving D mass. */
+    const double r56 = 2.0 * k56 * HM * DI;
 
     f[kRosDI] = r_d_rec - r_d_ion + r51 - r50 + r55 - r54 - r56;
     f[kRosDII] = r_d_ion - r_d_rec + r50 - r51 + r53 - r52;
@@ -475,11 +491,13 @@ inline void rc_ros_eval_rhs(const RateCoolTableView &tv, const RateCoolParams &p
    Integrates species (and optional specific internal energy u) over full p.dt in-place on st.
    Returns true iff the cell converged to p.dt with finite, positive thermal and species state. */
 template <int kNsp, bool kHasEnergy, int kSpecCloudyRank = 0>
-ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
-    const RateCoolTableView &tv, const RateCoolParams &p, StiffCellWorkItem &st, Real ke_spec,
-    Real kphHI_v, Real kphHeI_v, Real kphHeII_v, Real kdissH2I_v, Real photogamma_v,
-    double edot_rt_he_v, Real divrho_sobolev, Real tgas_fixed,
-    const CloudyGridCache *gc = nullptr) noexcept {
+ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(const RateCoolTableView &tv,
+                                                   const RateCoolParams &p, StiffCellWorkItem &st,
+                                                   Real ke_spec, Real kphHI_v, Real kphHeI_v,
+                                                   Real kphHeII_v, Real kdissH2I_v,
+                                                   Real photogamma_v, double edot_rt_he_v,
+                                                   Real divrho_sobolev, Real tgas_fixed,
+                                                   const CloudyGridCache *gc = nullptr) noexcept {
   static_assert(kNsp == 6 || kNsp == 9 || kNsp == 12, "kNsp must be 6, 9, or 12");
   constexpr int kM = kNsp + (kHasEnergy ? 1 : 0);
 
@@ -520,9 +538,13 @@ ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
   const double rtol = static_cast<double>(p.rosenbrock_rtol);
   const double atol = static_cast<double>(p.rosenbrock_atol);
   /* Use sqrt(real_epsilon) so perturbations remain representable when passed into Real cooling
-     table lookups under ENZO_PRECISION=32 while retaining 1.49e-8 precision under FP64. */
+     table lookups under ENZO_PRECISION=32 while retaining 1.49e-8 precision under FP64.
+     Floor dt_min above FP64 ulp(dt_tot) so t_elapsed + dt_sub strictly advances across rate
+     table discontinuities instead of stalling on floating-point rounding. */
   const double kEps = enzo::sqrt(static_cast<double>(enzo::real_epsilon));
-  const double dt_min = enzo::max(1.0e-25 * dt_tot, 1.0e-30);
+  constexpr double kDblEps = 2.2204460492503131e-16;
+  const double dt_min = enzo::max(64.0 * kDblEps * dt_tot, 1.0e-30);
+  const double tol_t = enzo::max(1.0e-30, 16.0 * static_cast<double>(enzo::real_epsilon) * dt_tot);
   const double species_floor_j = enzo::max(tiny_d, 1.0e-20 * d_val);
   const double d_species_scale =
       enzo::max(static_cast<double>(p.dtoh) * static_cast<double>(p.fh) * d_val, tiny_d);
@@ -536,7 +558,7 @@ ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
 
   while (t_elapsed < dt_tot && iter < max_sub) {
     const double t_remain = dt_tot - t_elapsed;
-    if (!(t_remain > 1.0e-30 * dt_tot)) {
+    if (t_remain <= 4.0 * kDblEps * dt_tot) {
       break;
     }
     ++iter;
@@ -625,11 +647,11 @@ ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
     /* Prevent >90% single-substep thermal energy collapse so gas temperature stays positive. */
     if constexpr (kHasEnergy) {
       if ((!y_new_finite || y_new[kNsp] <= 0.1 * y_curr[kNsp]) && dt_sub > dt_min) {
-        dt_sub *= 0.25;
+        dt_sub = enzo::max(dt_min, 0.25 * dt_sub);
         continue;
       }
     } else if (!y_new_finite && dt_sub > dt_min) {
-      dt_sub *= 0.25;
+      dt_sub = enzo::max(dt_min, 0.25 * dt_sub);
       continue;
     }
 
@@ -640,6 +662,7 @@ ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
     }
     rc_ros_solve_lu<kM>(A, perm, err_vec);
 
+    /* Compute max weighted error norm using species-family and energy floor tolerances. */
     double max_err = 0.0;
     for (int i = 0; i < kM; ++i) {
       double atol_i = atol * d_val;
@@ -664,6 +687,8 @@ ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
       max_err = 100.0;
     }
 
+    /* Accept step when within tolerance (or forced at dt_min), enforcing conservation and
+       the p.temstart cooling floor before updating the adaptive substep size. */
     if (y_new_finite && (max_err <= 1.0 || dt_sub <= dt_min)) {
       double u_pre = 0.0;
       if constexpr (kHasEnergy) {
@@ -690,7 +715,7 @@ ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
       dt_sub *= enzo::min(2.0, enzo::max(0.5, fac));
     } else {
       const double fac = 0.9 / enzo::sqrt(max_err);
-      dt_sub *= enzo::max(0.1, fac);
+      dt_sub = enzo::max(dt_min, dt_sub * enzo::max(0.1, fac));
     }
   }
 
@@ -714,10 +739,10 @@ ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
                std::isfinite(static_cast<double>(st.ge));
   }
 
-  st.ttot = static_cast<Real>(enzo::min(t_elapsed, dt_tot));
+  /* Zero st.ttot on invalid state so caller reloads pristine initial bslab fields before BDF. */
+  st.ttot = state_ok ? static_cast<Real>(enzo::min(t_elapsed, dt_tot)) : Real(0.0);
   st.iter = iter;
 
-  const double tol_t = enzo::max(1.0e-30, 16.0 * static_cast<double>(enzo::real_epsilon) * dt_tot);
   return state_ok && ((dt_tot - t_elapsed) <= tol_t);
 }
 

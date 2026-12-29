@@ -471,6 +471,7 @@ ENZO_RC_ALWAYS_INLINE void rc_init_cloudy_cell_cache(
   }
   const int rank = tv.cl_rank;
   c.met_safe = enzo::max(c.metallicity, p.tiny_val);
+  /* Reuse precomputed grid-constant CMB/redshift bins when a valid CloudyGridCache is available. */
   if (gc != nullptr && gc->valid) {
     c.log10_tCMB = gc->log10_tCMB;
     c.ci_cmb = gc->ci_cmb;
@@ -493,6 +494,7 @@ ENZO_RC_ALWAYS_INLINE void rc_init_cloudy_cell_cache(
       c.w3_z = gc->w3_z;
     }
   } else {
+    /* Fallback path: evaluate CMB, metallicity, and redshift table axes directly per cell. */
     c.log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
     if (rank > 2) {
       const Real log_Z = rc_log10(c.met_safe);
@@ -559,6 +561,7 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_edot_ranked(const RateCoolTableView &tv,
     cc.w4 = t_pair.w;
   }
 
+  /* Populate hydrogen-density (axis 0) and metallicity (axis 1) bins, reusing cached axes. */
   if constexpr (kRank >= 2) {
     if (use_cache && rhoH == cache->last_rhoH) {
       cc.i0 = cache->i0_nh;
@@ -615,6 +618,7 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_edot_ranked(const RateCoolTableView &tv,
   if (p.icmbTfloor == 1 && (log10tem - log10_tCMB) < Real(2.0)) {
     CloudyAxisPair cmb_pair{};
     bool hit_cmb_cache = false;
+    /* Check per-cell CMB floor cache (4D fast hit skips redundant 16-corner trilinear lookup). */
     if (use_cache) {
       if (!cache->has_cmb) {
         cmb_pair =
@@ -636,6 +640,7 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_edot_ranked(const RateCoolTableView &tv,
       cmb_pair =
           rc_cloudy_axis(log10_tCMB, tv.cl_par[kTempAx], tv.cl_dim[kTempAx], tv.cl_dpar[kTempAx]);
     }
+    /* Substitute the compile-time temperature axis with T_CMB and evaluate CMB floor cooling. */
     if (!hit_cmb_cache) {
       if constexpr (kTempAx == 0) {
         cc.i0 = cmb_pair.idx;
@@ -1276,9 +1281,7 @@ inline double rc_eval_omukai_h2_delta(Real HI, Real H2I, Real k22, Real k13, Rea
   return H2delta;
 }
 
-/* Evaluate UV photoionization rates (k24s..k26s) with optional self-shielding and X-ray
-   secondary ionization, plus optional Sobolev-shielded H2 photodissociation rate (k31s).
-   Shared by BDF (solve_rate_cool / solve_rate) and Rosenbrock-23 solvers. */
+/* Bundled UV photoionization (k24s..k26s) and H2 photodissociation (k31s) rates. */
 struct PhotoRateEval {
   Real k24s = Real(0.0);
   Real k25s = Real(0.0);
@@ -1286,6 +1289,9 @@ struct PhotoRateEval {
   Real k31s = Real(0.0);
 };
 
+/* Evaluate UV photoionization rates (k24s..k26s) with optional self-shielding and X-ray
+   secondary ionization, plus optional Sobolev-shielded H2 photodissociation rate (k31s).
+   Shared by BDF (solve_rate_cool / solve_rate) and Rosenbrock-23 solvers. */
 template <bool kCloudy9Species = false>
 ENZO_RC_ALWAYS_INLINE PhotoRateEval rc_eval_photo_rates(
     const RateCoolParams &p, Real d, Real HI, Real HII, Real HeI, Real HeII, Real H2I, Real tgas,

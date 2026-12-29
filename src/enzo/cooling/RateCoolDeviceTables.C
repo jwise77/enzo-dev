@@ -657,6 +657,44 @@ struct RosBatchCellRef {
   int iz = 0;
 };
 
+/* Per-cell iteration breakdown returned by value from Rosenbrock cell runners so
+   LoadBalancing == 5 telemetry weights ROS2 substeps separately from BDF fallback tail
+   iterations without pointer escapes on NVPTX. */
+struct RosCellRunResult {
+  bool converged = false;
+  int ros_iters = 0;
+  int bdf_iters = 0;
+};
+
+// Returns true iff all active species densities in st (for p.ispecies in 1..3)
+// are finite and non-negative, guarding partial Rosenbrock -> BDF handoffs.
+inline bool rc_species_state_finite(const RateCoolParams &p, const StiffCellWorkItem &st) noexcept {
+  const auto ok_species = [](Real v) noexcept {
+    const double dv = static_cast<double>(v);
+    return std::isfinite(dv) && dv >= 0.0;
+  };
+  bool ok = ok_species(st.de) && ok_species(st.HI) && ok_species(st.HII) && ok_species(st.HeI) &&
+            ok_species(st.HeII) && ok_species(st.HeIII);
+  if (p.ispecies > 1) {
+    ok = ok && ok_species(st.HM) && ok_species(st.H2I) && ok_species(st.H2II);
+  }
+  if (p.ispecies > 2) {
+    ok = ok && ok_species(st.DI) && ok_species(st.DII) && ok_species(st.HDI);
+  }
+  return ok;
+}
+
+// Scales Rosenbrock substeps by per-substep RHS evaluation cost (kM + 2 = 3*ispecies + 6)
+// while adding any unweighted BDF fallback tail iterations for LoadBalancing == 5 telemetry.
+inline std::uint32_t rc_ros_weighted_substeps(const RateCoolParams &p,
+                                              const RosCellRunResult &res) noexcept {
+  const std::uint32_t ros_weight = static_cast<std::uint32_t>(3 * p.ispecies + 6);
+  const std::uint32_t weighted =
+      static_cast<std::uint32_t>((res.ros_iters > 0) ? res.ros_iters : 0) * ros_weight +
+      static_cast<std::uint32_t>((res.bdf_iters > 0) ? res.bdf_iters : 0);
+  return (weighted > 0u) ? weighted : 1u;
+}
+
 // Advances one cell of solve_rate_cool across subcycles [iter_start, iter_end].
 // Specializes kSpecCloudyRank in {0, 3, 4, 5}: nonzero ranks enable the
 // Cloudy 9-species path (Sobolev divrho enabled, ke_spec skipped under idual).
@@ -702,7 +740,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_run_rate_cool_cell(
 // cleanly to BDF if ROS2 exhausts rosenbrock_max_subcycles or produces invalid state.
 // Marked ENZO_NOINLINE so hybrid CPU fast paths keep minimal register pressure.
 template <int kSpecCloudyRank = 0>
-ENZO_NOINLINE inline bool rc_run_rate_cool_rosenbrock_cell(
+ENZO_NOINLINE inline RosCellRunResult rc_run_rate_cool_rosenbrock_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, const RateCoolFieldIdx &fidx, Real *bslab,
     std::size_t fstride, StiffCellWorkItem &st, const CloudyGridCache *gc = nullptr) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
@@ -710,7 +748,7 @@ ENZO_NOINLINE inline bool rc_run_rate_cool_rosenbrock_cell(
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
   const RcCellRTInput rt = rc_load_rt_rates(bslab, fstride, fidx, p, st.cell, true);
   if (rt.skip) {
-    return true;
+    return RosCellRunResult{true, 0, 0};
   }
   rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, true, st);
   const Real ke_spec =
@@ -726,20 +764,24 @@ ENZO_NOINLINE inline bool rc_run_rate_cool_rosenbrock_cell(
   const bool conv = rc_dispatch_rosenbrock_rate_cool<kSpecCloudyRank>(
       tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I, rt.photogamma_hi,
       rt.edot_he, divrho, gc);
+  const int ros_iters = st.iter;
+  int bdf_iters = 0;
   if (!conv) {
-    const bool partial_ok = (st.ttot > Real(0.0)) && (st.ttot < p.dt) &&
-                            std::isfinite(static_cast<double>(st.e)) &&
-                            std::isfinite(static_cast<double>(st.ge));
+    const bool partial_ok =
+        (st.ttot > Real(0.0)) && (st.ttot < p.dt) && std::isfinite(static_cast<double>(st.e)) &&
+        std::isfinite(static_cast<double>(st.ge)) && rc_species_state_finite(p, st);
     if (!partial_ok) {
       rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, true, st);
     }
     rc_advance_rate_cool_cell<kSpecCloudyRank>(tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII,
                                                rt.kdissH2I, rt.photogamma_hi, rt.edot_he, divrho, 1,
                                                kMaxSubcycleIters, gc);
+    bdf_iters = st.iter;
+    st.iter = ros_iters + bdf_iters;
   }
   rc_make_consistent(p, st);
   rc_store_rate_cool_state(bslab, fstride, fidx, p, st);
-  return conv;
+  return RosCellRunResult{conv, ros_iters, bdf_iters};
 }
 
 // Advances one cell of multi_cool (fixed species, energy-only update) over
@@ -809,7 +851,7 @@ inline bool rc_run_solve_rate_cell(const RateCoolTableView &tv, const RateCoolPa
 // Solves one cell of fixed-temperature solve_rate from its clean initial bslab state
 // using the Jacobian-based L-stable Rosenbrock-23 (ROS2) solver over full p.dt, with
 // defensive BDF fallback if ROS2 exhausts rosenbrock_max_subcycles.
-ENZO_NOINLINE inline bool rc_run_solve_rate_rosenbrock_cell(
+ENZO_NOINLINE inline RosCellRunResult rc_run_solve_rate_rosenbrock_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, const RateCoolFieldIdx &fidx, Real *bslab,
     std::size_t fstride, const Real *tgas_field, StiffCellWorkItem &st) noexcept {
   const RcCellRTInput rt = rc_load_rt_rates(bslab, fstride, fidx, p, st.cell, false);
@@ -817,17 +859,49 @@ ENZO_NOINLINE inline bool rc_run_solve_rate_rosenbrock_cell(
   const Real tgas_fixed = tgas_field[st.cell];
   const bool conv = rc_dispatch_rosenbrock_solve_rate(tv, p, st, tgas_fixed, rt.kphHI, rt.kphHeI,
                                                       rt.kphHeII, rt.kdissH2I);
+  const int ros_iters = st.iter;
+  int bdf_iters = 0;
   if (!conv) {
     const bool partial_ok =
-        (st.ttot > Real(0.0)) && (st.ttot < p.dt) && std::isfinite(static_cast<double>(st.HI));
+        (st.ttot > Real(0.0)) && (st.ttot < p.dt) && rc_species_state_finite(p, st);
     if (!partial_ok) {
       rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, false, st);
     }
     rc_advance_solve_rate_cell(tv, p, st, tgas_fixed, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I,
                                1, kMaxSubcycleIters);
+    bdf_iters = st.iter;
+    st.iter = ros_iters + bdf_iters;
   }
   rc_finalize_solve_rate_cell(bslab, fstride, fidx, p, st);
-  return conv;
+  return RosCellRunResult{conv, ros_iters, bdf_iters};
+}
+
+// Single-source BDF cell dispatcher shared by single-grid GPU solve_rate_cool and solve_rate.
+template <bool kSolveRateOnly, int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE bool rc_run_single_grid_bdf_cell(
+    const RateCoolTableView &tv, const RateCoolParams &p, const RateCoolFieldIdx &fidx, Real *bslab,
+    std::size_t fstride, [[maybe_unused]] const Real *tgas_field, StiffCellWorkItem &st,
+    bool load_initial, int iter_start, int iter_end, bool store_on_fail) noexcept {
+  if constexpr (kSolveRateOnly) {
+    return rc_run_solve_rate_cell(tv, p, fidx, bslab, fstride, tgas_field, st, load_initial,
+                                  iter_start, iter_end, store_on_fail);
+  } else {
+    return rc_run_rate_cool_cell<kSpecCloudyRank>(tv, p, fidx, bslab, fstride, st, load_initial,
+                                                  iter_start, iter_end, nullptr, store_on_fail);
+  }
+}
+
+// Single-source Rosenbrock-23 cell dispatcher shared by single-grid GPU solve_rate_cool and
+// solve_rate so both paths share one queue-compaction implementation.
+template <bool kSolveRateOnly, int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE RosCellRunResult rc_run_single_grid_ros_cell(
+    const RateCoolTableView &tv, const RateCoolParams &p, const RateCoolFieldIdx &fidx, Real *bslab,
+    std::size_t fstride, [[maybe_unused]] const Real *tgas_field, StiffCellWorkItem &st) noexcept {
+  if constexpr (kSolveRateOnly) {
+    return rc_run_solve_rate_rosenbrock_cell(tv, p, fidx, bslab, fstride, tgas_field, st);
+  } else {
+    return rc_run_rate_cool_rosenbrock_cell<kSpecCloudyRank>(tv, p, fidx, bslab, fstride, st);
+  }
 }
 
 ENZO_END_DECLARE_TARGET
@@ -1202,6 +1276,7 @@ int run_solve_rate_cool_cpu_ranked(const RateCoolTableView &tv, Real *bslab, std
   const int n_sw =
       (params.rosenbrock_switch_iters > 0) ? params.rosenbrock_switch_iters : kFastMaxIters;
   int stiff_total = 0;
+  // Dispatch 64-cell segments dynamically across OpenMP threads for selected solver mode.
 #ifdef _OPENMP
 #pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
     reduction(+ : stiff_total)
@@ -1316,6 +1391,168 @@ void run_solve_rate_cool_batch_cpu_ranked(const RateCoolTableView &tv,
   }
 }
 
+// Shared single-grid GPU 3-regime BDF / Hybrid / Pure-Rosenbrock orchestrator for both
+// solve_rate_cool (kSolveRateOnly == false, specialized on kSpecCloudyRank) and
+// fixed-temperature solve_rate (kSolveRateOnly == true, using device tgas_field).
+// Keeps Rosenbrock-23 register pressure isolated into dedicated compacted launches.
+template <bool kSolveRateOnly, int kSpecCloudyRank = 0>
+void run_single_grid_gpu_chem_regimes(const RateCoolTableView &tv, Real *bslab, std::size_t fstride,
+                                      const RateCoolFieldIdx &fidx, const RateCoolParams &params,
+                                      const Real *tgas_field, std::size_t n_active, int ax, int ay,
+                                      int *stiff_count_out) {
+  // Pure-Rosenbrock path: direct single-pass launch without allocating BDF Regime 1 queue.
+  if (params.chem_solver == kChemSolverRosenbrock) {
+    const RateCoolDeviceArgs h_args{tv, params, fidx};
+    RateCoolDeviceArgs *d_args = static_cast<RateCoolDeviceArgs *>(
+        enzo::device_pool::alloc_device_slab(sizeof(RateCoolDeviceArgs)));
+    enzo::device_pool::memcpy_h2d(d_args, &h_args, sizeof(RateCoolDeviceArgs), 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+    std::int32_t *d_stiff_cnt =
+        static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
+    const std::int32_t zero_i32 = 0;
+    enzo::device_pool::memcpy_h2d(d_stiff_cnt, &zero_i32, sizeof(std::int32_t), 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(128) \
+    is_device_ptr(bslab, tgas_field, d_args, d_stiff_cnt)
+#endif
+    for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
+      StiffCellWorkItem st{};
+      st.cell = rc_active_cell_coords(aidx, d_args->params, ax, ay, st.ix, st.iy, st.iz);
+      rc_run_single_grid_ros_cell<kSolveRateOnly, kSpecCloudyRank>(
+          d_args->tv, d_args->params, d_args->fidx, bslab, fstride, tgas_field, st);
+      if (st.iter > kFastMaxIters) {
+        enzo::batch::atomic_claim_slot(d_stiff_cnt);
+      }
+    }
+    if (stiff_count_out != nullptr) {
+      std::int32_t n_stiff = 0;
+      enzo::device_pool::memcpy_d2h(&n_stiff, d_stiff_cnt, sizeof(std::int32_t), 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+      *stiff_count_out = static_cast<int>(n_stiff);
+    }
+    enzo::device_pool::free_device_slab(d_stiff_cnt, sizeof(std::int32_t));
+    enzo::device_pool::free_device_slab(d_args, sizeof(RateCoolDeviceArgs));
+    return;
+  }
+
+  // Allocate Regime 1/2 device buffers and determine Hybrid switch iteration cap.
+  TwoRegimeDeviceBuffers dev;
+  dev.alloc(tv, params, fidx, n_active);
+  RateCoolDeviceArgs *d_args = dev.d_args;
+  StiffCellWorkItem *d_queue = dev.d_queue;
+  std::int32_t *d_stiff_cnt = dev.d_stiff_cnt;
+
+  const bool hybrid_mode = (params.chem_solver == kChemSolverHybrid);
+  const int n_sw =
+      (params.rosenbrock_switch_iters > 0) ? params.rosenbrock_switch_iters : kFastMaxIters;
+  const int r1_end = hybrid_mode ? enzo::min(kFastMaxIters, n_sw) : kFastMaxIters;
+
+  // Regime 1: fast BDF subcycles over all active cells with atomic stiff-cell compaction.
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(128) is_device_ptr( \
+        bslab, tgas_field, d_args, d_queue, d_stiff_cnt) firstprivate(r1_end, hybrid_mode)
+#endif
+  for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
+    const RateCoolTableView &dtv = d_args->tv;
+    const RateCoolParams &dp = d_args->params;
+    const RateCoolFieldIdx &df = d_args->fidx;
+    StiffCellWorkItem st{};
+    st.cell = rc_active_cell_coords(aidx, dp, ax, ay, st.ix, st.iy, st.iz);
+    if (!rc_run_single_grid_bdf_cell<kSolveRateOnly, kSpecCloudyRank>(
+            dtv, dp, df, bslab, fstride, tgas_field, st, true, 1, r1_end, !hybrid_mode)) {
+      const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
+      d_queue[slot] = st;
+    }
+  }
+
+  const std::int32_t n_stiff =
+      dev.download_stiff_count((hybrid_mode && n_sw > r1_end) ? nullptr : stiff_count_out);
+
+  // Regime 2: finish compacted stiff cells via BDF tail or isolated Rosenbrock-23 launches.
+  if (n_stiff > 0) {
+    const std::size_t ns = static_cast<std::size_t>(n_stiff);
+    if (!hybrid_mode) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(128) \
+    is_device_ptr(bslab, tgas_field, d_args, d_queue)
+#endif
+      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
+        rc_run_single_grid_bdf_cell<kSolveRateOnly, kSpecCloudyRank>(
+            d_args->tv, d_args->params, d_args->fidx, bslab, fstride, tgas_field, d_queue[sidx],
+            false, kFastMaxIters + 1, kMaxSubcycleIters, true);
+      }
+    } else if (n_sw <= r1_end) {
+      // Regime 1 already reached n_sw: launch Rosenbrock directly on d_queue[0..ns).
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(128) \
+    is_device_ptr(bslab, tgas_field, d_args, d_queue)
+#endif
+      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
+        StiffCellWorkItem st{};
+        st.cell = d_queue[sidx].cell;
+        st.ix = d_queue[sidx].ix;
+        st.iy = d_queue[sidx].iy;
+        st.iz = d_queue[sidx].iz;
+        rc_run_single_grid_ros_cell<kSolveRateOnly, kSpecCloudyRank>(
+            d_args->tv, d_args->params, d_args->fidx, bslab, fstride, tgas_field, st);
+      }
+    } else {
+      // Regime 2a: finish BDF tail (r1_end+1..n_sw) and compact unconverged cells into d_ros_q.
+      const std::size_t rq_bytes = ns * sizeof(RosCellRef);
+      RosCellRef *d_ros_q =
+          static_cast<RosCellRef *>(enzo::device_pool::alloc_device_slab(rq_bytes));
+      std::int32_t *d_ros_cnt =
+          static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
+      const std::int32_t zero_i32 = 0;
+      enzo::device_pool::memcpy_h2d(d_ros_cnt, &zero_i32, sizeof(std::int32_t), 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(128) is_device_ptr( \
+        bslab, tgas_field, d_args, d_queue, d_ros_q, d_ros_cnt) firstprivate(r1_end, n_sw)
+#endif
+      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
+        StiffCellWorkItem st = d_queue[sidx];
+        if (!rc_run_single_grid_bdf_cell<kSolveRateOnly, kSpecCloudyRank>(
+                d_args->tv, d_args->params, d_args->fidx, bslab, fstride, tgas_field, st, false,
+                r1_end + 1, n_sw, false)) {
+          const std::int32_t slot = enzo::batch::atomic_claim_slot(d_ros_cnt);
+          d_ros_q[slot] = RosCellRef{st.cell, st.ix, st.iy, st.iz};
+        }
+      }
+      // Download Regime 2b count and launch isolated Rosenbrock kernel when n_ros > 0.
+      std::int32_t n_ros = 0;
+      enzo::device_pool::memcpy_d2h(&n_ros, d_ros_cnt, sizeof(std::int32_t), 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+      if (stiff_count_out != nullptr) {
+        *stiff_count_out = static_cast<int>(n_ros);
+      }
+      if (n_ros > 0) {
+        const std::size_t nr = static_cast<std::size_t>(n_ros);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(128) \
+    is_device_ptr(bslab, tgas_field, d_args, d_ros_q)
+#endif
+        for (std::size_t ridx = 0; ridx < nr; ++ridx) {
+          StiffCellWorkItem st{};
+          st.cell = d_ros_q[ridx].cell;
+          st.ix = d_ros_q[ridx].ix;
+          st.iy = d_ros_q[ridx].iy;
+          st.iz = d_ros_q[ridx].iz;
+          rc_run_single_grid_ros_cell<kSolveRateOnly, kSpecCloudyRank>(
+              d_args->tv, d_args->params, d_args->fidx, bslab, fstride, tgas_field, st);
+        }
+      }
+      enzo::device_pool::free_device_slab(d_ros_cnt, sizeof(std::int32_t));
+      enzo::device_pool::free_device_slab(d_ros_q, rq_bytes);
+    }
+  } else if (hybrid_mode && n_sw > r1_end && stiff_count_out != nullptr) {
+    *stiff_count_out = 0;
+  }
+
+  dev.free();
+}
+
 }  // namespace
 
 // Drives non-equilibrium chemistry and radiative cooling (solve_rate_cool)
@@ -1371,152 +1608,25 @@ int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
   }
 
   /* ==================== GPU Pure-Rosenbrock / Two-Regime Path ==================== */
-  if (params.chem_solver == kChemSolverRosenbrock) {
-    const RateCoolDeviceArgs h_args{tv, params, fidx};
-    RateCoolDeviceArgs *d_args = static_cast<RateCoolDeviceArgs *>(
-        enzo::device_pool::alloc_device_slab(sizeof(RateCoolDeviceArgs)));
-    enzo::device_pool::memcpy_h2d(d_args, &h_args, sizeof(RateCoolDeviceArgs), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    std::int32_t *d_stiff_cnt =
-        static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
-    const std::int32_t zero_i32 = 0;
-    enzo::device_pool::memcpy_h2d(d_stiff_cnt, &zero_i32, sizeof(std::int32_t), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, d_args, d_stiff_cnt)
-#endif
-    for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
-      StiffCellWorkItem st{};
-      st.cell = rc_active_cell_coords(aidx, d_args->params, ax, ay, st.ix, st.iy, st.iz);
-      rc_run_rate_cool_rosenbrock_cell<0>(d_args->tv, d_args->params, d_args->fidx, bslab, fstride,
-                                          st);
-      if (st.iter > kFastMaxIters) {
-        enzo::batch::atomic_claim_slot(d_stiff_cnt);
-      }
-    }
-    if (stiff_count_out != nullptr) {
-      std::int32_t n_stiff = 0;
-      enzo::device_pool::memcpy_d2h(&n_stiff, d_stiff_cnt, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-      *stiff_count_out = static_cast<int>(n_stiff);
-    }
-    enzo::device_pool::free_device_slab(d_stiff_cnt, sizeof(std::int32_t));
-    enzo::device_pool::free_device_slab(d_args, sizeof(RateCoolDeviceArgs));
-    return SUCCESS;
+  const int cloudy_9species_rank = select_cloudy_9species_rank(tv, params);
+  switch (cloudy_9species_rank) {
+    case 3:
+      run_single_grid_gpu_chem_regimes<false, 3>(tv, bslab, fstride, fidx, params, nullptr,
+                                                 n_active, ax, ay, stiff_count_out);
+      break;
+    case 4:
+      run_single_grid_gpu_chem_regimes<false, 4>(tv, bslab, fstride, fidx, params, nullptr,
+                                                 n_active, ax, ay, stiff_count_out);
+      break;
+    case 5:
+      run_single_grid_gpu_chem_regimes<false, 5>(tv, bslab, fstride, fidx, params, nullptr,
+                                                 n_active, ax, ay, stiff_count_out);
+      break;
+    default:
+      run_single_grid_gpu_chem_regimes<false, 0>(tv, bslab, fstride, fidx, params, nullptr,
+                                                 n_active, ax, ay, stiff_count_out);
+      break;
   }
-
-  TwoRegimeDeviceBuffers dev;
-  dev.alloc(tv, params, fidx, n_active);
-  RateCoolDeviceArgs *d_args = dev.d_args;
-  StiffCellWorkItem *d_queue = dev.d_queue;
-  std::int32_t *d_stiff_cnt = dev.d_stiff_cnt;
-
-  const bool hybrid_mode = (params.chem_solver == kChemSolverHybrid);
-  const int n_sw =
-      (params.rosenbrock_switch_iters > 0) ? params.rosenbrock_switch_iters : kFastMaxIters;
-  const int r1_end = hybrid_mode ? enzo::min(kFastMaxIters, n_sw) : kFastMaxIters;
-
-  /* Regime 1: fast BDF subcycles over all active cells (zero Rosenbrock register pressure) */
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, d_args, d_queue, d_stiff_cnt) firstprivate(r1_end, hybrid_mode)
-#endif
-  for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
-    const RateCoolTableView &dtv = d_args->tv;
-    const RateCoolParams &dp = d_args->params;
-    const RateCoolFieldIdx &df = d_args->fidx;
-    StiffCellWorkItem st{};
-    st.cell = rc_active_cell_coords(aidx, dp, ax, ay, st.ix, st.iy, st.iz);
-    if (!rc_run_rate_cool_cell(dtv, dp, df, bslab, fstride, st, true, 1, r1_end, nullptr,
-                               !hybrid_mode)) {
-      const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
-      d_queue[slot] = st;
-    }
-  }
-
-  const std::int32_t n_stiff =
-      dev.download_stiff_count((hybrid_mode && n_sw > r1_end) ? nullptr : stiff_count_out);
-
-  /* Regime 2: compacted pure-SPMD over ONLY stiff cells [0, n_stiff) */
-  if (n_stiff > 0) {
-    const std::size_t ns = static_cast<std::size_t>(n_stiff);
-    if (!hybrid_mode) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, d_args, d_queue)
-#endif
-      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
-        rc_run_rate_cool_cell(d_args->tv, d_args->params, d_args->fidx, bslab, fstride,
-                              d_queue[sidx], false, kFastMaxIters + 1, kMaxSubcycleIters);
-      }
-    } else if (n_sw <= r1_end) {
-      /* Regime 1 already reached n_sw: launch Rosenbrock directly on d_queue[0..ns). */
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, d_args, d_queue)
-#endif
-      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
-        StiffCellWorkItem st{};
-        st.cell = d_queue[sidx].cell;
-        st.ix = d_queue[sidx].ix;
-        st.iy = d_queue[sidx].iy;
-        st.iz = d_queue[sidx].iz;
-        rc_run_rate_cool_rosenbrock_cell<0>(d_args->tv, d_args->params, d_args->fidx, bslab,
-                                            fstride, st);
-      }
-    } else {
-      /* Regime 2a: finish BDF tail (r1_end+1..n_sw), compact still-unconverged into d_ros_q. */
-      const std::size_t rq_bytes = ns * sizeof(RosCellRef);
-      RosCellRef *d_ros_q =
-          static_cast<RosCellRef *>(enzo::device_pool::alloc_device_slab(rq_bytes));
-      std::int32_t *d_ros_cnt =
-          static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
-      const std::int32_t zero_i32 = 0;
-      enzo::device_pool::memcpy_h2d(d_ros_cnt, &zero_i32, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, d_args, d_queue, d_ros_q, d_ros_cnt) firstprivate(r1_end, n_sw)
-#endif
-      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
-        StiffCellWorkItem st = d_queue[sidx];
-        if (!rc_run_rate_cool_cell(d_args->tv, d_args->params, d_args->fidx, bslab, fstride, st,
-                                   false, r1_end + 1, n_sw, nullptr, false)) {
-          const std::int32_t slot = enzo::batch::atomic_claim_slot(d_ros_cnt);
-          d_ros_q[slot] = RosCellRef{st.cell, st.ix, st.iy, st.iz};
-        }
-      }
-      std::int32_t n_ros = 0;
-      enzo::device_pool::memcpy_d2h(&n_ros, d_ros_cnt, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-      if (stiff_count_out != nullptr) {
-        *stiff_count_out = static_cast<int>(n_ros);
-      }
-      if (n_ros > 0) {
-        const std::size_t nr = static_cast<std::size_t>(n_ros);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, d_args, d_ros_q)
-#endif
-        for (std::size_t ridx = 0; ridx < nr; ++ridx) {
-          StiffCellWorkItem st{};
-          st.cell = d_ros_q[ridx].cell;
-          st.ix = d_ros_q[ridx].ix;
-          st.iy = d_ros_q[ridx].iy;
-          st.iz = d_ros_q[ridx].iz;
-          rc_run_rate_cool_rosenbrock_cell<0>(d_args->tv, d_args->params, d_args->fidx, bslab,
-                                              fstride, st);
-        }
-      }
-      enzo::device_pool::free_device_slab(d_ros_cnt, sizeof(std::int32_t));
-      enzo::device_pool::free_device_slab(d_ros_q, rq_bytes);
-    }
-  } else if (hybrid_mode && n_sw > r1_end && stiff_count_out != nullptr) {
-    *stiff_count_out = 0;
-  }
-
-  dev.free();
   return SUCCESS;
 }
 
@@ -1879,151 +1989,9 @@ int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Rat
     return SUCCESS;
   }
 
-  // GPU pure-Rosenbrock path: direct single-pass launch without BDF Regime 1 queue.
-  if (params.chem_solver == kChemSolverRosenbrock) {
-    const RateCoolDeviceArgs h_args{tv, params, fidx};
-    RateCoolDeviceArgs *d_args = static_cast<RateCoolDeviceArgs *>(
-        enzo::device_pool::alloc_device_slab(sizeof(RateCoolDeviceArgs)));
-    enzo::device_pool::memcpy_h2d(d_args, &h_args, sizeof(RateCoolDeviceArgs), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    std::int32_t *d_stiff_cnt =
-        static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
-    const std::int32_t zero_i32 = 0;
-    enzo::device_pool::memcpy_h2d(d_stiff_cnt, &zero_i32, sizeof(std::int32_t), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, tgas_field, d_args, d_stiff_cnt)
-#endif
-    for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
-      StiffCellWorkItem st{};
-      st.cell = rc_active_cell_coords(aidx, d_args->params, ax, ay, st.ix, st.iy, st.iz);
-      rc_run_solve_rate_rosenbrock_cell(d_args->tv, d_args->params, d_args->fidx, bslab, fstride,
-                                        tgas_field, st);
-      if (st.iter > kFastMaxIters) {
-        enzo::batch::atomic_claim_slot(d_stiff_cnt);
-      }
-    }
-    if (stiff_count_out != nullptr) {
-      std::int32_t n_stiff = 0;
-      enzo::device_pool::memcpy_d2h(&n_stiff, d_stiff_cnt, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-      *stiff_count_out = static_cast<int>(n_stiff);
-    }
-    enzo::device_pool::free_device_slab(d_stiff_cnt, sizeof(std::int32_t));
-    enzo::device_pool::free_device_slab(d_args, sizeof(RateCoolDeviceArgs));
-    return SUCCESS;
-  }
-
-  // GPU Regime 1: run fast BDF pass and compact unconverged cells.
-  TwoRegimeDeviceBuffers dev;
-  dev.alloc(tv, params, fidx, n_active);
-  RateCoolDeviceArgs *d_args = dev.d_args;
-  StiffCellWorkItem *d_queue = dev.d_queue;
-  std::int32_t *d_stiff_cnt = dev.d_stiff_cnt;
-
-  const bool hybrid_mode = (params.chem_solver == kChemSolverHybrid);
-  const int n_sw =
-      (params.rosenbrock_switch_iters > 0) ? params.rosenbrock_switch_iters : kFastMaxIters;
-  const int r1_end = hybrid_mode ? enzo::min(kFastMaxIters, n_sw) : kFastMaxIters;
-
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) is_device_ptr( \
-        bslab, tgas_field, d_args, d_queue, d_stiff_cnt) firstprivate(r1_end, hybrid_mode)
-#endif
-  for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
-    const RateCoolTableView &dtv = d_args->tv;
-    const RateCoolParams &dp = d_args->params;
-    const RateCoolFieldIdx &df = d_args->fidx;
-    StiffCellWorkItem st{};
-    st.cell = rc_active_cell_coords(aidx, dp, ax, ay, st.ix, st.iy, st.iz);
-    if (!rc_run_solve_rate_cell(dtv, dp, df, bslab, fstride, tgas_field, st, true, 1, r1_end,
-                                !hybrid_mode)) {
-      const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
-      d_queue[slot] = st;
-    }
-  }
-
-  const std::int32_t n_stiff =
-      dev.download_stiff_count((hybrid_mode && n_sw > r1_end) ? nullptr : stiff_count_out);
-
-  // GPU Regime 2: finish only stiff cells queued in [0, n_stiff).
-  if (n_stiff > 0) {
-    const std::size_t ns = static_cast<std::size_t>(n_stiff);
-    if (!hybrid_mode) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, tgas_field, d_args, d_queue)
-#endif
-      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
-        rc_run_solve_rate_cell(d_args->tv, d_args->params, d_args->fidx, bslab, fstride, tgas_field,
-                               d_queue[sidx], false, kFastMaxIters + 1, kMaxSubcycleIters);
-      }
-    } else if (n_sw <= r1_end) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, tgas_field, d_args, d_queue)
-#endif
-      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
-        StiffCellWorkItem st{};
-        st.cell = d_queue[sidx].cell;
-        st.ix = d_queue[sidx].ix;
-        st.iy = d_queue[sidx].iy;
-        st.iz = d_queue[sidx].iz;
-        rc_run_solve_rate_rosenbrock_cell(d_args->tv, d_args->params, d_args->fidx, bslab, fstride,
-                                          tgas_field, st);
-      }
-    } else {
-      const std::size_t rq_bytes = ns * sizeof(RosCellRef);
-      RosCellRef *d_ros_q =
-          static_cast<RosCellRef *>(enzo::device_pool::alloc_device_slab(rq_bytes));
-      std::int32_t *d_ros_cnt =
-          static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(sizeof(std::int32_t)));
-      const std::int32_t zero_i32 = 0;
-      enzo::device_pool::memcpy_h2d(d_ros_cnt, &zero_i32, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) is_device_ptr( \
-        bslab, tgas_field, d_args, d_queue, d_ros_q, d_ros_cnt) firstprivate(r1_end, n_sw)
-#endif
-      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
-        StiffCellWorkItem st = d_queue[sidx];
-        if (!rc_run_solve_rate_cell(d_args->tv, d_args->params, d_args->fidx, bslab, fstride,
-                                    tgas_field, st, false, r1_end + 1, n_sw, false)) {
-          const std::int32_t slot = enzo::batch::atomic_claim_slot(d_ros_cnt);
-          d_ros_q[slot] = RosCellRef{st.cell, st.ix, st.iy, st.iz};
-        }
-      }
-      std::int32_t n_ros = 0;
-      enzo::device_pool::memcpy_d2h(&n_ros, d_ros_cnt, sizeof(std::int32_t), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-      if (stiff_count_out != nullptr) {
-        *stiff_count_out = static_cast<int>(n_ros);
-      }
-      if (n_ros > 0) {
-        const std::size_t nr = static_cast<std::size_t>(n_ros);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(bslab, tgas_field, d_args, d_ros_q)
-#endif
-        for (std::size_t ridx = 0; ridx < nr; ++ridx) {
-          StiffCellWorkItem st{};
-          st.cell = d_ros_q[ridx].cell;
-          st.ix = d_ros_q[ridx].ix;
-          st.iy = d_ros_q[ridx].iy;
-          st.iz = d_ros_q[ridx].iz;
-          rc_run_solve_rate_rosenbrock_cell(d_args->tv, d_args->params, d_args->fidx, bslab,
-                                            fstride, tgas_field, st);
-        }
-      }
-      enzo::device_pool::free_device_slab(d_ros_cnt, sizeof(std::int32_t));
-      enzo::device_pool::free_device_slab(d_ros_q, rq_bytes);
-    }
-  } else if (hybrid_mode && n_sw > r1_end && stiff_count_out != nullptr) {
-    *stiff_count_out = 0;
-  }
-
-  dev.free();
+  // GPU path: delegate to shared single-grid 3-regime BDF / Hybrid / Rosenbrock launcher.
+  run_single_grid_gpu_chem_regimes<true, 0>(tv, bslab, fstride, fidx, params, tgas_field, n_active,
+                                            ax, ay, stiff_count_out);
   return SUCCESS;
 }
 
@@ -2345,9 +2313,9 @@ template <int kSpecCloudyRank>
             StiffCellWorkItem st{};
             st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
                                             st.iy, st.iz);
-            rc_run_rate_cool_rosenbrock_cell<kSpecCloudyRank>(*d_tv, dp, it.fidx, it.bslab,
-                                                              it.fstride, st, gc_ptr);
-            lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+            const RosCellRunResult res = rc_run_rate_cool_rosenbrock_cell<kSpecCloudyRank>(
+                *d_tv, dp, it.fidx, it.bslab, it.fstride, st, gc_ptr);
+            lane_iters = rc_ros_weighted_substeps(dp, res);
           }
           if (d_wsub != nullptr) {
             rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
@@ -2454,9 +2422,9 @@ template <int kSpecCloudyRank>
           st.ix = d_queue[sidx].st.ix;
           st.iy = d_queue[sidx].st.iy;
           st.iz = d_queue[sidx].st.iz;
-          rc_run_rate_cool_rosenbrock_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab,
-                                                            it.fstride, st, gc_ptr);
-          extra_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+          const RosCellRunResult res = rc_run_rate_cool_rosenbrock_cell<kSpecCloudyRank>(
+              *d_tv, it.params, it.fidx, it.bslab, it.fstride, st, gc_ptr);
+          extra_iters = rc_ros_weighted_substeps(it.params, res);
         }
         if (d_wsub != nullptr) {
           rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
@@ -2504,6 +2472,8 @@ template <int kSpecCloudyRank>
         }
       }
 
+      /* Regime 2b: download compacted count and launch 32-lane warp-padded Rosenbrock kernel
+         over d_ros_q[0..nr), accumulating RHS-weighted ROS2 cost into d_wsub. */
       std::int32_t n_ros = 0;
       enzo::device_pool::memcpy_d2h(&n_ros, d_ros_cnt, sizeof(std::int32_t), 0,
                                     enzo::target::FieldGroupIndex::kCount);
@@ -2529,9 +2499,9 @@ template <int kSpecCloudyRank>
             st.ix = d_ros_q[ridx].ix;
             st.iy = d_ros_q[ridx].iy;
             st.iz = d_ros_q[ridx].iz;
-            rc_run_rate_cool_rosenbrock_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab,
-                                                              it.fstride, st, gc_ptr);
-            ros_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+            const RosCellRunResult res = rc_run_rate_cool_rosenbrock_cell<kSpecCloudyRank>(
+                *d_tv, it.params, it.fidx, it.bslab, it.fstride, st, gc_ptr);
+            ros_iters = rc_ros_weighted_substeps(it.params, res);
           }
           if (d_wsub != nullptr) {
             rc_accumulate_stiff_warp_max_iters(d_wsub, li, ros_iters);
@@ -2737,6 +2707,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     }
     meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
+    // Bind staged device pointers and allocate stiff queue only when BDF/Hybrid is active.
     const RateCoolTableView *d_tv =
         (d_tv_cached != nullptr) ? d_tv_cached : meta_pack.device_ptr(sl_tv);
     const RateCoolBatchItem *d_items = meta_pack.device_ptr(sl_items);
