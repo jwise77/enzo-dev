@@ -70,6 +70,7 @@ struct GpuSubtreeParams {
   int half_max_dir = 1024;
   int max_subgrid_size = 2000;
   int num_procs = 1;
+  int enforce_max_size = 0;
   int min_subgrid_edge = 4;
 };
 

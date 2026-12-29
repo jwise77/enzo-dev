@@ -5734,13 +5734,15 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
           enzo::hydro::core_conserved_field_count(HydroMethod, DualEnergyFormalism != 0,
                                                   is_mhd && CRModel != 0) +
           NSpecies + NColor);
+      const std::size_t scratch_fields = ntot * std::size_t(2) +
+                                         (is_mhd_ct ? std::size_t(12) : std::size_t(0));
       int start = 0;
       while (start < b_count) {
         std::size_t used_b = 0;
         int end = start;
         while (end < b_count) {
           const std::size_t est_cells = static_cast<std::size_t>(b_grids[end]->GetGridSize());
-          const std::size_t est_b = est_cells * ntot * std::size_t(2) * sizeof(Real);
+          const std::size_t est_b = est_cells * scratch_fields * sizeof(Real);
           if (end > start && used_b + est_b > budget_b) {
             break;
           }
