@@ -200,16 +200,16 @@ struct PpmGraphSweepBindings {
   bool allow_conditional_fallback = true;
 };
 
-// Appends the full 3-axis PPM_DE sweep (`init_pressure` + per-axis Stages 1..7) onto `graph`,
-// chaining strictly after `io_tail`. Returns false if any required binding is missing or if
-// any backend node recording call fails.
-inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
-                                   const PpmGraphKernelTable &kt, const PpmGraphSweepBindings &b,
-                                   NodeHandle &io_tail) {
+// Single-source 3-axis PPM_DE sweep emitter supporting both GPU Command Graph node
+// recording (`DirectLaunch == false`) and direct stream-ordered `launch_kernel` dispatch
+// (`DirectLaunch == true`) without duplicating stage argument packing.
+template <bool DirectLaunch>
+inline bool emit_ppm_sweep(GpuGraphBackend *be, GraphHandle graph, const PpmGraphKernelTable &kt,
+                           const PpmGraphSweepBindings &b, NodeHandle &io_tail) {
   using namespace enzo::ppm;
-  if (be == nullptr || !kt.loaded || !graph || b.d_descs == nullptr || b.d_offs == nullptr ||
-      b.d_ws == nullptr || b.d_base_sp == nullptr || b.d_ctrl == nullptr || b.ng <= 0 ||
-      b.total_cells == 0 || b.max_rank <= 0 || b.max_rank > MAX_DIMENSION) {
+  if (be == nullptr || !kt.loaded || (!DirectLaunch && !graph) || b.d_descs == nullptr ||
+      b.d_offs == nullptr || b.d_ws == nullptr || b.d_base_sp == nullptr || b.d_ctrl == nullptr ||
+      b.ng <= 0 || b.total_cells == 0 || b.max_rank <= 0 || b.max_rank > MAX_DIMENSION) {
     return false;
   }
   if (b.max_ncolors > 0 &&
@@ -226,13 +226,17 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
     if (grid.x == 0u) {
       return true;
     }
-    NodeHandle next{};
-    if (!be->add_kernel_node(graph, k, grid, block, 0, args, nargs, io_tail ? &io_tail : nullptr,
-                             io_tail ? 1u : 0u, next)) {
-      return false;
+    if constexpr (DirectLaunch) {
+      return be->launch_kernel(k, grid, block, 0, args, nargs);
+    } else {
+      NodeHandle next{};
+      if (!be->add_kernel_node(graph, k, grid, block, 0, args, nargs, io_tail ? &io_tail : nullptr,
+                               io_tail ? 1u : 0u, next)) {
+        return false;
+      }
+      io_tail = next;
+      return true;
     }
-    io_tail = next;
-    return true;
   };
 
   const PpmSweepParams &bsp = b.base_sp;
@@ -341,7 +345,7 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
         (bsp.riemann_solver == kPpmRiemannTwoShock || bsp.riemann_solver == kPpmRiemannHLLC);
     const bool do_fb_dir = (bsp.riemann_fallback != 0 && bsp.riemann_solver != kPpmRiemannHLL);
     const bool use_upwind_before_if =
-        (do_fb_dir && riemann_upwind_only && b.max_ncolors > 0 && eff_fuse_col &&
+        (!DirectLaunch && do_fb_dir && riemann_upwind_only && b.max_ncolors > 0 && eff_fuse_col &&
          b.d_col_ws != nullptr && b.all_unif_dir[dir] && b.allow_conditional_fallback &&
          be->supports_conditional_nodes() && kt.gate_fb_cond);
 
@@ -398,7 +402,8 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
             KernelArg::from(tc_u64),      KernelArg::from(dir32),
             KernelArg::from(prune0),      KernelArg::from(prune1),
         };
-        if (b.allow_conditional_fallback && be->supports_conditional_nodes() && kt.gate_fb_cond) {
+        if (!DirectLaunch && b.allow_conditional_fallback && be->supports_conditional_nodes() &&
+            kt.gate_fb_cond) {
           CondHandle cond_fb{};
           ok &= be->create_conditional_handle(graph, 0u, cond_fb);
           if (ok) {
@@ -441,7 +446,7 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
             }
             io_tail = n_if;
           }
-        } else if (be->supports_indirect_dispatch() && b.d_fb_gc != nullptr) {
+        } else if (!DirectLaunch && be->supports_indirect_dispatch() && b.d_fb_gc != nullptr) {
           IndirectGroupCount *d_gc_step = b.d_fb_gc + step;
           const std::uint32_t nt3_u32 = static_cast<std::uint32_t>(nt3);
           const KernelArg gate_args[] = {KernelArg::from(b.d_ctrl), KernelArg::from(d_gc_step),
@@ -610,6 +615,22 @@ inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
     }
   }
   return ok;
+}
+
+// Appends the full 3-axis PPM_DE sweep (`init_pressure` + per-axis Stages 1..7) onto `graph`,
+// chaining strictly after `io_tail`.
+inline bool append_ppm_sweep_nodes(GpuGraphBackend *be, GraphHandle graph,
+                                   const PpmGraphKernelTable &kt, const PpmGraphSweepBindings &b,
+                                   NodeHandle &io_tail) {
+  return emit_ppm_sweep<false>(be, graph, kt, b, io_tail);
+}
+
+// Launches the full 3-axis PPM_DE sweep directly on `be`'s driver stream via `launch_kernel`
+// (zero `cuGraphCreate`/`cuGraphInstantiateWithFlags` overhead on short-lived topologies).
+inline bool execute_ppm_sweep_direct(GpuGraphBackend *be, const PpmGraphKernelTable &kt,
+                                     const PpmGraphSweepBindings &b) {
+  NodeHandle dummy_tail{};
+  return emit_ppm_sweep<true>(be, GraphHandle{}, kt, b, dummy_tail);
 }
 
 }  // namespace enzo::graph

@@ -60,6 +60,8 @@ struct PpmGraphCacheStats {
   std::uint64_t hits = 0;
   std::uint64_t misses = 0;
   std::uint64_t launches = 0;
+  std::uint64_t direct_launches = 0;
+  std::uint64_t graph_builds = 0;
   std::uint64_t fallback_triggers = 0;
   std::uint64_t vram_evictions = 0;
   std::uint64_t gate_skips = 0;
