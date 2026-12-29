@@ -70,6 +70,7 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist_pair", k_ss_hist_pair_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_rt_zero_vec16", k_rt_zero_vec16_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_rt_finalize_slim", k_rt_finalize_slim_);
   if (backend_->supports_conditional_nodes()) {
     backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
   }
@@ -132,6 +133,7 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_ss_hist_pair_);
     dk(k_copy_slots_);
     dk(k_rt_zero_vec16_);
+    dk(k_rt_finalize_slim_);
     if (mod_moray_) {
       backend_->unload_module(mod_moray_);
       mod_moray_ = ModuleHandle{};
@@ -759,6 +761,64 @@ bool MorayWavefrontGraph::try_zero_rt_vec16(
 #endif
 }
 
+bool MorayWavefrontGraph::try_finalize_rt_slim(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::rt::detail::RTFinalizeSlimDesc *d_descs,
+    [[maybe_unused]] const std::int32_t *d_toffs, [[maybe_unused]] enzo::Real *d_hi_max,
+    [[maybe_unused]] enzo::Real *h_hi_max_pinned, [[maybe_unused]] std::size_t hi_max_bytes,
+    [[maybe_unused]] std::int32_t n_grids, [[maybe_unused]] std::int32_t total_tiles) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (n_grids <= 0 || total_tiles <= 0) {
+    return true;
+  }
+  if (!graphs_enabled() || d_descs == nullptr || d_toffs == nullptr) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!backend_->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const KernelArg args[] = {
+      KernelArg::from(d_descs),
+      KernelArg::from(d_toffs),
+      KernelArg::from(d_hi_max),
+      KernelArg::from(n_grids),
+      KernelArg::from(total_tiles),
+  };
+  if (!backend_->launch_kernel(k_rt_finalize_slim_,
+                               Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                               Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+    backend_->sync();
+    return false;
+  }
+  if (hi_max_bytes > 0 && d_hi_max != nullptr && h_hi_max_pinned != nullptr &&
+      static_cast<const void *>(d_hi_max) != static_cast<const void *>(h_hi_max_pinned)) {
+    if (!backend_->memcpy_d2h_async(h_hi_max_pinned, d_hi_max, hi_max_bytes)) {
+      backend_->sync();
+      return false;
+    }
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_fin_rt;
+  }
+  return true;
+#endif
+}
+
 MorayGraphStats get_moray_graph_stats(bool reset) noexcept {
   std::lock_guard<std::mutex> lock(moray_stats_mutex());
   MorayGraphStats out = moray_stats();
@@ -778,7 +838,7 @@ void print_moray_graph_profile() noexcept {
     std::printf(
         "[OMP_GPU_GRAPH] RT  (%s cond=%d): hits=%llu misses=%llu launches=%llu hops=%llu "
         "non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu maxh=%llu) "
-        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu zero=%llu)\n",
+        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu zero=%llu fin=%llu)\n",
         bname, cond, static_cast<unsigned long long>(st.hits),
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.hops), static_cast<unsigned long long>(st.non_hi_skips),
@@ -792,7 +852,8 @@ void print_moray_graph_profile() noexcept {
         static_cast<unsigned long long>(st.aux_hash),
         static_cast<unsigned long long>(st.aux_compact),
         static_cast<unsigned long long>(st.aux_sshist),
-        static_cast<unsigned long long>(st.aux_zero_rt));
+        static_cast<unsigned long long>(st.aux_zero_rt),
+        static_cast<unsigned long long>(st.aux_fin_rt));
   }
 }
 

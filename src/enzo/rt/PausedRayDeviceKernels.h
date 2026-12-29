@@ -20,6 +20,8 @@
 
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoTarget.h"
+#include "EnzoBoxGeometry.h"
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoTypes.h"
 #include "PhotonPackage.h"
 #include "rt/MorayDeviceKernels.h"
@@ -311,6 +313,184 @@ ENZO_HD inline int ctz64_rt(std::uint64_t x) noexcept {
       m &= (m - 1ull);
       vslab[static_cast<std::int64_t>(f) * vstride + v] = z;
     }
+  }
+}
+
+struct RTFinalizeSlimDesc {
+  enzo::Real *d_slab = nullptr;
+  std::int64_t field_stride = 0;
+  enzo::Real factor = enzo::Real(1);
+  std::int32_t dim0 = 0, dim1 = 0;
+  std::int32_t gs0 = 0, gs1 = 0, gs2 = 0;
+  std::int32_t nx = 0, nxy = 0, nact = 0;
+  enzo::device::FastDiv32 fd_nx{};
+  enzo::device::FastDiv32 fd_nxy{};
+  std::int32_t max_kph_idx = -1;
+  std::int16_t f_hi = -1, f_hei = -1, f_heii = -1, f_h2i = -1, f_hm = -1, f_h2ii = -1;
+  std::int16_t f_kphHI = -1, f_gamma = -1, f_kphHeI = -1, f_kphHeII = -1;
+  std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
+  std::uint8_t do_he = 0;
+  std::uint8_t do_ms2 = 0;
+  std::uint8_t do_kdiss = 0;
+};
+
+ENZO_HD inline enzo::Real safe_rt_div(enzo::Real num, double denom) noexcept {
+  if (num == enzo::Real(0) || denom <= 0.0)
+    return enzo::Real(0);
+  if constexpr (sizeof(enzo::Real) == 4) {
+    if (denom >= 1.0e-30 && denom <= 1.0e30) {
+      float q = static_cast<float>(num) / static_cast<float>(denom);
+      if (q > 1.0e35f)
+        q = 1.0e35f;
+      else if (q < -1.0e35f)
+        q = -1.0e35f;
+      return static_cast<enzo::Real>(q);
+    }
+  }
+  constexpr double kMaxVal = (sizeof(enzo::Real) == 4) ? 1.0e35 : 1.0e300;
+  double q = static_cast<double>(num) / denom;
+  if (q > kMaxVal)
+    q = kMaxVal;
+  else if (q < -kMaxVal)
+    q = -kMaxVal;
+  return static_cast<enzo::Real>(q);
+}
+
+ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double denom_d,
+                                        bool use_f) noexcept {
+  if (num == enzo::Real(0) || denom_d <= 0.0)
+    return enzo::Real(0);
+  if constexpr (sizeof(enzo::Real) == 4) {
+    if (use_f) {
+      float q = static_cast<float>(num) * inv_f;
+      if (q > 1.0e35f)
+        q = 1.0e35f;
+      else if (q < -1.0e35f)
+        q = -1.0e35f;
+      return static_cast<enzo::Real>(q);
+    }
+  }
+  return safe_rt_div(num, denom_d);
+}
+
+[[gnu::always_inline]] ENZO_HD inline void finalize_rt_cell(
+    std::size_t index, double d_factor, bool do_he, bool do_ms2, bool do_kdiss,
+    const enzo::Real *hi, enzo::Real *kphHI, enzo::Real *gamma, const enzo::Real *hei,
+    enzo::Real *kphHeI, const enzo::Real *heii, enzo::Real *kphHeII, const enzo::Real *h2i,
+    enzo::Real *kdissH2I, const enzo::Real *hm, enzo::Real *kphHM, const enzo::Real *h2ii,
+    enzo::Real *kdissH2II) noexcept {
+  const enzo::Real kph_v = kphHI[index];
+  const enzo::Real gam_v = gamma[index];
+  if (kph_v != enzo::Real(0) || gam_v != enzo::Real(0)) {
+    const double denom_hi = d_factor * static_cast<double>(hi[index]);
+    const bool use_f = (sizeof(enzo::Real) == 4 && denom_hi >= 1.0e-30 && denom_hi <= 1.0e30);
+    const float inv_hi = use_f ? (1.0f / static_cast<float>(denom_hi)) : 0.0f;
+    if (kph_v != enzo::Real(0)) {
+      kphHI[index] = safe_rt_scale(kph_v, inv_hi, denom_hi, use_f);
+    }
+    if (gam_v != enzo::Real(0)) {
+      gamma[index] = safe_rt_scale(gam_v, inv_hi, denom_hi, use_f);
+    }
+  }
+
+  if (do_he) {
+    const enzo::Real kph1_v = kphHeI[index];
+    if (kph1_v != enzo::Real(0)) {
+      if constexpr (sizeof(enzo::Real) == 4) {
+        const float denom_f = 0.25f * static_cast<float>(d_factor) * static_cast<float>(hei[index]);
+        if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
+          float q = static_cast<float>(kph1_v) / denom_f;
+          if (q > 1.0e35f)
+            q = 1.0e35f;
+          else if (q < -1.0e35f)
+            q = -1.0e35f;
+          kphHeI[index] = static_cast<enzo::Real>(q);
+        } else {
+          kphHeI[index] = safe_rt_div(kph1_v, 0.25 * d_factor * static_cast<double>(hei[index]));
+        }
+      } else {
+        kphHeI[index] = safe_rt_div(kph1_v, 0.25 * d_factor * static_cast<double>(hei[index]));
+      }
+    }
+    const enzo::Real kph2_v = kphHeII[index];
+    if (kph2_v != enzo::Real(0)) {
+      if constexpr (sizeof(enzo::Real) == 4) {
+        const float denom_f =
+            0.25f * static_cast<float>(d_factor) * static_cast<float>(heii[index]);
+        if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
+          float q = static_cast<float>(kph2_v) / denom_f;
+          if (q > 1.0e35f)
+            q = 1.0e35f;
+          else if (q < -1.0e35f)
+            q = -1.0e35f;
+          kphHeII[index] = static_cast<enzo::Real>(q);
+        } else {
+          kphHeII[index] = safe_rt_div(kph2_v, 0.25 * d_factor * static_cast<double>(heii[index]));
+        }
+      } else {
+        kphHeII[index] = safe_rt_div(kph2_v, 0.25 * d_factor * static_cast<double>(heii[index]));
+      }
+    }
+  }
+  if (do_ms2) {
+    if (do_kdiss) {
+      const enzo::Real kd_v = kdissH2I[index];
+      if (kd_v != enzo::Real(0)) {
+        kdissH2I[index] = safe_rt_div(kd_v, d_factor * static_cast<double>(h2i[index]));
+      }
+    }
+    if (kphHM != nullptr && hm != nullptr) {
+      const enzo::Real hm_v = kphHM[index];
+      if (hm_v != enzo::Real(0)) {
+        kphHM[index] = safe_rt_div(hm_v, d_factor * static_cast<double>(hm[index]));
+      }
+    }
+    if (kdissH2II != nullptr && h2ii != nullptr) {
+      const enzo::Real kd2_v = kdissH2II[index];
+      if (kd2_v != enzo::Real(0)) {
+        kdissH2II[index] = safe_rt_div(kd2_v, d_factor * static_cast<double>(h2ii[index]));
+      }
+    }
+  }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item(const RTFinalizeSlimDesc *d_descs,
+                                                                 enzo::Real *d_hi_max,
+                                                                 std::int32_t lo,
+                                                                 std::int32_t rem) noexcept {
+  const RTFinalizeSlimDesc &d = d_descs[lo];
+  if (rem >= d.nact) {
+    return;
+  }
+  int ii = 0, jj = 0, kk = 0;
+  enzo::device::unflatten_3d_fast(rem, d.nx, d.nxy, d.fd_nx, d.fd_nxy, ii, jj, kk);
+  const std::size_t index =
+      enzo::geo::grid_offset_3d(ii + d.gs0, jj + d.gs1, kk + d.gs2, d.dim0, d.dim1);
+
+  enzo::Real *const slab = d.d_slab;
+  const std::int64_t fs = d.field_stride;
+  const bool do_he = (d.do_he != 0);
+  const bool do_ms2 = (d.do_ms2 != 0);
+  const bool do_kdiss = (d.do_kdiss != 0);
+  const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
+  const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
+  const enzo::Real *hi_ptr = slab + static_cast<std::int64_t>(d.f_hi) * fs;
+  finalize_rt_cell(
+      index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss, hi_ptr,
+      slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
+      slab + static_cast<std::int64_t>(d.f_gamma) * fs,
+      do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
+      do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
+      do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
+      do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
+      do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
+      do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
+      do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
+      do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
+      do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
+      do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
+  if (d_hi_max != nullptr && static_cast<std::int32_t>(index) == d.max_kph_idx) {
+    d_hi_max[lo] = hi_ptr[index];
   }
 }
 

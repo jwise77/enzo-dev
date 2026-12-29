@@ -254,6 +254,16 @@ bool try_launch_rh_dilate_3d_direct(const enzo::rh_dev::FlagGridDesc *d_gp,
                                     std::uint8_t *d_tx, std::uint8_t *d_ty,
                                     std::uint8_t *d_dilated);
 
+// Direct stream-ordered chained IFV prolongation K1 -> K2 (+ async H2D + async 4B err D2H + sync).
+bool try_launch_rh_ifv_prolong_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
+                                      const enzo::rh_dev::IfvSubDesc *d_subs,
+                                      const enzo::rh_dev::IfvFieldMeta *d_metas,
+                                      const enzo::rh_dev::IfvBatchTilePOD *d_t1,
+                                      std::size_t n_t1,
+                                      const enzo::rh_dev::IfvBatchTilePOD *d_t2,
+                                      std::size_t n_t2, std::int32_t *d_err,
+                                      std::int32_t *h_err_pinned, Real tiny_val, Real eps_denom);
+
 }  // namespace enzo::sbc::runtime
 
 #endif  // ENZO_GRAPH_SBC_GRAPH_RUNTIME_H_

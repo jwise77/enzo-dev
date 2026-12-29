@@ -472,4 +472,27 @@ ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
   enzo::rt::detail::rt_zero_vec16_item(d_jobs, lo, v);
 }
 
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
+    ENZO_GRAPH_CPTR(enzo::rt::detail::RTFinalizeSlimDesc) d_descs,
+    ENZO_GRAPH_CPTR(std::int32_t) d_toffs, ENZO_GRAPH_PTR(enzo::Real) d_hi_max,
+    std::int32_t n_grids, std::int32_t total_tiles) {
+  const std::int32_t tile = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile >= total_tiles) {
+    return;
+  }
+  std::int32_t lo = 0;
+  std::int32_t hi = n_grids;
+  while (lo + 1 < hi) {
+    const std::int32_t mid = lo + ((hi - lo) >> 1);
+    if (d_toffs[mid] <= tile) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const std::int32_t rem = (tile - d_toffs[lo]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+}
+
 #endif  // ENZO_GRAPH_KERNELS_MORAY_IMPL_H_

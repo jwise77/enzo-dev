@@ -255,8 +255,8 @@ ENZO_PROLONG_ALWAYS_INLINE void compute_second_order_a_slopes_3d(
 
 // Evaluates trilinear interpolation on the 2x2x2 cube `[ip..ip+1] x [jp..jp+1] x [kp..kp+1]`.
 template <typename ParentLoaderT>
-inline Real eval_trilinear_3d(ParentLoaderT &&load_p, int ip, int jp, int kp, Real dx, Real dy,
-                              Real dz) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE Real eval_trilinear_3d(ParentLoaderT &&load_p, int ip, int jp, int kp,
+                                                  Real dx, Real dy, Real dz) noexcept {
   const Real omx = Real(1.0) - dx;
   const Real omy = Real(1.0) - dy;
   const Real omz = Real(1.0) - dz;
@@ -338,9 +338,10 @@ ENZO_PROLONG_ALWAYS_INLINE void restore_def_total_energy_cell(Real *slab, std::s
 // Computes the center value `q_bar` and [q_min, q_max] range of an intensive
 // (specific) parent quantity over the 3^rank stencil centered at `(pi, pj, pk)`.
 template <typename SpecificLoaderT>
-inline void compute_specific_stencil_bounds_3d(SpecificLoaderT &&load_q, int pi, int pj, int pk,
-                                               int rank, Real &q_bar, Real &q_min,
-                                               Real &q_max) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE void compute_specific_stencil_bounds_3d(SpecificLoaderT &&load_q, int pi,
+                                                                   int pj, int pk, int rank,
+                                                                   Real &q_bar, Real &q_min,
+                                                                   Real &q_max) noexcept {
   q_bar = load_q(pi, pj, pk);
   q_min = q_bar;
   q_max = q_bar;
@@ -366,10 +367,9 @@ inline void compute_specific_stencil_bounds_3d(SpecificLoaderT &&load_q, int pi,
 // (Q_d - q_bar * rho_d) by theta in [0, 1] so that q_c = Q_c / rho_c remains
 // within the 3^rank parent stencil bounds [q_min, q_max] at all child cells
 // while preserving exact parent conservation (<Q_c> = rho_bar * q_bar).
-inline void limit_conservative_second_order_a_slopes_3d(Real rho_bar, Real rho_x, Real rho_y,
-                                                        Real rho_z, Real q_bar, Real q_min,
-                                                        Real q_max, int r0, int r1, int r2,
-                                                        Real &Qx, Real &Qy, Real &Qz) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE void limit_conservative_second_order_a_slopes_3d(
+    Real rho_bar, Real rho_x, Real rho_y, Real rho_z, Real q_bar, Real q_min, Real q_max, int r0,
+    int r1, int r2, Real &Qx, Real &Qy, Real &Qz) noexcept {
   if (!(rho_bar > Real(0.0))) {
     Qx = Real(0.0);
     Qy = Real(0.0);

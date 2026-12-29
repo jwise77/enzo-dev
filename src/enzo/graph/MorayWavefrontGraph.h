@@ -35,6 +35,7 @@ struct RTDeviceGridCtx;
 
 namespace enzo::rt::detail {
 struct RTZeroGridJob;
+struct RTFinalizeSlimDesc;
 }  // namespace enzo::rt::detail
 
 namespace enzo::graph {
@@ -161,6 +162,11 @@ class MorayWavefrontGraph {
   bool try_zero_rt_vec16(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                          const enzo::rt::detail::RTZeroGridJob *d_jobs, const std::int32_t *d_toffs,
                          std::int32_t n_jobs, std::int32_t total_tiles, bool do_sync = true);
+  bool try_finalize_rt_slim(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                            const enzo::rt::detail::RTFinalizeSlimDesc *d_descs,
+                            const std::int32_t *d_toffs, enzo::Real *d_hi_max,
+                            enzo::Real *h_hi_max_pinned, std::size_t hi_max_bytes,
+                            std::int32_t n_grids, std::int32_t total_tiles);
 
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);
@@ -180,6 +186,7 @@ class MorayWavefrontGraph {
   KernelHandle k_ss_hist_pair_{};
   KernelHandle k_copy_slots_{};
   KernelHandle k_rt_zero_vec16_{};
+  KernelHandle k_rt_finalize_slim_{};
 
   bool initialized_ = false;
   bool graph_ready_ = false;
@@ -210,6 +217,7 @@ struct MorayGraphStats {
   std::uint64_t aux_compact = 0;
   std::uint64_t aux_sshist = 0;
   std::uint64_t aux_zero_rt = 0;
+  std::uint64_t aux_fin_rt = 0;
 };
 
 // Process-global cached Moray wavefront graph (registered with invalidate_all_graph_caches).

@@ -782,4 +782,38 @@ ENZO_GRAPH_GLOBAL void enzo_rh_dilate_z(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDe
   enzo::rh_dev::dilate_z_line_item(d_gp, grid_idx, line_i32, b, d_ty, d_dilated);
 }
 
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 2)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ifv_prolong_k1(
+    ENZO_GRAPH_CPTR(enzo::rh_dev::IfvSubDesc) d_subs,
+    ENZO_GRAPH_CPTR(enzo::rh_dev::IfvFieldMeta) d_metas,
+    ENZO_GRAPH_CPTR(enzo::rh_dev::IfvBatchTilePOD) d_tiles, std::int32_t n_tiles,
+    ENZO_GRAPH_PTR(std::int32_t) d_err, enzo::Real tiny_val, enzo::Real eps_denom) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::rh_dev::IfvBatchTilePOD t = d_tiles[tile_id];
+  const std::int64_t local_i64 = t.elem_start + static_cast<std::int64_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::ifv_prolong_k1_item(d_subs, d_metas, d_err, t.item_idx, local_i64, tiny_val,
+                                    eps_denom);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ifv_prolong_k2(
+    ENZO_GRAPH_CPTR(enzo::rh_dev::IfvSubDesc) d_subs,
+    ENZO_GRAPH_CPTR(enzo::rh_dev::IfvFieldMeta) d_metas,
+    ENZO_GRAPH_CPTR(enzo::rh_dev::IfvBatchTilePOD) d_tiles, std::int32_t n_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::rh_dev::IfvBatchTilePOD t = d_tiles[tile_id];
+  const std::int64_t cidx_i64 = t.elem_start + static_cast<std::int64_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::ifv_prolong_k2_item(d_subs, d_metas, t.item_idx, cidx_i64);
+}
+
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_
