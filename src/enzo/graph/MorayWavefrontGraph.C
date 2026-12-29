@@ -174,7 +174,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
           ? (2 * num_sms)
           : ((cfg.mode == MorayKernelMode::kIonizingSra ||
               cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
-                 ? (3 * num_sms)
+                 ? (10 * num_sms)
                  : (4 * num_sms));
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   // Key ONLY on structural graph shape (`mode`, `burst_hops`, `cuda_while_blocks`):
@@ -219,10 +219,10 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   std::uint32_t hop_blk = 64u;
   if (cfg.mode == MorayKernelMode::kIonizingSra) {
     k_hop = k_hop_ion_sra_;
-    hop_blk = 128u;
+    hop_blk = 64u;
   } else if (cfg.mode == MorayKernelMode::kIonizingSraNoSeg) {
     k_hop = k_hop_ion_sra_noseg_;
-    hop_blk = 128u;
+    hop_blk = 64u;
   } else if (cfg.mode == MorayKernelMode::kIonizingGeneral) {
     k_hop = k_hop_ion_gen_;
     hop_blk = 128u;
