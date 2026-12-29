@@ -17,6 +17,7 @@
 #include "EnzoParamIO.h"
 #include "EnzoProblemInitHelpers.h"
 #include "ErrorExceptions.h"
+#include "GrackleSupport.h"
 #include "cooling/RateCoolTypes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
