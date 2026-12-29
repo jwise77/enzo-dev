@@ -26,6 +26,9 @@
 #include "EnzoOpenMP.h"
 #include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "EnzoDeviceStaging.h"
 #include "EnzoScratchPool.h"
 #include "EnzoHydroConfig.h"
@@ -1246,6 +1249,9 @@ void LaunchSourceSubBricksDevice(const SourceSubBrickTilePOD *d_tiles, int num_t
                                  Coord dw0, Coord dw1, Coord dw2, std::uint8_t p0, std::uint8_t p1,
                                  std::uint8_t p2, int overlap_mode) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_tiles, d_grids, d_csr_indices, d_proxies, d_proxy_yields)
 #elif defined(_OPENMP)

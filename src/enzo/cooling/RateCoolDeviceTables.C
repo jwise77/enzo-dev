@@ -1793,7 +1793,7 @@ bool try_dispatch_rate_cool_batch_direct(
       }
       std::memcpy(warp_substeps_dst, d_wsub, wb);
     }
-  } else if (n_stiff > 0) {
+  } else if (n_stiff > 0 && !enzo::graph::async_pipeline_enabled()) {
     if (!be->sync()) {
       return false;
     }

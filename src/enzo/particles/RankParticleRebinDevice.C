@@ -23,6 +23,9 @@
 #include "EnzoBatchExec.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDevicePool.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -984,6 +987,9 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
                                  [[maybe_unused]] const int *d_bwg,
                                  [[maybe_unused]] int *d_stage_a) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   // Step 1: Build unified Morton key array covering both local [0, n_old) and recv items.
   std::optional<enzo::staging::ScopedDeviceSlab> unified_mk_slab;
@@ -1692,6 +1698,9 @@ void launch_classify_warp_device(
     [[maybe_unused]] int do_dev_stayed, [[maybe_unused]] int sg_beg_dev,
     [[maybe_unused]] int sg_end_dev, [[maybe_unused]] int stayed_off_dev) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   const int n_cls_thr = n_cls_blocks * 256;
 #pragma omp target teams distribute parallel for num_teams(n_cls_blocks) thread_limit(256)         \
@@ -1723,6 +1732,9 @@ void launch_inplace_collapse_warp_device(
     [[maybe_unused]] int *d_sgc, [[maybe_unused]] int do_dev_stayed,
     [[maybe_unused]] int stayed_off_dev) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   const int n_cls_thr = n_cls_blocks * 256;
 #pragma omp target teams distribute parallel for num_teams(n_cls_blocks) thread_limit(256)         \
@@ -1747,6 +1759,9 @@ void launch_gpu_rebin_histogram([[maybe_unused]] int beff, [[maybe_unused]] int 
                                 [[maybe_unused]] const int *d_gprocs, [[maybe_unused]] int *d_bhist,
                                 [[maybe_unused]] int *d_gcnts, [[maybe_unused]] int *d_brem) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   const int n_hist_blocks = (beff + 7) / 8;
   if (n_hist_blocks == 1) {
@@ -1896,6 +1911,9 @@ bool run_gpu_index_permute_and_non_dm(
   did_full_id_type_d2h_out = false;
   non_dm_cnt_out = 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   const std::size_t n_new_sz = static_cast<std::size_t>(prm.n_new_suffix);
   enzo::staging::ScopedDeviceSlab d_order_slab(n_new_sz * sizeof(int));

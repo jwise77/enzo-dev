@@ -452,7 +452,7 @@ bool MorayWavefrontGraph::try_regrid_paused(
                                6u)) {
     return false;
   }
-  if (do_sync && !backend_->sync()) {
+  if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
     return false;
   }
   {
@@ -566,7 +566,7 @@ bool MorayWavefrontGraph::try_compact_merged(
                                13u)) {
     return false;
   }
-  if (do_sync && !backend_->sync()) {
+  if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
     return false;
   }
   {
@@ -710,7 +710,7 @@ bool MorayWavefrontGraph::try_copy_slots([[maybe_unused]] PhotonSoAView dst_v,
   if (!backend_->launch_kernel(k_copy_slots_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (do_sync && !backend_->sync()) {
+  if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
     return false;
   }
   return true;
@@ -754,7 +754,7 @@ bool MorayWavefrontGraph::try_zero_rt_vec16(
                                Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (do_sync && !backend_->sync()) {
+  if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
     return false;
   }
   {
@@ -805,14 +805,15 @@ bool MorayWavefrontGraph::try_finalize_rt_slim(
     backend_->sync();
     return false;
   }
-  if (hi_max_bytes > 0 && d_hi_max != nullptr && h_hi_max_pinned != nullptr &&
+  const bool need_d2h = (hi_max_bytes > 0 && d_hi_max != nullptr && h_hi_max_pinned != nullptr);
+  if (need_d2h &&
       static_cast<const void *>(d_hi_max) != static_cast<const void *>(h_hi_max_pinned)) {
     if (!backend_->memcpy_d2h_async(h_hi_max_pinned, d_hi_max, hi_max_bytes)) {
       backend_->sync();
       return false;
     }
   }
-  if (!backend_->sync()) {
+  if ((need_d2h || !async_pipeline_enabled()) && !backend_->sync()) {
     return false;
   }
   {
@@ -906,7 +907,7 @@ bool MorayWavefrontGraph::try_lw_octree_rel_x4(
     backend_->sync();
     return false;
   }
-  if (!backend_->sync()) {
+  if (!async_pipeline_enabled() && !backend_->sync()) {
     return false;
   }
   {

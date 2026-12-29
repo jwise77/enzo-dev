@@ -18,6 +18,7 @@
 #include <mutex>
 #include <vector>
 
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 
 namespace enzo::graph {
@@ -57,7 +58,21 @@ bool env_graphs_enabled() noexcept {
   const char *env = std::getenv("ENZO_USE_GPU_GRAPHS");
   return (env != nullptr && env[0] != '\0' && env[0] != '0');
 }
+
+bool env_async_pipeline_enabled() noexcept {
+  static const bool enabled = []() noexcept -> bool {
+    const char *env = std::getenv("ENZO_GPU_GRAPH_ASYNC");
+    if (env != nullptr && env[0] != '\0') {
+      return env[0] != '0';
+    }
+    return true;
+  }();
+  return enabled;
+}
 #endif
+
+std::atomic<bool> g_stream_dirty{false};
+std::atomic<std::uint64_t> g_sync_epoch{1u};
 
 }  // namespace
 
@@ -79,6 +94,51 @@ bool graphs_enabled() noexcept {
     return mode != 0;
   }
   return env_graphs_enabled();
+#endif
+}
+
+bool async_pipeline_enabled() noexcept {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  return graphs_enabled() && env_async_pipeline_enabled();
+#endif
+}
+
+bool has_dirty_stream() noexcept {
+  return g_stream_dirty.load(std::memory_order_acquire);
+}
+
+void mark_stream_dirty() noexcept {
+  static const bool hooked = []() noexcept {
+    enzo::exec::detail::pre_omp_offload_hook().store(&sync_active_backend_if_dirty,
+                                                     std::memory_order_release);
+    return true;
+  }();
+  (void)hooked;
+  g_stream_dirty.store(true, std::memory_order_release);
+}
+
+std::uint64_t current_sync_epoch() noexcept {
+  return g_sync_epoch.load(std::memory_order_acquire);
+}
+
+void note_stream_synced() noexcept {
+  g_stream_dirty.store(false, std::memory_order_release);
+  g_sync_epoch.fetch_add(1u, std::memory_order_acq_rel);
+}
+
+void sync_active_backend_if_dirty() noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!g_stream_dirty.load(std::memory_order_acquire)) {
+    return;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be != nullptr && be->is_available()) {
+    (void)be->sync();
+  } else {
+    note_stream_synced();
+  }
 #endif
 }
 

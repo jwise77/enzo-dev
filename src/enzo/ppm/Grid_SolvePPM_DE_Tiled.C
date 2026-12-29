@@ -5174,6 +5174,9 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
   }
 
   thread_local PpmSweepTilePlan s_tiles_cache;
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   PpmGpuDeviceContext ctx(s_tiles_cache);
   prepare_ppm_gpu_device_context(plan, ixyz, ctx);
   ctx.d_err_flag = get_ppm_sticky_err_device();

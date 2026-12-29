@@ -107,6 +107,7 @@ struct SbcRuntimeModule {
   void *h_acc_gd_buf = nullptr;
   void *d_acc_gd_buf = nullptr;
   std::size_t acc_gd_bytes = 0;
+  std::uint64_t acc_gd_busy_epoch = 0;
   bool ready = false;
   bool attempted = false;
 
@@ -468,7 +469,7 @@ bool try_launch_sbc_prolong_r2_direct(const enzo::sbc::InterpSubDesc *d_subs,
       return false;
     }
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.sbc_direct;
@@ -567,7 +568,10 @@ bool try_launch_sbc_graph(enzo::graph::GraphExecHandle exec) {
   if (!m.ready || m.backend == nullptr) {
     return false;
   }
-  if (!m.backend->launch(exec) || !m.backend->sync()) {
+  if (!m.backend->launch(exec)) {
+    return false;
+  }
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.sbc_graph_hits;
@@ -601,7 +605,7 @@ bool try_launch_sib_d2d_direct(const enzo::amr::HaloCopyBlock *d_blocks,
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.sib_direct;
@@ -639,7 +643,7 @@ bool try_launch_grav_pot_grad_direct(const enzo::accel::GravPotAccelGridDesc *d_
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.grav_pot_direct;
@@ -678,7 +682,7 @@ bool try_launch_grav_rad_pres_direct(const enzo::accel::GravRadPresGridDesc *d_r
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.grav_rp_direct;
@@ -723,7 +727,7 @@ bool try_launch_zero_slabs_batch_direct(void *d_stage, const void *h_stage, std:
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.zero_slabs_direct;
@@ -761,7 +765,7 @@ bool try_launch_pdf_pgm1_direct(const enzo::pdf::Pgm1Desc *d_descs, const std::i
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -797,7 +801,7 @@ bool try_launch_pdf_pot_prolong_direct(const enzo::pdf::PotProlongDesc *d_descs,
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -834,7 +838,7 @@ bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -874,7 +878,7 @@ bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -913,7 +917,7 @@ bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const 
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -979,7 +983,7 @@ bool try_launch_ufg_proj_direct(const enzo::ufg::ProjPairDesc *d_pairs,
     }
     launched_any = true;
   }
-  if (launched_any && !m.backend->sync()) {
+  if (launched_any && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.ufg_proj_direct;
@@ -1055,7 +1059,7 @@ bool try_launch_ufg_flux_direct(const enzo::ufg::FluxCorrectMeta *d_meta,
     }
     launched_any = true;
   }
-  if (launched_any && !m.backend->sync()) {
+  if (launched_any && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.ufg_flux_direct;
@@ -1106,7 +1110,7 @@ bool try_launch_flux_add_direct(void *d_buf, const void *h_buf, std::size_t h2d_
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.flux_add_direct;
@@ -1146,7 +1150,7 @@ bool try_launch_d2d_copy_batch_direct(const enzo::pdf::D2DCopyDesc *d_descs,
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.d2d_copy_direct;
@@ -1190,7 +1194,7 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 7u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pot_copy_direct;
@@ -1240,7 +1244,7 @@ bool try_launch_comoving_fast_direct(void *d_stage, const void *h_stage, std::si
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 6u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.comoving_direct;
@@ -1300,7 +1304,7 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 10u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.comoving_direct;
@@ -1510,7 +1514,7 @@ bool try_launch_part_adv_uniform_direct(Coord *px, Coord *py, Coord *pz, Real *v
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 20u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.part_adv_direct;
@@ -1583,7 +1587,7 @@ bool try_launch_part_adv_hetero_direct(void *d_stage, const void *h_stage, std::
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 18u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.part_adv_direct;
@@ -1659,6 +1663,9 @@ bool try_launch_part_acc_gather_direct(const enzo::part_dev::AccGatherGridDescPO
     }
     m.acc_gd_bytes = alloc_bytes;
   }
+  if (m.acc_gd_busy_epoch != 0u && m.acc_gd_busy_epoch == enzo::graph::current_sync_epoch()) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
   std::memcpy(m.h_acc_gd_buf, h_gd, gd_bytes);
   if (enzo::target::unified_memory_compiled()) {
     std::memcpy(m.d_acc_gd_buf, m.h_acc_gd_buf, gd_bytes);
@@ -1687,9 +1694,11 @@ bool try_launch_part_acc_gather_direct(const enzo::part_dev::AccGatherGridDescPO
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 17u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
+  m.acc_gd_busy_epoch =
+      enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
   ++g_stats.part_acc_direct;
   return true;
 #else
@@ -1738,7 +1747,7 @@ bool try_launch_part_zero_gmfp_direct(const enzo::part_dev::ZeroGmfpDescPOD *d_z
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.part_zero_direct;
@@ -1794,7 +1803,7 @@ bool try_launch_part_dep_rank_direct(void *d_sd_dst, const void *h_sd_src, std::
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 15u)) {
     return false;
   }
-  if (do_sync && !m.backend->sync()) {
+  if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.part_dep_direct;
@@ -1986,7 +1995,7 @@ bool try_launch_rh_copy_zones_direct(void *d_pack, const void *h_pack, std::size
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.rh_copy_direct;
@@ -2058,7 +2067,7 @@ bool try_launch_rh_dilate_3d_direct(const enzo::rh_dev::FlagGridDesc *d_gp,
     m.backend->sync();
     return false;
   }
-  if (!m.backend->sync()) {
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
   ++g_stats.rh_dilate_direct;

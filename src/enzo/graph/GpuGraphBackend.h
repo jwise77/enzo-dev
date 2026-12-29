@@ -183,6 +183,15 @@ GpuGraphBackend *active_backend() noexcept;
 void set_runtime_enabled(int mode) noexcept;
 bool graphs_enabled() noexcept;
 
+// Deferred-sync async stream pipelining state for fire-and-forget direct CUDA kernels.
+// Controlled by ENZO_GPU_GRAPH_ASYNC (default enabled when graphs_enabled() is true).
+bool async_pipeline_enabled() noexcept;
+bool has_dirty_stream() noexcept;
+void mark_stream_dirty() noexcept;
+std::uint64_t current_sync_epoch() noexcept;
+void note_stream_synced() noexcept;
+void sync_active_backend_if_dirty() noexcept;
+
 // Registers a subsystem graph-cache cleanup callback invoked before backend shutdown
 // (e.g., PpmLevelGraphCache, GravityLevelGraphCache) so handles/slabs are released
 // while the driver context is still alive.

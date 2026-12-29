@@ -72,6 +72,9 @@ template <int kPersistTPB>
 void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int outer_launches,
                                   int skip_last_shell, int light_tpb_stride, int dev,
                                   Real rhs_scale_mult = Real(1.0)) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int total_threads = n_persist * kPersistTPB;
 #pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kPersistTPB)    \
     thread_limit(kPersistTPB) dist_schedule(static, kPersistTPB) schedule(static, 1) device(dev)  \
