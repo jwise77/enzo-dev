@@ -708,6 +708,7 @@ struct SubgridMarkerDeviceCache {
     }
 
     // Compare each level's epoch and parent/child signature against the cached state.
+    bool invalidated_level[MAX_DEPTH_OF_HIERARCHY] = {};
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       const int ng = nGrids[l];
       LevelCache &lc = levels[l];
@@ -738,6 +739,46 @@ struct SubgridMarkerDeviceCache {
       lc.cached_epoch = ep;
       lc.cached_sig = sig;
       lc.cached_dev = dev;
+      invalidated_level[l] = true;
+    }
+
+    // Eagerly pre-materialize lightweight invalidated levels (typically fine levels L5..Lmax
+    // rebuilt between RT substeps) in one parallel scan + 1 coalesced H2D per level, eliminating
+    // hundreds of mid-wavefront CUDA-graph `need_grid` bailouts and host round-trips.
+    if (total_grids > 1) {
+      constexpr int kEagerMaxGridsPerLevel = 4096;
+      constexpr std::int64_t kEagerMaxCellsPerLevel = 16000000;
+      std::vector<int> eager_fids;
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        if (!invalidated_level[l]) {
+          continue;
+        }
+        const int ng = nGrids[l];
+        if (ng <= 0 || ng > kEagerMaxGridsPerLevel) {
+          continue;
+        }
+        std::int64_t lvl_cells = 0;
+        const int base = fid_start[l];
+        for (int k = 0; k < ng; ++k) {
+          const RTGridCtx &ctx = grid_ctx[base + k];
+          if (ctx.is_local && !ctx.is_secondary_replica && ctx.valid &&
+              ctx.subgrid_marker != nullptr) {
+            lvl_cells += static_cast<std::int64_t>(ctx.size);
+          }
+        }
+        if (lvl_cells > 0 && lvl_cells <= kEagerMaxCellsPerLevel) {
+          for (int k = 0; k < ng; ++k) {
+            const RTGridCtx &ctx = grid_ctx[base + k];
+            if (ctx.is_local && !ctx.is_secondary_replica && ctx.valid &&
+                ctx.subgrid_marker != nullptr) {
+              eager_fids.push_back(base + k);
+            }
+          }
+        }
+      }
+      if (!eager_fids.empty()) {
+        EnsureGridsBatch(eager_fids, grid_ctx, nullptr);
+      }
     }
 
     std::uint64_t csig = mix_u64(0x9e3779b97f4a7c15ull, static_cast<std::uint64_t>(total_grids));
@@ -782,8 +823,13 @@ struct SubgridMarkerDeviceCache {
     }
     if (fids.size() == 1u) {
       const int fid = fids[0];
-      EnsureGrid(fid, grid_ctx[fid], h_dctx_arr[fid].all_self_marker,
-                 h_dctx_arr[fid].d_subgrid_marker);
+      std::uint8_t st = enzo_rt::kSubgridMarkerAllSelf;
+      const std::int32_t *dp = nullptr;
+      EnsureGrid(fid, grid_ctx[fid], st, dp);
+      if (h_dctx_arr != nullptr) {
+        h_dctx_arr[fid].all_self_marker = st;
+        h_dctx_arr[fid].d_subgrid_marker = dp;
+      }
       return;
     }
 
@@ -832,7 +878,9 @@ struct SubgridMarkerDeviceCache {
       const RTGridCtx &ctx = grid_ctx[fid];
       const std::uint8_t tag = need_slab[static_cast<std::size_t>(i)];
       if (tag == 0u) {
-        LookupGrid(fid, ctx, h_dctx_arr[fid].all_self_marker, h_dctx_arr[fid].d_subgrid_marker);
+        if (h_dctx_arr != nullptr) {
+          LookupGrid(fid, ctx, h_dctx_arr[fid].all_self_marker, h_dctx_arr[fid].d_subgrid_marker);
+        }
         continue;
       }
       LevelCache &lc = levels[ctx.level];
@@ -840,8 +888,10 @@ struct SubgridMarkerDeviceCache {
       if (tag == 1u) {
         lc.cached_state[static_cast<std::size_t>(k)] = enzo_rt::kSubgridMarkerAllSelf;
         lc.d_ptr[static_cast<std::size_t>(k)] = nullptr;
-        h_dctx_arr[fid].all_self_marker = enzo_rt::kSubgridMarkerAllSelf;
-        h_dctx_arr[fid].d_subgrid_marker = nullptr;
+        if (h_dctx_arr != nullptr) {
+          h_dctx_arr[fid].all_self_marker = enzo_rt::kSubgridMarkerAllSelf;
+          h_dctx_arr[fid].d_subgrid_marker = nullptr;
+        }
       } else {
         const std::size_t off = enzo::staging::align128(level_bytes[ctx.level]);
         by_level[ctx.level].push_back(PendingSmUpload{fid, k, off, ctx.size});
@@ -879,8 +929,10 @@ struct SubgridMarkerDeviceCache {
         const auto *d_typed = reinterpret_cast<const std::int32_t *>(d_base + it.byte_off);
         lc.cached_state[static_cast<std::size_t>(it.k)] = enzo_rt::kSubgridMarkerHasSlab;
         lc.d_ptr[static_cast<std::size_t>(it.k)] = d_typed;
-        h_dctx_arr[it.fid].all_self_marker = enzo_rt::kSubgridMarkerHasSlab;
-        h_dctx_arr[it.fid].d_subgrid_marker = d_typed;
+        if (h_dctx_arr != nullptr) {
+          h_dctx_arr[it.fid].all_self_marker = enzo_rt::kSubgridMarkerHasSlab;
+          h_dctx_arr[it.fid].d_subgrid_marker = d_typed;
+        }
       }
     }
   }
@@ -3015,7 +3067,22 @@ struct MorayTransportPhaseAccess {
           d_cur_has_vram_rays = false;
           vram_cur_count = 0;
         } else if (!host_backed) {
-          d_cur_q.upload_from_host(g_queue_a, 0, n_active);
+          const bool want_graph_headroom =
+              enzo::graph::graphs_enabled() &&
+              ((hi_only_rays && prm.RadiativeTransferHydrogenOnly &&
+                !prm.RadiativeTransferSourceClustering && !prm.RadiationPressure) ||
+               ionizing_only_rays);
+          if (want_graph_headroom) {
+            const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
+            const std::size_t graph_headroom_cap =
+                (n_active <= 16384)
+                    ? std::min<std::size_t>(kMaxRaysPerLaunch,
+                                            std::max<std::size_t>(16 * n_active, 4096))
+                    : next_cap;
+            d_cur_q.upload_from_host_full_capacity(g_queue_a, 0, n_active, graph_headroom_cap);
+          } else {
+            d_cur_q.upload_from_host(g_queue_a, 0, n_active);
+          }
         }
 
         // Counter reset helpers: full reset drains aux queues; hop reset keeps them live.

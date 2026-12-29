@@ -2040,6 +2040,33 @@ struct DevicePhotonQueue {
     }
   }
 
+  // Stage and upload count photon slots directly into full-capacity SoA column strides
+  // (`capacity >= max(count, min_cap)`), avoiding subsequent `grow_and_repack_full_capacity`
+  // VRAM reallocation and OpenMP repack kernel launches on GPU-graph Moray steps.
+  void upload_from_host_full_capacity(const PhotonPackageSoA &src, std::size_t offset,
+                                      std::size_t count, std::size_t min_cap) {
+    size = count;
+    ensure_capacity(std::max<std::size_t>(count, min_cap));
+    rebind_full_capacity();
+    if (count == 0) {
+      return;
+    }
+    if (host_backed_slab) {
+      copy_soa_to_view(d_view, src, offset, count);
+      return;
+    }
+    const FieldLayout pack_l = ComputeLayout(count);
+    enzo::device_pool::ScopedStagingBuffer stage(pack_l.total_bytes);
+    PhotonSoAView hv = BindView(stage.host(), pack_l);
+    copy_soa_to_view(hv, src, offset, count);
+    enzo::device_pool::ScopedBatchH2D batch_h2d;
+#define ENZO_MORAY_H2D_FIELD(Type, Name)                                                 \
+  enzo::device_pool::memcpy_h2d(d_view.Name, hv.Name, count * sizeof(Type), 0,           \
+                                enzo::target::FieldGroupIndex::kRtFields);
+    ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_H2D_FIELD)
+#undef ENZO_MORAY_H2D_FIELD
+  }
+
   void rebind_full_capacity() noexcept {
     if (capacity > 0 && d_slab != nullptr) {
       layout = ComputeLayout(capacity);
