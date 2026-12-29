@@ -2094,8 +2094,10 @@ struct MorayTransportPhaseAccess {
       g_thr_states.resize(static_cast<std::size_t>(rt_max_t));
     }
 
-    for (int t = 0; t < rt_max_t; t++) {
-      g_thr_states[t].prepare_step(total_grids);
+    if (!enzo::target::gpu_active()) {
+      for (int t = 0; t < rt_max_t; t++) {
+        g_thr_states[t].prepare_step(total_grids);
+      }
     }
 
     step.grids_with_paused.clear();
@@ -2736,9 +2738,16 @@ struct MorayTransportPhaseAccess {
       std::size_t slab_bytes = 0;
       void *d_slab = nullptr;
       void *h_slab = nullptr;
+      std::uint64_t busy_epoch = 0;
       ~MorayDeviceGridCtxCache() = default;
 
       void Release() noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+        if (busy_epoch != 0u && busy_epoch == enzo::graph::current_sync_epoch()) {
+          enzo::graph::sync_active_backend_if_dirty();
+        }
+#endif
+        busy_epoch = 0u;
         if (d_slab != nullptr) {
           enzo::device_pool::free_device_slab(d_slab, slab_bytes);
           d_slab = nullptr;
@@ -2878,6 +2887,12 @@ struct MorayTransportPhaseAccess {
 
       auto *hc = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab);
       auto *dc_dev = static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab);
+#if defined(ENZO_GPU_GRAPHS)
+      if (g_dctx_cache.busy_epoch != 0u &&
+          g_dctx_cache.busy_epoch == enzo::graph::current_sync_epoch()) {
+        enzo::graph::sync_active_backend_if_dirty();
+      }
+#endif
       const int stable_end = (first_changed_lvl >= MAX_DEPTH_OF_HIERARCHY)
                                  ? total_grids
                                  : g_sm_cache.fid_start[first_changed_lvl];
@@ -3005,8 +3020,22 @@ struct MorayTransportPhaseAccess {
     ctrl_pack.allocate();
     std::memset(ctrl_pack.host_base(), 0, ctrl_pack.total_bytes());
     {
-      enzo::device_pool::ScopedBatchH2D stage_all_h2d;
-      if (gpu.using_cached_dctx && tail_cnt_cached > 0) {
+      bool tail_uploaded_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (gpu.using_cached_dctx && tail_cnt_cached > 0 && enzo::graph::async_pipeline_enabled()) {
+        auto *be = enzo::graph::active_backend();
+        if (be != nullptr && be->is_available() &&
+            be->memcpy_h2d_async(
+                static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab) + stable_end_cached,
+                static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab) + stable_end_cached,
+                static_cast<std::size_t>(tail_cnt_cached) * sizeof(enzo_rt::RTDeviceGridCtx))) {
+          tail_uploaded_async = true;
+          g_dctx_cache.busy_epoch = enzo::graph::current_sync_epoch();
+        }
+      }
+#endif
+      if (gpu.using_cached_dctx && tail_cnt_cached > 0 && !tail_uploaded_async) {
+        enzo::device_pool::ScopedBatchH2D stage_all_h2d;
         enzo::device_pool::memcpy_h2d(
             static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab) + stable_end_cached,
             static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab) + stable_end_cached,
@@ -3253,9 +3282,11 @@ struct MorayTransportPhaseAccess {
         bool ran_direct = false;
 #if defined(ENZO_GPU_GRAPHS)
         if (enzo::graph::graphs_enabled()) {
+          // Keep stream-ordered on the active graph stream: every consumer
+          // (try_ss_hist / MergePausedPhotonsDevice) executes on the same stream.
           ran_direct = enzo::graph::global_moray_wavefront_graph().try_regrid_paused(
               d_prm, d_grid_ctx, d_paused_q.d_view, gpu_paused_regridded, gpu_paused_cnt,
-              d_counters, /*do_sync=*/true);
+              d_counters, /*do_sync=*/false);
         }
 #endif
         if (!ran_direct) {
@@ -3922,6 +3953,9 @@ struct MorayTransportPhaseAccess {
             }
 #endif
             if (!ran_hist) {
+#if defined(ENZO_GPU_GRAPHS)
+              enzo::graph::sync_active_backend_if_dirty();
+#endif
               ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
               enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
                                                        gpu_paused_cnt, ss_count, d_ss_hist);

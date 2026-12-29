@@ -1700,14 +1700,25 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
     std::memmove(h_dst, d_src, bytes);
     return;
   }
-#if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::sync_active_backend_if_dirty();
-#endif
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
+#if defined(ENZO_GPU_GRAPHS)
+  // Stream-ordered direct D2H + 1 sync on the active graph backend stream avoids
+  // double-syncing (sync graph stream + OpenMP stream 0 omp_target_memcpy).
+  if (enzo::graph::async_pipeline_enabled() && (bytes < 65536u || is_host_slab_pinned(h_dst))) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() && be->memcpy_d2h_async(h_dst, d_src, bytes) &&
+        be->sync()) {
+      done_via_bounce = true;
+    }
+  }
+  if (!done_via_bounce) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
+#endif
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
   // Route >= 64 KiB unpinned destinations through the async bounce ring.
-  if (try_pin && bytes >= 65536u && !is_host_slab_pinned(h_dst)) {
+  if (!done_via_bounce && try_pin && bytes >= 65536u && !is_host_slab_pinned(h_dst)) {
     done_via_bounce = cuda_pin_runtime().async_d2h_bounce(h_dst, d_src, bytes);
   }
 #endif
@@ -3395,10 +3406,59 @@ void ScopedBatchH2D::flush() {
     }
   }
   const auto t0 = std::chrono::steady_clock::now();
+  bool ok = false;
 #if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::sync_active_backend_if_dirty();
+  // Fast zero-sync stream-ordered path on the active graph backend stream whenever all
+  // batched transfers are zero-fills or <= 64 KiB payloads (CUDA copies <= 64 KiB pageable
+  // payloads synchronously into its command buffer before returning, keeping h_src safe
+  // without stalling the GPU pipeline via sync_active_backend_if_dirty()).
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available()) {
+      bool all_small_or_zero = true;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (reqs[i].h_src != nullptr && reqs[i].bytes > 65536u) {
+          all_small_or_zero = false;
+          break;
+        }
+      }
+      if (all_small_or_zero) {
+        thread_local std::uint8_t tls_small_pageable[65536];
+        bool all_enq = true;
+        for (std::size_t i = 0; i < n; ++i) {
+          if (reqs[i].bytes == 0u) {
+            continue;
+          }
+          if (reqs[i].h_src == nullptr) {
+            if (!be->memset_d8_async(reqs[i].d_dst, 0u, reqs[i].bytes)) {
+              all_enq = false;
+              break;
+            }
+          } else {
+            const void *src_p = reqs[i].h_src;
+            if (reqs[i].is_pinned) {
+              std::memcpy(tls_small_pageable, src_p, reqs[i].bytes);
+              src_p = tls_small_pageable;
+            }
+            if (!be->memcpy_h2d_async(reqs[i].d_dst, src_p, reqs[i].bytes)) {
+              all_enq = false;
+              break;
+            }
+          }
+        }
+        if (all_enq) {
+          ok = true;
+        }
+      }
+    }
+  }
+  if (!ok) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
 #endif
-  const bool ok = cuda_pin_runtime().async_h2d_batch(reqs.data(), n);
+  if (!ok) {
+    ok = cuda_pin_runtime().async_h2d_batch(reqs.data(), n);
+  }
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();

@@ -1666,7 +1666,7 @@ int MultigridSolverPersistentDevice(
   // Single coalesced device slab layout: pyramid | light_scr | heavy_scr | nm_part | nm.
   const std::size_t total_slab_bytes = pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes;
   const std::size_t mg_cache_budget =
-      enzo::device_pool::vram_cache_budget_bytes(0.05, std::size_t(512) * 1024u * 1024u);
+      enzo::device_pool::vram_cache_budget_bytes(0.08, std::size_t(2048) * 1024u * 1024u);
   const bool store_in_level_cache =
       (cache_eligible && use_persistent_schwarz && mg_cache_budget > 0u &&
        total_slab_bytes + meta_pack.total_bytes() <= mg_cache_budget);
