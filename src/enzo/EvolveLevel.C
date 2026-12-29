@@ -219,6 +219,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGr
 int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level, int NumberOfGrids,
                                   TopGridData *MetaData);
 
+int ComputeLevelMinTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtMinOut);
 int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtThisLevelSoFar,
                      Real *dtThisLevel, Real dtLevelAbove);
 
@@ -475,6 +476,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->ResetCost();
 
+      const Real dt_so_far_before = dtThisLevelSoFar[level];
+      const Real t_rebuild_before = TimeSinceRebuildHierarchy[level];
       {
         enzo_omp::ScopedProfile prof_dt(enzo_omp::PROF_EL_DT, level);
         SetLevelTimeStep(Grids, NumberOfGrids, level, &dtThisLevelSoFar[level], &dtThisLevel[level],
@@ -543,8 +546,36 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       /* Solve the radiative transfer */
 
+      const FLOAT photon_time_before = PhotonTime;
       FLOAT GridTime = Grids[0]->GridData->ReturnTime() + dtThisLevel[level];
       EvolvePhotons(MetaData, LevelArray, GridTime, level);
+      if (level > 0 && PhotonTime > photon_time_before &&
+          (RadiativeTransferCoupledRateSolver || RadiationPressure)) {
+        Real dt_post_rt = huge_number;
+        if (ComputeLevelMinTimeStep(Grids, NumberOfGrids, level, &dt_post_rt) == FAIL) {
+          ENZO_VFAIL("Error in post-EvolvePhotons ComputeLevelMinTimeStep ({}).\n", level)
+        }
+        if (dt_post_rt > Real(0.0) && dt_post_rt < dtThisLevel[level]) {
+          const Real dt_old = dtThisLevel[level];
+          dtThisLevel[level] = dt_post_rt;
+          dtThisLevelSoFar[level] = dt_so_far_before + dt_post_rt;
+          TimeSinceRebuildHierarchy[level] = t_rebuild_before + dt_post_rt;
+          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+            Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
+          }
+          if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    LevelArray[level]) == FAIL) {
+            ENZO_VFAIL("Error in SetBoundaryConditions after post-EvolvePhotons CFL shrink ({}).\n",
+                       level)
+          }
+          record_populated_eff_g();
+          if (MyProcessorNumber == ROOT_PROCESSOR) {
+            enzo::print(stderr,
+                        "EvolveLevel[{}]: post-EvolvePhotons CFL shrink dt {:g} -> {:g}\n", level,
+                        dt_old, dt_post_rt);
+          }
+        }
+      }
       TIMER_START(level_name);
 
 #endif /* TRANSFER */

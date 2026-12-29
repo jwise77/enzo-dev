@@ -5267,6 +5267,97 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
   // revert only failing grids D2D and retry with LLF.
   if (any_fail != 0) {
     if (fallback > 0) {
+      int n_fail_fb = 0;
+      int first_fail_gi = -1;
+      for (int gi = 0; gi < sess.num_grids; ++gi) {
+        if (grid_fail[gi] != 0) {
+          if (first_fail_gi < 0) {
+            first_fail_gi = gi;
+          }
+          ++n_fail_fb;
+        }
+      }
+      if (first_fail_gi >= 0) {
+        grid *fg = grids[first_fail_gi];
+        const auto &gd_h = sess.h_descs[first_fail_gi];
+        fg->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons |
+                              (gd_h.has_accel ? enzo::target::kAccel : enzo::target::kNone),
+                          enzo::target::AccessMode::kReadOnly);
+        const Real *h_bar = fg->GetBaryonSlabHost();
+        const Real *h_old = fg->GetOldBaryonSlabHost();
+        const Real *h_acc = gd_h.has_accel ? fg->GetAccelSlabHost() : nullptr;
+        const std::size_t fs = static_cast<std::size_t>(fg->GetBaryonFieldStride());
+        const std::size_t ofs = static_cast<std::size_t>(fg->GetOldBaryonFieldStride());
+        const std::size_t as = gd_h.has_accel ? static_cast<std::size_t>(fg->GetAccelFieldStride()) : 0u;
+        const int f_d = gd_h.bf_map[sess.stage_params.eq.iden];
+        const int f_v1 = gd_h.bf_map[sess.stage_params.eq.ivx];
+        const int f_v2 = gd_h.bf_map[sess.stage_params.eq.ivy];
+        const int f_v3 = gd_h.bf_map[sess.stage_params.eq.ivz];
+        const int f_te = gd_h.bf_map[sess.stage_params.eq.ietot];
+        const int f_ge = sess.stage_params.eq.dual_energy ? gd_h.bf_map[sess.stage_params.eq.ieint] : -1;
+        Real min_d_old = huge_number, max_d_old = Real(0.0);
+        Real max_v_old = Real(0.0), max_ge_old = Real(0.0), max_acc = Real(0.0);
+        int nan_old = 0, nan_acc = 0, nonpos_old = 0;
+        for (int k = 0; k < gd_h.dims[2]; ++k) {
+          for (int j = 0; j < gd_h.dims[1]; ++j) {
+            for (int i = 0; i < gd_h.dims[0]; ++i) {
+              const std::size_t c = (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd_h.dims[1]) +
+                                     static_cast<std::size_t>(j)) *
+                                        static_cast<std::size_t>(gd_h.dims[0]) +
+                                    static_cast<std::size_t>(i);
+              const Real d_o = h_old[static_cast<std::size_t>(f_d) * ofs + c];
+              const Real te_o = h_old[static_cast<std::size_t>(f_te) * ofs + c];
+              const Real ge_o = (f_ge >= 0) ? h_old[static_cast<std::size_t>(f_ge) * ofs + c] : Real(0.0);
+              const Real vx_o = h_old[static_cast<std::size_t>(f_v1) * ofs + c];
+              const Real vy_o = (f_v2 >= 0) ? h_old[static_cast<std::size_t>(f_v2) * ofs + c] : Real(0.0);
+              const Real vz_o = (f_v3 >= 0) ? h_old[static_cast<std::size_t>(f_v3) * ofs + c] : Real(0.0);
+              if (!enzo::is_finite_bits(d_o) || !enzo::is_finite_bits(te_o) ||
+                  !enzo::is_finite_bits(ge_o) || !enzo::is_finite_bits(vx_o) ||
+                  !enzo::is_finite_bits(vy_o) || !enzo::is_finite_bits(vz_o)) {
+                ++nan_old;
+              } else {
+                if (d_o <= Real(0.0)) ++nonpos_old;
+                if (d_o < min_d_old) min_d_old = d_o;
+                if (d_o > max_d_old) max_d_old = d_o;
+                const Real vm = enzo::sqrt(vx_o * vx_o + vy_o * vy_o + vz_o * vz_o);
+                if (vm > max_v_old) max_v_old = vm;
+                if (ge_o > max_ge_old) max_ge_old = ge_o;
+              }
+              if (h_acc != nullptr) {
+                for (int ad = 0; ad < gd_h.rank; ++ad) {
+                  const Real av = h_acc[static_cast<std::size_t>(ad) * as + c];
+                  if (!enzo::is_finite_bits(av)) {
+                    ++nan_acc;
+                  } else if (enzo::abs(av) > max_acc) {
+                    max_acc = enzo::abs(av);
+                  }
+                }
+              }
+            }
+          }
+        }
+        int nan_cur = 0;
+        for (int f = 0; f < gd_h.nbf && h_bar != nullptr; ++f) {
+          const Real *pf = h_bar + static_cast<std::size_t>(f) * fs;
+          for (int c = 0; c < gd_h.total_size; ++c) {
+            if (!enzo::is_finite_bits(pf[c])) {
+              ++nan_cur;
+              break;
+            }
+          }
+        }
+        enzo::print(stderr,
+                    "SolveRK2_Batch (level={}, stage={}): GPU LLF fallback failed on {} grid(s); "
+                    "grid0 dims=({},{},{}) dx={:g} a={:g} dt={:g} c2={:g} "
+                    "old_rho=[{:g},{:g}] max_v={:g} max_ge={:g} max_acc={:g} "
+                    "nan_old={} nonpos_old={} nan_acc={} nan_cur_fields={}\n",
+                    level, stage, n_fail_fb, gd_h.dims[0], gd_h.dims[1], gd_h.dims[2],
+                    static_cast<double>(gd_h.cell_width[0]), static_cast<double>(gd_h.a),
+                    static_cast<double>(gd_h.dt), static_cast<double>(sess.stage_params.c2),
+                    static_cast<double>(min_d_old), static_cast<double>(max_d_old),
+                    static_cast<double>(max_v_old), static_cast<double>(max_ge_old),
+                    static_cast<double>(max_acc), nan_old, nonpos_old, nan_acc, nan_cur);
+      }
       sess.release();
       return FAIL;
     }
@@ -5295,6 +5386,11 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
       fb_grids.push_back(g);
       fb_nsub.push_back(nsub_g);
       fb_sflux.push_back(sf_g);
+    }
+    if (!fb_grids.empty()) {
+      enzo::print(stderr,
+                  "SolveRK2_Batch (level={}, stage={}): Falling back to zero order ({} grid(s))\n",
+                  level, stage, fb_grids.size());
     }
     sess.release();
     if (!fb_grids.empty()) {
