@@ -3258,7 +3258,22 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
     [[maybe_unused]] const std::vector<CoalescedEmitter> &local_emitters,
     [[maybe_unused]] const enzo_rt::SuperSourceTable *ss_table) {
 #ifdef TRANSFER
-  for (const CoalescedEmitter &em : local_emitters) {
+  if (local_emitters.empty()) {
+    return SUCCESS;
+  }
+  struct EmitTask {
+    grid *host_g = nullptr;
+    int em_idx = -1;
+    int r_cnt = 1;
+    int my_slot = 0;
+    const std::uint8_t *cone_tbl = nullptr;
+  };
+  static thread_local std::vector<EmitTask> tasks;
+  tasks.clear();
+  tasks.reserve(local_emitters.size());
+
+  for (int ei = 0; ei < static_cast<int>(local_emitters.size()); ++ei) {
+    const CoalescedEmitter &em = local_emitters[static_cast<std::size_t>(ei)];
     grid *host_g = nullptr;
     int fid = em.host_flat_id;
     if (active_ && fid >= 0 && fid < total_grids_) {
@@ -3271,26 +3286,78 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
     if (host_g == nullptr) {
       continue;
     }
-
     if (!active_) {
       if (host_g->ReturnProcessorNumber() == MyProcessorNumber) {
-        if (ShineCoalescedEmitter(host_g, em, ss_table, 1, 0, nullptr) == FAIL) {
-          return FAIL;
-        }
+        tasks.push_back(EmitTask{host_g, ei, 1, 0, nullptr});
       }
       continue;
     }
-
     const int r_cnt = ReplicaCount(fid);
-    // Skip emitters if this rank is neither the primary nor a Tier-2 replica of the host.
     const int my_slot = ReplicaSlotForRank(fid, MyProcessorNumber);
     if (my_slot < 0) {
       continue;
     }
     const std::uint8_t *cone_tbl = (r_cnt > 1) ? ConeToReplicaTable(fid) : nullptr;
-    if (ShineCoalescedEmitter(host_g, em, ss_table, r_cnt, my_slot, cone_tbl) == FAIL) {
-      return FAIL;
+    tasks.push_back(EmitTask{host_g, ei, r_cnt, my_slot, cone_tbl});
+  }
+  if (tasks.empty()) {
+    return SUCCESS;
+  }
+  if (tasks.size() == 1u) {
+    const EmitTask &t = tasks[0];
+    return ShineCoalescedEmitter(t.host_g, local_emitters[static_cast<std::size_t>(t.em_idx)],
+                                 ss_table, t.r_cnt, t.my_slot, t.cone_tbl);
+  }
+
+  // Group emitters by distinct host grid so parallel threads write disjoint grid SoAs with one
+  // OpenMP fork/join instead of 200+ nested per-bin fork/joins per RT substep.
+  std::sort(tasks.begin(), tasks.end(), [](const EmitTask &a, const EmitTask &b) {
+    if (a.host_g != b.host_g) {
+      return a.host_g < b.host_g;
     }
+    return a.em_idx < b.em_idx;
+  });
+  static thread_local std::vector<int> grp_off;
+  grp_off.clear();
+  grp_off.push_back(0);
+  for (int i = 1; i < static_cast<int>(tasks.size()); ++i) {
+    if (tasks[static_cast<std::size_t>(i)].host_g !=
+        tasks[static_cast<std::size_t>(i - 1)].host_g) {
+      grp_off.push_back(i);
+    }
+  }
+  grp_off.push_back(static_cast<int>(tasks.size()));
+  const int ng = static_cast<int>(grp_off.size()) - 1;
+  if (ng <= 1) {
+    for (const EmitTask &t : tasks) {
+      if (ShineCoalescedEmitter(t.host_g, local_emitters[static_cast<std::size_t>(t.em_idx)],
+                                ss_table, t.r_cnt, t.my_slot, t.cone_tbl) == FAIL) {
+        return FAIL;
+      }
+    }
+    return SUCCESS;
+  }
+
+  // Pre-build shared HEALPix direction table once before entering the parallel emitter loop.
+  enzo_rt::HealpixRayTable::Instance().EnsureBuilt(RadiativeTransferRaysPerCell);
+  int emit_failed = 0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1) reduction(| : emit_failed)
+#endif
+  for (int gi = 0; gi < ng; ++gi) {
+    const int beg = grp_off[static_cast<std::size_t>(gi)];
+    const int end = grp_off[static_cast<std::size_t>(gi + 1)];
+    for (int ti = beg; ti < end; ++ti) {
+      const EmitTask &t = tasks[static_cast<std::size_t>(ti)];
+      if (ShineCoalescedEmitter(t.host_g, local_emitters[static_cast<std::size_t>(t.em_idx)],
+                                ss_table, t.r_cnt, t.my_slot, t.cone_tbl) == FAIL) {
+        emit_failed = 1;
+        break;
+      }
+    }
+  }
+  if (emit_failed != 0) {
+    return FAIL;
   }
 #endif
   return SUCCESS;

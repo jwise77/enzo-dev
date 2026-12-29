@@ -2450,7 +2450,8 @@ void *alloc_host_slab(std::size_t bytes) {
   return ptr;
 #else
   const std::size_t max_reuse = bin + (bin >> 2);  // <= 1.25x best-fit reuse
-  auto try_alloc_host_from_pool = [&]() -> void * {
+  auto try_alloc_host_from_pool = [&](bool *saw_busy_out, std::size_t *busy_cnt_out,
+                                      std::size_t *cached_bytes_out) -> void * {
     const std::uint64_t cur_ep =
 #if defined(ENZO_GPU_GRAPHS)
         enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
@@ -2458,6 +2459,9 @@ void *alloc_host_slab(std::size_t bytes) {
         0u;
 #endif
     std::lock_guard<std::mutex> lock(pool.mtx);
+    if (cached_bytes_out != nullptr) {
+      *cached_bytes_out = pool.cached_bytes;
+    }
     // Prefer already-pinned slabs within 1.25x of bin size to preserve DMA speed.
     auto try_pop = [&](std::map<std::size_t, std::vector<HostFreeEntry>> &bins,
                        bool is_pinned) -> void * {
@@ -2466,6 +2470,12 @@ void *alloc_host_slab(std::size_t bytes) {
         for (std::size_t idx = vec.size(); idx > 0; --idx) {
           const HostFreeEntry &fe = vec[idx - 1];
           if (cur_ep != 0u && fe.busy_epoch == cur_ep) {
+            if (saw_busy_out != nullptr) {
+              *saw_busy_out = true;
+            }
+            if (busy_cnt_out != nullptr) {
+              ++(*busy_cnt_out);
+            }
             continue;
           }
           void *ptr = fe.ptr;
@@ -2494,13 +2504,24 @@ void *alloc_host_slab(std::size_t bytes) {
     }
     return nullptr;
   };
-  if (void *p = try_alloc_host_from_pool()) {
+  bool saw_busy_host = false;
+  std::size_t busy_cnt_host = 0;
+  std::size_t cached_host_now = 0;
+  if (void *p = try_alloc_host_from_pool(&saw_busy_host, &busy_cnt_host, &cached_host_now)) {
     return p;
   }
 #if defined(ENZO_GPU_GRAPHS)
-  if (enzo::graph::has_dirty_stream()) {
+  // Only synchronize the async GPU stream when an existing pooled slab was skipped due to
+  // an in-flight epoch AND we should reuse it rather than growing a small ring (<= 4 MiB,
+  // < 8 concurrent in-flight slabs, under half the host pool cap). Never stall the GPU on
+  // a cold pool miss where no busy slab existed in the matching size bin!
+  const std::size_t host_cap = host_pool_max_cached_bytes();
+  const bool allow_fresh_ring_slab =
+      (bin <= 4ull * 1024ull * 1024ull && busy_cnt_host < 8u &&
+       cached_host_now + bin <= host_cap / 2u);
+  if (saw_busy_host && !allow_fresh_ring_slab && enzo::graph::has_dirty_stream()) {
     enzo::graph::sync_active_backend_if_dirty();
-    if (void *p = try_alloc_host_from_pool()) {
+    if (void *p = try_alloc_host_from_pool(nullptr, nullptr, nullptr)) {
       return p;
     }
   }
@@ -2652,7 +2673,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
                           std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
                           std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes,
                           std::size_t arena_max_slab, bool is_managed_flag,
-                          bool *saw_busy_out) noexcept -> void * {
+                          bool *saw_busy_out, std::size_t *busy_cnt_out) noexcept -> void * {
     void *found_ptr = nullptr;
     DevSlabRec found_rec{};
     const std::uint64_t cur_ep =
@@ -2671,6 +2692,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
           if (cur_ep != 0u && vec[idx - 1].busy_epoch == cur_ep) {
             if (saw_busy_out != nullptr) {
               *saw_busy_out = true;
+            }
+            if (busy_cnt_out != nullptr) {
+              ++(*busy_cnt_out);
             }
             continue;
           }
@@ -2725,24 +2749,37 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     return found_ptr;
   };
 
-  auto try_pop_managed = [&](bool *saw_busy = nullptr) noexcept -> void * {
+  auto try_pop_managed = [&](bool *saw_busy = nullptr,
+                             std::size_t *busy_cnt = nullptr) noexcept -> void * {
     return try_pop_pool(pool.managed_mtx, pool.managed_free_bins, pool.managed_arena_chunks,
-                        pool.managed_cached_bytes, kManagedArenaMaxSlabBytes, true, saw_busy);
+                        pool.managed_cached_bytes, kManagedArenaMaxSlabBytes, true, saw_busy,
+                        busy_cnt);
   };
-  auto try_pop_native = [&](bool *saw_busy = nullptr) noexcept -> void * {
+  auto try_pop_native = [&](bool *saw_busy = nullptr,
+                            std::size_t *busy_cnt = nullptr) noexcept -> void * {
     return try_pop_pool(pool.native_mtx, pool.free_bins, pool.arena_chunks,
-                        pool.native_cached_bytes, kDevArenaMaxSlabBytes, false, saw_busy);
+                        pool.native_cached_bytes, kDevArenaMaxSlabBytes, false, saw_busy, busy_cnt);
   };
 
   // Always prefer native VRAM bins when cached; only fall back to managed slabs
   // if explicitly requested or if native VRAM headroom check below fails.
   if (!want_managed) {
     bool saw_busy = false;
-    if (void *np = try_pop_native(&saw_busy)) {
+    std::size_t busy_cnt = 0;
+    if (void *np = try_pop_native(&saw_busy, &busy_cnt)) {
       return np;
     }
 #if defined(ENZO_GPU_GRAPHS)
-    if (saw_busy && enzo::graph::has_dirty_stream()) {
+    // For small StagingPack/metadata bins (<= 2 MiB, < 4 concurrent in-flight slabs) when ample
+    // VRAM headroom exists, allocate a fresh arena slice instead of stalling the async GPU stream.
+    bool allow_fresh_dev_ring = false;
+    if (saw_busy && bin <= 2ull * 1024ull * 1024ull && busy_cnt < 4u) {
+      std::size_t vf = 0, vt = 0;
+      if (query_vram_info_cached(dev, &vf, &vt) && vf >= std::max<std::size_t>(vt / 8u, 4ull << 30)) {
+        allow_fresh_dev_ring = true;
+      }
+    }
+    if (saw_busy && !allow_fresh_dev_ring && enzo::graph::has_dirty_stream()) {
       enzo::graph::sync_active_backend_if_dirty();
       if (void *np = try_pop_native()) {
         return np;

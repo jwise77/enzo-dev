@@ -3082,8 +3082,22 @@ struct MorayTransportPhaseAccess {
             static_cast<std::size_t>(tail_cnt_cached) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
             enzo::target::FieldGroupIndex::kCount);
       }
-      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-      ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      bool meta_ctrl_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (enzo::graph::async_pipeline_enabled()) {
+        auto *be = enzo::graph::active_backend();
+        if (be != nullptr && be->is_available() &&
+            be->memcpy_h2d_async(meta_pack.device_base(), meta_pack.host_base(),
+                                 meta_pack.total_bytes()) &&
+            be->memset_d8_async(ctrl_pack.device_base(), 0u, ctrl_pack.total_bytes())) {
+          meta_ctrl_async = true;
+        }
+      }
+#endif
+      if (!meta_ctrl_async) {
+        meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+        ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      }
     }
     gpu.sl_cnt = sl_cnt;
     gpu.sl_rseg = sl_rseg;
@@ -3782,9 +3796,17 @@ struct MorayTransportPhaseAccess {
                 mst.finished_cap = accum_fin_cap;
                 mst.paused_cap = accum_pau_cap;
                 mst.source_clustering = RadiativeTransferSourceClustering ? 1 : 0;
+                std::int32_t single_rank_pau_step = 2097152;
+                {
+                  std::size_t vf_rt = 0, vt_rt = 0;
+                  if (enzo::device_pool::query_vram_info_cached(0, &vf_rt, &vt_rt) &&
+                      vf_rt >= 8ull * 1024ull * 1024ull * 1024ull) {
+                    single_rank_pau_step = 4194304;
+                  }
+                }
                 mst.paused_flush_threshold = (NumberOfProcessors > 1)
                                                  ? (last_eager_paused + 131072)
-                                                 : (last_eager_paused + 2097152);
+                                                 : (last_eager_paused + single_rank_pau_step);
                 mst.eager_hop_limit = (NumberOfProcessors > 1) ? 8 : 0;
                 mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
                 mst.counters[enzo_rt::kCntFinished] = accum_fin_cnt;
@@ -3878,10 +3900,18 @@ struct MorayTransportPhaseAccess {
             // and the natural wavefront frontier (n_active == 0) already merges all ready
             // SuperSource nodes in one coalesced VRAM pass, so only trigger an eager flush as
             // a 2M-ray VRAM safety valve (eliminates ~4.7k hist probes & ~6k tiny merges/cyc).
+            std::int32_t eager_pau_step = 2097152;
+            {
+              std::size_t vf_rt = 0, vt_rt = 0;
+              if (enzo::device_pool::query_vram_info_cached(0, &vf_rt, &vt_rt) &&
+                  vf_rt >= 8ull * 1024ull * 1024ull * 1024ull) {
+                eager_pau_step = 4194304;
+              }
+            }
             const bool eager_due =
                 (NumberOfProcessors > 1)
                     ? ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)
-                    : (gpu_paused_cnt >= last_eager_paused + 2097152);
+                    : (gpu_paused_cnt >= last_eager_paused + eager_pau_step);
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
                 ss_count > 0 && eager_due) {
               last_eager_paused = gpu_paused_cnt;
