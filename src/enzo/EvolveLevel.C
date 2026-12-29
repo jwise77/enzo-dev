@@ -555,7 +555,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         if (ComputeLevelMinTimeStep(Grids, NumberOfGrids, level, &dt_post_rt) == FAIL) {
           ENZO_VFAIL("Error in post-EvolvePhotons ComputeLevelMinTimeStep ({}).\n", level)
         }
-        if (dt_post_rt > Real(0.0) && dt_post_rt < dtThisLevel[level]) {
+        if (dt_post_rt > Real(0.0) && dt_post_rt < Real(0.95) * dtThisLevel[level]) {
           const Real dt_old = dtThisLevel[level];
           dtThisLevel[level] = dt_post_rt;
           dtThisLevelSoFar[level] = dt_so_far_before + dt_post_rt;

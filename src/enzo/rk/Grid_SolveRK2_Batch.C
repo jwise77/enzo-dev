@@ -262,6 +262,25 @@ RkStageParams build_stage_params(int stage, int level, int fallback, FLOAT ref_t
   return sp;
 }
 
+// Scales a zero-order LLF fallback stage snapshot into one of `n_sub` equal conservative
+// substeps advancing U^{(s+1)} = U^{(s)} + (c2 / n_sub) * dU(U^{(s)}) with flux weight
+// `flux_coef / n_sub`, keeping 3D unsplit LLF strictly below its positivity CFL limit.
+inline RkStageParams make_substepped_fallback_params(const RkStageParams &base_fb, int n_sub,
+                                                     int sub_idx) noexcept {
+  RkStageParams sp = base_fb;
+  const Real inv_n = Real(1.0) / static_cast<Real>(n_sub);
+  sp.c1 = Real(0.0);
+  sp.u_cur_coef = Real(1.0);
+  sp.c2 = base_fb.c2 * inv_n;
+  sp.flux_coef = base_fb.flux_coef * inv_n;
+  sp.use_acc_as_base = 0;
+  sp.acc_init_u = Real(0.0);
+  sp.acc_add_u = Real(0.0);
+  sp.acc_add_du = Real(0.0);
+  sp.acc_set_new = (sub_idx == n_sub - 1) ? base_fb.acc_set_new : Real(0.0);
+  return sp;
+}
+
 // Populates a POD RkGridDesc and collects AMR subgrid flux-register descriptors for one grid.
 //
 // Evaluates cosmological expansion factors (a, dadt) at the midpoint epoch Time + 0.5*dt and
@@ -4603,7 +4622,7 @@ void launch_gpu_rk_update_and_check(const RkOverlapSession &sess, int *h_any_fai
 // partial pool allocations and returns false on any allocation failure.
 bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
                          int ngrids, int level, int stage, int fallback, RkOverlapSession &sess,
-                         int recon_override = -1) {
+                         int recon_override = -1, int fb_substeps = 1, int fb_sub_idx = 0) {
   sess.release();
   if (ngrids <= 0) {
     return true;
@@ -4612,10 +4631,13 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
   // Step 1: Build immutable stage parameters and compute interior-overlap stencil radius.
   const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
   const FLOAT ref_time = grids[0]->ReturnTime() + stage_when * grids[0]->ReturnTimeStep();
-  const RkStageParams sp =
+  RkStageParams sp =
       build_stage_params(stage, level, fallback, ref_time, grids[0]->ReturnPPMDiffusionParameter(),
                          grids[0]->ReturnPPMFlatteningParameter(),
                          grids[0]->ReturnPPMSteepeningParameter(), recon_override);
+  if (fallback > 0 && fb_substeps > 1) {
+    sp = make_substepped_fallback_params(sp, fb_substeps, fb_sub_idx);
+  }
   sess.stage_params = sp;
   sess.level = level;
   sess.stage = stage;
@@ -4833,14 +4855,14 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
 int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
                      int ngrids, int level, int stage, int fallback, RkRegionMode mode,
                      std::uint8_t *dep_tok, RkOverlapSession *session_ptr, int recon_override = -1,
-                     int *out_grid_fail = nullptr) {
+                     int *out_grid_fail = nullptr, int fb_substeps = 1, int fb_sub_idx = 0) {
   // Step 1: Prepare a new GPU session unless resuming an active async overlap session.
   RkOverlapSession local_sess;
   RkOverlapSession &sess = (session_ptr != nullptr) ? *session_ptr : local_sess;
 
   if (mode != RkRegionMode::kBoundaryAndUpdate) {
     if (!prepare_gpu_session(grids, nsub_arr, sflux_arr, ngrids, level, stage, fallback, sess,
-                             recon_override)) {
+                             recon_override, fb_substeps, fb_sub_idx)) {
       return FAIL;
     }
   } else if (!sess.active) {
@@ -4889,8 +4911,8 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
                                  : 0;
   const bool use_4th_ct = (sess.stage_params.ct_method == CT_FourthOrder && fallback == 0);
   if (is_mhd_ct) {
-    // Zero accumulated ElectricField on stage 0 (or any fallback recovery).
-    if (stage == 0 || fallback > 0) {
+    // Zero accumulated ElectricField on stage 0 (or substep 0 of any fallback recovery).
+    if (stage == 0 || (fallback > 0 && fb_sub_idx == 0)) {
       for (int gi = 0; gi < ng_ct; ++gi) {
         const auto &gd_h = sess.h_descs[gi];
         for (int f = 0; f < 3; ++f) {
@@ -5267,6 +5289,46 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
   // revert only failing grids D2D and retry with LLF.
   if (any_fail != 0) {
     if (fallback > 0) {
+      if (fb_substeps > 1) {
+        sess.release();
+        return FAIL;
+      }
+      if (!is_mhd_ct && ngrids > 0) {
+        // In 3D SSP-RK(5,4), a full Euler LLF fallback (c2 = 1.0) can exceed the 3D directional
+        // positivity limit (~3 * effective_rk_cfl > 1). Substep the LLF update conservatively
+        // with flux weight flux_coef / n_try before declaring a fatal failure.
+        sess.release();
+        constexpr int kSubstepLadder[3] = {2, 4, 8};
+        for (int n_try : kSubstepLadder) {
+          for (int gi = 0; gi < ngrids; ++gi) {
+            const int nsub_g = (nsub_arr != nullptr) ? nsub_arr[gi] : 0;
+            fluxes *const *sf_g = (sflux_arr != nullptr) ? sflux_arr[gi] : nullptr;
+            revert_grid_for_rk_fallback(grids[gi], false, /*on_device=*/true, nsub_g, sf_g);
+          }
+          bool all_ok = true;
+          for (int s = 0; s < n_try; ++s) {
+            if (run_gpu_subbatch(grids, nsub_arr, sflux_arr, ngrids, level, stage, /*fallback=*/1,
+                                 RkRegionMode::kFull, nullptr, nullptr, recon_override, nullptr,
+                                 n_try, s) == FAIL) {
+              all_ok = false;
+              break;
+            }
+          }
+          if (all_ok) {
+            enzo::print(stderr,
+                        "SolveRK2_Batch (level={}, stage={}): Recovered {} grid(s) via "
+                        "{}-substepped zero-order LLF fallback\n",
+                        level, stage, ngrids, n_try);
+            return SUCCESS;
+          }
+        }
+        // Re-prepare a lightweight diagnostic view only after all substep retries fail.
+        enzo::print(stderr,
+                    "SolveRK2_Batch (level={}, stage={}): GPU LLF fallback failed on {} grid(s) "
+                    "even after 8x substepping (dt={:g})\n",
+                    level, stage, ngrids, static_cast<double>(grids[0]->ReturnTimeStep()));
+        return FAIL;
+      }
       int n_fail_fb = 0;
       int first_fail_gi = -1;
       for (int gi = 0; gi < sess.num_grids; ++gi) {
@@ -5414,6 +5476,27 @@ int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStagePa
     enzo::print(stderr, "SolveRK2_Batch (stage={}): Falling back to zero order\n", stage);
     revert_grid_for_rk_fallback(g, sp.is_mhd_ct != 0, /*on_device=*/false, nsub, sf);
     if (run_single_grid_cpu(g, sp_fb, level, nsub, sf) == FAIL) {
+      if (sp.is_mhd_ct == 0) {
+        constexpr int kSubstepLadder[3] = {2, 4, 8};
+        for (int n_try : kSubstepLadder) {
+          revert_grid_for_rk_fallback(g, false, /*on_device=*/false, nsub, sf);
+          bool all_ok = true;
+          for (int s = 0; s < n_try; ++s) {
+            const RkStageParams sp_sub = make_substepped_fallback_params(sp_fb, n_try, s);
+            if (run_single_grid_cpu(g, sp_sub, level, nsub, sf) == FAIL) {
+              all_ok = false;
+              break;
+            }
+          }
+          if (all_ok) {
+            enzo::print(stderr,
+                        "SolveRK2_Batch (level={}, stage={}): Recovered grid via "
+                        "{}-substepped zero-order LLF fallback (CPU)\n",
+                        level, stage, n_try);
+            return SUCCESS;
+          }
+        }
+      }
       enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
       return FAIL;
     }
