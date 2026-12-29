@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 
 #include "EnzoDevicePool.h"
 #include "EnzoOpenMP.h"
@@ -43,6 +44,12 @@ struct SbcRuntimeStats {
   std::uint64_t comoving_direct = 0;
   std::uint64_t cfl_mesh_direct = 0;
   std::uint64_t cfl_part_direct = 0;
+  std::uint64_t part_adv_direct = 0;
+  std::uint64_t part_acc_direct = 0;
+  std::uint64_t part_zero_direct = 0;
+  std::uint64_t part_dep_direct = 0;
+  std::uint64_t star_flt_direct = 0;
+  std::uint64_t star_gth_direct = 0;
 };
 
 static SbcRuntimeStats g_stats{};
@@ -76,8 +83,18 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_comoving_full{};
   enzo::graph::KernelHandle k_cfl_mesh_min{};
   enzo::graph::KernelHandle k_cfl_part_uniform_min{};
+  enzo::graph::KernelHandle k_part_adv_uniform{};
+  enzo::graph::KernelHandle k_part_adv_hetero{};
+  enzo::graph::KernelHandle k_part_acc_gather{};
+  enzo::graph::KernelHandle k_part_zero_gmfp{};
+  enzo::graph::KernelHandle k_part_dep_rank{};
+  enzo::graph::KernelHandle k_star_filter_batch{};
+  enzo::graph::KernelHandle k_star_gather_states{};
   void *d_reduce_buf = nullptr;
   std::size_t reduce_buf_bytes = 0;
+  void *h_acc_gd_buf = nullptr;
+  void *d_acc_gd_buf = nullptr;
+  std::size_t acc_gd_bytes = 0;
   bool ready = false;
   bool attempted = false;
 
@@ -119,11 +136,27 @@ struct SbcRuntimeModule {
       destroy_k(k_comoving_full);
       destroy_k(k_cfl_mesh_min);
       destroy_k(k_cfl_part_uniform_min);
+      destroy_k(k_part_adv_uniform);
+      destroy_k(k_part_adv_hetero);
+      destroy_k(k_part_acc_gather);
+      destroy_k(k_part_zero_gmfp);
+      destroy_k(k_part_dep_rank);
+      destroy_k(k_star_filter_batch);
+      destroy_k(k_star_gather_states);
       if (d_reduce_buf != nullptr) {
         enzo::device_pool::free_device_slab(d_reduce_buf, reduce_buf_bytes);
         d_reduce_buf = nullptr;
         reduce_buf_bytes = 0;
       }
+      if (d_acc_gd_buf != nullptr) {
+        enzo::device_pool::free_device_slab(d_acc_gd_buf, acc_gd_bytes);
+        d_acc_gd_buf = nullptr;
+      }
+      if (h_acc_gd_buf != nullptr) {
+        enzo::device_pool::free_host_slab(h_acc_gd_buf, acc_gd_bytes);
+        h_acc_gd_buf = nullptr;
+      }
+      acc_gd_bytes = 0;
       if (mod) {
         backend->unload_module(mod);
         mod = enzo::graph::ModuleHandle{};
@@ -149,7 +182,10 @@ static void print_sbc_runtime_profile() noexcept {
                               g_stats.ufg_proj_direct + g_stats.ufg_flux_direct +
                               g_stats.flux_add_direct + g_stats.d2d_copy_direct +
                               g_stats.pot_copy_direct + g_stats.comoving_direct +
-                              g_stats.cfl_mesh_direct + g_stats.cfl_part_direct;
+                              g_stats.cfl_mesh_direct + g_stats.cfl_part_direct +
+                              g_stats.part_adv_direct + g_stats.part_acc_direct +
+                              g_stats.part_zero_direct + g_stats.part_dep_direct +
+                              g_stats.star_flt_direct + g_stats.star_gth_direct;
   if (total == 0) {
     return;
   }
@@ -158,7 +194,8 @@ static void print_sbc_runtime_profile() noexcept {
   std::printf(
       "[OMP_GPU_GRAPH] Direct (%s): sbc_graph=%llu(b=%llu) sbc=%llu sib=%llu "
       "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu ufg_proj=%llu ufg_flux=%llu "
-      "flux_add=%llu d2d_copy=%llu pot_copy=%llu comov=%llu cfl_mesh=%llu cfl_part=%llu\n",
+      "flux_add=%llu d2d_copy=%llu pot_copy=%llu comov=%llu cfl_mesh=%llu cfl_part=%llu "
+      "p_adv=%llu p_acc=%llu p_zero=%llu p_dep=%llu s_flt=%llu s_gth=%llu\n",
       bname, static_cast<unsigned long long>(g_stats.sbc_graph_hits),
       static_cast<unsigned long long>(g_stats.sbc_graph_builds),
       static_cast<unsigned long long>(g_stats.sbc_direct),
@@ -174,7 +211,13 @@ static void print_sbc_runtime_profile() noexcept {
       static_cast<unsigned long long>(g_stats.pot_copy_direct),
       static_cast<unsigned long long>(g_stats.comoving_direct),
       static_cast<unsigned long long>(g_stats.cfl_mesh_direct),
-      static_cast<unsigned long long>(g_stats.cfl_part_direct));
+      static_cast<unsigned long long>(g_stats.cfl_part_direct),
+      static_cast<unsigned long long>(g_stats.part_adv_direct),
+      static_cast<unsigned long long>(g_stats.part_acc_direct),
+      static_cast<unsigned long long>(g_stats.part_zero_direct),
+      static_cast<unsigned long long>(g_stats.part_dep_direct),
+      static_cast<unsigned long long>(g_stats.star_flt_direct),
+      static_cast<unsigned long long>(g_stats.star_gth_direct));
 }
 
 static void invalidate_all() noexcept {
@@ -228,6 +271,13 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_pot_copy_shell", k_pot_copy_shell);
   ok &= backend->get_kernel(mod, "enzo_comoving_fast", k_comoving_fast);
   ok &= backend->get_kernel(mod, "enzo_comoving_full", k_comoving_full);
+  ok &= backend->get_kernel(mod, "enzo_part_adv_uniform", k_part_adv_uniform);
+  ok &= backend->get_kernel(mod, "enzo_part_adv_hetero", k_part_adv_hetero);
+  ok &= backend->get_kernel(mod, "enzo_part_acc_gather", k_part_acc_gather);
+  ok &= backend->get_kernel(mod, "enzo_part_zero_gmfp", k_part_zero_gmfp);
+  ok &= backend->get_kernel(mod, "enzo_part_dep_rank", k_part_dep_rank);
+  ok &= backend->get_kernel(mod, "enzo_star_filter_batch", k_star_filter_batch);
+  ok &= backend->get_kernel(mod, "enzo_star_gather_states", k_star_gather_states);
   // Optional CUDA-only atomic-min CFL reduction kernels (fallback cleanly if absent).
   (void)backend->get_kernel(mod, "enzo_cfl_mesh_min", k_cfl_mesh_min);
   (void)backend->get_kernel(mod, "enzo_cfl_part_uniform_min", k_cfl_part_uniform_min);
@@ -285,6 +335,27 @@ bool try_upload_staging_async(void *d_dst, const void *h_src, std::size_t bytes)
 #else
   (void)d_dst;
   (void)h_src;
+  (void)bytes;
+  return false;
+#endif
+}
+
+bool try_download_staging_async(void *h_dst, const void *d_src, std::size_t bytes) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  if (bytes == 0 || h_dst == nullptr || d_src == nullptr || h_dst == d_src) {
+    return true;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  return m.backend->memcpy_d2h_async(h_dst, d_src, bytes);
+#else
+  (void)h_dst;
+  (void)d_src;
   (void)bytes;
   return false;
 #endif
@@ -1363,6 +1434,489 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
   (void)tiny_v;
   (void)huge_v;
   (void)out_dt;
+  return false;
+#endif
+}
+
+bool try_launch_part_adv_uniform_direct(Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy,
+                                        Real *vz, const Real *ax, const Real *ay, const Real *az,
+                                        const int *ptype, int lvl_begin, int n_lvl, int ndim,
+                                        int deleted_type, bool has_acc, bool comov, Real hdt,
+                                        Real pcoef, Coord c1, Coord c2) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || px == nullptr || vx == nullptr || ptype == nullptr ||
+      n_lvl <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_part_adv_uniform) {
+    return false;
+  }
+  const std::int32_t lb_i32 = static_cast<std::int32_t>(lvl_begin);
+  const std::int32_t nl_i32 = static_cast<std::int32_t>(n_lvl);
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(ndim);
+  const std::int32_t del_i32 = static_cast<std::int32_t>(deleted_type);
+  const std::int32_t ha_i32 = has_acc ? 1 : 0;
+  const std::int32_t cm_i32 = comov ? 1 : 0;
+  const std::uint32_t gx = static_cast<std::uint32_t>((n_lvl + 255) / 256);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(px),      enzo::graph::KernelArg::from(py),
+      enzo::graph::KernelArg::from(pz),      enzo::graph::KernelArg::from(vx),
+      enzo::graph::KernelArg::from(vy),      enzo::graph::KernelArg::from(vz),
+      enzo::graph::KernelArg::from(ax),      enzo::graph::KernelArg::from(ay),
+      enzo::graph::KernelArg::from(az),      enzo::graph::KernelArg::from(ptype),
+      enzo::graph::KernelArg::from(lb_i32),  enzo::graph::KernelArg::from(nl_i32),
+      enzo::graph::KernelArg::from(nd_i32),  enzo::graph::KernelArg::from(del_i32),
+      enzo::graph::KernelArg::from(ha_i32),  enzo::graph::KernelArg::from(cm_i32),
+      enzo::graph::KernelArg::from(hdt),     enzo::graph::KernelArg::from(pcoef),
+      enzo::graph::KernelArg::from(c1),      enzo::graph::KernelArg::from(c2),
+  };
+  if (!m.backend->launch_kernel(m.k_part_adv_uniform, enzo::graph::Dim3{gx, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 20u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.part_adv_direct;
+  return true;
+#else
+  (void)px;
+  (void)py;
+  (void)pz;
+  (void)vx;
+  (void)vy;
+  (void)vz;
+  (void)ax;
+  (void)ay;
+  (void)az;
+  (void)ptype;
+  (void)lvl_begin;
+  (void)n_lvl;
+  (void)ndim;
+  (void)deleted_type;
+  (void)has_acc;
+  (void)comov;
+  (void)hdt;
+  (void)pcoef;
+  (void)c1;
+  (void)c2;
+  return false;
+#endif
+}
+
+bool try_launch_part_adv_hetero_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                       Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy,
+                                       Real *vz, const Real *ax, const Real *ay, const Real *az,
+                                       const int *ptype, const int *pgidx,
+                                       const enzo::part_dev::AdvGridParamPOD *d_gp, int lvl_begin,
+                                       int n_lvl, int g_first, int num_lvl_grids, int ndim,
+                                       int deleted_type) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || px == nullptr || vx == nullptr || ptype == nullptr ||
+      pgidx == nullptr || d_gp == nullptr || n_lvl <= 0 || num_lvl_grids <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_part_adv_hetero) {
+    return false;
+  }
+  if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t lb_i32 = static_cast<std::int32_t>(lvl_begin);
+  const std::int32_t nl_i32 = static_cast<std::int32_t>(n_lvl);
+  const std::int32_t gf_i32 = static_cast<std::int32_t>(g_first);
+  const std::int32_t ng_i32 = static_cast<std::int32_t>(num_lvl_grids);
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(ndim);
+  const std::int32_t del_i32 = static_cast<std::int32_t>(deleted_type);
+  const std::uint32_t gx = static_cast<std::uint32_t>((n_lvl + 255) / 256);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(px),      enzo::graph::KernelArg::from(py),
+      enzo::graph::KernelArg::from(pz),      enzo::graph::KernelArg::from(vx),
+      enzo::graph::KernelArg::from(vy),      enzo::graph::KernelArg::from(vz),
+      enzo::graph::KernelArg::from(ax),      enzo::graph::KernelArg::from(ay),
+      enzo::graph::KernelArg::from(az),      enzo::graph::KernelArg::from(ptype),
+      enzo::graph::KernelArg::from(pgidx),   enzo::graph::KernelArg::from(d_gp),
+      enzo::graph::KernelArg::from(lb_i32),  enzo::graph::KernelArg::from(nl_i32),
+      enzo::graph::KernelArg::from(gf_i32),  enzo::graph::KernelArg::from(ng_i32),
+      enzo::graph::KernelArg::from(nd_i32),  enzo::graph::KernelArg::from(del_i32),
+  };
+  if (!m.backend->launch_kernel(m.k_part_adv_hetero, enzo::graph::Dim3{gx, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 18u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.part_adv_direct;
+  return true;
+#else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
+  (void)px;
+  (void)py;
+  (void)pz;
+  (void)vx;
+  (void)vy;
+  (void)vz;
+  (void)ax;
+  (void)ay;
+  (void)az;
+  (void)ptype;
+  (void)pgidx;
+  (void)d_gp;
+  (void)lvl_begin;
+  (void)n_lvl;
+  (void)g_first;
+  (void)num_lvl_grids;
+  (void)ndim;
+  (void)deleted_type;
+  return false;
+#endif
+}
+
+bool try_launch_part_acc_gather_direct(const enzo::part_dev::AccGatherGridDescPOD *h_gd,
+                                       int num_lvl_grids, const Coord *px, const Coord *py,
+                                       const Coord *pz, const Real *vx, const Real *vy,
+                                       const Real *vz, Real *pax, Real *pay, Real *paz,
+                                       const int *ptype, const int *pgidx, int lvl_begin,
+                                       int n_lvl, int g_first, int deleted_type, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || h_gd == nullptr || num_lvl_grids <= 0 || px == nullptr ||
+      vx == nullptr || pax == nullptr || ptype == nullptr || pgidx == nullptr || n_lvl <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_part_acc_gather) {
+    return false;
+  }
+  const std::size_t gd_bytes =
+      static_cast<std::size_t>(num_lvl_grids) * sizeof(enzo::part_dev::AccGatherGridDescPOD);
+  if (gd_bytes > m.acc_gd_bytes) {
+    // Sync before replacing persistent descriptor buffer in case an async gather is in flight.
+    if (m.d_acc_gd_buf != nullptr) {
+      m.backend->sync();
+      enzo::device_pool::free_device_slab(m.d_acc_gd_buf, m.acc_gd_bytes);
+      m.d_acc_gd_buf = nullptr;
+    }
+    if (m.h_acc_gd_buf != nullptr) {
+      enzo::device_pool::free_host_slab(m.h_acc_gd_buf, m.acc_gd_bytes);
+      m.h_acc_gd_buf = nullptr;
+    }
+    const std::size_t alloc_bytes = (gd_bytes + 4095u) & ~std::size_t(4095u);
+    m.h_acc_gd_buf = enzo::device_pool::alloc_host_slab(alloc_bytes);
+    m.d_acc_gd_buf = enzo::device_pool::alloc_device_slab(alloc_bytes);
+    if (m.h_acc_gd_buf == nullptr || m.d_acc_gd_buf == nullptr) {
+      if (m.d_acc_gd_buf != nullptr) {
+        enzo::device_pool::free_device_slab(m.d_acc_gd_buf, alloc_bytes);
+        m.d_acc_gd_buf = nullptr;
+      }
+      if (m.h_acc_gd_buf != nullptr) {
+        enzo::device_pool::free_host_slab(m.h_acc_gd_buf, alloc_bytes);
+        m.h_acc_gd_buf = nullptr;
+      }
+      m.acc_gd_bytes = 0;
+      return false;
+    }
+    m.acc_gd_bytes = alloc_bytes;
+  }
+  std::memcpy(m.h_acc_gd_buf, h_gd, gd_bytes);
+  if (enzo::target::unified_memory_compiled()) {
+    std::memcpy(m.d_acc_gd_buf, m.h_acc_gd_buf, gd_bytes);
+  } else if (!m.backend->memcpy_h2d_async(m.d_acc_gd_buf, m.h_acc_gd_buf, gd_bytes)) {
+    return false;
+  }
+  const auto *d_gd = static_cast<const enzo::part_dev::AccGatherGridDescPOD *>(m.d_acc_gd_buf);
+  const std::int32_t lb_i32 = static_cast<std::int32_t>(lvl_begin);
+  const std::int32_t nl_i32 = static_cast<std::int32_t>(n_lvl);
+  const std::int32_t gf_i32 = static_cast<std::int32_t>(g_first);
+  const std::int32_t ng_i32 = static_cast<std::int32_t>(num_lvl_grids);
+  const std::int32_t del_i32 = static_cast<std::int32_t>(deleted_type);
+  const std::uint32_t gx = static_cast<std::uint32_t>((n_lvl + 255) / 256);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(px),      enzo::graph::KernelArg::from(py),
+      enzo::graph::KernelArg::from(pz),      enzo::graph::KernelArg::from(vx),
+      enzo::graph::KernelArg::from(vy),      enzo::graph::KernelArg::from(vz),
+      enzo::graph::KernelArg::from(pax),     enzo::graph::KernelArg::from(pay),
+      enzo::graph::KernelArg::from(paz),     enzo::graph::KernelArg::from(ptype),
+      enzo::graph::KernelArg::from(pgidx),   enzo::graph::KernelArg::from(d_gd),
+      enzo::graph::KernelArg::from(lb_i32),  enzo::graph::KernelArg::from(nl_i32),
+      enzo::graph::KernelArg::from(gf_i32),  enzo::graph::KernelArg::from(ng_i32),
+      enzo::graph::KernelArg::from(del_i32),
+  };
+  if (!m.backend->launch_kernel(m.k_part_acc_gather, enzo::graph::Dim3{gx, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 17u)) {
+    return false;
+  }
+  if (do_sync && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.part_acc_direct;
+  return true;
+#else
+  (void)h_gd;
+  (void)num_lvl_grids;
+  (void)px;
+  (void)py;
+  (void)pz;
+  (void)vx;
+  (void)vy;
+  (void)vz;
+  (void)pax;
+  (void)pay;
+  (void)paz;
+  (void)ptype;
+  (void)pgidx;
+  (void)lvl_begin;
+  (void)n_lvl;
+  (void)g_first;
+  (void)deleted_type;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_part_zero_gmfp_direct(const enzo::part_dev::ZeroGmfpDescPOD *d_zd,
+                                      const std::int32_t *d_toffs, std::int32_t n_descs,
+                                      std::int32_t total_tiles, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || d_zd == nullptr || d_toffs == nullptr || n_descs <= 0 ||
+      total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_part_zero_gmfp) {
+    return false;
+  }
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_zd),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(n_descs),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(m.k_part_zero_gmfp,
+                                enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (do_sync && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.part_zero_direct;
+  return true;
+#else
+  (void)d_zd;
+  (void)d_toffs;
+  (void)n_descs;
+  (void)total_tiles;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_part_dep_rank_direct(void *d_sd_dst, const void *h_sd_src, std::size_t h2d_bytes,
+                                     const Coord *px, const Coord *py, const Coord *pz,
+                                     const Real *vx, const Real *vy, const Real *vz, const Real *pm,
+                                     const int *ptype, const int *pgidx,
+                                     const enzo::part_dev::DepSourceGridDescPOD *d_sd, int p_begin,
+                                     int n_dep_particles, int g_first, int num_src_grids,
+                                     int deleted_type, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || px == nullptr || pm == nullptr || ptype == nullptr ||
+      pgidx == nullptr || d_sd == nullptr || n_dep_particles <= 0 || num_src_grids <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_part_dep_rank) {
+    return false;
+  }
+  if (h2d_bytes > 0 && d_sd_dst != nullptr && h_sd_src != nullptr && d_sd_dst != h_sd_src) {
+    if (!m.backend->memcpy_h2d_async(d_sd_dst, h_sd_src, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t pb_i32 = static_cast<std::int32_t>(p_begin);
+  const std::int32_t np_i32 = static_cast<std::int32_t>(n_dep_particles);
+  const std::int32_t gf_i32 = static_cast<std::int32_t>(g_first);
+  const std::int32_t ns_i32 = static_cast<std::int32_t>(num_src_grids);
+  const std::int32_t del_i32 = static_cast<std::int32_t>(deleted_type);
+  const std::uint32_t gx = static_cast<std::uint32_t>((n_dep_particles + 255) / 256);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(px),     enzo::graph::KernelArg::from(py),
+      enzo::graph::KernelArg::from(pz),     enzo::graph::KernelArg::from(vx),
+      enzo::graph::KernelArg::from(vy),     enzo::graph::KernelArg::from(vz),
+      enzo::graph::KernelArg::from(pm),     enzo::graph::KernelArg::from(ptype),
+      enzo::graph::KernelArg::from(pgidx),  enzo::graph::KernelArg::from(d_sd),
+      enzo::graph::KernelArg::from(pb_i32), enzo::graph::KernelArg::from(np_i32),
+      enzo::graph::KernelArg::from(gf_i32), enzo::graph::KernelArg::from(ns_i32),
+      enzo::graph::KernelArg::from(del_i32),
+  };
+  if (!m.backend->launch_kernel(m.k_part_dep_rank, enzo::graph::Dim3{gx, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 15u)) {
+    return false;
+  }
+  if (do_sync && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.part_dep_direct;
+  return true;
+#else
+  (void)d_sd_dst;
+  (void)h_sd_src;
+  (void)h2d_bytes;
+  (void)px;
+  (void)py;
+  (void)pz;
+  (void)vx;
+  (void)vy;
+  (void)vz;
+  (void)pm;
+  (void)ptype;
+  (void)pgidx;
+  (void)d_sd;
+  (void)p_begin;
+  (void)n_dep_particles;
+  (void)g_first;
+  (void)num_src_grids;
+  (void)deleted_type;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
+                                         const enzo::part_dev::StarFilterTilePOD *d_tiles,
+                                         std::size_t ntiles,
+                                         const enzo::part_dev::StarCandidateBatchGridPOD *d_grids,
+                                         const enzo::part_dev::SubgridBoxPOD *d_subs,
+                                         std::uint8_t *d_flags, std::uint8_t *h_flags_out,
+                                         std::size_t n_flags) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || d_tiles == nullptr || ntiles == 0 || d_grids == nullptr ||
+      d_subs == nullptr || d_flags == nullptr || h_flags_out == nullptr || n_flags == 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_star_filter_batch) {
+    return false;
+  }
+  if (h2d_bytes > 0 && d_pack != nullptr && h_pack != nullptr && d_pack != h_pack) {
+    if (!m.backend->memcpy_h2d_async(d_pack, h_pack, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t nt_i32 = static_cast<std::int32_t>(ntiles);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_tiles),
+      enzo::graph::KernelArg::from(nt_i32),
+      enzo::graph::KernelArg::from(d_grids),
+      enzo::graph::KernelArg::from(d_subs),
+      enzo::graph::KernelArg::from(d_flags),
+  };
+  if (!m.backend->launch_kernel(m.k_star_filter_batch,
+                                enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles), 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+    return false;
+  }
+  if (h_flags_out != d_flags) {
+    if (!m.backend->memcpy_d2h_async(h_flags_out, d_flags, n_flags)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.star_flt_direct;
+  return true;
+#else
+  (void)d_pack;
+  (void)h_pack;
+  (void)h2d_bytes;
+  (void)d_tiles;
+  (void)ntiles;
+  (void)d_grids;
+  (void)d_subs;
+  (void)d_flags;
+  (void)h_flags_out;
+  (void)n_flags;
+  return false;
+#endif
+}
+
+bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots_src,
+                                          std::size_t idx_bytes, int num_slots, int nattr,
+                                          const Coord *px, const Coord *py, const Coord *pz,
+                                          const Real *vx, const Real *vy, const Real *vz,
+                                          const Real *d_mass, const Real *a0, const Real *a1,
+                                          const Real *a2, enzo::part_dev::SpecialStarStatePOD *d_out,
+                                          enzo::part_dev::SpecialStarStatePOD *h_out_stage,
+                                          std::size_t out_bytes) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || d_slots_dst == nullptr || h_slots_src == nullptr ||
+      d_out == nullptr || h_out_stage == nullptr || num_slots <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_star_gather_states) {
+    return false;
+  }
+  if (idx_bytes > 0 && d_slots_dst != h_slots_src) {
+    if (!m.backend->memcpy_h2d_async(d_slots_dst, h_slots_src, idx_bytes)) {
+      return false;
+    }
+  }
+  const auto *d_slots = static_cast<const int *>(d_slots_dst);
+  const std::int32_t ns_i32 = static_cast<std::int32_t>(num_slots);
+  const std::int32_t na_i32 = static_cast<std::int32_t>(nattr);
+  const std::uint32_t gx = static_cast<std::uint32_t>((num_slots + 127) / 128);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_slots), enzo::graph::KernelArg::from(ns_i32),
+      enzo::graph::KernelArg::from(na_i32),  enzo::graph::KernelArg::from(px),
+      enzo::graph::KernelArg::from(py),      enzo::graph::KernelArg::from(pz),
+      enzo::graph::KernelArg::from(vx),      enzo::graph::KernelArg::from(vy),
+      enzo::graph::KernelArg::from(vz),      enzo::graph::KernelArg::from(d_mass),
+      enzo::graph::KernelArg::from(a0),      enzo::graph::KernelArg::from(a1),
+      enzo::graph::KernelArg::from(a2),      enzo::graph::KernelArg::from(d_out),
+  };
+  if (!m.backend->launch_kernel(m.k_star_gather_states, enzo::graph::Dim3{gx, 1u, 1u},
+                                enzo::graph::Dim3{128u, 1u, 1u}, 0u, args, 14u)) {
+    return false;
+  }
+  if (out_bytes > 0 && static_cast<void *>(h_out_stage) != static_cast<void *>(d_out)) {
+    if (!m.backend->memcpy_d2h_async(h_out_stage, d_out, out_bytes)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.star_gth_direct;
+  return true;
+#else
+  (void)d_slots_dst;
+  (void)h_slots_src;
+  (void)idx_bytes;
+  (void)num_slots;
+  (void)nattr;
+  (void)px;
+  (void)py;
+  (void)pz;
+  (void)vx;
+  (void)vy;
+  (void)vz;
+  (void)d_mass;
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  (void)d_out;
+  (void)h_out_stage;
+  (void)out_bytes;
   return false;
 #endif
 }

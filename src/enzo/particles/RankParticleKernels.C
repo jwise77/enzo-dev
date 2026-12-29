@@ -88,42 +88,12 @@ namespace {
 // Host/device target region: POD descriptors and inline scalar particle kernels (no allocations).
 ENZO_BEGIN_DECLARE_TARGET
 
-struct AdvGridParamPOD {
-  FLOAT coef1;
-  FLOAT coef2;
-  Real half_dt;
-  Real pos_coef;
-  std::uint8_t has_accel;
-  std::uint8_t comoving;
-  std::uint8_t valid;
-  std::uint8_t pad;
-};
-
-struct DepSourceGridDescPOD {
-  Real *d_field;
-  enzo::cic::DepositParams dp;
-};
-
-struct ZeroGmfpDescPOD {
-  Real *ptr;
-  int n_elems;
-};
-
-struct AccGatherGridDescPOD {
-  const Real *ax_f;
-  const Real *ay_f;
-  const Real *az_f;
-  FLOAT le0;
-  FLOAT le1;
-  FLOAT le2;
-  FLOAT inv_dx;
-  Real half_coef;
-  int dim0;
-  int dim1;
-  int dim2;
-  int rank;
-  int valid;
-};
+using AdvGridParamPOD = enzo::part_dev::AdvGridParamPOD;
+using DepSourceGridDescPOD = enzo::part_dev::DepSourceGridDescPOD;
+using ZeroGmfpDescPOD = enzo::part_dev::ZeroGmfpDescPOD;
+using AccGatherGridDescPOD = enzo::part_dev::AccGatherGridDescPOD;
+using enzo::part_dev::advance_particle_kdk_nd;
+using enzo::part_dev::gather_cic_nd_vec;
 
 struct PmffRankGridDescPOD {
   Real *d_pmff;
@@ -141,88 +111,6 @@ struct CflGridWidthPOD {
   Real dc2;
   int valid;
 };
-
-// Performs a single-particle kick-drift-kick update across `rank` axes (1..3) in place.
-// Positions `px/py/pz` are in code coordinates, velocities `vx/vy/vz` in code/peculiar units,
-// and `ax/ay/az` in velocity-per-time units. Comoving runs apply centered Hubble-drag factors
-// `coef1`/`coef2` with `half_dt = 0.5*dt` and `pos_coef = dt/a`; safe for host and GPU targets.
-inline void advance_particle_kdk_nd(Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy, Real *vz,
-                                    const Real *ax, const Real *ay, const Real *az, int p, int rank,
-                                    bool has_accel, bool comoving, Real half_dt, Real pos_coef,
-                                    FLOAT coef1, FLOAT coef2) noexcept {
-  auto step_axis = [&](Coord &pos, Real &vel, Real acc) noexcept {
-    if (!has_accel) {
-      pos += vel * pos_coef;
-      return;
-    }
-    if (comoving) {
-      const Real v_half = static_cast<Real>((coef1 * vel + acc * half_dt) * coef2);
-      pos += v_half * pos_coef;
-      vel = static_cast<Real>((coef1 * v_half + acc * half_dt) * coef2);
-    } else {
-      const Real v_half = vel + acc * half_dt;
-      pos += v_half * pos_coef;
-      vel = v_half + acc * half_dt;
-    }
-  };
-
-  step_axis(px[p], vx[p], (has_accel && ax != nullptr) ? ax[p] : Real(0));
-  if (rank > 1 && py != nullptr && vy != nullptr) {
-    step_axis(py[p], vy[p], (has_accel && ay != nullptr) ? ay[p] : Real(0));
-  }
-  if (rank > 2 && pz != nullptr && vz != nullptr) {
-    step_axis(pz[p], vz[p], (has_accel && az != nullptr) ? az[p] : Real(0));
-  }
-}
-
-// Interpolates grid accelerations (`gd.ax_f/ay_f/az_f`) to a particle via CIC at time-centered
-// position `pos + half_coef * vel`. `gd.le*` are cell left-edge origins, `gd.inv_dx` is
-// `1 / GravitatingMassFieldCellSize`, and `gd.half_coef` is `(0.5 * dt) / a_half`.
-// Delegates 3D to `gather_cic_3d_vec3` and handles 1D/2D inline; safe for host and GPU targets.
-inline void gather_cic_nd_vec(Coord px, Coord py, Coord pz, Real vx, Real vy, Real vz,
-                              const AccGatherGridDescPOD &gd, Real *pax, Real *pay, Real *paz,
-                              int p) noexcept {
-  if (gd.rank == 3) {
-    enzo::cic::gather_cic_3d_vec3(px, py, pz, vx, vy, vz, gd.half_coef, gd.le0, gd.le1, gd.le2,
-                                  gd.inv_dx, gd.dim0, gd.dim1, gd.dim2, gd.ax_f, gd.ay_f, gd.az_f,
-                                  pax[p], pay[p], paz[p]);
-    return;
-  }
-
-  const FLOAT half = FLOAT(0.5001);
-  const FLOAT edge0 = FLOAT(gd.dim0) - half;
-  const FLOAT xp = enzo::min(
-      enzo::max((px + static_cast<FLOAT>(gd.half_coef * vx) - gd.le0) * gd.inv_dx, half), edge0);
-  int i1 = 0;
-  Real dx = Real(1.0);
-  enzo::cic::cic_index_and_weight(xp, FLOAT(0.5), FLOAT(1.0), gd.dim0, i1, dx);
-  const Real om_dx = Real(1.0) - dx;
-  const int i_step = (gd.dim0 > 1) ? 1 : 0;
-
-  if (gd.rank == 1) {
-    pax[p] = gd.ax_f[i1] * dx + gd.ax_f[i1 + i_step] * om_dx;
-    return;
-  }
-
-  // 2D bilinear gather; clamp fractional y and guard degenerate width-1 axes via j_step.
-  const FLOAT edge1 = FLOAT(gd.dim1) - half;
-  const FLOAT yp = enzo::min(
-      enzo::max((py + static_cast<FLOAT>(gd.half_coef * vy) - gd.le1) * gd.inv_dx, half), edge1);
-  int j1 = 0;
-  Real dy = Real(1.0);
-  enzo::cic::cic_index_and_weight(yp, FLOAT(0.5), FLOAT(1.0), gd.dim1, j1, dy);
-  const Real om_dy = Real(1.0) - dy;
-  const int j_step = (gd.dim1 > 1) ? gd.dim0 : 0;
-  const int c00 = j1 * gd.dim0 + i1;
-  const int c01 = c00 + j_step;
-
-  pax[p] = (gd.ax_f[c00] * dx + gd.ax_f[c00 + i_step] * om_dx) * dy +
-           (gd.ax_f[c01] * dx + gd.ax_f[c01 + i_step] * om_dx) * om_dy;
-  if (pay != nullptr && gd.ay_f != nullptr) {
-    pay[p] = (gd.ay_f[c00] * dx + gd.ay_f[c00 + i_step] * om_dx) * dy +
-             (gd.ay_f[c01] * dx + gd.ay_f[c01 + i_step] * om_dx) * om_dy;
-  }
-}
 
 // Returns minimum per-axis cell-crossing time `dc_d / max(|v_d|, tiny_v)` over `ndim` axes.
 // `dc0/dc1/dc2` are proper cell widths (`dx * a_exp`) matching particle velocities; caller
@@ -362,11 +250,17 @@ void collect_subtree_levels(HierarchyEntry *node, int cur_lvl,
 }
 
 // Zeroes all target GMFP slabs described in pre-staged VRAM descriptors with 0 bytes H2D.
-void launch_zero_gmfp_dev(const ZeroGmfpDescPOD *d_zd, const std::int32_t *d_toffs,
-                          std::int32_t n_descs, std::int32_t total_tiles) {
+bool launch_zero_gmfp_dev(const ZeroGmfpDescPOD *d_zd, const std::int32_t *d_toffs,
+                          std::int32_t n_descs, std::int32_t total_tiles, bool do_sync = true) {
   if (n_descs <= 0 || total_tiles <= 0 || d_zd == nullptr || d_toffs == nullptr) {
-    return;
+    return false;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_part_zero_gmfp_direct(d_zd, d_toffs, n_descs, total_tiles,
+                                                           do_sync)) {
+    return true;
+  }
+#endif
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_toffs, n_descs, total_tiles, [d_zd](std::int32_t di, std::int32_t idx_i32) noexcept {
         const ZeroGmfpDescPOD zd = d_zd[di];
@@ -375,13 +269,22 @@ void launch_zero_gmfp_dev(const ZeroGmfpDescPOD *d_zd, const std::int32_t *d_tof
           zd.ptr[idx] = Real(0.0);
         }
       });
+  return false;
 }
 
 // Single-source GPU flat rank-slice atomic CIC/NGP deposit kernel.
 void launch_dep_rank_particles_gpu(RankParticleStore &store, int level, int p_begin,
                                    int n_dep_particles, int g_first, int num_src_grids,
-                                   const DepSourceGridDescPOD *d_sd) {
+                                   const DepSourceGridDescPOD *d_sd, void *d_sd_h2d_dst = nullptr,
+                                   const void *h_sd_h2d_src = nullptr,
+                                   std::size_t sd_h2d_bytes = 0,
+                                   bool zero_pending_stream = false) {
   if (n_dep_particles <= 0 || num_src_grids <= 0 || d_sd == nullptr) {
+#if defined(ENZO_GPU_GRAPHS)
+    if (zero_pending_stream) {
+      enzo::sbc::runtime::sync_direct_stream();
+    }
+#endif
     return;
   }
   const int ndim = store.rank_ndim();
@@ -396,6 +299,28 @@ void launch_dep_rank_particles_gpu(RankParticleStore &store, int level, int p_be
   const Real *pm = dv.mass;
   const int *ptype = dv.type;
   const int *pgidx = dv.local_grid_idx;
+
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_part_dep_rank_direct(
+          d_sd_h2d_dst, h_sd_h2d_src, sd_h2d_bytes, px, py, pz, vx, vy, vz, pm, ptype, pgidx, d_sd,
+          p_begin, n_dep_particles, g_first, num_src_grids, kDeletedParticleType, true)) {
+    return;
+  }
+  if (zero_pending_stream) {
+    enzo::sbc::runtime::sync_direct_stream();
+  }
+#else
+  (void)zero_pending_stream;
+#endif
+  if (sd_h2d_bytes > 0 && d_sd_h2d_dst != nullptr && h_sd_h2d_src != nullptr &&
+      d_sd_h2d_dst != h_sd_h2d_src) {
+    if (enzo::target::unified_memory_compiled()) {
+      std::memcpy(d_sd_h2d_dst, h_sd_h2d_src, sd_h2d_bytes);
+    } else {
+      enzo::device_pool::memcpy_h2d(d_sd_h2d_dst, h_sd_h2d_src, sd_h2d_bytes, level,
+                                    enzo::target::FieldGroupIndex::kGravMassParticles);
+    }
+  }
 
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = true;
@@ -751,6 +676,13 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
     const Real pcoef = uniform_prm.pos_coef;
     const FLOAT c1 = uniform_prm.coef1;
     const FLOAT c2 = uniform_prm.coef2;
+#if defined(ENZO_GPU_GRAPHS)
+    if (use_gpu && enzo::sbc::runtime::try_launch_part_adv_uniform_direct(
+                       px, py, pz, vx, vy, vz, ax, ay, az, ptype, lvl_begin, n_lvl, ndim,
+                       kDeletedParticleType, has_acc, comov, hdt, pcoef, c1, c2)) {
+      return true;
+    }
+#endif
     enzo::exec::parallel_for_1d(n_lvl, pol, [=](int i) {
       const int p = lvl_begin + i;
       if (ptype[p] == kDeletedParticleType) {
@@ -768,8 +700,16 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
       const auto s_gp = pack.reserve<AdvGridParamPOD>(gp_cnt);
       pack.allocate();
       pack.copy_in(s_gp, gparams, gp_cnt);
-      pack.upload(level, enzo::target::FieldGroupIndex::kParticles);
       gp_ptr = pack.device_ptr(s_gp);
+#if defined(ENZO_GPU_GRAPHS)
+      if (enzo::sbc::runtime::try_launch_part_adv_hetero_direct(
+              pack.device_base(), pack.host_base(), pack.total_bytes(), px, py, pz, vx, vy, vz, ax,
+              ay, az, ptype, pgidx, gp_ptr, lvl_begin, n_lvl, g_first, num_lvl_grids, ndim,
+              kDeletedParticleType)) {
+        return true;
+      }
+#endif
+      pack.upload(level, enzo::target::FieldGroupIndex::kParticles);
     }
     enzo::exec::parallel_for_1d(n_lvl, pol, [=](int i) {
       const int p = lvl_begin + i;
@@ -906,12 +846,14 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           Grids[StartGrid + i]->GridData->RequireOnDevice(
               enzo::target::kGravMassParticles, enzo::target::AccessMode::kWriteOverwrite);
         }
-        launch_zero_gmfp_dev(c.d_zd, c.d_ztoffs, c.n_zero_descs, c.zero_total_tiles);
         const int p_begin = RankParticleKernelsAccess::level_begin(store_fast, level);
         const int p_end = store_fast.num_particles();
         const int n_dep_particles = std::max(0, p_end - p_begin);
         const int num_src_grids = std::max(0, fast_g_total - fast_g_first);
-        if (n_dep_particles > 0 && num_src_grids > 0 && c.d_sd_slab != nullptr) {
+        const bool will_dep = (n_dep_particles > 0 && num_src_grids > 0 && c.d_sd_slab != nullptr);
+        const bool zero_async = launch_zero_gmfp_dev(c.d_zd, c.d_ztoffs, c.n_zero_descs,
+                                                     c.zero_total_tiles, !will_dep);
+        if (will_dep) {
           bool any_changed = false;
           for (const DepActiveSrcEntry &e : c.active_entries) {
             const FLOAT time_mid = (EvaluateTime < FLOAT(0))
@@ -924,17 +866,11 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
               any_changed = true;
             }
           }
-          if (any_changed) {
-            if (enzo::target::unified_memory_compiled()) {
-              std::memcpy(c.d_sd_slab, c.h_descs.data(), c.sd_slab_bytes);
-            } else {
-              enzo::device_pool::memcpy_h2d(c.d_sd_slab, c.h_descs.data(), c.sd_slab_bytes, level,
-                                            enzo::target::FieldGroupIndex::kGravMassParticles);
-            }
-          }
-          launch_dep_rank_particles_gpu(store_fast, level, p_begin, n_dep_particles, fast_g_first,
-                                        num_src_grids,
-                                        static_cast<const DepSourceGridDescPOD *>(c.d_sd_slab));
+          launch_dep_rank_particles_gpu(
+              store_fast, level, p_begin, n_dep_particles, fast_g_first, num_src_grids,
+              static_cast<const DepSourceGridDescPOD *>(c.d_sd_slab),
+              any_changed ? c.d_sd_slab : nullptr, any_changed ? c.h_descs.data() : nullptr,
+              any_changed ? c.sd_slab_bytes : 0u, zero_async);
         }
         return true;
       }
@@ -1510,9 +1446,9 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       const auto s_sd = pack.reserve<DepSourceGridDescPOD>(sd_cnt);
       pack.allocate();
       pack.copy_in(s_sd, src_descs, sd_cnt);
-      pack.upload(level, enzo::target::FieldGroupIndex::kGravMassParticles);
       launch_dep_rank_particles_gpu(store, level, p_begin, n_dep_particles, g_first, num_src_grids,
-                                    pack.device_ptr(s_sd));
+                                    pack.device_ptr(s_sd), pack.device_base(), pack.host_base(),
+                                    pack.total_bytes(), false);
     } else {
       // Step 5b: Host flat rank-slice deposit (OpenMP atomic when >= 1024 particles).
       store.require_on_host(level, enzo::target::AccessMode::kReadOnly);
@@ -1840,7 +1776,11 @@ bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int Number
 // MPI / OpenMP / GPU Residency & Invariants:
 //   Local rank-only operation (no MPI collectives). Returns `false` if any precondition fails.
 bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfGrids, int level,
-                                               int DiffType) {
+                                               int DiffType, bool do_sync,
+                                               bool *used_direct_stream_out) {
+  if (used_direct_stream_out != nullptr) {
+    *used_direct_stream_out = false;
+  }
   if (!CanInterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level, DiffType)) {
     return false;
   }
@@ -1986,6 +1926,21 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     Real *paz = (ndim > 2) ? dv.acc[2] : nullptr;
     const int *ptype = dv.type;
     const int *pgidx = dv.local_grid_idx;
+
+#if defined(ENZO_GPU_GRAPHS)
+    if (enzo::sbc::runtime::try_launch_part_acc_gather_direct(
+            gdescs, num_lvl_grids, px, py, pz, vx, vy, vz, pax, pay, paz, ptype, pgidx, lvl_begin,
+            n_lvl, g_first, kDeletedParticleType, do_sync)) {
+      if (used_direct_stream_out != nullptr) {
+        *used_direct_stream_out = true;
+      }
+      store.mark_accel_level_device_dirty(level);
+      return true;
+    }
+    enzo::sbc::runtime::sync_direct_stream();
+#else
+    (void)do_sync;
+#endif
 
     const std::size_t gd_cnt = static_cast<std::size_t>(num_lvl_grids);
     enzo::staging::StagingPack pack;

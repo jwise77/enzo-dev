@@ -24,6 +24,7 @@
 #include "PotentialBatchTypes.h"
 #include "graph/CflDeviceKernels.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
@@ -40,6 +41,9 @@ enzo::graph::GpuGraphBackend *backend_if_ready() noexcept;
 // Returns true iff the upload was enqueued asynchronously (caller must either execute
 // a synchronizing direct launch or call `sync_direct_stream()` before using OpenMP/host).
 bool try_upload_staging_async(void *d_dst, const void *h_src, std::size_t bytes);
+
+// Enqueues an asynchronous D2H staging download on the direct-launch driver stream.
+bool try_download_staging_async(void *h_dst, const void *d_src, std::size_t bytes);
 
 // Synchronizes the direct-launch driver stream (no-op if backend is inactive).
 bool sync_direct_stream();
@@ -174,6 +178,65 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
                                             const int *ptype, int lvl_begin, int n_lvl, int ndim,
                                             int deleted_type, Real dc0, Real dc1, Real dc2,
                                             Real tiny_v, Real huge_v, Real &out_dt);
+
+// Direct stream-ordered uniform KDK rank-particle advance (+ `sync()`).
+bool try_launch_part_adv_uniform_direct(Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy,
+                                        Real *vz, const Real *ax, const Real *ay, const Real *az,
+                                        const int *ptype, int lvl_begin, int n_lvl, int ndim,
+                                        int deleted_type, bool has_acc, bool comov, Real hdt,
+                                        Real pcoef, Coord c1, Coord c2);
+
+// Direct stream-ordered heterogeneous KDK rank-particle advance (optional async H2D + `sync()`).
+bool try_launch_part_adv_hetero_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                       Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy,
+                                       Real *vz, const Real *ax, const Real *ay, const Real *az,
+                                       const int *ptype, const int *pgidx,
+                                       const enzo::part_dev::AdvGridParamPOD *d_gp, int lvl_begin,
+                                       int n_lvl, int g_first, int num_lvl_grids, int ndim,
+                                       int deleted_type);
+
+// Direct stream-ordered CIC particle acceleration gather with persistent runtime descriptor
+// staging (safe with `do_sync = false` for chaining between `grav_pot_grad` and `grav_rad_pres`).
+bool try_launch_part_acc_gather_direct(const enzo::part_dev::AccGatherGridDescPOD *h_gd,
+                                       int num_lvl_grids, const Coord *px, const Coord *py,
+                                       const Coord *pz, const Real *vx, const Real *vy,
+                                       const Real *vz, Real *pax, Real *pay, Real *paz,
+                                       const int *ptype, const int *pgidx, int lvl_begin,
+                                       int n_lvl, int g_first, int deleted_type,
+                                       bool do_sync = true);
+
+// Direct stream-ordered GMFP zeroing for cached deposit targets (optional `sync()`).
+bool try_launch_part_zero_gmfp_direct(const enzo::part_dev::ZeroGmfpDescPOD *d_zd,
+                                      const std::int32_t *d_toffs, std::int32_t n_descs,
+                                      std::int32_t total_tiles, bool do_sync = true);
+
+// Direct stream-ordered flat rank-slice atomic CIC/NGP particle deposit (optional async H2D + sync).
+bool try_launch_part_dep_rank_direct(void *d_sd_dst, const void *h_sd_src, std::size_t h2d_bytes,
+                                     const Coord *px, const Coord *py, const Coord *pz,
+                                     const Real *vx, const Real *vy, const Real *vz, const Real *pm,
+                                     const int *ptype, const int *pgidx,
+                                     const enzo::part_dev::DepSourceGridDescPOD *d_sd, int p_begin,
+                                     int n_dep_particles, int g_first, int num_src_grids,
+                                     int deleted_type, bool do_sync = true);
+
+// Direct stream-ordered batched star-candidate pre-filter (async H2D + launch + async D2H + sync).
+bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
+                                         const enzo::part_dev::StarFilterTilePOD *d_tiles,
+                                         std::size_t ntiles,
+                                         const enzo::part_dev::StarCandidateBatchGridPOD *d_grids,
+                                         const enzo::part_dev::SubgridBoxPOD *d_subs,
+                                         std::uint8_t *d_flags, std::uint8_t *h_flags_out,
+                                         std::size_t n_flags);
+
+// Direct stream-ordered special star SoA gather (async H2D + launch + async D2H + single sync).
+bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots_src,
+                                          std::size_t idx_bytes, int num_slots, int nattr,
+                                          const Coord *px, const Coord *py, const Coord *pz,
+                                          const Real *vx, const Real *vy, const Real *vz,
+                                          const Real *d_mass, const Real *a0, const Real *a1,
+                                          const Real *a2, enzo::part_dev::SpecialStarStatePOD *d_out,
+                                          enzo::part_dev::SpecialStarStatePOD *h_out_stage,
+                                          std::size_t out_bytes);
 
 }  // namespace enzo::sbc::runtime
 

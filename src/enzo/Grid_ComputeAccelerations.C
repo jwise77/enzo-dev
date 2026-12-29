@@ -276,13 +276,14 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
           std::int32_t pt_tiles, Real a_scale, bool run_parts, const GravRadPresGridDesc *d_rg,
           const std::int32_t *d_rt, std::size_t n_rg, std::int32_t rt_tiles) -> bool {
     bool pending_graph_stream = false;
+    const bool has_rp = (n_rg > 0 && rt_tiles > 0);
     if (n_pg > 0 && pt_tiles > 0) {
       bool launched = false;
 #if defined(ENZO_GPU_GRAPHS)
-      const bool chain_rp = (!run_parts && n_rg > 0 && rt_tiles > 0);
-      launched = enzo::sbc::runtime::try_launch_grav_pot_grad_direct(d_pg, d_pt, n_pg, pt_tiles,
-                                                                     a_scale, !chain_rp);
-      if (launched && chain_rp) {
+      const bool chain_after_pot = (run_parts || has_rp);
+      launched = enzo::sbc::runtime::try_launch_grav_pot_grad_direct(
+          d_pg, d_pt, n_pg, pt_tiles, a_scale, !chain_after_pot);
+      if (launched && chain_after_pot) {
         pending_graph_stream = true;
       }
 #endif
@@ -295,12 +296,30 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       }
     }
     if (run_parts) {
-      if (!enzo::particles::InterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level,
-                                                                      DIFFERENCE_TYPE_NORMAL)) {
+      bool part_direct = false;
+      const bool sync_part = !has_rp;
+      if (!enzo::particles::InterpolateRankParticleAccelerationsLevel(
+              Grids, NumberOfGrids, level, DIFFERENCE_TYPE_NORMAL, sync_part, &part_direct)) {
+#if defined(ENZO_GPU_GRAPHS)
+        if (pending_graph_stream) {
+          enzo::sbc::runtime::sync_direct_stream();
+        }
+#endif
         return false;
       }
+      if (part_direct) {
+        pending_graph_stream = !sync_part;
+      } else if (pending_graph_stream) {
+        // Fallback or zero-particle early return: ensure pot_grad completed if not synced yet.
+#if defined(ENZO_GPU_GRAPHS)
+        if (!has_rp) {
+          enzo::sbc::runtime::sync_direct_stream();
+          pending_graph_stream = false;
+        }
+#endif
+      }
     }
-    if (n_rg > 0 && rt_tiles > 0) {
+    if (has_rp) {
       bool launched = false;
 #if defined(ENZO_GPU_GRAPHS)
       launched =
@@ -308,9 +327,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       if (launched) {
         pending_graph_stream = false;
       } else if (pending_graph_stream) {
-        if (auto *gbe = enzo::sbc::runtime::backend_if_ready()) {
-          gbe->sync();
-        }
+        enzo::sbc::runtime::sync_direct_stream();
         pending_graph_stream = false;
       }
 #endif
@@ -323,9 +340,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     }
 #if defined(ENZO_GPU_GRAPHS)
     if (pending_graph_stream) {
-      if (auto *gbe = enzo::sbc::runtime::backend_if_ready()) {
-        gbe->sync();
-      }
+      enzo::sbc::runtime::sync_direct_stream();
     }
 #endif
     return true;

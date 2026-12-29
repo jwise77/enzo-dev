@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "EnzoTarget.h"
+#include "graph/ParticleStarDeviceKernels.h"
 #include "macros_and_parameters.h"
 
 class grid;
@@ -125,14 +126,7 @@ struct RankParticleSoAView {
   int num_attrs;
 };
 
-struct SpecialStarStatePOD {
-  Coord pos[3];
-  Real vel[3];
-  Real mass;
-  Real attr[3];
-  int num_attrs;
-  int valid;
-};
+using SpecialStarStatePOD = enzo::part_dev::SpecialStarStatePOD;
 
 // Device scatter, gather & append-splice kernel entry points implemented in RankParticleDeviceOps.C.
 void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int num_patches,

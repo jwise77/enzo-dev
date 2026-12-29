@@ -57,7 +57,8 @@ bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int Number
                                                   int DiffType = 0);
 
 bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfGrids, int level,
-                                               int DiffType = 0);
+                                               int DiffType = 0, bool do_sync = true,
+                                               bool *used_direct_stream_out = nullptr);
 
 bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int level,
                                       int ParticleMassMethod, int MustRefineMethod, bool AllLocal);
