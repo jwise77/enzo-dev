@@ -112,95 +112,106 @@ int center_magnetic_field_impl(grid *g, int *Start, int *End, bool ghost_only,
     Real *d_bslab = g->GetDeviceBaryonSlab();
     const Real *d_mhd = g->GetDeviceMHDSlab();
     if (d_bslab != nullptr && d_mhd != nullptr) {
-      const std::size_t bstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
-      const Real *d_b0 = d_mhd + g->GetMHDFieldOffset(0);
-      const Real *d_b1 = d_mhd + g->GetMHDFieldOffset(1);
-      const Real *d_b2 = d_mhd + g->GetMHDFieldOffset(2);
-      const int gd0 = GridDimension[0];
-      const int gd1 = GridDimension[1];
-      const int gs0 = GridStartIndex[0];
-      const int gs1 = GridStartIndex[1];
-      const int gs2 = GridStartIndex[2];
-      const int ge0 = GridEndIndex[0];
-      const int ge1 = GridEndIndex[1];
-      const int ge2 = GridEndIndex[2];
-      const int lo0 = loop_lo[0], lo1 = loop_lo[1], lo2 = loop_lo[2];
-      const int glo0 = g_lo[0], glo1 = g_lo[1], glo2 = g_lo[2];
-      const int ghi0 = g_hi[0], ghi1 = g_hi[1], ghi2 = g_hi[2];
-      const int clim0 = c_lim[0], clim1 = c_lim[1], clim2 = c_lim[2];
-      const int md00 = MagneticDims[0][0], md01 = MagneticDims[0][1];
-      const int md10 = MagneticDims[1][0], md11 = MagneticDims[1][1];
-      const int md20 = MagneticDims[2][0], md21 = MagneticDims[2][1];
-      const int off0 = Offset[0], off1 = Offset[1], off2 = Offset[2];
-      const int rank = GridRank;
-      const int b1_idx = B1Num, b2_idx = B2Num, b3_idx = B3Num;
-      const int d_idx = DensNum, te_idx = TENum;
-      const std::size_t ntot =
-          static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz);
-      const std::size_t plane = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+      struct CenterMagGpuDesc {
+        std::size_t bstride;
+        std::size_t moff[3];
+        std::size_t ntot;
+        std::size_t plane;
+        int nx;
+        int gd[2];
+        int gs[3];
+        int ge[3];
+        int lo[3];
+        int g_lo[3];
+        int g_hi[3];
+        int c_lim[3];
+        int mdim0[3];
+        int mdim1[3];
+        int off[3];
+        int rank;
+        int b_idx[3];
+        int d_idx;
+        int te_idx;
+        int ghost_only;
+        int use_4th;
+        int shift_te;
+      };
+      CenterMagGpuDesc d{};
+      d.bstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
+      for (int f = 0; f < 3; ++f) {
+        d.moff[f] = g->GetMHDFieldOffset(f);
+        d.gs[f] = GridStartIndex[f];
+        d.ge[f] = GridEndIndex[f];
+        d.lo[f] = loop_lo[f];
+        d.g_lo[f] = g_lo[f];
+        d.g_hi[f] = g_hi[f];
+        d.c_lim[f] = c_lim[f];
+        d.mdim0[f] = MagneticDims[f][0];
+        d.mdim1[f] = MagneticDims[f][1];
+        d.off[f] = Offset[f];
+        d.b_idx[f] = BiIndex[f];
+      }
+      d.nx = nx;
+      d.gd[0] = GridDimension[0];
+      d.gd[1] = GridDimension[1];
+      d.rank = GridRank;
+      d.d_idx = DensNum;
+      d.te_idx = TENum;
+      d.ghost_only = ghost_only ? 1 : 0;
+      d.use_4th = use_4th ? 1 : 0;
+      d.shift_te = shift_te ? 1 : 0;
+      d.plane = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+      d.ntot = d.plane * static_cast<std::size_t>(nz);
       const int dev = enzo::target::target_device();
       enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bslab, d_b0, d_b1, d_b2)
-      for (std::size_t idx = 0; idx < ntot; ++idx) {
-        const int k = lo2 + static_cast<int>(idx / plane);
-        const std::size_t rem = idx - static_cast<std::size_t>(k - lo2) * plane;
-        const int j = lo1 + static_cast<int>(rem / static_cast<std::size_t>(nx));
-        const int i = lo0 + static_cast<int>(rem - static_cast<std::size_t>(j - lo1) *
-                                                      static_cast<std::size_t>(nx));
-        if (ghost_only && i >= gs0 && i <= ge0 && j >= gs1 && j <= ge1 && k >= gs2 && k <= ge2) {
+    is_device_ptr(d_bslab, d_mhd) firstprivate(d)
+      for (std::size_t idx = 0; idx < d.ntot; ++idx) {
+        const int k = d.lo[2] + static_cast<int>(idx / d.plane);
+        const std::size_t rem = idx - static_cast<std::size_t>(k - d.lo[2]) * d.plane;
+        const int j = d.lo[1] + static_cast<int>(rem / static_cast<std::size_t>(d.nx));
+        const int i =
+            d.lo[0] +
+            static_cast<int>(rem - static_cast<std::size_t>(j - d.lo[1]) * static_cast<std::size_t>(d.nx));
+        if (d.ghost_only && i >= d.gs[0] && i <= d.ge[0] && j >= d.gs[1] && j <= d.ge[1] &&
+            k >= d.gs[2] && k <= d.ge[2]) {
           continue;
         }
         const std::size_t indexC =
             static_cast<std::size_t>(i) +
-            static_cast<std::size_t>(gd0) *
-                (static_cast<std::size_t>(j) + static_cast<std::size_t>(gd1) * static_cast<std::size_t>(k));
+            static_cast<std::size_t>(d.gd[0]) *
+                (static_cast<std::size_t>(j) +
+                 static_cast<std::size_t>(d.gd[1]) * static_cast<std::size_t>(k));
         Real b2_old = Real(0.0);
-        if (shift_te) {
-          const Real bo0 = d_bslab[static_cast<std::size_t>(b1_idx) * bstride + indexC];
-          const Real bo1 = d_bslab[static_cast<std::size_t>(b2_idx) * bstride + indexC];
-          const Real bo2 = d_bslab[static_cast<std::size_t>(b3_idx) * bstride + indexC];
+        if (d.shift_te) {
+          const Real bo0 = d_bslab[static_cast<std::size_t>(d.b_idx[0]) * d.bstride + indexC];
+          const Real bo1 = d_bslab[static_cast<std::size_t>(d.b_idx[1]) * d.bstride + indexC];
+          const Real bo2 = d_bslab[static_cast<std::size_t>(d.b_idx[2]) * d.bstride + indexC];
           b2_old = bo0 * bo0 + bo1 * bo1 + bo2 * bo2;
         }
-        Real bv0, bv1, bv2;
-        {
-          const int ib1 = i + md00 * (j + md01 * k);
-          const int ib2 = ib1 + off0;
-          if (use_4th && 0 < rank && i - 1 >= glo0 && i + 2 <= ghi0 + 1 && i + 2 <= clim0) {
-            bv0 = (-d_b0[ib1 - off0] + Real(13.0) * (d_b0[ib1] + d_b0[ib2]) - d_b0[ib2 + off0]) *
-                  Real(1.0 / 24.0);
+        const int coord[3] = {i, j, k};
+        Real b2_new = Real(0.0);
+        for (int dim = 0; dim < 3; ++dim) {
+          const Real *bf = d_mhd + d.moff[dim];
+          const int ib1 = i + d.mdim0[dim] * (j + d.mdim1[dim] * k);
+          const int ib2 = ib1 + d.off[dim];
+          Real bv;
+          if (d.use_4th && dim < d.rank && coord[dim] - 1 >= d.g_lo[dim] &&
+              coord[dim] + 2 <= d.g_hi[dim] + 1 && coord[dim] + 2 <= d.c_lim[dim]) {
+            bv = (-bf[ib1 - d.off[dim]] + Real(13.0) * (bf[ib1] + bf[ib2]) - bf[ib2 + d.off[dim]]) *
+                 Real(1.0 / 24.0);
           } else {
-            bv0 = Real(0.5) * (d_b0[ib1] + d_b0[ib2]);
+            bv = Real(0.5) * (bf[ib1] + bf[ib2]);
+          }
+          d_bslab[static_cast<std::size_t>(d.b_idx[dim]) * d.bstride + indexC] = bv;
+          if (d.shift_te) {
+            b2_new += bv * bv;
           }
         }
-        {
-          const int ib1 = i + md10 * (j + md11 * k);
-          const int ib2 = ib1 + off1;
-          if (use_4th && 1 < rank && j - 1 >= glo1 && j + 2 <= ghi1 + 1 && j + 2 <= clim1) {
-            bv1 = (-d_b1[ib1 - off1] + Real(13.0) * (d_b1[ib1] + d_b1[ib2]) - d_b1[ib2 + off1]) *
-                  Real(1.0 / 24.0);
-          } else {
-            bv1 = Real(0.5) * (d_b1[ib1] + d_b1[ib2]);
-          }
-        }
-        {
-          const int ib1 = i + md20 * (j + md21 * k);
-          const int ib2 = ib1 + off2;
-          if (use_4th && 2 < rank && k - 1 >= glo2 && k + 2 <= ghi2 + 1 && k + 2 <= clim2) {
-            bv2 = (-d_b2[ib1 - off2] + Real(13.0) * (d_b2[ib1] + d_b2[ib2]) - d_b2[ib2 + off2]) *
-                  Real(1.0 / 24.0);
-          } else {
-            bv2 = Real(0.5) * (d_b2[ib1] + d_b2[ib2]);
-          }
-        }
-        d_bslab[static_cast<std::size_t>(b1_idx) * bstride + indexC] = bv0;
-        d_bslab[static_cast<std::size_t>(b2_idx) * bstride + indexC] = bv1;
-        d_bslab[static_cast<std::size_t>(b3_idx) * bstride + indexC] = bv2;
-        if (shift_te) {
-          const Real b2_new = bv0 * bv0 + bv1 * bv1 + bv2 * bv2;
-          const Real rho = d_bslab[static_cast<std::size_t>(d_idx) * bstride + indexC];
+        if (d.shift_te) {
+          const Real rho = d_bslab[static_cast<std::size_t>(d.d_idx) * d.bstride + indexC];
           if (rho > Real(0.0) && enzo::is_finite_bits(b2_old) && enzo::is_finite_bits(b2_new)) {
-            d_bslab[static_cast<std::size_t>(te_idx) * bstride + indexC] +=
+            d_bslab[static_cast<std::size_t>(d.te_idx) * d.bstride + indexC] +=
                 Real(0.5) * (b2_new - b2_old) / rho;
           }
         }

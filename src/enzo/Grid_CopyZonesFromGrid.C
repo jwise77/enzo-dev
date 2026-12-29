@@ -1684,57 +1684,60 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
       const Real *d_src_mhd = OtherGrid->GetDeviceMHDSlab();
       Real *d_dst_mhd = this->GetDeviceMHDSlab();
       if (d_src_mhd != nullptr && d_dst_mhd != nullptr) {
-        const Real *d_s0 = d_src_mhd + OtherGrid->GetMHDFieldOffset(0);
-        const Real *d_s1 = d_src_mhd + OtherGrid->GetMHDFieldOffset(1);
-        const Real *d_s2 = d_src_mhd + OtherGrid->GetMHDFieldOffset(2);
-        Real *d_d0 = d_dst_mhd + this->GetMHDFieldOffset(0);
-        Real *d_d1 = d_dst_mhd + this->GetMHDFieldOffset(1);
-        Real *d_d2 = d_dst_mhd + this->GetMHDFieldOffset(2);
-        const int n0 = MHDDim[0][0] * MHDDim[0][1] * MHDDim[0][2];
-        const int n1 = MHDDim[1][0] * MHDDim[1][1] * MHDDim[1][2];
-        const int n2 = MHDDim[2][0] * MHDDim[2][1] * MHDDim[2][2];
-        const int ntot = n0 + n1 + n2;
+        struct CopyMagGpuDesc {
+          std::size_t soff[3];
+          std::size_t doff[3];
+          int n[3];
+          int md0[3];
+          int md1[3];
+          int dd0[3];
+          int dd1[3];
+          int sd0[3];
+          int sd1[3];
+          int st[3];
+          int so[3];
+        };
+        CopyMagGpuDesc c{};
+        int ntot = 0;
+        for (int f = 0; f < 3; ++f) {
+          c.soff[f] = OtherGrid->GetMHDFieldOffset(f);
+          c.doff[f] = this->GetMHDFieldOffset(f);
+          c.n[f] = MHDDim[f][0] * MHDDim[f][1] * MHDDim[f][2];
+          c.md0[f] = MHDDim[f][0];
+          c.md1[f] = MHDDim[f][1];
+          c.dd0[f] = MagneticDims[f][0];
+          c.dd1[f] = MagneticDims[f][1];
+          c.sd0[f] = MHDOtherDim[f][0];
+          c.sd1[f] = MHDOtherDim[f][1];
+          c.st[f] = Start[f];
+          c.so[f] = StartOther[f];
+          ntot += c.n[f];
+        }
         if (ntot > 0) {
-          const int md00 = MHDDim[0][0], md01 = MHDDim[0][1];
-          const int md10 = MHDDim[1][0], md11 = MHDDim[1][1];
-          const int md20 = MHDDim[2][0], md21 = MHDDim[2][1];
-          const int dd00 = MagneticDims[0][0], dd01 = MagneticDims[0][1];
-          const int dd10 = MagneticDims[1][0], dd11 = MagneticDims[1][1];
-          const int dd20 = MagneticDims[2][0], dd21 = MagneticDims[2][1];
-          const int sd00 = MHDOtherDim[0][0], sd01 = MHDOtherDim[0][1];
-          const int sd10 = MHDOtherDim[1][0], sd11 = MHDOtherDim[1][1];
-          const int sd20 = MHDOtherDim[2][0], sd21 = MHDOtherDim[2][1];
-          const int st0 = Start[0], st1 = Start[1], st2 = Start[2];
-          const int so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
           const int dev = enzo::target::target_device();
           enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_s0, d_s1, d_s2, d_d0, d_d1, d_d2)
+    is_device_ptr(d_src_mhd, d_dst_mhd) firstprivate(c, ntot)
           for (int idx = 0; idx < ntot; ++idx) {
-            if (idx < n0) {
-              const int k = idx / (md00 * md01);
-              const int rem = idx - k * md00 * md01;
-              const int j = rem / md00;
-              const int i = rem - j * md00;
-              d_d0[(i + st0) + dd00 * ((j + st1) + dd01 * (k + st2))] =
-                  d_s0[(i + so0) + sd00 * ((j + so1) + sd01 * (k + so2))];
-            } else if (idx < n0 + n1) {
-              const int l = idx - n0;
-              const int k = l / (md10 * md11);
-              const int rem = l - k * md10 * md11;
-              const int j = rem / md10;
-              const int i = rem - j * md10;
-              d_d1[(i + st0) + dd10 * ((j + st1) + dd11 * (k + st2))] =
-                  d_s1[(i + so0) + sd10 * ((j + so1) + sd11 * (k + so2))];
-            } else {
-              const int l = idx - n0 - n1;
-              const int k = l / (md20 * md21);
-              const int rem = l - k * md20 * md21;
-              const int j = rem / md20;
-              const int i = rem - j * md20;
-              d_d2[(i + st0) + dd20 * ((j + st1) + dd21 * (k + st2))] =
-                  d_s2[(i + so0) + sd20 * ((j + so1) + sd21 * (k + so2))];
+            int f = 0;
+            int l = idx;
+            if (l >= c.n[0]) {
+              l -= c.n[0];
+              f = 1;
+              if (l >= c.n[1]) {
+                l -= c.n[1];
+                f = 2;
+              }
             }
+            const int pl = c.md0[f] * c.md1[f];
+            const int k = l / pl;
+            const int rem = l - k * pl;
+            const int j = rem / c.md0[f];
+            const int i = rem - j * c.md0[f];
+            const Real *s = d_src_mhd + c.soff[f];
+            Real *d = d_dst_mhd + c.doff[f];
+            d[(i + c.st[0]) + c.dd0[f] * ((j + c.st[1]) + c.dd1[f] * (k + c.st[2]))] =
+                s[(i + c.so[0]) + c.sd0[f] * ((j + c.so[1]) + c.sd1[f] * (k + c.so[2]))];
           }
         }
         copied_mhd_gpu = true;
