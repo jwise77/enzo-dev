@@ -20,6 +20,7 @@
 #endif
 
 #include "EnzoBoxGeometry.h"
+#include "EnzoEOS.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
@@ -38,6 +39,39 @@ struct CopyZoneBoxDesc {
   int d0, d1, d2;
   int plane, box;
   int nbf, total;
+};
+
+struct StaticBoxDesc {
+  int lo[3] = {0, 0, 0};
+  int hi[3] = {0, 0, 0};
+};
+
+struct GpuFlagForbBoxDesc {
+  int lo[3] = {0, 0, 0};
+  int hi[3] = {0, 0, 0};
+};
+
+struct RhFlagK1Params {
+  Real thresh2 = Real(0.0);
+  Real gamma_v = Real(5.0 / 3.0);
+  Real gamma_m1 = Real(2.0 / 3.0);
+  Real mu_val = Real(0.6);
+  Real tiny_v = Real(1e-20);
+  Real cold_T = Real(0.0);
+  Coord min_jeans_T = Coord(1.0);
+  int nbuf = 0;
+  int dual_e = 0;
+  int ms = 0;
+  int do_m2 = 0;
+  int do_m6 = 0;
+  int do_m4_or = 0;
+  int do_m4_and = 0;
+  int leg_ghost = 0;
+};
+
+struct RhFlagK2Params {
+  Coord rr_l0 = Coord(0.0), rr_l1 = Coord(0.0), rr_l2 = Coord(0.0);
+  Coord rr_r0 = Coord(1.0), rr_r1 = Coord(1.0), rr_r2 = Coord(1.0);
 };
 
 struct FlagGridDesc {
@@ -171,6 +205,196 @@ ENZO_RH_ALWAYS_INLINE void dilate_z_line_item(const FlagGridDesc *d_gp, std::int
   const std::uint8_t *in_ptr = d_ty + gd.ty_off + static_cast<std::size_t>(line_i32);
   std::uint8_t *out_ptr = d_dilated + gd.act_off + static_cast<std::size_t>(line_i32);
   dilate_strided_1d(in_ptr, gd.aplane, pz, out_ptr, gd.aplane, b);
+}
+
+ENZO_RH_ALWAYS_INLINE bool rh_bitmask_test(const std::uint32_t *words,
+                                           std::size_t bit_idx) noexcept {
+  return ((words[bit_idx >> 5] >> (bit_idx & std::size_t(31u))) & std::uint32_t(1u)) != 0u;
+}
+
+ENZO_RH_ALWAYS_INLINE void rh_flag_k1_item(const FlagGridDesc *d_grids, const std::uint32_t *d_bits,
+                                           std::uint8_t *d_act_raw, std::int32_t grid_idx,
+                                           std::int32_t aidx_i32,
+                                           const RhFlagK1Params &p) noexcept {
+  const FlagGridDesc &gd = d_grids[grid_idx];
+  const int aidx = static_cast<int>(aidx_i32);
+  int gx = 0, gy = 0, gz = 0;
+  std::uint8_t *dst_cell = nullptr;
+  if (p.leg_ghost != 0) {
+    const int px = gd.nx + 2 * p.nbuf;
+    const int py = gd.ny + 2 * p.nbuf;
+    const int pz = gd.nz + 2 * p.nbuf;
+    const int pplane = px * py;
+    const int npad = pplane * pz;
+    if (aidx >= npad) {
+      return;
+    }
+    const int pk = aidx / pplane;
+    const int prem = aidx - pk * pplane;
+    const int pj = prem / px;
+    const int pi = prem - pj * px;
+    dst_cell = d_act_raw + gd.pad_off + static_cast<std::size_t>(aidx);
+    gx = gd.gs0 + (pi - p.nbuf);
+    gy = gd.gs1 + (pj - p.nbuf);
+    gz = gd.gs2 + (pk - p.nbuf);
+    if (gx < 0 || gx >= gd.gd0 || gy < 0 || gy >= gd.gd1 || gz < 0 || gz >= gd.gd2) {
+      *dst_cell = 0;
+      return;
+    }
+  } else {
+    if (aidx >= gd.nact) {
+      return;
+    }
+    const int kk = aidx / gd.aplane;
+    const int rem = aidx - kk * gd.aplane;
+    const int jj = rem / gd.nx;
+    const int ii = rem - jj * gd.nx;
+    dst_cell = d_act_raw + gd.act_off + static_cast<std::size_t>(aidx);
+    gx = gd.gs0 + ii;
+    gy = gd.gs1 + jj;
+    gz = gd.gs2 + kk;
+  }
+  const int idx = gz * gd.gplane + gy * gd.gd0 + gx;
+  const std::size_t ui = static_cast<std::size_t>(idx);
+  const std::size_t bs = gd.bstride;
+
+  if (p.do_m4_and) {
+    if (!rh_bitmask_test(d_bits + gd.pmff_word_off, ui)) {
+      *dst_cell = 0;
+      return;
+    }
+  }
+
+  bool flagged = false;
+  Real rho = Real(0.0);
+  if (p.do_m2 || p.do_m6) {
+    rho = gd.d_baryon[static_cast<std::size_t>(gd.dens_f) * bs + ui];
+  }
+  if (p.do_m2 && (rho * gd.cell_vol > p.thresh2)) {
+    flagged = true;
+  }
+  if (!flagged && p.do_m4_or && gd.pmff_word_off >= 0) {
+    if (rh_bitmask_test(d_bits + gd.pmff_word_off, ui)) {
+      flagged = true;
+    }
+  }
+  if (!flagged && p.do_m6 && rho > Real(0.0) &&
+      gd.dx2 > gd.jl_sq * p.min_jeans_T / static_cast<Coord>(rho)) {
+    Real temp_val = p.cold_T;
+    if (p.cold_T <= Real(0.0)) {
+      Real ge = Real(0.0);
+      if (p.dual_e) {
+        ge = gd.d_baryon[static_cast<std::size_t>(gd.ge_f) * bs + ui];
+      } else {
+        const Real te = gd.d_baryon[static_cast<std::size_t>(gd.te_f) * bs + ui];
+        const Real vx = gd.d_baryon[static_cast<std::size_t>(gd.v1_f) * bs + ui];
+        const Real vy = gd.d_baryon[static_cast<std::size_t>(gd.v2_f) * bs + ui];
+        const Real vz = gd.d_baryon[static_cast<std::size_t>(gd.v3_f) * bs + ui];
+        ge = te - Real(0.5) * (vx * vx + vy * vy + vz * vz);
+      }
+      Real pres = p.gamma_m1 * rho * ge;
+      if (pres < p.tiny_v) {
+        pres = p.tiny_v;
+      }
+      if (p.ms == 0) {
+        const Real rho_safe = (rho > p.tiny_v) ? rho : p.tiny_v;
+        const Real t_raw = gd.temp_units * pres * p.mu_val / rho_safe;
+        temp_val = (t_raw > Real(1.0)) ? t_raw : Real(1.0);
+      } else {
+        const Real he_sum = gd.d_baryon[static_cast<std::size_t>(gd.hei_f) * bs + ui] +
+                            gd.d_baryon[static_cast<std::size_t>(gd.heii_f) * bs + ui] +
+                            gd.d_baryon[static_cast<std::size_t>(gd.heiii_f) * bs + ui];
+        const Real hi_sum = gd.d_baryon[static_cast<std::size_t>(gd.hi_f) * bs + ui] +
+                            gd.d_baryon[static_cast<std::size_t>(gd.hii_f) * bs + ui] +
+                            gd.d_baryon[static_cast<std::size_t>(gd.de_f) * bs + ui];
+        const Real nd_base = Real(0.25) * he_sum + hi_sum;
+        Real nH2 = Real(0.0);
+        if (p.ms > 1) {
+          nH2 = Real(0.5) * (gd.d_baryon[static_cast<std::size_t>(gd.h2i_f) * bs + ui] +
+                             gd.d_baryon[static_cast<std::size_t>(gd.h2ii_f) * bs + ui]);
+          const Real nd_safe = (nd_base == Real(0.0)) ? p.tiny_v : nd_base;
+          const Real t_r = gd.temp_units * pres / (nd_safe + nH2);
+          const Real t_approx = (t_r > Real(1.0)) ? t_r : Real(1.0);
+          const Real gamma1 = enzo::eos::compute_h2_gamma_eff(t_approx, nd_safe, nH2, p.gamma_v);
+          pres *= (gamma1 - Real(1.0)) / p.gamma_m1;
+        }
+        Real nd_tot = nd_base;
+        if (p.ms > 1) {
+          nd_tot += gd.d_baryon[static_cast<std::size_t>(gd.hm_f) * bs + ui] + nH2;
+        }
+        if (gd.metal_f >= 0) {
+          nd_tot += gd.d_baryon[static_cast<std::size_t>(gd.metal_f) * bs + ui] *
+                    (Real(1.0) / Real(16.0));
+        }
+        const Real nd_clamped = (nd_tot > p.tiny_v) ? nd_tot : p.tiny_v;
+        const Real t_r2 = pres * gd.temp_units / nd_clamped;
+        temp_val = (t_r2 > Real(1.0)) ? t_r2 : Real(1.0);
+      }
+      if (p.cold_T > temp_val) {
+        temp_val = p.cold_T;
+      }
+    }
+    if (gd.dx2 > gd.jl_sq * temp_val / rho) {
+      flagged = true;
+    }
+  }
+  *dst_cell = flagged ? std::uint8_t(1) : std::uint8_t(0);
+}
+
+ENZO_RH_ALWAYS_INLINE int rh_flag_k2_eval_cell(const FlagGridDesc *d_grids,
+                                               const StaticBoxDesc *d_stboxes,
+                                               const GpuFlagForbBoxDesc *d_forb,
+                                               std::uint8_t *d_act, std::int32_t grid_idx,
+                                               std::int32_t aidx_i32,
+                                               const RhFlagK2Params &p) noexcept {
+  const FlagGridDesc &gd = d_grids[grid_idx];
+  const int aidx = static_cast<int>(aidx_i32);
+  if (aidx >= gd.nact) {
+    return 0;
+  }
+  const int kk = aidx / gd.aplane;
+  const int rem = aidx - kk * gd.aplane;
+  const int jj = rem / gd.nx;
+  const int ii = rem - jj * gd.nx;
+  const int gi_x = gd.gs0 + ii;
+  const int gi_y = gd.gs1 + jj;
+  const int gi_z = gd.gs2 + kk;
+
+  std::uint8_t out_f = d_act[gd.act_off + static_cast<std::size_t>(aidx)];
+  if (out_f != 0) {
+    const Coord cx = gd.cle0 + (static_cast<Coord>(gi_x) + Coord(0.5)) * gd.cw0;
+    const Coord cy = gd.cle1 + (static_cast<Coord>(gi_y) + Coord(0.5)) * gd.cw1;
+    const Coord cz = gd.cle2 + (static_cast<Coord>(gi_z) + Coord(0.5)) * gd.cw2;
+    if (cx < p.rr_l0 || cx > p.rr_r0 || cy < p.rr_l1 || cy > p.rr_r1 || cz < p.rr_l2 ||
+        cz > p.rr_r2) {
+      out_f = 0;
+    }
+  }
+
+  if (!out_f && gd.n_static > 0) {
+    const StaticBoxDesc *st = d_stboxes + gd.static_off;
+    for (int sr = 0; sr < gd.n_static; ++sr) {
+      if (gi_x >= st[sr].lo[0] && gi_x <= st[sr].hi[0] && gi_y >= st[sr].lo[1] &&
+          gi_y <= st[sr].hi[1] && gi_z >= st[sr].lo[2] && gi_z <= st[sr].hi[2]) {
+        out_f = 1;
+        break;
+      }
+    }
+  }
+
+  if (out_f != 0 && gd.n_forb > 0) {
+    const GpuFlagForbBoxDesc *fb = d_forb + gd.forb_off;
+    for (int fi = 0; fi < gd.n_forb; ++fi) {
+      if (ii >= fb[fi].lo[0] && ii <= fb[fi].hi[0] && jj >= fb[fi].lo[1] &&
+          jj <= fb[fi].hi[1] && kk >= fb[fi].lo[2] && kk <= fb[fi].hi[2]) {
+        out_f = 0;
+        break;
+      }
+    }
+  }
+
+  d_act[gd.act_off + static_cast<std::size_t>(aidx)] = out_f;
+  return (out_f != 0) ? 1 : 0;
 }
 
 enum IfvMethodCode : std::uint8_t {

@@ -921,7 +921,6 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
     h2d_pack.copy_in(s_ltz, h_leg_tz);
   }
   h2d_pack.zero_in(s_counts);
-  h2d_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const std::size_t act_aligned =
       enzo::staging::align128(std::max<std::size_t>(total_act_bytes, 16));
@@ -942,17 +941,6 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
                                     : (need_dil_slab ? (d_slab_base + act_aligned) : d_slab_base);
   auto *d_leg_tx = legacy_ghost_dilate ? (d_act_raw + leg_pad_al) : nullptr;
   auto *d_leg_ty = legacy_ghost_dilate ? (d_leg_tx + leg_tx_al) : nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    std::memset(d_act, 0, total_act_bytes);
-    if (!legacy_ghost_dilate && need_dil_slab) {
-      std::memset(d_act_raw, 0, total_act_bytes);
-    }
-  } else {
-    enzo::device_pool::zero_device_slab(d_act, total_act_bytes);
-    if (!legacy_ghost_dilate && need_dil_slab) {
-      enzo::device_pool::zero_device_slab(d_act_raw, total_act_bytes);
-    }
-  }
 
   const auto *d_grids = h2d_pack.device_ptr(s_grids);
   const auto *d_stboxes = h2d_pack.device_ptr(s_stboxes);
@@ -966,251 +954,121 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
   const auto *d_ltz = h2d_pack.device_ptr(s_ltz);
   auto *d_counts = h2d_pack.device_ptr(s_counts);
 
-  // Step 4 (Kernel 1): Evaluate Methods 2, 4, 6, 8 into d_act_raw (active box for standard
-  // proper nesting, or [gs - nbuf .. ge + nbuf] padded box for legacy PN=0 dilation).
-  if (h_toffs1.back() > 0) {
-    const Real gamma_v = static_cast<Real>(Gamma);
-    const Real gamma_m1 = static_cast<Real>(Gamma - 1.0);
-    const Real mu_val = static_cast<Real>(Mu);
-    const Real tiny_v = static_cast<Real>(tiny_number);
-    const Real cold_T = static_cast<Real>(JeansRefinementColdTemperature);
-    const FLOAT min_jeans_T = static_cast<FLOAT>((cold_T > Real(0.0)) ? cold_T : Real(1.0));
-    const int dual_e = DualEnergyFormalism;
-    const int ms = MultiSpecies;
-    const Real inv_metal_mol = Real(1.0) / Real(16.0);
-    const int do_m2 = run_m2 ? 1 : 0;
-    const int do_m6 = run_m6 ? 1 : 0;
-    const int do_m4_or = run_m4_or ? 1 : 0;
-    const int do_m4_and = run_m4_and ? 1 : 0;
-    const int leg_ghost = legacy_ghost_dilate ? 1 : 0;
+  enzo::rh_dev::RhFlagK1Params k1_prm{};
+  k1_prm.thresh2 = thresh2;
+  k1_prm.gamma_v = static_cast<Real>(Gamma);
+  k1_prm.gamma_m1 = static_cast<Real>(Gamma - 1.0);
+  k1_prm.mu_val = static_cast<Real>(Mu);
+  k1_prm.tiny_v = static_cast<Real>(tiny_number);
+  k1_prm.cold_T = static_cast<Real>(JeansRefinementColdTemperature);
+  k1_prm.min_jeans_T = static_cast<Coord>((k1_prm.cold_T > Real(0.0)) ? k1_prm.cold_T : Real(1.0));
+  k1_prm.nbuf = nbuf;
+  k1_prm.dual_e = DualEnergyFormalism;
+  k1_prm.ms = MultiSpecies;
+  k1_prm.do_m2 = run_m2 ? 1 : 0;
+  k1_prm.do_m6 = run_m6 ? 1 : 0;
+  k1_prm.do_m4_or = run_m4_or ? 1 : 0;
+  k1_prm.do_m4_and = run_m4_and ? 1 : 0;
+  k1_prm.leg_ghost = legacy_ghost_dilate ? 1 : 0;
 
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_t1, static_cast<std::size_t>(nloc), h_toffs1.back(),
-        [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
-          const FlagGridDesc &gd = d_grids[grid_idx];
-          const int aidx = static_cast<int>(aidx_i32);
-          int gx = 0, gy = 0, gz = 0;
-          std::uint8_t *dst_cell = nullptr;
-          if (leg_ghost != 0) {
-            const int px = gd.nx + 2 * nbuf;
-            const int py = gd.ny + 2 * nbuf;
-            const int pz = gd.nz + 2 * nbuf;
-            const int pplane = px * py;
-            const int npad = pplane * pz;
-            if (aidx >= npad) {
-              return;
-            }
-            const int pk = aidx / pplane;
-            const int prem = aidx - pk * pplane;
-            const int pj = prem / px;
-            const int pi = prem - pj * px;
-            dst_cell = d_act_raw + gd.pad_off + static_cast<std::size_t>(aidx);
-            gx = gd.gs0 + (pi - nbuf);
-            gy = gd.gs1 + (pj - nbuf);
-            gz = gd.gs2 + (pk - nbuf);
-            if (gx < 0 || gx >= gd.gd0 || gy < 0 || gy >= gd.gd1 || gz < 0 || gz >= gd.gd2) {
-              *dst_cell = 0;
-              return;
-            }
-          } else {
-            if (aidx >= gd.nact) {
-              return;
-            }
-            const int kk = aidx / gd.aplane;
-            const int rem = aidx - kk * gd.aplane;
-            const int jj = rem / gd.nx;
-            const int ii = rem - jj * gd.nx;
-            dst_cell = d_act_raw + gd.act_off + static_cast<std::size_t>(aidx);
-            gx = gd.gs0 + ii;
-            gy = gd.gs1 + jj;
-            gz = gd.gs2 + kk;
-          }
-          const int idx = gz * gd.gplane + gy * gd.gd0 + gx;
-          const std::size_t ui = static_cast<std::size_t>(idx);
-          const std::size_t bs = gd.bstride;
+  enzo::rh_dev::RhFlagK2Params k2_prm{};
+  k2_prm.rr_l0 = RefineRegionLeftEdge[0];
+  k2_prm.rr_l1 = RefineRegionLeftEdge[1];
+  k2_prm.rr_l2 = RefineRegionLeftEdge[2];
+  k2_prm.rr_r0 = RefineRegionRightEdge[0];
+  k2_prm.rr_r1 = RefineRegionRightEdge[1];
+  k2_prm.rr_r2 = RefineRegionRightEdge[2];
 
-          if (do_m4_and) {
-            if (!enzo::batch::bitmask_test(d_bits + gd.pmff_word_off, ui)) {
-              *dst_cell = 0;
-              return;
-            }
-          }
-
-          // Evaluate Method 2 (mass), Method 4 (PMFF), and Method 6 (Jeans length).
-          bool flagged = false;
-          Real rho = Real(0.0);
-          if (do_m2 || do_m6) {
-            rho = gd.d_baryon[static_cast<std::size_t>(gd.dens_f) * bs + ui];
-          }
-          if (do_m2 && (rho * gd.cell_vol > thresh2)) {
-            flagged = true;
-          }
-          if (!flagged && do_m4_or && gd.pmff_word_off >= 0) {
-            if (enzo::batch::bitmask_test(d_bits + gd.pmff_word_off, ui)) {
-              flagged = true;
-            }
-          }
-          if (!flagged && do_m6 && rho > Real(0.0) &&
-              gd.dx2 > gd.jl_sq * min_jeans_T / static_cast<FLOAT>(rho)) {
-            Real temp_val = cold_T;
-            if (cold_T <= Real(0.0)) {
-              Real ge = Real(0.0);
-              if (dual_e) {
-                ge = gd.d_baryon[static_cast<std::size_t>(gd.ge_f) * bs + ui];
-              } else {
-                const Real te = gd.d_baryon[static_cast<std::size_t>(gd.te_f) * bs + ui];
-                const Real vx = gd.d_baryon[static_cast<std::size_t>(gd.v1_f) * bs + ui];
-                const Real vy = gd.d_baryon[static_cast<std::size_t>(gd.v2_f) * bs + ui];
-                const Real vz = gd.d_baryon[static_cast<std::size_t>(gd.v3_f) * bs + ui];
-                ge = te - Real(0.5) * (vx * vx + vy * vy + vz * vz);
-              }
-              // Compute pressure and temperature for Jeans length refinement test.
-              Real p = gamma_m1 * rho * ge;
-              if (p < tiny_v) {
-                p = tiny_v;
-              }
-              if (ms == 0) {
-                temp_val =
-                    enzo::max(gd.temp_units * p * mu_val / enzo::max(rho, tiny_v), Real(1.0));
-              } else {
-                const Real he_sum = gd.d_baryon[static_cast<std::size_t>(gd.hei_f) * bs + ui] +
-                                    gd.d_baryon[static_cast<std::size_t>(gd.heii_f) * bs + ui] +
-                                    gd.d_baryon[static_cast<std::size_t>(gd.heiii_f) * bs + ui];
-                const Real hi_sum = gd.d_baryon[static_cast<std::size_t>(gd.hi_f) * bs + ui] +
-                                    gd.d_baryon[static_cast<std::size_t>(gd.hii_f) * bs + ui] +
-                                    gd.d_baryon[static_cast<std::size_t>(gd.de_f) * bs + ui];
-                // MultiSpecies H2/He effective gamma and total number density.
-                Real nd_base = Real(0.25) * he_sum + hi_sum;
-                Real nH2 = Real(0.0);
-                if (ms > 1) {
-                  nH2 = Real(0.5) * (gd.d_baryon[static_cast<std::size_t>(gd.h2i_f) * bs + ui] +
-                                     gd.d_baryon[static_cast<std::size_t>(gd.h2ii_f) * bs + ui]);
-                  const Real nd_safe = (nd_base == Real(0.0)) ? tiny_v : nd_base;
-                  const Real t_approx = enzo::max(gd.temp_units * p / (nd_safe + nH2), Real(1.0));
-                  const Real gamma1 =
-                      enzo::eos::compute_h2_gamma_eff(t_approx, nd_safe, nH2, gamma_v);
-                  p *= (gamma1 - Real(1.0)) / gamma_m1;
-                }
-                Real nd_tot = nd_base;
-                if (ms > 1) {
-                  nd_tot += gd.d_baryon[static_cast<std::size_t>(gd.hm_f) * bs + ui] + nH2;
-                }
-                if (gd.metal_f >= 0) {
-                  nd_tot +=
-                      gd.d_baryon[static_cast<std::size_t>(gd.metal_f) * bs + ui] * inv_metal_mol;
-                }
-                temp_val = enzo::max(p * gd.temp_units / enzo::max(nd_tot, tiny_v), Real(1.0));
-              }
-              temp_val = enzo::max(cold_T, temp_val);
-            }
-            if (gd.dx2 > gd.jl_sq * temp_val / rho) {
-              flagged = true;
-            }
-          }
-          *dst_cell = flagged ? std::uint8_t(1) : std::uint8_t(0);
-        });
-  }
-
-  // Step 5: Cross-sibling flagging halo exchange and separable O(N) 3-axis dilation.
-  if (legacy_ghost_dilate) {
-    if (h_leg_tz.back() > 0) {
-      run_gpu_separable_dilation_3d(d_grids, d_ltx, d_lty, d_ltz, nloc, nbuf, h_leg_tx.back(),
-                                    h_leg_ty.back(), h_leg_tz.back(), d_act_raw, d_leg_tx,
-                                    d_leg_ty, d_act);
+  std::vector<int> h_counts(static_cast<std::size_t>(nloc), 0);
+  bool launched_direct_chain = false;
+#if defined(ENZO_GPU_GRAPHS)
+  if (!need_dil_slab) {
+    launched_direct_chain = enzo::sbc::runtime::try_launch_rh_flag_chain_direct(
+        h2d_pack.device_base(), h2d_pack.host_base(), h2d_pack.total_bytes(), d_act,
+        total_act_bytes, d_act_raw, d_leg_tx, d_leg_ty, d_grids, d_t1, h_toffs1.back(), d_t2,
+        h_toffs2.back(), d_ltx, legacy_ghost_dilate ? h_leg_tx.back() : 0, d_lty,
+        legacy_ghost_dilate ? h_leg_ty.back() : 0, d_ltz, legacy_ghost_dilate ? h_leg_tz.back() : 0,
+        nloc, legacy_ghost_dilate, d_bits, d_stboxes, d_forb, d_counts,
+        h2d_pack.host_ptr(s_counts), k1_prm, k2_prm);
+    if (launched_direct_chain) {
+      std::memcpy(h_counts.data(), h2d_pack.host_ptr(s_counts),
+                  static_cast<std::size_t>(nloc) * sizeof(int));
     }
-  } else if (nbuf > 0) {
-    run_gpu_halo_exchange_and_dilation(h_grids, plan, nloc, nbuf, d_act_raw, d_act, total_act_bytes,
-                                       level);
   }
+#endif
 
-  // Step 6 (Kernel 2): RefineRegion mask, StaticRefineRegion OR, forbidden-box clear, count.
-  if (h_toffs2.back() > 0) {
-    const FLOAT rr_l0 = RefineRegionLeftEdge[0];
-    const FLOAT rr_l1 = RefineRegionLeftEdge[1];
-    const FLOAT rr_l2 = RefineRegionLeftEdge[2];
-    const FLOAT rr_r0 = RefineRegionRightEdge[0];
-    const FLOAT rr_r1 = RefineRegionRightEdge[1];
-    const FLOAT rr_r2 = RefineRegionRightEdge[2];
+  if (!launched_direct_chain) {
+    h2d_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    if (enzo::target::unified_memory_compiled()) {
+      std::memset(d_act, 0, total_act_bytes);
+      if (!legacy_ghost_dilate && need_dil_slab) {
+        std::memset(d_act_raw, 0, total_act_bytes);
+      }
+    } else {
+      enzo::device_pool::zero_device_slab(d_act, total_act_bytes);
+      if (!legacy_ghost_dilate && need_dil_slab) {
+        enzo::device_pool::zero_device_slab(d_act_raw, total_act_bytes);
+      }
+    }
 
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_t2, static_cast<std::size_t>(nloc), h_toffs2.back(),
-        [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
-          const FlagGridDesc &gd = d_grids[grid_idx];
-          const int aidx = static_cast<int>(aidx_i32);
-          int hit_val = 0;
-          if (aidx < gd.nact) {
-            const int kk = aidx / gd.aplane;
-            const int rem = aidx - kk * gd.aplane;
-            const int jj = rem / gd.nx;
-            const int ii = rem - jj * gd.nx;
-            const int gi_x = gd.gs0 + ii;
-            const int gi_y = gd.gs1 + jj;
-            const int gi_z = gd.gs2 + kk;
+    // Step 4 (Kernel 1): Evaluate Methods 2, 4, 6, 8 into d_act_raw (active box for standard
+    // proper nesting, or [gs - nbuf .. ge + nbuf] padded box for legacy PN=0 dilation).
+    if (h_toffs1.back() > 0) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_t1, static_cast<std::size_t>(nloc), h_toffs1.back(),
+          [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
+            enzo::rh_dev::rh_flag_k1_item(d_grids, d_bits, d_act_raw, grid_idx, aidx_i32, k1_prm);
+          });
+    }
 
-            std::uint8_t out_f = d_act[gd.act_off + static_cast<std::size_t>(aidx)];
-            if (out_f != 0) {
-              const FLOAT cx = gd.cle0 + (static_cast<FLOAT>(gi_x) + FLOAT(0.5)) * gd.cw0;
-              const FLOAT cy = gd.cle1 + (static_cast<FLOAT>(gi_y) + FLOAT(0.5)) * gd.cw1;
-              const FLOAT cz = gd.cle2 + (static_cast<FLOAT>(gi_z) + FLOAT(0.5)) * gd.cw2;
-              if (cx < rr_l0 || cx > rr_r0 || cy < rr_l1 || cy > rr_r1 || cz < rr_l2 ||
-                  cz > rr_r2) {
-                out_f = 0;
-              }
-            }
+    // Step 5: Cross-sibling flagging halo exchange and separable O(N) 3-axis dilation.
+    if (legacy_ghost_dilate) {
+      if (h_leg_tz.back() > 0) {
+        run_gpu_separable_dilation_3d(d_grids, d_ltx, d_lty, d_ltz, nloc, nbuf, h_leg_tx.back(),
+                                      h_leg_ty.back(), h_leg_tz.back(), d_act_raw, d_leg_tx,
+                                      d_leg_ty, d_act);
+      }
+    } else if (nbuf > 0) {
+      run_gpu_halo_exchange_and_dilation(h_grids, plan, nloc, nbuf, d_act_raw, d_act,
+                                         total_act_bytes, level);
+    }
 
-            if (!out_f && gd.n_static > 0) {
-              const StaticBoxDesc *st = d_stboxes + gd.static_off;
-              for (int sr = 0; sr < gd.n_static; ++sr) {
-                if (gi_x >= st[sr].lo[0] && gi_x <= st[sr].hi[0] && gi_y >= st[sr].lo[1] &&
-                    gi_y <= st[sr].hi[1] && gi_z >= st[sr].lo[2] && gi_z <= st[sr].hi[2]) {
-                  out_f = 1;
-                  break;
-                }
-              }
-            }
-
-            if (out_f != 0 && gd.n_forb > 0) {
-              const GpuFlagForbBoxDesc *fb = d_forb + gd.forb_off;
-              for (int fi = 0; fi < gd.n_forb; ++fi) {
-                if (ii >= fb[fi].lo[0] && ii <= fb[fi].hi[0] && jj >= fb[fi].lo[1] &&
-                    jj <= fb[fi].hi[1] && kk >= fb[fi].lo[2] && kk <= fb[fi].hi[2]) {
-                  out_f = 0;
-                  break;
-                }
-              }
-            }
-
-            d_act[gd.act_off + static_cast<std::size_t>(aidx)] = out_f;
-            hit_val = (out_f != 0) ? 1 : 0;
-          }
+    // Step 6 (Kernel 2): RefineRegion mask, StaticRefineRegion OR, forbidden-box clear, count.
+    if (h_toffs2.back() > 0) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_t2, static_cast<std::size_t>(nloc), h_toffs2.back(),
+          [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
+            const int hit_val = enzo::rh_dev::rh_flag_k2_eval_cell(d_grids, d_stboxes, d_forb,
+                                                                   d_act, grid_idx, aidx_i32,
+                                                                   k2_prm);
 #if defined(__NVPTX__)
-          const std::uint32_t active = enzo::device::warp_active_mask();
-          const std::uint32_t hit_mask = enzo::device::warp_ballot_nz(active, hit_val != 0);
-          if (hit_mask != 0u) {
-            const std::uint32_t peer_mask =
-                enzo::device::warp_match_any_i32(active, static_cast<std::int32_t>(grid_idx));
-            const std::uint32_t same_hits = peer_mask & hit_mask;
-            const std::uint32_t leader = peer_mask & (~peer_mask + 1u);
-            if ((1u << enzo::device::warp_lane_id()) == leader && same_hits != 0u) {
-              enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx],
-                                                 __builtin_popcount(same_hits));
+            const std::uint32_t active = enzo::device::warp_active_mask();
+            const std::uint32_t hit_mask = enzo::device::warp_ballot_nz(active, hit_val != 0);
+            if (hit_mask != 0u) {
+              const std::uint32_t peer_mask =
+                  enzo::device::warp_match_any_i32(active, static_cast<std::int32_t>(grid_idx));
+              const std::uint32_t same_hits = peer_mask & hit_mask;
+              const std::uint32_t leader = peer_mask & (~peer_mask + 1u);
+              if ((1u << enzo::device::warp_lane_id()) == leader && same_hits != 0u) {
+                enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx],
+                                                   __builtin_popcount(same_hits));
+              }
             }
-          }
 #else
-          if (hit_val != 0) {
+            if (hit_val != 0) {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-            d_counts[grid_idx] += 1;
-          }
+              d_counts[grid_idx] += 1;
+            }
 #endif
-        });
-  }
+          });
+    }
 
-  // Step 7: Download per-grid flagged counts and run device wave-BFS + notch clip.
-  std::vector<int> h_counts(static_cast<std::size_t>(nloc), 0);
-  h2d_pack.download_into(s_counts, h_counts.data(), static_cast<std::size_t>(nloc), 0,
-                         enzo::target::FieldGroupIndex::kCount);
+    // Step 7: Download per-grid flagged counts.
+    h2d_pack.download_into(s_counts, h_counts.data(), static_cast<std::size_t>(nloc), 0,
+                           enzo::target::FieldGroupIndex::kCount);
+  }
 
   std::vector<int> flagged_idx;
   flagged_idx.reserve(static_cast<std::size_t>(nloc));

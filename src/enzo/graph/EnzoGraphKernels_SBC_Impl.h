@@ -764,6 +764,64 @@ ENZO_GRAPH_GLOBAL void enzo_pmff_thresh_bits(
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rh_flag_k1(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDesc) d_grids,
+                                       ENZO_GRAPH_CPTR(std::int32_t) d_t1, std::int32_t nloc,
+                                       std::int32_t n_t1_tiles,
+                                       ENZO_GRAPH_CPTR(std::uint32_t) d_bits,
+                                       ENZO_GRAPH_PTR(std::uint8_t) d_act_raw,
+                                       enzo::rh_dev::RhFlagK1Params prm) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_t1_tiles) {
+    return;
+  }
+  const std::int32_t grid_idx = enzo::sbc::graph_detail::find_sub_idx(d_t1, nloc, tile_id);
+  const std::int32_t aidx =
+      (tile_id - d_t1[grid_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::rh_flag_k1_item(d_grids, d_bits, d_act_raw, grid_idx, aidx, prm);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rh_flag_k2(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDesc) d_grids,
+                                       ENZO_GRAPH_CPTR(std::int32_t) d_t2, std::int32_t nloc,
+                                       std::int32_t n_t2_tiles,
+                                       ENZO_GRAPH_CPTR(enzo::rh_dev::StaticBoxDesc) d_stboxes,
+                                       ENZO_GRAPH_CPTR(enzo::rh_dev::GpuFlagForbBoxDesc) d_forb,
+                                       ENZO_GRAPH_PTR(std::uint8_t) d_act,
+                                       ENZO_GRAPH_PTR(int) d_counts,
+                                       enzo::rh_dev::RhFlagK2Params prm) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_t2_tiles) {
+    return;
+  }
+  const std::int32_t grid_idx = enzo::sbc::graph_detail::find_sub_idx(d_t2, nloc, tile_id);
+  const std::int32_t aidx =
+      (tile_id - d_t2[grid_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const int hit_val =
+      enzo::rh_dev::rh_flag_k2_eval_cell(d_grids, d_stboxes, d_forb, d_act, grid_idx, aidx, prm);
+#if defined(ENZO_GPU_GRAPH_CUDA)
+  const unsigned active = __activemask();
+  const unsigned hit_mask = __ballot_sync(active, hit_val != 0);
+  if (hit_mask != 0u) {
+    const unsigned peer_mask = __match_any_sync(active, static_cast<int>(grid_idx));
+    const unsigned same_hits = peer_mask & hit_mask;
+    const unsigned leader = peer_mask & (~peer_mask + 1u);
+    const unsigned lane = static_cast<unsigned>(threadIdx.x & 31);
+    if ((1u << lane) == leader && same_hits != 0u) {
+      atomicAdd(&d_counts[grid_idx], __popc(same_hits));
+    }
+  }
+#else
+  if (hit_val != 0) {
+    enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx], 1);
+  }
+#endif
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(64, 8)
 #endif
 ENZO_GRAPH_GLOBAL void enzo_rh_dilate_x(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDesc) d_gp,

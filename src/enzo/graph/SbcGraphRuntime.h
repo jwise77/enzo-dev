@@ -299,6 +299,21 @@ bool try_launch_rh_pmff_flag_direct(
     std::int32_t *h_any_out, std::size_t n_descs, int lvl_begin, int n_lvl, int g_first,
     int num_store_lvl_grids, int deleted_type, Real thresh4);
 
+// Direct stream-ordered chained FindSubgrids flagging pipeline:
+// async memset(d_act) + H2D(h2d_pack) + K1 + optional legacy 3D dilation (X->Y->Z) + K2
+// + async D2H(h_counts) + single sync.
+bool try_launch_rh_flag_chain_direct(
+    void *d_pack, const void *h_pack, std::size_t pack_bytes, std::uint8_t *d_act,
+    std::size_t total_act_bytes, std::uint8_t *d_act_raw, std::uint8_t *d_leg_tx,
+    std::uint8_t *d_leg_ty, const enzo::rh_dev::FlagGridDesc *d_grids, const std::int32_t *d_t1,
+    std::int32_t n_t1_tiles, const std::int32_t *d_t2, std::int32_t n_t2_tiles,
+    const std::int32_t *d_ltx, std::int32_t n_ltx_tiles, const std::int32_t *d_lty,
+    std::int32_t n_lty_tiles, const std::int32_t *d_ltz, std::int32_t n_ltz_tiles, int nloc,
+    bool do_legacy_dilate, const std::uint32_t *d_bits,
+    const enzo::rh_dev::StaticBoxDesc *d_stboxes, const enzo::rh_dev::GpuFlagForbBoxDesc *d_forb,
+    int *d_counts, int *h_counts_out, const enzo::rh_dev::RhFlagK1Params &k1_prm,
+    const enzo::rh_dev::RhFlagK2Params &k2_prm);
+
 }  // namespace enzo::sbc::runtime
 
 #endif  // ENZO_GRAPH_SBC_GRAPH_RUNTIME_H_
