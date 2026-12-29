@@ -1330,7 +1330,8 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
 bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,
                                     const std::int32_t *d_toffs, std::size_t n_descs,
                                     std::int32_t total_tiles,
-                                    const enzo::cfl::CflScalarParams &sp, Real &out_dt) {
+                                    const enzo::cfl::CflScalarParams &sp, Real &out_dt,
+                                    bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || n_descs == 0 || total_tiles <= 0) {
     return false;
@@ -1369,6 +1370,11 @@ bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 6u)) {
     return false;
   }
+  if (!do_sync) {
+    out_dt = init_val;
+    ++g_stats.cfl_mesh_direct;
+    return true;
+  }
   Real h_out = init_val;
   if (!enzo::target::unified_memory_compiled()) {
     if (!m.backend->memcpy_d2h_async(&h_out, d_out, sizeof(Real))) {
@@ -1392,6 +1398,35 @@ bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,
   (void)total_tiles;
   (void)sp;
   (void)out_dt;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool finish_cfl_mesh_min_direct(Real &out_dt) {
+#if defined(ENZO_GPU_GRAPHS)
+  auto &m = runtime_mod();
+  if (m.backend == nullptr || m.d_reduce_buf == nullptr) {
+    return false;
+  }
+  auto *d_out = static_cast<Real *>(m.d_reduce_buf);
+  Real h_out = out_dt;
+  if (!enzo::target::unified_memory_compiled()) {
+    if (!m.backend->memcpy_d2h_async(&h_out, d_out, sizeof(Real))) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    h_out = *d_out;
+  }
+  out_dt = h_out;
+  return true;
+#else
+  (void)out_dt;
   return false;
 #endif
 }
@@ -1399,7 +1434,8 @@ bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,
 bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, const Real *vz,
                                             const int *ptype, int lvl_begin, int n_lvl, int ndim,
                                             int deleted_type, Real dc0, Real dc1, Real dc2,
-                                            Real tiny_v, Real huge_v, Real &out_dt) {
+                                            Real tiny_v, Real huge_v, Real &out_dt,
+                                            Real *out_merged_mesh_dt) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || vx == nullptr || ptype == nullptr || n_lvl <= 0) {
     return false;
@@ -1416,7 +1452,9 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
       return false;
     }
   }
-  auto *d_out = static_cast<Real *>(m.d_reduce_buf);
+  const bool merge_mesh = (out_merged_mesh_dt != nullptr);
+  auto *d_base = static_cast<Real *>(m.d_reduce_buf);
+  Real *d_out = merge_mesh ? (d_base + 1) : d_base;
   const Real init_val = huge_v;
   if (enzo::target::unified_memory_compiled()) {
     *d_out = init_val;
@@ -1442,9 +1480,11 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 14u)) {
     return false;
   }
-  Real h_out = init_val;
+  Real h_pair[2] = {init_val, init_val};
   if (!enzo::target::unified_memory_compiled()) {
-    if (!m.backend->memcpy_d2h_async(&h_out, d_out, sizeof(Real))) {
+    const std::size_t d2h_bytes = merge_mesh ? (2u * sizeof(Real)) : sizeof(Real);
+    Real *h_dst = merge_mesh ? &h_pair[0] : &h_pair[1];
+    if (!m.backend->memcpy_d2h_async(h_dst, merge_mesh ? d_base : d_out, d2h_bytes)) {
       m.backend->sync();
       return false;
     }
@@ -1453,9 +1493,15 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
     return false;
   }
   if (enzo::target::unified_memory_compiled()) {
-    h_out = *d_out;
+    if (merge_mesh) {
+      h_pair[0] = d_base[0];
+    }
+    h_pair[1] = *d_out;
   }
-  out_dt = h_out;
+  if (merge_mesh) {
+    *out_merged_mesh_dt = h_pair[0];
+  }
+  out_dt = h_pair[1];
   ++g_stats.cfl_part_direct;
   return true;
 #else
@@ -1473,6 +1519,7 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
   (void)tiny_v;
   (void)huge_v;
   (void)out_dt;
+  (void)out_merged_mesh_dt;
   return false;
 #endif
 }

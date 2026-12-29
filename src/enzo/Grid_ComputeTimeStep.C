@@ -1523,6 +1523,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 
   // Step 3: Direct GPU tiled CFL reduction when all local grids share FieldType.
   bool ran_direct_gpu_cfl = false;
+  bool pending_mesh_cfl = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && ideal_hydro_fast) {
     const int ref_nbf = first_local->NumberOfBaryonFields;
@@ -1609,8 +1610,13 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                                   std::size_t n_descs, std::int32_t total_tiles) -> Real {
         Real dt_mesh = huge_v;
 #if defined(ENZO_GPU_GRAPHS)
+        const bool defer = enzo::graph::async_pipeline_enabled();
         if (enzo::sbc::runtime::try_launch_cfl_mesh_min_direct(d_descs, d_toffs, n_descs,
-                                                               total_tiles, cfl_sp, dt_mesh)) {
+                                                               total_tiles, cfl_sp, dt_mesh,
+                                                               !defer)) {
+          if (defer) {
+            pending_mesh_cfl = true;
+          }
           return dt_mesh;
         }
 #endif
@@ -2099,8 +2105,23 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   // Step 5: Particle Courant limits; try rank-aggregated kernel first, else
   // batch GPU particle slots or reduce per grid on host.
   Real rank_dtp = huge_v;
+  Real merged_mesh_dt = huge_v;
+  bool merged_mesh_done = false;
   const bool rank_cfl_done = enzo::particles::ComputeRankParticleCflTimestepLevel(
-      Grids, NumberOfGrids, level, a, rank_dtp);
+      Grids, NumberOfGrids, level, a, rank_dtp,
+      pending_mesh_cfl ? &merged_mesh_dt : nullptr,
+      pending_mesh_cfl ? &merged_mesh_done : nullptr);
+  if (pending_mesh_cfl) {
+#if defined(ENZO_GPU_GRAPHS)
+    if (!merged_mesh_done) {
+      enzo::sbc::runtime::finish_cfl_mesh_min_direct(merged_mesh_dt);
+    }
+#endif
+    if (merged_mesh_dt < dtMin) {
+      dtMin = merged_mesh_dt;
+    }
+    pending_mesh_cfl = false;
+  }
   if (rank_cfl_done && rank_dtp < dtMin) {
     dtMin = rank_dtp;
   }

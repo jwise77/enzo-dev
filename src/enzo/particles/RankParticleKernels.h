@@ -76,7 +76,9 @@ int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int lev
                                       bool allocate_pmff_if_missing = true);
 
 bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                                         FLOAT a_exp, Real &out_dt_particles);
+                                         FLOAT a_exp, Real &out_dt_particles,
+                                         Real *out_merged_mesh_dt = nullptr,
+                                         bool *merged_mesh_done = nullptr);
 
 bool TryConsumeRankPMFFBitmask(int level, grid *const *grids, int ngrids,
                                const std::uint32_t *&d_bits_out,

@@ -168,17 +168,25 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
                                      Real gterm, bool need_p, int idual_l, int imethod_l,
                                      int icr_l);
 
-// Direct stream-ordered min-reduction for batched mesh CFL timestep (single `sync()`).
+// Direct stream-ordered min-reduction for batched mesh CFL timestep (optional deferred sync
+// when fused with the subsequent uniform particle CFL reduction into one D2H + sync).
 bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,
                                     const std::int32_t *d_toffs, std::size_t n_descs,
                                     std::int32_t total_tiles,
-                                    const enzo::cfl::CflScalarParams &sp, Real &out_dt);
+                                    const enzo::cfl::CflScalarParams &sp, Real &out_dt,
+                                    bool do_sync = true);
+
+// Finishes a deferred-sync `try_launch_cfl_mesh_min_direct(..., do_sync=false)` when no
+// uniform GPU particle CFL launch merged its download.
+bool finish_cfl_mesh_min_direct(Real &out_dt);
 
 // Direct stream-ordered min-reduction for uniform-cell rank particle CFL timestep (single `sync()`).
+// When `out_merged_mesh_dt != nullptr`, also downloads the pending mesh CFL slot in the same D2H.
 bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, const Real *vz,
                                             const int *ptype, int lvl_begin, int n_lvl, int ndim,
                                             int deleted_type, Real dc0, Real dc1, Real dc2,
-                                            Real tiny_v, Real huge_v, Real &out_dt);
+                                            Real tiny_v, Real huge_v, Real &out_dt,
+                                            Real *out_merged_mesh_dt = nullptr);
 
 // Direct stream-ordered uniform KDK rank-particle advance (+ `sync()`).
 bool try_launch_part_adv_uniform_direct(Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy,

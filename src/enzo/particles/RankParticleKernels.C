@@ -3211,9 +3211,14 @@ int ExchangeAndDepositRefinementZones(LevelHierarchyEntry *LevelArray[], int lev
 //   Local rank-only reduction (caller performs MPI_Allreduce). Returns `false` to fall back
 //   if any local particle-bearing grid is not store-backed on `level`.
 bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                                         FLOAT a_exp, Real &out_dt_particles) {
+                                         FLOAT a_exp, Real &out_dt_particles,
+                                         [[maybe_unused]] Real *out_merged_mesh_dt,
+                                         [[maybe_unused]] bool *merged_mesh_done) {
   const Real huge_v = static_cast<Real>(huge_number);
   out_dt_particles = huge_v;
+  if (merged_mesh_done != nullptr) {
+    *merged_mesh_done = false;
+  }
   if (Grids == nullptr || NumberOfGrids <= 0 || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
     return false;
   }
@@ -3318,9 +3323,15 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
     bool launched_direct = false;
 #if defined(ENZO_GPU_GRAPHS)
     if (use_gpu) {
+      Real *merge_ptr = (out_merged_mesh_dt != nullptr && merged_mesh_done != nullptr)
+                            ? out_merged_mesh_dt
+                            : nullptr;
       launched_direct = enzo::sbc::runtime::try_launch_cfl_part_uniform_min_direct(
           vx, vy, vz, ptype, lvl_begin, n_lvl, ndim, kDeletedParticleType, dc0, dc1, dc2, tiny_v,
-          huge_v, dtp);
+          huge_v, dtp, merge_ptr);
+      if (launched_direct && merge_ptr != nullptr) {
+        *merged_mesh_done = true;
+      }
     }
 #endif
     if (!launched_direct) {
