@@ -2631,7 +2631,8 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   auto try_pop_pool = [&](std::mutex &mtx,
                           std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
                           std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes,
-                          std::size_t arena_max_slab, bool is_managed_flag) noexcept -> void * {
+                          std::size_t arena_max_slab, bool is_managed_flag,
+                          bool *saw_busy_out) noexcept -> void * {
     void *found_ptr = nullptr;
     DevSlabRec found_rec{};
     const std::uint64_t cur_ep =
@@ -2648,6 +2649,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
         auto &vec = it->second;
         for (std::size_t idx = vec.size(); idx > 0; --idx) {
           if (cur_ep != 0u && vec[idx - 1].busy_epoch == cur_ep) {
+            if (saw_busy_out != nullptr) {
+              *saw_busy_out = true;
+            }
             continue;
           }
           const DevFreeEntry entry = vec[idx - 1];
@@ -2701,23 +2705,24 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     return found_ptr;
   };
 
-  auto try_pop_managed = [&]() noexcept -> void * {
+  auto try_pop_managed = [&](bool *saw_busy = nullptr) noexcept -> void * {
     return try_pop_pool(pool.managed_mtx, pool.managed_free_bins, pool.managed_arena_chunks,
-                        pool.managed_cached_bytes, kManagedArenaMaxSlabBytes, true);
+                        pool.managed_cached_bytes, kManagedArenaMaxSlabBytes, true, saw_busy);
   };
-  auto try_pop_native = [&]() noexcept -> void * {
+  auto try_pop_native = [&](bool *saw_busy = nullptr) noexcept -> void * {
     return try_pop_pool(pool.native_mtx, pool.free_bins, pool.arena_chunks,
-                        pool.native_cached_bytes, kDevArenaMaxSlabBytes, false);
+                        pool.native_cached_bytes, kDevArenaMaxSlabBytes, false, saw_busy);
   };
 
   // Always prefer native VRAM bins when cached; only fall back to managed slabs
   // if explicitly requested or if native VRAM headroom check below fails.
   if (!want_managed) {
-    if (void *np = try_pop_native()) {
+    bool saw_busy = false;
+    if (void *np = try_pop_native(&saw_busy)) {
       return np;
     }
 #if defined(ENZO_GPU_GRAPHS)
-    if (enzo::graph::has_dirty_stream()) {
+    if (saw_busy && enzo::graph::has_dirty_stream()) {
       enzo::graph::sync_active_backend_if_dirty();
       if (void *np = try_pop_native()) {
         return np;
@@ -2725,11 +2730,12 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
 #endif
   } else {
-    if (void *mp = try_pop_managed()) {
+    bool saw_busy = false;
+    if (void *mp = try_pop_managed(&saw_busy)) {
       return mp;
     }
 #if defined(ENZO_GPU_GRAPHS)
-    if (enzo::graph::has_dirty_stream()) {
+    if (saw_busy && enzo::graph::has_dirty_stream()) {
       enzo::graph::sync_active_backend_if_dirty();
       if (void *mp = try_pop_managed()) {
         return mp;

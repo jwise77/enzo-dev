@@ -926,6 +926,7 @@ struct PersistentMGLevelCache {
 
 static PersistentMGLevelCache g_mg_level_cache[MAX_DEPTH_OF_HIERARCHY];
 static enzo::device_pool::MappedDeviceErrorFlag g_mg_unconv_flag;
+static bool g_mg_uncached_unconv_pending = false;
 static bool g_mg_cache_hooks_registered = false;
 
 void flush_persistent_mg_error_slot(PersistentMGLevelCache &c) {
@@ -959,6 +960,12 @@ void flush_all_persistent_mg_errors() {
 #endif
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     flush_persistent_mg_error_slot(g_mg_level_cache[l]);
+  }
+  if (g_mg_uncached_unconv_pending) {
+    g_mg_uncached_unconv_pending = false;
+    if (g_mg_unconv_flag.device_ptr() != nullptr && g_mg_unconv_flag.read_and_clear() != 0) {
+      ENZO_FAIL("MultigridSolverPersistentDevice: failed to converge after V-cycles + 200 repeats\n");
+    }
   }
 }
 
@@ -1427,7 +1434,8 @@ int MultigridSolverPersistentDevice(
        check (4-byte pinned any_active D2H), preventing giant L4-L7 straggler patches from
        stalling 79 SMs on a single SM! When many patches already saturate all SMs, raise the
        heavy threshold so medium-large patches avoid per-depth host launch/sync overhead. */
-  const int heavy_cell_threshold = (num_patches >= 80) ? 2097152 : 524288;
+  const int heavy_cell_threshold =
+      (nt > 0 && num_patches >= nt) ? 8388608 : ((num_patches >= 80) ? 2097152 : 524288);
   constexpr int kWorkTile = 256;
 
   thread_local std::vector<int> h_light_patches;
@@ -1754,11 +1762,19 @@ int MultigridSolverPersistentDevice(
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
-  if (d_cached_meta != nullptr) {
+  if (d_cached_meta != nullptr || use_persistent_schwarz) {
     ensure_persistent_mg_cache_hooks_registered();
-    flush_all_persistent_mg_errors();
     g_mg_unconv_flag.ensure(dev);
-    g_mg_unconv_flag.clear();
+    if (g_mg_unconv_flag.is_zero_copy()) {
+      if (g_mg_unconv_flag.read_and_clear() != 0) {
+        ENZO_VFAIL(
+            "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
+            max_iter);
+      }
+    } else {
+      flush_all_persistent_mg_errors();
+      g_mg_unconv_flag.clear();
+    }
     h_ctrl.d_unconv_ext = reinterpret_cast<int *>(g_mg_unconv_flag.device_ptr());
   } else {
     h_ctrl.d_unconv_ext = nullptr;
@@ -2200,8 +2216,8 @@ int MultigridSolverPersistentDevice(
     }
   }
   const bool defer_persist_miss_unconv =
-      (use_persistent_schwarz && d_cached_meta != nullptr && g_mg_unconv_flag.is_zero_copy() &&
-       out_norms == nullptr && out_means == nullptr);
+      (use_persistent_schwarz && g_mg_unconv_flag.is_zero_copy() && out_norms == nullptr &&
+       out_means == nullptr);
 
   if (use_persistent_schwarz) {
     const int persist_outer = no_overlap_persist ? 1 : outer_launches;
@@ -2316,6 +2332,9 @@ int MultigridSolverPersistentDevice(
         cached_meta_bytes, d_ctrl, sl_rhs_sc.offset,
         sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged));
   } else {
+    if (defer_persist_miss_unconv) {
+      g_mg_uncached_unconv_pending = true;
+    }
     if (d_cached_meta != nullptr) {
       enzo::device_pool::free_device_slab(d_cached_meta, cached_meta_bytes);
     }
