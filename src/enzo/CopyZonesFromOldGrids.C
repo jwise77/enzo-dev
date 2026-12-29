@@ -147,7 +147,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
         enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids >= 8) schedule(static)
+#pragma omp parallel for if (NumberOfGrids >= 8 && !use_gpu) schedule(static)
 #endif
         for (int og = 0; og < NumberOfGrids; og++) {
           del_exc.run([&]() -> int {

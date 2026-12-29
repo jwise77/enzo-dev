@@ -1220,12 +1220,14 @@ struct DevicePoolState {
   std::mutex native_mtx;
   std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> free_bins;
   std::vector<DevArenaChunk> arena_chunks;
+  std::vector<void *> open_arena_bases;
   std::size_t arena_total_bytes = 0;
   std::size_t native_cached_bytes = 0;
 
   std::mutex managed_mtx;
   std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> managed_free_bins;
   std::vector<DevArenaChunk> managed_arena_chunks;
+  std::vector<void *> managed_open_arena_bases;
   std::size_t managed_arena_total_bytes = 0;
   std::size_t managed_cached_bytes = 0;
 
@@ -1239,19 +1241,77 @@ struct DevicePoolState {
     release_managed_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false);
   }
 
+  // Binary-search a base-address-sorted DevArenaChunk vector in O(log N).
+  static DevArenaChunk *find_arena_chunk(std::vector<DevArenaChunk> &chunks, void *p) noexcept {
+    if (chunks.empty() || p == nullptr) {
+      return nullptr;
+    }
+    const auto p_addr = reinterpret_cast<std::uintptr_t>(p);
+    auto it = std::upper_bound(chunks.begin(), chunks.end(), p_addr,
+                               [](std::uintptr_t addr, const DevArenaChunk &ch) noexcept {
+                                 return addr < reinterpret_cast<std::uintptr_t>(ch.base);
+                               });
+    if (it == chunks.begin()) {
+      return nullptr;
+    }
+    DevArenaChunk &ch = *(--it);
+    const auto base_addr = reinterpret_cast<std::uintptr_t>(ch.base);
+    if (ch.base != nullptr && p_addr >= base_addr && p_addr < base_addr + ch.size) {
+      return &ch;
+    }
+    return nullptr;
+  }
+
+  static const DevArenaChunk *find_arena_chunk_const(const std::vector<DevArenaChunk> &chunks,
+                                                     void *p) noexcept {
+    if (chunks.empty() || p == nullptr) {
+      return nullptr;
+    }
+    const auto p_addr = reinterpret_cast<std::uintptr_t>(p);
+    auto it = std::upper_bound(chunks.begin(), chunks.end(), p_addr,
+                               [](std::uintptr_t addr, const DevArenaChunk &ch) noexcept {
+                                 return addr < reinterpret_cast<std::uintptr_t>(ch.base);
+                               });
+    if (it == chunks.begin()) {
+      return nullptr;
+    }
+    const DevArenaChunk &ch = *(--it);
+    const auto base_addr = reinterpret_cast<std::uintptr_t>(ch.base);
+    if (ch.base != nullptr && p_addr >= base_addr && p_addr < base_addr + ch.size) {
+      return &ch;
+    }
+    return nullptr;
+  }
+
+  static void insert_arena_chunk_sorted(std::vector<DevArenaChunk> &chunks,
+                                        std::vector<void *> &open_bases,
+                                        const DevArenaChunk &ch) {
+    const auto base_addr = reinterpret_cast<std::uintptr_t>(ch.base);
+    auto it = std::lower_bound(chunks.begin(), chunks.end(), base_addr,
+                               [](const DevArenaChunk &a, std::uintptr_t addr) noexcept {
+                                 return reinterpret_cast<std::uintptr_t>(a.base) < addr;
+                               });
+    chunks.insert(it, ch);
+    if (ch.used + 256u <= ch.size) {
+      open_bases.push_back(ch.base);
+    }
+  }
+
+  static void rebuild_open_arena_bases(const std::vector<DevArenaChunk> &chunks,
+                                       std::vector<void *> &open_bases) {
+    open_bases.clear();
+    for (const DevArenaChunk &ch : chunks) {
+      if (ch.base != nullptr && ch.used + 256u <= ch.size) {
+        open_bases.push_back(ch.base);
+      }
+    }
+  }
+
   // Returns true if `p` falls inside an arena chunk with live_count == 0,
   // indicating its sub-allocated free-bin entry can be dropped with the chunk.
   static bool ptr_in_idle_arena(const std::vector<DevArenaChunk> &chunks, void *p) noexcept {
-    for (const DevArenaChunk &ch : chunks) {
-      if (ch.live_count == 0 && ch.base != nullptr) {
-        const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
-        const auto *p_b = static_cast<const std::uint8_t *>(p);
-        if (p_b >= base_b && p_b < base_b + ch.size) {
-          return true;
-        }
-      }
-    }
-    return false;
+    const DevArenaChunk *ch = find_arena_chunk_const(chunks, p);
+    return (ch != nullptr && ch->live_count == 0);
   }
 
   // Reclaims cached CUDA managed-memory slabs and optionally arena chunks.
@@ -1301,6 +1361,7 @@ struct DevicePoolState {
         }
       }
       managed_arena_chunks.clear();
+      managed_open_arena_bases.clear();
       managed_arena_total_bytes = 0;
     } else {
       // Pressure-trim path: compact away only completely idle arena chunks.
@@ -1319,6 +1380,7 @@ struct DevicePoolState {
         }
       }
       managed_arena_chunks.resize(dst);
+      rebuild_open_arena_bases(managed_arena_chunks, managed_open_arena_bases);
     }
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
     // Driver free changed available VRAM, so force the next headroom refresh.
@@ -1374,6 +1436,7 @@ struct DevicePoolState {
         }
       }
       arena_chunks.clear();
+      open_arena_bases.clear();
       arena_total_bytes = 0;
     } else {
       // Pressure-trim path: return only chunks whose live_count has reached 0.
@@ -1388,6 +1451,7 @@ struct DevicePoolState {
         }
       }
       arena_chunks.resize(dst);
+      rebuild_open_arena_bases(arena_chunks, open_arena_bases);
     }
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
     // Driver free changed available VRAM, so invalidate the cached query.
@@ -2657,9 +2721,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   // insert_live to preserve strict non-nested lock ordering.
   auto try_pop_pool = [&](std::mutex &mtx,
                           std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
-                          std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes,
-                          std::size_t arena_max_slab, bool is_managed_flag,
-                          bool *saw_busy_out) noexcept -> void * {
+                          std::vector<DevArenaChunk> &arenas, std::vector<void *> &open_bases,
+                          std::size_t &cached_bytes, std::size_t arena_max_slab,
+                          bool is_managed_flag, bool *saw_busy_out) noexcept -> void * {
     void *found_ptr = nullptr;
     DevSlabRec found_rec{};
     const std::uint64_t cur_ep =
@@ -2687,13 +2751,8 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
           const std::size_t actual_bin = it->first.second;
           cached_bytes -= actual_bin;
           if (entry.from_arena) {
-            for (DevArenaChunk &ch : arenas) {
-              const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
-              const auto *p_b = static_cast<const std::uint8_t *>(entry.ptr);
-              if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
-                ch.live_count++;
-                break;
-              }
+            if (DevArenaChunk *ch = DevicePoolState::find_arena_chunk(arenas, entry.ptr)) {
+              ch->live_count++;
             }
           }
           found_ptr = entry.ptr;
@@ -2704,17 +2763,28 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
           break;
         }
       }
-      // If no recycled bin fits, bump-allocate from an existing arena chunk.
-      if (found_ptr == nullptr && bin <= arena_max_slab) {
-        for (DevArenaChunk &ch : arenas) {
-          if (ch.dev == dev && ch.used + bin <= ch.size) {
-            void *ptr = static_cast<std::uint8_t *>(ch.base) + ch.used;
-            ch.used += bin;
-            ch.live_count++;
+      // If no recycled bin fits, bump-allocate from an open arena chunk in O(open_chunks * log N).
+      if (found_ptr == nullptr && bin <= arena_max_slab && !open_bases.empty()) {
+        for (std::size_t oi = 0; oi < open_bases.size();) {
+          DevArenaChunk *ch = DevicePoolState::find_arena_chunk(arenas, open_bases[oi]);
+          if (ch == nullptr || ch->used + 256u > ch->size) {
+            open_bases[oi] = open_bases.back();
+            open_bases.pop_back();
+            continue;
+          }
+          if (ch->dev == dev && ch->used + bin <= ch->size) {
+            void *ptr = static_cast<std::uint8_t *>(ch->base) + ch->used;
+            ch->used += bin;
+            ch->live_count++;
+            if (ch->used + 256u > ch->size) {
+              open_bases[oi] = open_bases.back();
+              open_bases.pop_back();
+            }
             found_ptr = ptr;
             found_rec = DevSlabRec{bin, true, is_managed_flag};
             break;
           }
+          ++oi;
         }
       }
     }
@@ -2734,10 +2804,11 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 
   auto try_pop_managed = [&](bool *saw_busy = nullptr) noexcept -> void * {
     return try_pop_pool(pool.managed_mtx, pool.managed_free_bins, pool.managed_arena_chunks,
-                        pool.managed_cached_bytes, kManagedArenaMaxSlabBytes, true, saw_busy);
+                        pool.managed_open_arena_bases, pool.managed_cached_bytes,
+                        kManagedArenaMaxSlabBytes, true, saw_busy);
   };
   auto try_pop_native = [&](bool *saw_busy = nullptr) noexcept -> void * {
-    return try_pop_pool(pool.native_mtx, pool.free_bins, pool.arena_chunks,
+    return try_pop_pool(pool.native_mtx, pool.free_bins, pool.arena_chunks, pool.open_arena_bases,
                         pool.native_cached_bytes, kDevArenaMaxSlabBytes, false, saw_busy);
   };
 
@@ -2813,7 +2884,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       void *d_ptr = chunk_base;
       {
         std::lock_guard<std::mutex> lock(pool.native_mtx);
-        pool.arena_chunks.push_back(DevArenaChunk{chunk_base, kDevArenaChunkBytes, bin, 1, dev});
+        DevicePoolState::insert_arena_chunk_sorted(
+            pool.arena_chunks, pool.open_arena_bases,
+            DevArenaChunk{chunk_base, kDevArenaChunkBytes, bin, 1, dev});
         pool.arena_total_bytes += kDevArenaChunkBytes;
       }
       pool.insert_live(d_ptr, DevSlabRec{bin, true, false});
@@ -2897,7 +2970,8 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       if (chunk_base != nullptr) {
         {
           std::lock_guard<std::mutex> lock(pool.managed_mtx);
-          pool.managed_arena_chunks.push_back(
+          DevicePoolState::insert_arena_chunk_sorted(
+              pool.managed_arena_chunks, pool.managed_open_arena_bases,
               DevArenaChunk{chunk_base, kManagedArenaChunkBytes, bin, 1, dev});
           pool.managed_arena_total_bytes += kManagedArenaChunkBytes;
         }
@@ -3017,17 +3091,12 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
                                           std::memory_order_relaxed);
   bool should_free = false;
   if (is_managed) {
-    // Decrement managed arena chunk refcount and recycle or schedule free.
+    // Decrement managed arena chunk refcount in O(log N) and recycle or schedule free.
     std::lock_guard<std::mutex> lock(pool.managed_mtx);
     if (from_arena) {
-      for (DevArenaChunk &ch : pool.managed_arena_chunks) {
-        const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
-        const auto *p_b = static_cast<const std::uint8_t *>(d_ptr);
-        if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
-          if (ch.live_count > 0) {
-            ch.live_count--;
-          }
-          break;
+      if (DevArenaChunk *ch = DevicePoolState::find_arena_chunk(pool.managed_arena_chunks, d_ptr)) {
+        if (ch->live_count > 0) {
+          ch->live_count--;
         }
       }
     }
@@ -3045,17 +3114,12 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     }
     should_free = true;
   } else {
-    // Decrement native arena chunk refcount and recycle or schedule free.
+    // Decrement native arena chunk refcount in O(log N) and recycle or schedule free.
     std::lock_guard<std::mutex> lock(pool.native_mtx);
     if (from_arena) {
-      for (DevArenaChunk &ch : pool.arena_chunks) {
-        const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
-        const auto *p_b = static_cast<const std::uint8_t *>(d_ptr);
-        if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
-          if (ch.live_count > 0) {
-            ch.live_count--;
-          }
-          break;
+      if (DevArenaChunk *ch = DevicePoolState::find_arena_chunk(pool.arena_chunks, d_ptr)) {
+        if (ch->live_count > 0) {
+          ch->live_count--;
         }
       }
     }

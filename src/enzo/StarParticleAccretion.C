@@ -72,9 +72,15 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
   const int nloc = table.num_local_stars();
   const bool is_finest = (LevelArray[level + 1] == NULL);
 
-  const auto &recs = table.records();
+  const auto &fs = table.ensure_fast_summary();
   const bool need_bondi_allreduce =
       (MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL && is_finest);
+  const bool any_run = is_finest ? fs.any_accrete_finest : fs.any_accrete_any_level;
+  if (!any_run && !need_bondi_allreduce) {
+    LCAPERF_STOP("StarParticleAccretion");
+    return SUCCESS;
+  }
+  const auto &recs = table.records();
   auto rec_can_accrete = [&](const enzo::particles::StarRecordPOD &rec) noexcept -> bool {
     if (rec.feedback_flag != FORMATION && !is_finest) {
       return false;
@@ -85,17 +91,6 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
            (std::fabs(static_cast<double>(rec.delta_mass_msun)) >=
             static_cast<double>(tiny_number));
   };
-  bool any_run = false;
-  for (int i = 0; i < nloc; ++i) {
-    if (rec_can_accrete(recs[static_cast<std::size_t>(i)])) {
-      any_run = true;
-      break;
-    }
-  }
-  if (!any_run && !need_bondi_allreduce) {
-    LCAPERF_STOP("StarParticleAccretion");
-    return SUCCESS;
-  }
 
   std::vector<Star> active_stars(static_cast<std::size_t>(nloc));
   std::vector<std::uint8_t> run_mask(static_cast<std::size_t>(nloc), 0U);

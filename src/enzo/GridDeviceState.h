@@ -130,11 +130,15 @@ class GridDeviceState {
   // Return any discrete device slab for field group idx to EnzoDevicePool
   // and reset its residency to kUnallocated.
   void release_group(target::FieldGroupIndex idx) noexcept {
+    const std::size_t s = slot(idx);
+    if (d_ptr_[s].load(std::memory_order_acquire) == nullptr &&
+        state_[s].load(std::memory_order_acquire) == target::Residency::kUnallocated) {
+      return;
+    }
     void *old_p = nullptr;
     std::size_t old_b = 0;
     {
       std::lock_guard<std::mutex> lock(mtx_);
-      const std::size_t s = slot(idx);
       ScopedSeqWrite seq_guard(seq_[s]);
       old_p = d_ptr_[s].load(std::memory_order_relaxed);
       old_b = d_bytes_[s].load(std::memory_order_relaxed);

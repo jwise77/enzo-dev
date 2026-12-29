@@ -88,7 +88,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                             std::vector<std::uint8_t> &local_added_feedback_out) {
   auto &table = enzo::particles::RankStarTable::instance();
   const int nloc = table.num_local_stars();
-  local_added_feedback_out.assign(static_cast<std::size_t>(nloc), 0U);
+  local_added_feedback_out.clear();
 
   if (G_TotalNumberOfStars <= 0) {
     return SUCCESS;
@@ -105,10 +105,20 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   const Real RootCellWidth = static_cast<Real>(1.0) / static_cast<Real>(MetaData->TopGridDims[0]);
   const Real dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
 
-  // POD pre-filter before hydrating Star objects: skip GetUnits and LocalCandidateState
-  // allocations completely on idle subcycles when no local star needs feedback or NormalStar
-  // mass-loss updates.
+  // O(1) cached summary pre-filter before hydrating Star objects: skip GetUnits and
+  // LocalCandidateState allocations completely on idle subcycles when no local star needs
+  // feedback or NormalStar mass-loss updates.
   const bool need_mbh_recal = (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0);
+  const auto &fs = table.ensure_fast_summary();
+  const bool has_normal_this_lvl =
+      (level >= 0 && level < 64 &&
+       ((fs.normal_star_level_mask & (std::uint64_t(1) << static_cast<unsigned>(level))) != 0u));
+  const bool any_local_candidate = fs.any_feedback_non_normal || has_normal_this_lvl;
+  if (!any_local_candidate && NumberOfProcessors == 1 && !need_mbh_recal) {
+    LCAPERF_STOP("StarParticleAddFeedback");
+    return SUCCESS;
+  }
+  local_added_feedback_out.assign(static_cast<std::size_t>(nloc), 0U);
   const auto &recs = table.records();
   auto rec_needs_hydration = [&](const enzo::particles::StarRecordPOD &rec) noexcept -> bool {
     const int fb = rec.feedback_flag;
@@ -116,17 +126,6 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
            enzo::star::IsMultiElementStarFeedbackFlag(fb) || fb == MBH_THERMAL || fb == MBH_JETS ||
            (fb != NO_FEEDBACK && !(fb == STROEMGREN && RadiativeTransfer));
   };
-  bool any_local_candidate = false;
-  for (int i = 0; i < nloc; ++i) {
-    if (rec_needs_hydration(recs[static_cast<std::size_t>(i)])) {
-      any_local_candidate = true;
-      break;
-    }
-  }
-  if (!any_local_candidate && NumberOfProcessors == 1 && !need_mbh_recal) {
-    LCAPERF_STOP("StarParticleAddFeedback");
-    return SUCCESS;
-  }
 
   // Evaluate eligibility BEFORE building HierarchyAABBIndex so steps with no active
   // feedback stars (the common case) skip walking all hierarchy grids.
