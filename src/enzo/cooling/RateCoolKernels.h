@@ -1500,23 +1500,33 @@ ENZO_RC_ALWAYS_INLINE void rc_step_9sp_bdf(const RateAcc &r, const RateCoolParam
                                            Real HeIp, Real HeIIp, Real HeIIIp, Real &HIp,
                                            Real &HIIp, Real &dep, Real &H2Ip, Real &HMp,
                                            Real &H2IIp) noexcept {
-  const Real sc_hi = r.k2() * st.HII * st.de + r.k13() * st.HI * st.H2I +
-                     Real(0.5) * r.k11() * st.HII * st.H2I + r.k12() * st.de * st.H2I +
+  /* Update H2I first so stiff H2 dissociation (k13*HI + k11*HII + k12*de + k31s)
+     feeds the post-step implicit H2Ip into HI instead of explicit st.H2I, preventing
+     spurious H-mass creation when ac_h2 * dtit >> 1. */
+  const Real sc_h2 =
+      Real(2.0) * (r.k8() * st.HM * st.HI + Real(0.5) * r.k10() * st.H2II * st.HI +
+                   Real(0.5) * r.k19() * st.H2II * st.HM + r.k22() * st.HI * st.HI * st.HI) +
+      h2dust_hi_term * st.HI;
+  const Real ac_h2 = r.k13() * st.HI + r.k11() * st.HII + r.k12() * st.de + p.k29 + k31s;
+  H2Ip = (sc_h2 * dtit + st.H2I) / (Real(1.0) + ac_h2 * dtit);
+
+  const Real sc_hi = r.k2() * st.HII * st.de + r.k13() * st.HI * H2Ip +
+                     Real(0.5) * r.k11() * st.HII * H2Ip + r.k12() * st.de * H2Ip +
                      r.k14() * st.HM * st.de + r.k15() * st.HM * st.HI +
                      Real(2.0) * r.k16() * st.HM * st.HII + r.k18() * st.H2II * st.de +
-                     Real(0.5) * r.k19() * st.H2II * st.HM + k31s * st.H2I;
+                     Real(0.5) * r.k19() * st.H2II * st.HM + k31s * H2Ip;
   const Real ac_hi = r.k1() * st.de + r.k7() * st.de + r.k8() * st.HM + r.k9() * st.HII +
                      Real(0.5) * r.k10() * st.H2II + Real(2.0) * r.k22() * st.HI * st.HI + k24s +
                      rt_kphHI + h2dust_hi_term;
   HIp = (sc_hi * dtit + st.HI) / (Real(1.0) + ac_hi * dtit);
 
-  const Real sc_hii = r.k1() * st.HI * st.de + Real(0.5) * r.k10() * st.H2II * st.HI +
-                      k24s * st.HI + rt_kphHI * st.HI;
-  const Real ac_hii = r.k2() * st.de + r.k9() * st.HI + Real(0.5) * r.k11() * st.H2I +
+  const Real sc_hii = r.k1() * HIp * st.de + Real(0.5) * r.k10() * st.H2II * HIp + k24s * HIp +
+                      rt_kphHI * HIp;
+  const Real ac_hii = r.k2() * st.de + r.k9() * HIp + Real(0.5) * r.k11() * H2Ip +
                       r.k16() * st.HM + r.k17() * st.HM;
   HIIp = (sc_hii * dtit + st.HII) / (Real(1.0) + ac_hii * dtit);
 
-  /* Electron implicit step uses updated HIp/HeIp/HeIIp in source; H2I uses old HI/HM/H2II. */
+  /* Electron implicit step uses updated HIp/HeIp/HeIIp in source. */
   const Real sc_e = r.k8() * st.HM * st.HI + r.k15() * st.HM * st.HI + r.k17() * st.HM * st.HII +
                     k24s * HIp + Real(0.25) * k25s * HeIIp + Real(0.25) * k26s * HeIp +
                     rt_kphHI * HIp + Real(0.25) * rt_kphHeI * HeIp +
@@ -1526,13 +1536,6 @@ ENZO_RC_ALWAYS_INLINE void rc_step_9sp_bdf(const RateAcc &r, const RateCoolParam
                       Real(0.25) * r.k4() * st.HeII + r.k14() * st.HM - r.k7() * st.HI -
                       Real(0.5) * r.k18() * st.H2II);
   dep = (sc_e * dtit + st.de) / (Real(1.0) + ac_e * dtit);
-
-  const Real sc_h2 =
-      Real(2.0) * (r.k8() * st.HM * st.HI + Real(0.5) * r.k10() * st.H2II * st.HI +
-                   Real(0.5) * r.k19() * st.H2II * st.HM + r.k22() * st.HI * st.HI * st.HI) +
-      h2dust_hi_term * st.HI;
-  const Real ac_h2 = r.k13() * st.HI + r.k11() * st.HII + r.k12() * st.de + p.k29 + k31s;
-  H2Ip = (sc_h2 * dtit + st.H2I) / (Real(1.0) + ac_h2 * dtit);
 
   /* HM and H2II are short-lived intermediates updated in algebraic steady state. */
   HMp = (r.k7() * HIp * dep) /
@@ -1840,12 +1843,6 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       st.HeIII = enzo::max(HeIIIp, Real(1.0e-5) * p.tiny_val);
 
       const Real de_old = st.de;
-      st.de = st.HII + Real(0.25) * st.HeII + Real(0.5) * st.HeIII;
-      if (kCloudy9Species || p.ispecies > 1) {
-        st.de = st.de - st.HM + Real(0.5) * st.H2II;
-      }
-      st.dedot_prev = enzo::abs(st.de - de_old) * inv_dtit;
-
       if (kCloudy9Species || p.ispecies > 1) {
         st.HM = enzo::max(HMp, p.tiny_val);
         st.H2I = enzo::max(H2Ip, p.tiny_val);
@@ -1858,6 +1855,44 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
           st.HDI = enzo::max(HDIp, p.tiny_val);
         }
       }
+
+      /* Drift-guarded element-mass conservation: over thousands of stiff subcycles,
+         Gauss-Seidel lag can accumulate non-zero H/He drift that corrupts photoheating
+         (proportional to HI) and mean molecular weight. Renormalize only when drift > 1%. */
+      const Real metalfree_sub = (p.imetal == 1) ? (st.d - st.metal) : st.d;
+      if (metalfree_sub > p.tiny_val) {
+        Real totalH_sub = st.HI + st.HII;
+        if (kCloudy9Species || p.ispecies > 1) {
+          totalH_sub += st.HM + st.H2I + st.H2II;
+        }
+        const Real targetH_sub = p.fh * metalfree_sub;
+        if (targetH_sub > p.tiny_val && totalH_sub > p.tiny_val &&
+            (totalH_sub > Real(1.01) * targetH_sub || totalH_sub < Real(0.99) * targetH_sub)) {
+          const Real cH = targetH_sub / totalH_sub;
+          st.HI *= cH;
+          st.HII *= cH;
+          if (kCloudy9Species || p.ispecies > 1) {
+            st.HM *= cH;
+            st.H2I *= cH;
+            st.H2II *= cH;
+          }
+        }
+        const Real totalHe_sub = st.HeI + st.HeII + st.HeIII;
+        const Real targetHe_sub = (Real(1.0) - p.fh) * metalfree_sub;
+        if (targetHe_sub > p.tiny_val && totalHe_sub > p.tiny_val &&
+            (totalHe_sub > Real(1.01) * targetHe_sub || totalHe_sub < Real(0.99) * targetHe_sub)) {
+          const Real cHe = targetHe_sub / totalHe_sub;
+          st.HeI *= cHe;
+          st.HeII *= cHe;
+          st.HeIII *= cHe;
+        }
+      }
+
+      st.de = st.HII + Real(0.25) * st.HeII + Real(0.5) * st.HeIII;
+      if (kCloudy9Species || p.ispecies > 1) {
+        st.de = st.de - st.HM + Real(0.5) * st.H2II;
+      }
+      st.dedot_prev = enzo::abs(st.de - de_old) * inv_dtit;
 
       st.ttot = enzo::min(st.ttot + dtit, p.dt);
       return (enzo::abs(p.dt - st.ttot) <= Real(0.001) * p.dt);
