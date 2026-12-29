@@ -1141,6 +1141,8 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_GetProjectedBoundaryFluxes.C
     Grid_InterpolateBoundaryFromParent.C
     Grid_InterpolateFieldValues.C
+    Grid_MHD_ProjectFace.C
+    Grid_MHD_UpdateMagneticField.C
     Grid_PreparePotentialField.C
     Grid_ProjectSolutionToParentGrid.C
     Grid_RestoreEnergyConsistency.C

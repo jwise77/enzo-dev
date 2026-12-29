@@ -132,10 +132,9 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   bool handled_baryons_on_device = false;
 #ifndef OOC_BOUNDARY
-  if (enzo::target::gpu_active() && !enzo::hydro::is_mhd_ct(HydroMethod) &&
-      NumberOfBaryonFields > 0 && ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
-      ProblemType != 9 && ProblemType != 31 && ProblemType != 201 &&
-      Exterior->BoundaryRank == GridRank) {
+  if (enzo::target::gpu_active() && NumberOfBaryonFields > 0 && ProblemType != 2 &&
+      ProblemType != 3 && ProblemType != 4 && ProblemType != 9 && ProblemType != 31 &&
+      ProblemType != 201 && Exterior->BoundaryRank == GridRank) {
     bool can_run_gpu = true;
     bool any_non_periodic = false;
     ExtBCFaceTable face_tbl[MAX_DIMENSION][2];
@@ -426,21 +425,36 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
     Currently, it's being set as if it were a Plain vector.*/
 
   if (enzo::hydro::is_mhd_ct(HydroMethod) && NumberOfBaryonFields > 0) {
-    if (enzo::target::gpu_active()) {
-      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    bool any_non_periodic_mag = false;
+    for (int md = 0; md < GridRank && !any_non_periodic_mag; ++md) {
+      const bool touch_l = (Exterior->BoundaryDimension[md] > 1 && GridOffset[md] == 0);
+      const bool touch_r =
+          (Exterior->BoundaryDimension[md] > 1 &&
+           Exterior->BoundaryDimension[md] - GridDimension[md] == GridOffset[md]);
+      for (int mf = 0; mf < 3; ++mf) {
+        if ((touch_l && Exterior->MagneticBoundaryType[mf][md][0] != periodic) ||
+            (touch_r && Exterior->MagneticBoundaryType[mf][md][1] != periodic)) {
+          any_non_periodic_mag = true;
+          break;
+        }
+      }
     }
-    if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
-                                      GridEndIndex, MagneticField[0], Bfield1) == FAIL)
-      ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B1.");
+    if (any_non_periodic_mag) {
+      if (enzo::target::gpu_active()) {
+        this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      }
+      if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
+                                        GridEndIndex, MagneticField[0], Bfield1) == FAIL)
+        ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B1.");
 
-    if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
-                                      GridEndIndex, MagneticField[1], Bfield2) == FAIL)
-      ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B2.");
+      if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
+                                        GridEndIndex, MagneticField[1], Bfield2) == FAIL)
+        ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B2.");
 
-    if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
-                                      GridEndIndex, MagneticField[2], Bfield3) == FAIL)
-      ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B3.");
-
+      if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
+                                        GridEndIndex, MagneticField[2], Bfield3) == FAIL)
+        ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B3.");
+    }
   }  // if(UseMHDCT)
 
   // Step 5: Handle particles (device wrap along periodic axes, else host fallback).
