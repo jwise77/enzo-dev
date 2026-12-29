@@ -350,19 +350,6 @@ struct RTFinalizeSlimDesc {
   std::uint8_t do_kdiss = 0;
 };
 
-ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
-  double y;
-  asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(b));
-  y = fma(y, fma(-b, y, 1.0), y);
-  y = fma(y, fma(-b, y, 1.0), y);
-  const double q = a * y;
-  return fma(fma(-b, q, a), y, q);
-#else
-  return a / b;
-#endif
-}
-
 ENZO_HD inline enzo::Real safe_rt_div(enzo::Real num, double denom) noexcept {
   if (num == enzo::Real(0) || denom <= 0.0)
     return enzo::Real(0);
