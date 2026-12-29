@@ -354,7 +354,8 @@ inline Real rc_lerp(Real a, Real b, Real w) noexcept {
 
 /* Recursive compile-time-ranked 1D..5D multilinear Cloudy evaluator (C-order flat index).
    Passes pure-value CloudyCoords so NVPTX avoids OMP112 array globalization. Short-circuits
-   exact clamped boundary weights (0.0 or 1.0) so primordial/ionized cells cut 4D loads. */
+   exact clamped boundary weights (0.0 or 1.0) using only 2 recursive calls per axis (preventing
+   4^(kRank-1) exponential template expansion while preserving exact loads and bitwise results). */
 template <int kRank, int kAxis = 0>
 ENZO_RC_ALWAYS_INLINE Real rc_cloudy_eval_axis(const RateCoolTableView &tv, const Real *data,
                                                std::size_t offset, CloudyCoords cc) noexcept {
@@ -363,18 +364,21 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_eval_axis(const RateCoolTableView &tv, cons
     return rc_lerp(data[offset], data[offset + 1], cc.get_w<kAxis>());
   } else {
     const Real wk = cc.get_w<kAxis>();
-    if (wk == Real(0.0)) {
-      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, cc);
+    Real v0 = Real(0.0);
+    if (wk != Real(1.0)) {
+      v0 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, cc);
+      if (wk == Real(0.0)) {
+        return v0;
+      }
     }
     std::size_t stride = 1;
     for (int d = kAxis + 1; d < kRank; ++d) {
       stride *= static_cast<std::size_t>(tv.cl_dim[d]);
     }
-    if (wk == Real(1.0)) {
-      return rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, cc);
-    }
-    const Real v0 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, cc);
     const Real v1 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, cc);
+    if (wk == Real(1.0)) {
+      return v1;
+    }
     return rc_lerp(v0, v1, wk);
   }
 }
