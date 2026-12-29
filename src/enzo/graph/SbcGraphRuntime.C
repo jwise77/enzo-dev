@@ -72,6 +72,7 @@ struct SbcRuntimeModule {
   enzo::graph::GpuGraphBackend *backend = nullptr;
   enzo::graph::ModuleHandle mod{};
   enzo::graph::KernelHandle k_prolong_new{};
+  enzo::graph::KernelHandle k_prolong_old{};
   enzo::graph::KernelHandle k_prolong_interp_scalar{};
   enzo::graph::KernelHandle k_restore_de{};
   enzo::graph::KernelHandle k_sib_d2d{};
@@ -151,6 +152,7 @@ struct SbcRuntimeModule {
         }
       };
       destroy_k(k_prolong_new);
+      destroy_k(k_prolong_old);
       destroy_k(k_prolong_interp_scalar);
       destroy_k(k_restore_de);
       destroy_k(k_sib_d2d);
@@ -327,6 +329,7 @@ bool SbcRuntimeModule::ensure_init() {
   }
   bool ok = true;
   ok &= backend->get_kernel(mod, "enzo_sbc_prolong_r2_new", k_prolong_new);
+  ok &= backend->get_kernel(mod, "enzo_sbc_prolong_r2_old", k_prolong_old);
   ok &= backend->get_kernel(mod, "enzo_sbc_prolong_r2_interp_scalar", k_prolong_interp_scalar);
   ok &= backend->get_kernel(mod, "enzo_sbc_restore_de", k_restore_de);
   ok &= backend->get_kernel(mod, "enzo_sbc_sib_d2d", k_sib_d2d);
@@ -496,8 +499,12 @@ bool try_launch_sbc_prolong_r2_direct(const enzo::sbc::InterpSubDesc *d_subs,
   if (!m.ensure_init() || m.backend == nullptr) {
     return false;
   }
+  const bool eff_only_new =
+      all_only_new || (use_ov_coef && ov_c1 == enzo::Real(0.0) && ov_c2 == enzo::Real(1.0));
+  const bool eff_only_old =
+      !eff_only_new && use_ov_coef && ov_c2 == enzo::Real(0.0) && ov_c1 == enzo::Real(1.0);
   bool ok = false;
-  if (all_only_new) {
+  if (eff_only_new || eff_only_old) {
     const enzo::graph::KernelArg args[] = {
         enzo::graph::KernelArg::from(d_subs),   enzo::graph::KernelArg::from(d_metas),
         enzo::graph::KernelArg::from(d_toffs_f), enzo::graph::KernelArg::from(d_err),
@@ -505,7 +512,8 @@ bool try_launch_sbc_prolong_r2_direct(const enzo::sbc::InterpSubDesc *d_subs,
         enzo::graph::KernelArg::from(tiny_val), enzo::graph::KernelArg::from(eps_denom),
     };
     ok = m.backend->launch_kernel(
-        m.k_prolong_new, enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles_f), 1u, 1u},
+        eff_only_new ? m.k_prolong_new : m.k_prolong_old,
+        enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles_f), 1u, 1u},
         enzo::graph::Dim3{128u, 1u, 1u}, 0u, args, 8u);
   } else {
     const std::int32_t use_ov_i32 = use_ov_coef ? 1 : 0;

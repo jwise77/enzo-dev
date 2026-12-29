@@ -342,8 +342,39 @@ ENZO_HD inline void lw_rcp_quad_fp32(float c0, float c1, float c2, float c3, flo
 // X-pencil cells sharing (y_rel, z_rel) and cell spacing cw0_f.
 ENZO_HD inline void lw_accum_x4_chunk_nowrap(
     const LWGpuRelProxy *rps, std::int32_t chunk_cnt, float x0, float y_rel, float z_rel,
-    float cw0_f, float dil_l, float &acc0, float &acc1, float &acc2, float &acc3) noexcept {
+    float cw0_f, float dil_l, float &acc0, float &acc1, float &acc2, float &acc3,
+    bool safe_mont2 = false) noexcept {
   if (dil_l >= 1.0e-30f) {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+    if (safe_mont2 && dil_l >= 1.0e-15f) {
+      for (std::int32_t j = 0; j < chunk_cnt; ++j) {
+        const LWGpuRelProxy pr = rps[j];
+        const float dy = y_rel - pr.ry;
+        const float dz = z_rel - pr.rz;
+        const float yz2 = fmaf(dy, dy, dz * dz);
+        const float dx0 = x0 - pr.rx;
+        const float dx1 = dx0 + cw0_f;
+        const float dx2 = dx1 + cw0_f;
+        const float dx3 = dx2 + cw0_f;
+        const float c0 = fmaxf(fmaf(dx0, dx0, yz2), dil_l);
+        const float c1 = fmaxf(fmaf(dx1, dx1, yz2), dil_l);
+        const float c2 = fmaxf(fmaf(dx2, dx2, yz2), dil_l);
+        const float c3 = fmaxf(fmaf(dx3, dx3, yz2), dil_l);
+        const float p01 = c0 * c1;
+        const float p23 = c2 * c3;
+        float inv01, inv23;
+        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv01) : "f"(p01));
+        asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv23) : "f"(p23));
+        acc0 = fmaf(pr.kdr2, c1 * inv01, acc0);
+        acc1 = fmaf(pr.kdr2, c0 * inv01, acc1);
+        acc2 = fmaf(pr.kdr2, c3 * inv23, acc2);
+        acc3 = fmaf(pr.kdr2, c2 * inv23, acc3);
+      }
+      return;
+    }
+#else
+    (void)safe_mont2;
+#endif
     for (std::int32_t j = 0; j < chunk_cnt; ++j) {
       const LWGpuRelProxy pr = rps[j];
       const float dy = y_rel - pr.ry;

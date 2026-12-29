@@ -615,6 +615,7 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
       d_rel + static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
   const std::int32_t cnt = (raw_cnt > 0) ? raw_cnt : -raw_cnt;
   const bool nowrap = (raw_cnt > 0);
+  const bool safe_mont2 = (dw0_f <= 1.0e5f && dw1_f <= 1.0e5f && dw2_f <= 1.0e5f);
   for (std::int32_t base_k = 0; base_k < cnt; base_k += kShChunk) {
     const std::int32_t chunk = (cnt - base_k < kShChunk) ? (cnt - base_k) : kShChunk;
     if (lid < chunk) {
@@ -624,7 +625,7 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
     if (active) {
       if (nowrap) {
         enzo::rt::lw_dev::lw_accum_x4_chunk_nowrap(sh_rps, chunk, x0, y_rel, z_rel, cw0_f,
-                                                   dil_r2_f, acc0, acc1, acc2, acc3);
+                                                   dil_r2_f, acc0, acc1, acc2, acc3, safe_mont2);
       } else {
         enzo::rt::lw_dev::lw_accum_x4_chunk_wrap(sh_rps, chunk, x0, y_rel, z_rel, cw0_f, dil_r2_f,
                                                  dw0_f, dw1_f, dw2_f, p0 != 0u, p1 != 0u, p2 != 0u,

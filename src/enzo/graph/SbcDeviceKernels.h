@@ -226,7 +226,7 @@ ENZO_SBC_ALWAYS_INLINE void write_r2_soa_ghost_2x2x2(Real *dst_f, std::size_t gd
 }
 
 // Single-source device `(field, shell)` kernel for r=2 SecondOrderA/NGP prolongation.
-template <bool OnlyNew, bool AllowSlopes = true>
+template <bool OnlyNew, bool AllowSlopes = true, bool OnlyOld = false>
 ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
     const InterpSubDesc *d_subs, const InterpFieldMeta *d_metas, std::int32_t *d_err, Real tiny_val,
     Real eps_denom, std::int32_t sub_idx, std::int32_t lin, bool use_ov_coef = false,
@@ -278,8 +278,8 @@ ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
         OnlyNew
             ? pnew_f
             : (sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride));
-    const bool use_only_new = OnlyNew || (eff_c1 == Real(0.0) && eff_c2 == Real(1.0));
-    const bool use_only_old = !OnlyNew && (eff_c2 == Real(0.0) && eff_c1 == Real(1.0));
+    const bool use_only_new = OnlyNew || (!OnlyOld && eff_c1 == Real(0.0) && eff_c2 == Real(1.0));
+    const bool use_only_old = OnlyOld || (!OnlyNew && eff_c2 == Real(0.0) && eff_c1 == Real(1.0));
     for (int k1 = 0; k1 < 2; ++k1) {
       const int ck = ck_lo + k1;
       if (ck < 0 || ck >= sd.gd2) {
@@ -326,6 +326,13 @@ ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
   Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
   if constexpr (OnlyNew) {
     const InterpField3DLoader single_p{pnew_f, pd0_s, pplane_s};
+    enzo::prolong::compute_second_order_a_slopes_3d(single_p, sd.ps0 + sd.psc0 + i,
+                                                    sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
+                                                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
+  } else if constexpr (OnlyOld) {
+    const Real *pold_f =
+        sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride);
+    const InterpField3DLoader single_p{pold_f, pd0_s, pplane_s};
     enzo::prolong::compute_second_order_a_slopes_3d(single_p, sd.ps0 + sd.psc0 + i,
                                                     sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
                                                     tiny_val, eps_denom, d_err, fbar, fx, fy, fz);

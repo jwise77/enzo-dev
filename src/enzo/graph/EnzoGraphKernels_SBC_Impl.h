@@ -85,6 +85,26 @@ ENZO_GRAPH_GLOBAL void enzo_sbc_prolong_r2_new(ENZO_GRAPH_CPTR(enzo::sbc::Interp
 #if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(128, 8)
 #endif
+ENZO_GRAPH_GLOBAL void enzo_sbc_prolong_r2_old(ENZO_GRAPH_CPTR(enzo::sbc::InterpSubDesc) d_subs,
+                                               ENZO_GRAPH_CPTR(enzo::sbc::InterpFieldMeta) d_metas,
+                                               ENZO_GRAPH_CPTR(std::int32_t) d_toffs_f,
+                                               ENZO_GRAPH_PTR(std::int32_t) d_err, std::int32_t nb,
+                                               std::int32_t ntiles_f, enzo::Real tiny_val,
+                                               enzo::Real eps_denom) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles_f) {
+    return;
+  }
+  const std::int32_t sub_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs_f, nb, tile_id);
+  const std::int32_t lin =
+      (tile_id - d_toffs_f[sub_idx]) * 128 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::sbc::prolong_r2_soa_field_shell_item<false, false, true>(d_subs, d_metas, d_err, tiny_val,
+                                                                 eps_denom, sub_idx, lin);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(128, 8)
+#endif
 ENZO_GRAPH_GLOBAL void enzo_sbc_prolong_r2_interp(
     ENZO_GRAPH_CPTR(enzo::sbc::InterpSubDesc) d_subs,
     ENZO_GRAPH_CPTR(enzo::sbc::InterpFieldMeta) d_metas, ENZO_GRAPH_CPTR(std::int32_t) d_toffs_f,
