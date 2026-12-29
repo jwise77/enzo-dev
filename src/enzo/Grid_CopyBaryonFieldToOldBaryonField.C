@@ -37,7 +37,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "graph/PdfDeviceKernels.h"
 #include "graph/PpmLevelGraphCache.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 
 int grid::CopyBaryonFieldToOldBaryonField() {
   return this->CopyBaryonFieldToOldBaryonField(GridLevel < MaximumRefinementLevel &&
@@ -340,15 +344,17 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     return SUCCESS;
   }
 
-  struct D2DCopyDesc {
-    Real *dst;
-    const Real *src;
-    std::size_t count;
-  };
+  using enzo::pdf::D2DCopyDesc;
   constexpr std::size_t kTileElems = 4096u; /* 16 KiB per 256-thread team */
 
   auto launch_d2d_copy_dev = [&](const D2DCopyDesc *d_descs, const std::int32_t *d_toffs,
                                  std::size_t n_descs, std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+    if (enzo::sbc::runtime::try_launch_d2d_copy_batch_direct(d_descs, d_toffs, n_descs,
+                                                             total_tiles)) {
+      return;
+    }
+#endif
     enzo::batch::for_each_tile_offsets_batch<256, static_cast<std::int64_t>(kTileElems)>(
         d_toffs, n_descs, total_tiles, [=](std::int32_t desc_idx, std::int32_t elem_idx) {
           const D2DCopyDesc desc = d_descs[desc_idx];

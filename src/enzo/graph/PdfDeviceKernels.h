@@ -98,6 +98,29 @@ struct PotProlongDesc {
   Real fact0, fact1, fact2;
 };
 
+struct FluxAddDesc {
+  Real *d_dst;
+  const Real *d_src;
+  int nelems;
+};
+
+struct D2DCopyDesc {
+  Real *dst;
+  const Real *src;
+  std::size_t count;
+};
+
+struct ComovingFastGridDesc {
+  Real *d_b;
+  std::size_t fs;
+  int ncells;
+  Real efac;
+  Real vfac;
+  Real crfac;
+  int rank;
+  int te, ge, v1, v2, v3, cr;
+};
+
 ENZO_BEGIN_DECLARE_TARGET
 
 ENZO_HD inline void pdf_atomic_add(Real *dst, Real val) noexcept {
@@ -313,6 +336,52 @@ ENZO_HD inline void comov_sub_item(const ComovSubDesc *d_cm, std::int32_t desc_i
   const int idx = static_cast<int>(idx_i32);
   if (idx < cd.size) {
     cd.d_gmf[idx] -= avg_dens;
+  }
+}
+
+ENZO_HD inline void flux_add_item(const FluxAddDesc *d_descs, std::int32_t seg,
+                                  std::int32_t local) noexcept {
+  const FluxAddDesc fd = d_descs[seg];
+  if (local < fd.nelems) {
+    fd.d_dst[local] += fd.d_src[local];
+  }
+}
+
+ENZO_HD inline void d2d_copy_batch_item(const D2DCopyDesc *d_descs, std::int32_t desc_idx,
+                                        std::int32_t tile_base, std::int32_t lid) noexcept {
+  constexpr std::size_t kTileElems = 4096u;
+  const D2DCopyDesc desc = d_descs[desc_idx];
+  const std::size_t s0 = static_cast<std::size_t>(tile_base) * kTileElems;
+  const std::size_t end = (desc.count < s0 + kTileElems) ? desc.count : (s0 + kTileElems);
+  Real *dst = desc.dst;
+  const Real *src = desc.src;
+  for (std::size_t i = s0 + static_cast<std::size_t>(lid); i < end; i += 256u) {
+    dst[i] = src[i];
+  }
+}
+
+ENZO_HD inline void comoving_fast_item(const ComovingFastGridDesc *d_descs, std::int32_t seg,
+                                       std::int32_t local_i32, int idual_l, int icr_l) noexcept {
+  const ComovingFastGridDesc gd = d_descs[seg];
+  if (local_i32 >= gd.ncells) {
+    return;
+  }
+  const std::size_t idx = static_cast<std::size_t>(local_i32);
+  const std::size_t fs = gd.fs;
+  Real *d_b = gd.d_b;
+  if (idual_l == 1) {
+    d_b[static_cast<std::size_t>(gd.ge) * fs + idx] *= gd.efac;
+  }
+  if (icr_l > 0) {
+    d_b[static_cast<std::size_t>(gd.cr) * fs + idx] *= gd.crfac;
+  }
+  d_b[static_cast<std::size_t>(gd.te) * fs + idx] *= gd.efac;
+  d_b[static_cast<std::size_t>(gd.v1) * fs + idx] *= gd.vfac;
+  if (gd.rank > 1) {
+    d_b[static_cast<std::size_t>(gd.v2) * fs + idx] *= gd.vfac;
+  }
+  if (gd.rank > 2) {
+    d_b[static_cast<std::size_t>(gd.v3) * fs + idx] *= gd.vfac;
   }
 }
 

@@ -22,6 +22,10 @@
 #include "EnzoExec.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
+#include "graph/PdfDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -766,6 +770,33 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   const int icr_l = CRModel;
 
   // Stage host descriptors and 256-cell tile offsets onto device for batched dispatch.
+#if defined(ENZO_GPU_GRAPHS)
+  if (!need_p && HydroMethod != Zeus_Hydro && dense_grids.empty() &&
+      enzo::graph::graphs_enabled()) {
+    thread_local std::vector<enzo::pdf::ComovingFastGridDesc> h_fast;
+    h_fast.clear();
+    h_fast.reserve(ng);
+    for (std::size_t gi = 0; gi < ng; ++gi) {
+      const ComovingGridDesc &gd = h_descs[gi];
+      h_fast.push_back(enzo::pdf::ComovingFastGridDesc{gd.d_b, gd.fs, gd.ncells, gd.efac, gd.vfac,
+                                                       gd.crfac, gd.rank, gd.te, gd.ge, gd.v1,
+                                                       gd.v2, gd.v3, gd.cr});
+    }
+    enzo::staging::StagingPack fpack;
+    const auto sf_descs = fpack.reserve<enzo::pdf::ComovingFastGridDesc>(h_fast);
+    const auto sf_toffs = fpack.reserve<std::int32_t>(h_toffs);
+    fpack.allocate();
+    fpack.copy_in(sf_descs, h_fast);
+    fpack.copy_in(sf_toffs, h_toffs);
+    fpack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    if (enzo::sbc::runtime::try_launch_comoving_fast_direct(
+            fpack.device_ptr(sf_descs), fpack.device_ptr(sf_toffs), ng, total_tiles, idual_l,
+            icr_l)) {
+      return true;
+    }
+  }
+#endif
+
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<ComovingGridDesc>(h_descs);
   const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);

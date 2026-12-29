@@ -21,6 +21,7 @@
 #include "EnzoAccelKernels.h"
 #include "EnzoHaloCopyBlock.h"
 #include "EnzoTypes.h"
+#include "PotentialBatchTypes.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
@@ -118,6 +119,28 @@ bool try_launch_ufg_flux_direct(const enzo::ufg::FluxCorrectMeta *d_meta,
                                 std::size_t n_waves, const int *wave_t_beg, const int *wave_t_end,
                                 const std::size_t *wave_off_beg, const std::int32_t *wave_tiles,
                                 const enzo::ufg::UfgWaveScalarParams &sp);
+
+// Direct stream-ordered launch of boundary-flux accumulation (optional async H2D + `sync()`).
+bool try_launch_flux_add_direct(void *d_buf, const void *h_buf, std::size_t h2d_bytes,
+                                const enzo::pdf::FluxAddDesc *d_descs, const std::int32_t *d_toffs,
+                                std::size_t ng, std::int32_t total_tiles);
+
+// Direct stream-ordered launch of batched D2D OldBaryon/OldAccel copy (+ `sync()`).
+bool try_launch_d2d_copy_batch_direct(const enzo::pdf::D2DCopyDesc *d_descs,
+                                      const std::int32_t *d_toffs, std::size_t n_descs,
+                                      std::int32_t total_tiles);
+
+// Direct stream-ordered launch of outer-shell potential copy/average (+ `sync()`).
+bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
+                                      const enzo::grav::PotOverlapDesc *d_overlaps,
+                                      const std::int32_t *d_toffs, std::size_t nd,
+                                      std::int32_t total_tiles, bool override_do_avg,
+                                      bool do_avg_override);
+
+// Direct stream-ordered launch of fast-path comoving Hubble expansion (+ `sync()`).
+bool try_launch_comoving_fast_direct(const enzo::pdf::ComovingFastGridDesc *d_descs,
+                                     const std::int32_t *d_toffs, std::size_t ng,
+                                     std::int32_t total_tiles, int idual_l, int icr_l);
 
 }  // namespace enzo::sbc::runtime
 

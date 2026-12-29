@@ -16,6 +16,7 @@
 
 #include "EnzoAccelKernels.h"
 #include "EnzoHaloCopyBlock.h"
+#include "PotentialBatchTypes.h"
 #include "graph/EnzoGraphKernelCompat.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
@@ -343,6 +344,77 @@ ENZO_GRAPH_GLOBAL void enzo_ufg_cell_wave(ENZO_GRAPH_CPTR(enzo::ufg::FluxCorrect
   const std::int32_t fpos =
       (tile_id - d_co_b[ti]) * 64 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   enzo::ufg::ufg_cell_wave_item(d_meta, d_ct_b, ti, fpos, sp);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_flux_add(ENZO_GRAPH_CPTR(enzo::pdf::FluxAddDesc) d_descs,
+                                     ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t ng,
+                                     std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t seg = enzo::sbc::graph_detail::find_sub_idx(d_toffs, ng, tile_id);
+  const std::int32_t local =
+      (tile_id - d_toffs[seg]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::flux_add_item(d_descs, seg, local);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_d2d_copy_batch(ENZO_GRAPH_CPTR(enzo::pdf::D2DCopyDesc) d_descs,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                           std::int32_t n_descs, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t desc_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_descs, tile_id);
+  enzo::pdf::d2d_copy_batch_item(d_descs, desc_idx, tile_id - d_toffs[desc_idx],
+                                 static_cast<std::int32_t>(ENZO_GRAPH_LID_X()));
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pot_copy_shell(ENZO_GRAPH_CPTR(enzo::grav::PotDestDesc) d_dests,
+                                           ENZO_GRAPH_CPTR(enzo::grav::PotOverlapDesc) d_overlaps,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t nd,
+                                           std::int32_t total_tiles, std::int32_t override_do_avg,
+                                           std::int32_t do_avg_override) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_toffs, nd, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_toffs[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const enzo::grav::PotDestDesc dd = d_dests[d];
+  if (idx >= dd.n_shell) {
+    return;
+  }
+  enzo::grav::apply_pot_boundary_shell_cell<false>(dd, d_overlaps, idx, override_do_avg != 0,
+                                                   do_avg_override != 0);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_comoving_fast(ENZO_GRAPH_CPTR(enzo::pdf::ComovingFastGridDesc) d_descs,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t ng,
+                                          std::int32_t total_tiles, std::int32_t idual_l,
+                                          std::int32_t icr_l) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t seg = enzo::sbc::graph_detail::find_sub_idx(d_toffs, ng, tile_id);
+  const std::int32_t local =
+      (tile_id - d_toffs[seg]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::comoving_fast_item(d_descs, seg, local, idual_l, icr_l);
 }
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_

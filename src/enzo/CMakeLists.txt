@@ -105,6 +105,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHaloCopyBlock.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoProlongationKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )

@@ -35,6 +35,10 @@ struct SbcRuntimeStats {
   std::uint64_t pdf_direct = 0;
   std::uint64_t ufg_proj_direct = 0;
   std::uint64_t ufg_flux_direct = 0;
+  std::uint64_t flux_add_direct = 0;
+  std::uint64_t d2d_copy_direct = 0;
+  std::uint64_t pot_copy_direct = 0;
+  std::uint64_t comoving_direct = 0;
 };
 
 static SbcRuntimeStats g_stats{};
@@ -61,6 +65,10 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_ufg_proj_post{};
   enzo::graph::KernelHandle k_ufg_bf_pass{};
   enzo::graph::KernelHandle k_ufg_cell_wave{};
+  enzo::graph::KernelHandle k_flux_add{};
+  enzo::graph::KernelHandle k_d2d_copy_batch{};
+  enzo::graph::KernelHandle k_pot_copy_shell{};
+  enzo::graph::KernelHandle k_comoving_fast{};
   bool ready = false;
   bool attempted = false;
 
@@ -95,6 +103,10 @@ struct SbcRuntimeModule {
       destroy_k(k_ufg_proj_post);
       destroy_k(k_ufg_bf_pass);
       destroy_k(k_ufg_cell_wave);
+      destroy_k(k_flux_add);
+      destroy_k(k_d2d_copy_batch);
+      destroy_k(k_pot_copy_shell);
+      destroy_k(k_comoving_fast);
       if (mod) {
         backend->unload_module(mod);
         mod = enzo::graph::ModuleHandle{};
@@ -117,7 +129,9 @@ static void print_sbc_runtime_profile() noexcept {
   const std::uint64_t total = g_stats.sbc_graph_hits + g_stats.sbc_direct + g_stats.sib_direct +
                               g_stats.grav_pot_direct + g_stats.grav_rp_direct +
                               g_stats.zero_slabs_direct + g_stats.pdf_direct +
-                              g_stats.ufg_proj_direct + g_stats.ufg_flux_direct;
+                              g_stats.ufg_proj_direct + g_stats.ufg_flux_direct +
+                              g_stats.flux_add_direct + g_stats.d2d_copy_direct +
+                              g_stats.pot_copy_direct + g_stats.comoving_direct;
   if (total == 0) {
     return;
   }
@@ -125,7 +139,8 @@ static void print_sbc_runtime_profile() noexcept {
   const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
   std::printf(
       "[OMP_GPU_GRAPH] Direct (%s): sbc_graph=%llu(b=%llu) sbc=%llu sib=%llu "
-      "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu ufg_proj=%llu ufg_flux=%llu\n",
+      "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu ufg_proj=%llu ufg_flux=%llu "
+      "flux_add=%llu d2d_copy=%llu pot_copy=%llu comov=%llu\n",
       bname, static_cast<unsigned long long>(g_stats.sbc_graph_hits),
       static_cast<unsigned long long>(g_stats.sbc_graph_builds),
       static_cast<unsigned long long>(g_stats.sbc_direct),
@@ -135,7 +150,11 @@ static void print_sbc_runtime_profile() noexcept {
       static_cast<unsigned long long>(g_stats.zero_slabs_direct),
       static_cast<unsigned long long>(g_stats.pdf_direct),
       static_cast<unsigned long long>(g_stats.ufg_proj_direct),
-      static_cast<unsigned long long>(g_stats.ufg_flux_direct));
+      static_cast<unsigned long long>(g_stats.ufg_flux_direct),
+      static_cast<unsigned long long>(g_stats.flux_add_direct),
+      static_cast<unsigned long long>(g_stats.d2d_copy_direct),
+      static_cast<unsigned long long>(g_stats.pot_copy_direct),
+      static_cast<unsigned long long>(g_stats.comoving_direct));
 }
 
 static void invalidate_all() noexcept {
@@ -184,6 +203,10 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_ufg_proj_post", k_ufg_proj_post);
   ok &= backend->get_kernel(mod, "enzo_ufg_bf_pass", k_ufg_bf_pass);
   ok &= backend->get_kernel(mod, "enzo_ufg_cell_wave", k_ufg_cell_wave);
+  ok &= backend->get_kernel(mod, "enzo_flux_add", k_flux_add);
+  ok &= backend->get_kernel(mod, "enzo_d2d_copy_batch", k_d2d_copy_batch);
+  ok &= backend->get_kernel(mod, "enzo_pot_copy_shell", k_pot_copy_shell);
+  ok &= backend->get_kernel(mod, "enzo_comoving_fast", k_comoving_fast);
   if (!ok) {
     shutdown();
     attempted = true;
@@ -873,6 +896,178 @@ bool try_launch_ufg_flux_direct(const enzo::ufg::FluxCorrectMeta *d_meta,
   (void)wave_off_beg;
   (void)wave_tiles;
   (void)sp;
+  return false;
+#endif
+}
+
+bool try_launch_flux_add_direct(void *d_buf, const void *h_buf, std::size_t h2d_bytes,
+                                const enzo::pdf::FluxAddDesc *d_descs, const std::int32_t *d_toffs,
+                                std::size_t ng, std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || ng == 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  if (h2d_bytes > 0 && d_buf != nullptr && h_buf != nullptr && d_buf != h_buf) {
+    if (!m.backend->memcpy_h2d_async(d_buf, h_buf, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t ng_i32 = static_cast<std::int32_t>(ng);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(ng_i32),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_flux_add, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.flux_add_direct;
+  return true;
+#else
+  (void)d_buf;
+  (void)h_buf;
+  (void)h2d_bytes;
+  (void)d_descs;
+  (void)d_toffs;
+  (void)ng;
+  (void)total_tiles;
+  return false;
+#endif
+}
+
+bool try_launch_d2d_copy_batch_direct(const enzo::pdf::D2DCopyDesc *d_descs,
+                                      const std::int32_t *d_toffs, std::size_t n_descs,
+                                      std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_descs == 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(n_descs);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(nd_i32),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_d2d_copy_batch, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.d2d_copy_direct;
+  return true;
+#else
+  (void)d_descs;
+  (void)d_toffs;
+  (void)n_descs;
+  (void)total_tiles;
+  return false;
+#endif
+}
+
+bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
+                                      const enzo::grav::PotOverlapDesc *d_overlaps,
+                                      const std::int32_t *d_toffs, std::size_t nd,
+                                      std::int32_t total_tiles, bool override_do_avg,
+                                      bool do_avg_override) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || nd == 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(nd);
+  const std::int32_t ov_i32 = override_do_avg ? 1 : 0;
+  const std::int32_t avg_i32 = do_avg_override ? 1 : 0;
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_dests),
+      enzo::graph::KernelArg::from(d_overlaps),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(nd_i32),
+      enzo::graph::KernelArg::from(total_tiles),
+      enzo::graph::KernelArg::from(ov_i32),
+      enzo::graph::KernelArg::from(avg_i32),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_pot_copy_shell, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 7u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pot_copy_direct;
+  return true;
+#else
+  (void)d_dests;
+  (void)d_overlaps;
+  (void)d_toffs;
+  (void)nd;
+  (void)total_tiles;
+  (void)override_do_avg;
+  (void)do_avg_override;
+  return false;
+#endif
+}
+
+bool try_launch_comoving_fast_direct(const enzo::pdf::ComovingFastGridDesc *d_descs,
+                                     const std::int32_t *d_toffs, std::size_t ng,
+                                     std::int32_t total_tiles, int idual_l, int icr_l) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || ng == 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const std::int32_t ng_i32 = static_cast<std::int32_t>(ng);
+  const std::int32_t idual_i32 = static_cast<std::int32_t>(idual_l);
+  const std::int32_t icr_i32 = static_cast<std::int32_t>(icr_l);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(ng_i32),
+      enzo::graph::KernelArg::from(total_tiles),
+      enzo::graph::KernelArg::from(idual_i32),
+      enzo::graph::KernelArg::from(icr_i32),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_comoving_fast, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 6u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.comoving_direct;
+  return true;
+#else
+  (void)d_descs;
+  (void)d_toffs;
+  (void)ng;
+  (void)total_tiles;
+  (void)idual_l;
+  (void)icr_l;
   return false;
 #endif
 }
