@@ -2591,6 +2591,7 @@ std::int32_t launch_gpu_interp_conservative_4stage(GpuInterpBatchPlan &plan) {
   pack.copy_in(s_subs, plan.h_subs);
   pack.copy_in(s_metas, plan.h_metas);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 
   std::int32_t *d_err = pack.device_ptr(s_err);
   const InterpSubDesc *d_subs = pack.device_ptr(s_subs);

@@ -16,6 +16,7 @@
 
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "PhotonSort.h"
 #if defined(ENZO_GPU_GRAPHS)
@@ -196,6 +197,7 @@ struct PersistentDeviceMergeWorkspace {
     const std::int32_t n_slots = hcap;
     [[maybe_unused]] const std::int32_t n_teams = (n_slots + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
     is_device_ptr(dh)
 #elif defined(_OPENMP)
@@ -247,6 +249,7 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
   }
   [[maybe_unused]] const std::int32_t n_teams = (chunk_len + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)    \
     is_device_ptr(d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti, d_sum_w_col, \
                       d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_ready_mask)       \
@@ -368,6 +371,7 @@ void LaunchCompactAndClearMergedKernel(
   [[maybe_unused]] const std::int32_t n_teams = (n_unique + 255) / 256;
   const int adv_flag = advance_parent_sid ? 1 : 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)    \
     is_device_ptr(d_touched_slots, d_head_ray, d_sum_photons, d_sum_w_edti, d_sum_w_col, \
                       d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_ss_parent, d_ss_valid)      \
@@ -438,6 +442,7 @@ void CopyDevicePhotonSlotsKernel(PhotonSoAView dst_v, PhotonSoAConstView src_v,
 #endif
   [[maybe_unused]] const std::int32_t n_teams = (count + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
     firstprivate(dst_v, src_v, count)
 #elif defined(_OPENMP)
@@ -1267,6 +1272,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
         [[maybe_unused]] const std::int32_t n_teams_cp = (dedup_u + 255) / 256;
         const std::int32_t out_off = active_out_offset;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+        enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams_cp) thread_limit(256) \
     firstprivate(dst_av, src_dv, dedup_u, out_off)
 #elif defined(_OPENMP)

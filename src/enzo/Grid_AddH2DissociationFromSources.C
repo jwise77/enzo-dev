@@ -1261,6 +1261,7 @@ void dispatch_lw_octree_gpu(const LWGridDesc *d_grids, const LWGpuGridBox *d_box
     }
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_grids, d_boxes, d_nodes, d_unique, d_rel, d_proxy_cnts)    \
@@ -1443,6 +1444,7 @@ void dispatch_lw_octree_gpu(const LWGridDesc *d_grids, const LWGpuGridBox *d_box
     std::uint16_t *d_proxy_ids =
         static_cast<std::uint16_t *>(enzo::device_pool::alloc_device_slab(pid_bytes));
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_boxes, d_nodes, d_unique, d_proxy_ids, d_proxy_cnts)       \

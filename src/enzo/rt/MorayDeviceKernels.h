@@ -27,6 +27,7 @@
 
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoExec.h"
 #include "cooling/PhotoelectricHeating.h"
 #endif
 
@@ -2121,6 +2122,7 @@ struct DevicePhotonQueue {
       }
     } else {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) firstprivate(old_cv, new_v, live)
 #endif
       for (std::uint32_t i = 0; i < live; ++i) {
@@ -2155,6 +2157,7 @@ struct DevicePhotonQueue {
       const PhotonSoAView new_v = grown.d_view;
       const std::uint32_t live = static_cast<std::uint32_t>(dst_off);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) firstprivate(old_cv, new_v, live)
 #endif
       for (std::uint32_t i = 0; i < live; ++i) {
@@ -2174,6 +2177,7 @@ struct DevicePhotonQueue {
     const std::uint32_t cnt = static_cast<std::uint32_t>(count);
     const std::size_t base_off = dst_off;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) \
     firstprivate(stg_cv, dst_v, cnt, base_off)
 #endif
@@ -2213,6 +2217,7 @@ struct DevicePhotonQueue {
     const PhotonSoAView dv_dst = BindView(stage.device(), pack_l);
     const std::uint32_t cnt = static_cast<std::uint32_t>(count);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) firstprivate(dv_src, dv_dst, cnt)
 #endif
     for (std::uint32_t i = 0; i < cnt; ++i) {
@@ -2402,6 +2407,7 @@ inline void RunMorayWavefrontHIOnlyDevice(
                                     PhotonSoAView{}};
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   const MorayWavefrontViews *const d_views = StageMorayWavefrontViewsDevice(h_views);
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(64) is_device_ptr(                  \
         d_prm, d_grid_ctx, d_views, d_counters, d_grid_touched, d_need_grid, d_grid_ray_segments) \
     firstprivate(n_active, next_cap, remote_cap, finished_cap)
@@ -2457,6 +2463,7 @@ inline void RegridPausedRaysInPlaceDevice(const MorayStepParams *d_prm,
     return;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_prm, d_grid_ctx, d_counters) firstprivate(paused_v, n_begin, count)
 #elif defined(_OPENMP)
@@ -2530,6 +2537,7 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
   const std::int32_t wf_nteams = (n_active + 127) / 128;
   volatile std::int32_t wf_nth_v = 128;
   const std::int32_t wf_nth = wf_nth_v;
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(wf_nteams) num_threads(wf_nth)  \
     thread_limit(kWfRegCapTL) dist_schedule(static, 128)                                   \
     is_device_ptr(d_prm, d_grid_ctx, d_views, d_counters, d_grid_touched, d_kdiss_touched, \
@@ -3410,6 +3418,7 @@ inline void AccumulateSuperSourceHistDevice(PhotonSoAConstView q_v, std::int32_t
     return;
   const std::int32_t *d_ssid = q_v.SuperSourceID;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_ssid, d_hist)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
@@ -3433,6 +3442,7 @@ inline void AccumulateSuperSourceHistPairDevice(PhotonSoAConstView act_v, std::i
   const std::int32_t *d_act_sid = act_v.SuperSourceID;
   const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_act_sid, d_pau_sid, d_hist) firstprivate(n_act, n_ss, total)
 #elif defined(_OPENMP)
@@ -3485,6 +3495,7 @@ inline void ReduceMorayIfrontMaxDevice(const IfrontReduceSlot *d_slots, std::int
   IfrontLaneRes *d_res = res_pack.device_ptr(sl_res);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
   constexpr int kRedTPB = 256;
 #pragma omp target teams num_teams(nslots) thread_limit(kRedTPB) is_device_ptr(d_slots, d_res) \
     firstprivate(clear_mask)

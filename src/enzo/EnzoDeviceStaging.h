@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
@@ -931,6 +932,7 @@ inline void dispatch_device_subbox_3d([[maybe_unused]] T *d_padded_mut,
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   // GPU offload path: flatten active 3D indices into 256-thread teams with INT_MAX cap.
   if (enzo::target::gpu_active()) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     const std::int64_t raw_teams = (nact + 255) / 256;
     const std::int64_t max_teams = static_cast<std::int64_t>(std::numeric_limits<int>::max());

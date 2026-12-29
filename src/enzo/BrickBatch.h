@@ -134,6 +134,7 @@ class BrickBatch {
 // GPU path caps active workers at 8192 with register-local minima before `reduction(min)`.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
@@ -198,6 +199,7 @@ class BrickBatch {
 // GPU path caps active workers at 8192 with register-local sums before `reduction(+)`.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
@@ -258,6 +260,7 @@ class BrickBatch {
       if (max_bc <= 0) {
         return acc;
       }
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;

@@ -890,6 +890,7 @@ int grid::CountRadiationCells(void) {
     const std::int32_t workers = (sz < kMaxWorkers) ? sz : kMaxWorkers;
     std::int32_t ncells = 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(32) thread_limit(256) \
     is_device_ptr(d_kph) reduction(+ : ncells)
 #elif defined(_OPENMP)

@@ -4591,6 +4591,7 @@ void update_max_density_diagnostics_batch(grid *const grids[], int ngrids,
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && StopFirstTimeAtMetalEnrichedDensity <= 0.0) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     Real max_d = CurrentMaximumDensity;
     for (int gi = 0; gi < ngrids; ++gi) {
@@ -4854,6 +4855,7 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
    mode_filter: 0 = kFull, 1 = kInteriorOnly (async), 2 = kBoundaryAndUpdate. */
 void launch_gpu_rk_axis(const RkOverlapSession &sess, int axis, int mode_filter,
                         std::uint8_t *dep_tok) noexcept {
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
   const int dev = enzo::target::target_device();
   const int ng = sess.num_grids;
   const int stencil_r = sess.stencil_r;
@@ -5022,6 +5024,7 @@ void launch_gpu_rk_sources(const RkOverlapSession &sess, int mode_filter,
   if (!has_any_rk_source_terms(sess.stage_params)) {
     return;
   }
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
   const int dev = enzo::target::target_device();
   const int ng = sess.num_grids;
   const int stencil_r = sess.stencil_r;
@@ -5082,6 +5085,7 @@ void launch_gpu_rk_sources(const RkOverlapSession &sess, int mode_filter,
 // `*h_any_fail_out` without copying baryon fields back to the host.
 void launch_gpu_rk_update_and_check(const RkOverlapSession &sess, int *h_any_fail_out,
                                     std::int32_t *h_grid_fail_out) noexcept {
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
   const int dev = enzo::target::target_device();
   const int ng = sess.num_grids;
   std::uint8_t *d_meta_b = static_cast<std::uint8_t *>(sess.d_meta);

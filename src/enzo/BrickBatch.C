@@ -783,6 +783,7 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
   if (num_blocks <= 0 || d_blocks == nullptr || dep_tok == nullptr) {
     return;
   }
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
   const int dev = enzo::target::target_device();
   constexpr int kHaloTPB = 256;
   const std::int64_t total_threads =
@@ -1853,6 +1854,7 @@ void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(dst, a, b)
@@ -1977,6 +1979,7 @@ void init_grid_dense_slope_boundaries(grid *g, bool fill_all_cells, bool on_dev)
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_dev && enzo::target::gpu_active()) {
     // GPU path: fill ghost zones, non-evolved fields, or fallback grids with `New - Old`.
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const std::size_t total = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(ncells);
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \

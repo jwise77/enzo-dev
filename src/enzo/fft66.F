@@ -211,8 +211,12 @@ c  transform for factor of 4
   400   if(nfac(i) .ne. 4) go to 600
         kspnn=kspan
         kspan=kspan/4
-  410   c1=1.0
-        s1=0
+  410   c1=1.0_RKIND
+        s1=0.0_RKIND
+        c2=1.0_RKIND
+        s2=0.0_RKIND
+        c3=1.0_RKIND
+        s3=0.0_RKIND
   420   k1=kk+kspan
         k2=k1+kspan
         k3=k2+kspan

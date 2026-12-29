@@ -25,6 +25,7 @@
 #include "Grid.h"
 #include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
+#include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
@@ -190,6 +191,7 @@ int run_resistivity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::No
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(eta_buf) reduction(min : dt_res)
@@ -355,6 +357,7 @@ int run_ambipolar_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr(slab) \
     reduction(min : dt_ad)
@@ -516,6 +519,7 @@ int run_viscosity_one(const enzo::rk::NonIdealGridDesc &gd, const enzo::rk::NonI
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(visc_buf) reduction(min : dt_vis)

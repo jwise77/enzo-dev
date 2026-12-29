@@ -3459,6 +3459,7 @@ struct MorayTransportPhaseAccess {
               const PhotonSoAView new_v = grown.d_view;
               const std::uint32_t live = static_cast<std::uint32_t>(gpu_paused_cnt);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+              enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) firstprivate(old_cv, new_v, live)
 #endif
               for (std::uint32_t i = 0; i < live; ++i) {
