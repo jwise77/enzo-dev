@@ -115,6 +115,21 @@ struct MGPersistentCtrl {
   int *d_unconv_ext = nullptr;
 };
 
+// Fixed-address device binding descriptor refreshed via 64-byte async H2D so a tiny set
+// of persistent bucketed Tier A CUDA WHILE graphs can serve all AMR levels across
+// RebuildHierarchy mutations with zero cuGraphInstantiate / cuGraphExecDestroy churn.
+struct MgGraphLiveBind {
+  MGPersistentCtrl *d_ctrl = nullptr;
+  const PotDestDesc *d_pot_dests = nullptr;
+  const PotOverlapDesc *d_pot_overlaps = nullptr;
+  const PotShellTile *d_shell_tiles = nullptr;
+  const std::int32_t *d_dest_to_patch = nullptr;
+  std::int32_t num_light = 0;
+  std::int32_t num_light_shell = 0;
+  std::int32_t num_shell_tiles = 0;
+  std::int32_t skip_final_shell_copy = 0;
+};
+
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
 inline MGFastDiv make_mg_fdiv(int d_in) noexcept {
   return enzo::device::make_fast_div32(d_in);
