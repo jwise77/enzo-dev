@@ -304,6 +304,32 @@ ENZO_HD inline void lw_rcp_pair_fp32(float c0, float c1, float &i0, float &i1) n
 #endif
 }
 
+// Computes softened 1/c0..1/c3 using 4-element Montgomery batch inversion
+// (1 SFU rcp + 1 shared Newton-Raphson step for all 4 cells), falling back to
+// pairwise inversion if the 4-way product leaves the safe FP32 normal range.
+ENZO_HD inline void lw_rcp_quad_fp32(float c0, float c1, float c2, float c3, float &i0, float &i1,
+                                     float &i2, float &i3) noexcept {
+#if defined(__CUDA_ARCH__) || defined(__NVPTX__)
+  const float p01 = c0 * c1;
+  const float p23 = c2 * c3;
+  const float p0123 = p01 * p23;
+  if (p0123 >= 1.0e-30f && p0123 <= 1.0e30f) {
+    float inv4;
+    asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv4) : "f"(p0123));
+    inv4 = fmaf(inv4, fmaf(-p0123, inv4, 1.0f), inv4);
+    const float inv01 = p23 * inv4;
+    const float inv23 = p01 * inv4;
+    i0 = c1 * inv01;
+    i1 = c0 * inv01;
+    i2 = c3 * inv23;
+    i3 = c2 * inv23;
+    return;
+  }
+#endif
+  lw_rcp_pair_fp32(c0, c1, i0, i1);
+  lw_rcp_pair_fp32(c2, c3, i2, i3);
+}
+
 // Accumulates a chunk of `chunk_cnt` wrap-free relative proxies into 4 adjacent
 // X-pencil cells sharing (y_rel, z_rel) and cell spacing cw0_f.
 ENZO_HD inline void lw_accum_x4_chunk_nowrap(
@@ -328,8 +354,7 @@ ENZO_HD inline void lw_accum_x4_chunk_nowrap(
       const float c2 = (r22 < dil_l) ? dil_l : r22;
       const float c3 = (r23 < dil_l) ? dil_l : r23;
       float i0, i1, i2, i3;
-      lw_rcp_pair_fp32(c0, c1, i0, i1);
-      lw_rcp_pair_fp32(c2, c3, i2, i3);
+      lw_rcp_quad_fp32(c0, c1, c2, c3, i0, i1, i2, i3);
       acc0 = fmaf(pr.kdr2, i0, acc0);
       acc1 = fmaf(pr.kdr2, i1, acc1);
       acc2 = fmaf(pr.kdr2, i2, acc2);
@@ -428,8 +453,7 @@ ENZO_HD inline void lw_accum_x4_chunk_wrap(
     const float c3 = (r23 < dil_l) ? dil_l : r23;
     if (dil_l >= 1.0e-30f) {
       float i0, i1, i2, i3;
-      lw_rcp_pair_fp32(c0, c1, i0, i1);
-      lw_rcp_pair_fp32(c2, c3, i2, i3);
+      lw_rcp_quad_fp32(c0, c1, c2, c3, i0, i1, i2, i3);
       acc0 = fmaf(pr.kdr2, i0, acc0);
       acc1 = fmaf(pr.kdr2, i1, acc1);
       acc2 = fmaf(pr.kdr2, i2, acc2);

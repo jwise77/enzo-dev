@@ -550,6 +550,15 @@ ENZO_RT_INLINE enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
   if (tau >= kTauThickLimit)
     return enzo::Real(1.0);
   if constexpr (sizeof(enzo::Real) == 4) {
+#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+    // Single hardware SFU ex2 instruction on NVPTX (tau in (0.25, 20) -> 1-exp(-tau) in [0.22, 1],
+    // zero Cody-Waite / polynomial register pressure inside hot Moray DDA loop).
+    float ex = 0.0f;
+    asm("ex2.approx.ftz.f32 %0, %1;"
+        : "=f"(ex)
+        : "f"(-static_cast<float>(tau) * 1.4426950408889634f));
+    return static_cast<enzo::Real>(1.0f - ex);
+#else
     const float z = -static_cast<float>(tau);
     // z in (-20.0, -0.25) -> k in [-29, 0], |r| <= 0.5*ln(2), 127 + k in [98, 127] (normal).
     const int k = static_cast<int>(z * 1.4426950408889634f - 0.5f);
@@ -569,6 +578,7 @@ ENZO_RT_INLINE enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
     std::memcpy(&scale, &scale_bits, sizeof(float));
 #endif
     return static_cast<enzo::Real>(1.0f - p * scale);
+#endif
   } else {
     return enzo::Real(1.0) - enzo::exp(-tau);
   }
