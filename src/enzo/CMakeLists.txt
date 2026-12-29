@@ -123,7 +123,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolTypes.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoPhysConstants.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoPhysConstants.h"
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_cool_graph_blob_src}")
