@@ -310,9 +310,6 @@ ENZO_HD inline void lw_accum_x4_chunk_nowrap(
     const LWGpuRelProxy *rps, std::int32_t chunk_cnt, float x0, float y_rel, float z_rel,
     float cw0_f, float dil_l, float &acc0, float &acc1, float &acc2, float &acc3) noexcept {
   if (dil_l >= 1.0e-30f) {
-#if defined(__clang__)
-#pragma clang loop unroll_count(2)
-#endif
     for (std::int32_t j = 0; j < chunk_cnt; ++j) {
       const LWGpuRelProxy pr = rps[j];
       const float dy = y_rel - pr.ry;

@@ -22,7 +22,7 @@
 
 #include "EnzoBoxGeometry.h"
 #include "EnzoCICPrimitives.h"
-#include "EnzoDeviceAtomics.h"
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
 
