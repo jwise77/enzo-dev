@@ -383,7 +383,9 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   if (ProblemType == 50)
     ReadPhotonSources(fptr, MetaData.Time);
 
-  PhotonTime = MetaData.Time;
+  if (CheckpointRestart == FALSE || PhotonTime == FLOAT_UNDEFINED) {
+    PhotonTime = MetaData.Time;
+  }
   MetaData.FLDTime = MetaData.Time;
   MetaData.dtFLD = 0.0;
 

@@ -330,6 +330,20 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
     }  // end of loop over fields
 
     if (WriteEverything == TRUE) {
+      // Persist OldMagneticField face arrays inside OldFields for MHD-CT checkpoints.
+      if (enzo::hydro::is_mhd_ct(HydroMethod)) {
+        for (field = 0; field < nBfields; field++) {
+          if (OldMagneticField[field] != NULL) {
+            hsize_t OldMHDOutDims[3];
+            for (dim = 0; dim < GridRank; dim++) {
+              OldMHDOutDims[GridRank - dim - 1] = MagneticDims[field][dim];
+            }
+            this->write_dataset(GridRank, OldMHDOutDims, MHDLabel[field], old_fields, file_type_id,
+                                (void *)OldMagneticField[field], FALSE);
+          }
+        }
+      }
+
       /* Clean up our reference here */
 
       H5Gclose(old_fields);
@@ -512,7 +526,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
       Real *MHDtmp = new Real[BiggieSize];
 
       for (field = 0; field < nBfields; field++) {
-        if (WriteBoundary == TRUE) {
+        if (WriteBoundary == TRUE || WriteEverything == TRUE) {
           for (i = 0; i < 3; i++) {
             MHDWriteStartIndex[i] = 0;
             MHDWriteEndIndex[i] = MagneticDims[field][i] - 1;
@@ -533,9 +547,9 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
                             MHDWriteEndIndex, MHDActive, MagneticDims[field]);
       }
       // Optionally write edge-centered ElectricField and time-averaged AvgElectricField.
-      if (MHD_WriteElectric && ElectricField[0] != NULL) {
+      if ((MHD_WriteElectric || WriteEverything == TRUE) && ElectricField[0] != NULL) {
         for (field = 0; field < nBfields; field++) {
-          if (WriteBoundary == TRUE) {
+          if (WriteBoundary == TRUE || WriteEverything == TRUE) {
             for (i = 0; i < 3; i++) {
               MHDWriteStartIndex[i] = 0;
               MHDWriteEndIndex[i] = ElectricDims[field][i] - 1;

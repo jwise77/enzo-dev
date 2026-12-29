@@ -69,10 +69,15 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
 
   enzo_omp::ScopedProfile prof_rt_restart(enzo_omp::PROF_RT_RESTART, level);
 
-  // Step 1: Load units at MetaData->Time, emit star-particle sources, and save RT state.
+  // Step 1: Load units at RestartTime (current level time on mid-cycle CheckpointRestart,
+  // matching MetaData->Time at level 0), emit star-particle sources, and save RT state.
+  const FLOAT RestartTime =
+      (LevelArray[level] != NULL && LevelArray[level]->GridData != NULL)
+          ? LevelArray[level]->GridData->ReturnTime()
+          : MetaData->Time;
   Real LengthUnits = 1, TimeUnits = 1, TemperatureUnits = 1, VelocityUnits = 1, DensityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-           MetaData->Time);
+           RestartTime);
 
   StarParticleRadTransfer(LevelArray, level);
 
@@ -117,11 +122,11 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
   RadiativeTransferAdaptiveTimestep = FALSE;
   enzo::rt::reset_evolve_photons_lw_step_state();
 
-  while ((dtPhoton > 0.0) && RadiativeTransfer && (MetaData->Time >= PhotonTime)) {
+  while ((dtPhoton > 0.0) && RadiativeTransfer && (RestartTime >= PhotonTime)) {
     if (debug) {
       enzo::print("EvolvePhotons[restart]: dt = {:g}, Time = {:f}, ", dtPhoton, PhotonTime);
     }
-    EvolvePhotons(MetaData, LevelArray, MetaData->Time, 0, FALSE);
+    EvolvePhotons(MetaData, LevelArray, RestartTime, 0, FALSE);
 
     PhotonCount = 0;
     // Sum active photon packages across all hierarchy levels before global MPI_SUM reduction.
