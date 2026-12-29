@@ -52,7 +52,7 @@ struct PpmGraphBatchRequest {
   std::size_t copy_old_count = 0;
 };
 
-static constexpr int kPpmGraphStatLevels = 12;
+static constexpr int kPpmGraphStatLevels = 20;
 
 struct PpmGraphCacheStats {
   std::uint64_t hits = 0;

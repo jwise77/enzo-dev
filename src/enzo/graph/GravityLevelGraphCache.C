@@ -57,7 +57,7 @@ MgGraphCacheStats &mg_cache_stats() noexcept {
 
 constexpr std::size_t kMaxMgCacheEntries = 16;
 #if defined(ENZO_GPU_GRAPH_CUDA)
-constexpr int kGraphMgTpb = 512;
+constexpr int kGraphMgTpb = 1024;
 #else
 constexpr int kGraphMgTpb = 256;
 #endif

@@ -22,7 +22,7 @@
 // When `outer_it < 0`, reads the live Schwarz iteration index from `d_ctrl->any_shell_changed[1]`
 // (used inside Tier A CUDA 12.4+ WHILE graphs).
 #if defined(ENZO_GPU_GRAPH_CUDA)
-__launch_bounds__(512, 1)
+__launch_bounds__(1024, 1)
 #endif
 ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
                                              std::int32_t outer_it, std::int32_t n_launch,

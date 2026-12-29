@@ -343,12 +343,22 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   }
 
   const int lim = (max_launches > 0) ? max_launches : 16;
+  DeviceMorayState *const h_state = pk.host_ptr(sl_state_);
+  const DeviceMorayState *const d_state = pk.device_ptr(sl_state_);
   for (int li = 0; li < lim; ++li) {
-    if (!backend_->launch(exec_) || !backend_->sync()) {
+    if (!backend_->launch(exec_)) {
+      return res;
+    }
+    const bool async_d2h =
+        !enzo::target::unified_memory_compiled() &&
+        backend_->memcpy_d2h_async(h_state, d_state, sizeof(DeviceMorayState));
+    if (!backend_->sync()) {
       return res;
     }
     ++res.graph_launches;
-    io_state = pk.download_scalar(sl_state_, 0, enzo::target::FieldGroupIndex::kCount);
+    io_state = async_d2h
+                   ? *h_state
+                   : pk.download_scalar(sl_state_, 0, enzo::target::FieldGroupIndex::kCount);
     if (io_state.bailout_mask != kMorayBailoutNone) {
       break;
     }

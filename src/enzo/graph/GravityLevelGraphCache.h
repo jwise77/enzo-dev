@@ -41,7 +41,7 @@ struct MgGraphBatchRequest {
   int level = -1;
 };
 
-static constexpr int kMgGraphStatLevels = 12;
+static constexpr int kMgGraphStatLevels = 20;
 
 struct MgGraphCacheStats {
   std::uint64_t hits = 0;
