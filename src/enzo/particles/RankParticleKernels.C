@@ -2155,10 +2155,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       !(MustRefineMethod >= 0 && level <= MustRefineParticlesRefineToLevel) &&
       !(level < MustRefineParticlesRefineToLevel && MustRefineParticlesCreateParticles > 0);
   if (try_gpu_bitmask) {
-    // In legacy mode (ProperNestingBufferZones == 0) with buffer dilation, Method 4
-    // requires full host ParticleMassFlaggingField ghost zones for legacy dilation parity.
-    if ((ProperNestingBufferZones == 0 && NumberOfBufferZones > 0) ||
-        MultiRefineRegionGeometry[0] >= 0 || ProblemType == 60 || ProblemType == 61 ||
+    if (MultiRefineRegionGeometry[0] >= 0 || ProblemType == 60 || ProblemType == 61 ||
         ProblemType == 7 || ProblemType == 28 || ProblemType == 31 || EOSType != 0 ||
         (HydroMethod == MHD_Li && EOSType == 3) || GadgetEquilibriumCooling || CRModel ||
         HydroMethod == Zeus_Hydro || enzo::hydro::is_mhd(HydroMethod) || NumberOfBufferZones < 0) {
