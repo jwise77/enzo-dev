@@ -1036,7 +1036,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
       const Real ne_cgs = de * p.dom;
       const Real q_pe_cgs =
           enzo::dust::DustPhotoelectricHeatingCgs(tgas, nh, ne_cgs, dust_nd_sigma_d, dust_g0_cell);
-      edot += static_cast<double>(q_pe_cgs) * static_cast<double>(p.inv_pe_conv_a3);
+      edot += static_cast<double>(q_pe_cgs) * p.inv_pe_conv_a3;
     }
   }
 
@@ -1576,8 +1576,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
                                  static_cast<double>(st.H2I) * 0.5 * static_cast<double>(ncrd2))));
           const double r_h2_cgs = static_cast<double>(r_h2_per_hi) * static_cast<double>(st.HI) *
                                   static_cast<double>(p.dom);
-          edot +=
-              r_h2_cgs * (0.2 + 4.2 * h2heatfac) * erg_eV * static_cast<double>(p.inv_pe_conv_a3);
+          edot += r_h2_cgs * (0.2 + 4.2 * h2heatfac) * erg_eV * p.inv_pe_conv_a3;
         } else if (include_dust) {
           HIdot -= Real(2.0) * h2dust_v * cs.rhoH;
         }

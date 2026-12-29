@@ -10,6 +10,7 @@
 #include <omp.h>
 #endif
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -1605,6 +1606,10 @@ void PreStrangBaryonSnapshot::clear() noexcept {
   entries.clear();
 }
 
+// Snapshots all local grids' active BaryonField[0..nbf) state at start of step t_n into out
+// before the leading Strang chemistry half-step mutates BaryonField. Stays device-resident via
+// D2D copy of active nbf*stride*sizeof(Real) bytes (after RequireOnDevice kReadOnly to flush
+// pending device zeros) when kBaryons is device-valid; otherwise captures host arrays. MPI-local.
 void LevelPipeline::SavePreStrangBaryonSnapshot(HierarchyEntry *Grids[], int NumberOfGrids,
                                                 PreStrangBaryonSnapshot &out) {
   out.clear();
@@ -1620,16 +1625,25 @@ void LevelPipeline::SavePreStrangBaryonSnapshot(HierarchyEntry *Grids[], int Num
     e.g = g;
     e.nbf = g->ReturnNumberOfBaryonFields();
     e.size = g->GetGridSize();
+    e.stride = g->GetBaryonFieldStride();
+    const int padded_stride = grid::ComputePaddedFieldStride(e.size);
+    bool captured_on_dev = false;
     if (on_dev && g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-        g->GetDeviceBaryonSlab() != nullptr) {
-      const std::size_t bytes =
-          g->GetDeviceState().device_bytes(enzo::target::FieldGroupIndex::kBaryons);
-      if (bytes > 0) {
-        e.d_bytes = bytes;
-        e.d_buf = static_cast<Real *>(enzo::device_pool::alloc_device_slab(bytes));
-        enzo::device_pool::memcpy_d2d(e.d_buf, g->GetDeviceBaryonSlab(), bytes);
+        e.stride == padded_stride && e.size > 0) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      e.stride = g->GetBaryonFieldStride();
+      const std::size_t active_bytes =
+          static_cast<std::size_t>(e.nbf) * static_cast<std::size_t>(e.stride) * sizeof(Real);
+      if (active_bytes > 0 && g->GetDeviceBaryonSlab() != nullptr &&
+          g->GetDeviceState().device_bytes(enzo::target::FieldGroupIndex::kBaryons) >=
+              active_bytes) {
+        e.d_bytes = active_bytes;
+        e.d_buf = static_cast<Real *>(enzo::device_pool::alloc_device_slab(active_bytes));
+        enzo::device_pool::memcpy_d2d(e.d_buf, g->GetDeviceBaryonSlab(), active_bytes);
+        captured_on_dev = true;
       }
-    } else {
+    }
+    if (!captured_on_dev) {
       g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const std::size_t n_elems =
           static_cast<std::size_t>(e.nbf) * static_cast<std::size_t>(e.size);
@@ -1647,23 +1661,37 @@ void LevelPipeline::SavePreStrangBaryonSnapshot(HierarchyEntry *Grids[], int Num
   }
 }
 
+// Restores each snapshotted local grid's OldBaryonField[0..nbf) to the pre-Strang t_n state so
+// AMR fine-grid temporal interpolation remains 2nd-order accurate after hydro overwrites
+// OldBaryonField with post-half-step baryons. Uses D2D copy when kOldBaryons matches stride on
+// GPU, else bounded per-field D2H or host memcpy, and releases snap buffers. MPI-local.
 void LevelPipeline::RestorePreStrangOldBaryons(PreStrangBaryonSnapshot &snap) {
   for (PreStrangBaryonSnapshot::Entry &e : snap.entries) {
     grid *g = e.g;
     if (g == nullptr) {
       continue;
     }
+    g->EnsureOldBaryonSlab(e.nbf, e.size);
     if (e.d_buf != nullptr && e.d_bytes > 0) {
-      if (g->GetDeviceOldBaryonSlab() != nullptr &&
+      if (enzo::target::gpu_active() && g->GetOldBaryonFieldStride() == e.stride) {
+        g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+      }
+      if (g->GetOldBaryonFieldStride() == e.stride && g->GetDeviceOldBaryonSlab() != nullptr &&
           g->GetDeviceState().device_bytes(enzo::target::FieldGroupIndex::kOldBaryons) >=
               e.d_bytes) {
         enzo::device_pool::memcpy_d2d(g->GetDeviceOldBaryonSlab(), e.d_buf, e.d_bytes);
         g->MarkDeviceDirty(enzo::target::FieldGroupIndex::kOldBaryons);
       } else {
         g->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
-        if (g->GetOldBaryonSlabHost() != nullptr) {
-          enzo::device_pool::memcpy_d2h(g->GetOldBaryonSlabHost(), e.d_buf, e.d_bytes, 0,
-                                        enzo::target::FieldGroupIndex::kOldBaryons);
+        const std::size_t field_bytes = static_cast<std::size_t>(e.size) * sizeof(Real);
+        for (int f = 0; f < e.nbf; ++f) {
+          Real *dst = g->AccessOldBaryonField(f);
+          if (dst != nullptr) {
+            const Real *d_src =
+                e.d_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(e.stride);
+            enzo::device_pool::memcpy_d2h(dst, d_src, field_bytes, 0,
+                                          enzo::target::FieldGroupIndex::kOldBaryons);
+          }
         }
       }
     } else if (!e.h_buf.empty()) {
@@ -1681,6 +1709,11 @@ void LevelPipeline::RestorePreStrangOldBaryons(PreStrangBaryonSnapshot &snap) {
   snap.clear();
 }
 
+// Executes one outer Strang chemistry/cooling/dust half-step of duration dt_factor*dt_level
+// (code time units) evaluated at Grids[0]->Time + time_offset_frac*dt_level across all grids on
+// the level. Participates collectively in standalone optically thin LET builds across all MPI
+// ranks (including empty ranks), routes native solver through EnzoSolveRateAndCoolEquationsBatch
+// (GPU/CPU) or OpenMP MultiSpeciesHandler fallback, and outputs wall time [s] in t_cool_sec_out.
 int LevelPipeline::RunLevelChemistryHalfStep(HierarchyEntry *Grids[], int NumberOfGrids,
                                              [[maybe_unused]] int level, Real dt_level,
                                              Real dt_factor, Real time_offset_frac,

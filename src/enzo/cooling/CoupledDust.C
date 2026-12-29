@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -94,11 +95,16 @@ void FinalizeCoupledDustConfig(enzo::chem::ChemicalRegistryConfig &chem_cfg, Cou
   check_flag("CoupledDustCouplePEHeat", p.couple_pe_heat);
   check_flag("CoupledDustStellarCondensation", p.stellar_condensation);
 
-  if (!(p.a_small > static_cast<Real>(0.0)) || !(p.a_large > p.a_small)) {
+  if (!std::isfinite(static_cast<double>(p.a_small)) ||
+      !std::isfinite(static_cast<double>(p.a_large)) || !(p.a_small > static_cast<Real>(0.0)) ||
+      !(p.a_large > p.a_small)) {
     ENZO_VFAIL(
-        "CoupledDust grain radii invalid: require 0 < CoupledDustSmallRadius ({:g}) < "
+        "CoupledDust grain radii invalid: require finite 0 < CoupledDustSmallRadius ({:g}) < "
         "CoupledDustLargeRadius ({:g}).\n",
         p.a_small, p.a_large);
+  }
+  if (!std::isfinite(static_cast<double>(p.habing_g0))) {
+    ENZO_VFAIL("CoupledDustHabingG0 = {:g} must be finite.\n", p.habing_g0);
   }
   if (!(p.sticking_prob > static_cast<Real>(0.0)) || !(p.sticking_prob <= static_cast<Real>(1.0))) {
     ENZO_VFAIL("CoupledDustStickingProbability = {:g} must lie in (0, 1].\n", p.sticking_prob);
@@ -206,9 +212,12 @@ void AppendCoupledDustToSchema(enzo::init::FieldSchema &schema, const CoupledDus
 }
 
 // Initializes the 6 coupled dust fields on host-resident grid g in code mass-density units.
-// When initial_depletion > 0, locks fraction initial_depletion of seeded C, O, Mg, Si, Fe
-// stoichiometrically into small/large carbon, Mg2SiO4, and Fe2SiO4 dust and deducts exact
-// locked elemental masses from gas-phase element densities while keeping Metallicity invariant.
+// Syncs kBaryons to host via RequireOnHost(kReadWrite). When initial_depletion > 0, locks
+// fraction initial_depletion of seeded C, O, Mg, Si, Fe stoichiometrically into small/large
+// carbon, Mg2SiO4, and Fe2SiO4 dust and deducts exact locked elemental masses from gas-phase
+// element densities while keeping Metallicity invariant. Idempotent on repeated calls by
+// folding any pre-existing solid-phase C/O/Mg/Si/Fe above the tiny_number floor back into the
+// total elemental budget before computing condensation.
 void InitializeGridCoupledDustFields(grid &g, const CoupledDustParams &p) {
   if (p.enabled == 0) {
     return;
@@ -217,6 +226,7 @@ void InitializeGridCoupledDustFields(grid &g, const CoupledDustParams &p) {
   if (nbf <= 0) {
     return;
   }
+  g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   int ft_arr[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   g.ReturnFieldType(ft_arr);
 
@@ -293,19 +303,45 @@ void InitializeGridCoupledDustFields(grid &g, const CoupledDustParams &p) {
   for (int idx = 0; idx < size; ++idx) {
     const Real rho = dens[idx];
     const Real floor_val = rho * static_cast<Real>(tiny_number);
-    const double rho_c0 = std::max(0.0, static_cast<double>(c_ptr[idx]));
-    const double rho_o0 = std::max(0.0, static_cast<double>(o_ptr[idx]));
-    const double rho_mg0 = std::max(0.0, static_cast<double>(mg_ptr[idx]));
-    const double rho_fe0 = std::max(0.0, static_cast<double>(fe_ptr[idx]));
+    const Real floor_thresh = static_cast<Real>(2.0) * floor_val;
+
+    // Reconstruct pre-depletion elemental totals by folding back any pre-existing dust mass
+    // above the tiny_number initialization floor, making repeated calls idempotent.
+    auto existing_dust = [&](int k) -> double {
+      const Real v = dust_ptrs[k][idx];
+      return (v > floor_thresh) ? static_cast<double>(v) : 0.0;
+    };
+    const double prev_d_c = existing_dust(0) + existing_dust(1);
+    const double prev_d_mg = existing_dust(2) + existing_dust(3);
+    const double prev_d_fe = existing_dust(4) + existing_dust(5);
+    const double prev_d_tot = prev_d_c + prev_d_mg + prev_d_fe;
+    const double locked_o =
+        prev_d_mg * static_cast<double>(kOInMgSil) + prev_d_fe * static_cast<double>(kOInFeSil);
+    const double locked_mg = prev_d_mg * static_cast<double>(kMgInMgSil);
+    const double locked_si =
+        prev_d_mg * static_cast<double>(kSiInMgSil) + prev_d_fe * static_cast<double>(kSiInFeSil);
+    const double locked_fe = prev_d_fe * static_cast<double>(kFeInFeSil);
+
+    auto gas_plus_locked = [&](Real gas_val, double locked_val) -> double {
+      const double g_val = (locked_val > 0.0 && gas_val <= floor_thresh)
+                               ? 0.0
+                               : std::max(0.0, static_cast<double>(gas_val));
+      return g_val + locked_val;
+    };
+
+    const double rho_c0 = gas_plus_locked(c_ptr[idx], prev_d_c);
+    const double rho_o0 = gas_plus_locked(o_ptr[idx], locked_o);
+    const double rho_mg0 = gas_plus_locked(mg_ptr[idx], locked_mg);
+    const double rho_fe0 = gas_plus_locked(fe_ptr[idx], locked_fe);
     double rho_si0 = 0.0;
     if (si_ptr != nullptr) {
-      rho_si0 = std::max(0.0, static_cast<double>(si_ptr[idx]));
+      rho_si0 = gas_plus_locked(si_ptr[idx], locked_si);
     } else if (met_ptr != nullptr) {
       double sum_g = 0.0;
       for (const Real *mp : tracked_gas_metals) {
         sum_g += std::max(0.0, static_cast<double>(mp[idx]));
       }
-      rho_si0 = std::max(0.0, static_cast<double>(met_ptr[idx]) - sum_g);
+      rho_si0 = std::max(0.0, static_cast<double>(met_ptr[idx]) - sum_g - prev_d_tot) + locked_si;
     }
 
     const StoichiometricCondensationResult cond =

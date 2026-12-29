@@ -259,10 +259,11 @@ struct RateCoolParams {
   /* Coupled two-size ISM dust configuration & precomputed CGS unit factors */
   enzo::dust::CoupledDustParams dust_params{};
   enzo::dust::CoupledDustDerived dust_derived{};
+  double inv_pe_conv_a3 = 0.0;
+  double fuv_flux_to_g0 = 0.0;
   Real dens_units_cgs = Real(1.0);
   Real time_units_s = Real(1.0);
-  Real inv_pe_conv_a3 = Real(0.0);
-  Real fuv_flux_to_g0 = Real(0.0);
+  Real dx_proper_cgs = Real(0.0);
   Real dust_g0_bg = Real(0.0);
   Real fuv_temp_cutoff = Real(0.0);
   int dust_ot_fuv_shield = 0;
@@ -277,6 +278,27 @@ std::uint64_t table_upload_count() noexcept;
 
 void populate_coupled_dust_field_idx(const int *field_types, int nbf,
                                      RateCoolFieldIdx &fidx) noexcept;
+
+// Copies all coupled-dust, FUV, element-density, and extra-metal slot indices from src to dst.
+inline void copy_coupled_dust_field_idx(const RateCoolFieldIdx &src,
+                                        RateCoolFieldIdx &dst) noexcept {
+  dst.fuv_rate = src.fuv_rate;
+  dst.dust_c_s = src.dust_c_s;
+  dst.dust_c_l = src.dust_c_l;
+  dst.dust_mgsil_s = src.dust_mgsil_s;
+  dst.dust_mgsil_l = src.dust_mgsil_l;
+  dst.dust_fesil_s = src.dust_fesil_s;
+  dst.dust_fesil_l = src.dust_fesil_l;
+  dst.elem_c = src.elem_c;
+  dst.elem_o = src.elem_o;
+  dst.elem_mg = src.elem_mg;
+  dst.elem_si = src.elem_si;
+  dst.elem_fe = src.elem_fe;
+  dst.extra_metal_count = src.extra_metal_count;
+  for (int em = 0; em < src.extra_metal_count; ++em) {
+    dst.extra_metal_idx[em] = src.extra_metal_idx[em];
+  }
+}
 
 RateCoolTableView get_table_view(bool for_device);
 

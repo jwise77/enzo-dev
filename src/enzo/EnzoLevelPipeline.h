@@ -108,6 +108,7 @@ struct PreStrangBaryonSnapshot {
     std::vector<Real> h_buf;
     int nbf = 0;
     int size = 0;
+    int stride = 0;
   };
   std::vector<Entry> entries;
 

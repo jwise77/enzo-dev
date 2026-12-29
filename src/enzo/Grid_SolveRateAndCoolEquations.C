@@ -707,22 +707,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                           : -1;
     if (coupled_dust_on) {
       if (use_ref) {
-        fidx.fuv_rate = ref_fl.dust_fidx.fuv_rate;
-        fidx.dust_c_s = ref_fl.dust_fidx.dust_c_s;
-        fidx.dust_c_l = ref_fl.dust_fidx.dust_c_l;
-        fidx.dust_mgsil_s = ref_fl.dust_fidx.dust_mgsil_s;
-        fidx.dust_mgsil_l = ref_fl.dust_fidx.dust_mgsil_l;
-        fidx.dust_fesil_s = ref_fl.dust_fidx.dust_fesil_s;
-        fidx.dust_fesil_l = ref_fl.dust_fidx.dust_fesil_l;
-        fidx.elem_c = ref_fl.dust_fidx.elem_c;
-        fidx.elem_o = ref_fl.dust_fidx.elem_o;
-        fidx.elem_mg = ref_fl.dust_fidx.elem_mg;
-        fidx.elem_si = ref_fl.dust_fidx.elem_si;
-        fidx.elem_fe = ref_fl.dust_fidx.elem_fe;
-        fidx.extra_metal_count = ref_fl.dust_fidx.extra_metal_count;
-        for (int em = 0; em < ref_fl.dust_fidx.extra_metal_count; ++em) {
-          fidx.extra_metal_idx[em] = ref_fl.dust_fidx.extra_metal_idx[em];
-        }
+        enzo::cooling::copy_coupled_dust_field_idx(ref_fl.dust_fidx, fidx);
       } else {
         enzo::cooling::populate_coupled_dust_field_idx(g_ft, nbf_g, fidx);
       }
@@ -739,6 +724,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     p.imetal = MetalFieldPresent;
     p.imcool = grid_metal_cooling;
     p.dx_cgs = static_cast<Real>(static_cast<double>(dx_val) * ep.d_xbase1);
+    p.dx_proper_cgs = static_cast<Real>(static_cast<double>(dx_val) * ep.len_units);
     p.avgsighp = static_cast<Real>(ep.hi_shield_base * static_cast<double>(dx_val));
     p.avgsighep = static_cast<Real>(ep.hei_shield_base * static_cast<double>(dx_val));
     p.avgsighe2p = static_cast<Real>(ep.heii_shield_base * static_cast<double>(dx_val));

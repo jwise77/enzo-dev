@@ -2446,9 +2446,13 @@ Simple Cooling Options
     kinetics) and hydrodynamics in ``EvolveLevel``:
     ``Micro(dt/2, t + 0.25*dt) -> SetBoundaryConditions -> Hydro(dt) -> Micro(dt/2, t + 0.75*dt)``,
     restoring coarse-level ``OldBaryonField`` to the pre-step ``t_n`` state
-    so AMR fine-grid temporal interpolation remains exact. When set to ``0``,
-    uses Enzo's legacy 1st-order Lie-Trotter ordering (``Hydro(dt) -> Micro(dt)``).
-    Default: 0
+    so AMR fine-grid temporal interpolation remains exact. When Moray ray
+    tracing runs with ``RadiativeTransferCoupledRateSolver = 1``,
+    ``EvolvePhotons`` advances photoionized cells (``kphHI > 0``) over the
+    full level timestep ahead of hydrodynamics, and the leading and trailing
+    Strang half-steps apply only to un-illuminated (``kphHI == 0``) cells.
+    When set to ``0``, uses Enzo's legacy 1st-order Lie-Trotter ordering
+    (``Hydro(dt) -> Micro(dt)``). Default: 0
 
 .. _coupled_dust_pars:
 

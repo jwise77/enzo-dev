@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -87,6 +88,8 @@
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
 int InitializeRateData(FLOAT Time);
+int InitializeCosmologyTable();
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
@@ -129,7 +132,9 @@ void my_exit(int status) {
 
 namespace {
 
-double fp_tol() noexcept { return (sizeof(Real) == 4) ? 1.0e-4 : 1.0e-11; }
+double fp_tol() noexcept {
+  return (sizeof(Real) == 4) ? 1.0e-4 : 1.0e-11;
+}
 
 void reset_test_globals(TopGridData &meta) {
   SetDefaultGlobalValues(meta);
@@ -281,6 +286,21 @@ void test_params_and_validation() {
   {
     auto bad = dp;
     bad.a_small = bad.a_large;
+    expect_throw([&]() { enzo::dust::FinalizeCoupledDustConfig(chem, bad); });
+  }
+  {
+    auto bad = dp;
+    bad.a_large = std::numeric_limits<Real>::infinity();
+    expect_throw([&]() { enzo::dust::FinalizeCoupledDustConfig(chem, bad); });
+  }
+  {
+    auto bad = dp;
+    bad.habing_g0 = std::numeric_limits<Real>::quiet_NaN();
+    expect_throw([&]() { enzo::dust::FinalizeCoupledDustConfig(chem, bad); });
+  }
+  {
+    auto bad = dp;
+    bad.habing_g0 = -std::numeric_limits<Real>::infinity();
     expect_throw([&]() { enzo::dust::FinalizeCoupledDustConfig(chem, bad); });
   }
   {
@@ -506,11 +526,12 @@ void test_step_cell_physics() {
 
 // Helper to construct a 3D grid with standard hydro + MultiSpecies=2 + Metallicity +
 // optional FUVRate/PeHeatingRate + registered C/O/Mg/Si/Fe + 6 CoupledDust fields.
-std::unique_ptr<grid> make_dust_test_grid(int nx, bool add_fuv_pe_fields) {
+std::unique_ptr<grid> make_dust_test_grid(int nx, bool add_fuv_pe_fields,
+                                          FLOAT box_width = FLOAT(1.0)) {
   auto g = std::make_unique<grid>();
   int dims[3] = {nx, nx, nx};
   FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
-  FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  FLOAT right[3] = {box_width, box_width, box_width};
   g->PrepareGrid(3, dims, left, right, 0);
 
   enzo::init::FieldSchema schema;
@@ -586,7 +607,6 @@ void fill_uniform_dust_grid(grid &g, Real n_H_cm3, Real temp_k, Real z_mass_frac
   set_all(Metallicity, rho * z_mass_frac);
 
   enzo::chem::InitializeGridChemicalTracerFields(g, nullptr, enzo::chem::GlobalConfig());
-  enzo::dust::InitializeGridCoupledDustFields(g, enzo::dust::GlobalCoupledDustParams());
 }
 
 // ============================================================================
@@ -679,30 +699,94 @@ void test_fused_rate_cool_and_pe() {
   g_cons->SetTimeStep(static_cast<Real>(1.0));  // 1 Myr
 
   auto get_totals = [&](grid &g) {
-    return compute_five_elements(
-        read_f(g, DustCarbonSmall, ci), read_f(g, DustCarbonLarge, ci),
-        read_f(g, DustMgSilSmall, ci), read_f(g, DustMgSilLarge, ci), read_f(g, DustFeSilSmall, ci),
-        read_f(g, DustFeSilLarge, ci), read_f(g, enzo::chem::primary_element_field(6), ci),
-        read_f(g, enzo::chem::primary_element_field(8), ci),
-        read_f(g, enzo::chem::primary_element_field(12), ci),
-        read_f(g, enzo::chem::primary_element_field(14), ci),
-        read_f(g, enzo::chem::primary_element_field(26), ci));
+    return compute_five_elements(read_f(g, DustCarbonSmall, ci), read_f(g, DustCarbonLarge, ci),
+                                 read_f(g, DustMgSilSmall, ci), read_f(g, DustMgSilLarge, ci),
+                                 read_f(g, DustFeSilSmall, ci), read_f(g, DustFeSilLarge, ci),
+                                 read_f(g, enzo::chem::primary_element_field(6), ci),
+                                 read_f(g, enzo::chem::primary_element_field(8), ci),
+                                 read_f(g, enzo::chem::primary_element_field(12), ci),
+                                 read_f(g, enzo::chem::primary_element_field(14), ci),
+                                 read_f(g, enzo::chem::primary_element_field(26), ci));
   };
   const auto tot0 = get_totals(*g_cons);
-  const double d_cons0 =
+  const double rho_cons = read_f(*g_cons, Density, ci);
+  // Verify no double-depletion occurred during grid initialization: gas+dust == seeded solar.
+  REQUIRE_NEAR(tot0.C, rho_cons * enzo::chem::ScaledSolarMassFraction(Z_sol, 6, 0), fp_tol(),
+               1.0e-18);
+  REQUIRE_NEAR(tot0.O, rho_cons * enzo::chem::ScaledSolarMassFraction(Z_sol, 8, 0), fp_tol(),
+               1.0e-18);
+  REQUIRE_NEAR(tot0.Mg, rho_cons * enzo::chem::ScaledSolarMassFraction(Z_sol, 12, 0), fp_tol(),
+               1.0e-18);
+  REQUIRE_NEAR(tot0.Si, rho_cons * enzo::chem::ScaledSolarMassFraction(Z_sol, 14, 0), fp_tol(),
+               1.0e-18);
+  REQUIRE_NEAR(tot0.Fe, rho_cons * enzo::chem::ScaledSolarMassFraction(Z_sol, 26, 0), fp_tol(),
+               1.0e-18);
+
+  // Verify InitializeGridCoupledDustFields is idempotent on repeat calls.
+  const double d_cons_pre_idem =
       read_f(*g_cons, DustCarbonSmall, ci) + read_f(*g_cons, DustCarbonLarge, ci) +
       read_f(*g_cons, DustMgSilSmall, ci) + read_f(*g_cons, DustMgSilLarge, ci) +
       read_f(*g_cons, DustFeSilSmall, ci) + read_f(*g_cons, DustFeSilLarge, ci);
+  enzo::dust::InitializeGridCoupledDustFields(*g_cons, dp);
+  const auto tot0_idem = get_totals(*g_cons);
+  const double d_cons0 = read_f(*g_cons, DustCarbonSmall, ci) +
+                         read_f(*g_cons, DustCarbonLarge, ci) +
+                         read_f(*g_cons, DustMgSilSmall, ci) + read_f(*g_cons, DustMgSilLarge, ci) +
+                         read_f(*g_cons, DustFeSilSmall, ci) + read_f(*g_cons, DustFeSilLarge, ci);
+  REQUIRE_NEAR(d_cons0, d_cons_pre_idem, fp_tol(), 1.0e-18);
+  REQUIRE_NEAR(tot0_idem.C, tot0.C, fp_tol(), 1.0e-18);
+  REQUIRE_NEAR(tot0_idem.O, tot0.O, fp_tol(), 1.0e-18);
+  REQUIRE_NEAR(tot0_idem.Mg, tot0.Mg, fp_tol(), 1.0e-18);
+  REQUIRE_NEAR(tot0_idem.Si, tot0.Si, fp_tol(), 1.0e-18);
+  REQUIRE_NEAR(tot0_idem.Fe, tot0.Fe, fp_tol(), 1.0e-18);
+
+  // Verify InitializeGalaxyGridChemicalTracerFields with disk-only overrides avoids double
+  // depletion on un-overridden halo cells while conserving elements on disk cells too.
+  {
+    auto g_gal = make_dust_test_grid(8, false);
+    fill_uniform_dust_grid(*g_gal, static_cast<Real>(10.0), static_cast<Real>(100.0), Z_sol);
+    const int ntot_g = g_gal->GetGridSize();
+    std::vector<std::uint8_t> is_disk(static_cast<std::size_t>(ntot_g), 0U);
+    is_disk[static_cast<std::size_t>(ci)] = 1U;
+    const int ci_halo = ci + 1;
+    auto chem_gal = chem;
+    chem_gal.galaxy_disk_fractions.clear();
+    chem_gal.galaxy_halo_fractions.clear();
+    for (int z : chem_gal.atomic_numbers) {
+      if (z >= 3) {
+        chem_gal.galaxy_disk_fractions.push_back(
+            enzo::chem::ScaledSolarMassFraction(2.0 * Z_sol, z, 0));
+      }
+    }
+    enzo::chem::InitializeGalaxyGridChemicalTracerFields(*g_gal, is_disk, chem_gal);
+    const double rho_gal = read_f(*g_gal, Density, ci);
+    const auto tot_disk = get_totals(*g_gal);
+    const auto tot_halo = compute_five_elements(
+        read_f(*g_gal, DustCarbonSmall, ci_halo), read_f(*g_gal, DustCarbonLarge, ci_halo),
+        read_f(*g_gal, DustMgSilSmall, ci_halo), read_f(*g_gal, DustMgSilLarge, ci_halo),
+        read_f(*g_gal, DustFeSilSmall, ci_halo), read_f(*g_gal, DustFeSilLarge, ci_halo),
+        read_f(*g_gal, enzo::chem::primary_element_field(6), ci_halo),
+        read_f(*g_gal, enzo::chem::primary_element_field(8), ci_halo),
+        read_f(*g_gal, enzo::chem::primary_element_field(12), ci_halo),
+        read_f(*g_gal, enzo::chem::primary_element_field(14), ci_halo),
+        read_f(*g_gal, enzo::chem::primary_element_field(26), ci_halo));
+    REQUIRE_NEAR(tot_disk.C, rho_gal * enzo::chem::ScaledSolarMassFraction(2.0 * Z_sol, 6, 0),
+                 fp_tol(), 1.0e-18);
+    REQUIRE_NEAR(tot_halo.C, rho_gal * enzo::chem::ScaledSolarMassFraction(Z_sol, 6, 0), fp_tol(),
+                 1.0e-18);
+    REQUIRE_NEAR(tot_halo.Fe, rho_gal * enzo::chem::ScaledSolarMassFraction(Z_sol, 26, 0), fp_tol(),
+                 1.0e-18);
+  }
 
   grid *cons_arr[1] = {g_cons.get()};
   REQUIRE(EnzoSolveRateAndCoolEquationsBatch(cons_arr, 1, FALSE, Real(1.0), Real(0.5)) == SUCCESS);
   g_cons->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
   const auto tot1 = get_totals(*g_cons);
-  const double d_cons1 =
-      read_f(*g_cons, DustCarbonSmall, ci) + read_f(*g_cons, DustCarbonLarge, ci) +
-      read_f(*g_cons, DustMgSilSmall, ci) + read_f(*g_cons, DustMgSilLarge, ci) +
-      read_f(*g_cons, DustFeSilSmall, ci) + read_f(*g_cons, DustFeSilLarge, ci);
+  const double d_cons1 = read_f(*g_cons, DustCarbonSmall, ci) +
+                         read_f(*g_cons, DustCarbonLarge, ci) +
+                         read_f(*g_cons, DustMgSilSmall, ci) + read_f(*g_cons, DustMgSilLarge, ci) +
+                         read_f(*g_cons, DustFeSilSmall, ci) + read_f(*g_cons, DustFeSilLarge, ci);
   REQUIRE(d_cons1 > d_cons0);
   REQUIRE_NEAR(tot1.C, tot0.C, fp_tol(), 1.0e-18);
   REQUIRE_NEAR(tot1.O, tot0.O, fp_tol(), 1.0e-18);
@@ -752,14 +836,13 @@ void test_fused_rate_cool_and_pe() {
       static_cast<Real>(read_f(*g_pe, DustFeSilSmall, ci)),
       static_cast<Real>(read_f(*g_pe, DustFeSilLarge, ci)), Z_sol,
       static_cast<Real>(read_f(*g_pe, Density, ci)), d_u, derived);
-  const double n_h_pe =
-      (read_f(*g_pe, HIDensity, ci) + read_f(*g_pe, HIIDensity, ci) +
-       read_f(*g_pe, H2IDensity, ci)) *
-      static_cast<double>(d_u) / mh;
+  const double n_h_pe = (read_f(*g_pe, HIDensity, ci) + read_f(*g_pe, HIIDensity, ci) +
+                         read_f(*g_pe, H2IDensity, ci)) *
+                        static_cast<double>(d_u) / mh;
   const double n_e = read_f(*g_pe, ElectronDensity, ci) * static_cast<double>(d_u) / mh;
   const double q_pe_expected = static_cast<double>(enzo::dust::DustPhotoelectricHeatingCgs(
-      static_cast<Real>(100.0), static_cast<Real>(n_h_pe), static_cast<Real>(n_e),
-      diag.n_d_sigma_d, static_cast<Real>(g0_target)));
+      static_cast<Real>(100.0), static_cast<Real>(n_h_pe), static_cast<Real>(n_e), diag.n_d_sigma_d,
+      static_cast<Real>(g0_target)));
   const double rho_cgs = read_f(*g_pe, Density, ci) * static_cast<double>(d_u);
   const double de_expected_code = (q_pe_expected / rho_cgs) *
                                   (static_cast<double>(dt_pe) * static_cast<double>(ti_u)) /
@@ -780,7 +863,153 @@ void test_fused_rate_cool_and_pe() {
   REQUIRE(std::isfinite(static_cast<double>(cool_time[static_cast<std::size_t>(ci)])));
   REQUIRE(cool_time[static_cast<std::size_t>(ci)] > static_cast<Real>(0.0));
 
-  PhotoelectricHeating = 0;
+  // 3e. ComovingCoordinates = 1 parity check (z_i = 99, z = 4 -> a = 20, a^2 = 400, 1+z = 5):
+  // verifies build_rate_cool_params inv_pe_conv_a3, fuv_flux_to_g0, dx_proper_cgs, and live-dust
+  // PE heating + optically thin proper-cell FUV self-shielding match MakePEUnitContext.
+  {
+    ComovingCoordinates = 1;
+    OmegaMatterNow = 0.3;
+    OmegaLambdaNow = 0.7;
+    OmegaRadiationNow = 0.0;
+    HubbleConstantNow = 0.7;
+    InitialRedshift = 99.0;
+    FinalRedshift = 0.0;
+    ComovingBoxSize = 1.0;
+    CosmologyTableNumberOfBins = 1000;
+    CosmologyTableLogaInitial = -6.0;
+    CosmologyTableLogaFinal = 0.0;
+    delete[] CosmologyTableLoga;
+    delete[] CosmologyTableLogt;
+    CosmologyTableLoga = nullptr;
+    CosmologyTableLogt = nullptr;
+    REQUIRE(InitializeCosmologyTable() == SUCCESS);
+    REQUIRE(CosmologyComputeTimeFromRedshift(InitialRedshift, &InitialTimeInCodeUnits) == SUCCESS);
+
+    FLOAT t_z4 = FLOAT(0.0);
+    REQUIRE(CosmologyComputeTimeFromRedshift(FLOAT(4.0), &t_z4) == SUCCESS);
+    FLOAT a_z4 = FLOAT(1.0), dadt_z4 = FLOAT(0.0);
+    REQUIRE(CosmologyComputeExpansionFactor(t_z4, &a_z4, &dadt_z4) == SUCCESS);
+    REQUIRE(a_z4 > FLOAT(15.0));
+
+    Real cd_u = 1, cl_u = 1, ct_u = 1, cti_u = 1, cv_u = 1;
+    REQUIRE(GetUnits(&cd_u, &cl_u, &ct_u, &cti_u, &cv_u, t_z4) == SUCCESS);
+    REQUIRE(InitializeRateData(t_z4) == SUCCESS);
+
+    auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+    indiv_p.reset_defaults();
+    indiv_p.fuv_heating = 1;
+    indiv_p.rt_optically_thin_fuv = 1;
+
+    const Real a_u = static_cast<Real>(1.0 / (1.0 + static_cast<double>(InitialRedshift)));
+    const int d_dims[3] = {8, 8, 8};
+    const int d_s[3] = {3, 3, 3};
+    const int d_e[3] = {4, 4, 4};
+    const Real dx_code = static_cast<Real>(1.0 / 8.0);
+    const auto rcp = enzo::cooling::build_rate_cool_params(
+        d_dims, d_s, d_e, 3, Real(1.0e-6), dx_code, static_cast<Real>(a_z4), a_u, cd_u, cl_u, ct_u,
+        cti_u, MultiSpecies, 1, 0, 0, DualEnergyFormalism, static_cast<int>(HydroMethod), 0, 0, 0,
+        0, Real(0.0), Real(0.0), Real(0.0), 0);
+    const auto pe_ctx_c = enzo::pe::MakePEUnitContext(
+        static_cast<double>(cd_u), static_cast<double>(cl_u), static_cast<double>(ct_u),
+        static_cast<double>(cti_u), static_cast<double>(cv_u),
+        static_cast<double>(indiv_p.fuv_temperature_cutoff), 0.0, 0.76, Gamma, Mu, MultiSpecies, 1,
+        true, false, false);
+    const double a3_z4 =
+        static_cast<double>(a_z4) * static_cast<double>(a_z4) * static_cast<double>(a_z4);
+    REQUIRE_NEAR(rcp.inv_pe_conv_a3, pe_ctx_c.inv_pe_conv / a3_z4, 1.0e-4, 0.0);
+    REQUIRE_NEAR(rcp.fuv_flux_to_g0, pe_ctx_c.flux_conv / enzo::pe::kHabingFluxCgs, 1.0e-4, 0.0);
+    REQUIRE_NEAR(rcp.dx_proper_cgs, static_cast<double>(dx_code) * static_cast<double>(cl_u),
+                 1.0e-6, 0.0);
+    // Comoving dx_cgs is (1+z) = 5x larger than proper dx_proper_cgs.
+    REQUIRE_NEAR(rcp.dx_cgs / rcp.dx_proper_cgs, 5.0, 1.0e-4, 0.0);
+
+    // Run EnzoSolveRateAndCoolEquationsBatch at z = 4 on a refined zoom grid (dx_proper ~ 70 pc)
+    // and verify live-dust PE heating with optically thin proper-cell attenuation matches
+    // analytic Bakes & Tielens (within 5%), cleanly distinguishing proper vs 5x comoving tau.
+    PhotoelectricHeating = 0;
+    auto g_c = make_dust_test_grid(8, /*add_fuv_pe_fields=*/true, /*box_width=*/FLOAT(2.0e-3));
+    g_c->SetTime(t_z4);
+    const Real rho_c_code = static_cast<Real>(1.0 * mh / static_cast<double>(cd_u));
+    const Real fH_c = CoolData.HydrogenFractionByMass;
+    const Real rho_H_c = rho_c_code * fH_c;
+    const Real rho_He_c = rho_c_code * (Real(1.0) - fH_c - Z_sol);
+    const Real rho_HII_c = rho_H_c * static_cast<Real>(1.0e-2);
+    const Real rho_HI_c = rho_H_c - rho_HII_c;
+    const Real nd_c = rho_HI_c + rho_HII_c + rho_HII_c + static_cast<Real>(0.25) * rho_He_c;
+    const Real eint_c =
+        (static_cast<Real>(100.0) / ct_u) * nd_c / (rho_c_code * (Gamma - static_cast<Real>(1.0)));
+    auto set_c = [&](field_type ft, Real v) {
+      const int idx = g_c->FindBaryonFieldIndex(ft);
+      if (idx >= 0) {
+        Real *ptr = g_c->AccessBaryonFieldArray()[idx];
+        for (int c = 0; c < ntot; ++c) {
+          ptr[c] = v;
+        }
+      }
+    };
+    set_c(Density, rho_c_code);
+    set_c(TotalEnergy, eint_c);
+    set_c(InternalEnergy, eint_c);
+    set_c(Velocity1, Real(0.0));
+    set_c(Velocity2, Real(0.0));
+    set_c(Velocity3, Real(0.0));
+    set_c(ElectronDensity, rho_HII_c);
+    set_c(HIDensity, rho_HI_c);
+    set_c(HIIDensity, rho_HII_c);
+    set_c(HeIDensity, rho_He_c);
+    set_c(HeIIDensity, tiny_number * rho_c_code);
+    set_c(HeIIIDensity, tiny_number * rho_c_code);
+    set_c(HMDensity, tiny_number * rho_c_code);
+    set_c(H2IDensity, tiny_number * rho_c_code);
+    set_c(H2IIDensity, tiny_number * rho_c_code);
+    set_c(Metallicity, rho_c_code * Z_sol);
+    enzo::chem::InitializeGridChemicalTracerFields(*g_c, nullptr, enzo::chem::GlobalConfig());
+
+    // Set FUVRate corresponding to G0 = 50 in code units using pe_ctx_c.flux_conv.
+    const double g0_cosmo = 50.0;
+    const double fuv_code_c = (g0_cosmo * enzo::pe::kHabingFluxCgs) * pe_ctx_c.inv_flux_conv;
+    set_c(FUVRate, static_cast<Real>(fuv_code_c));
+    set_c(PeHeatingRate, Real(0.0));
+
+    // Short physical dt = 10 yr so cooling is negligible and dE is purely linear PE heating.
+    const Real dt_c = static_cast<Real>((10.0 * yr_s) / static_cast<double>(cti_u));
+    g_c->SetTimeStep(dt_c);
+
+    const double e0_c = read_f(*g_c, InternalEnergy, ci);
+    const auto diag_c = enzo::dust::ComputeDustDiagnostics(
+        static_cast<Real>(read_f(*g_c, DustCarbonSmall, ci)),
+        static_cast<Real>(read_f(*g_c, DustCarbonLarge, ci)),
+        static_cast<Real>(read_f(*g_c, DustMgSilSmall, ci)),
+        static_cast<Real>(read_f(*g_c, DustMgSilLarge, ci)),
+        static_cast<Real>(read_f(*g_c, DustFeSilSmall, ci)),
+        static_cast<Real>(read_f(*g_c, DustFeSilLarge, ci)), Z_sol, rho_c_code, cd_u, derived);
+    const double dx_prop_cm =
+        static_cast<double>(g_c->GetCellWidth(0, 0)) * static_cast<double>(cl_u);
+    const double tau_prop = static_cast<double>(enzo::dust::kQAbsFUV) *
+                            static_cast<double>(diag_c.n_d_sigma_d) * dx_prop_cm;
+    REQUIRE(tau_prop > 0.1 && tau_prop < 2.0);
+    const double g0_eff_c = g0_cosmo * std::exp(-tau_prop);
+    const double nh_c = static_cast<double>(rho_H_c) * static_cast<double>(cd_u) / mh;
+    const double ne_c = static_cast<double>(rho_HII_c) * static_cast<double>(cd_u) / mh;
+    const double q_pe_c = static_cast<double>(enzo::dust::DustPhotoelectricHeatingCgs(
+        static_cast<Real>(100.0), static_cast<Real>(nh_c), static_cast<Real>(ne_c),
+        diag_c.n_d_sigma_d, static_cast<Real>(g0_eff_c)));
+    const double rho_cgs_c = static_cast<double>(rho_c_code) * static_cast<double>(cd_u);
+    const double de_exp_c = (q_pe_c / rho_cgs_c) *
+                            (static_cast<double>(dt_c) * static_cast<double>(cti_u)) /
+                            (static_cast<double>(cv_u) * static_cast<double>(cv_u));
+
+    grid *c_arr[1] = {g_c.get()};
+    REQUIRE(EnzoSolveRateAndCoolEquationsBatch(c_arr, 1, FALSE, Real(1.0), Real(0.5)) == SUCCESS);
+    g_c->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const double de_act_c = read_f(*g_c, InternalEnergy, ci) - e0_c;
+    REQUIRE(de_act_c > 0.0);
+    REQUIRE_NEAR(de_act_c, de_exp_c, 0.05, 0.0);
+
+    indiv_p.reset_defaults();
+    ComovingCoordinates = 0;
+  }
+
   PhotoelectricHeating = 0;
   enzo::dust::ResetCoupledDustDefaults();
 }
@@ -799,12 +1028,12 @@ void test_live_dust_fuv_and_moray() {
   const Real d_mass = static_cast<Real>(0.05);  // fixed dust mass
 
   // Compare small-only vs large-only FUV optical depth over 1 cell segment.
-  const auto diag_s = enzo::dust::ComputeDustDiagnostics(
-      d_mass, Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), rho,
-      static_cast<Real>(dens_u), derived);
-  const auto diag_l = enzo::dust::ComputeDustDiagnostics(
-      Real(0.0), d_mass, Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), rho,
-      static_cast<Real>(dens_u), derived);
+  const auto diag_s = enzo::dust::ComputeDustDiagnostics(d_mass, Real(0.0), Real(0.0), Real(0.0),
+                                                         Real(0.0), Real(0.0), Real(0.0), rho,
+                                                         static_cast<Real>(dens_u), derived);
+  const auto diag_l = enzo::dust::ComputeDustDiagnostics(Real(0.0), d_mass, Real(0.0), Real(0.0),
+                                                         Real(0.0), Real(0.0), Real(0.0), rho,
+                                                         static_cast<Real>(dens_u), derived);
   const double tau_small = enzo::pe::ComputeRaySegmentFUVOpticalDepthLiveDust(
       static_cast<double>(diag_s.n_d_sigma_d), 0.5, len_u);
   const double tau_large = enzo::pe::ComputeRaySegmentFUVOpticalDepthLiveDust(
@@ -858,6 +1087,18 @@ void test_live_dust_fuv_and_moray() {
       Real(0.0), Real(0.0), Real(0.0));
   REQUIRE(pe_cold > Real(0.0));
   REQUIRE(pe_hot == Real(0.0));  // above 2e4 K cutoff
+
+  // High-temperature Bakes & Tielens efficiency cap: at T = 1e7 K, high n_e, eps_pe must stay
+  // bounded by the 2e4 K recombination cap (and strictly <= 1.0).
+  const Real g0_hi = Real(10.0);
+  const Real q_pe_1e7 = enzo::dust::DustPhotoelectricHeatingCgs(
+      Real(1.0e7), Real(1.0e3), Real(1.0e3), diag_s.n_d_sigma_d, g0_hi);
+  const Real q_pe_2e4 = enzo::dust::DustPhotoelectricHeatingCgs(
+      Real(2.0e4), Real(1.0e3), Real(1.0e3), diag_s.n_d_sigma_d, g0_hi);
+  const Real q_pe_max = static_cast<Real>(1.3e-3) * g0_hi * diag_s.n_d_sigma_d;
+  REQUIRE(q_pe_1e7 > Real(0.0));
+  REQUIRE(q_pe_1e7 < q_pe_max);
+  REQUIRE(q_pe_1e7 <= q_pe_2e4);
 }
 
 // ============================================================================
@@ -878,6 +1119,7 @@ void test_stellar_dust_condensation() {
   dp.stellar_condensation = 1;
   dp.stellar_small_fraction = static_cast<Real>(0.25);
   enzo::dust::FinalizeCoupledDustConfig(chem, dp);
+  enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals, chem);
   const auto ch_on = enzo::star::BuildIndividualStarYieldChannels();
   int dust_ch_count = 0;
   for (field_type ft : ch_on) {
@@ -911,10 +1153,10 @@ void test_stellar_dust_condensation() {
         enzo::dust::ComputeStoichiometricCondensation(mC, excess_o, mMg, mSi, mFe, 0.0, 0.20);
     REQUIRE(res.d_C == 0.0);
     REQUIRE(res.d_MgSil > 0.0 && res.d_FeSil > 0.0);
-    REQUIRE_NEAR(res.consumed_Mg, static_cast<double>(enzo::dust::kMgInMgSil) * res.d_MgSil, 1.0e-12,
-                 0.0);
-    REQUIRE_NEAR(res.consumed_Fe, static_cast<double>(enzo::dust::kFeInFeSil) * res.d_FeSil, 1.0e-12,
-                 0.0);
+    REQUIRE_NEAR(res.consumed_Mg, static_cast<double>(enzo::dust::kMgInMgSil) * res.d_MgSil,
+                 1.0e-12, 0.0);
+    REQUIRE_NEAR(res.consumed_Fe, static_cast<double>(enzo::dust::kFeInFeSil) * res.d_FeSil,
+                 1.0e-12, 0.0);
   }
 
   // 5b. Untabulated Pop III Type II SN vs SNIa through EvaluateAndAdvanceIndividualStarFeedback.
@@ -973,8 +1215,8 @@ void test_stellar_dust_condensation() {
     REQUIRE_NEAR(d_sum_s / d_tot, 0.25, 1.0e-12, 0.0);
     // Exact gas+dust conservation against untabulated solar-scaled metal ejecta.
     const double z_ej = ev_p3.ejecta_metal_msun / ev_p3.ejecta_mass_msun;
-    const auto totals = compute_five_elements(d_c, 0.0, d_mg, 0.0, d_fe, 0.0, gas_c, gas_o, gas_mg,
-                                              gas_si, gas_fe);
+    const auto totals =
+        compute_five_elements(d_c, 0.0, d_mg, 0.0, d_fe, 0.0, gas_c, gas_o, gas_mg, gas_si, gas_fe);
     REQUIRE_NEAR(totals.C, ev_p3.ejecta_mass_msun * enzo::chem::ScaledSolarMassFraction(z_ej, 6, 0),
                  1.0e-12, 1.0e-18);
     REQUIRE_NEAR(totals.O, ev_p3.ejecta_mass_msun * enzo::chem::ScaledSolarMassFraction(z_ej, 8, 0),
@@ -989,7 +1231,7 @@ void test_stellar_dust_condensation() {
                  ev_p3.ejecta_mass_msun * enzo::chem::ScaledSolarMassFraction(z_ej, 26, 0), 1.0e-12,
                  1.0e-18);
   }
-  // SNIa produces zero direct dust condensation.
+  // SNIa produces zero direct dust condensation while still depositing W7 C/O/Mg/Si/Fe yields.
   {
     Star snia_star;
     snia_star.SetType(PARTICLE_TYPE_INDIVIDUAL_STAR_WD);
@@ -1002,11 +1244,60 @@ void test_stellar_dust_condensation() {
     REQUIRE(enzo::star::EvaluateAndAdvanceIndividualStarFeedback(
         snia_star, FLOAT(1.0), Real(0.01), Real(0.05), GlobalDensityUnits, GlobalLengthUnits,
         GlobalTimeUnits, GlobalLengthUnits / GlobalTimeUnits, ch_on, ev_ia));
+    double ia_c = 0.0, ia_o = 0.0, ia_mg = 0.0, ia_si = 0.0, ia_fe = 0.0;
     for (std::size_t i = 0; i < ch_on.size(); ++i) {
-      if (enzo::chem::is_coupled_dust_density(ch_on[i])) {
+      const field_type ft = ch_on[i];
+      if (enzo::chem::is_coupled_dust_density(ft)) {
         REQUIRE(ev_ia.channel_yields_msun[i] == 0.0);
+      } else if (ft == enzo::chem::primary_element_field(6)) {
+        ia_c = ev_ia.channel_yields_msun[i];
+      } else if (ft == enzo::chem::primary_element_field(8)) {
+        ia_o = ev_ia.channel_yields_msun[i];
+      } else if (ft == enzo::chem::primary_element_field(12)) {
+        ia_mg = ev_ia.channel_yields_msun[i];
+      } else if (ft == enzo::chem::primary_element_field(14)) {
+        ia_si = ev_ia.channel_yields_msun[i];
+      } else if (ft == enzo::chem::primary_element_field(26)) {
+        ia_fe = ev_ia.channel_yields_msun[i];
       }
     }
+    REQUIRE_NEAR(ia_c, enzo::chem::SNIaW7YieldMsun(6), 1.0e-12, 0.0);
+    REQUIRE_NEAR(ia_o, enzo::chem::SNIaW7YieldMsun(8), 1.0e-12, 0.0);
+    REQUIRE_NEAR(ia_mg, enzo::chem::SNIaW7YieldMsun(12), 1.0e-12, 0.0);
+    REQUIRE_NEAR(ia_si, enzo::chem::SNIaW7YieldMsun(14), 1.0e-12, 0.0);
+    REQUIRE_NEAR(ia_fe, enzo::chem::SNIaW7YieldMsun(26), 1.0e-12, 0.0);
+  }
+  // With stellar_condensation = 0 and follow_stellar_yields = 0, untabulated Pop III SN still
+  // seeds solar-scaled C/O/Mg/Si/Fe gas reservoirs (using chem.solar_table) with 0 dust.
+  {
+    dp.stellar_condensation = 0;
+    Star p3_nocond;
+    p3_nocond.SetType(PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII);
+    p3_nocond.SetMass(static_cast<Real>(20.0));
+    p3_nocond.SetBirthMass(static_cast<Real>(20.0));
+    p3_nocond.SetMetallicity(static_cast<Real>(0.0));
+    p3_nocond.SetFeedbackFlag(INDIVIDUAL_STAR_POPIIISN);
+
+    enzo::star::IndividualStarFeedbackEvent ev_nc{};
+    REQUIRE(enzo::star::EvaluateAndAdvanceIndividualStarFeedback(
+        p3_nocond, FLOAT(1.0), Real(0.01), Real(0.05), GlobalDensityUnits, GlobalLengthUnits,
+        GlobalTimeUnits, GlobalLengthUnits / GlobalTimeUnits, ch_on, ev_nc));
+    const double z_ej = ev_nc.ejecta_metal_msun / ev_nc.ejecta_mass_msun;
+    for (std::size_t i = 0; i < ch_on.size(); ++i) {
+      const field_type ft = ch_on[i];
+      if (enzo::chem::is_coupled_dust_density(ft)) {
+        REQUIRE(ev_nc.channel_yields_msun[i] == 0.0);
+      } else if (enzo::chem::is_primary_element_density(ft)) {
+        const int z = enzo::chem::element_atomic_number(ft);
+        if (z == 6 || z == 8 || z == 12 || z == 14 || z == 26) {
+          REQUIRE_NEAR(ev_nc.channel_yields_msun[i],
+                       ev_nc.ejecta_mass_msun *
+                           enzo::chem::ScaledSolarMassFraction(z_ej, z, chem.solar_table),
+                       1.0e-12, 1.0e-18);
+        }
+      }
+    }
+    dp.stellar_condensation = 1;
   }
 
   PhotoelectricHeating = 0;
@@ -1044,6 +1335,15 @@ void test_strang_splitting_and_old_baryons() {
     const int f_ie = g->FindBaryonFieldIndex(InternalEnergy);
     const Real pre_ie = g->AccessBaryonFieldArray()[f_ie][ci];
 
+    // Simulate PrepareDensityField temporarily growing BaryonSlab_ capacity by +1 slot so
+    // device_bytes(kBaryons) exceeds NumberOfBaryonFields * stride * sizeof(Real).
+    const int nbf_orig = g->ReturnNumberOfBaryonFields();
+    g->EnsureBaryonSlabCapacity(nbf_orig + 1, g->GetGridSize());
+    g->FreeBaryonFieldSlot(nbf_orig);
+    if (enzo::target::gpu_active()) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+
     grid *arr[1] = {g.get()};
     HierarchyEntry he{};
     he.GridData = g.get();
@@ -1068,8 +1368,9 @@ void test_strang_splitting_and_old_baryons() {
     REQUIRE_NEAR(g->AccessOldBaryonField(f_ie)[ci], pre_ie, 1.0e-12, 0.0);
   }
 
-  // 6b. 2nd-order convergence of Strang splitting (Micro(dt/2) -> Hydro_compress(dt) -> Micro(dt/2))
-  // vs 1st-order Lie-Trotter (Hydro_compress(dt) -> Micro(dt)) on coupled compression + heating.
+  // 6b. 2nd-order convergence of Strang splitting (Micro(dt/2) -> Hydro_compress(dt) ->
+  // Micro(dt/2)) vs 1st-order Lie-Trotter (Hydro_compress(dt) -> Micro(dt)) on coupled
+  // compression + heating.
   //
   // We evolve cold neutral gas under smooth adiabatic compression d(ln rho)/dt = alpha,
   // d(ln e)/dt = (gamma - 1)*alpha coupled to Enzo's native uniform photoelectric heating
@@ -1092,8 +1393,8 @@ void test_strang_splitting_and_old_baryons() {
     auto apply_adiabatic_compress = [&](double step_dt) {
       g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       const Real f_rho = static_cast<Real>(std::exp(alpha * step_dt));
-      const Real f_e = static_cast<Real>(
-          std::exp((static_cast<double>(Gamma) - 1.0) * alpha * step_dt));
+      const Real f_e =
+          static_cast<Real>(std::exp((static_cast<double>(Gamma) - 1.0) * alpha * step_dt));
       const int ntot = 8 * 8 * 8;
       const int nbf = g->ReturnNumberOfBaryonFields();
       int ftypes[MAX_NUMBER_OF_BARYON_FIELDS] = {};

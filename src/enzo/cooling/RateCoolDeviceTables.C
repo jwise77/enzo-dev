@@ -592,21 +592,31 @@ inline void rc_compute_cell_temp_nh(const RateCoolParams &p, const StiffCellWork
   nh_out = rhoH * p.dom;
 }
 
+// Evaluates the local Habing FUV intensity G0 [1.6e-3 erg cm^-2 s^-1] for cell from bslab.
+// Converts code FUVRate via FP64 fuv_flux_to_g0 and applies optically thin proper-cell dust
+// attenuation exp(-Q_abs,FUV * (n_d*sigma_d) * dx_proper_cgs) when dust_ot_fuv_shield != 0;
+// falls back to p.dust_g0_bg when FUVRate is absent. Device/host callable; pure read.
 inline Real rc_compute_dust_g0_cell(const Real *bslab, std::size_t fstride,
                                     const RateCoolFieldIdx &fidx, const RateCoolParams &p,
                                     std::size_t cell, Real dust_nd_sigma_d) noexcept {
   if (fidx.fuv_rate >= 0) {
     Real g0 =
-        enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.fuv_rate, cell)) * p.fuv_flux_to_g0;
-    if (p.dust_ot_fuv_shield != 0 && dust_nd_sigma_d > Real(0.0) && p.dx_cgs > Real(0.0)) {
+        static_cast<Real>(static_cast<double>(enzo::max(
+                              Real(0.0), rc_load_field(bslab, fstride, fidx.fuv_rate, cell))) *
+                          p.fuv_flux_to_g0);
+    if (p.dust_ot_fuv_shield != 0 && dust_nd_sigma_d > Real(0.0) && p.dx_proper_cgs > Real(0.0)) {
       g0 *= enzo::dust::SafeExpDust(-static_cast<Real>(enzo::dust::kQAbsFUV) * dust_nd_sigma_d *
-                                    p.dx_cgs);
+                                    p.dx_proper_cgs);
     }
     return g0;
   }
   return p.dust_g0_bg;
 }
 
+// Evaluates live dust cross-section per volume out_nd_sigma_d [cm^-1] and total dust-to-gas mass
+// ratio out_d_to_g from the 6 coupled dust fields in bslab (stride fstride) at cell without
+// advancing dust kinetics. Outputs zero when CoupledDust is disabled or any dust field is absent.
+// Device/host callable; pure read.
 inline void rc_eval_dust_diagnostics_cell(const Real *bslab, std::size_t fstride,
                                           const RateCoolFieldIdx &fidx, const RateCoolParams &p,
                                           std::size_t cell, Real &out_nd_sigma_d,
@@ -642,6 +652,11 @@ inline void rc_eval_dust_diagnostics_cell(const Real *bslab, std::size_t fstride
   out_d_to_g = diag.d_to_g;
 }
 
+// Advances the 6 coupled dust species and gas-phase C/O/Mg/(Si)/Fe densities in bslab (stride
+// fstride) at st.cell over half-step dt_half_phys [s] via enzo::dust::StepCell, then returns
+// post-step out_nd_sigma_d [cm^-1] and out_d_to_g. Uses implicit-Si budget from Metallicity +
+// SNColour minus tracked gas metals and dust when Si_Density is absent. Device/host callable;
+// mutates dust and element slots in-place at st.cell only.
 inline void rc_step_coupled_dust_cell(Real *bslab, std::size_t fstride,
                                       const RateCoolFieldIdx &fidx, const RateCoolParams &p,
                                       const StiffCellWorkItem &st, Real ke_spec, Real dt_half_phys,
@@ -951,6 +966,9 @@ std::uint64_t table_upload_count() noexcept {
   return table_cache().uploads.load(std::memory_order_relaxed);
 }
 
+// Scans field_types[0..nbf) on the host and populates the FUVRate, 6 coupled-dust, C/O/Mg/Si/Fe
+// primary element, and up to 16 extra Z>=3 metal slot indices in fidx. Resets all dust-related
+// slots to -1 (and extra_metal_count to 0) when CoupledDust is disabled or inputs are empty.
 void populate_coupled_dust_field_idx(const int *field_types, int nbf,
                                      RateCoolFieldIdx &fidx) noexcept {
   fidx.fuv_rate = -1;
@@ -2133,10 +2151,13 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   p.dust_derived = enzo::dust::MakeCoupledDustDerived(p.dust_params);
   p.dens_units_cgs = static_cast<Real>(d_urho);
   p.time_units_s = static_cast<Real>(d_utim);
-  const double d_pe_conv = enzo::pe::VolumetricHeatingCodeToCgs(d_urho, d_uvel, d_utim);
-  p.inv_pe_conv_a3 = (d_pe_conv > 0.0) ? static_cast<Real>((1.0 / d_a3) / d_pe_conv) : Real(0.0);
+  p.dx_proper_cgs = static_cast<Real>(static_cast<double>(dx_code) * d_uxyz);
+  const double d_vel_units =
+      (ComovingCoordinates == 1 && d_aye > 0.0) ? (d_uxyz / (d_aye * d_utim)) : d_uvel;
+  const double d_pe_conv = enzo::pe::VolumetricHeatingCodeToCgs(d_urho, d_vel_units, d_utim);
+  p.inv_pe_conv_a3 = (d_pe_conv > 0.0) ? ((1.0 / d_a3) / d_pe_conv) : 0.0;
   const double d_flux_conv = d_pe_conv * d_uxyz;
-  p.fuv_flux_to_g0 = static_cast<Real>(d_flux_conv / enzo::pe::kHabingFluxCgs);
+  p.fuv_flux_to_g0 = d_flux_conv / enzo::pe::kHabingFluxCgs;
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   p.dust_ot_fuv_shield =
       (indiv_p.fuv_heating != 0 && (indiv_p.rt_optically_thin_fuv != 0 || add_rt == 0)) ? 1 : 0;

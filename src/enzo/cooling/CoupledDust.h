@@ -290,10 +290,9 @@ inline Real DustH2FormationRateCgs(Real T, Real n_HI_cgs, Real n_d_sigma_d) noex
   constexpr Real kThermalSpeedHCoef = static_cast<Real>(1.4493334869464772e4);
   const Real v_th = kThermalSpeedHCoef * enzo::sqrt(T);
   const Real t100 = T * static_cast<Real>(0.01);
-  const Real s_h =
-      static_cast<Real>(1.0) /
-      (static_cast<Real>(1.0) + static_cast<Real>(0.4) * enzo::sqrt(t100) +
-       static_cast<Real>(0.2) * t100 + static_cast<Real>(0.08) * t100 * t100);
+  const Real s_h = static_cast<Real>(1.0) /
+                   (static_cast<Real>(1.0) + static_cast<Real>(0.4) * enzo::sqrt(t100) +
+                    static_cast<Real>(0.2) * t100 + static_cast<Real>(0.08) * t100 * t100);
   Real eta_h2 = static_cast<Real>(1.0);
   if (T > static_cast<Real>(300.0)) {
     const Real arg = (T - static_cast<Real>(500.0)) * static_cast<Real>(0.01);
@@ -315,10 +314,12 @@ inline Real DustPhotoelectricHeatingCgs(Real T, Real n_H_cgs, Real n_e_cgs, Real
   const Real psi_term1 =
       static_cast<Real>(1.0) + static_cast<Real>(4.0e-3) * enzo::pow(psi, static_cast<Real>(0.73));
   const Real psi_term2 = static_cast<Real>(1.0) + static_cast<Real>(2.0e-4) * psi;
-  const Real eps_pe =
+  const Real t_rec = enzo::min(clamped_T, static_cast<Real>(2.0e4));
+  const Real eps_pe = enzo::min(
+      static_cast<Real>(1.0),
       (static_cast<Real>(0.049) / psi_term1) +
-      (static_cast<Real>(0.037) *
-       enzo::pow(clamped_T * static_cast<Real>(1.0e-4), static_cast<Real>(0.7)) / psi_term2);
+          (static_cast<Real>(0.037) *
+           enzo::pow(t_rec * static_cast<Real>(1.0e-4), static_cast<Real>(0.7)) / psi_term2));
   // 1.3e-24 * n_H * (n_d_sigma_d / (1.0e-21 * n_H)) == 1.3e-3 * n_d_sigma_d
   return static_cast<Real>(1.3e-3) * eps_pe * g0_habing * n_d_sigma_d;
 }
@@ -402,14 +403,40 @@ inline StoichiometricCondensationResult ComputeStoichiometricCondensation(
   return res;
 }
 
-// Single-cell coupled dust kinetic update across accretion, thermal sputtering, shattering,
-// and coagulation with exact elemental conservation of C, Mg, Fe, O, and Si (explicit rho_Si
-// when explicit_si == true, else bounded implicit budget rho_Si_implicit matching Pasta).
-inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys,
-                     const CoupledDustParams &params, const CoupledDustDerived &derived,
-                     Real &d_C_S, Real &d_C_L, Real &d_MgSil_S, Real &d_MgSil_L, Real &d_FeSil_S,
-                     Real &d_FeSil_L, Real &rho_C, Real &rho_O, Real &rho_Mg, Real &rho_Si,
-                     Real &rho_Fe, bool explicit_si, Real rho_Si_implicit = Real(0.0)) noexcept {
+// Purpose:
+//   Advances a single cell's six coupled two-size ISM dust mass densities (small and large
+//   carbonaceous grains, forsterite Mg2SiO4, and fayalite Fe2SiO4; code density units) and
+//   gas-phase elemental reservoirs (rho_C, rho_O, rho_Mg, optional rho_Si, rho_Fe; code density
+//   units) over physical time step dt_phys [s] at proper hydrogen density n_H [cm^-3] and gas
+//   temperature T [K]. Invoked twice per chemistry step (half-step Dust -> RateCool -> Dust).
+//
+// Governing Physics & Literature References:
+//   Implements the two-size grain-size-distribution approximation of Hirashita (2015) and
+//   Asano et al. (2013) with subgrid lognormal density clumping (Zhukovska et al. 2016):
+//   (1) Cold-gas metal accretion (T <= 300 K, n_H_eff >= 10 cm^-3) with timescale
+//       tau_acc ~ a / (n_H_eff * sqrt(T) * S * X_i) and shared O/Si bottleneck partitioning.
+//   (2) Hot-gas thermal sputtering (T >= 1e5 K; Tsai & Mathews 1995):
+//       tau_sp ~ (a / n_H) * (1 + (2e6 K / T)^2.5), applied via analytic exponential decay.
+//   (3) Grain-grain shattering (L -> S in warm/diffuse gas) and coagulation (S -> L in cold
+//       dense gas), mutually exclusive by (T, n_H_eff) regime with exact exponential transfers.
+//
+// Algorithm Steps:
+//   Step 1: Accretion growth of C, Mg2SiO4, and Fe2SiO4 with proportional shared-O/Si scaling
+//           and FMA-safe deduction from gas-phase element reservoirs.
+//   Step 2: Thermal sputtering returning decayed small/large grain mass stoichiometrically to
+//           gas-phase C, O, Mg, (Si), and Fe.
+//   Step 3: Shattering transferring mass from large to small grains in warm/diffuse gas.
+//   Step 4: Coagulation transferring mass from small to large grains in cold dense gas.
+//
+// Residency & Conservation Invariants:
+//   Device/host callable inside ENZO_BEGIN_DECLARE_TARGET; register-only (zero heap/local
+//   buffers). Conserves total (gas + dust) mass of C, O, Mg, Fe, and (when explicit_si is true,
+//   else bounded by rho_Si_implicit) Si to machine precision while keeping all densities >= 0.
+inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys, const CoupledDustParams &params,
+                     const CoupledDustDerived &derived, Real &d_C_S, Real &d_C_L, Real &d_MgSil_S,
+                     Real &d_MgSil_L, Real &d_FeSil_S, Real &d_FeSil_L, Real &rho_C, Real &rho_O,
+                     Real &rho_Mg, Real &rho_Si, Real &rho_Fe, bool explicit_si,
+                     Real rho_Si_implicit = Real(0.0)) noexcept {
   if (!(rho_code > static_cast<Real>(0.0)) || !(dt_phys > static_cast<Real>(0.0))) {
     return;
   }
@@ -422,7 +449,7 @@ inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys,
   const Real clump = ClumpingFactor(safe_n_H, derived);
   const Real n_H_eff = safe_n_H * clump;
 
-  // 1. Accretion growth (cold dense gas)
+  // Step 1: Accretion growth (cold dense gas).
   if (params.enable_accretion != 0 && safe_T <= kTGrowthMax && n_H_eff >= kNGrowthMin) {
     const Real t_fact = enzo::sqrt(static_cast<Real>(10.0) / safe_T);
     const Real n_fact = static_cast<Real>(10.0) / n_H_eff;
@@ -568,10 +595,9 @@ inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys,
     d_FeSil_L += actual_Fe_acc - acc_Fe_S;
   }
 
-  // 2. Thermal sputtering (hot gas; Tsai & Mathews 1995)
+  // Step 2: Thermal sputtering (hot gas; Tsai & Mathews 1995).
   const Real d_pre_sput = d_C_S + d_C_L + d_MgSil_S + d_MgSil_L + d_FeSil_S + d_FeSil_L;
-  if (params.enable_sputtering != 0 && safe_T >= kTSputMin &&
-      d_pre_sput > static_cast<Real>(0.0)) {
+  if (params.enable_sputtering != 0 && safe_T >= kTSputMin && d_pre_sput > static_cast<Real>(0.0)) {
     const Real t_ratio = kTSput0 / safe_T;
     const Real bracket = static_cast<Real>(1.0) + t_ratio * t_ratio * enzo::sqrt(t_ratio);
     const Real safe_n_H_sput = enzo::max(static_cast<Real>(1.0e-12), n_H);
@@ -617,7 +643,7 @@ inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys,
   const Real dto_g = d_tot_code / rho_code;
   constexpr Real kMinDtoG = static_cast<Real>(1.0e-15);
 
-  // 3. Shattering (L -> S in warm or diffuse gas, mutually exclusive with coagulation)
+  // Step 3: Shattering (L -> S in warm or diffuse gas, mutually exclusive with coagulation).
   const Real t_shat_min = enzo::max(static_cast<Real>(1000.0), kTGrowthMax);
   if (params.enable_shattering != 0 && dto_g > kMinDtoG &&
       (safe_T > t_shat_min || n_H_eff < kNGrowthMin)) {
@@ -641,7 +667,7 @@ inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys,
     d_FeSil_S += trans_Fe;
   }
 
-  // 4. Coagulation (S -> L in cold dense clouds)
+  // Step 4: Coagulation (S -> L in cold dense clouds).
   if (params.enable_coagulation != 0 && dto_g > kMinDtoG &&
       (safe_T <= kTGrowthMax && n_H_eff >= kNGrowthMin)) {
     const Real safe_v_coag = enzo::max(static_cast<Real>(1.0e-30), kVCoagKms);

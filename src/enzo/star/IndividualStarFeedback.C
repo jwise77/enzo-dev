@@ -68,13 +68,38 @@ inline void ScaleComponentYields(RawComponentYields &comp, double scale) noexcep
   }
 }
 
-// Condenses carbonaceous and olivine-silicate dust out of AGB wind or core-collapse /
+// Seeds untabulated solar-scaled element yields when MultiMetals == 2 without yield tables,
+// then condenses carbonaceous and olivine-silicate dust out of AGB wind or core-collapse /
 // Pop III / PISN ejecta while deducting exact stoichiometric C/O/Mg/Si/Fe masses from
 // gas-phase elem_msun (leaving total m_metal_msun invariant). AGB winds enforce CO-locking
 // C/O gating; massive winds, SNIa, and NSM produce zero direct dust condensation.
 void ApplyStellarDustCondensation(RawComponentYields &comp,
                                   const enzo::chem::ChemicalRegistryConfig &chem_cfg) noexcept {
   comp.dust_msun.fill(0.0);
+  const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
+  const bool need_elem_reservoirs =
+      (MultiMetals == 2 || enzo::dust::IsCoupledDustEnabled()) && !chem_cfg.atomic_numbers.empty();
+  if (!follow_yields && need_elem_reservoirs && !comp.is_snia && !comp.is_nsm &&
+      comp.m_eject_msun > 0.0 && comp.m_metal_msun > 0.0) {
+    bool all_zero = true;
+    for (int z : chem_cfg.atomic_numbers) {
+      if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber &&
+          comp.elem_msun[static_cast<std::size_t>(z)] != 0.0) {
+        all_zero = false;
+        break;
+      }
+    }
+    if (all_zero) {
+      const double z_ej = comp.m_metal_msun / comp.m_eject_msun;
+      for (int z : chem_cfg.atomic_numbers) {
+        if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
+          comp.elem_msun[static_cast<std::size_t>(z)] =
+              comp.m_eject_msun *
+              enzo::chem::ScaledSolarMassFraction(z_ej, z, chem_cfg.solar_table);
+        }
+      }
+    }
+  }
   if (!enzo::dust::IsCoupledDustEnabled()) {
     return;
   }
@@ -96,20 +121,6 @@ void ApplyStellarDustCondensation(RawComponentYields &comp,
                            : static_cast<double>(dust_p.sn_cond_silicate);
   if (!(frac_c > 0.0) && !(frac_sil > 0.0)) {
     return;
-  }
-
-  // Untabulated fallback: seed solar-scaled C/O/Mg/Si/Fe from m_metal_msun when yield tables
-  // are inactive so gas-phase and condensed dust yields stay self-consistent.
-  const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
-  if (!follow_yields && comp.elem_msun[6] == 0.0 && comp.elem_msun[8] == 0.0 &&
-      comp.elem_msun[12] == 0.0 && comp.elem_msun[14] == 0.0 && comp.elem_msun[26] == 0.0) {
-    const int solar_tbl = is_agb ? 1 : 0;
-    const double z_ej = comp.m_metal_msun / comp.m_eject_msun;
-    static constexpr std::array<int, 5> kDustZ = {6, 8, 12, 14, 26};
-    for (int z : kDustZ) {
-      comp.elem_msun[static_cast<std::size_t>(z)] =
-          comp.m_eject_msun * enzo::chem::ScaledSolarMassFraction(z_ej, z, solar_tbl);
-    }
   }
 
   double avail_c = std::max(0.0, comp.elem_msun[6]);
@@ -443,7 +454,8 @@ RawComponentYields ComputeSNIaComponent(const IndividualStarParams &params,
 
   out.m_eject_msun = enzo::chem::SNIaW7YieldMsun(-1);
   out.m_metal_msun = enzo::chem::SNIaW7YieldMsun(0);
-  if (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2) {
+  if ((MultiMetals == 2 || enzo::dust::IsCoupledDustEnabled()) &&
+      !chem_cfg.atomic_numbers.empty()) {
     for (int z : chem_cfg.atomic_numbers) {
       if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
         out.elem_msun[static_cast<std::size_t>(z)] = enzo::chem::SNIaW7YieldMsun(z);
