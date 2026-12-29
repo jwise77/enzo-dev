@@ -1087,7 +1087,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     edot += static_cast<double>(rc_cloudy_edot_ranked<kSpecCloudyRank>(
         tv, p, d, de, rhoH, metallicity, logtem, cloudy_cache));
   } else if (p.imcool == 1 && tv.metals != nullptr) {
-    const Real xe = de / d;
+    const Real xe = enzo::max(de / d, p.tiny_val);
     Real log_xe = enzo::max(enzo::min(enzo::log(xe), p.logxe1), p.logxe0);
     if (logtem < Real(9.7859)) {
       const Real xe_max = enzo::max(Real(5.0) * (logtem - Real(9.7859)), Real(-9.21));
@@ -1274,6 +1274,74 @@ inline double rc_eval_omukai_h2_delta(Real HI, Real H2I, Real k22, Real k13, Rea
     }
   }
   return H2delta;
+}
+
+/* Evaluate UV photoionization rates (k24s..k26s) with optional self-shielding and X-ray
+   secondary ionization, plus optional Sobolev-shielded H2 photodissociation rate (k31s).
+   Shared by BDF (solve_rate_cool / solve_rate) and Rosenbrock-23 solvers. */
+struct PhotoRateEval {
+  Real k24s = Real(0.0);
+  Real k25s = Real(0.0);
+  Real k26s = Real(0.0);
+  Real k31s = Real(0.0);
+};
+
+template <bool kCloudy9Species = false>
+ENZO_RC_ALWAYS_INLINE PhotoRateEval rc_eval_photo_rates(
+    const RateCoolParams &p, Real d, Real HI, Real HII, Real HeI, Real HeII, Real H2I, Real tgas,
+    Real k31_base, Real divrho_sobolev, bool shield_scale_by_dom, bool apply_sobolev) noexcept {
+  PhotoRateEval pr{};
+  pr.k24s = p.k24;
+  pr.k25s = p.k25;
+  pr.k26s = p.k26;
+  if constexpr (!kCloudy9Species) {
+    if (p.iradshield == 1) {
+      const Real scale = shield_scale_by_dom ? p.dom : Real(1.0);
+      const Real hi_pos = enzo::max(HI, Real(0.0));
+      const Real heii_pos = enzo::max(HeII, Real(0.0));
+      const Real hei_pos = enzo::max(HeI, Real(0.0));
+      pr.k24s *= enzo::exp(-hi_pos * p.avgsighp * scale);
+      pr.k25s *= enzo::exp(-heii_pos * p.avgsighe2p * scale);
+      pr.k26s *= enzo::exp(-hei_pos * p.avgsighep * scale);
+    }
+    if (p.iradtype == 8) {
+      const Real hi_tot = HI + HII;
+      const Real x = (hi_tot > Real(0.0)) ? enzo::max(HII / hi_tot, Real(1.0e-4)) : Real(1.0e-4);
+      const Real f1 =
+          Real(0.3908) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4092)), Real(1.7592));
+      pr.k24s += f1 * (p.piHI + Real(0.08) * p.piHeI) * p.k24_sec_fac;
+      const Real f2 = Real(0.0554) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4614)), Real(1.666));
+      pr.k26s += f2 * (p.piHI / Real(0.08) + p.piHeI) * p.k26_sec_fac;
+    }
+  }
+  pr.k31s = k31_base;
+  if (apply_sobolev && pr.k31s > Real(0.0) &&
+      (kCloudy9Species || p.iradshield == 2 || p.iradshield == 3)) {
+    const Real h2_pos = enzo::max(H2I, p.tiny_val);
+    pr.k31s *= rc_eval_sobolev_h2_shielding(p.dx_cgs, d, h2_pos, divrho_sobolev, p.xbase1, p.dom,
+                                            tgas, kCloudy9Species ? 2 : p.iradshield);
+  }
+  return pr;
+}
+
+/* Bilinearly interpolate 2D dust-catalyzed H2 formation table tv.h2dust(tgas, tdust) scaled
+   by gas metallicity, returning tiny_val above dust sublimation temperature p.dtemend. */
+ENZO_RC_ALWAYS_INLINE Real rc_eval_h2dust_rate(const RateCoolTableView &tv, const RateCoolParams &p,
+                                               Real tdust, Real metallicity, int r_idx,
+                                               Real r_tdef) noexcept {
+  if (p.idust <= 0 || tv.h2dust == nullptr) {
+    return Real(0.0);
+  }
+  if (tdust > p.dtemend) {
+    return p.tiny_val;
+  }
+  const LogTempBin d_bin =
+      rc_log_temp_bin(tdust, p.d_logtem0, p.d_logtem9, p.d_dlogtem, p.ndratec, false);
+  const std::size_t nr = static_cast<std::size_t>(p.nratec);
+  const Real di1 = rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx) * nr, r_idx, r_tdef);
+  const Real di2 =
+      rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx + 1) * nr, r_idx, r_tdef);
+  return (di1 + (di2 - di1) * d_bin.tdef) * metallicity;
 }
 
 /* Rate-table accessors: streaming reads L1-cached tables on demand (slashes GPU
@@ -1478,31 +1546,13 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
 
     // Evaluate UV photoionization rates (k24..k26) with optional self-shielding and X-ray
     // secondary ionizations, plus Sobolev-shielded H2 photodissociation rate k31s.
-    Real k24s = p.k24;
-    Real k25s = p.k25;
-    Real k26s = p.k26;
-    if constexpr (!kCloudy9Species) {
-      if (p.iradshield == 1) {
-        k24s *= enzo::exp(-st.HI * p.avgsighp * p.dom);
-        k25s *= enzo::exp(-st.HeII * p.avgsighe2p * p.dom);
-        k26s *= enzo::exp(-st.HeI * p.avgsighep * p.dom);
-      }
-      if (p.iradtype == 8) {
-        const Real x = enzo::max(st.HII / (st.HI + st.HII), Real(1.0e-4));
-        const Real f1 =
-            Real(0.3908) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4092)), Real(1.7592));
-        k24s += f1 * (p.piHI + Real(0.08) * p.piHeI) * p.k24_sec_fac;
-        const Real f2 =
-            Real(0.0554) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4614)), Real(1.666));
-        k26s += f2 * (p.piHI / Real(0.08) + p.piHeI) * p.k26_sec_fac;
-      }
-    }
-
-    Real k31s = k31_base;
-    if (k31s > Real(0.0) && (kCloudy9Species || p.iradshield == 2 || p.iradshield == 3)) {
-      k31s *= rc_eval_sobolev_h2_shielding(p.dx_cgs, st.d, st.H2I, divrho_sobolev, p.xbase1, p.dom,
-                                           cs.tgas, kCloudy9Species ? 2 : p.iradshield);
-    }
+    const PhotoRateEval pr =
+        rc_eval_photo_rates<kCloudy9Species>(p, st.d, st.HI, st.HII, st.HeI, st.HeII, st.H2I,
+                                             cs.tgas, k31_base, divrho_sobolev, true, true);
+    const Real k24s = pr.k24s;
+    const Real k25s = pr.k25s;
+    const Real k26s = pr.k26s;
+    const Real k31s = pr.k31s;
 
     const Real rt_kphHI = (kCloudy9Species || p.iradtrans == 1) ? kphHI_v : Real(0.0);
     const Real rt_kphHeI =
@@ -1841,21 +1891,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
         k55 = rc_interp1d(tv.k55, r_idx, r_tdef);
         k56 = rc_interp1d(tv.k56, r_idx, r_tdef);
       }
-      Real h2dust_v = Real(0.0);
-      if (p.idust > 0 && tv.h2dust != nullptr) {
-        if (cs.tdust > p.dtemend) {
-          h2dust_v = p.tiny_val;
-        } else {
-          const LogTempBin d_bin =
-              rc_log_temp_bin(cs.tdust, p.d_logtem0, p.d_logtem9, p.d_dlogtem, p.ndratec, false);
-          const std::size_t nr = static_cast<std::size_t>(p.nratec);
-          const Real di1 =
-              rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx) * nr, r_idx, r_tdef);
-          const Real di2 =
-              rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx + 1) * nr, r_idx, r_tdef);
-          h2dust_v = (di1 + (di2 - di1) * d_bin.tdef) * cs.metallicity;
-        }
-      }
+      const Real h2dust_v = rc_eval_h2dust_rate(tv, p, cs.tdust, cs.metallicity, r_idx, r_tdef);
       if (run_step(rates, k50, k51, k52, k53, k54, k55, k56, ncrn, ncrd1, ncrd2, h2dust_v)) {
         converged = true;
         break;
@@ -2157,22 +2193,14 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
   }
 
   /* Step 2: Attenuate UV photo-rates by local shielding and add secondary ionization. */
-  Real k24s = p.k24;
-  Real k25s = p.k25;
-  Real k26s = p.k26;
-  if (p.iradshield == 1) {
-    k24s *= enzo::exp(-st.HI * p.avgsighp);
-    k25s *= enzo::exp(-st.HeII * p.avgsighe2p);
-    k26s *= enzo::exp(-st.HeI * p.avgsighep);
-  }
-  if (p.iradtype == 8) {
-    const Real x = enzo::max(st.HII / (st.HI + st.HII), Real(1.0e-4));
-    const Real f1 = Real(0.3908) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4092)), Real(1.7592));
-    k24s += f1 * (p.piHI + Real(0.08) * p.piHeI) * p.k24_sec_fac;
-    const Real f2 = Real(0.0554) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4614)), Real(1.666));
-    k26s += f2 * (p.piHI / Real(0.08) + p.piHeI) * p.k26_sec_fac;
-  }
-  const Real k31s = (p.iradtrans == 1) ? (p.k31 + kdissH2I_v) : p.k31;
+  const Real k31_base = (p.iradtrans == 1) ? (p.k31 + kdissH2I_v) : p.k31;
+  const PhotoRateEval pr =
+      rc_eval_photo_rates<false>(p, st.d, st.HI, st.HII, st.HeI, st.HeII, st.H2I, tgas_fixed,
+                                 k31_base, p.tiny_val, false, false);
+  const Real k24s = pr.k24s;
+  const Real k25s = pr.k25s;
+  const Real k26s = pr.k26s;
+  const Real k31s = pr.k31s;
   const Real rt_kphHI = (p.iradtrans == 1) ? kphHI_v : Real(0.0);
   const Real rt_kphHeI = (p.iradtrans == 1 && p.irt_honly == 0) ? kphHeI_v : Real(0.0);
   const Real rt_kphHeII = (p.iradtrans == 1 && p.irt_honly == 0) ? kphHeII_v : Real(0.0);

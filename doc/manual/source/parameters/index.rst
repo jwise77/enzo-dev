@@ -2424,6 +2424,45 @@ Simple Cooling Options
     level-timestep divergence across the :math:`4000\text{--}8000\,\mathrm{K}`
     :math:`\mathrm{H}_2` cooling onset while keeping stiff-equilibrium
     subcycle counts bounded. Default: 0 (legacy behavior)
+``ChemistrySolver`` (external)
+    Selects the ODE integrator for Enzo's native single-source C++/GPU
+    multi-species chemistry and cooling solvers (6-, 9-, and 12-species
+    coupled ``SolveRateAndCoolEquations`` and fixed-temperature
+    ``SolveRateEquations``):
+
+    - ``0``: Legacy semi-implicit Gauss-Seidel BDF subcycling only.
+    - ``1``: Hybrid mode — runs a fast BDF pass up to
+      ``ChemistryRosenbrockSwitchIters`` subcycles per cell and rolls back
+      any unconverged (stiff) cell to integrate the full timestep with the
+      L-stable second-order Jacobian-based Rosenbrock-23 (ROS2; Verwer et al.
+      1999) solver.
+    - ``2``: Pure Rosenbrock-23 (ROS2) solver for all active cells across the
+      entire simulation.
+
+    Ignored when ``use_grackle = 1``, ``MetalCooling = 2`` (Cen), or
+    ``ENZO_COOL_LEGACY_FORTRAN=1``. Default: 0
+``ChemistryRosenbrockSwitchIters`` (external)
+    Maximum number of fast semi-implicit BDF subcycles attempted per cell in
+    hybrid mode (``ChemistrySolver = 1``) before rolling the cell back to its
+    initial state and switching to the Jacobian-based Rosenbrock-23 solver.
+    Must be :math:`\ge 1`. Default: 16
+``ChemistryRosenbrockMaxSubcycles`` (external)
+    Maximum number of adaptive Rosenbrock-23 substeps permitted per cell per
+    chemistry/cooling step (when ``ChemistrySolver`` is ``1`` or ``2``). Cells
+    that exhaust this budget automatically fall back to BDF for any remaining
+    time. Must be :math:`\ge 1`. Default: 1000
+``ChemistryRosenbrockRTol`` (external)
+    Relative local truncation error tolerance used by the embedded adaptive
+    error estimator in the Rosenbrock-23 solver. Must lie in :math:`(0, 1)`.
+    Default: 1.0e-3
+``ChemistryRosenbrockATol`` (external)
+    Normalized absolute local error tolerance for the Rosenbrock-23 solver,
+    scaled per component by cell density :math:`\rho` for H/He/electron/H2
+    species, by :math:`(\mathrm{D}/\mathrm{H})\,f_{\mathrm{H}}\,\rho` for
+    deuterium/HD species, and by the minimum specific internal energy at
+    ``TemperatureStart`` for thermal energy. In 32-bit precision builds
+    (``ENZO_PRECISION=32``), the effective internal floor is clamped to at
+    least ``1.0e-6``. Must be :math:`> 0`. Default: 1.0e-10
 ``H2FormationOnDust`` (external)
     Turns on H2 formation on dust grains and gas-grain heat transfer following `Omukai (2000) <http://adsabs.harvard.edu/abs/2000ApJ...534..809O>`. Default: 0 (OFF)
 ``NumberOfDustTemperatureBins`` (external)

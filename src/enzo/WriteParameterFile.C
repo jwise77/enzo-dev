@@ -607,6 +607,11 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("CIECooling", CIECooling);
     sec.write("H2OpticalDepthApproximation", H2OpticalDepthApproximation);
     sec.write("H2ChemistryTimestepLimiter", H2ChemistryTimestepLimiter);
+    sec.write("ChemistrySolver", ChemistrySolver);
+    sec.write("ChemistryRosenbrockSwitchIters", ChemistryRosenbrockSwitchIters);
+    sec.write("ChemistryRosenbrockMaxSubcycles", ChemistryRosenbrockMaxSubcycles);
+    sec.write("ChemistryRosenbrockRTol", ChemistryRosenbrockRTol);
+    sec.write("ChemistryRosenbrockATol", ChemistryRosenbrockATol);
     sec.write("ThreeBodyRate", ThreeBodyRate);
     sec.write("H2FormationOnDust", H2FormationOnDust);
     sec.write("CloudyCoolingGridFile", CloudyCoolingData.CloudyCoolingGridFile);
