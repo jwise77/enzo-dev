@@ -24,9 +24,9 @@
 
 namespace enzo::rt::lw_dev {
 
-inline constexpr int kLwOctreeDfsStackCap = 128;
-
 ENZO_BEGIN_DECLARE_TARGET
+
+inline constexpr int kLwOctreeDfsStackCap = 128;
 
 struct LWStarDesc {
   FLOAT px;
