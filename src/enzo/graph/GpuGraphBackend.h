@@ -198,6 +198,13 @@ std::uint64_t current_sync_epoch() noexcept;
 void note_stream_synced() noexcept;
 void sync_active_backend_if_dirty() noexcept;
 
+// Stream-ordered async H2D upload through a 4-quarter circular pinned host staging ring
+// (zero extra VRAM), allowing callers to mutate shadow host metadata and launch subsequent
+// kernels/graphs on the same FIFO stream without `cuStreamSynchronize` stalls.
+// Returns false when unsupported, unified memory is active, or `bytes` exceeds the quarter cap.
+bool upload_h2d_ring_async(GpuGraphBackend *be, void *d_dst, const void *h_src,
+                           std::size_t bytes) noexcept;
+
 // Registers a subsystem graph-cache cleanup callback invoked before backend shutdown
 // (e.g., PpmLevelGraphCache, GravityLevelGraphCache) so handles/slabs are released
 // while the driver context is still alive.

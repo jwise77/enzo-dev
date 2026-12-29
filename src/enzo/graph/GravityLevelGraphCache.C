@@ -297,13 +297,20 @@ bool mg_key_matches_request(const MgTopologyKey &k, std::uint64_t req_hash,
 
 template <typename T>
 inline void upload_mg_slice_fast(GpuGraphBackend *be, enzo::staging::StagingPack &pack,
-                                 enzo::staging::Slice<T> sl, std::size_t byte_len = 0) {
+                                 enzo::staging::Slice<T> sl, std::uint64_t *host_dma_epoch = nullptr,
+                                 std::size_t byte_len = 0) {
   const std::size_t nbytes = (byte_len > 0) ? byte_len : sl.bytes;
   if (nbytes == 0) {
     return;
   }
+  if (upload_h2d_ring_async(be, pack.device_ptr(sl), pack.host_ptr(sl), nbytes)) {
+    return;
+  }
   if (!enzo::target::unified_memory_compiled() && be != nullptr &&
       be->memcpy_h2d_async(pack.device_ptr(sl), pack.host_ptr(sl), nbytes)) {
+    if (host_dma_epoch != nullptr) {
+      *host_dma_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
+    }
     return;
   }
   pack.upload_slice(sl, 0, enzo::target::FieldGroupIndex::kCount);
@@ -445,6 +452,7 @@ struct MgGraphCacheEntry {
   MgTopologyKey key;
   std::uint64_t last_used_tick = 0;
   std::uint64_t busy_epoch = 0;
+  std::uint64_t host_dma_epoch = 0;
 
   enzo::staging::StagingPack meta_pack;
   enzo::staging::Slice<enzo::grav::MGPersistentCtrl> sl_ctrl{};
@@ -879,8 +887,10 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
   if (!enzo::target::unified_memory_compiled() && be != nullptr && mp.total_bytes() > 0 &&
       be->memcpy_h2d_async(mp.device_base(), mp.host_base(), mp.total_bytes())) {
     // Uploaded asynchronously on the graph backend stream.
+    e.host_dma_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
   } else {
     mp.upload(0, enzo::target::FieldGroupIndex::kCount);
+    e.host_dma_epoch = 0u;
   }
   return true;
 }
@@ -1552,13 +1562,14 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
       ++mg_cache_stats().lvl_hits[req.level];
     }
-    if (entry->busy_epoch != 0u && entry->busy_epoch == current_sync_epoch()) {
+    if (entry->host_dma_epoch != 0u && entry->host_dma_epoch == current_sync_epoch()) {
       sync_active_backend_if_dirty();
     }
+    entry->host_dma_epoch = 0u;
     auto *h_ctrl = entry->meta_pack.host_ptr(entry->sl_ctrl);
     if (h_ctrl->d_unconv_ext != d_unconv_ext) {
       h_ctrl->d_unconv_ext = d_unconv_ext;
-      upload_mg_slice_fast(be, entry->meta_pack, entry->sl_ctrl);
+      upload_mg_slice_fast(be, entry->meta_pack, entry->sl_ctrl, &entry->host_dma_epoch);
     }
     // Refresh any changed live device pointers (`sol[0]`, `rhs[0]`, `gmf`, shell `d_dst`/`d_src`)
     // and dynamic per-patch RHS scaling constants `c` for changing a(t).
@@ -1575,7 +1586,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       }
     }
     if (descs_dirty) {
-      upload_mg_slice_fast(be, entry->meta_pack, entry->sl_descs);
+      upload_mg_slice_fast(be, entry->meta_pack, entry->sl_descs, &entry->host_dma_epoch);
     }
     if (entry->has_rhs_scales) {
       auto *h_rs = entry->meta_pack.host_ptr(entry->sl_rhs_scales);
@@ -1593,10 +1604,10 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
         }
       }
       if (rs_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_rhs_scales);
+        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_rhs_scales, &entry->host_dma_epoch);
       }
       if (rc_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_rhs_c);
+        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_rhs_c, &entry->host_dma_epoch);
       }
     }
     if (entry->has_pot_shell) {
@@ -1609,7 +1620,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
         }
       }
       if (pd_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_pd);
+        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_pd, &entry->host_dma_epoch);
       }
       auto *h_po = entry->meta_pack.host_ptr(entry->sl_po);
       bool po_dirty = false;
@@ -1620,7 +1631,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
         }
       }
       if (po_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_po);
+        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_po, &entry->host_dma_epoch);
       }
     }
   }
@@ -1650,20 +1661,24 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       return false;
     }
     if (st.last_bound_entry != entry) {
-      if (st.live_bind_busy_epoch != 0u && st.live_bind_busy_epoch == current_sync_epoch()) {
-        sync_active_backend_if_dirty();
+      enzo::grav::MgGraphLiveBind h_bind{};
+      h_bind.d_ctrl = entry->d_ctrl;
+      h_bind.d_pot_dests = entry->d_pot_dests;
+      h_bind.d_pot_overlaps = entry->d_pot_overlaps;
+      h_bind.d_shell_tiles = entry->d_shell_tiles;
+      h_bind.d_dest_to_patch = entry->d_dest_to_patch;
+      h_bind.num_light = entry->num_light;
+      h_bind.num_light_shell = entry->num_light_shell;
+      h_bind.num_shell_tiles = entry->num_shell_tiles;
+      h_bind.skip_final_shell_copy = entry->skip_final_shell_copy ? 1 : 0;
+      if (!upload_h2d_ring_async(be, st.live_bind_pack->device_ptr(st.sl_live_bind), &h_bind,
+                                 sizeof(h_bind))) {
+        if (st.live_bind_busy_epoch != 0u && st.live_bind_busy_epoch == current_sync_epoch()) {
+          sync_active_backend_if_dirty();
+        }
+        *st.live_bind_pack->host_ptr(st.sl_live_bind) = h_bind;
+        upload_mg_slice_fast(be, *st.live_bind_pack, st.sl_live_bind, &st.live_bind_busy_epoch);
       }
-      auto *h_bind = st.live_bind_pack->host_ptr(st.sl_live_bind);
-      h_bind->d_ctrl = entry->d_ctrl;
-      h_bind->d_pot_dests = entry->d_pot_dests;
-      h_bind->d_pot_overlaps = entry->d_pot_overlaps;
-      h_bind->d_shell_tiles = entry->d_shell_tiles;
-      h_bind->d_dest_to_patch = entry->d_dest_to_patch;
-      h_bind->num_light = entry->num_light;
-      h_bind->num_light_shell = entry->num_light_shell;
-      h_bind->num_shell_tiles = entry->num_shell_tiles;
-      h_bind->skip_final_shell_copy = entry->skip_final_shell_copy ? 1 : 0;
-      upload_mg_slice_fast(be, *st.live_bind_pack, st.sl_live_bind);
       st.last_bound_entry = entry;
     }
     if (!be->launch(shared_exec)) {
@@ -1672,7 +1687,6 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     if (!defer_sync && !be->sync()) {
       return false;
     }
-    st.live_bind_busy_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
   } else {
     const bool want_graph = (entry->exec || cur_use >= query_mg_graph_min_uses());
     if (want_graph && !entry->exec) {

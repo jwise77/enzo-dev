@@ -14,10 +14,12 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <vector>
 
+#include "EnzoDevicePool.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 
@@ -139,6 +141,77 @@ void sync_active_backend_if_dirty() noexcept {
   } else {
     note_stream_synced();
   }
+#endif
+}
+
+namespace {
+
+struct AsyncH2dHostRing {
+  static constexpr std::size_t kQuarterBytes = std::size_t(512) * 1024u;
+  static constexpr std::size_t kNumQuarters = 4u;
+  static constexpr std::size_t kTotalBytes = kQuarterBytes * kNumQuarters;
+
+  std::mutex mtx;
+  unsigned char *base = nullptr;
+  std::size_t quarter = 0;
+  std::size_t offset = 0;
+  std::uint64_t q_epoch[kNumQuarters] = {};
+  bool alloc_failed = false;
+};
+
+AsyncH2dHostRing &h2d_host_ring() noexcept {
+  static AsyncH2dHostRing ring;
+  return ring;
+}
+
+}  // namespace
+
+bool upload_h2d_ring_async([[maybe_unused]] GpuGraphBackend *be, [[maybe_unused]] void *d_dst,
+                           [[maybe_unused]] const void *h_src,
+                           [[maybe_unused]] std::size_t bytes) noexcept {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (bytes == 0 || d_dst == nullptr || h_src == nullptr || be == nullptr ||
+      enzo::target::unified_memory_compiled() || bytes > AsyncH2dHostRing::kQuarterBytes) {
+    return false;
+  }
+  auto &r = h2d_host_ring();
+  std::lock_guard<std::mutex> lock(r.mtx);
+  if (r.base == nullptr) {
+    if (r.alloc_failed) {
+      return false;
+    }
+    r.base = static_cast<unsigned char *>(
+        enzo::device_pool::alloc_host_slab(AsyncH2dHostRing::kTotalBytes));
+    if (r.base == nullptr) {
+      r.alloc_failed = true;
+      return false;
+    }
+    r.quarter = 0;
+    r.offset = 0;
+    for (std::size_t i = 0; i < AsyncH2dHostRing::kNumQuarters; ++i) {
+      r.q_epoch[i] = 0u;
+    }
+  }
+  const std::size_t aligned = (bytes + std::size_t(63)) & ~std::size_t(63);
+  if (r.offset + aligned > AsyncH2dHostRing::kQuarterBytes) {
+    r.quarter = (r.quarter + 1u) & (AsyncH2dHostRing::kNumQuarters - 1u);
+    r.offset = 0;
+    if (r.q_epoch[r.quarter] != 0u && has_dirty_stream() &&
+        r.q_epoch[r.quarter] == current_sync_epoch()) {
+      sync_active_backend_if_dirty();
+    }
+    r.q_epoch[r.quarter] = 0u;
+  }
+  unsigned char *slot = r.base + r.quarter * AsyncH2dHostRing::kQuarterBytes + r.offset;
+  std::memcpy(slot, h_src, bytes);
+  if (!be->memcpy_h2d_async(d_dst, slot, bytes)) {
+    return false;
+  }
+  r.offset += aligned;
+  r.q_epoch[r.quarter] = has_dirty_stream() ? current_sync_epoch() : 0u;
+  return true;
 #endif
 }
 

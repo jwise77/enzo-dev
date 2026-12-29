@@ -772,23 +772,15 @@ struct SubgridMarkerDeviceCache {
     // rebuilt between RT substeps) in one parallel scan + 1 coalesced H2D per level, eliminating
     // hundreds of mid-wavefront CUDA-graph `need_grid` bailouts and host round-trips.
     if (total_grids > 1) {
-      int eager_max_grids = 4096;
-      std::int64_t eager_max_cells = 16000000;
-      {
-        std::size_t vf_sm = 0, vt_sm = 0;
-        if (enzo::device_pool::query_vram_info_cached(dev, &vf_sm, &vt_sm) &&
-            vf_sm >= 8ull * 1024ull * 1024ull * 1024ull) {
-          eager_max_grids = 16384;
-          eager_max_cells = 64000000;
-        }
-      }
+      constexpr int kEagerMaxGridsPerLevel = 4096;
+      constexpr std::int64_t kEagerMaxCellsPerLevel = 16000000;
       std::vector<int> eager_fids;
       for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
         if (!invalidated_level[l]) {
           continue;
         }
         const int ng = nGrids[l];
-        if (ng <= 0 || ng > eager_max_grids) {
+        if (ng <= 0 || ng > kEagerMaxGridsPerLevel) {
           continue;
         }
         std::int64_t lvl_cells = 0;
@@ -800,7 +792,7 @@ struct SubgridMarkerDeviceCache {
             lvl_cells += static_cast<std::int64_t>(ctx.size);
           }
         }
-        if (lvl_cells > 0 && lvl_cells <= eager_max_cells) {
+        if (lvl_cells > 0 && lvl_cells <= kEagerMaxCellsPerLevel) {
           for (int k = 0; k < ng; ++k) {
             const RTGridCtx &ctx = grid_ctx[base + k];
             if (ctx.is_local && !ctx.is_secondary_replica && ctx.valid &&

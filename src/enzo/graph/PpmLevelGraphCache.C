@@ -423,13 +423,20 @@ inline bool ppm_live_descs_changed(const enzo::ppm::PpmGridDesc *cached,
 
 template <typename T>
 inline void upload_slice_fast(GpuGraphBackend *be, enzo::staging::StagingPack &pack,
-                              enzo::staging::Slice<T> sl, std::size_t byte_len = 0) {
+                              enzo::staging::Slice<T> sl, std::uint64_t *host_dma_epoch = nullptr,
+                              std::size_t byte_len = 0) {
   const std::size_t nbytes = (byte_len > 0) ? byte_len : sl.bytes;
   if (nbytes == 0) {
     return;
   }
+  if (upload_h2d_ring_async(be, pack.device_ptr(sl), pack.host_ptr(sl), nbytes)) {
+    return;
+  }
   if (!enzo::target::unified_memory_compiled() && be != nullptr &&
       be->memcpy_h2d_async(pack.device_ptr(sl), pack.host_ptr(sl), nbytes)) {
+    if (host_dma_epoch != nullptr) {
+      *host_dma_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
+    }
     return;
   }
   pack.upload_slice(sl, 0, enzo::target::FieldGroupIndex::kCount);
@@ -491,6 +498,7 @@ struct PpmGraphCacheEntry {
   PpmTopologyKey key;
   std::uint64_t last_used_tick = 0;
   std::uint64_t busy_epoch = 0;
+  std::uint64_t host_dma_epoch = 0;
 
   enzo::staging::StagingPack meta_pack;
   enzo::staging::Slice<enzo::ppm::PpmGridDesc> sl_descs{};
@@ -901,8 +909,10 @@ bool init_cache_entry_resources(PpmCacheState &st, GpuGraphBackend *be, PpmGraph
   if (!enzo::target::unified_memory_compiled() && be != nullptr && mp.total_bytes() > 0 &&
       be->memcpy_h2d_async(mp.device_base(), mp.host_base(), mp.total_bytes())) {
     // Uploaded asynchronously on the graph backend stream.
+    e.host_dma_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
   } else {
     mp.upload(0, enzo::target::FieldGroupIndex::kCount);
+    e.host_dma_epoch = 0u;
   }
 
   e.d_descs = mp.device_ptr(e.sl_descs);
@@ -1487,19 +1497,20 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     }
     // Refresh live grid descriptors (slab pointers, cosmology scalars, and dt when
     // non-uniform), comoving cell widths `a(t)*dx`, and subgrid flux pointers.
-    if (entry->busy_epoch != 0u && entry->busy_epoch == current_sync_epoch()) {
+    if (entry->host_dma_epoch != 0u && entry->host_dma_epoch == current_sync_epoch()) {
       sync_active_backend_if_dirty();
     }
+    entry->host_dma_epoch = 0u;
     if (ppm_live_descs_changed(entry->meta_pack.host_ptr(entry->sl_descs), req.h_descs, req.ng,
                                req.uniform_level_dt)) {
       entry->meta_pack.copy_in(entry->sl_descs, req.h_descs, static_cast<std::size_t>(req.ng));
-      upload_slice_fast(be, entry->meta_pack, entry->sl_descs);
+      upload_slice_fast(be, entry->meta_pack, entry->sl_descs, &entry->host_dma_epoch);
     }
     if (req.h_cw_all != nullptr && req.cw_count > 0) {
       const std::size_t cw_bytes = req.cw_count * sizeof(Real);
       if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_cw), req.h_cw_all, cw_bytes) != 0) {
         entry->meta_pack.copy_in(entry->sl_cw, req.h_cw_all, req.cw_count);
-        upload_slice_fast(be, entry->meta_pack, entry->sl_cw);
+        upload_slice_fast(be, entry->meta_pack, entry->sl_cw, &entry->host_dma_epoch);
       }
     }
     for (int d = 0; d < MAX_DIMENSION; ++d) {
@@ -1509,7 +1520,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
         if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_sf[d]), req.h_subfaces[d], sf_bytes) !=
             0) {
           entry->meta_pack.copy_in(entry->sl_sf[d], req.h_subfaces[d], req.subface_counts[d]);
-          upload_slice_fast(be, entry->meta_pack, entry->sl_sf[d]);
+          upload_slice_fast(be, entry->meta_pack, entry->sl_sf[d], &entry->host_dma_epoch);
         }
       }
     }
@@ -1518,7 +1529,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
       if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_copy_old), req.h_copy_old, co_bytes) !=
           0) {
         entry->meta_pack.copy_in(entry->sl_copy_old, req.h_copy_old, req.copy_old_count);
-        upload_slice_fast(be, entry->meta_pack, entry->sl_copy_old);
+        upload_slice_fast(be, entry->meta_pack, entry->sl_copy_old, &entry->host_dma_epoch);
       }
     }
   }
@@ -1541,12 +1552,13 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   }
   const bool run_direct = entry->uses_transient_ws || !entry->exec[ixyz];
 
-  // Update dynamic step control (`dt_override`, `use_dt_override`) — 8-byte async H2D for
-  // graph replay (which zeroes `err_flag`/`fb_flag`/`fb_used` via Node 0 memset), or full
-  // control struct upload to zero flags cleanly for direct stream-ordered launches.
-  if (entry->busy_epoch != 0u && entry->busy_epoch == current_sync_epoch()) {
+  // Update dynamic step control (`dt_override`, `use_dt_override`) — 8-byte async H2D via
+  // pinned host ring (zero stream sync) for graph replay, or full control struct upload to
+  // zero flags cleanly for direct stream-ordered launches.
+  if (entry->host_dma_epoch != 0u && entry->host_dma_epoch == current_sync_epoch()) {
     sync_active_backend_if_dirty();
   }
+  entry->host_dma_epoch = 0u;
   auto *h_ctrl = entry->meta_pack.host_ptr(entry->sl_ctrl);
   const bool ext_changed = (h_ctrl->d_err_ext != d_err_ext || h_ctrl->d_fb_used_ext != d_fb_ext);
   h_ctrl->dt_override = req.dt_override;
@@ -1561,7 +1573,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   const std::size_t ctrl_up_bytes =
       (run_direct || ext_changed) ? sizeof(enzo::ppm::PpmStepControl)
                                   : offsetof(enzo::ppm::PpmStepControl, err_flag);
-  upload_slice_fast(be, entry->meta_pack, entry->sl_ctrl, ctrl_up_bytes);
+  upload_slice_fast(be, entry->meta_pack, entry->sl_ctrl, &entry->host_dma_epoch, ctrl_up_bytes);
 
   const bool defer_sync = (use_zc_flags && async_pipeline_enabled());
   std::int32_t fb_used = 0;
