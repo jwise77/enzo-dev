@@ -27,6 +27,12 @@ constexpr int kFastMaxIters = 16;
 constexpr int kMaxSubcycleIters = 10000;
 constexpr int kPackedCool9SpStride = 18;
 constexpr int kPackedChem9SpStride = 32;
+
+enum ChemistrySolverMode : int {
+  kChemSolverBDF = 0,
+  kChemSolverHybrid = 1,
+  kChemSolverRosenbrock = 2,
+};
 ENZO_END_DECLARE_TARGET
 
 struct RateCoolTableView {
@@ -190,6 +196,13 @@ struct RateCoolParams {
   int nratec = 0;
   int ndratec = 0;
   int n_xe = 0;
+
+  /* Rosenbrock-23 stiff chemistry solver settings */
+  int chem_solver = kChemSolverBDF;
+  int rosenbrock_switch_iters = kFastMaxIters;
+  int rosenbrock_max_subcycles = 1000;
+  Real rosenbrock_rtol = Real(1.0e-3);
+  Real rosenbrock_atol = (sizeof(Real) == 4) ? Real(1.0e-6) : Real(1.0e-10);
 
   /* Precomputed host double-precision unit conversions (prevents FP32 underflow) */
   Real dt = Real(0.0);

@@ -533,6 +533,11 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   CIECooling = 1;
   H2OpticalDepthApproximation = 1;
   H2ChemistryTimestepLimiter = 0;
+  ChemistrySolver = 0;  // 0=legacy BDF, 1=hybrid BDF->ROS2, 2=pure ROS2
+  ChemistryRosenbrockSwitchIters = 16;
+  ChemistryRosenbrockMaxSubcycles = 1000;
+  ChemistryRosenbrockRTol = Real(1.0e-3);
+  ChemistryRosenbrockATol = Real(1.0e-10);
   ChemistryStrangSplit = FALSE;
   H2FormationOnDust = FALSE;
   GloverChemistryModel = 0;          // 0ff
