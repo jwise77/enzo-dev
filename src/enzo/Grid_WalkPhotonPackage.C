@@ -4064,44 +4064,63 @@ struct MorayTransportPhaseAccess {
         drain_recv_paused_grids_to_vram();
         ensure_paused_regridded();
         if (ss_count > 0) {
-          std::memset(h_ss_hist_pinned, 0,
-                      static_cast<std::size_t>(ss_count) * sizeof(std::int32_t));
-          if (gpu_paused_cnt > 0) {
-            bool ran_hist = false;
+          bool ran_fused_frontier = false;
 #if defined(ENZO_GPU_GRAPHS)
-            if (enzo::graph::graphs_enabled()) {
-              ran_hist = enzo::graph::global_moray_wavefront_graph().try_ss_hist(
-                  enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count, d_ss_hist,
-                  h_ss_hist_pinned);
-            }
-#endif
-            if (!ran_hist) {
-#if defined(ENZO_GPU_GRAPHS)
-              enzo::graph::sync_active_backend_if_dirty();
-#endif
-              ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
-              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
-                                                       gpu_paused_cnt, ss_count, d_ss_hist);
-              ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
-            }
-          }
-#ifdef USE_MPI
-          if (NumberOfProcessors > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, h_ss_hist_pinned, ss_count, MPI_INT, MPI_SUM,
-                          MPI_COMM_WORLD);
-          }
-#endif
-          if (enzo::rt::ComputeFrontierReadySuperSources(ss_table, h_ss_hist_pinned,
-                                                         gpu_ready_sid_mask) &&
-              gpu_paused_cnt > 0) {
+          if (NumberOfProcessors == 1 && gpu_paused_cnt > 0 && enzo::graph::graphs_enabled()) {
             std::int32_t merged_vram_cnt = 0;
-            local_merges = enzo::rt::MergePausedPhotonsDevice(
-                d_paused_q, gpu_paused_cnt, d_cur_q, 0, merged_vram_cnt, ss_table, prm.ss_table,
-                gpu_ready_sid_mask.data());
-            gpu_paused_regridded = gpu_paused_cnt;
-            if (merged_vram_cnt > 0) {
-              d_cur_has_vram_rays = true;
-              vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
+            ran_fused_frontier = enzo::rt::TryMergeFrontierPausedPhotonsDevice(
+                d_paused_q, gpu_paused_cnt, d_cur_q, 0, merged_vram_cnt, prm.ss_table, d_ss_hist,
+                local_merges);
+            if (ran_fused_frontier) {
+              gpu_paused_regridded = gpu_paused_cnt;
+              if (merged_vram_cnt > 0) {
+                d_cur_has_vram_rays = true;
+                vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
+              }
+            }
+          }
+#endif
+          if (!ran_fused_frontier) {
+            std::memset(h_ss_hist_pinned, 0,
+                        static_cast<std::size_t>(ss_count) * sizeof(std::int32_t));
+            if (gpu_paused_cnt > 0) {
+              bool ran_hist = false;
+#if defined(ENZO_GPU_GRAPHS)
+              if (enzo::graph::graphs_enabled()) {
+                ran_hist = enzo::graph::global_moray_wavefront_graph().try_ss_hist(
+                    enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count,
+                    d_ss_hist, h_ss_hist_pinned);
+              }
+#endif
+              if (!ran_hist) {
+#if defined(ENZO_GPU_GRAPHS)
+                enzo::graph::sync_active_backend_if_dirty();
+#endif
+                ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+                enzo_rt::AccumulateSuperSourceHistDevice(
+                    enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count,
+                    d_ss_hist);
+                ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+              }
+            }
+#ifdef USE_MPI
+            if (NumberOfProcessors > 1) {
+              MPI_Allreduce(MPI_IN_PLACE, h_ss_hist_pinned, ss_count, MPI_INT, MPI_SUM,
+                            MPI_COMM_WORLD);
+            }
+#endif
+            if (enzo::rt::ComputeFrontierReadySuperSources(ss_table, h_ss_hist_pinned,
+                                                           gpu_ready_sid_mask) &&
+                gpu_paused_cnt > 0) {
+              std::int32_t merged_vram_cnt = 0;
+              local_merges = enzo::rt::MergePausedPhotonsDevice(
+                  d_paused_q, gpu_paused_cnt, d_cur_q, 0, merged_vram_cnt, ss_table, prm.ss_table,
+                  gpu_ready_sid_mask.data());
+              gpu_paused_regridded = gpu_paused_cnt;
+              if (merged_vram_cnt > 0) {
+                d_cur_has_vram_rays = true;
+                vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
+              }
             }
           }
         } else if (gpu_paused_cnt > 0) {

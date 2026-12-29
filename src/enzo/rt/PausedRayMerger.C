@@ -1239,6 +1239,78 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
 #endif
 }
 
+bool TryMergeFrontierPausedPhotonsDevice(
+    [[maybe_unused]] enzo_rt::DevicePhotonQueue &d_paused_q,
+    [[maybe_unused]] std::int32_t &n_paused_io,
+    [[maybe_unused]] enzo_rt::DevicePhotonQueue &d_active_out_q,
+    [[maybe_unused]] std::int32_t active_out_offset, [[maybe_unused]] std::int32_t &n_active_out,
+    [[maybe_unused]] const enzo_rt::SuperSourceDeviceView &d_ss_view,
+    [[maybe_unused]] std::int32_t *d_ss_hist, int &out_merged) {
+  out_merged = 0;
+#if defined(BITWISE_IDENTICALITY) || !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  const std::int32_t n_paused = n_paused_io;
+  const std::int32_t ss_cnt = d_ss_view.count;
+  if (n_paused <= 0 || ss_cnt <= 0 || d_ss_hist == nullptr || d_ss_view.ParentID == nullptr ||
+      d_ss_view.Valid == nullptr || !enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  const std::int32_t chunk_cap = resolve_gpu_merge_chunk_rays();
+  if (n_paused > chunk_cap) {
+    return false;
+  }
+  const std::size_t need_out_cap =
+      static_cast<std::size_t>(active_out_offset) + static_cast<std::size_t>(n_paused);
+  const bool layout_is_full =
+      (d_active_out_q.capacity > 0) &&
+      (d_active_out_q.layout.total_bytes ==
+       enzo_rt::DevicePhotonQueue::ComputeLayout(d_active_out_q.capacity).total_bytes);
+  if (d_active_out_q.capacity < need_out_cap || (active_out_offset > 0 && !layout_is_full)) {
+    if (active_out_offset > 0) {
+      return false;
+    }
+    d_active_out_q.ensure_capacity(need_out_cap);
+    d_active_out_q.rebind_full_capacity();
+  } else {
+    d_active_out_q.rebind_full_capacity();
+  }
+  const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
+      static_cast<std::size_t>(kMaxGpuHashSlotsCap),
+      next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(n_paused)))));
+  PersistentDeviceMergeWorkspace &ws = device_merge_ws();
+  ws.Ensure(hcap, static_cast<std::size_t>(std::max(1, ss_cnt)));
+  if (ws.host_backed_slab) {
+    return false;
+  }
+  ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(n_paused));
+  ws.unready_tmp_q.rebind_full_capacity();
+
+  const PhotonSoAConstView paused_cv = enzo_rt::make_const_view(d_paused_q.d_view);
+  if (!enzo::graph::global_moray_wavefront_graph().try_frontier_merge_paused(
+          paused_cv, n_paused, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned, d_ss_hist,
+          ws.d_ready_mask, ss_cnt, ws.unready_tmp_q.d_view,
+          static_cast<std::int32_t>(ws.unready_tmp_q.capacity), d_active_out_q.d_view,
+          active_out_offset, d_ss_view.ParentID, d_ss_view.Valid)) {
+    return false;
+  }
+  const std::int32_t n_unique = ws.h_counts_pinned[0];
+  const std::int32_t n_unready = ws.h_counts_pinned[1];
+  if (n_unready > 0) {
+    d_paused_q.swap_with(ws.unready_tmp_q);
+    d_paused_q.rebind_full_capacity();
+    n_paused_io = n_unready;
+  } else {
+    d_paused_q.rebind_full_capacity();
+    n_paused_io = 0;
+  }
+  n_active_out = active_out_offset + n_unique;
+  out_merged = static_cast<int>(n_unique);
+  return true;
+#endif
+}
+
 void ReleasePausedRayMergerDeviceCache() noexcept {
   device_merge_ws().Release();
 }

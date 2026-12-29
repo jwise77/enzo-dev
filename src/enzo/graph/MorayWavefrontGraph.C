@@ -71,6 +71,7 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compact_merged_ind", k_compact_merged_ind_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist", k_ss_hist_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist_pair", k_ss_hist_pair_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compute_frontier_ready", k_frontier_ready_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_rt_zero_vec16", k_rt_zero_vec16_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_rt_finalize_slim", k_rt_finalize_slim_);
@@ -142,6 +143,7 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_compact_merged_ind_);
     dk(k_ss_hist_);
     dk(k_ss_hist_pair_);
+    dk(k_frontier_ready_);
     dk(k_copy_slots_);
     dk(k_rt_zero_vec16_);
     dk(k_rt_finalize_slim_);
@@ -680,6 +682,133 @@ bool MorayWavefrontGraph::try_hash_and_compact_paused(
   }
   {
     std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_hash;
+    ++moray_stats().aux_compact;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_frontier_merge_paused(
+    [[maybe_unused]] PhotonSoAConstView paused_cv, [[maybe_unused]] std::int32_t n_paused,
+    [[maybe_unused]] std::int32_t hash_mask, [[maybe_unused]] std::int32_t *d_head_ray,
+    [[maybe_unused]] std::int32_t *d_touched_slots, [[maybe_unused]] double *d_sum_photons,
+    [[maybe_unused]] double *d_sum_w_edti, [[maybe_unused]] double *d_sum_w_col,
+    [[maybe_unused]] std::int32_t *d_counts, [[maybe_unused]] std::int32_t *h_counts_pinned,
+    [[maybe_unused]] std::int32_t *d_ss_hist, [[maybe_unused]] std::uint8_t *d_ready_mask,
+    [[maybe_unused]] std::int32_t ss_count, [[maybe_unused]] PhotonSoAView unready_v,
+    [[maybe_unused]] std::int32_t unready_cap, [[maybe_unused]] PhotonSoAView out_v,
+    [[maybe_unused]] std::int32_t out_offset, [[maybe_unused]] const std::int32_t *d_ss_parent,
+    [[maybe_unused]] const std::uint8_t *d_ss_valid) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (n_paused <= 0 || ss_count <= 0 || d_ss_hist == nullptr || d_ready_mask == nullptr ||
+      d_ss_parent == nullptr || d_ss_valid == nullptr || !graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  if (!k_ss_hist_ || !k_frontier_ready_ || !k_hash_accum_paused_ || !k_compact_merged_ind_) {
+    return false;
+  }
+  const bool discrete = !enzo::target::unified_memory_compiled();
+  const std::size_t hbytes = static_cast<std::size_t>(2 * ss_count) * sizeof(std::int32_t);
+  if (discrete) {
+    if (!backend_->memset_d8_async(d_ss_hist, 0u, hbytes)) {
+      return false;
+    }
+    if (!backend_->memset_d8_async(d_counts, 0u, 2u * sizeof(std::int32_t))) {
+      return false;
+    }
+  } else {
+    std::memset(d_ss_hist, 0, hbytes);
+    d_counts[0] = 0;
+    d_counts[1] = 0;
+  }
+  // 1. Histogram paused SuperSourceIDs into d_ss_hist[0..ss_count-1].
+  const std::int32_t *d_ssid = paused_cv.SuperSourceID;
+  const std::uint32_t gx_rays = static_cast<std::uint32_t>((n_paused + 255) / 256);
+  const KernelArg hist_args[] = {
+      KernelArg::from(d_ssid),
+      KernelArg::from(n_paused),
+      KernelArg::from(ss_count),
+      KernelArg::from(d_ss_hist),
+  };
+  if (!backend_->launch_kernel(k_ss_hist_, Dim3{gx_rays, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               hist_args, 4u)) {
+    backend_->sync();
+    return false;
+  }
+  // 2. Compute frontier-ready SuperSource mask in VRAM (using d_ss_hist[ss_count..2*ss_count-1]).
+  const KernelArg fr_args[] = {
+      KernelArg::from(d_ss_hist),
+      KernelArg::from(d_ss_parent),
+      KernelArg::from(d_ss_valid),
+      KernelArg::from(d_ready_mask),
+      KernelArg::from(ss_count),
+  };
+  if (!backend_->launch_kernel(k_frontier_ready_, Dim3{1u, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               fr_args, 5u)) {
+    backend_->sync();
+    return false;
+  }
+  // 3. Hash-accumulate ready paused rays and compact into out_v (indirect count from d_counts[0]).
+  const std::int32_t chunk_beg = 0;
+  const std::uint8_t *d_mask_cptr = d_ready_mask;
+  const KernelArg hash_args[] = {
+      KernelArg::from(paused_cv),     KernelArg::from(chunk_beg),
+      KernelArg::from(n_paused),      KernelArg::from(hash_mask),
+      KernelArg::from(d_head_ray),    KernelArg::from(d_touched_slots),
+      KernelArg::from(d_sum_photons), KernelArg::from(d_sum_w_edti),
+      KernelArg::from(d_sum_w_col),   KernelArg::from(d_counts),
+      KernelArg::from(d_mask_cptr),   KernelArg::from(ss_count),
+      KernelArg::from(unready_v),     KernelArg::from(unready_cap),
+  };
+  if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx_rays, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               hash_args, 14u)) {
+    backend_->sync();
+    return false;
+  }
+  const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+  const std::uint32_t max_cmp_blocks = static_cast<std::uint32_t>(num_sms) * 4u;
+  const std::uint32_t gx_cmp = std::min<std::uint32_t>(gx_rays, max_cmp_blocks);
+  const std::int32_t adv_flag = 1;
+  const std::int32_t *d_counts_cptr = d_counts;
+  const KernelArg cmp_args[] = {
+      KernelArg::from(paused_cv),       KernelArg::from(out_v),
+      KernelArg::from(out_offset),      KernelArg::from(d_counts_cptr),
+      KernelArg::from(d_touched_slots), KernelArg::from(d_head_ray),
+      KernelArg::from(d_sum_photons),   KernelArg::from(d_sum_w_edti),
+      KernelArg::from(d_sum_w_col),     KernelArg::from(d_ss_parent),
+      KernelArg::from(d_ss_valid),      KernelArg::from(ss_count),
+      KernelArg::from(adv_flag),
+  };
+  if (!backend_->launch_kernel(k_compact_merged_ind_, Dim3{gx_cmp, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               cmp_args, 13u)) {
+    backend_->sync();
+    return false;
+  }
+  if (discrete && d_counts != nullptr && h_counts_pinned != nullptr) {
+    if (!backend_->memcpy_d2h_async(h_counts_pinned, d_counts, 2u * sizeof(std::int32_t))) {
+      backend_->sync();
+      return false;
+    }
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  if (!discrete && h_counts_pinned != nullptr) {
+    h_counts_pinned[0] = d_counts[0];
+    h_counts_pinned[1] = d_counts[1];
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_sshist;
     ++moray_stats().aux_hash;
     ++moray_stats().aux_compact;
   }

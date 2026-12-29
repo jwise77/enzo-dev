@@ -231,6 +231,19 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
   }
 }
 
+ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  double y;
+  asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(b));
+  y = fma(y, fma(-b, y, 1.0), y);
+  y = fma(y, fma(-b, y, 1.0), y);
+  const double q = a * y;
+  return fma(fma(-b, q, a), y, q);
+#else
+  return a / b;
+#endif
+}
+
 [[gnu::always_inline]] ENZO_HD inline void compact_merged_item(
     const PhotonSoAConstView &paused_cv,
                                         const PhotonSoAView &out_v, std::int32_t out_offset,
@@ -251,7 +264,7 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
   d_sum_w_edti[slot] = 0.0;
   d_sum_w_col[slot] = 0.0;
 
-  const double inv_p = (sum_p > 0.0) ? (1.0 / sum_p) : 0.0;
+  const double inv_p = (sum_p > 0.0) ? rt_fast_div_f64(1.0, sum_p) : 0.0;
   const enzo::Coord merged_edti = (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_dt * inv_p)
                                                 : paused_cv.EmissionTimeInterval[rep];
   const enzo::Real merged_col =
@@ -336,19 +349,6 @@ struct RTFinalizeSlimDesc {
   std::uint8_t do_ms2 = 0;
   std::uint8_t do_kdiss = 0;
 };
-
-ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
-  double y;
-  asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(b));
-  y = fma(y, fma(-b, y, 1.0), y);
-  y = fma(y, fma(-b, y, 1.0), y);
-  const double q = a * y;
-  return fma(fma(-b, q, a), y, q);
-#else
-  return a / b;
-#endif
-}
 
 ENZO_HD inline enzo::Real safe_rt_div(enzo::Real num, double denom) noexcept {
   if (num == enzo::Real(0) || denom <= 0.0)

@@ -169,6 +169,15 @@ class MorayWavefrontGraph {
       std::size_t mask_upload_bytes, std::int32_t ss_count, PhotonSoAView unready_v,
       std::int32_t unready_cap, PhotonSoAView out_v, std::int32_t out_offset,
       const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid, bool advance_parent_sid);
+  // Single-sync on-device frontier merge: ss_hist -> compute_frontier_ready -> hash_accum ->
+  // compact_merged_ind -> D2H(8B d_counts), eliminating per-frontier ss_hist D2H & ready_mask H2D.
+  bool try_frontier_merge_paused(
+      PhotonSoAConstView paused_cv, std::int32_t n_paused, std::int32_t hash_mask,
+      std::int32_t *d_head_ray, std::int32_t *d_touched_slots, double *d_sum_photons,
+      double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
+      std::int32_t *h_counts_pinned, std::int32_t *d_ss_hist, std::uint8_t *d_ready_mask,
+      std::int32_t ss_count, PhotonSoAView unready_v, std::int32_t unready_cap, PhotonSoAView out_v,
+      std::int32_t out_offset, const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid);
   bool try_ss_hist(PhotonSoAConstView q_v, std::int32_t n_rays, std::int32_t n_ss,
                    std::int32_t *d_hist, std::int32_t *h_hist_pinned);
   bool try_ss_hist_pair(PhotonSoAConstView act_v, std::int32_t n_act, PhotonSoAConstView pau_v,
@@ -214,6 +223,7 @@ class MorayWavefrontGraph {
   KernelHandle k_compact_merged_ind_{};
   KernelHandle k_ss_hist_{};
   KernelHandle k_ss_hist_pair_{};
+  KernelHandle k_frontier_ready_{};
   KernelHandle k_copy_slots_{};
   KernelHandle k_rt_zero_vec16_{};
   KernelHandle k_rt_finalize_slim_{};

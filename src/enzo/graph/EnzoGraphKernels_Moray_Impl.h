@@ -376,6 +376,39 @@ ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist_pair(ENZO_GRAPH_CPTR(std::int32_t) d_a
   }
 }
 
+// Computes frontier-ready SuperSource mask directly in VRAM from `d_hist[0..n_ss-1]`
+// (using `d_hist[n_ss..2*n_ss-1]` as zeroed descendant-pending flags), eliminating
+// per-frontier ss_hist D2H syncs and ready_mask H2D uploads on single-rank GPU runs.
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_compute_frontier_ready(
+    ENZO_GRAPH_PTR(std::int32_t) d_hist, ENZO_GRAPH_CPTR(std::int32_t) d_ss_parent,
+    ENZO_GRAPH_CPTR(std::uint8_t) d_ss_valid, ENZO_GRAPH_PTR(std::uint8_t) d_ready_mask,
+    std::int32_t n_ss) {
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  std::int32_t *const d_desc = d_hist + n_ss;
+  for (std::int32_t sid = lid; sid < n_ss; sid += 256) {
+    if (d_ss_valid[sid] != 0u && d_hist[sid] > 0) {
+      std::int32_t p = d_ss_parent[sid];
+      std::int32_t guard = 0;
+      while (p >= 0 && p < n_ss && ++guard <= n_ss) {
+        if (d_desc[p] == 0) {
+          d_desc[p] = 1;
+        }
+        p = d_ss_parent[p];
+      }
+    }
+  }
+#if defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
+    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
+  work_group_barrier(CLK_GLOBAL_MEM_FENCE);
+#elif defined(__CUDACC__) || defined(__HIP__)
+  __syncthreads();
+#endif
+  for (std::int32_t sid = lid; sid < n_ss; sid += 256) {
+    d_ready_mask[sid] = (d_ss_valid[sid] != 0u && d_hist[sid] > 0 && d_desc[sid] == 0) ? 1u : 0u;
+  }
+}
+
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off,
                                              PhotonSoAConstView src_v, std::int32_t count) {
