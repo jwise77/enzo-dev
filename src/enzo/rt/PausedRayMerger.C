@@ -54,7 +54,7 @@ inline std::int32_t resolve_gpu_merge_chunk_rays() noexcept {
   std::size_t free_vram = 0, total_vram = 0;
   if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram)) {
     if (free_vram >= 8ull * 1024ull * 1024ull * 1024ull) {
-      return 4194304;
+      return kMaxGpuMergeChunkRaysCap;
     }
     if (free_vram >= 4ull * 1024ull * 1024ull * 1024ull) {
       return 2097152;
