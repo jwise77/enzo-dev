@@ -1243,4 +1243,24 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
 #endif
 }
 
+#if defined(ENZO_GPU_GRAPHS)
+namespace {
+
+bool launch_zero_slabs_erased(const void *d_descs, const std::size_t *d_offs, std::size_t n_slabs,
+                              std::size_t total_items) {
+  return try_launch_zero_slabs_batch_direct(
+      static_cast<const enzo::pdf::ZeroSlabDesc *>(d_descs), d_offs, n_slabs, total_items);
+}
+
+struct RegisterBatchZeroHook {
+  RegisterBatchZeroHook() noexcept {
+    enzo::device_pool::register_batch_zero_launcher(&launch_zero_slabs_erased);
+  }
+};
+
+[[maybe_unused]] static const RegisterBatchZeroHook g_register_batch_zero_hook{};
+
+}  // namespace
+#endif
+
 }  // namespace enzo::sbc::runtime

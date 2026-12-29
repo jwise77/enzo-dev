@@ -30,11 +30,7 @@
 
 #include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
-#if defined(ENZO_GPU_GRAPHS)
-#include "graph/SbcGraphRuntime.h"
-#else
 #include "graph/PdfDeviceKernels.h"
-#endif
 
 namespace enzo::cooling {
 void free_device_tables() noexcept;
@@ -1497,6 +1493,7 @@ thread_local std::vector<ScopedBatchH2D::Item> *tls_batch_h2d = nullptr;
 
 using enzo::pdf::ZeroSlabDesc;
 #endif
+static std::atomic<BatchZeroLauncherFn> g_batch_zero_launcher{nullptr};
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
@@ -3049,6 +3046,10 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
 #endif
 }
 
+void register_batch_zero_launcher(BatchZeroLauncherFn fn) noexcept {
+  g_batch_zero_launcher.store(fn, std::memory_order_release);
+}
+
 // Zero-fills `count` device buffers in one OpenMP target launch (or sequential
 // std::memset on host/USM builds). Builds a compact descriptor list and
 // prefix-sum work-item offset array on the host, uploads them via
@@ -3118,12 +3119,10 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
 
   const auto *d_descs = reinterpret_cast<const ZeroSlabDesc *>(stage.device());
   const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
-#if defined(ENZO_GPU_GRAPHS)
-  if (enzo::sbc::runtime::try_launch_zero_slabs_batch_direct(d_descs, d_offs, n_slabs,
-                                                             total_items)) {
+  if (auto fn = g_batch_zero_launcher.load(std::memory_order_acquire);
+      fn != nullptr && fn(d_descs, d_offs, n_slabs, total_items)) {
     return;
   }
-#endif
   const int dev = enzo::target::target_device();
   // Binary-search d_offs per global work item to locate its target slab.
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \
