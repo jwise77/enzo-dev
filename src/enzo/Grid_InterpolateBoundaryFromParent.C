@@ -2597,6 +2597,11 @@ std::int32_t launch_gpu_interp_conservative_4stage(GpuInterpBatchPlan &plan) {
   const InterpFieldMeta *d_metas = pack.device_ptr(s_metas);
   const int dev = enzo::target::target_device();
 
+#if defined(ENZO_GPU_GRAPHS)
+  // pack.upload() may enqueue small H2D transfers asynchronously on the graph
+  // backend stream; sync before dispatching OpenMP target kernels on stream 0.
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   launch_gpu_conservative_blend_and_mult(d_subs, d_metas, nb, plan.max_ptsz, dev);
   launch_gpu_conservative_soa_corners(d_subs, d_metas, d_err, nb, plan.any_second_order_a,
                                       plan.max_nbf_ncorners, dev);
