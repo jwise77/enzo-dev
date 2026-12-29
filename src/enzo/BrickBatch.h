@@ -26,6 +26,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
+#include "EnzoHaloCopyBlock.h"
 #include "EnzoTarget.h"
 
 class grid;
@@ -343,29 +344,6 @@ class BrickBatch {
   int max_brick_cells_ = 0;
   int total_cells_ = 0;
   bool on_device_ = false;
-};
-
-struct HaloCopyBlock {
-  Real *src_slab = nullptr;
-  Real *dst_slab = nullptr;
-  int src_stride = 0;
-  int dst_stride = 0;
-  int src_dim0 = 1;
-  int src_dim1 = 1;
-  int dst_dim0 = 1;
-  int dst_dim1 = 1;
-  int src_start0 = 0;
-  int src_start1 = 0;
-  int src_start2 = 0;
-  int dst_start0 = 0;
-  int dst_start1 = 0;
-  int dst_start2 = 0;
-  int dim0 = 1;
-  int dim1 = 1;
-  int dim2 = 1;
-  int num_fields = 0;
-  std::size_t buf_offset = 0;
-  std::size_t total_elems = 0;
 };
 
 // Direct batched pack/unpack/D2D copy helpers for surface-halo blocks (also unit-tested).

@@ -160,6 +160,15 @@ class GpuGraphBackend {
     return false;
   }
 
+  // Optional stream-ordered direct kernel launch on the backend's execution stream
+  // (strictly ordered with launch() / memcpy_*_async() / sync()). Return false if
+  // unsupported so callers fall back cleanly to graph or OpenMP dispatch.
+  virtual bool launch_kernel(KernelHandle /*kern*/, Dim3 /*grid*/, Dim3 /*block*/,
+                             std::uint32_t /*shared_mem_bytes*/, const KernelArg * /*args*/,
+                             std::size_t /*num_args*/) {
+    return false;
+  }
+
   // Submit `exec` to the backend's dedicated execution queue and wait for completion.
   virtual bool launch(GraphExecHandle exec) = 0;
   virtual bool sync() = 0;

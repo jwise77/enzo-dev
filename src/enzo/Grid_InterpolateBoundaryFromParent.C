@@ -40,9 +40,7 @@
 #include "EnzoScratchPool.h"
 #include "graph/SbcDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
-#include "graph/GpuGraphBackend.h"
-#include <atomic>
-#include <cstdio>
+#include "graph/SbcGraphRuntime.h"
 #endif
 #include "mpi/EnzoMpiNodeShmP2P.h"
 #include "EnzoTarget.h"
@@ -1517,6 +1515,14 @@ void launch_gpu_interp_r2_fast_kernels(const InterpSubDesc *d_subs, const Interp
                                        bool use_ov_coef, Real ov_c1, Real ov_c2) {
   const Real tiny_val = static_cast<Real>(tiny_number);
   const Real eps_denom = static_cast<Real>(1.0e-35);
+#if defined(ENZO_GPU_GRAPHS)
+  if ((all_only_new || HighOrderParams.amr_high_order_time_interp == 0) &&
+      enzo::sbc::runtime::try_launch_sbc_prolong_r2_direct(
+          d_subs, d_metas, d_toffs, d_toffs_f, d_err, static_cast<std::int32_t>(nb), ntiles_f,
+          ntiles_de, all_only_new, any_de, use_ov_coef, ov_c1, ov_c2, tiny_val, eps_denom)) {
+    return;
+  }
+#endif
   if (all_only_new) {
     enzo::batch::for_each_tile_offsets_batch<128, 128, 1024>(
         d_toffs_f, static_cast<std::size_t>(nb), ntiles_f,
@@ -1540,79 +1546,6 @@ void launch_gpu_interp_r2_fast_kernels(const InterpSubDesc *d_subs, const Interp
         });
   }
 }
-
-#if defined(ENZO_GPU_GRAPHS)
-namespace sbc_graph_detail {
-
-struct SbcGraphStats {
-  std::uint64_t hits = 0;
-  std::uint64_t misses = 0;
-  std::uint64_t launches = 0;
-};
-
-static SbcGraphStats g_sbc_graph_stats{};
-static std::atomic<bool> g_sbc_graph_alive{false};
-
-struct SbcGraphModule {
-  enzo::graph::GpuGraphBackend *backend = nullptr;
-  enzo::graph::ModuleHandle mod{};
-  enzo::graph::KernelHandle k_prolong_new{};
-  enzo::graph::KernelHandle k_prolong_interp{};
-  enzo::graph::KernelHandle k_restore_de{};
-  bool ready = false;
-  bool attempted = false;
-
-  SbcGraphModule() noexcept { g_sbc_graph_alive.store(true, std::memory_order_release); }
-  ~SbcGraphModule() {
-    g_sbc_graph_alive.store(false, std::memory_order_release);
-    shutdown();
-  }
-
-  void shutdown() noexcept {
-    if (backend != nullptr) {
-      if (k_prolong_new) {
-        backend->destroy_kernel(k_prolong_new);
-        k_prolong_new = enzo::graph::KernelHandle{};
-      }
-      if (k_prolong_interp) {
-        backend->destroy_kernel(k_prolong_interp);
-        k_prolong_interp = enzo::graph::KernelHandle{};
-      }
-      if (k_restore_de) {
-        backend->destroy_kernel(k_restore_de);
-        k_restore_de = enzo::graph::KernelHandle{};
-      }
-      if (mod) {
-        backend->unload_module(mod);
-        mod = enzo::graph::ModuleHandle{};
-      }
-    }
-    backend = nullptr;
-    ready = false;
-    attempted = false;
-  }
-
-  bool ensure_init();
-};
-
-static SbcGraphModule &sbc_graph_mod() noexcept {
-  static SbcGraphModule inst;
-  return inst;
-}
-
-static void print_sbc_graph_profile() noexcept {
-  if (g_sbc_graph_stats.launches > 0 || g_sbc_graph_stats.misses > 0) {
-    auto *gbe = enzo::graph::active_backend();
-    const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
-    std::printf("[OMP_GPU_GRAPH] SBC (%s): hits=%llu misses=%llu launches=%llu\n", bname,
-                static_cast<unsigned long long>(g_sbc_graph_stats.hits),
-                static_cast<unsigned long long>(g_sbc_graph_stats.misses),
-                static_cast<unsigned long long>(g_sbc_graph_stats.launches));
-  }
-}
-
-}  // namespace sbc_graph_detail
-#endif
 
 // Associative LRU persistent VRAM epoch cache for fast r=2 non-conservative parent prolongation
 // (both baryon and acceleration targets). Keyed by `(dev, target, count, children[0])` so all AMR
@@ -1644,8 +1577,8 @@ struct SbcParentLevelCache {
   Real *d_ov_coefs = nullptr;
 #if defined(ENZO_GPU_GRAPHS)
   enzo::graph::GraphExecHandle exec_new{};
-  enzo::graph::GraphExecHandle exec_interp{};
   std::int32_t *graph_d_err = nullptr;
+  int new_hits = 0;
 #endif
   std::vector<grid *> children;
   std::vector<grid *> parents;
@@ -1670,24 +1603,13 @@ static bool g_sbc_cache_hooks_registered = false;
 
 inline void destroy_sbc_slot_graphs(SbcParentLevelCache &c) noexcept {
 #if defined(ENZO_GPU_GRAPHS)
-  if (!sbc_graph_detail::g_sbc_graph_alive.load(std::memory_order_acquire)) {
-    c.exec_new = enzo::graph::GraphExecHandle{};
-    c.exec_interp = enzo::graph::GraphExecHandle{};
-    c.graph_d_err = nullptr;
-    return;
-  }
-  auto &mod = sbc_graph_detail::sbc_graph_mod();
-  if (mod.backend != nullptr) {
-    if (c.exec_new) {
-      mod.backend->destroy_exec(c.exec_new);
-    }
-    if (c.exec_interp) {
-      mod.backend->destroy_exec(c.exec_interp);
-    }
+  auto *gbe = enzo::sbc::runtime::backend_if_ready();
+  if (gbe != nullptr && c.exec_new) {
+    gbe->destroy_exec(c.exec_new);
   }
   c.exec_new = enzo::graph::GraphExecHandle{};
-  c.exec_interp = enzo::graph::GraphExecHandle{};
   c.graph_d_err = nullptr;
+  c.new_hits = 0;
 #else
   (void)c;
 #endif
@@ -1696,149 +1618,45 @@ inline void destroy_sbc_slot_graphs(SbcParentLevelCache &c) noexcept {
 #if defined(ENZO_GPU_GRAPHS)
 namespace sbc_graph_detail {
 
-inline void invalidate_all_sbc_graphs() noexcept {
+inline void invalidate_all_sbc_slot_graphs() noexcept {
   for (int k = 0; k < kSbcParentCacheSlots; ++k) {
     destroy_sbc_slot_graphs(g_sbc_parent_cache[k]);
   }
-  if (g_sbc_graph_alive.load(std::memory_order_acquire)) {
-    sbc_graph_mod().shutdown();
-  }
-}
-
-inline bool SbcGraphModule::ensure_init() {
-  if (ready) {
-    return true;
-  }
-  if (attempted) {
-    return false;
-  }
-  attempted = true;
-  auto *gbe = enzo::graph::active_backend();
-  if (gbe == nullptr || !gbe->is_available() || enzo::graph::blobs::enzo_sbc_blob_size == 0) {
-    return false;
-  }
-  backend = gbe;
-  if (!backend->load_module(enzo::graph::blobs::enzo_sbc_blob,
-                            enzo::graph::blobs::enzo_sbc_blob_size, mod)) {
-    shutdown();
-    attempted = true;
-    return false;
-  }
-  bool ok = true;
-  ok &= backend->get_kernel(mod, "enzo_sbc_prolong_r2_new", k_prolong_new);
-  ok &= backend->get_kernel(mod, "enzo_sbc_prolong_r2_interp", k_prolong_interp);
-  ok &= backend->get_kernel(mod, "enzo_sbc_restore_de", k_restore_de);
-  if (!ok) {
-    shutdown();
-    attempted = true;
-    return false;
-  }
-  [[maybe_unused]] static const bool s_reg = []() {
-    enzo::graph::register_cache_invalidator(&invalidate_all_sbc_graphs);
-    enzo_omp::register_profile_reporter(&print_sbc_graph_profile);
-    return true;
-  }();
-  ready = true;
-  return true;
 }
 
 inline bool try_launch_sbc_cached_graph(SbcParentLevelCache &c, bool all_only_new, Real lvl_c1,
                                         Real lvl_c2) {
-  if (!enzo::graph::graphs_enabled() || c.d_ov_coefs == nullptr || c.ntiles_f <= 0) {
+  if (!enzo::graph::graphs_enabled() || c.ntiles_f <= 0) {
     return false;
   }
-  auto &mod = sbc_graph_mod();
-  if (!mod.ensure_init() || mod.backend == nullptr) {
-    return false;
-  }
+  [[maybe_unused]] static const bool s_reg = []() {
+    enzo::sbc::runtime::register_slot_graph_invalidator(&invalidate_all_sbc_slot_graphs);
+    return true;
+  }();
   if (c.graph_d_err != c.d_err) {
     destroy_sbc_slot_graphs(c);
     c.graph_d_err = c.d_err;
   }
-  auto &exec = all_only_new ? c.exec_new : c.exec_interp;
-  if (!exec) {
-    enzo::graph::GraphHandle g{};
-    if (!mod.backend->create_graph(g)) {
-      return false;
+  const Real tiny_val = static_cast<Real>(tiny_number);
+  const Real eps_denom = static_cast<Real>(1.0e-35);
+  // For multi-kernel all_only_new slots reused >= 2 times, replay a 2-node CUDA graph
+  // (0 H2D, 1 driver call). For 1st-hit slots and temporal-interp calls (scalar ov_c1/ov_c2),
+  // direct stream-ordered launch_kernel avoids both cuGraphInstantiate and H2D overhead.
+  if (all_only_new && c.any_de && c.ntiles_de > 0) {
+    ++c.new_hits;
+    if (c.exec_new && enzo::sbc::runtime::try_launch_sbc_graph(c.exec_new)) {
+      return true;
     }
-    const Real tiny_val = static_cast<Real>(tiny_number);
-    const Real eps_denom = static_cast<Real>(1.0e-35);
-    const std::int32_t nb = c.count;
-    const std::int32_t ntf = c.ntiles_f;
-    const std::int32_t ntde = c.ntiles_de;
-    enzo::graph::NodeHandle n_prolong{};
-    bool ok = true;
-    if (all_only_new) {
-      const enzo::graph::KernelArg args[] = {
-          enzo::graph::KernelArg::from(c.d_subs),
-          enzo::graph::KernelArg::from(c.d_metas),
-          enzo::graph::KernelArg::from(c.d_toffs_f),
-          enzo::graph::KernelArg::from(c.d_err),
-          enzo::graph::KernelArg::from(nb),
-          enzo::graph::KernelArg::from(ntf),
-          enzo::graph::KernelArg::from(tiny_val),
-          enzo::graph::KernelArg::from(eps_denom),
-      };
-      ok &= mod.backend->add_kernel_node(
-          g, mod.k_prolong_new, enzo::graph::Dim3{static_cast<std::uint32_t>(ntf), 1u, 1u},
-          enzo::graph::Dim3{128u, 1u, 1u}, 0u, args, 8u, nullptr, 0u, n_prolong);
-    } else {
-      const Real *d_ov_ptr = c.d_ov_coefs;
-      const enzo::graph::KernelArg args[] = {
-          enzo::graph::KernelArg::from(c.d_subs),
-          enzo::graph::KernelArg::from(c.d_metas),
-          enzo::graph::KernelArg::from(c.d_toffs_f),
-          enzo::graph::KernelArg::from(c.d_err),
-          enzo::graph::KernelArg::from(d_ov_ptr),
-          enzo::graph::KernelArg::from(nb),
-          enzo::graph::KernelArg::from(ntf),
-          enzo::graph::KernelArg::from(tiny_val),
-          enzo::graph::KernelArg::from(eps_denom),
-      };
-      ok &= mod.backend->add_kernel_node(
-          g, mod.k_prolong_interp, enzo::graph::Dim3{static_cast<std::uint32_t>(ntf), 1u, 1u},
-          enzo::graph::Dim3{128u, 1u, 1u}, 0u, args, 9u, nullptr, 0u, n_prolong);
-    }
-    if (ok && c.any_de && ntde > 0) {
-      enzo::graph::NodeHandle n_de{};
-      const enzo::graph::KernelArg de_args[] = {
-          enzo::graph::KernelArg::from(c.d_subs),
-          enzo::graph::KernelArg::from(c.d_toffs),
-          enzo::graph::KernelArg::from(nb),
-          enzo::graph::KernelArg::from(ntde),
-      };
-      ok &= mod.backend->add_kernel_node(
-          g, mod.k_restore_de, enzo::graph::Dim3{static_cast<std::uint32_t>(ntde), 1u, 1u},
-          enzo::graph::Dim3{256u, 1u, 1u}, 0u, de_args, 4u, &n_prolong, 1u, n_de);
-    }
-    if (ok) {
-      ok = mod.backend->instantiate(g, exec);
-    }
-    mod.backend->destroy_graph(g);
-    if (!ok) {
-      exec = enzo::graph::GraphExecHandle{};
-      return false;
-    }
-    ++g_sbc_graph_stats.misses;
-  } else {
-    ++g_sbc_graph_stats.hits;
-  }
-
-  if (!all_only_new) {
-    const Real h_ov[2] = {lvl_c1, lvl_c2};
-    if (enzo::target::unified_memory_compiled()) {
-      c.d_ov_coefs[0] = lvl_c1;
-      c.d_ov_coefs[1] = lvl_c2;
-    } else if (!mod.backend->memcpy_h2d_async(c.d_ov_coefs, h_ov, sizeof(h_ov))) {
-      enzo::device_pool::memcpy_h2d(c.d_ov_coefs, h_ov, sizeof(h_ov), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+    if (!c.exec_new && c.new_hits >= 2 &&
+        enzo::sbc::runtime::try_build_sbc_new_graph(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f,
+                                                    c.d_err, c.count, c.ntiles_f, c.ntiles_de,
+                                                    tiny_val, eps_denom, c.exec_new)) {
+      return enzo::sbc::runtime::try_launch_sbc_graph(c.exec_new);
     }
   }
-  if (!mod.backend->launch(exec) || !mod.backend->sync()) {
-    return false;
-  }
-  ++g_sbc_graph_stats.launches;
-  return true;
+  return enzo::sbc::runtime::try_launch_sbc_prolong_r2_direct(
+      c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f, c.d_err, c.count, c.ntiles_f, c.ntiles_de,
+      all_only_new, c.any_de, !all_only_new, lvl_c1, lvl_c2, tiny_val, eps_denom);
 }
 
 }  // namespace sbc_graph_detail

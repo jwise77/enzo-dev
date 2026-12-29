@@ -18,6 +18,9 @@
 #include "macros_and_parameters.h"
 #include "phys_constants.h"
 #include "EnzoAccelKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "EnzoBatchExec.h"
 #include "EnzoBoxGeometry.h"
 #include "EnzoCICPrimitives.h"
@@ -204,26 +207,8 @@ int grid::ComputeAccelerations(int level) {
 
 namespace {
 
-struct GravPotAccelGridDesc {
-  const Real *d_pot;
-  Real *d_acc;
-  std::size_t astride;
-  int ddim0, ddim1, ddim2;
-  int sdim0, sdim1;
-  int st0, st1, st2;
-  Real dx, dy, dz;
-};
-
-struct GravRadPresGridDesc {
-  Real *d_acc;
-  const Real *d_baryon;
-  std::size_t astride;
-  std::size_t bstride;
-  int dim0, dim1;
-  int gs0, gs1, gs2;
-  int nx, ny, nz;
-  int rp0, rp1, rp2;
-};
+using enzo::accel::GravPotAccelGridDesc;
+using enzo::accel::GravRadPresGridDesc;
 
 }  // namespace
 
@@ -290,25 +275,24 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       [&](const GravPotAccelGridDesc *d_pg, const std::int32_t *d_pt, std::size_t n_pg,
           std::int32_t pt_tiles, Real a_scale, bool run_parts, const GravRadPresGridDesc *d_rg,
           const std::int32_t *d_rt, std::size_t n_rg, std::int32_t rt_tiles) -> bool {
+    bool pending_graph_stream = false;
     if (n_pg > 0 && pt_tiles > 0) {
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_pt, n_pg, pt_tiles,
-          [d_pg, a_scale](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
-            const GravPotAccelGridDesc pd = d_pg[grid_idx];
-            const int idx = static_cast<int>(idx_i32);
-            const int size = pd.ddim0 * pd.ddim1 * pd.ddim2;
-            if (idx < size) {
-              int i = 0, j = 0, k = 0;
-              enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.ddim0 * pd.ddim1, i, j, k);
-              const std::size_t sy = static_cast<std::size_t>(pd.sdim0);
-              const std::size_t sz = sy * static_cast<std::size_t>(pd.sdim1);
-              const std::size_t sidx =
-                  enzo::geo::grid_offset_3d(i + pd.st0, j + pd.st1, k + pd.st2, pd.sdim0, pd.sdim1);
-              enzo::accel::compute_potential_gradient_cell(
-                  pd.d_pot, pd.d_acc, sidx, static_cast<std::size_t>(idx), pd.astride, sy, sz,
-                  pd.dx * a_scale, pd.dy * a_scale, pd.dz * a_scale);
-            }
-          });
+      bool launched = false;
+#if defined(ENZO_GPU_GRAPHS)
+      const bool chain_rp = (!run_parts && n_rg > 0 && rt_tiles > 0);
+      launched = enzo::sbc::runtime::try_launch_grav_pot_grad_direct(d_pg, d_pt, n_pg, pt_tiles,
+                                                                     a_scale, !chain_rp);
+      if (launched && chain_rp) {
+        pending_graph_stream = true;
+      }
+#endif
+      if (!launched) {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_pt, n_pg, pt_tiles,
+            [d_pg, a_scale](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
+              enzo::accel::grav_pot_grad_item(d_pg, grid_idx, idx_i32, a_scale);
+            });
+      }
     }
     if (run_parts) {
       if (!enzo::particles::InterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level,
@@ -317,22 +301,33 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       }
     }
     if (n_rg > 0 && rt_tiles > 0) {
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_rt, n_rg, rt_tiles, [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
-            const GravRadPresGridDesc rpd = d_rg[grid_idx];
-            const int c = static_cast<int>(c_i32);
-            const int nact = rpd.nx * rpd.ny * rpd.nz;
-            if (c < nact) {
-              int ii = 0, jj = 0, kk = 0;
-              enzo::geo::unflatten_3d_plane(c, rpd.nx, rpd.nx * rpd.ny, ii, jj, kk);
-              const std::size_t idx = enzo::geo::grid_offset_3d(ii + rpd.gs0, jj + rpd.gs1,
-                                                                kk + rpd.gs2, rpd.dim0, rpd.dim1);
-              enzo::accel::add_radiation_pressure_accel_cell(rpd.d_acc, rpd.d_baryon, idx,
-                                                             rpd.astride, rpd.bstride, rpd.rp0,
-                                                             rpd.rp1, rpd.rp2);
-            }
-          });
+      bool launched = false;
+#if defined(ENZO_GPU_GRAPHS)
+      launched =
+          enzo::sbc::runtime::try_launch_grav_rad_pres_direct(d_rg, d_rt, n_rg, rt_tiles, true);
+      if (launched) {
+        pending_graph_stream = false;
+      } else if (pending_graph_stream) {
+        if (auto *gbe = enzo::sbc::runtime::backend_if_ready()) {
+          gbe->sync();
+        }
+        pending_graph_stream = false;
+      }
+#endif
+      if (!launched) {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_rt, n_rg, rt_tiles, [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
+              enzo::accel::grav_rad_pres_item(d_rg, grid_idx, c_i32);
+            });
+      }
     }
+#if defined(ENZO_GPU_GRAPHS)
+    if (pending_graph_stream) {
+      if (auto *gbe = enzo::sbc::runtime::backend_if_ready()) {
+        gbe->sync();
+      }
+    }
+#endif
     return true;
   };
 
