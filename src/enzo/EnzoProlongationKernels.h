@@ -333,8 +333,6 @@ ENZO_PROLONG_ALWAYS_INLINE void restore_def_total_energy_cell(Real *slab, std::s
       enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, 3, use_mhd_rk);
 }
 
-#if !defined(ENZO_GPU_GRAPH_DEVICE)
-
 // Computes the center value `q_bar` and [q_min, q_max] range of an intensive
 // (specific) parent quantity over the 3^rank stencil centered at `(pi, pj, pk)`.
 template <typename SpecificLoaderT>
@@ -392,7 +390,10 @@ ENZO_PROLONG_ALWAYS_INLINE void limit_conservative_second_order_a_slopes_3d(
 
   const Real scale = enzo::max(enzo::max(enzo::abs(q_bar), Real(1.0)),
                                enzo::max(enzo::abs(q_min), enzo::abs(q_max)));
-  const Real tol = Real(16.0) * std::numeric_limits<Real>::epsilon() * scale;
+  const Real eps_r =
+      (sizeof(Real) == 4) ? static_cast<Real>(1.1920928955078125e-7)
+                          : static_cast<Real>(2.2204460492503131e-16);
+  const Real tol = Real(16.0) * eps_r * scale;
   const Real hi_allow = enzo::max(Real(0.0), q_max - q_bar);
   const Real lo_allow = enzo::min(Real(0.0), q_min - q_bar);
 
@@ -423,6 +424,8 @@ ENZO_PROLONG_ALWAYS_INLINE void limit_conservative_second_order_a_slopes_3d(
     Qz = q_bar * rho_z + theta * dQz;
   }
 }
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 
 // Positive-internal-energy quadratic scaling factor gamma in [0, 1] for a child
 // cell under ConservativeInterpolation with DualEnergyFormalism == 0:
@@ -531,7 +534,9 @@ inline void limit_conservative_prolonged_specific_grid(int rank, const Real *par
 
         const Real scale = enzo::max(enzo::max(enzo::abs(q_bar), Real(1.0)),
                                      enzo::max(enzo::abs(q_min), enzo::abs(q_max)));
-        const Real tol = Real(16.0) * std::numeric_limits<Real>::epsilon() * scale;
+        const Real eps_r = (sizeof(Real) == 4) ? static_cast<Real>(1.1920928955078125e-7)
+                                               : static_cast<Real>(2.2204460492503131e-16);
+        const Real tol = Real(16.0) * eps_r * scale;
         const Real hi_allow = enzo::max(Real(0.0), q_max - q_bar);
         const Real lo_allow = enzo::min(Real(0.0), q_min - q_bar);
 
