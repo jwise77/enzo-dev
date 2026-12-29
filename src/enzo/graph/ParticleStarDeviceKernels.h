@@ -346,10 +346,10 @@ ENZO_PART_ALWAYS_INLINE bool sf_cell_converging(const enzo::Real *bslab, std::in
   return div < enzo::Real(0);
 }
 
-ENZO_PART_ALWAYS_INLINE void sf_eval_batch_filter_cell(const StarCandidateBatchGridPOD *d_grids,
-                                                       const SubgridBoxPOD *d_subs,
-                                                       std::uint8_t *d_flags, std::int32_t gi,
-                                                       std::int32_t c) noexcept {
+ENZO_PART_ALWAYS_INLINE void sf_eval_batch_filter_cell(
+    const StarCandidateBatchGridPOD *d_grids, const SubgridBoxPOD *d_subs, std::uint8_t *d_flags,
+    std::int32_t gi, std::int32_t c, enzo::Real rho_thresh_override = enzo::Real(-1.0),
+    std::int32_t check_div_override = -1) noexcept {
   const StarCandidateBatchGridPOD gd = d_grids[gi];
   const std::int32_t nx = gd.ge0 - gd.gs0 + 1;
   const std::int32_t ny = gd.ge1 - gd.gs1 + 1;
@@ -367,11 +367,13 @@ ENZO_PART_ALWAYS_INLINE void sf_eval_batch_filter_cell(const StarCandidateBatchG
   const std::int64_t fs = static_cast<std::int64_t>(gd.fstride);
   const std::int32_t idx = (k * gd.dim1 + j) * gd.dim0 + i;
   const enzo::Real rho = gd.bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
-  if (rho >= gd.rho_thresh &&
+  const enzo::Real eff_rho_thresh = (check_div_override >= 0) ? rho_thresh_override : gd.rho_thresh;
+  const std::int32_t eff_check_div = (check_div_override >= 0) ? check_div_override : gd.check_div;
+  if (rho >= eff_rho_thresh &&
       !sf_cell_in_subgrids(i, j, k, d_subs, gd.sub_start, gd.sub_start + gd.sub_count)) {
-    const bool pass = !gd.check_div || sf_cell_converging(gd.bslab, fs, idx, gd.dim0, gd.dim1,
-                                                          gd.f_vx, gd.f_vy, gd.f_vz,
-                                                          gd.is_zeus != 0);
+    const bool pass = !eff_check_div || sf_cell_converging(gd.bslab, fs, idx, gd.dim0, gd.dim1,
+                                                           gd.f_vx, gd.f_vy, gd.f_vz,
+                                                           gd.is_zeus != 0);
     if (pass) {
       d_flags[gi] = 1;
     }

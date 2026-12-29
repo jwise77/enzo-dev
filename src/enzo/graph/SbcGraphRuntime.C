@@ -1927,7 +1927,8 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
                                          const enzo::part_dev::StarCandidateBatchGridPOD *d_grids,
                                          const enzo::part_dev::SubgridBoxPOD *d_subs,
                                          std::uint8_t *d_flags, std::uint8_t *h_flags_out,
-                                         std::size_t n_flags, bool zero_flags_async) {
+                                         std::size_t n_flags, bool zero_flags_async,
+                                         Real rho_thresh_override, int check_div_override) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || d_tiles == nullptr || ntiles == 0 || d_grids == nullptr ||
       d_subs == nullptr || d_flags == nullptr || h_flags_out == nullptr || n_flags == 0) {
@@ -1949,16 +1950,19 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
     }
   }
   const std::int32_t nt_i32 = static_cast<std::int32_t>(ntiles);
+  const std::int32_t chk_i32 = static_cast<std::int32_t>(check_div_override);
   const enzo::graph::KernelArg args[] = {
       enzo::graph::KernelArg::from(d_tiles),
       enzo::graph::KernelArg::from(nt_i32),
       enzo::graph::KernelArg::from(d_grids),
       enzo::graph::KernelArg::from(d_subs),
       enzo::graph::KernelArg::from(d_flags),
+      enzo::graph::KernelArg::from(rho_thresh_override),
+      enzo::graph::KernelArg::from(chk_i32),
   };
   if (!m.backend->launch_kernel(m.k_star_filter_batch,
                                 enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles), 1u, 1u},
-                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 7u)) {
     return false;
   }
   if (h_flags_out != d_flags) {
@@ -1984,6 +1988,8 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
   (void)h_flags_out;
   (void)n_flags;
   (void)zero_flags_async;
+  (void)rho_thresh_override;
+  (void)check_div_override;
   return false;
 #endif
 }

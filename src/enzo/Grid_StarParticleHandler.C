@@ -2902,12 +2902,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
         }
         auto &bg = c.h_grids[bi];
         const std::size_t cur_stride = static_cast<std::size_t>(g->GetBaryonFieldStride());
-        if (bg.bslab != d_slab || bg.fstride != cur_stride ||
-            bg.rho_thresh != OverDensityThreshold || bg.check_div != chk_div_i) {
+        if (bg.bslab != d_slab || bg.fstride != cur_stride) {
           bg.bslab = d_slab;
           bg.fstride = cur_stride;
-          bg.rho_thresh = OverDensityThreshold;
-          bg.check_div = chk_div_i;
           grids_dirty = true;
         }
       }
@@ -2922,7 +2919,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
         if (enzo::sbc::runtime::try_launch_star_filter_batch_direct(
                 c.d_grids, c.h_grids.data(), h2d_bytes,
                 reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(c.d_tiles), c.ntiles,
-                c.d_grids, c.d_subs, c.d_flags, h_flags, nb, /*zero_flags_async=*/true)) {
+                c.d_grids, c.d_subs, c.d_flags, h_flags, nb, /*zero_flags_async=*/true,
+                OverDensityThreshold, chk_div_i)) {
           for (std::size_t bi = 0; bi < nb; ++bi) {
             if (h_flags[bi] == 0) {
               skip_star_out[static_cast<std::size_t>(c.batch_gidx[bi])] = 1;

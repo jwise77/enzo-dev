@@ -701,7 +701,8 @@ __launch_bounds__(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_star_filter_batch(
     ENZO_GRAPH_CPTR(enzo::part_dev::StarFilterTilePOD) d_tiles, std::int32_t ntiles,
     ENZO_GRAPH_CPTR(enzo::part_dev::StarCandidateBatchGridPOD) d_grids,
-    ENZO_GRAPH_CPTR(enzo::part_dev::SubgridBoxPOD) d_subs, ENZO_GRAPH_PTR(std::uint8_t) d_flags) {
+    ENZO_GRAPH_CPTR(enzo::part_dev::SubgridBoxPOD) d_subs, ENZO_GRAPH_PTR(std::uint8_t) d_flags,
+    enzo::Real rho_thresh_override, std::int32_t check_div_override) {
   const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
   if (tile_id >= ntiles) {
     return;
@@ -709,7 +710,8 @@ ENZO_GRAPH_GLOBAL void enzo_star_filter_batch(
   const enzo::part_dev::StarFilterTilePOD t = d_tiles[tile_id];
   const std::int32_t c =
       static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
-  enzo::part_dev::sf_eval_batch_filter_cell(d_grids, d_subs, d_flags, t.item_idx, c);
+  enzo::part_dev::sf_eval_batch_filter_cell(d_grids, d_subs, d_flags, t.item_idx, c,
+                                            rho_thresh_override, check_div_override);
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)

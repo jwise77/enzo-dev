@@ -238,7 +238,9 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
                                          const enzo::part_dev::StarCandidateBatchGridPOD *d_grids,
                                          const enzo::part_dev::SubgridBoxPOD *d_subs,
                                          std::uint8_t *d_flags, std::uint8_t *h_flags_out,
-                                         std::size_t n_flags, bool zero_flags_async = false);
+                                         std::size_t n_flags, bool zero_flags_async = false,
+                                         Real rho_thresh_override = Real(-1.0),
+                                         int check_div_override = -1);
 
 // Direct stream-ordered special star SoA gather (async H2D + launch + async D2H, optional sync).
 bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots_src,
