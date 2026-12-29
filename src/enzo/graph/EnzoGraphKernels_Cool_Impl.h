@@ -158,8 +158,10 @@ ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
 #define ENZO_COOL_LAUNCH_BOUNDS __launch_bounds__(128, 3)
+#define ENZO_COOL_R2_LAUNCH_BOUNDS __launch_bounds__(128, 2)
 #else
 #define ENZO_COOL_LAUNCH_BOUNDS
+#define ENZO_COOL_R2_LAUNCH_BOUNDS
 #endif
 
 #define ENZO_DEFINE_COOL_KERNELS(RANK)                                                            \
@@ -175,7 +177,7 @@ ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
                                                    chunk_n, ntiles, d_queue, d_stiff_cnt,         \
                                                    d_wsub);                                       \
   }                                                                                               \
-  ENZO_COOL_LAUNCH_BOUNDS                                                                         \
+  ENZO_COOL_R2_LAUNCH_BOUNDS                                                                      \
   ENZO_GRAPH_GLOBAL void enzo_rc_r2_rank##RANK(                                                   \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolTableView) d_tv,                                     \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,                                  \
@@ -185,7 +187,7 @@ ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
     enzo::cooling::graph_detail::run_r2_stiff<RANK>(d_tv, d_items, d_gc, gc_uniform, d_queue,     \
                                                     d_wsub, n_stiff, ns_padded);                  \
   }                                                                                               \
-  ENZO_COOL_LAUNCH_BOUNDS                                                                         \
+  ENZO_COOL_R2_LAUNCH_BOUNDS                                                                      \
   ENZO_GRAPH_GLOBAL void enzo_rc_r2_ind_rank##RANK(                                               \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolTableView) d_tv,                                     \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,                                  \
@@ -202,6 +204,7 @@ ENZO_DEFINE_COOL_KERNELS(4)
 ENZO_DEFINE_COOL_KERNELS(5)
 
 #undef ENZO_DEFINE_COOL_KERNELS
+#undef ENZO_COOL_R2_LAUNCH_BOUNDS
 #undef ENZO_COOL_LAUNCH_BOUNDS
 
 #endif  // ENZO_GRAPH_KERNELS_COOL_IMPL_H_

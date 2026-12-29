@@ -226,8 +226,9 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
 }  // namespace enzo::graph::moray_detail
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive with ray-segment stats.
-// 4 blocks/SM x 128 threads = 512 threads/SM (REG <= 128, matching Hopper occupancy sweet spot).
-ENZO_MORAY_LAUNCH_BOUNDS(128, 4)
+// 3 blocks/SM x 128 threads = 384 threads/SM (REG <= 168: eliminates 40-48 B local-memory stack
+// spills while preserving 12 warps/SM for HBM latency hiding).
+ENZO_MORAY_LAUNCH_BOUNDS(128, 3)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -237,7 +238,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
 }
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive without segment stats.
-ENZO_MORAY_LAUNCH_BOUNDS(128, 4)
+ENZO_MORAY_LAUNCH_BOUNDS(128, 3)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,

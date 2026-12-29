@@ -170,7 +170,12 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int burst = (cfg.burst_hops > 0) ? cfg.burst_hops : 16;
   const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
   const int default_blocks =
-      (cfg.mode == MorayKernelMode::kIonizingGeneral) ? (2 * num_sms) : (4 * num_sms);
+      (cfg.mode == MorayKernelMode::kIonizingGeneral)
+          ? (2 * num_sms)
+          : ((cfg.mode == MorayKernelMode::kIonizingSra ||
+              cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
+                 ? (3 * num_sms)
+                 : (4 * num_sms));
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   // Key ONLY on structural graph shape (`mode`, `burst_hops`, `cuda_while_blocks`):
   // all live runtime pointers (`d_prm`, `d_grid_ctx`, `PhotonSoAView[5]`, touched/need/rseg)

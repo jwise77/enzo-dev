@@ -1766,7 +1766,7 @@ bool try_dispatch_rate_cool_batch_direct(
   if (enzo::graph::async_pipeline_enabled()) {
     const int num_sms =
         enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
-    const std::uint32_t max_r2_blocks = static_cast<std::uint32_t>(num_sms) * 3u;
+    const std::uint32_t max_r2_blocks = static_cast<std::uint32_t>(num_sms) * 2u;
     const std::uint32_t r2_blocks =
         enzo::min<std::uint32_t>(static_cast<std::uint32_t>(ntiles), max_r2_blocks);
     const enzo::graph::KernelArg args2_ind[] = {

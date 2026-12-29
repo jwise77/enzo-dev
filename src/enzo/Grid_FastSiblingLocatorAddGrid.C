@@ -146,6 +146,27 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   if (Mesh == NULL || Grids == NULL || NumberOfGrids <= 0) {
     return SUCCESS;
   }
+  // Adaptively shrink freshly initialized 3D CSR chaining meshes on sparse AMR
+  // levels so small-grid levels (e.g., 5-720 grids on L6-L12) avoid allocating,
+  // zeroing, and prefix-summing a 1 MiB 64^3 table hundreds of times per cycle.
+  if (Mesh->HeadOfChain == NULL && Mesh->ChainOffsets == NULL && Mesh->Rank == 3) {
+    const int dim_cap = (NumberOfGrids <= 64)
+                            ? 4
+                            : ((NumberOfGrids <= 512)
+                                   ? 8
+                                   : ((NumberOfGrids <= 2048)
+                                          ? 16
+                                          : ((NumberOfGrids <= 8192) ? 32 : 128)));
+    int new_size = 1;
+    for (int d = 0; d < 3; ++d) {
+      if (Mesh->Dimension[d] > dim_cap) {
+        Mesh->Dimension[d] = dim_cap;
+        Mesh->CellSize[d] = (Mesh->RightEdge[d] - Mesh->LeftEdge[d]) / Mesh->Dimension[d];
+      }
+      new_size *= Mesh->Dimension[d];
+    }
+    Mesh->MeshSize = new_size;
+  }
   const int msize = Mesh->MeshSize;
   const int m0 = Mesh->Dimension[0];
   const int m1 = Mesh->Dimension[1];
