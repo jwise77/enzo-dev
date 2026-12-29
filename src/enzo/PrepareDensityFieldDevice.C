@@ -3406,6 +3406,67 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
     return false;
   }
 
+  // Verify every live device slab pointer bound inside c1, c2a, c2b, and ccf matches the
+  // grids' current resident GPU slabs (e.g., if a parent level rebuilt or reallocated its
+  // GravitatingMassField/PotentialField, force host refresh instead of reading stale VRAM).
+  if (static_cast<int>(c1->grids.size()) != num_grids ||
+      static_cast<int>(c1->h_descs.size()) != num_grids ||
+      static_cast<int>(c1->parents.size()) != num_grids ||
+      static_cast<int>(c2a->grids.size()) != num_grids ||
+      static_cast<int>(c2a->grid_gmfs.size()) != num_grids ||
+      static_cast<int>(c2a->grid_pmfs.size()) != num_grids ||
+      static_cast<int>(c2b->grids.size()) != num_grids ||
+      static_cast<int>(c2b->h_descs.size()) != num_grids ||
+      static_cast<int>(c2b->parents.size()) != num_grids ||
+      static_cast<int>(ccf->grids.size()) != num_grids ||
+      static_cast<int>(ccf->dsts.size()) != num_grids) {
+    return false;
+  }
+  for (int i = 0; i < num_grids; ++i) {
+    const std::size_t iu = static_cast<std::size_t>(i);
+    grid *g = c1->grids[iu];
+    grid *p = c1->parents[iu];
+    if (g == nullptr || g != c2a->grids[iu] || g != c2b->grids[iu] || g != ccf->grids[iu] ||
+        g->GetGridInstanceID() != c1->grid_ids[iu] || g->GetGridInstanceID() != c2a->grid_ids[iu] ||
+        g->GetGridInstanceID() != c2b->grid_ids[iu] || g->GetGridInstanceID() != ccf->grid_ids[iu]) {
+      return false;
+    }
+    const auto &gds = g->GetDeviceState();
+    const Real *g_gmf = g->GetDeviceGravitatingMassField();
+    const Real *g_pmf = g->GetDeviceGravitatingMassFieldParticles();
+    const Real *g_pot = g->GetDevicePotentialField();
+    if (!gds.is_device_valid(enzo::target::FieldGroupIndex::kGravMass) ||
+        !gds.is_device_valid(enzo::target::FieldGroupIndex::kGravMassParticles) ||
+        !gds.is_device_valid(enzo::target::FieldGroupIndex::kPotential) ||
+        g_gmf == nullptr || g_pmf == nullptr || g_pot == nullptr ||
+        g_gmf != c1->h_descs[iu].d_dst || g_gmf != c2a->grid_gmfs[iu] || g_gmf != ccf->dsts[iu] ||
+        g_pmf != c2a->grid_pmfs[iu] || g_pot != c2b->h_descs[iu].d_dst) {
+      return false;
+    }
+    if (p != nullptr) {
+      if (p != c2b->parents[iu] || p->GetGridInstanceID() != c1->parent_ids[iu] ||
+          p->GetGridInstanceID() != c2b->parent_ids[iu]) {
+        return false;
+      }
+      const auto &pds = p->GetDeviceState();
+      if (!pds.is_device_valid(enzo::target::FieldGroupIndex::kGravMass) ||
+          !pds.is_device_valid(enzo::target::FieldGroupIndex::kPotential) ||
+          p->GetDeviceGravitatingMassField() != c1->h_descs[iu].d_src ||
+          p->GetDevicePotentialField() != c2b->h_descs[iu].d_src) {
+        return false;
+      }
+    }
+  }
+  if (c2a->run_bary) {
+    for (std::size_t bi = 0; bi < c2a->bdep_srcs.size(); ++bi) {
+      grid *src = c2a->bdep_srcs[bi];
+      if (src == nullptr || !src->IsBaryonsStrictlyDeviceResident() ||
+          (src->GetDeviceBaryonSlab() + c2a->bdep_rho_offs[bi]) != c2a->bdep_rhos[bi]) {
+        return false;
+      }
+    }
+  }
+
   out.valid = true;
   out.d_pgm1_descs = c1->d_descs;
   out.d_pgm1_toffs = c1->d_toffs;

@@ -453,13 +453,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
-    if (CheckpointRestart == FALSE && level > 0 && LevelArray[level + 1] == NULL &&
-        dtThisLevelSoFar[level] < dtLevelAbove) {
+    bool hf_nonleaf_pre_step_done = false;
+    if (CheckpointRestart == FALSE && level > 0 && dtThisLevelSoFar[level] < dtLevelAbove) {
       const enzo::graph::HfLeafBurstOutcome hf_rc =
-          enzo::graph::try_evolve_leaf_level_full_physics_host_free(
-              MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, SiblingList, level,
-              dtLevelAbove, Exterior, &dtThisLevelSoFar[level], &dtThisLevel[level], cycle,
-              OutputNow);
+          enzo::graph::try_evolve_level_full_physics_host_free(
+              MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, NumberOfSubgrids,
+              SubgridFluxesEstimate, SiblingList, level, dtLevelAbove, Exterior,
+              &dtThisLevelSoFar[level], &dtThisLevel[level], cycle, OutputNow);
       if (hf_rc == enzo::graph::HfLeafBurstOutcome::kCompleted) {
         break;
       }
@@ -474,10 +474,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
         continue;
       }
+      if (hf_rc == enzo::graph::HfLeafBurstOutcome::kNonLeafPreStepDone) {
+        hf_nonleaf_pre_step_done = true;
+      }
     }
-    enzo::device_pool::ScopedDeferredGpuErrorWindow deferred_err_window;
     const double root_win_t0 = (level == 0) ? ReturnWallTime() : 0.0;
-    const bool diag_on = enzo::lb5diag::enabled();
+    if (!hf_nonleaf_pre_step_done) {
+      enzo::device_pool::ScopedDeferredGpuErrorWindow deferred_err_window;
+      const bool diag_on = enzo::lb5diag::enabled();
     const enzo::lb::WallTimer diag_step_timer(diag_on);
     std::vector<double> diag_hydro_s(diag_on ? static_cast<std::size_t>(NumberOfGrids) : 0u, 0.0);
     std::vector<double> diag_cool_s(diag_on ? static_cast<std::size_t>(NumberOfGrids) : 0u, 0.0);
@@ -1211,6 +1215,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
     }
+    }  // end if (!hf_nonleaf_pre_step_done)
 
     // Step 6: Spill coarser ancestor (`level - 1`) old slabs to host RAM under
     // VRAM pressure while `level + 1` evolves, then recurse into `level + 1`.
@@ -1408,7 +1413,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     enzo::device_pool::flush_deferred_gpu_error_checks();
 
     cycle++;
-    enzo::graph::record_host_subcycle_executed(level);
+    if (!hf_nonleaf_pre_step_done) {
+      enzo::graph::record_host_subcycle_executed(level);
+    }
     LevelCycleCount[level]++;
     LevelSubCycleCount[level]++;
     if ((MetaData->StaticHierarchy == 0) && (level < MaximumRefinementLevel)) {

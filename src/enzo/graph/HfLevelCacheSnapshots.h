@@ -47,7 +47,7 @@ namespace enzo::graph {
 // Device-resident live control & scalar patch state for Full-Physics Leaf Burst
 // ---------------------------------------------------------------------------
 
-inline constexpr int kHfLeafMaxGrids = 128;
+inline constexpr int kHfLeafMaxGrids = 4096;
 
 // Device-visible live state updated once per GPU subcycle by
 // `enzo_hf_leaf_clock_and_patch` and `enzo_hf_leaf_advance_clock`.

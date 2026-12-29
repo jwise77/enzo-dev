@@ -3402,6 +3402,21 @@ bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
     if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.level == level &&
         c.start_grid == 0 && c.end_grid == num_grids && c.first_grid == first_grid &&
         c.first_grid_id == fg_id && c.hier_epoch == h_ep && c.layout_epoch == l_ep) {
+      bool gmfp_ok = (static_cast<int>(c.tg_grids.size()) == num_grids &&
+                      static_cast<int>(c.d_gmfp.size()) == num_grids);
+      for (int gi = 0; gmfp_ok && gi < num_grids; ++gi) {
+        grid *g = c.tg_grids[static_cast<std::size_t>(gi)];
+        if (g == nullptr || g->GetGridInstanceID() != c.tg_grid_ids[static_cast<std::size_t>(gi)] ||
+            !g->GetDeviceState().is_device_valid(
+                enzo::target::FieldGroupIndex::kGravMassParticles) ||
+            g->GetDeviceGravitatingMassFieldParticles() !=
+                c.d_gmfp[static_cast<std::size_t>(gi)]) {
+          gmfp_ok = false;
+        }
+      }
+      if (!gmfp_ok) {
+        continue;
+      }
       const int p_beg = enzo::particles::RankParticleKernelsAccess::level_begin(store, level);
       const int p_end = store.num_particles();
       out.valid = true;

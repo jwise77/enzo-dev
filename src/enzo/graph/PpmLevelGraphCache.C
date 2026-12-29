@@ -2015,13 +2015,15 @@ bool get_cached_ppm_level([[maybe_unused]] int level, [[maybe_unused]] int num_g
     return false;
   }
   const std::uint64_t cur_ep = level_epoch;
+  const std::uint64_t cur_child_ep =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
   std::lock_guard<std::mutex> lock(ppm_cache_mutex());
   auto &st = cache_state();
   PpmGraphCacheEntry *best = nullptr;
   for (auto &ep : st.entries) {
     if (ep && !ep->uses_transient_ws && ep->key.level == level && ep->key.level_epoch == cur_ep &&
-        ep->key.ng == num_grids && ep->d_descs != nullptr && ep->d_ws != nullptr &&
-        shared_ppm_eligible(be, st.kernels, *ep)) {
+        ep->key.child_epoch == cur_child_ep && ep->key.ng == num_grids && ep->d_descs != nullptr &&
+        ep->d_ws != nullptr && shared_ppm_eligible(be, st.kernels, *ep)) {
       if (best == nullptr || ep->last_used_tick > best->last_used_tick) {
         best = ep.get();
       }
