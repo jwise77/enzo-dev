@@ -563,7 +563,7 @@ bool get_cached_sbc_parent_level(int level, int num_grids, const grid *first_chi
 bool get_cached_sib_halo_level(int level, int num_grids, const grid *first_grid,
                                bool accel_target, SibHaloCacheSnap &out) noexcept;
 bool get_cached_ppm_level(int level, int num_grids, std::uint64_t level_epoch,
-                          PpmCacheSnap &out);
+                          std::uint64_t child_epoch, PpmCacheSnap &out);
 bool get_cached_star_filter_level(int level, int num_grids, const grid *first_grid,
                                   StarFilterCacheSnap &out) noexcept;
 bool get_cached_ufg_flux_level(int level, const grid *first_child, UfgFluxCacheSnap &out);

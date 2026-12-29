@@ -3443,7 +3443,9 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     ++st.summary.leaf_rej[2];
     return HfLeafBurstOutcome::kNotEligible;
   }
-  if (!get_cached_ppm_level(level, NumberOfGrids, GetLevelSiblingEpoch(level), ppm)) {
+  const std::uint64_t child_ep =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
+  if (!get_cached_ppm_level(level, NumberOfGrids, GetLevelSiblingEpoch(level), child_ep, ppm)) {
     ++st.summary.leaf_rej[3];
     return HfLeafBurstOutcome::kNotEligible;
   }
@@ -4019,8 +4021,10 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
     UfgFluxCacheSnap ufg_flux{};
     UfgProjCacheSnap ufg_proj{};
 
+    const std::uint64_t child_ep_l =
+        (l + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(l + 1) : 0u;
     if (!get_cached_cfl_level(l, ngl, fg, cfl) ||
-        !get_cached_ppm_level(l, ngl, GetLevelSiblingEpoch(l), ppm) ||
+        !get_cached_ppm_level(l, ngl, GetLevelSiblingEpoch(l), child_ep_l, ppm) ||
         !get_cached_sbc_parent_level(l, ngl, fg, /*accel=*/false, sbc_par) ||
         (ngl > 1 && !get_cached_sib_halo_level(l, ngl, fg, /*accel=*/false, sbc_sib))) {
       return HfLeafBurstOutcome::kNotEligible;

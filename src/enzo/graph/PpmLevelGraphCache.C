@@ -32,7 +32,6 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
-#include "LevelAdjacencyCache.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/HfLevelCacheSnapshots.h"
 #include "graph/PpmGraphRecorder.h"
@@ -2002,7 +2001,8 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
 }
 
 bool get_cached_ppm_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
-                          [[maybe_unused]] std::uint64_t level_epoch, PpmCacheSnap &out) {
+                          [[maybe_unused]] std::uint64_t level_epoch,
+                          [[maybe_unused]] std::uint64_t child_epoch, PpmCacheSnap &out) {
   out = PpmCacheSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
@@ -2015,8 +2015,7 @@ bool get_cached_ppm_level([[maybe_unused]] int level, [[maybe_unused]] int num_g
     return false;
   }
   const std::uint64_t cur_ep = level_epoch;
-  const std::uint64_t cur_child_ep =
-      (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
+  const std::uint64_t cur_child_ep = child_epoch;
   std::lock_guard<std::mutex> lock(ppm_cache_mutex());
   auto &st = cache_state();
   PpmGraphCacheEntry *best = nullptr;
