@@ -1595,8 +1595,10 @@ struct CoolDirectRuntime {
   enzo::graph::ModuleHandle mod{};
   enzo::graph::KernelHandle r1[4]{};  // idx: 0->rank0, 1->rank3, 2->rank4, 3->rank5
   enzo::graph::KernelHandle r2[4]{};
+  enzo::graph::KernelHandle r2_ind[4]{};
   std::uint64_t r1_launches = 0;
   std::uint64_t r2_launches = 0;
+  std::uint64_t r2_ind_launches = 0;
   bool ready = false;
   bool attempted = false;
 
@@ -1623,6 +1625,10 @@ struct CoolDirectRuntime {
         if (r2[i]) {
           backend->destroy_kernel(r2[i]);
           r2[i] = enzo::graph::KernelHandle{};
+        }
+        if (r2_ind[i]) {
+          backend->destroy_kernel(r2_ind[i]);
+          r2_ind[i] = enzo::graph::KernelHandle{};
         }
       }
       if (mod) {
@@ -1659,12 +1665,13 @@ void print_cool_direct_profile() noexcept {
     return;
   }
   const auto &rt = cool_direct_rt();
-  if (rt.r1_launches > 0 || rt.r2_launches > 0) {
+  if (rt.r1_launches > 0 || rt.r2_launches > 0 || rt.r2_ind_launches > 0) {
     auto *gbe = enzo::graph::active_backend();
     const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
-    std::printf("[OMP_GPU_GRAPH] Cool (%s): r1=%llu r2=%llu\n", bname,
+    std::printf("[OMP_GPU_GRAPH] Cool (%s): r1=%llu r2=%llu r2_ind=%llu\n", bname,
                 static_cast<unsigned long long>(rt.r1_launches),
-                static_cast<unsigned long long>(rt.r2_launches));
+                static_cast<unsigned long long>(rt.r2_launches),
+                static_cast<unsigned long long>(rt.r2_ind_launches));
   }
 }
 
@@ -1700,6 +1707,10 @@ bool ensure_cool_direct_rt() {
   ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank3", rt.r2[1]);
   ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank4", rt.r2[2]);
   ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank5", rt.r2[3]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank0", rt.r2_ind[0]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank3", rt.r2_ind[1]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank4", rt.r2_ind[2]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank5", rt.r2_ind[3]);
   if (!ok) {
     rt.shutdown();
     rt.attempted = true;
@@ -1748,6 +1759,44 @@ bool try_dispatch_rate_cool_batch_direct(
     return false;
   }
   ++rt.r1_launches;
+
+  // Zero-sync device-side Regime 2 dispatch: avoids the per-call D2H(4) + host sync
+  // between r1 and r2 by reading *d_stiff_cnt directly on the GPU (~2 us early return
+  // when n_stiff == 0, bit-identical grid-stride stiff loop when n_stiff > 0).
+  if (enzo::graph::async_pipeline_enabled()) {
+    const int num_sms =
+        enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
+    const std::uint32_t max_r2_blocks = static_cast<std::uint32_t>(num_sms) * 3u;
+    const std::uint32_t r2_blocks =
+        enzo::min<std::uint32_t>(static_cast<std::uint32_t>(ntiles), max_r2_blocks);
+    const enzo::graph::KernelArg args2_ind[] = {
+        enzo::graph::KernelArg::from(d_tv),    enzo::graph::KernelArg::from(d_items),
+        enzo::graph::KernelArg::from(d_gc),    enzo::graph::KernelArg::from(gc_unif_i32),
+        enzo::graph::KernelArg::from(d_queue), enzo::graph::KernelArg::from(d_wsub),
+        enzo::graph::KernelArg::from(d_stiff_cnt),
+    };
+    if (!be->launch_kernel(rt.r2_ind[rslot], enzo::graph::Dim3{r2_blocks, 1u, 1u},
+                           enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2_ind, 7u)) {
+      be->sync();
+      return false;
+    }
+    ++rt.r2_ind_launches;
+    if (warp_substeps_dst != nullptr) {
+      const std::size_t wb = chunk_n * sizeof(std::uint32_t);
+      if (!enzo::target::unified_memory_compiled()) {
+        if (!be->memcpy_d2h_async(meta_pack.host_ptr(sl_wsub), d_wsub, wb) || !be->sync()) {
+          return false;
+        }
+        std::memcpy(warp_substeps_dst, meta_pack.host_ptr(sl_wsub), wb);
+      } else {
+        if (!be->sync()) {
+          return false;
+        }
+        std::memcpy(warp_substeps_dst, d_wsub, wb);
+      }
+    }
+    return true;
+  }
 
   std::int32_t n_stiff = 0;
   if (!enzo::target::unified_memory_compiled()) {

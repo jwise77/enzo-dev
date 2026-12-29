@@ -520,6 +520,7 @@ struct PpmGraphCacheEntry {
   Real *d_col_ws = nullptr;
   std::size_t col_ws_bytes = 0;
   bool uses_coarse_ws = false;
+  bool uses_transient_ws = false;
   int color_chunk = 0;
   bool fuse_col_post = false;
 
@@ -722,7 +723,9 @@ bool ensure_shared_ppm_workspaces(PpmCacheState &st, GpuGraphBackend *be, std::s
     // Only invalidate cached entries sharing the tier whose pointer is changing.
     st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
                                     [&](std::unique_ptr<PpmGraphCacheEntry> &ep) {
-                                      if (!ep || ep->uses_coarse_ws == use_coarse) {
+                                      if (!ep ||
+                                          (!ep->uses_transient_ws &&
+                                           ep->uses_coarse_ws == use_coarse)) {
                                         if (ep) {
                                           ep->release(be);
                                         }
@@ -767,7 +770,8 @@ bool ensure_shared_ppm_workspaces(PpmCacheState &st, GpuGraphBackend *be, std::s
 
 bool init_cache_entry_resources(PpmCacheState &st, GpuGraphBackend *be, PpmGraphCacheEntry &e,
                                 const PpmGraphBatchRequest &req, std::int32_t *d_err_ext,
-                                std::int32_t *d_fb_used_ext, std::size_t vram_budget) {
+                                std::int32_t *d_fb_used_ext, std::size_t vram_budget,
+                                bool transient_ws) {
   using namespace enzo::ppm;
   const int ng = req.ng;
   const int max_rank = req.max_rank;
@@ -810,18 +814,28 @@ bool init_cache_entry_resources(PpmCacheState &st, GpuGraphBackend *be, PpmGraph
     }
     e.fuse_col_post = (e.color_chunk == max_ncolors);
   }
-  Real *ws_ptr = nullptr;
-  Real *col_ws_ptr = nullptr;
-  bool uses_coarse = false;
-  if (!ensure_shared_ppm_workspaces(st, be, need_ws, need_col, vram_budget, uses_coarse, ws_ptr,
-                                    col_ws_ptr)) {
-    return false;
+  if (transient_ws) {
+    e.uses_transient_ws = true;
+    e.uses_coarse_ws = false;
+    e.d_ws = nullptr;
+    e.ws_bytes = need_ws;
+    e.d_col_ws = nullptr;
+    e.col_ws_bytes = need_col;
+  } else {
+    Real *ws_ptr = nullptr;
+    Real *col_ws_ptr = nullptr;
+    bool uses_coarse = false;
+    if (!ensure_shared_ppm_workspaces(st, be, need_ws, need_col, vram_budget, uses_coarse, ws_ptr,
+                                      col_ws_ptr)) {
+      return false;
+    }
+    e.uses_transient_ws = false;
+    e.uses_coarse_ws = uses_coarse;
+    e.d_ws = ws_ptr;
+    e.ws_bytes = need_ws;
+    e.d_col_ws = col_ws_ptr;
+    e.col_ws_bytes = need_col;
   }
-  e.uses_coarse_ws = uses_coarse;
-  e.d_ws = ws_ptr;
-  e.ws_bytes = need_ws;
-  e.d_col_ws = col_ws_ptr;
-  e.col_ws_bytes = need_col;
 
   std::vector<std::int32_t> h_copy_toffs;
   if (req.h_copy_old != nullptr && req.copy_old_count > 0) {
@@ -1255,7 +1269,7 @@ void evict_ppm_graph_cache_entries() noexcept {
   if (st.coarse_ws != nullptr || st.coarse_col_ws != nullptr) {
     st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
                                     [&](std::unique_ptr<PpmGraphCacheEntry> &ep) {
-                                      if (!ep || ep->uses_coarse_ws) {
+                                      if (!ep || (!ep->uses_transient_ws && ep->uses_coarse_ws)) {
                                         if (ep) {
                                           ep->release(be);
                                         }
@@ -1315,26 +1329,7 @@ bool ppm_graph_eligible([[maybe_unused]] std::size_t active_cells,
     return false;
   }
   GpuGraphBackend *be = active_backend();
-  if (be == nullptr || !be->is_available()) {
-    return false;
-  }
-  const std::size_t max_act = query_ppm_graph_max_active_cells();
-  if (max_act > 0 && active_cells > max_act) {
-    return false;
-  }
-  std::size_t est_bytes = enzo::ppm::kWsTotalFields * total_cells * sizeof(Real);
-  if (max_ncolors > 4) {
-    const std::size_t bpc = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
-    const std::size_t col_cap = query_ppm_color_ws_cap_bytes(bpc);
-    const int est_chunk =
-        enzo::min<int>(max_ncolors, enzo::max<int>(4, static_cast<int>(col_cap / bpc)));
-    est_bytes += static_cast<std::size_t>(est_chunk) * bpc;
-  }
-  const std::size_t vram_budget = query_ppm_cache_vram_budget_bytes(0);
-  if (vram_budget > 0 && est_bytes > vram_budget / 2) {
-    return false;
-  }
-  return true;
+  return (be != nullptr && be->is_available());
 #endif
 }
 
@@ -1384,19 +1379,14 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     est_bytes += static_cast<std::size_t>(est_chunk) * bpc;
   }
 
-  // Runtime hardware-proportional gate: skip chunked sub-batches, bandwidth-bound
-  // coarse levels (> max_cells_per_sm * num_sms), and oversized slabs (> 50% of
-  // graph VRAM budget) that would self-evict on every call with 0% cache hit rate.
+  // Runtime hardware-proportional gate: coarse/bandwidth-bound levels (> max_cells_per_sm *
+  // num_sms, > 50% of graph VRAM budget, or chunked sub-batches) run direct CUDA kernels with
+  // transient pooled workspaces (0 extra persistent VRAM, 0 OpenMP offload sync overhead)
+  // while fine levels share persistent workspaces + reusable CUDA graphs.
   const std::size_t max_act = query_ppm_graph_max_active_cells();
   const std::size_t vram_budget = query_ppm_cache_vram_budget_bytes(st.total_shared_bytes());
-  if (req.is_chunked || (max_act > 0 && req.active_cells > max_act) ||
-      (vram_budget > 0 && est_bytes > vram_budget / 2)) {
-    ++ppm_cache_stats().gate_skips;
-    if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
-      ++ppm_cache_stats().lvl_gate_skips[req.level];
-    }
-    return false;
-  }
+  const bool need_transient_ws = req.is_chunked || (max_act > 0 && req.active_cells > max_act) ||
+                                 (vram_budget > 0 && est_bytes > vram_budget / 2);
 
   const int cur_dev = enzo::target::target_device();
   st.err_flag.ensure(cur_dev);
@@ -1405,20 +1395,31 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   std::int32_t *const d_err_ext = use_zc_flags ? st.err_flag.device_ptr() : nullptr;
   std::int32_t *const d_fb_ext = use_zc_flags ? st.fb_flag.device_ptr() : nullptr;
 
+  PpmGraphCacheEntry tmp_chunk_entry{};
   PpmGraphCacheEntry *entry = nullptr;
+  if (req.is_chunked) {
+    tmp_chunk_entry.key = make_topology_key(req, 0u);
+    if (!init_cache_entry_resources(st, be, tmp_chunk_entry, req, d_err_ext, d_fb_ext, vram_budget,
+                                    /*transient_ws=*/true)) {
+      tmp_chunk_entry.release(be);
+      return false;
+    }
+    entry = &tmp_chunk_entry;
+  }
   // O(1) epoch fast-hit path when level + child grid topologies are unchanged.
-  if (req.level >= 0 && req.level_epoch != 0) {
+  if (entry == nullptr && req.level >= 0 && req.level_epoch != 0) {
     enzo::ppm::PpmSweepParams bsp = *req.base_sp;
     bsp.dt = Real(0.0);
     const bool can_prune = (req.base_sp->ppm_diffusion == 0 && req.ng > 1);
     const std::size_t req_col = (req.h_colnum_all != nullptr) ? req.colnum_count : 0u;
     const std::size_t req_co = (req.h_copy_old != nullptr) ? req.copy_old_count : 0u;
     for (auto &ep : st.entries) {
-      if (!ep || ep->key.level != req.level || ep->key.level_epoch != req.level_epoch ||
-          ep->key.child_epoch != req.child_epoch || ep->key.ng != req.ng ||
-          ep->key.total_cells != req.total_cells || ep->key.cw_count != req.cw_count ||
-          ep->key.colnum_all.size() != req_col || ep->key.max_rank != req.max_rank ||
-          ep->key.max_ncolors != req.max_ncolors || ep->key.can_prune_transverse != can_prune ||
+      if (!ep || ep->uses_transient_ws != need_transient_ws || ep->key.level != req.level ||
+          ep->key.level_epoch != req.level_epoch || ep->key.child_epoch != req.child_epoch ||
+          ep->key.ng != req.ng || ep->key.total_cells != req.total_cells ||
+          ep->key.cw_count != req.cw_count || ep->key.colnum_all.size() != req_col ||
+          ep->key.max_rank != req.max_rank || ep->key.max_ncolors != req.max_ncolors ||
+          ep->key.can_prune_transverse != can_prune ||
           ep->key.uniform_level_dt != req.uniform_level_dt ||
           ep->key.copy_old_counts.size() != req_co || !ppm_sweep_params_equal(ep->key.base_sp, bsp)) {
         continue;
@@ -1442,7 +1443,8 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   if (entry == nullptr) {
     req_hash = hash_ppm_request(req);
     for (auto &ep : st.entries) {
-      if (ep && ppm_key_matches_request(ep->key, req_hash, req)) {
+      if (ep && ep->uses_transient_ws == need_transient_ws &&
+          ppm_key_matches_request(ep->key, req_hash, req)) {
         entry = ep.get();
         break;
       }
@@ -1470,13 +1472,14 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     evict_ppm_cache_lru_for_budget(st, be, 0);
     auto fresh = std::make_unique<PpmGraphCacheEntry>();
     fresh->key = make_topology_key(req, req_hash);
-    if (!init_cache_entry_resources(st, be, *fresh, req, d_err_ext, d_fb_ext, vram_budget)) {
+    if (!init_cache_entry_resources(st, be, *fresh, req, d_err_ext, d_fb_ext, vram_budget,
+                                    need_transient_ws)) {
       fresh->release(be);
       return false;
     }
     entry = fresh.get();
     st.entries.push_back(std::move(fresh));
-  } else {
+  } else if (!req.is_chunked) {
     ++ppm_cache_stats().hits;
     if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
       ++ppm_cache_stats().lvl_hits[req.level];
@@ -1526,14 +1529,16 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   }
 
   const int cur_perm_use = ++entry->perm_uses[ixyz];
-  const bool want_graph = (entry->exec[ixyz] || cur_perm_use >= query_ppm_graph_min_uses());
+  const bool want_graph =
+      !entry->uses_transient_ws &&
+      (entry->exec[ixyz] || cur_perm_use >= query_ppm_graph_min_uses());
   if (want_graph && !entry->exec[ixyz]) {
     if (!build_perm_graph(be, st.kernels, *entry, ixyz)) {
       return false;
     }
     ++ppm_cache_stats().graph_builds;
   }
-  const bool run_direct = !entry->exec[ixyz];
+  const bool run_direct = entry->uses_transient_ws || !entry->exec[ixyz];
 
   // Update dynamic step control (`dt_override`, `use_dt_override`) — 8-byte async H2D for
   // graph replay (which zeroes `err_flag`/`fb_flag`/`fb_used` via Node 0 memset), or full
@@ -1564,6 +1569,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     if (const std::int32_t prev_err = st.err_flag.read_and_clear(); prev_err != 0) {
       out_err = prev_err;
       be->sync();
+      if (req.is_chunked) {
+        tmp_chunk_entry.release(be);
+      }
       return true;
     }
     if (!defer_sync) {
@@ -1571,23 +1579,79 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     }
   }
 
+  Real *trans_ws = nullptr;
+  Real *trans_col_ws = nullptr;
+  if (entry->uses_transient_ws) {
+    trans_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(entry->ws_bytes));
+    if (trans_ws == nullptr) {
+      if (req.is_chunked) {
+        tmp_chunk_entry.release(be);
+      }
+      return false;
+    }
+    if (entry->col_ws_bytes > 0) {
+      trans_col_ws =
+          static_cast<Real *>(enzo::device_pool::alloc_device_slab(entry->col_ws_bytes));
+      if (trans_col_ws == nullptr) {
+        enzo::device_pool::free_device_slab(trans_ws, entry->ws_bytes);
+        if (req.is_chunked) {
+          tmp_chunk_entry.release(be);
+        }
+        return false;
+      }
+    }
+    entry->d_ws = trans_ws;
+    entry->d_col_ws = trans_col_ws;
+  }
+  auto release_transient_ws = [&]() noexcept {
+    if (entry->uses_transient_ws) {
+      entry->d_ws = nullptr;
+      entry->d_col_ws = nullptr;
+      if (trans_col_ws != nullptr) {
+        enzo::device_pool::free_device_slab(trans_col_ws, entry->col_ws_bytes);
+        trans_col_ws = nullptr;
+      }
+      if (trans_ws != nullptr) {
+        enzo::device_pool::free_device_slab(trans_ws, entry->ws_bytes);
+        trans_ws = nullptr;
+      }
+    }
+  };
+
   if (run_direct) {
     if (!launch_perm_direct(be, st.kernels, *entry, ixyz)) {
+      release_transient_ws();
+      if (req.is_chunked) {
+        tmp_chunk_entry.release(be);
+      }
       return false;
     }
     if (!defer_sync && !be->sync()) {
+      release_transient_ws();
+      if (req.is_chunked) {
+        tmp_chunk_entry.release(be);
+      }
       return false;
     }
     ++ppm_cache_stats().direct_launches;
   } else {
     if (!be->launch(entry->exec[ixyz])) {
+      release_transient_ws();
+      if (req.is_chunked) {
+        tmp_chunk_entry.release(be);
+      }
       return false;
     }
     if (!defer_sync && !be->sync()) {
+      release_transient_ws();
+      if (req.is_chunked) {
+        tmp_chunk_entry.release(be);
+      }
       return false;
     }
   }
   entry->busy_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
+  release_transient_ws();
   ++ppm_cache_stats().launches;
   if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
     ++ppm_cache_stats().lvl_launches[req.level];
@@ -1601,6 +1665,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
         entry->meta_pack.download_scalar(entry->sl_ctrl, 0, enzo::target::FieldGroupIndex::kCount);
     out_err = ctrl_out.err_flag;
     fb_used = ctrl_out.fb_used;
+  }
+  if (req.is_chunked) {
+    tmp_chunk_entry.release(be);
   }
   if (fb_used != 0) {
     ++ppm_cache_stats().fallback_triggers;

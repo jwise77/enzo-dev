@@ -2805,6 +2805,11 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   bool spill_to_managed = want_managed;
 #if defined(__unix__)
   if (!spill_to_managed && !has_vram_headroom(bin)) {
+#if defined(ENZO_GPU_GRAPHS)
+    // Ensure no in-flight async graph/direct kernels still reference free-bin slabs before
+    // releasing standalone VRAM allocations back to the CUDA driver.
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     // Release idle pool free bins first so warm VRAM/graph caches are not evicted
     // unnecessarily when DevPool itself is holding gigabytes of reusable free slabs.
     {
@@ -2817,6 +2822,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
     if (!has_vram_headroom(bin)) {
       evict_registered_vram_caches();
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
       {
         std::lock_guard<std::mutex> lock(pool.native_mtx);
         pool.release_native_locked(/*release_arenas=*/false);
