@@ -118,6 +118,8 @@ inline void hash_pot_overlap(std::uint64_t &h, const enzo::grav::PotOverlapDesc 
 struct MgTopologyKey {
   std::uint64_t hash = 0;
   int level = -1;
+  std::uint64_t level_epoch = 0;
+  std::uint64_t rebind_gen = 0;
   int num_patches = 0;
   int max_iter = 0;
   int num_pot_iters = 1;
@@ -191,9 +193,22 @@ std::uint64_t hash_mg_request(const MgGraphBatchRequest &req) noexcept {
     hash_bytes(h, req.h_patch_has_overlap, static_cast<std::size_t>(req.num_patches));
   }
   if (req.num_pot_dests > 0 && req.h_pot_dests != nullptr) {
-    for (int d = 0; d < req.num_pot_dests; ++d) {
-      const int pidx = find_sol_patch_idx(req, req.h_pot_dests[d].d_dst);
-      hash_pod(h, pidx);
+    if (req.num_patches > 16) {
+      std::unordered_map<const Real *, int> sol_map;
+      sol_map.reserve(static_cast<std::size_t>(req.num_patches) * 2u);
+      for (int p = 0; p < req.num_patches; ++p) {
+        sol_map[req.d_sol_in[p]] = p;
+      }
+      for (int d = 0; d < req.num_pot_dests; ++d) {
+        auto it = sol_map.find(req.h_pot_dests[d].d_dst);
+        const int pidx = (it != sol_map.end()) ? it->second : -1;
+        hash_pod(h, pidx);
+      }
+    } else {
+      for (int d = 0; d < req.num_pot_dests; ++d) {
+        const int pidx = find_sol_patch_idx(req, req.h_pot_dests[d].d_dst);
+        hash_pod(h, pidx);
+      }
     }
     for (int d = 0; d < req.num_pot_dests; ++d) {
       hash_pot_dest(h, req.h_pot_dests[d]);
@@ -296,6 +311,8 @@ inline void upload_mg_slice_fast(GpuGraphBackend *be, enzo::staging::StagingPack
 MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req, std::uint64_t precomputed_hash) {
   MgTopologyKey key{};
   key.level = req.level;
+  key.level_epoch = req.level_epoch;
+  key.rebind_gen = req.rebind_gen;
   key.num_patches = req.num_patches;
   key.max_iter = req.max_iter;
   key.num_pot_iters = req.num_pot_iters;
@@ -976,7 +993,11 @@ int query_mg_graph_max_patches() noexcept {
         return v;
       }
     }
+#if defined(ENZO_GPU_GRAPH_CUDA)
+    return 6LL;
+#else
     return 1LL;
+#endif
   }();
   if (env_ppsm <= 0) {
     return 0;
@@ -1143,12 +1164,41 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
   int *const d_unconv_ext =
       use_zc_unconv ? reinterpret_cast<int *>(st.unconv_flag.device_ptr()) : nullptr;
 
-  const std::uint64_t req_hash = hash_mg_request(req);
   MgGraphCacheEntry *entry = nullptr;
-  for (auto &ep : st.entries) {
-    if (ep && mg_key_matches_request(ep->key, req_hash, req)) {
-      entry = ep.get();
-      break;
+  // O(1) epoch fast-hit path when level topology and potential rebind generation are unchanged.
+  if (req.level >= 0 && req.level_epoch != 0) {
+    const bool has_rhs = (req.h_rhs_scales != nullptr);
+    const std::size_t req_ov_mask =
+        (req.h_patch_has_overlap != nullptr) ? static_cast<std::size_t>(req.num_patches) : 0u;
+    const std::size_t req_pd =
+        (req.num_pot_dests > 0 && req.h_pot_dests != nullptr)
+            ? static_cast<std::size_t>(req.num_pot_dests)
+            : 0u;
+    const std::size_t req_po =
+        (req.num_pot_overlaps > 0 && req.h_pot_overlaps != nullptr)
+            ? static_cast<std::size_t>(req.num_pot_overlaps)
+            : 0u;
+    for (auto &ep : st.entries) {
+      if (ep && ep->key.level == req.level && ep->key.level_epoch == req.level_epoch &&
+          ep->key.rebind_gen == req.rebind_gen && ep->key.num_patches == req.num_patches &&
+          ep->key.max_iter == req.max_iter && ep->key.num_pot_iters == req.num_pot_iters &&
+          ep->key.has_rhs_scales == has_rhs &&
+          ep->key.skip_final_shell_copy == req.skip_final_shell_copy &&
+          ep->key.patch_has_overlap.size() == req_ov_mask && ep->key.pot_dests.size() == req_pd &&
+          ep->key.pot_overlaps.size() == req_po) {
+        entry = ep.get();
+        break;
+      }
+    }
+  }
+  std::uint64_t req_hash = 0;
+  if (entry == nullptr) {
+    req_hash = hash_mg_request(req);
+    for (auto &ep : st.entries) {
+      if (ep && mg_key_matches_request(ep->key, req_hash, req)) {
+        entry = ep.get();
+        break;
+      }
     }
   }
 

@@ -260,21 +260,6 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
   if (n_active <= 0 || d_state->bailout_mask != kMorayBailoutNone) {
     return;
   }
-  const auto *d_prm = static_cast<const enzo_rt::MorayStepParams *>(d_bind->d_prm);
-  const auto *d_grid_ctx = static_cast<const enzo_rt::RTDeviceGridCtx *>(d_bind->d_grid_ctx);
-  const std::int32_t parity = d_state->parity;
-  const PhotonSoAConstView &cur_cv = (parity == 0) ? d_views->cur_cv[0] : d_views->cur_cv[1];
-  const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
-  const PhotonSoAView &rem_v = d_views->v[2];
-  const PhotonSoAView &fin_v = d_views->v[3];
-  const PhotonSoAView &pau_v = d_views->v[4];
-
-  const std::int32_t q_cap = d_state->q_cap;
-  const std::int32_t rem_cap = d_state->remote_cap;
-  const std::int32_t fin_cap = d_state->finished_cap;
-  const std::int32_t pau_cap = d_state->paused_cap;
-  std::int32_t *const d_cnt = &d_state->counters[0];
-
   const std::int32_t tid = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
 
@@ -295,9 +280,15 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
       ri = base + static_cast<std::int32_t>(lane);
     }
     if (ri < n_active) {
+      const auto *d_prm = static_cast<const enzo_rt::MorayStepParams *>(d_bind->d_prm);
+      const auto *d_grid_ctx = static_cast<const enzo_rt::RTDeviceGridCtx *>(d_bind->d_grid_ctx);
+      const std::int32_t parity = d_state->parity;
+      const PhotonSoAConstView &cur_cv = (parity == 0) ? d_views->cur_cv[0] : d_views->cur_cv[1];
+      const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
       enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
-          d_prm, d_grid_ctx, ri, cur_cv, nxt_v, q_cap, rem_v, rem_cap, fin_v, fin_cap, pau_v,
-          pau_cap, d_cnt, d_bind->d_grid_touched, d_bind->d_need_grid,
+          d_prm, d_grid_ctx, ri, cur_cv, nxt_v, d_state->q_cap, d_views->v[2], d_state->remote_cap,
+          d_views->v[3], d_state->finished_cap, d_views->v[4], d_state->paused_cap,
+          &d_state->counters[0], d_bind->d_grid_touched, d_bind->d_need_grid,
           d_bind->d_grid_ray_segments);
     }
     if (direct) {
@@ -305,10 +296,17 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
     }
   }
 #else
+  const auto *d_prm = static_cast<const enzo_rt::MorayStepParams *>(d_bind->d_prm);
+  const auto *d_grid_ctx = static_cast<const enzo_rt::RTDeviceGridCtx *>(d_bind->d_grid_ctx);
+  const std::int32_t parity = d_state->parity;
+  const PhotonSoAConstView &cur_cv = (parity == 0) ? d_views->cur_cv[0] : d_views->cur_cv[1];
+  const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
   for (std::int32_t ri = tid; ri < n_active; ri += stride) {
     enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
-        d_prm, d_grid_ctx, ri, cur_cv, nxt_v, q_cap, rem_v, rem_cap, fin_v, fin_cap, pau_v, pau_cap,
-        d_cnt, d_bind->d_grid_touched, d_bind->d_need_grid, d_bind->d_grid_ray_segments);
+        d_prm, d_grid_ctx, ri, cur_cv, nxt_v, d_state->q_cap, d_views->v[2], d_state->remote_cap,
+        d_views->v[3], d_state->finished_cap, d_views->v[4], d_state->paused_cap,
+        &d_state->counters[0], d_bind->d_grid_touched, d_bind->d_need_grid,
+        d_bind->d_grid_ray_segments);
   }
 #endif
 }

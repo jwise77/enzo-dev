@@ -46,6 +46,8 @@ struct PpmGraphBatchRequest {
   bool uniform_level_dt = false;
   Real dt_override = Real(0.0);
   int level = -1;
+  std::uint64_t level_epoch = 0;
+  std::uint64_t child_epoch = 0;
   std::size_t active_cells = 0;
   bool is_chunked = false;
   const PpmCopyOldDesc *h_copy_old = nullptr;

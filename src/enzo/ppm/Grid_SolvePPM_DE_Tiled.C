@@ -42,6 +42,7 @@
 #include "EnzoGridContext.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "LevelAdjacencyCache.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/PpmLevelGraphCache.h"
 #include "mctp/RankMCTracerStore.h"
@@ -5110,6 +5111,12 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
     req.level = (!plan.active_grids.empty() && plan.active_grids[0] != nullptr)
                     ? plan.active_grids[0]->GetLevel()
                     : -1;
+    req.level_epoch = (req.level >= 0 && req.level < MAX_DEPTH_OF_HIERARCHY)
+                          ? GetLevelSiblingEpoch(req.level)
+                          : 0u;
+    req.child_epoch = (req.level >= 0 && req.level + 1 < MAX_DEPTH_OF_HIERARCHY)
+                          ? GetLevelSiblingEpoch(req.level + 1)
+                          : 0u;
     std::size_t act_cells = 0;
     for (const auto &gd : plan.h_descs) {
       std::size_t gc = 1;

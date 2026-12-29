@@ -246,6 +246,8 @@ struct PpmTopologyKey {
   std::uint64_t hash = 0;
   enzo::ppm::PpmSweepParams base_sp{};
   int level = -1;
+  std::uint64_t level_epoch = 0;
+  std::uint64_t child_epoch = 0;
   int ng = 0;
   std::size_t total_cells = 0;
   std::size_t cw_count = 0;
@@ -438,6 +440,8 @@ PpmTopologyKey make_topology_key(const PpmGraphBatchRequest &req, std::uint64_t 
   key.base_sp = *req.base_sp;
   key.base_sp.dt = Real(0.0);
   key.level = req.level;
+  key.level_epoch = req.level_epoch;
+  key.child_epoch = req.child_epoch;
   key.ng = req.ng;
   key.total_cells = req.total_cells;
   key.cw_count = req.cw_count;
@@ -1338,12 +1342,47 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   std::int32_t *const d_err_ext = use_zc_flags ? st.err_flag.device_ptr() : nullptr;
   std::int32_t *const d_fb_ext = use_zc_flags ? st.fb_flag.device_ptr() : nullptr;
 
-  const std::uint64_t req_hash = hash_ppm_request(req);
   PpmGraphCacheEntry *entry = nullptr;
-  for (auto &ep : st.entries) {
-    if (ep && ppm_key_matches_request(ep->key, req_hash, req)) {
-      entry = ep.get();
-      break;
+  // O(1) epoch fast-hit path when level + child grid topologies are unchanged.
+  if (req.level >= 0 && req.level_epoch != 0) {
+    enzo::ppm::PpmSweepParams bsp = *req.base_sp;
+    bsp.dt = Real(0.0);
+    const bool can_prune = (req.base_sp->ppm_diffusion == 0 && req.ng > 1);
+    const std::size_t req_col = (req.h_colnum_all != nullptr) ? req.colnum_count : 0u;
+    const std::size_t req_co = (req.h_copy_old != nullptr) ? req.copy_old_count : 0u;
+    for (auto &ep : st.entries) {
+      if (!ep || ep->key.level != req.level || ep->key.level_epoch != req.level_epoch ||
+          ep->key.child_epoch != req.child_epoch || ep->key.ng != req.ng ||
+          ep->key.total_cells != req.total_cells || ep->key.cw_count != req.cw_count ||
+          ep->key.colnum_all.size() != req_col || ep->key.max_rank != req.max_rank ||
+          ep->key.max_ncolors != req.max_ncolors || ep->key.can_prune_transverse != can_prune ||
+          ep->key.uniform_level_dt != req.uniform_level_dt ||
+          ep->key.copy_old_counts.size() != req_co || !ppm_sweep_params_equal(ep->key.base_sp, bsp)) {
+        continue;
+      }
+      bool dims_ok = true;
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        const std::size_t req_sf = (req.h_subfaces[d] != nullptr) ? req.subface_counts[d] : 0u;
+        if (ep->key.any_active_dir[d] != req.any_active_dir[d] ||
+            ep->key.subfaces[d].size() != req_sf) {
+          dims_ok = false;
+          break;
+        }
+      }
+      if (dims_ok) {
+        entry = ep.get();
+        break;
+      }
+    }
+  }
+  std::uint64_t req_hash = 0;
+  if (entry == nullptr) {
+    req_hash = hash_ppm_request(req);
+    for (auto &ep : st.entries) {
+      if (ep && ppm_key_matches_request(ep->key, req_hash, req)) {
+        entry = ep.get();
+        break;
+      }
     }
   }
 

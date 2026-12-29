@@ -39,6 +39,8 @@ struct MgGraphBatchRequest {
   const std::uint8_t *h_patch_has_overlap = nullptr;
   bool skip_final_shell_copy = false;
   int level = -1;
+  std::uint64_t level_epoch = 0;
+  std::uint64_t rebind_gen = 0;
 };
 
 static constexpr int kMgGraphStatLevels = 20;

@@ -1222,6 +1222,12 @@ int MultigridSolverPersistentDevice(
     greq.h_patch_has_overlap = h_patch_has_overlap;
     greq.skip_final_shell_copy = skip_final_shell_copy;
     greq.level = cache_level;
+    greq.level_epoch = (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+                           ? GetLevelSiblingEpoch(cache_level)
+                           : 0u;
+    greq.rebind_gen = (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+                          ? GetCachedLevelPotentialRebindGeneration(cache_level, /*use_gpu=*/true)
+                          : 0u;
     int g_unconverged = 0;
     if (enzo::graph::try_execute_mg_graph(greq, g_unconverged, out_norms, out_means)) {
       if (g_unconverged != 0) {
