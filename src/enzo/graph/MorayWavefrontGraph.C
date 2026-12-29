@@ -63,6 +63,12 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
                              k_hop_ion_sra_noseg_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_hop", k_hop_ion_gen_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_indirect", k_ctrl_indirect_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_regrid_paused", k_regrid_paused_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_hash_accum_paused", k_hash_accum_paused_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compact_merged", k_compact_merged_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist", k_ss_hist_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist_pair", k_ss_hist_pair_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
   if (backend_->supports_conditional_nodes()) {
     backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
   }
@@ -112,6 +118,18 @@ void MorayWavefrontGraph::shutdown() noexcept {
       backend_->destroy_kernel(k_ctrl_cond_);
       k_ctrl_cond_ = KernelHandle{};
     }
+    auto dk = [&](KernelHandle &k) noexcept {
+      if (k) {
+        backend_->destroy_kernel(k);
+        k = KernelHandle{};
+      }
+    };
+    dk(k_regrid_paused_);
+    dk(k_hash_accum_paused_);
+    dk(k_compact_merged_);
+    dk(k_ss_hist_);
+    dk(k_ss_hist_pair_);
+    dk(k_copy_slots_);
     if (mod_moray_) {
       backend_->unload_module(mod_moray_);
       mod_moray_ = ModuleHandle{};
@@ -395,6 +413,302 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
 #endif
 }
 
+bool MorayWavefrontGraph::try_regrid_paused(
+    [[maybe_unused]] const enzo_rt::MorayStepParams *d_prm,
+    [[maybe_unused]] const enzo_rt::RTDeviceGridCtx *d_grid_ctx,
+    [[maybe_unused]] PhotonSoAView paused_v, [[maybe_unused]] std::int32_t n_begin,
+    [[maybe_unused]] std::int32_t n_end, [[maybe_unused]] std::int32_t *d_counters,
+    [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  const std::int32_t count = n_end - n_begin;
+  if (count <= 0) {
+    return true;
+  }
+  if (!graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  const std::uint32_t gx = static_cast<std::uint32_t>((count + 255) / 256);
+  const KernelArg args[] = {
+      KernelArg::from(d_prm),   KernelArg::from(d_grid_ctx), KernelArg::from(paused_v),
+      KernelArg::from(n_begin), KernelArg::from(count),      KernelArg::from(d_counters),
+  };
+  if (!backend_->launch_kernel(k_regrid_paused_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
+                               6u)) {
+    return false;
+  }
+  if (do_sync && !backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_regrid;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_hash_accum_paused(
+    [[maybe_unused]] PhotonSoAConstView paused_cv, [[maybe_unused]] std::int32_t chunk_beg,
+    [[maybe_unused]] std::int32_t chunk_len, [[maybe_unused]] std::int32_t hash_mask,
+    [[maybe_unused]] std::int32_t *d_head_ray, [[maybe_unused]] std::int32_t *d_touched_slots,
+    [[maybe_unused]] double *d_sum_photons, [[maybe_unused]] double *d_sum_w_edti,
+    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] std::int32_t *d_counts,
+    [[maybe_unused]] std::int32_t *h_counts_pinned, [[maybe_unused]] std::uint8_t *d_ready_mask,
+    [[maybe_unused]] const std::uint8_t *h_mask_upload, [[maybe_unused]] std::size_t mask_upload_bytes,
+    [[maybe_unused]] std::int32_t ss_count, [[maybe_unused]] PhotonSoAView unready_v,
+    [[maybe_unused]] std::int32_t unready_cap) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (chunk_len <= 0 || !graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  const bool discrete = !enzo::target::unified_memory_compiled();
+  if (discrete && mask_upload_bytes > 0 && d_ready_mask != nullptr && h_mask_upload != nullptr) {
+    if (!backend_->memcpy_h2d_async(d_ready_mask, h_mask_upload, mask_upload_bytes)) {
+      return false;
+    }
+  }
+  if (discrete && d_counts != nullptr && h_counts_pinned != nullptr) {
+    if (!backend_->memcpy_h2d_async(d_counts, h_counts_pinned, 2u * sizeof(std::int32_t))) {
+      return false;
+    }
+  }
+  const std::uint32_t gx = static_cast<std::uint32_t>((chunk_len + 255) / 256);
+  const std::uint8_t *d_mask_cptr = d_ready_mask;
+  const KernelArg args[] = {
+      KernelArg::from(paused_cv),       KernelArg::from(chunk_beg),
+      KernelArg::from(chunk_len),       KernelArg::from(hash_mask),
+      KernelArg::from(d_head_ray),      KernelArg::from(d_touched_slots),
+      KernelArg::from(d_sum_photons),   KernelArg::from(d_sum_w_edti),
+      KernelArg::from(d_sum_w_col),     KernelArg::from(d_counts),
+      KernelArg::from(d_mask_cptr),     KernelArg::from(ss_count),
+      KernelArg::from(unready_v),       KernelArg::from(unready_cap),
+  };
+  if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               args, 14u)) {
+    backend_->sync();
+    return false;
+  }
+  if (discrete && d_counts != nullptr && h_counts_pinned != nullptr) {
+    if (!backend_->memcpy_d2h_async(h_counts_pinned, d_counts, 2u * sizeof(std::int32_t))) {
+      backend_->sync();
+      return false;
+    }
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_hash;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_compact_merged(
+    [[maybe_unused]] PhotonSoAConstView paused_cv, [[maybe_unused]] PhotonSoAView out_v,
+    [[maybe_unused]] std::int32_t out_offset, [[maybe_unused]] std::int32_t n_unique,
+    [[maybe_unused]] const std::int32_t *d_touched_slots,
+    [[maybe_unused]] std::int32_t *d_head_ray, [[maybe_unused]] double *d_sum_photons,
+    [[maybe_unused]] double *d_sum_w_edti, [[maybe_unused]] double *d_sum_w_col,
+    [[maybe_unused]] const std::int32_t *d_ss_parent,
+    [[maybe_unused]] const std::uint8_t *d_ss_valid, [[maybe_unused]] std::int32_t ss_count,
+    [[maybe_unused]] bool advance_parent_sid, [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (n_unique <= 0) {
+    return true;
+  }
+  if (!graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  const std::int32_t adv_flag = advance_parent_sid ? 1 : 0;
+  const std::uint32_t gx = static_cast<std::uint32_t>((n_unique + 255) / 256);
+  const KernelArg args[] = {
+      KernelArg::from(paused_cv),     KernelArg::from(out_v),       KernelArg::from(out_offset),
+      KernelArg::from(n_unique),      KernelArg::from(d_touched_slots),
+      KernelArg::from(d_head_ray),    KernelArg::from(d_sum_photons),
+      KernelArg::from(d_sum_w_edti),  KernelArg::from(d_sum_w_col), KernelArg::from(d_ss_parent),
+      KernelArg::from(d_ss_valid),    KernelArg::from(ss_count),    KernelArg::from(adv_flag),
+  };
+  if (!backend_->launch_kernel(k_compact_merged_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
+                               13u)) {
+    return false;
+  }
+  if (do_sync && !backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_compact;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_ss_hist([[maybe_unused]] PhotonSoAConstView q_v,
+                                      [[maybe_unused]] std::int32_t n_rays,
+                                      [[maybe_unused]] std::int32_t n_ss,
+                                      [[maybe_unused]] std::int32_t *d_hist,
+                                      [[maybe_unused]] std::int32_t *h_hist_pinned) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (n_rays <= 0 || n_ss <= 0 || d_hist == nullptr || h_hist_pinned == nullptr ||
+      !graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  const std::size_t hbytes = static_cast<std::size_t>(n_ss) * sizeof(std::int32_t);
+  const bool discrete = !enzo::target::unified_memory_compiled();
+  if (discrete && !backend_->memcpy_h2d_async(d_hist, h_hist_pinned, hbytes)) {
+    return false;
+  }
+  const std::int32_t *d_ssid = q_v.SuperSourceID;
+  const std::uint32_t gx = static_cast<std::uint32_t>((n_rays + 255) / 256);
+  const KernelArg args[] = {
+      KernelArg::from(d_ssid),
+      KernelArg::from(n_rays),
+      KernelArg::from(n_ss),
+      KernelArg::from(d_hist),
+  };
+  if (!backend_->launch_kernel(k_ss_hist_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    backend_->sync();
+    return false;
+  }
+  if (discrete && !backend_->memcpy_d2h_async(h_hist_pinned, d_hist, hbytes)) {
+    backend_->sync();
+    return false;
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_sshist;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_ss_hist_pair([[maybe_unused]] PhotonSoAConstView act_v,
+                                           [[maybe_unused]] std::int32_t n_act,
+                                           [[maybe_unused]] PhotonSoAConstView pau_v,
+                                           [[maybe_unused]] std::int32_t n_pau,
+                                           [[maybe_unused]] std::int32_t n_ss,
+                                           [[maybe_unused]] std::int32_t *d_hist,
+                                           [[maybe_unused]] std::int32_t *h_hist_pinned) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  const std::int32_t total = n_act + n_pau;
+  if (total <= 0 || n_ss <= 0 || d_hist == nullptr || h_hist_pinned == nullptr ||
+      !graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  const std::size_t hbytes = static_cast<std::size_t>(2 * n_ss) * sizeof(std::int32_t);
+  const bool discrete = !enzo::target::unified_memory_compiled();
+  if (discrete && !backend_->memcpy_h2d_async(d_hist, h_hist_pinned, hbytes)) {
+    return false;
+  }
+  const std::int32_t *d_act_sid = act_v.SuperSourceID;
+  const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
+  const std::uint32_t gx = static_cast<std::uint32_t>((total + 255) / 256);
+  const KernelArg args[] = {
+      KernelArg::from(d_act_sid), KernelArg::from(n_act),  KernelArg::from(d_pau_sid),
+      KernelArg::from(n_ss),      KernelArg::from(total),  KernelArg::from(d_hist),
+  };
+  if (!backend_->launch_kernel(k_ss_hist_pair_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
+                               6u)) {
+    backend_->sync();
+    return false;
+  }
+  if (discrete && !backend_->memcpy_d2h_async(h_hist_pinned, d_hist, hbytes)) {
+    backend_->sync();
+    return false;
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_sshist;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_copy_slots([[maybe_unused]] PhotonSoAView dst_v,
+                                         [[maybe_unused]] std::int32_t dst_off,
+                                         [[maybe_unused]] PhotonSoAConstView src_v,
+                                         [[maybe_unused]] std::int32_t count,
+                                         [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (count <= 0) {
+    return true;
+  }
+  if (!graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  const std::uint32_t gx = static_cast<std::uint32_t>((count + 255) / 256);
+  const KernelArg args[] = {
+      KernelArg::from(dst_v),
+      KernelArg::from(dst_off),
+      KernelArg::from(src_v),
+      KernelArg::from(count),
+  };
+  if (!backend_->launch_kernel(k_copy_slots_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (do_sync && !backend_->sync()) {
+    return false;
+  }
+  return true;
+#endif
+}
+
 MorayGraphStats get_moray_graph_stats(bool reset) noexcept {
   std::lock_guard<std::mutex> lock(moray_stats_mutex());
   MorayGraphStats out = moray_stats();
@@ -413,7 +727,8 @@ void print_moray_graph_profile() noexcept {
     const int cond = (gbe != nullptr && gbe->supports_conditional_nodes()) ? 1 : 0;
     std::printf(
         "[OMP_GPU_GRAPH] RT  (%s cond=%d): hits=%llu misses=%llu launches=%llu hops=%llu "
-        "non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu maxh=%llu)\n",
+        "non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu maxh=%llu) "
+        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu)\n",
         bname, cond, static_cast<unsigned long long>(st.hits),
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.hops), static_cast<unsigned long long>(st.non_hi_skips),
@@ -422,7 +737,11 @@ void print_moray_graph_profile() noexcept {
         static_cast<unsigned long long>(st.bail_need_grid),
         static_cast<unsigned long long>(st.bail_cap),
         static_cast<unsigned long long>(st.bail_paused),
-        static_cast<unsigned long long>(st.bail_max_hops));
+        static_cast<unsigned long long>(st.bail_max_hops),
+        static_cast<unsigned long long>(st.aux_regrid),
+        static_cast<unsigned long long>(st.aux_hash),
+        static_cast<unsigned long long>(st.aux_compact),
+        static_cast<unsigned long long>(st.aux_sshist));
   }
 }
 

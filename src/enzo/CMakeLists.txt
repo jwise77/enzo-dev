@@ -83,6 +83,8 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/rt/MorayDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/rt/PausedRayDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/RadiativeTransferRayTables.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackage.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackageFields.def"

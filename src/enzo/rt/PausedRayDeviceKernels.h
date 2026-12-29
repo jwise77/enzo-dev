@@ -1,0 +1,275 @@
+/***********************************************************************
+/
+/  SINGLE-SOURCE CPU/GPU MORAY PAUSED-RAY & SUPERSOURCE KERNEL HELPERS
+/
+/  PURPOSE:
+/    Pure-value `ENZO_HD` device item helpers shared verbatim between:
+/      - `src/enzo/rt/PausedRayMerger.C` & `MorayDeviceKernels.h` (OpenMP/CPU)
+/      - `src/enzo/graph/EnzoGraphKernels_Moray_Impl.h` (CUDA/HIP/L0 blobs)
+/
+************************************************************************/
+
+#ifndef ENZO_RT_PAUSED_RAY_DEVICE_KERNELS_H_
+#define ENZO_RT_PAUSED_RAY_DEVICE_KERNELS_H_
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#endif
+
+#include "EnzoDeviceIntrinsics.h"
+#include "EnzoTarget.h"
+#include "EnzoTypes.h"
+#include "PhotonPackage.h"
+#include "rt/MorayDeviceKernels.h"
+
+namespace enzo::rt::detail {
+
+ENZO_BEGIN_DECLARE_TARGET
+
+ENZO_HD inline std::uint64_t splitmix64_hash(std::uint64_t x) noexcept {
+  x += 0x9e3779b97f4a7c15ull;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
+  return x ^ (x >> 31);
+}
+
+ENZO_HD inline std::uint64_t hash_paused_ray_key(std::int64_t ipix, std::int32_t sid,
+                                                 std::int32_t lvl, std::int32_t type,
+                                                 std::int32_t fid, enzo::Real energy) noexcept {
+  std::uint32_t ebits = 0;
+  if constexpr (sizeof(enzo::Real) == 4) {
+    const float ef = static_cast<float>(energy);
+    ebits = __builtin_bit_cast(std::uint32_t, ef);
+  } else {
+    const double dv = static_cast<double>(energy);
+    const std::uint64_t ed = __builtin_bit_cast(std::uint64_t, dv);
+    ebits = static_cast<std::uint32_t>(ed ^ (ed >> 32));
+  }
+  const std::uint64_t k0 = static_cast<std::uint64_t>(ipix);
+  const std::uint64_t k1 =
+      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sid))) |
+      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(fid) & 0x3FFFFFu) << 32) |
+      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(lvl) & 0x1Fu) << 54) |
+      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(type) & 0x1Fu) << 59);
+  return splitmix64_hash(k0 ^ splitmix64_hash(k1 ^ static_cast<std::uint64_t>(ebits)));
+}
+
+ENZO_HD inline bool paused_ray_keys_match(const PhotonSoAConstView &v, std::int32_t a,
+                                          std::int64_t ipix_b, std::int32_t sid_b,
+                                          std::int32_t lvl_b, std::int32_t type_b,
+                                          std::int32_t fid_b, enzo::Real energy_b) noexcept {
+  return v.ipix[a] == ipix_b && v.SuperSourceID[a] == sid_b && v.level[a] == lvl_b &&
+         v.Type[a] == type_b && v.GridFlatID[a] == fid_b && v.Energy[a] == energy_b;
+}
+
+ENZO_HD inline std::int32_t paused_atomic_cas_i32(std::int32_t *ptr, std::int32_t expected,
+                                                  std::int32_t desired) noexcept {
+#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+  return static_cast<std::int32_t>(
+      atomicCAS(reinterpret_cast<int *>(ptr), static_cast<int>(expected), static_cast<int>(desired)));
+#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
+    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
+  auto *ap = reinterpret_cast<volatile global atomic_int *>(to_global(ptr));
+  int exp_i = static_cast<int>(expected);
+  atomic_compare_exchange_strong_explicit(ap, &exp_i, static_cast<int>(desired),
+                                          memory_order_relaxed, memory_order_relaxed);
+  return static_cast<std::int32_t>(exp_i);
+#else
+  std::int32_t exp_v = expected;
+  __atomic_compare_exchange_n(ptr, &exp_v, desired, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+  return exp_v;
+#endif
+}
+
+ENZO_HD inline std::int32_t paused_atomic_load_i32(const std::int32_t *ptr) noexcept {
+#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+  return static_cast<std::int32_t>(
+      atomicAdd(reinterpret_cast<int *>(const_cast<std::int32_t *>(ptr)), 0));
+#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
+    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
+  auto *ap = reinterpret_cast<volatile global atomic_int *>(
+      to_global(const_cast<std::int32_t *>(ptr)));
+  return static_cast<std::int32_t>(atomic_load_explicit(ap, memory_order_relaxed));
+#else
+  return __atomic_load_n(ptr, __ATOMIC_RELAXED);
+#endif
+}
+
+ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
+#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+  atomicAdd(ptr, val);
+#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
+    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
+  auto *ap = reinterpret_cast<volatile global atomic_ulong *>(to_global(ptr));
+  std::uint64_t expected = atomic_load_explicit(ap, memory_order_relaxed);
+  for (;;) {
+    const double next_d = as_double(expected) + val;
+    const std::uint64_t desired = as_ulong(next_d);
+    if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
+                                              memory_order_relaxed)) {
+      break;
+    }
+  }
+#else
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *ptr += val;
+#endif
+}
+
+[[gnu::always_inline]] ENZO_HD inline void regrid_paused_ray_item(
+    const enzo_rt::MorayStepParams *d_prm,
+                                           const enzo_rt::RTDeviceGridCtx *d_grid_ctx,
+                                           const PhotonSoAView &paused_v, std::int32_t n_begin,
+                                           std::int32_t k, std::int32_t *d_counters) noexcept {
+  const std::size_t ri = static_cast<std::size_t>(n_begin + k);
+  if (paused_v.SourcePositionDiff[ri] >= enzo::Real(0.0)) {
+    return;
+  }
+  const enzo_rt::MorayStepParams &prm = *d_prm;
+  const std::int32_t cur_fid = paused_v.GridFlatID[ri];
+  if (cur_fid < 0 || cur_fid >= prm.total_grids) {
+    paused_v.Photons[ri] = enzo::Real(0.0);
+    paused_v.SourcePositionDiff[ri] = enzo::Real(0.0);
+    paused_v.GridFlatID[ri] = -1;
+    paused_v.SuperSourceID[ri] = -1;
+    return;
+  }
+  const enzo_rt::RayDirData rd =
+      enzo_rt::LookupRayDirDevice(prm.ray_table, paused_v.level[ri], paused_v.ipix[ri]);
+  const enzo_rt::RegridResult rr = enzo_rt::DeviceRegridPausedVal(
+      d_grid_ctx[cur_fid], d_grid_ctx, prm, cur_fid, paused_v.SuperSourceID[ri],
+      paused_v.SourcePositionX[ri], paused_v.SourcePositionY[ri], paused_v.SourcePositionZ[ri],
+      paused_v.Radius[ri], rd.dir_vec[0], rd.dir_vec[1], rd.dir_vec[2]);
+  if (rr.alive && rr.dst_fid >= 0 && rr.dst_fid < prm.total_grids) {
+    paused_v.Radius[ri] = rr.radius;
+    paused_v.SourcePositionX[ri] = rr.sx;
+    paused_v.SourcePositionY[ri] = rr.sy;
+    paused_v.SourcePositionZ[ri] = rr.sz;
+    paused_v.ipix[ri] = rr.ipix;
+    paused_v.level[ri] = rr.level;
+    paused_v.SourcePositionDiff[ri] = enzo::Real(0.0);
+    paused_v.CurrentTime[ri] = rr.cur_time;
+    paused_v.GridFlatID[ri] = rr.dst_fid;
+  } else {
+    paused_v.Photons[ri] = enzo::Real(0.0);
+    paused_v.SourcePositionDiff[ri] = enzo::Real(0.0);
+    paused_v.GridFlatID[ri] = -1;
+    paused_v.SuperSourceID[ri] = -1;
+    if (rr.err != 0 && d_counters != nullptr) {
+      d_counters[enzo_rt::kCntErr] = 5;
+    }
+  }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void hash_accum_paused_item(
+    const PhotonSoAConstView &paused_cv,
+                                           std::int32_t chunk_beg, std::int32_t k,
+                                           std::int32_t hash_mask, std::int32_t *d_head_ray,
+                                           std::int32_t *d_touched_slots, double *d_sum_photons,
+                                           double *d_sum_w_edti, double *d_sum_w_col,
+                                           std::int32_t *d_counts, const std::uint8_t *d_ready_mask,
+                                           std::int32_t ss_count, const PhotonSoAView &unready_v,
+                                           std::int32_t unready_cap) noexcept {
+  const std::int32_t ri = chunk_beg + k;
+  if (paused_cv.Photons[ri] <= enzo::Real(0.0)) {
+    return;
+  }
+  const std::int32_t sid = paused_cv.SuperSourceID[ri];
+  if (d_ready_mask != nullptr) {
+    const bool is_ready = (sid >= 0 && sid < ss_count) ? (d_ready_mask[sid] != 0) : true;
+    if (!is_ready) {
+      const std::int32_t upos = enzo::device::atomic_fetch_add_i32(&d_counts[1], 1);
+      if (upos < unready_cap) {
+        enzo_rt::copy_photon_slot(unready_v, static_cast<std::size_t>(upos), paused_cv,
+                                  static_cast<std::size_t>(ri));
+      }
+      return;
+    }
+  }
+
+  const std::int64_t ipix = paused_cv.ipix[ri];
+  const std::int32_t lvl = paused_cv.level[ri];
+  const std::int32_t typ = paused_cv.Type[ri];
+  const std::int32_t fid = paused_cv.GridFlatID[ri];
+  const enzo::Real energy = paused_cv.Energy[ri];
+
+  std::int32_t slot = static_cast<std::int32_t>(
+      hash_paused_ray_key(ipix, sid, lvl, typ, fid, energy) & static_cast<std::uint64_t>(hash_mask));
+
+  for (std::int32_t probe = 0; probe <= hash_mask; ++probe) {
+    std::int32_t cur = paused_atomic_load_i32(&d_head_ray[slot]);
+    if (cur == -1) {
+      const std::int32_t prev = paused_atomic_cas_i32(&d_head_ray[slot], -1, ri);
+      if (prev == -1) {
+        const std::int32_t u_idx = enzo::device::atomic_fetch_add_i32(&d_counts[0], 1);
+        d_touched_slots[u_idx] = slot;
+        cur = ri;
+      } else {
+        cur = prev;
+      }
+    }
+
+    if (cur == ri || paused_ray_keys_match(paused_cv, cur, ipix, sid, lvl, typ, fid, energy)) {
+      const double w = static_cast<double>(paused_cv.Photons[ri]);
+      const double wedti = w * static_cast<double>(paused_cv.EmissionTimeInterval[ri]);
+      const double wcol = w * static_cast<double>(paused_cv.ColumnDensity[ri]);
+      paused_atomic_add_f64(&d_sum_photons[slot], w);
+      paused_atomic_add_f64(&d_sum_w_edti[slot], wedti);
+      paused_atomic_add_f64(&d_sum_w_col[slot], wcol);
+      break;
+    }
+    slot = (slot + 1) & hash_mask;
+  }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void compact_merged_item(
+    const PhotonSoAConstView &paused_cv,
+                                        const PhotonSoAView &out_v, std::int32_t out_offset,
+                                        std::int32_t u, const std::int32_t *d_touched_slots,
+                                        std::int32_t *d_head_ray, double *d_sum_photons,
+                                        double *d_sum_w_edti, double *d_sum_w_col,
+                                        const std::int32_t *d_ss_parent,
+                                        const std::uint8_t *d_ss_valid, std::int32_t ss_count,
+                                        std::int32_t adv_flag) noexcept {
+  const std::int32_t slot = d_touched_slots[u];
+  const std::int32_t rep = d_head_ray[slot];
+  const double sum_p = d_sum_photons[slot];
+  const double sum_dt = d_sum_w_edti[slot];
+  const double sum_c = d_sum_w_col[slot];
+
+  d_head_ray[slot] = -1;
+  d_sum_photons[slot] = 0.0;
+  d_sum_w_edti[slot] = 0.0;
+  d_sum_w_col[slot] = 0.0;
+
+  const double inv_p = (sum_p > 0.0) ? (1.0 / sum_p) : 0.0;
+  const enzo::Coord merged_edti = (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_dt * inv_p)
+                                                : paused_cv.EmissionTimeInterval[rep];
+  const enzo::Real merged_col =
+      (sum_p > 0.0) ? static_cast<enzo::Real>(sum_c * inv_p) : paused_cv.ColumnDensity[rep];
+  const std::int32_t sid = paused_cv.SuperSourceID[rep];
+  const std::int32_t next_sid =
+      (adv_flag == 0) ? sid
+                      : ((sid >= 0 && sid < ss_count && d_ss_valid != nullptr &&
+                          d_ss_valid[sid] != 0 && d_ss_parent != nullptr)
+                             ? d_ss_parent[sid]
+                             : -1);
+
+  enzo_rt::write_photon_slot(
+      out_v, static_cast<std::size_t>(out_offset + u), static_cast<enzo::Real>(sum_p),
+      paused_cv.Radius[rep], paused_cv.SourcePositionX[rep], paused_cv.SourcePositionY[rep],
+      paused_cv.SourcePositionZ[rep], paused_cv.ipix[rep], paused_cv.level[rep],
+      paused_cv.Type[rep], paused_cv.Energy[rep], paused_cv.CrossSection[rep], merged_col,
+      enzo::Real(0.0), merged_edti, paused_cv.EmissionTime[rep], paused_cv.CurrentTime[rep],
+      next_sid, paused_cv.GridFlatID[rep]);
+}
+
+ENZO_END_DECLARE_TARGET
+
+}  // namespace enzo::rt::detail
+
+#endif  // ENZO_RT_PAUSED_RAY_DEVICE_KERNELS_H_

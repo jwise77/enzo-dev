@@ -128,6 +128,33 @@ class MorayWavefrontGraph {
   void invalidate() noexcept;
   void shutdown() noexcept;
 
+  // Direct stream-ordered auxiliary paused-ray & SuperSource launchers sharing `mod_moray_`.
+  bool try_regrid_paused(const enzo_rt::MorayStepParams *d_prm,
+                         const enzo_rt::RTDeviceGridCtx *d_grid_ctx, PhotonSoAView paused_v,
+                         std::int32_t n_begin, std::int32_t n_end, std::int32_t *d_counters,
+                         bool do_sync = true);
+  bool try_hash_accum_paused(PhotonSoAConstView paused_cv, std::int32_t chunk_beg,
+                             std::int32_t chunk_len, std::int32_t hash_mask,
+                             std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
+                             double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
+                             std::int32_t *d_counts, std::int32_t *h_counts_pinned,
+                             std::uint8_t *d_ready_mask, const std::uint8_t *h_mask_upload,
+                             std::size_t mask_upload_bytes, std::int32_t ss_count,
+                             PhotonSoAView unready_v, std::int32_t unready_cap);
+  bool try_compact_merged(PhotonSoAConstView paused_cv, PhotonSoAView out_v,
+                          std::int32_t out_offset, std::int32_t n_unique,
+                          const std::int32_t *d_touched_slots, std::int32_t *d_head_ray,
+                          double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
+                          const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
+                          std::int32_t ss_count, bool advance_parent_sid, bool do_sync = true);
+  bool try_ss_hist(PhotonSoAConstView q_v, std::int32_t n_rays, std::int32_t n_ss,
+                   std::int32_t *d_hist, std::int32_t *h_hist_pinned);
+  bool try_ss_hist_pair(PhotonSoAConstView act_v, std::int32_t n_act, PhotonSoAConstView pau_v,
+                        std::int32_t n_pau, std::int32_t n_ss, std::int32_t *d_hist,
+                        std::int32_t *h_hist_pinned);
+  bool try_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off, PhotonSoAConstView src_v,
+                      std::int32_t count, bool do_sync = true);
+
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);
 
@@ -139,6 +166,12 @@ class MorayWavefrontGraph {
   KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
   KernelHandle k_ctrl_cond_{};
+  KernelHandle k_regrid_paused_{};
+  KernelHandle k_hash_accum_paused_{};
+  KernelHandle k_compact_merged_{};
+  KernelHandle k_ss_hist_{};
+  KernelHandle k_ss_hist_pair_{};
+  KernelHandle k_copy_slots_{};
 
   bool initialized_ = false;
   bool graph_ready_ = false;
@@ -164,6 +197,10 @@ struct MorayGraphStats {
   std::uint64_t bail_cap = 0;
   std::uint64_t bail_paused = 0;
   std::uint64_t bail_max_hops = 0;
+  std::uint64_t aux_regrid = 0;
+  std::uint64_t aux_hash = 0;
+  std::uint64_t aux_compact = 0;
+  std::uint64_t aux_sshist = 0;
 };
 
 // Process-global cached Moray wavefront graph (registered with invalidate_all_graph_caches).

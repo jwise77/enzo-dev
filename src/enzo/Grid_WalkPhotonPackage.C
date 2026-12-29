@@ -2904,8 +2904,18 @@ struct MorayTransportPhaseAccess {
 
     auto ensure_paused_regridded = [&]() {
       if (gpu_paused_cnt > gpu_paused_regridded) {
-        enzo_rt::RegridPausedRaysInPlaceDevice(d_prm, d_grid_ctx, d_paused_q.d_view,
-                                               gpu_paused_regridded, gpu_paused_cnt, d_counters);
+        bool ran_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+        if (enzo::graph::graphs_enabled()) {
+          ran_direct = enzo::graph::global_moray_wavefront_graph().try_regrid_paused(
+              d_prm, d_grid_ctx, d_paused_q.d_view, gpu_paused_regridded, gpu_paused_cnt,
+              d_counters, /*do_sync=*/true);
+        }
+#endif
+        if (!ran_direct) {
+          enzo_rt::RegridPausedRaysInPlaceDevice(d_prm, d_grid_ctx, d_paused_q.d_view,
+                                                 gpu_paused_regridded, gpu_paused_cnt, d_counters);
+        }
         gpu_paused_regridded = gpu_paused_cnt;
       }
     };
@@ -3380,11 +3390,23 @@ struct MorayTransportPhaseAccess {
               }
               std::memset(h_ss_hist_pinned, 0,
                           static_cast<std::size_t>(2 * ss_count) * sizeof(std::int32_t));
-              ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
-              enzo_rt::AccumulateSuperSourceHistPairDevice(
-                  enzo_rt::make_const_view(d_cur_q.d_view), static_cast<std::int32_t>(n_active),
-                  enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count, d_ss_hist);
-              ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+              bool ran_hist_pair = false;
+#if defined(ENZO_GPU_GRAPHS)
+              if (enzo::graph::graphs_enabled()) {
+                ran_hist_pair = enzo::graph::global_moray_wavefront_graph().try_ss_hist_pair(
+                    enzo_rt::make_const_view(d_cur_q.d_view), static_cast<std::int32_t>(n_active),
+                    enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count,
+                    d_ss_hist, h_ss_hist_pinned);
+              }
+#endif
+              if (!ran_hist_pair) {
+                ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+                enzo_rt::AccumulateSuperSourceHistPairDevice(
+                    enzo_rt::make_const_view(d_cur_q.d_view), static_cast<std::int32_t>(n_active),
+                    enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count,
+                    d_ss_hist);
+                ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+              }
               if (enzo::rt::ComputeEagerReadySuperSources(ss_table, h_ss_hist_pinned,
                                                           h_ss_hist_pinned + ss_count,
                                                           gpu_ready_sid_mask)) {
@@ -3530,10 +3552,20 @@ struct MorayTransportPhaseAccess {
           std::memset(h_ss_hist_pinned, 0,
                       static_cast<std::size_t>(ss_count) * sizeof(std::int32_t));
           if (gpu_paused_cnt > 0) {
-            ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
-            enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
-                                                     gpu_paused_cnt, ss_count, d_ss_hist);
-            ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+            bool ran_hist = false;
+#if defined(ENZO_GPU_GRAPHS)
+            if (enzo::graph::graphs_enabled()) {
+              ran_hist = enzo::graph::global_moray_wavefront_graph().try_ss_hist(
+                  enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count, d_ss_hist,
+                  h_ss_hist_pinned);
+            }
+#endif
+            if (!ran_hist) {
+              ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
+                                                       gpu_paused_cnt, ss_count, d_ss_hist);
+              ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+            }
           }
 #ifdef USE_MPI
           if (NumberOfProcessors > 1) {
