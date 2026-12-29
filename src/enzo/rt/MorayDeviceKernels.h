@@ -1934,6 +1934,8 @@ struct DevicePhotonQueue {
   std::size_t capacity = 0;
   std::size_t size = 0;
   bool host_backed_slab = false;
+  void *h_stage_pinned = nullptr;
+  std::size_t h_stage_bytes = 0;
   PhotonSoAView d_view;
 
   struct FieldLayout {
@@ -1985,24 +1987,28 @@ struct DevicePhotonQueue {
 #undef ENZO_MORAY_COPY_S2H
   }
 
-  // Ensure a pooled slab of >= max(min_cap, 1024) slots (host-backed when GPU is inactive).
-  // Reallocates and releases the prior slab when min_cap exceeds current capacity.
-  void ensure_capacity(std::size_t min_cap) {
-    if (min_cap <= capacity && d_slab != nullptr)
-      return;
-    release();
-    const std::size_t alloc_cap = std::max<std::size_t>(min_cap, 1024);
-    layout = ComputeLayout(alloc_cap);
-    host_backed_slab = !enzo::target::gpu_active();
-    d_slab = host_backed_slab ? enzo::device_pool::alloc_host_slab(layout.total_bytes)
-                              : enzo::device_pool::alloc_device_slab(layout.total_bytes);
-    slab_bytes = layout.total_bytes;
-    capacity = alloc_cap;
-    d_view = BindView(d_slab, layout);
+  // Grow-only persistent pinned host staging buffer (zero unused device slab
+  // allocation and zero per-step cuMemHostRegister/Unregister overhead).
+  void *ensure_pinned_host_stage(std::size_t need_bytes) {
+    if (need_bytes <= h_stage_bytes && h_stage_pinned != nullptr) {
+      return h_stage_pinned;
+    }
+    if (h_stage_pinned != nullptr) {
+      enzo::device_pool::free_host_slab(h_stage_pinned, h_stage_bytes);
+      h_stage_pinned = nullptr;
+      h_stage_bytes = 0;
+    }
+    const std::size_t alloc_b =
+        std::max<std::size_t>(enzo::staging::align128(need_bytes), h_stage_bytes * 2u);
+    h_stage_pinned = enzo::device_pool::alloc_host_slab(alloc_b);
+    if (h_stage_pinned != nullptr) {
+      h_stage_bytes = alloc_b;
+      enzo::device_pool::pin_host_slab(h_stage_pinned);
+    }
+    return h_stage_pinned;
   }
 
-  // Return the owned host or device slab to enzo::device_pool and reset queue metadata/views.
-  void release() noexcept {
+  void release_device_slab() noexcept {
     if (d_slab != nullptr) {
       if (host_backed_slab) {
         enzo::device_pool::free_host_slab(d_slab, slab_bytes);
@@ -2018,6 +2024,32 @@ struct DevicePhotonQueue {
     }
   }
 
+  // Ensure a pooled slab of >= max(min_cap, 1024) slots (host-backed when GPU is inactive).
+  // Reallocates and releases the prior slab when min_cap exceeds current capacity.
+  void ensure_capacity(std::size_t min_cap) {
+    if (min_cap <= capacity && d_slab != nullptr)
+      return;
+    release_device_slab();
+    const std::size_t alloc_cap = std::max<std::size_t>(min_cap, 1024);
+    layout = ComputeLayout(alloc_cap);
+    host_backed_slab = !enzo::target::gpu_active();
+    d_slab = host_backed_slab ? enzo::device_pool::alloc_host_slab(layout.total_bytes)
+                              : enzo::device_pool::alloc_device_slab(layout.total_bytes);
+    slab_bytes = layout.total_bytes;
+    capacity = alloc_cap;
+    d_view = BindView(d_slab, layout);
+  }
+
+  // Return the owned host/device slabs to enzo::device_pool and reset queue metadata/views.
+  void release() noexcept {
+    release_device_slab();
+    if (h_stage_pinned != nullptr) {
+      enzo::device_pool::free_host_slab(h_stage_pinned, h_stage_bytes);
+      h_stage_pinned = nullptr;
+      h_stage_bytes = 0;
+    }
+  }
+
   // Stage and upload count photon slots from src[offset..] into a compact 128B-aligned layout.
   // Rebinds d_view to ComputeLayout(count) so only live packed bytes cross PCIe.
   void upload_from_host(const PhotonPackageSoA &src, std::size_t offset, std::size_t count) {
@@ -2026,16 +2058,16 @@ struct DevicePhotonQueue {
       return;
     ensure_capacity(count);
     const FieldLayout pack_l = ComputeLayout(count);
-    enzo::device_pool::ScopedStagingBuffer stage(pack_l.total_bytes);
-    PhotonSoAView hv = BindView(stage.host(), pack_l);
+    void *h_buf = ensure_pinned_host_stage(pack_l.total_bytes);
+    PhotonSoAView hv = BindView(h_buf, pack_l);
     copy_soa_to_view(hv, src, offset, count);
 
     layout = pack_l;
     d_view = BindView(d_slab, layout);
     if (host_backed_slab) {
-      std::memcpy(d_slab, stage.host(), pack_l.total_bytes);
+      std::memcpy(d_slab, h_buf, pack_l.total_bytes);
     } else {
-      enzo::device_pool::memcpy_h2d(d_slab, stage.host(), pack_l.total_bytes, 0,
+      enzo::device_pool::memcpy_h2d(d_slab, h_buf, pack_l.total_bytes, 0,
                                     enzo::target::FieldGroupIndex::kRtFields);
     }
   }
@@ -2056,8 +2088,8 @@ struct DevicePhotonQueue {
       return;
     }
     const FieldLayout pack_l = ComputeLayout(count);
-    enzo::device_pool::ScopedStagingBuffer stage(pack_l.total_bytes);
-    PhotonSoAView hv = BindView(stage.host(), pack_l);
+    void *h_buf = ensure_pinned_host_stage(pack_l.total_bytes);
+    PhotonSoAView hv = BindView(h_buf, pack_l);
     copy_soa_to_view(hv, src, offset, count);
     enzo::device_pool::ScopedBatchH2D batch_h2d;
 #define ENZO_MORAY_H2D_FIELD(Type, Name)                                                 \
