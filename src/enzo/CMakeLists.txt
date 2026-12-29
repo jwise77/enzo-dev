@@ -105,9 +105,10 @@ endif()
 
 target_link_libraries(enzo_lib_deps INTERFACE m dl)
 
-# Shared standalone helper libraries compiled ONCE and reused by enzo_lib and
-# unit tests (eliminates ~64 redundant C++ compiles and 5 duplicate offline
-# GPU graph blob compiles across tests/CMakeLists.txt).
+# Shared standalone helper libraries compiled ONCE as OBJECT libraries and
+# embedded directly into enzo_lib (avoiding cross-archive link cycles under
+# single-pass linkers like GNU ld.bfd) while thin STATIC wrappers remain
+# available for standalone unit tests that do not link enzo_lib.
 set(_enzo_error_sources ErrorExceptions.C)
 set(_enzo_hp_params_sources HPRefinementParameters.C)
 set(_enzo_graph_host_runtime_sources
@@ -131,16 +132,26 @@ list(REMOVE_ITEM ENZO_ALL_LIB_SOURCES
     ${_enzo_graph_level_step_sources}
 )
 
-add_library(enzo_error STATIC ${_enzo_error_sources})
+add_library(enzo_error_objs OBJECT ${_enzo_error_sources})
+target_link_libraries(enzo_error_objs PRIVATE enzo_lib_deps)
+add_library(enzo_error STATIC $<TARGET_OBJECTS:enzo_error_objs>)
 target_link_libraries(enzo_error PUBLIC enzo_lib_deps)
 
-add_library(enzo_hp_params STATIC ${_enzo_hp_params_sources})
+add_library(enzo_hp_params_objs OBJECT ${_enzo_hp_params_sources})
+target_link_libraries(enzo_hp_params_objs PRIVATE enzo_lib_deps)
+add_library(enzo_hp_params STATIC $<TARGET_OBJECTS:enzo_hp_params_objs>)
 target_link_libraries(enzo_hp_params PUBLIC enzo_lib_deps enzo_error)
 
-add_library(enzo_graph_host_runtime STATIC ${_enzo_graph_host_runtime_sources})
-target_link_libraries(enzo_graph_host_runtime PUBLIC enzo_lib_deps enzo_error)
+add_library(enzo_graph_host_runtime_objs OBJECT ${_enzo_graph_host_runtime_sources})
+target_link_libraries(enzo_graph_host_runtime_objs PRIVATE enzo_lib_deps)
+
+add_library(enzo_graph_level_step_objs OBJECT ${_enzo_graph_level_step_sources})
+target_link_libraries(enzo_graph_level_step_objs PRIVATE enzo_lib_deps)
 
 if (ENZO_OMP_OFFLOAD)
+    add_library(enzo_graph_host_runtime STATIC $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>)
+    target_link_libraries(enzo_graph_host_runtime PUBLIC enzo_lib_deps enzo_error)
+
     add_library(enzo_graph_offload_objs OBJECT ${_enzo_graph_offload_sources})
     add_dependencies(enzo_graph_offload_objs enzo_version)
     target_link_libraries(enzo_graph_offload_objs PRIVATE enzo_lib_deps)
@@ -148,12 +159,30 @@ if (ENZO_OMP_OFFLOAD)
 
     add_library(enzo_graph_runtime INTERFACE)
     target_link_libraries(enzo_graph_runtime INTERFACE enzo_graph_host_runtime)
+    set(_enzo_shared_host_objs
+        $<TARGET_OBJECTS:enzo_error_objs>
+        $<TARGET_OBJECTS:enzo_hp_params_objs>
+        $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
+        $<TARGET_OBJECTS:enzo_graph_level_step_objs>
+    )
 else()
-    add_library(enzo_graph_runtime STATIC ${_enzo_graph_offload_sources})
-    target_link_libraries(enzo_graph_runtime PUBLIC enzo_graph_host_runtime)
+    add_library(enzo_graph_nonoffload_objs OBJECT ${_enzo_graph_offload_sources})
+    target_link_libraries(enzo_graph_nonoffload_objs PRIVATE enzo_lib_deps)
+    add_library(enzo_graph_runtime STATIC
+        $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
+        $<TARGET_OBJECTS:enzo_graph_nonoffload_objs>
+    )
+    target_link_libraries(enzo_graph_runtime PUBLIC enzo_lib_deps enzo_error)
+    set(_enzo_shared_host_objs
+        $<TARGET_OBJECTS:enzo_error_objs>
+        $<TARGET_OBJECTS:enzo_hp_params_objs>
+        $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
+        $<TARGET_OBJECTS:enzo_graph_nonoffload_objs>
+        $<TARGET_OBJECTS:enzo_graph_level_step_objs>
+    )
 endif()
 
-add_library(enzo_graph_level_step STATIC ${_enzo_graph_level_step_sources})
+add_library(enzo_graph_level_step STATIC $<TARGET_OBJECTS:enzo_graph_level_step_objs>)
 target_link_libraries(enzo_graph_level_step PUBLIC enzo_lib_deps enzo_graph_runtime)
 
 if (ENZO_GPU_GRAPHS_ENABLED)
@@ -272,14 +301,10 @@ if (ENZO_OMP_OFFLOAD)
 endif()
 
 # Build enzo core library for reuse by tools (enzohop, anyl, etc.)
-add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES})
+add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES} ${_enzo_shared_host_objs})
 add_dependencies(enzo_lib enzo_version)
 target_link_libraries(enzo_lib PUBLIC
     enzo_lib_deps
-    enzo_error
-    enzo_hp_params
-    enzo_graph_runtime
-    enzo_graph_level_step
     enzo_graph_blob_ppm
     enzo_graph_blob_mg
     enzo_graph_blob_clock

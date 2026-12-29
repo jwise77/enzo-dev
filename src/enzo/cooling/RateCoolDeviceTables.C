@@ -26,7 +26,6 @@
 
 #include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
-#include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "ErrorExceptions.h"

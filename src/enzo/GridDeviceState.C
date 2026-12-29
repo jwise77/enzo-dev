@@ -64,6 +64,10 @@ void GridDeviceState::mark_device_dirty(target::FieldGroupIndex idx) noexcept {
   }
 }
 
+// Replace group idx's pooled discrete device slab with externally allocated
+// `new_d_ptr` (`new_bytes`) under mtx_ + seqlock publication, returning any
+// superseded discrete slab to EnzoDevicePool outside the lock. Under unified
+// memory, keeps residency at kBothValid without freeing the old pointer.
 void GridDeviceState::adopt_device_slab(target::FieldGroupIndex idx, void *new_d_ptr,
                                         std::size_t new_bytes,
                                         target::Residency new_state) noexcept {
@@ -103,6 +107,9 @@ void GridDeviceState::release_group(target::FieldGroupIndex idx) noexcept {
   }
 }
 
+// Reset residency to kUnallocated and clear device slab metadata across all
+// field groups under mtx_ + per-slot seqlock write guards, then return any
+// discrete device slabs to EnzoDevicePool after releasing the mutex.
 void GridDeviceState::release_all() noexcept {
   std::array<void *, target::kNumFieldGroups> old_ptrs{};
   std::array<std::size_t, target::kNumFieldGroups> old_bytes{};
@@ -126,6 +133,12 @@ void GridDeviceState::release_all() noexcept {
   }
 }
 
+// Out-of-line slow path for require_on_device() when the lock-free seqlock
+// fast path misses. Serializes on mtx_ + ScopedSeqWrite to handle GPU-inactive
+// and unified-memory aliasing, grow/reallocate discrete slabs (preserving valid
+// prefix via D2D and syncing or zeroing newly appended tail bytes before
+// publication), perform H2D upload when stale, and free superseded slabs
+// outside the mutex.
 void *GridDeviceState::require_on_device_slow(target::FieldGroupIndex idx, target::AccessMode mode,
                                               void *h_slab, std::size_t active_bytes, int level) {
   const std::size_t s = slot(idx);
@@ -204,6 +217,21 @@ void *GridDeviceState::require_on_device_slow(target::FieldGroupIndex idx, targe
   return result;
 }
 
+// Masked variant of require_on_device() for uniform-stride multi-field slabs
+// (`num_fields * field_bytes` bytes) where set bits in `zero_field_mask` mark
+// fields known to be identically zero (e.g., freshly appended RT fields).
+//
+// Algorithm steps:
+//   Step 1: Delegate trivial, GPU-inactive, unified-memory, or overwrite calls
+//           to require_on_device(); return immediately if device is already
+//           valid and large enough under mtx_.
+//   Step 2: Allocate or grow the discrete slab and coalesce short zero runs
+//           (<16 KiB at slab edges, <64 KiB interior) into contiguous H2D
+//           transfers when host memory is already zero-initialized.
+//   Step 3: Upload contiguous non-zero runs via batched H2D and zero remaining
+//           masked runs on-device via zero_device_slab before publishing
+//           d_ptr_/d_bytes_ and residency under ScopedSeqWrite, freeing any
+//           replaced slab outside mtx_.
 void *GridDeviceState::require_on_device_masked(target::FieldGroupIndex idx,
                                                 target::AccessMode mode, void *h_slab,
                                                 int num_fields, std::size_t field_bytes,
@@ -317,6 +345,11 @@ void *GridDeviceState::require_on_device_masked(target::FieldGroupIndex idx,
   return cur_d;
 }
 
+// Out-of-line slow path for require_on_host() when the lock-free seqlock fast
+// path misses. Acquires mtx_ + ScopedSeqWrite to copy `min(active_bytes,
+// cur_b)` bytes D2H into `h_slab` whenever the discrete device mirror is newer
+// than host, and updates residency according to `mode` (or kHostValid on
+// kWriteOverwrite / non-USM read-write).
 void GridDeviceState::require_on_host_slow(target::FieldGroupIndex idx, target::AccessMode mode,
                                            void *h_slab, std::size_t active_bytes, int level) {
   const std::size_t s = slot(idx);
@@ -352,6 +385,11 @@ void GridDeviceState::require_on_host_slow(target::FieldGroupIndex idx, target::
   }
 }
 
+// Evict field group idx's discrete device slab and return the freed byte count
+// (0 when GPU offload is inactive, unified memory is compiled, or no slab is
+// allocated). Under mtx_ + ScopedSeqWrite, flushes dirty device data back to
+// `h_slab` via clamped D2H unless `discard_device` is true, updates residency,
+// clears device metadata, and returns the slab to EnzoDevicePool outside mtx_.
 std::size_t GridDeviceState::evict_to_host(target::FieldGroupIndex idx, void *h_slab,
                                            std::size_t active_bytes, int level,
                                            bool discard_device) {

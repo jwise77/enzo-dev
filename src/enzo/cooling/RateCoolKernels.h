@@ -364,16 +364,16 @@ ENZO_RC_ALWAYS_INLINE Real rc_cloudy_eval_axis(const RateCoolTableView &tv, cons
     return rc_lerp(data[offset], data[offset + 1], cc.get_w<kAxis>());
   } else {
     const Real wk = cc.get_w<kAxis>();
-    std::size_t stride = 1;
-    for (int d = kAxis + 1; d < kRank; ++d) {
-      stride *= static_cast<std::size_t>(tv.cl_dim[d]);
-    }
     Real v0 = Real(0.0);
     if (wk != Real(1.0)) {
       v0 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset, cc);
       if (wk == Real(0.0)) {
         return v0;
       }
+    }
+    std::size_t stride = 1;
+    for (int d = kAxis + 1; d < kRank; ++d) {
+      stride *= static_cast<std::size_t>(tv.cl_dim[d]);
     }
     const Real v1 = rc_cloudy_eval_axis<kRank, kAxis + 1>(tv, data, offset + stride, cc);
     if (wk == Real(1.0)) {
