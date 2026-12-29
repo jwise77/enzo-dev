@@ -2076,7 +2076,7 @@ inline void load_swept_ideal_mhd9(const RkGridDesc &gd, std::size_t cell, int ax
       load_bf(slab, fs, gd.bf_map[eq.iBy], cell),
       load_bf(slab, fs, gd.bf_map[eq.iBz], cell),
   };
-  const Real phi = load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
+  const Real phi = eq.is_mhd_ct ? Real(0.0) : load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
   /* Subtract KE (+ magnetic energy if !dual_energy), floor P, and permute into swept frame. */
   Real eint = Real(0.0);
   if (eq.dual_energy) {
@@ -2129,8 +2129,8 @@ inline MHDSideState build_mhd_ideal_side_reg(const Real prim[9], Real gamma) noe
   return s;
 }
 
-/* Register-only ideal-gas Dedner MHD HLL/HLLD solver (zero [12] stack arrays, 100% SROA). */
-template <int RiemannMode>
+/* Register-only ideal-gas Dedner or CT MHD HLL/HLLD solver (zero [12] stack arrays, 100% SROA). */
+template <int RiemannMode, bool IsMhdCT = false>
 inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
                                        const RkStageParams &sp, Real &fD, Real &fS1, Real &fS2,
                                        Real &fS3, Real &fEtot, Real &fEint, Real &fBx, Real &fBy,
@@ -2138,20 +2138,28 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
   const bool dual_energy = (sp.eq.dual_energy != 0);
   const Real bx_l_orig = priml[5];
   const Real bx_r_orig = primr[5];
-  const Real phi_l_orig = priml[8];
-  const Real phi_r_orig = primr[8];
-  const Real bx_glm = phi_l_orig + Real(0.5) * (phi_r_orig - phi_l_orig) -
-                      Real(0.5) * sp.c_h * (bx_r_orig - bx_l_orig);
-  const Real bn_star = (sp.c_h > Real(0.0)) ? (bx_l_orig + Real(0.5) * (bx_r_orig - bx_l_orig) -
-                                               Real(0.5) / sp.c_h * (phi_r_orig - phi_l_orig))
-                                            : (Real(0.5) * (bx_l_orig + bx_r_orig));
-  const Real phi_glm = bn_star * (sp.c_h * sp.c_h);
+  const Real phi_l_orig = IsMhdCT ? Real(0.0) : priml[8];
+  const Real phi_r_orig = IsMhdCT ? Real(0.0) : primr[8];
+  const Real bx_glm =
+      IsMhdCT ? Real(0.0)
+              : (phi_l_orig + Real(0.5) * (phi_r_orig - phi_l_orig) -
+                 Real(0.5) * sp.c_h * (bx_r_orig - bx_l_orig));
+  const Real bn_star =
+      IsMhdCT ? bx_l_orig
+              : ((sp.c_h > Real(0.0)) ? (bx_l_orig + Real(0.5) * (bx_r_orig - bx_l_orig) -
+                                         Real(0.5) / sp.c_h * (phi_r_orig - phi_l_orig))
+                                      : (Real(0.5) * (bx_l_orig + bx_r_orig)));
+  const Real phi_glm = IsMhdCT ? Real(0.0) : (bn_star * (sp.c_h * sp.c_h));
 
   Real pl_eff[9];
   Real pr_eff[9];
   for (int f = 0; f < 9; ++f) {
     pl_eff[f] = priml[f];
     pr_eff[f] = primr[f];
+  }
+  if constexpr (IsMhdCT) {
+    pl_eff[8] = Real(0.0);
+    pr_eff[8] = Real(0.0);
   }
   if constexpr (RiemannMode != HLL) {
     pl_eff[5] = bn_star;
@@ -2511,7 +2519,7 @@ inline RkReconPair rk_reconstruct_6cell_bf_pair(const Real *slab, std::size_t fs
                                    theta, Real(0.0), Real(0.0));
 }
 
-template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
+template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false, bool IsMhdCT = false>
 inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int base_j, int base_k,
                                          int axis, int f_idx, const RkStageParams &sp,
                                          Real flux_out[kMaxRkCoreEq],
@@ -2593,8 +2601,22 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
         if (wb_active && f == 1) {
           continue;
         }
+        if constexpr (IsMhdCT) {
+          if (f == 5 || f == 8) {
+            continue;
+          }
+        }
         priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
         primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
+      }
+      if constexpr (IsMhdCT) {
+        const Real bn_face = ct::load_staggered_face_bn(
+            gd, axis, base_i, base_j, base_k, f_idx,
+            sp.ct_method == CT_FourthOrder && sp.fallback == 0);
+        priml[5] = bn_face;
+        primr[5] = bn_face;
+        priml[8] = Real(0.0);
+        primr[8] = Real(0.0);
       }
       if (wb_active) {
         r4[0] = q0[0];
@@ -3078,25 +3100,45 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
     if constexpr (IsMHD) {
       const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
-      const RkReconPair b0 = rk_reconstruct_6cell_bf_pair(
-          slab, fs, b_fields[kRkCyclicMap[axis][0]], cs, recon_val, flat_l, flat_r, shock_l,
-          shock_r, theta);
-      const RkReconPair b1 = rk_reconstruct_6cell_bf_pair(
-          slab, fs, b_fields[kRkCyclicMap[axis][1]], cs, recon_val, flat_l, flat_r, shock_l,
-          shock_r, theta);
-      const RkReconPair b2 = rk_reconstruct_6cell_bf_pair(
-          slab, fs, b_fields[kRkCyclicMap[axis][2]], cs, recon_val, flat_l, flat_r, shock_l,
-          shock_r, theta);
-      const RkReconPair phi = rk_reconstruct_6cell_bf_pair(
-          slab, fs, gd.bf_map[eq.iPhi], cs, recon_val, flat_l, flat_r, shock_l, shock_r, theta);
-      priml[5] = b0.l;
-      primr[5] = b0.r;
-      priml[6] = b1.l;
-      primr[6] = b1.r;
-      priml[7] = b2.l;
-      primr[7] = b2.r;
-      priml[8] = phi.l;
-      primr[8] = phi.r;
+      if constexpr (IsMhdCT) {
+        const Real bn_face = ct::load_staggered_face_bn(
+            gd, axis, base_i, base_j, base_k, f_idx,
+            sp.ct_method == CT_FourthOrder && sp.fallback == 0);
+        priml[5] = bn_face;
+        primr[5] = bn_face;
+        const RkReconPair b1 = rk_reconstruct_6cell_bf_pair(
+            slab, fs, b_fields[kRkCyclicMap[axis][1]], cs, recon_val, flat_l, flat_r, shock_l,
+            shock_r, theta);
+        const RkReconPair b2 = rk_reconstruct_6cell_bf_pair(
+            slab, fs, b_fields[kRkCyclicMap[axis][2]], cs, recon_val, flat_l, flat_r, shock_l,
+            shock_r, theta);
+        priml[6] = b1.l;
+        primr[6] = b1.r;
+        priml[7] = b2.l;
+        primr[7] = b2.r;
+        priml[8] = Real(0.0);
+        primr[8] = Real(0.0);
+      } else {
+        const RkReconPair b0 = rk_reconstruct_6cell_bf_pair(
+            slab, fs, b_fields[kRkCyclicMap[axis][0]], cs, recon_val, flat_l, flat_r, shock_l,
+            shock_r, theta);
+        const RkReconPair b1 = rk_reconstruct_6cell_bf_pair(
+            slab, fs, b_fields[kRkCyclicMap[axis][1]], cs, recon_val, flat_l, flat_r, shock_l,
+            shock_r, theta);
+        const RkReconPair b2 = rk_reconstruct_6cell_bf_pair(
+            slab, fs, b_fields[kRkCyclicMap[axis][2]], cs, recon_val, flat_l, flat_r, shock_l,
+            shock_r, theta);
+        const RkReconPair phi = rk_reconstruct_6cell_bf_pair(
+            slab, fs, gd.bf_map[eq.iPhi], cs, recon_val, flat_l, flat_r, shock_l, shock_r, theta);
+        priml[5] = b0.l;
+        primr[5] = b0.r;
+        priml[6] = b1.l;
+        primr[6] = b1.r;
+        priml[7] = b2.l;
+        primr[7] = b2.r;
+        priml[8] = phi.l;
+        primr[8] = phi.r;
+      }
     }
   }
 
@@ -3153,12 +3195,12 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
     return err;
   } else {
-    // Dedner MHD Riemann solve and cyclic axis unpermutation for momentum and B-field fluxes.
+    // Dedner or CT MHD Riemann solve and cyclic axis unpermutation for momentum and B-field fluxes.
     Real fD = Real(0.0), fS1 = Real(0.0), fS2 = Real(0.0), fS3 = Real(0.0);
     Real fEtot = Real(0.0), fEint = Real(0.0);
     Real fBx = Real(0.0), fBy = Real(0.0), fBz = Real(0.0), fPhi = Real(0.0);
-    int err = solve_riemann_mhd_ideal_reg<RiemannMode>(priml, primr, sp, fD, fS1, fS2, fS3, fEtot,
-                                                       fEint, fBx, fBy, fBz, fPhi);
+    int err = solve_riemann_mhd_ideal_reg<RiemannMode, IsMhdCT>(
+        priml, primr, sp, fD, fS1, fS2, fS3, fEtot, fEint, fBx, fBy, fBz, fPhi);
     if constexpr (RiemannMode == HLLD) {
       if (sp.carbuncle_fix != 0 && gd.rank > 1 && sp.fallback == 0) {
         const Real alpha = compute_carbuncle_hll_alpha(gd, base_i, base_j, base_k, axis, f_idx, sp);
@@ -3166,8 +3208,8 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
           Real hD = Real(0.0), hS1 = Real(0.0), hS2 = Real(0.0), hS3 = Real(0.0);
           Real hEtot = Real(0.0), hEint = Real(0.0);
           Real hBx = Real(0.0), hBy = Real(0.0), hBz = Real(0.0), hPhi = Real(0.0);
-          if (solve_riemann_mhd_ideal_reg<HLL>(priml, primr, sp, hD, hS1, hS2, hS3, hEtot, hEint,
-                                               hBx, hBy, hBz, hPhi) != 0) {
+          if (solve_riemann_mhd_ideal_reg<HLL, IsMhdCT>(priml, primr, sp, hD, hS1, hS2, hS3, hEtot,
+                                                        hEint, hBx, hBy, hBz, hPhi) != 0) {
             err = 1;
           }
           const Real oma = Real(1.0) - alpha;
@@ -3180,7 +3222,9 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
           fBx = oma * fBx + alpha * hBx;
           fBy = oma * fBy + alpha * hBy;
           fBz = oma * fBz + alpha * hBz;
-          fPhi = oma * fPhi + alpha * hPhi;
+          if constexpr (!IsMhdCT) {
+            fPhi = oma * fPhi + alpha * hPhi;
+          }
         }
       }
     }
@@ -3217,7 +3261,9 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       flux_out[bm + 1] = fBz;
       flux_out[bm + 2] = fBx;
     }
-    flux_out[bm + 3] = fPhi;
+    if constexpr (!IsMhdCT) {
+      flux_out[bm + 3] = fPhi;
+    }
     return err;
   }
 }

@@ -814,7 +814,7 @@ ENZO_NOINLINE inline void eval_interface_species_flux_outofline(const RkGridDesc
 // (no CR or transverse Laplacian). Writes `kBaseEq` (+ dual energy), out-of-line species/color
 // fluxes, and optional CW84 Lapidus diffusion into SoA `d_flux` (code units); atomically latches
 // `*d_grid_fail_slot = 1` on Riemann failure without aborting inside GPU target regions.
-template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
+template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false, bool IsMhdCT = false>
 inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &sp, int axis,
                                      int f_idx, int t1, int t2, Real *d_flux,
                                      std::int32_t *d_grid_fail_slot) noexcept {
@@ -837,7 +837,7 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
 
   Real core_flux[kMaxRkCoreEq] = {};
   bool force_plm = false;
-  const int err = eval_interface_core_flux_fast<IsMHD, ReconMode, RiemannMode, CharProj>(
+  const int err = eval_interface_core_flux_fast<IsMHD, ReconMode, RiemannMode, CharProj, IsMhdCT>(
       gd, base[0], base[1], base[2], axis, f_idx, sp, core_flux, &force_plm);
   if (err != 0 && d_grid_fail_slot != nullptr) {
 #ifdef _OPENMP
@@ -849,7 +849,7 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
   // Store core fluxes, optional dual energy, passive species, and CW84 Lapidus diffusion.
   const std::size_t fstride = static_cast<std::size_t>(gd.flux_size);
   Real *dst = d_flux + gd.flux_offset + iflux;
-  constexpr int kBaseEq = IsMHD ? 9 : 5;
+  constexpr int kBaseEq = IsMHD ? (IsMhdCT ? 8 : 9) : 5;
   for (int f = 0; f < kBaseEq; ++f) {
     dst[static_cast<std::size_t>(f) * fstride] = core_flux[f];
   }
@@ -3859,6 +3859,41 @@ void launch_gpu_rk_faces_spec(int dev, int ng, int axis, int mode_filter, int st
   }
 }
 
+// Launches specialized synchronous GPU face-flux kernels for staggered CT MHD (`IsMhdCT = true`,
+// always `kFull` mode_filter == 0). Avoids duplicating async `nowait` target instantiations.
+template <int ReconMode, int RiemannMode>
+void launch_gpu_rk_faces_mhd_ct_spec(int dev, int ng, int axis, std::size_t total_fc,
+                                     const RkStageParams *d_sp, const RkGridDesc *d_descs,
+                                     const std::size_t *d_flux_offs, Real *d_flux,
+                                     std::int32_t *d_grid_fail) noexcept {
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_sp, d_descs, d_flux_offs, d_flux, d_grid_fail)
+  for (std::size_t idx = 0; idx < total_fc; ++idx) {
+    const int g = find_segment_rk(d_flux_offs, ng, idx);
+    const RkGridDesc &gd = d_descs[g];
+    if (axis >= gd.rank) {
+      continue;
+    }
+    const std::size_t local = idx - gd.flux_cell_offset;
+    const int fx0 = gd.flux_dims[0];
+    const int fx1 = gd.flux_dims[1];
+    const int fc2 = static_cast<int>(local / static_cast<std::size_t>(fx0 * fx1));
+    const int rem = static_cast<int>(local - static_cast<std::size_t>(fc2) * fx0 * fx1);
+    const int fc1 = rem / fx0;
+    const int fc0 = rem - fc1 * fx0;
+    const int fcoords[3] = {fc0, fc1, fc2};
+    const int t1_a = (axis + 1) % 3;
+    const int t2_a = (axis + 2) % 3;
+    if (fcoords[t1_a] >= gd.active[t1_a] || fcoords[t2_a] >= gd.active[t2_a]) {
+      continue;
+    }
+    const int t1 = gd.start[t1_a] + fcoords[t1_a];
+    const int t2 = gd.start[t2_a] + fcoords[t2_a];
+    compute_one_rk_face_fast<true, ReconMode, RiemannMode, false, true>(
+        gd, *d_sp, axis, fcoords[axis], t1, t2, d_flux, &d_grid_fail[g]);
+  }
+}
+
 /* Dispatches specialized lean GPU face-flux kernels for common ideal-gas paths
    (both async kInteriorOnly and sync kFull/kBoundaryAndUpdate); returns false to
    fall back to the general compute_one_rk_face kernel. */
@@ -3868,13 +3903,61 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
                                   const std::size_t *d_flux_offs, Real *d_flux,
                                   std::int32_t *d_grid_fail, std::uint8_t *dep_tok) noexcept {
   const auto &sp = sess.stage_params;
-  if (sp.is_mhd_ct != 0 || sp.fallback != 0 || sp.cons_plm != 0 || sp.eos_p.eos_type != 0 ||
+  if (sp.fallback != 0 || sp.cons_plm != 0 || sp.eos_p.eos_type != 0 ||
       !(sp.gamma > Real(1.0)) || sp.eq.cr_model != 0) {
     return false;
   }
   const bool use_trans =
       (sp.use_transverse_lap != 0) && (sp.recon == WENO5 || sp.recon == PPM5 || sp.recon == MP5);
   if (use_trans) {
+    return false;
+  }
+  if (sp.is_mhd_ct != 0) {
+    if (mode_filter != 0 || sp.use_char_proj != 0) {
+      return false;
+    }
+    if (sp.riemann == HLL) {
+      if (sp.recon == PLM) {
+        launch_gpu_rk_faces_mhd_ct_spec<PLM, HLL>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                  d_flux_offs, d_flux, d_grid_fail);
+        return true;
+      }
+      if (sp.recon == PPM || sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5 ||
+          sp.recon == MP5) {
+        launch_gpu_rk_faces_mhd_ct_spec<-1, HLL>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                 d_flux_offs, d_flux, d_grid_fail);
+        return true;
+      }
+    } else if (sp.riemann == HLLD) {
+      switch (sp.recon) {
+        case PLM:
+          launch_gpu_rk_faces_mhd_ct_spec<PLM, HLLD>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                     d_flux_offs, d_flux, d_grid_fail);
+          return true;
+        case PPM:
+          launch_gpu_rk_faces_mhd_ct_spec<PPM, HLLD>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                     d_flux_offs, d_flux, d_grid_fail);
+          return true;
+        case WENO3:
+          launch_gpu_rk_faces_mhd_ct_spec<WENO3, HLLD>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                       d_flux_offs, d_flux, d_grid_fail);
+          return true;
+        case WENO5:
+          launch_gpu_rk_faces_mhd_ct_spec<WENO5, HLLD>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                       d_flux_offs, d_flux, d_grid_fail);
+          return true;
+        case PPM5:
+          launch_gpu_rk_faces_mhd_ct_spec<PPM5, HLLD>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                      d_flux_offs, d_flux, d_grid_fail);
+          return true;
+        case MP5:
+          launch_gpu_rk_faces_mhd_ct_spec<MP5, HLLD>(dev, ng, axis, total_fc, d_sp, d_descs,
+                                                     d_flux_offs, d_flux, d_grid_fail);
+          return true;
+        default:
+          return false;
+      }
+    }
     return false;
   }
   if (!sp.eq.is_mhd) {
