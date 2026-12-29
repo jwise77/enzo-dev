@@ -101,6 +101,9 @@ struct ChemicalRegistryConfig {
 // Returns true when Pop III binary neutron star merger tracking is enabled globally.
 bool IsPopIIINSMRegistryActive() noexcept;
 
+// Returns true when the coupled two-size ISM dust solver is enabled globally.
+bool IsCoupledDustRegistryActive() noexcept;
+
 // Canonical single-source enumerator for primary chemical elements, optional Pop III separate
 // elements, and nucleosynthetic source-channel metal tracers across baryon schemas, feedback
 // yield channels, and RankStarChemicalTable particle tags. Deduplicates emitted field_types.
@@ -126,8 +129,9 @@ inline void ForEachChemicalTracerField(const ChemicalRegistryConfig &cfg, int mu
 
   // Emit primary element fields (Z>=3 on grids, Z>=1 on stars) plus Pop III H/C/Fe/yields.
   const bool nsm_on = IsPopIIINSMRegistryActive();
-  const bool elements_active =
-      for_particles || (cfg.follow_stellar_yields != 0) || (multi_metals_flag >= 2) || nsm_on;
+  const bool dust_on = IsCoupledDustRegistryActive();
+  const bool elements_active = for_particles || (cfg.follow_stellar_yields != 0) ||
+                               (multi_metals_flag >= 2) || nsm_on || dust_on;
   if (elements_active) {
     const int min_z = for_particles ? 1 : 3;
     for (int z : cfg.atomic_numbers) {

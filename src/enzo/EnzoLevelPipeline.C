@@ -10,6 +10,7 @@
 #include <omp.h>
 #endif
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -46,6 +47,9 @@
 #include "cooling/RateCoolTypes.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
+#ifdef TRANSFER
+#include "rt/DistributedSourceLET.h"
+#endif
 
 extern int RK2SecondStepBaryonDeposit;
 extern FLOAT RK4BaryonDepositStageWhen;
@@ -55,7 +59,10 @@ int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid,
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
-                                       int RTCoupledSolverIntermediateStep);
+                                       int RTCoupledSolverIntermediateStep,
+                                       Real dt_factor = Real(1.0),
+                                       Real time_offset_frac = Real(0.5));
+int RadiationFieldCalculateRates(FLOAT Time);
 bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
                                    std::vector<std::uint8_t> &skip_star_out);
 bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int level);
@@ -1526,7 +1533,8 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
 // off) batched non-equilibrium chemistry/cooling and Pop III cluster candidate pre-filtering.
 // Records wall timings and distributes cooling cost across local grids by active cell count.
 int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                                           PhysicsBatchState &state_out) {
+                                           PhysicsBatchState &state_out, Real dt_factor,
+                                           Real time_offset_frac) {
   state_out.batched_rate_cool = false;
   state_out.batched_update_particles = false;
   state_out.t_part_sec = 0.0;
@@ -1560,7 +1568,7 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
     if (!phys_grids.empty()) {
       const double t_c0 = ReturnWallTime();
       if (EnzoSolveRateAndCoolEquationsBatch(phys_grids.data(), static_cast<int>(phys_grids.size()),
-                                             FALSE) == FAIL) {
+                                             FALSE, dt_factor, time_offset_frac) == FAIL) {
         return FAIL;
       }
       state_out.t_cool_batch_sec = std::max(0.0, ReturnWallTime() - t_c0);
@@ -1579,6 +1587,218 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
   }
 
   EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, state_out.skip_star_handler);
+  return SUCCESS;
+}
+
+PreStrangBaryonSnapshot::~PreStrangBaryonSnapshot() noexcept {
+  clear();
+}
+
+void PreStrangBaryonSnapshot::clear() noexcept {
+  for (Entry &e : entries) {
+    if (e.d_buf != nullptr) {
+      enzo::device_pool::free_device_slab(e.d_buf, e.d_bytes);
+      e.d_buf = nullptr;
+      e.d_bytes = 0;
+    }
+    e.h_buf.clear();
+  }
+  entries.clear();
+}
+
+// Snapshots all local grids' active BaryonField[0..nbf) state at start of step t_n into out
+// before the leading Strang chemistry half-step mutates BaryonField. Stays device-resident via
+// D2D copy of active nbf*stride*sizeof(Real) bytes (after RequireOnDevice kReadOnly to flush
+// pending device zeros) when kBaryons is device-valid; otherwise captures host arrays. MPI-local.
+void LevelPipeline::SavePreStrangBaryonSnapshot(HierarchyEntry *Grids[], int NumberOfGrids,
+                                                PreStrangBaryonSnapshot &out) {
+  out.clear();
+  out.entries.reserve(static_cast<std::size_t>(NumberOfGrids));
+  const bool on_dev = enzo::target::gpu_active();
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *g = Grids[g1]->GridData;
+    if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+        g->ReturnNumberOfBaryonFields() <= 0) {
+      continue;
+    }
+    PreStrangBaryonSnapshot::Entry e{};
+    e.g = g;
+    e.nbf = g->ReturnNumberOfBaryonFields();
+    e.size = g->GetGridSize();
+    e.stride = g->GetBaryonFieldStride();
+    const int padded_stride = grid::ComputePaddedFieldStride(e.size);
+    bool captured_on_dev = false;
+    if (on_dev && g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
+        e.stride == padded_stride && e.size > 0) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      e.stride = g->GetBaryonFieldStride();
+      const std::size_t active_bytes =
+          static_cast<std::size_t>(e.nbf) * static_cast<std::size_t>(e.stride) * sizeof(Real);
+      if (active_bytes > 0 && g->GetDeviceBaryonSlab() != nullptr &&
+          g->GetDeviceState().device_bytes(enzo::target::FieldGroupIndex::kBaryons) >=
+              active_bytes) {
+        e.d_bytes = active_bytes;
+        e.d_buf = static_cast<Real *>(enzo::device_pool::alloc_device_slab(active_bytes));
+        enzo::device_pool::memcpy_d2d(e.d_buf, g->GetDeviceBaryonSlab(), active_bytes);
+        captured_on_dev = true;
+      }
+    }
+    if (!captured_on_dev) {
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const std::size_t n_elems =
+          static_cast<std::size_t>(e.nbf) * static_cast<std::size_t>(e.size);
+      e.h_buf.resize(n_elems);
+      for (int f = 0; f < e.nbf; ++f) {
+        const Real *src = g->AccessBaryonField(f);
+        if (src != nullptr) {
+          std::memcpy(
+              e.h_buf.data() + static_cast<std::size_t>(f) * static_cast<std::size_t>(e.size), src,
+              static_cast<std::size_t>(e.size) * sizeof(Real));
+        }
+      }
+    }
+    out.entries.push_back(std::move(e));
+  }
+}
+
+// Restores each snapshotted local grid's OldBaryonField[0..nbf) to the pre-Strang t_n state so
+// AMR fine-grid temporal interpolation remains 2nd-order accurate after hydro overwrites
+// OldBaryonField with post-half-step baryons. Uses D2D copy when kOldBaryons matches stride on
+// GPU, else bounded per-field D2H or host memcpy, and releases snap buffers. MPI-local.
+void LevelPipeline::RestorePreStrangOldBaryons(PreStrangBaryonSnapshot &snap) {
+  for (PreStrangBaryonSnapshot::Entry &e : snap.entries) {
+    grid *g = e.g;
+    if (g == nullptr) {
+      continue;
+    }
+    g->EnsureOldBaryonSlab(e.nbf, e.size);
+    if (e.d_buf != nullptr && e.d_bytes > 0) {
+      if (enzo::target::gpu_active() && g->GetOldBaryonFieldStride() == e.stride) {
+        g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+      }
+      if (g->GetOldBaryonFieldStride() == e.stride && g->GetDeviceOldBaryonSlab() != nullptr &&
+          g->GetDeviceState().device_bytes(enzo::target::FieldGroupIndex::kOldBaryons) >=
+              e.d_bytes) {
+        enzo::device_pool::memcpy_d2d(g->GetDeviceOldBaryonSlab(), e.d_buf, e.d_bytes);
+        g->MarkDeviceDirty(enzo::target::FieldGroupIndex::kOldBaryons);
+      } else {
+        g->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+        const std::size_t field_bytes = static_cast<std::size_t>(e.size) * sizeof(Real);
+        for (int f = 0; f < e.nbf; ++f) {
+          Real *dst = g->AccessOldBaryonField(f);
+          if (dst != nullptr) {
+            const Real *d_src =
+                e.d_buf + static_cast<std::size_t>(f) * static_cast<std::size_t>(e.stride);
+            enzo::device_pool::memcpy_d2h(dst, d_src, field_bytes, 0,
+                                          enzo::target::FieldGroupIndex::kOldBaryons);
+          }
+        }
+      }
+    } else if (!e.h_buf.empty()) {
+      g->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+      for (int f = 0; f < e.nbf; ++f) {
+        Real *dst = g->AccessOldBaryonField(f);
+        if (dst != nullptr) {
+          std::memcpy(
+              dst, e.h_buf.data() + static_cast<std::size_t>(f) * static_cast<std::size_t>(e.size),
+              static_cast<std::size_t>(e.size) * sizeof(Real));
+        }
+      }
+    }
+  }
+  snap.clear();
+}
+
+// Executes one outer Strang chemistry/cooling/dust half-step of duration dt_factor*dt_level
+// (code time units) evaluated at Grids[0]->Time + time_offset_frac*dt_level across all grids on
+// the level. Participates collectively in standalone optically thin LET builds across all MPI
+// ranks (including empty ranks), routes native solver through EnzoSolveRateAndCoolEquationsBatch
+// (GPU/CPU) or OpenMP MultiSpeciesHandler fallback, and outputs wall time [s] in t_cool_sec_out.
+int LevelPipeline::RunLevelChemistryHalfStep(HierarchyEntry *Grids[], int NumberOfGrids,
+                                             [[maybe_unused]] int level, Real dt_level,
+                                             Real dt_factor, Real time_offset_frac,
+                                             double &t_cool_sec_out) {
+  t_cool_sec_out = 0.0;
+  if (NumberOfGrids <= 0 || Grids == nullptr) {
+    return SUCCESS;
+  }
+
+  if (RadiativeCooling && !GadgetEquilibriumCooling && RadiationFieldType != 0) {
+    if (RadiationFieldCalculateRates(Grids[0]->GridData->ReturnTime() +
+                                     time_offset_frac * dt_level) == FAIL) {
+      ENZO_FAIL("Error in RadiationFieldCalculateRates (Strang half-step).");
+    }
+  }
+
+  std::vector<grid *> phys_grids;
+  phys_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+  double tot_cool_cells = 0.0;
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    if (Grids[g1]->GridData != nullptr &&
+        Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      phys_grids.push_back(Grids[g1]->GridData);
+      tot_cool_cells += std::max(1.0, static_cast<double>(Grids[g1]->GridData->GetActiveSize()));
+    }
+  }
+
+#ifdef TRANSFER
+  if (enzo::rt::IsStandaloneOpticallyThinActive()) {
+    const FLOAT ot_eval_time = Grids[0]->GridData->ReturnTime() + time_offset_frac * dt_level;
+    enzo::rt::DistributedSourceLET::instance().ensure_built(
+        phys_grids.empty() ? nullptr : phys_grids.data(), static_cast<int>(phys_grids.size()),
+        ot_eval_time);
+    if (!phys_grids.empty()) {
+      if (grid::EvaluateOpticallyThinRadiationBatch(
+              phys_grids.data(), static_cast<int>(phys_grids.size()), ot_eval_time,
+              enzo::rt::DistributedSourceLET::instance().global_source_count()) == FAIL) {
+        ENZO_FAIL("Error in grid::EvaluateOpticallyThinRadiationBatch (Strang half-step).\n");
+      }
+    }
+  }
+#endif
+
+  if (phys_grids.empty()) {
+    return SUCCESS;
+  }
+
+  bool use_grackle_flag = false;
+#ifdef USE_GRACKLE
+  use_grackle_flag = (grackle_data != nullptr && grackle_data->use_grackle == TRUE);
+#endif
+
+  const double t_c0 = ReturnWallTime();
+  if (!use_grackle_flag && MultiSpecies && RadiativeCooling && GadgetEquilibriumCooling == 0 &&
+      ProblemType != 62 &&
+      (enzo::target::gpu_active() ||
+       (!enzo::cooling::ForceLegacyFortranCooling() && MetalCooling != CEN_METAL_COOLING))) {
+    if (EnzoSolveRateAndCoolEquationsBatch(phys_grids.data(), static_cast<int>(phys_grids.size()),
+                                           FALSE, dt_factor, time_offset_frac) == FAIL) {
+      return FAIL;
+    }
+  } else {
+    enzo_omp::ParallelExceptionGuard exc_guard;
+    const int nloc = static_cast<int>(phys_grids.size());
+#ifdef _OPENMP
+    const bool par_loop = !enzo::target::gpu_active() && (nloc > 1);
+#pragma omp parallel for if (par_loop) schedule(dynamic, 1)
+#endif
+    for (int i = 0; i < nloc; ++i) {
+      exc_guard.run([&]() -> int {
+        return phys_grids[static_cast<std::size_t>(i)]->MultiSpeciesHandler(dt_factor,
+                                                                            time_offset_frac);
+      });
+    }
+    if (exc_guard.check_or_rethrow() == FAIL) {
+      return FAIL;
+    }
+  }
+  t_cool_sec_out = std::max(0.0, ReturnWallTime() - t_c0);
+  if (t_cool_sec_out > 0.0 && tot_cool_cells > 0.0) {
+    for (grid *pg : phys_grids) {
+      const double ac = std::max(1.0, static_cast<double>(pg->GetActiveSize()));
+      pg->AddToCost(0, t_cool_sec_out * (ac / tot_cool_cells));
+    }
+  }
   return SUCCESS;
 }
 

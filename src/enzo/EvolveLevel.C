@@ -574,6 +574,31 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
 
+      // Optional 2nd-order Strang splitting: leading chemistry/cooling/dust half-step
+      // before hydro, with coarse-level U(t_n) snapshot for exact AMR temporal interpolation
+      // and ghost-zone synchronization before hydro reconstruction stencils.
+      const bool strang_chem_active = (ChemistryStrangSplit != 0) &&
+                                      (MultiSpecies != 0 || RadiativeCooling != 0) &&
+                                      (GadgetEquilibriumCooling == 0) && (ProblemType != 62);
+      enzo::level::PreStrangBaryonSnapshot pre_strang_snap;
+      double t_lb_strang_lead_cool_sec = 0.0;
+      if (strang_chem_active) {
+        if (level < MaximumRefinementLevel) {
+          enzo::level::LevelPipeline::SavePreStrangBaryonSnapshot(Grids, NumberOfGrids,
+                                                                  pre_strang_snap);
+        }
+        if (enzo::level::LevelPipeline::RunLevelChemistryHalfStep(
+                Grids, NumberOfGrids, level, dtThisLevel[level], Real(0.5), Real(0.25),
+                t_lb_strang_lead_cool_sec) == FAIL) {
+          return FAIL;
+        }
+        if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                  LevelArray[level]) == FAIL) {
+          ENZO_FAIL("Error in SetBoundaryConditions after leading Strang chemistry half-step.");
+        }
+        record_populated_eff_g();
+      }
+
       // Step 4: Unified Euler (1-stage) and Runge-Kutta (RK2 / SSPRK3 / SSPRK54) hydro
       // evolution, including gravity and acceleration BCs on stage 0.
 
@@ -692,6 +717,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }  // end unified hydro/RK stages
       const double t_lb_hydro_sec = t_lb_hydro_accum;
 
+      if (strang_chem_active && level < MaximumRefinementLevel) {
+        enzo::level::LevelPipeline::RestorePreStrangOldBaryons(pre_strang_snap);
+      }
+
       if (MCTracerParams.Enabled) {
         if (enzo::mctp::AdvectLevelMCTracers(LevelArray, MetaData, Exterior, level,
                                              LevelCycleCount[level]) == FAIL) {
@@ -699,13 +728,16 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
 
+      const Real post_chem_dt_factor = strang_chem_active ? Real(0.5) : Real(1.0);
+      const Real post_chem_time_offset = strang_chem_active ? Real(0.75) : Real(0.5);
+
       /* Precompute external radiation rates once on this level before the
          parallel cooling/star-formation loop to avoid concurrent updates to
          global RateData/CoolData tables. */
       if (RadiativeCooling && !GadgetEquilibriumCooling && RadiationFieldType != 0 &&
           NumberOfGrids > 0) {
         if (RadiationFieldCalculateRates(Grids[0]->GridData->ReturnTime() +
-                                         0.5 * dtThisLevel[level]) == FAIL) {
+                                         post_chem_time_offset * dtThisLevel[level]) == FAIL) {
           ENZO_FAIL("Error in RadiationFieldCalculateRates.");
         }
       }
@@ -717,7 +749,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       {
         if (enzo::rt::IsStandaloneOpticallyThinActive() && NumberOfGrids > 0) {
           const FLOAT ot_eval_time =
-              Grids[0]->GridData->ReturnTime() + Real(0.5) * dtThisLevel[level];
+              Grids[0]->GridData->ReturnTime() + post_chem_time_offset * dtThisLevel[level];
           std::vector<grid *> ot_local_grids;
           ot_local_grids.reserve(static_cast<std::size_t>(local_grids));
           for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
@@ -750,10 +782,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         enzo_omp::ScopedProfile prof_phys(enzo_omp::PROF_EL_PHYS_OTHER, level);
 
         enzo::level::PhysicsBatchState phys_batch;
-        loop_status = enzo::level::LevelPipeline::RunLevelPhysicsPreBatch(Grids, NumberOfGrids,
-                                                                          level, phys_batch);
+        loop_status = enzo::level::LevelPipeline::RunLevelPhysicsPreBatch(
+            Grids, NumberOfGrids, level, phys_batch, post_chem_dt_factor, post_chem_time_offset);
         t_lb_phys_part_sec += phys_batch.t_part_sec;
-        t_lb_phys_mesh_sec += phys_batch.t_cool_batch_sec;
+        t_lb_phys_mesh_sec += phys_batch.t_cool_batch_sec + t_lb_strang_lead_cool_sec;
         const bool defer_comoving_to_level = ComovingCoordinates &&
                                              enzo::level::LevelPipeline::DeviceOffloadActive() &&
                                              EOSType == 0;
@@ -851,7 +883,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
             if (!phys_batch.batched_rate_cool) {
               const enzo::lb::WallTimer ms_timer((LoadBalancing == 5 || diag_on) && is_loc_pg);
-              Grids[g1]->GridData->MultiSpeciesHandler();
+              Grids[g1]->GridData->MultiSpeciesHandler(post_chem_dt_factor, post_chem_time_offset);
               const double dt_ms = ms_timer.stop_add(host_cell_phys_sec);
               if (diag_on && is_loc_pg) {
                 diag_cool_s[static_cast<std::size_t>(g1)] += dt_ms;

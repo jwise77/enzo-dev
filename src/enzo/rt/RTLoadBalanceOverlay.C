@@ -60,6 +60,7 @@ extern "C" {
 #include "lb/EnzoTopology.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
+#include "cooling/CoupledDust.h"
 #include "rt/MorayDeviceKernels.h"
 
 extern bool MorayCanComputeTempOnDevice() noexcept;
@@ -244,6 +245,11 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
   if (fuv_ray_active) {
     push_abs(Metallicity);
     push_abs(SNColour);
+    if (enzo::dust::IsCoupledDustEnabled()) {
+      for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+        push_abs(CoupledDustBase + di);
+      }
+    }
   }
 
   // Write-only rate accumulator fields:
@@ -3357,6 +3363,8 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
       out_view.metal = ptr;
     else if (ft == SNColour)
       out_view.sn_colour = ptr;
+    else if (enzo::chem::is_coupled_dust_density(ft))
+      out_view.dust[ft - CoupledDustBase] = ptr;
   }
   if (sec.has_temp_h2_shield) {
     out_view.temp_h2_shield = resolve_abs_ptr(sec.n_abs_fields);
@@ -3467,6 +3475,9 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
   io_dctx.f_de = -1;
   io_dctx.f_metal = -1;
   io_dctx.f_sn_colour = -1;
+  for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+    io_dctx.f_dust[di] = -1;
+  }
   for (int a = 0; a < sec.n_abs_fields; ++a) {
     const int ft = sec.abs_field_types[static_cast<std::size_t>(a)];
     const auto sl = static_cast<std::int16_t>(a);
@@ -3492,6 +3503,8 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
       io_dctx.f_metal = sl;
     else if (ft == SNColour)
       io_dctx.f_sn_colour = sl;
+    else if (enzo::chem::is_coupled_dust_density(ft))
+      io_dctx.f_dust[ft - CoupledDustBase] = sl;
   }
 
   // Bind trailing optional temperature slots immediately after read-only absorbers.

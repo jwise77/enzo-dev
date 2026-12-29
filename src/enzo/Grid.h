@@ -886,11 +886,11 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Handle the selection of cooling and chemistry modules */
 
-  int MultiSpeciesHandler();
+  int MultiSpeciesHandler(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
 
   /* Wrap the grackle chemistry solver. */
 
-  int GrackleWrapper();
+  int GrackleWrapper(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
   static int GrackleWrapperCoupledBatch(grid *const *grids, int ngrids);
 
   /* Handle the selection of shock finding algorithm */
@@ -899,15 +899,16 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Solve the radiative cooling/heating equations  */
 
-  int SolveRadiativeCooling();
+  int SolveRadiativeCooling(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
 
   /* Solve the rate equations. */
 
-  int SolveRateEquations();
+  int SolveRateEquations(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
 
   /* Solve the joint rate and radiative cooling/heating equations  */
 
-  int SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep);
+  int SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep, Real dt_factor = Real(1.0),
+                                Real time_offset_frac = Real(0.5));
 
   /* Compute densities of various species for RadiationFieldUpdate. */
 

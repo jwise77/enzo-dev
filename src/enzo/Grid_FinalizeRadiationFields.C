@@ -195,7 +195,10 @@ inline void finalize_fuv_pe_cell(std::size_t index, const RTFinalizeFUVParams &f
                                  const Real *heii, const Real *heiii, const Real *hm,
                                  const Real *h2i, const Real *h2ii, const Real *de,
                                  const Real *metal, const Real *sn_colour, Real *fuv_rate,
-                                 Real *pe_heating) noexcept {
+                                 Real *pe_heating, const Real *d_c_s = nullptr,
+                                 const Real *d_c_l = nullptr, const Real *d_mg_s = nullptr,
+                                 const Real *d_mg_l = nullptr, const Real *d_fe_s = nullptr,
+                                 const Real *d_fe_l = nullptr) noexcept {
   if (fuv_rate == nullptr) {
     if (pe_heating != nullptr) {
       pe_heating[index] = Real(0.0);
@@ -216,6 +219,21 @@ inline void finalize_fuv_pe_cell(std::size_t index, const RTFinalizeFUVParams &f
   }
   if (sn_colour != nullptr) {
     met += sn_colour[index];
+  }
+  if (fp.pe_ctx.use_live_dust != 0 && d_c_s != nullptr && d_c_l != nullptr && d_mg_s != nullptr &&
+      d_mg_l != nullptr && d_fe_s != nullptr && d_fe_l != nullptr) {
+    pe_heating[index] = enzo::pe::EvaluateCellPEHeatingCodeLiveDust(
+        fp.pe_ctx, g_cgs, /*dx_shield_cm=*/-1.0, rho, (te != nullptr) ? te[index] : Real(0.0),
+        (ge != nullptr) ? ge[index] : Real(0.0), (vx != nullptr) ? vx[index] : Real(0.0),
+        (vy != nullptr) ? vy[index] : Real(0.0), (vz != nullptr) ? vz[index] : Real(0.0),
+        (bx != nullptr) ? bx[index] : Real(0.0), (by != nullptr) ? by[index] : Real(0.0),
+        (bz != nullptr) ? bz[index] : Real(0.0), (hi != nullptr) ? hi[index] : Real(0.0),
+        (hii != nullptr) ? hii[index] : Real(0.0), (hei != nullptr) ? hei[index] : Real(0.0),
+        (heii != nullptr) ? heii[index] : Real(0.0), (heiii != nullptr) ? heiii[index] : Real(0.0),
+        (hm != nullptr) ? hm[index] : Real(0.0), (h2i != nullptr) ? h2i[index] : Real(0.0),
+        (h2ii != nullptr) ? h2ii[index] : Real(0.0), (de != nullptr) ? de[index] : Real(0.0), met,
+        d_c_s[index], d_c_l[index], d_mg_s[index], d_mg_l[index], d_fe_s[index], d_fe_l[index]);
+    return;
   }
   pe_heating[index] = enzo::pe::EvaluateCellPEHeatingCode(
       fp.pe_ctx, g_cgs, /*dx_shield_cm=*/-1.0, rho, (te != nullptr) ? te[index] : Real(0.0),
@@ -252,6 +270,12 @@ RTFinalizeFUVParams build_fuv_finalize_params(Real DensityUnits, Real LengthUnit
       static_cast<double>(CoolData.HydrogenFractionByMass), Gamma, Mu,
       static_cast<std::int32_t>(MultiSpecies), static_cast<std::int32_t>(indiv_p.pe_dust_model),
       DualEnergyFormalism != 0, enzo::eos::is_mhd_active(), enzo::eos::is_zeus_hydro());
+  if (enzo::dust::IsCoupledDustEnabled() &&
+      enzo::dust::GlobalCoupledDustParams().couple_pe_heat != 0) {
+    fp.pe_ctx.use_live_dust = 1U;
+    fp.pe_ctx.dust_derived =
+        enzo::dust::MakeCoupledDustDerived(enzo::dust::GlobalCoupledDustParams());
+  }
 
   double redshift = 0.0;
   if (ComovingCoordinates) {
@@ -300,6 +324,7 @@ struct RTFinalizeGridDesc {
   std::int16_t f_bx = -1, f_by = -1, f_bz = -1;
   std::int16_t f_metal = -1, f_sn_colour = -1;
   std::int16_t f_fuv = -1, f_pe = -1;
+  std::int16_t f_dust[6] = {-1, -1, -1, -1, -1, -1};
   std::int16_t f_kphHI = -1, f_gamma = -1, f_kphHeI = -1, f_kphHeII = -1;
   std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
   std::int32_t max_kph_idx = -1;
@@ -564,6 +589,13 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
             FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields));
         d.f_sn_colour =
             static_cast<std::int16_t>(FindField(SNColour, g->FieldType, g->NumberOfBaryonFields));
+        if (fuv_prm.pe_ctx.use_live_dust != 0) {
+          for (int di = 0; di < 6; ++di) {
+            d.f_dust[di] =
+                static_cast<std::int16_t>(FindField(static_cast<field_type>(CoupledDustBase + di),
+                                                    g->FieldType, g->NumberOfBaryonFields));
+          }
+        }
       }
     }
     sl.active = 1;
@@ -680,7 +712,9 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
                                  sptr(d.f_bx), sptr(d.f_by), sptr(d.f_bz), sptr(d.f_hi),
                                  sptr(d.f_hii), sptr(d.f_hei), sptr(d.f_heii), sptr(d.f_heiii),
                                  sptr(d.f_hm), sptr(d.f_h2i), sptr(d.f_h2ii), sptr(d.f_de),
-                                 sptr(d.f_metal), sptr(d.f_sn_colour), sptr(d.f_fuv), sptr(d.f_pe));
+                                 sptr(d.f_metal), sptr(d.f_sn_colour), sptr(d.f_fuv), sptr(d.f_pe),
+                                 sptr(d.f_dust[0]), sptr(d.f_dust[1]), sptr(d.f_dust[2]),
+                                 sptr(d.f_dust[3]), sptr(d.f_dust[4]), sptr(d.f_dust[5]));
           }
         });
   } else {
@@ -944,6 +978,13 @@ int grid::FinalizeRadiationFields(void) {
           fuv_prm.pe_ctx.is_mhd ? FindField(Bfield3, FieldType, NumberOfBaryonFields) : -1;
       const int f_metal = FindField(Metallicity, FieldType, NumberOfBaryonFields);
       const int f_snc = FindField(SNColour, FieldType, NumberOfBaryonFields);
+      int f_dust[6] = {-1, -1, -1, -1, -1, -1};
+      if (fuv_prm.pe_ctx.use_live_dust != 0) {
+        for (int di = 0; di < 6; ++di) {
+          f_dust[di] = FindField(static_cast<field_type>(CoupledDustBase + di), FieldType,
+                                 NumberOfBaryonFields);
+        }
+      }
 
       // Sweep active cells to combine ray-traced FUV flux with HM2012 background.
       for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -955,7 +996,9 @@ int grid::FinalizeRadiationFields(void) {
                                  hptr(f_vx), hptr(f_vy), hptr(f_vz), hptr(f_bx), hptr(f_by),
                                  hptr(f_bz), hptr(HINum), hptr(HIINum), hptr(HeINum), hptr(HeIINum),
                                  hptr(HeIIINum), hptr(HMNum), hptr(H2INum), hptr(H2IINum),
-                                 hptr(DeNum), hptr(f_metal), hptr(f_snc), hptr(f_fuv), hptr(f_pe));
+                                 hptr(DeNum), hptr(f_metal), hptr(f_snc), hptr(f_fuv), hptr(f_pe),
+                                 hptr(f_dust[0]), hptr(f_dust[1]), hptr(f_dust[2]), hptr(f_dust[3]),
+                                 hptr(f_dust[4]), hptr(f_dust[5]));
           }
         }
       }

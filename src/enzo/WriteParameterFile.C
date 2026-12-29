@@ -20,6 +20,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "EnzoChemicalRegistry.h"
+#include "cooling/CoupledDust.h"
 #include "EnzoHydroConfig.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
@@ -612,6 +613,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("ChemistryRosenbrockMaxSubcycles", ChemistryRosenbrockMaxSubcycles);
     sec.write("ChemistryRosenbrockRTol", ChemistryRosenbrockRTol);
     sec.write("ChemistryRosenbrockATol", ChemistryRosenbrockATol);
+    sec.write("ChemistryStrangSplit", ChemistryStrangSplit);
     sec.write("ThreeBodyRate", ThreeBodyRate);
     sec.write("H2FormationOnDust", H2FormationOnDust);
     sec.write("CloudyCoolingGridFile", CloudyCoolingData.CloudyCoolingGridFile);
@@ -813,6 +815,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
   }
 
   enzo::chem::WriteChemicalRegistryParams(fptr);
+  enzo::dust::WriteCoupledDustParams(fptr);
   enzo::star::WriteIndividualStarParams(fptr);
   enzo::star::WritePopIIINSMParams(fptr);
 

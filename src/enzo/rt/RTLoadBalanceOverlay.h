@@ -66,7 +66,7 @@ namespace enzo::rt {
 // zeroed buffers reduced onto `primary_proc[g]` at the end of `EvolvePhotonsSoADDA`).
 bool IsOverlayLocalTransportGridPtr(const grid *g, int my_proc) noexcept;
 
-inline constexpr std::size_t kMaxTier2SlotCap = 16;
+inline constexpr std::size_t kMaxTier2SlotCap = 24;
 
 struct Tier2HostReplicaView {
   const enzo::Real *density = nullptr;
@@ -74,6 +74,7 @@ struct Tier2HostReplicaView {
   const enzo::Real *de_field = nullptr;
   const enzo::Real *metal = nullptr;
   const enzo::Real *sn_colour = nullptr;
+  const enzo::Real *dust[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   const enzo::Real *temp_h2_shield = nullptr;
   const enzo::Real *temp_compton = nullptr;
   const enzo::Real *temp_h2ii = nullptr;

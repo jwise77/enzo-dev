@@ -72,7 +72,9 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid);
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
-                                       int RTCoupledSolverIntermediateStep);
+                                       int RTCoupledSolverIntermediateStep,
+                                       Real dt_factor = Real(1.0),
+                                       Real time_offset_frac = Real(0.5));
 
 void my_exit(int status) {
   std::exit(static_cast<int>(status));

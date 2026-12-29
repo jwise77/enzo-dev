@@ -989,6 +989,7 @@ EXTERN int ChemistryRosenbrockSwitchIters;
 EXTERN int ChemistryRosenbrockMaxSubcycles;
 EXTERN Real ChemistryRosenbrockRTol;
 EXTERN Real ChemistryRosenbrockATol;
+EXTERN int ChemistryStrangSplit;
 
 //   1 - Adaptive ray tracing transfer
 //   0 - none

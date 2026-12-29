@@ -176,7 +176,7 @@ void EnzoSetGrackleRTIntermediateStep([[maybe_unused]] int step) {
 //   chemistry_data, code_units, and grackle_field_data copies plus atomic error capture keep
 //   z-slab OpenMP execution thread-safe with no exceptions escaping parallel regions.
 //   BaryonField[ctx.rt.gamma] is never mutated; scratch buffers live in enzo::ScratchScope.
-int grid::GrackleWrapper() {
+int grid::GrackleWrapper([[maybe_unused]] Real dt_factor, [[maybe_unused]] Real time_offset_frac) {
 #ifdef USE_GRACKLE
   // Step 1: Skip inactive/non-local grids, select dt_cool, and stage consumed fields.
   if (grackle_data->use_grackle == FALSE)
@@ -192,12 +192,19 @@ int grid::GrackleWrapper() {
   enzo_omp::ScopedProfile prof_grackle(enzo_omp::PROF_GRACKLE, 0);
 
   [[maybe_unused]] const int rt_intermediate = g_grackle_rt_intermediate_step;
-  double dt_cool = dtFixed;
+  double dt_cool = static_cast<double>(dt_factor) * static_cast<double>(dtFixed);
+  Real eval_offset = time_offset_frac * dtFixed;
 #ifdef TRANSFER
-  dt_cool = (rt_intermediate == TRUE) ? dtPhoton : dtFixed;
+  if (rt_intermediate == TRUE) {
+    dt_cool = dtPhoton;
+    eval_offset = Real(0.5) * dtPhoton;
+  }
 #endif
 
-  auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling(Real(dt_cool)));
+  auto ctx_opts = enzo::ctx::PhysicsContextOptions::Cooling(Real(dt_cool));
+  ctx_opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+  ctx_opts.custom_time = Time + eval_offset;
+  auto ctx = this->BuildPhysicsContext(ctx_opts);
   enzo::ScratchScope scratch;
   const int size = ctx.size;
 

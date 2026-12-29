@@ -108,7 +108,7 @@ extern "C" void FORTRAN_NAME(solve_cool)(Real *d, Real *e, Real *ge, Real *u, Re
 //   request host or device residency matching enzo::target::gpu_active() and operate on
 //   BaryonSlab_ with stride BaryonFieldStride_. Legacy Fortran/Gadget paths force host
 //   residency and preserve magnetic energy in TotalEnergy. Scratch allocations use ScratchScope.
-int grid::SolveRadiativeCooling() {
+int grid::SolveRadiativeCooling(Real dt_factor, Real time_offset_frac) {
   // Step 1: Skip non-local, baryon-free, or cooling-disabled grids before rate/context setup.
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -122,7 +122,13 @@ int grid::SolveRadiativeCooling() {
 
   this->DebugCheck("SolveRadiativeCooling");
 
-  auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
+  Real dtCool = dt_factor * dtFixed;
+  Real evalOffset = time_offset_frac * dtFixed;
+
+  auto ctx_opts = enzo::ctx::PhysicsContextOptions::Cooling(dtCool);
+  ctx_opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+  ctx_opts.custom_time = Time + evalOffset;
+  auto ctx = this->BuildPhysicsContext(ctx_opts);
   enzo::ScratchScope scratch;
   const int size = ctx.size;
 
@@ -146,7 +152,7 @@ int grid::SolveRadiativeCooling() {
      variety of cooling within the subroutines. */
 
   if (!GadgetEquilibriumCooling) {
-    if (RadiationFieldCalculateRates(Time + 0.5 * dtFixed) == FAIL) {
+    if (RadiationFieldCalculateRates(Time + evalOffset) == FAIL) {
       ENZO_FAIL("Error in RadiationFieldCalculateRates.");
     }
   }
@@ -211,7 +217,7 @@ int grid::SolveRadiativeCooling() {
 
       // Pack scalar physics/unit parameters and dispatch on host or device slab.
       const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
-          GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
+          GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool,
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
           ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, MultiSpecies,
           MetalFieldPresent, MetalCooling, H2FormationOnDust, DualEnergyFormalism,
@@ -242,7 +248,7 @@ int grid::SolveRadiativeCooling() {
         &ComovingCoordinates, &HydroMethod, &PhotoelectricHeating, &DualEnergyFormalism,
         &MultiSpecies, &MetalFieldPresent, &MetalCooling, &H2FormationOnDust, &GridRank,
         GridStartIndex, GridStartIndex + 1, GridStartIndex + 2, GridEndIndex, GridEndIndex + 1,
-        GridEndIndex + 2, &CoolData.ih2co, &CoolData.ipiht, &dtFixed, &afloat,
+        GridEndIndex + 2, &CoolData.ih2co, &CoolData.ipiht, &dtCool, &afloat,
         &RadiationFieldRedshift, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
         &ctx.units.TemperatureUnits, &ctx.units.LengthUnits, &ctx.units.aUnits,
         &ctx.units.DensityUnits, &ctx.units.TimeUnits, &DualEnergyFormalismEta1,
@@ -287,7 +293,7 @@ int grid::SolveRadiativeCooling() {
         density, totalenergy, gasenergy, velocity1, velocity2, velocity3, GridDimension,
         GridDimension + 1, GridDimension + 2, &ComovingCoordinates, &HydroMethod,
         &DualEnergyFormalism, &GridRank, GridStartIndex, GridStartIndex + 1, GridStartIndex + 2,
-        GridEndIndex, GridEndIndex + 1, GridEndIndex + 2, &dtFixed, &afloat,
+        GridEndIndex, GridEndIndex + 1, GridEndIndex + 2, &dtCool, &afloat,
         &CoolData.HydrogenFractionByMass, &ctx.units.TemperatureUnits, &ctx.units.LengthUnits,
         &ctx.units.aUnits, &ctx.units.DensityUnits, &ctx.units.TimeUnits, &Gamma);
 
@@ -326,7 +332,7 @@ int grid::SolveRadiativeCooling() {
 
       // Pack scalar physics/unit parameters and dispatch on host or device slab.
       const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
-          GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
+          GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool,
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
           ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, 0, 0, 0, 0,
           DualEnergyFormalism, static_cast<int>(HydroMethod), enzo::hydro::is_mhd(HydroMethod), 0,
@@ -351,7 +357,7 @@ int grid::SolveRadiativeCooling() {
         GridDimension + 1, GridDimension + 2, &CoolData.NumberOfTemperatureBins,
         &ComovingCoordinates, &HydroMethod, &RadiativeCoolingModel, &DualEnergyFormalism, &GridRank,
         &PhotoelectricHeating, GridStartIndex, GridStartIndex + 1, GridStartIndex + 2, GridEndIndex,
-        GridEndIndex + 1, GridEndIndex + 2, &dtFixed, &afloat, &CoolData.TemperatureStart,
+        GridEndIndex + 1, GridEndIndex + 2, &dtCool, &afloat, &CoolData.TemperatureStart,
         &CoolData.TemperatureEnd, &CoolData.HydrogenFractionByMass, &ctx.units.TemperatureUnits,
         &ctx.units.LengthUnits, &ctx.units.DensityUnits, &ctx.units.TimeUnits,
         &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &Gamma, CoolData.EquilibriumRate,
