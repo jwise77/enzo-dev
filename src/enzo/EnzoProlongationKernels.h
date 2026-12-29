@@ -14,15 +14,20 @@
 #ifndef ENZO_PROLONGATION_KERNELS_H_
 #define ENZO_PROLONGATION_KERNELS_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 
-#include "EnzoEOS.h"
 #include "EnzoExec.h"
+#include "macros_and_parameters.h"
+#else
+#include "EnzoGraphDeviceStd.h"
+#endif
+
+#include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
-#include "macros_and_parameters.h"
 
 namespace enzo::prolong {
 
@@ -43,6 +48,7 @@ struct ProlongFieldMeta {
   std::uint8_t posflag = 0;
 };
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Classifies a baryon field's prolongation scheme from debug/field flags and
 // hydro method (`SecondOrderB` with `sob_flag == 2` maps to `SecondOrderA`;
 // ZEUS switches between `SecondOrderA` and `SecondOrderC` via `sob_flag`).
@@ -64,18 +70,29 @@ inline ProlongMethod classify_prolong_method(bool is_debug, bool no_interp, bool
   }
   return ProlongMethod::NGP;
 }
+#endif
 
 // Begin target-offloadable scalar-only prolongation kernels (maxLOCAL = 0).
 ENZO_BEGIN_DECLARE_TARGET
 
+#if defined(__clang__) || defined(__GNUC__)
+#define ENZO_PROLONG_ALWAYS_INLINE [[gnu::always_inline]] ENZO_HD inline
+#else
+#define ENZO_PROLONG_ALWAYS_INLINE ENZO_HD inline
+#endif
+
 // Branchless value-returning core of monotonic SecondOrderA 3D slope limiting
 // from the 8 cell-corner averages (w000..w111) and cell-centered mean `fbar`.
 // Returns 0 on success, 1 on NaN `fbar`, or 2 on NaN slope sum.
-inline int compute_second_order_a_slopes_from_corners_val(Real fbar, Real w000, Real w100,
-                                                          Real w010, Real w110, Real w001,
-                                                          Real w101, Real w011, Real w111,
-                                                          Real tiny_val, Real eps_denom, Real &fx,
-                                                          Real &fy, Real &fz) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE int compute_second_order_a_slopes_from_corners_val(Real fbar, Real w000,
+                                                                              Real w100, Real w010,
+                                                                              Real w110, Real w001,
+                                                                              Real w101, Real w011,
+                                                                              Real w111,
+                                                                              Real tiny_val,
+                                                                              Real eps_denom,
+                                                                              Real &fx, Real &fy,
+                                                                              Real &fz) noexcept {
   Real delf0 = enzo::min(enzo::abs(fbar - w000), enzo::abs(fbar - w111)) *
                ((fbar - w000 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
   if ((w111 - fbar) * (fbar - w000) <= Real(0.0)) {
@@ -161,24 +178,36 @@ inline int compute_second_order_a_slopes_from_corners_val(Real fbar, Real w000, 
 // only (`maxLOCAL = 0`). Inputs/outputs are in field units (specific or conserved
 // depending on caller). Latches device error 1 (NaN `fbar`) or 2 (NaN slope sum)
 // into `d_err` if non-null. Safe for host and target-offloaded execution.
-inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Real w100, Real w010,
-                                                       Real w110, Real w001, Real w101, Real w011,
-                                                       Real w111, Real tiny_val, Real eps_denom,
-                                                       std::int32_t *d_err, Real &fx, Real &fy,
-                                                       Real &fz) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE void compute_second_order_a_slopes_from_corners(
+    Real fbar, Real w000, Real w100, Real w010, Real w110, Real w001, Real w101, Real w011,
+    Real w111, Real tiny_val, Real eps_denom, std::int32_t *d_err, Real &fx, Real &fy,
+    Real &fz) noexcept {
   const int err = compute_second_order_a_slopes_from_corners_val(
       fbar, w000, w100, w010, w110, w001, w101, w011, w111, tiny_val, eps_denom, fx, fy, fz);
   if (err != 0) {
+#if defined(ENZO_GPU_GRAPH_DEVICE)
+    if (d_err != nullptr) {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+      atomic_store_explicit(reinterpret_cast<volatile atomic_int *>(d_err), err,
+                            memory_order_relaxed);
+#elif defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+      atomicExch(d_err, err);
+#else
+      *d_err = err;
+#endif
+    }
+#else
     enzo::exec::latch_device_error(d_err, err);
+#endif
   }
 }
 
 // Computes the 8 cell-corner averages and monotonic SecondOrderA slopes from a
 // 3x3x3 parent stencil loaded via `loader(px, py, pz)`.
 template <typename ParentLoaderT>
-inline void compute_second_order_a_slopes_3d(ParentLoaderT &&load_p, int pi, int pj, int pk,
-                                             Real tiny_val, Real eps_denom, std::int32_t *d_err,
-                                             Real &fbar, Real &fx, Real &fy, Real &fz) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE void compute_second_order_a_slopes_3d(
+    ParentLoaderT &&load_p, int pi, int pj, int pk, Real tiny_val, Real eps_denom,
+    std::int32_t *d_err, Real &fbar, Real &fx, Real &fy, Real &fz) noexcept {
   const Real p000 = load_p(pi - 1, pj - 1, pk - 1);
   const Real p100 = load_p(pi, pj - 1, pk - 1);
   const Real p200 = load_p(pi + 1, pj - 1, pk - 1);
@@ -284,10 +313,12 @@ inline Real prolong_potential_cell_3d(const Real *src, int sdim0, int sdim1, int
 
 // Reconstructs TotalEnergy from GasEnergy + KE (+ ME for MHD_RK) in a single
 // slab cell `cell_idx` under DualEnergyFormalism.
-inline void restore_def_total_energy_cell(Real *slab, std::size_t stride, std::size_t cell_idx,
-                                          int dens_f, int ge_f, int te_f, int v1_f, int v2_f,
-                                          int v3_f, int b1_f, int b2_f, int b3_f,
-                                          bool use_mhd_rk) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE void restore_def_total_energy_cell(Real *slab, std::size_t stride,
+                                                              std::size_t cell_idx, int dens_f,
+                                                              int ge_f, int te_f, int v1_f,
+                                                              int v2_f, int v3_f, int b1_f,
+                                                              int b2_f, int b3_f,
+                                                              bool use_mhd_rk) noexcept {
   const Real rho = slab[static_cast<std::size_t>(dens_f) * stride + cell_idx];
   const Real ge = slab[static_cast<std::size_t>(ge_f) * stride + cell_idx];
   const Real vx = slab[static_cast<std::size_t>(v1_f) * stride + cell_idx];
@@ -299,6 +330,8 @@ inline void restore_def_total_energy_cell(Real *slab, std::size_t stride, std::s
   slab[static_cast<std::size_t>(te_f) * stride + cell_idx] =
       enzo::eos::restore_total_energy(ge, rho, vx, vy, vz, bx, by, bz, 3, use_mhd_rk);
 }
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 
 // Computes the center value `q_bar` and [q_min, q_max] range of an intensive
 // (specific) parent quantity over the 3^rank stencil centered at `(pi, pj, pk)`.
@@ -793,14 +826,16 @@ inline constexpr bool is_positive_baryon_field_type(int ft) noexcept {
       return false;
   }
 }
+#endif
 
 // Evaluates coarse-grid parent cell value at subcycle fraction theta = coef2 = 1 - coef1 using
 // continuous RK dense-output cubic Hermite interpolation with smoothness-aware Fritsch-Carlson
 // (1980) monotonicity limiting. Preserves true O(dt_c^4) accuracy through smooth temporal extrema
 // while preventing undershoots/overshoots across stiff post-step cooling/SN jumps and shocks.
 // Falls back bit-identically to linear `coef1 * q_old + coef2 * q_new` when !has_slopes.
-inline Real eval_temporal_parent_cell(Real q_old, Real q_new, Real s0, Real s1, bool has_slopes,
-                                      Real coef1, Real coef2, bool is_pos_field) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE Real eval_temporal_parent_cell(Real q_old, Real q_new, Real s0, Real s1,
+                                                          bool has_slopes, Real coef1, Real coef2,
+                                                          bool is_pos_field) noexcept {
   const Real q_lin = coef1 * q_old + coef2 * q_new;
   if (!has_slopes || coef1 <= Real(0.0) || coef2 <= Real(0.0) || !enzo::is_finite_bits(s0) ||
       !enzo::is_finite_bits(s1) || !enzo::is_finite_bits(q_old) || !enzo::is_finite_bits(q_new)) {
@@ -851,6 +886,8 @@ inline Real eval_temporal_parent_cell(Real q_old, Real q_new, Real s0, Real s1, 
 }
 
 ENZO_END_DECLARE_TARGET
+
+#undef ENZO_PROLONG_ALWAYS_INLINE
 
 }  // namespace enzo::prolong
 

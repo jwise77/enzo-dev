@@ -1,0 +1,97 @@
+/***********************************************************************
+/
+/  SHARED GPU GRAPH KERNEL WRAPPERS FOR AMR PARENT BOUNDARY PROLONGATION
+/
+/  PURPOSE:
+/    Thin vendor-neutral GPU entry points calling single-source helpers
+/    from `graph/SbcDeviceKernels.h`.
+/    Included by:
+/      - `EnzoGraphKernels_SBC.clcpp` (Intel Level Zero SPIR-V)
+/      - `EnzoGraphKernels_SBC.cu`    (NVIDIA CUDA / AMD HIP)
+/
+************************************************************************/
+
+#ifndef ENZO_GRAPH_KERNELS_SBC_IMPL_H_
+#define ENZO_GRAPH_KERNELS_SBC_IMPL_H_
+
+#include "graph/EnzoGraphKernelCompat.h"
+#include "graph/SbcDeviceKernels.h"
+
+namespace enzo::sbc::graph_detail {
+
+ENZO_HD inline std::int32_t find_sub_idx(const std::int32_t *d_toffs, std::int32_t nb,
+                                         std::int32_t tile_id) noexcept {
+  std::int32_t lo = 0;
+  std::int32_t hi = nb;
+  while (lo + 1 < hi) {
+    const std::int32_t mid = lo + ((hi - lo) >> 1);
+    if (d_toffs[mid] <= tile_id) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+}  // namespace enzo::sbc::graph_detail
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(128, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_sbc_prolong_r2_new(ENZO_GRAPH_CPTR(enzo::sbc::InterpSubDesc) d_subs,
+                                               ENZO_GRAPH_CPTR(enzo::sbc::InterpFieldMeta) d_metas,
+                                               ENZO_GRAPH_CPTR(std::int32_t) d_toffs_f,
+                                               ENZO_GRAPH_PTR(std::int32_t) d_err, std::int32_t nb,
+                                               std::int32_t ntiles_f, enzo::Real tiny_val,
+                                               enzo::Real eps_denom) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles_f) {
+    return;
+  }
+  const std::int32_t sub_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs_f, nb, tile_id);
+  const std::int32_t lin =
+      (tile_id - d_toffs_f[sub_idx]) * 128 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::sbc::prolong_r2_soa_field_shell_item<true>(d_subs, d_metas, d_err, tiny_val, eps_denom,
+                                                   sub_idx, lin);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(128, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_sbc_prolong_r2_interp(
+    ENZO_GRAPH_CPTR(enzo::sbc::InterpSubDesc) d_subs,
+    ENZO_GRAPH_CPTR(enzo::sbc::InterpFieldMeta) d_metas, ENZO_GRAPH_CPTR(std::int32_t) d_toffs_f,
+    ENZO_GRAPH_PTR(std::int32_t) d_err, ENZO_GRAPH_CPTR(enzo::Real) d_ov_coefs, std::int32_t nb,
+    std::int32_t ntiles_f, enzo::Real tiny_val, enzo::Real eps_denom) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles_f) {
+    return;
+  }
+  const std::int32_t sub_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs_f, nb, tile_id);
+  const std::int32_t lin =
+      (tile_id - d_toffs_f[sub_idx]) * 128 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const enzo::Real ov_c1 = d_ov_coefs[0];
+  const enzo::Real ov_c2 = d_ov_coefs[1];
+  enzo::sbc::prolong_r2_soa_field_shell_item<false, false>(d_subs, d_metas, d_err, tiny_val,
+                                                           eps_denom, sub_idx, lin, true, ov_c1,
+                                                           ov_c2);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_sbc_restore_de(ENZO_GRAPH_CPTR(enzo::sbc::InterpSubDesc) d_subs,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t nb,
+                                           std::int32_t ntiles_de) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles_de) {
+    return;
+  }
+  const std::int32_t sub_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, nb, tile_id);
+  const std::int32_t sh =
+      (tile_id - d_toffs[sub_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::sbc::sbc_restore_de_shell_item(d_subs, sub_idx, sh);
+}
+
+#endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_
