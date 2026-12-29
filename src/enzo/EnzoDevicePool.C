@@ -2900,6 +2900,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     d_ptr = omp_target_alloc(bin, dev);
   }
   if (d_ptr == nullptr) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     evict_registered_vram_caches();
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
@@ -3991,6 +3994,9 @@ void evict_registered_vram_caches() noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   std::vector<void (*)() noexcept> cbs;
   {
     std::lock_guard<std::mutex> lock(reg.mtx);
@@ -4024,6 +4030,9 @@ void evict_registered_vram_caches_from_level(int min_level) noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   std::vector<void (*)(int) noexcept> cbs;
   {
     std::lock_guard<std::mutex> lock(reg.mtx);
@@ -4166,6 +4175,9 @@ void MappedDeviceErrorFlag::ensure(int cur_dev) {
 }
 
 void MappedDeviceErrorFlag::release() noexcept {
+  if (pin_count > 0) {
+    return;
+  }
   if (d_ptr == nullptr && h_ptr == nullptr) {
     dev = -1;
     zero_copy = false;

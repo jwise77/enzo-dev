@@ -383,6 +383,7 @@ struct LevelRhsSlabCache {
   void *d_slab = nullptr;
   std::size_t bytes = 0;
   int dev = -1;
+  bool in_use = false;
 };
 
 LevelRhsSlabCache g_level_rhs_cache[MAX_DEPTH_OF_HIERARCHY];
@@ -391,6 +392,9 @@ bool g_level_rhs_evictor_registered = false;
 void evict_level_rhs_slab_cache_from_level(int min_level) noexcept {
   const int start_l = std::max(0, min_level);
   for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (g_level_rhs_cache[l].in_use) {
+      continue;
+    }
     if (g_level_rhs_cache[l].d_slab != nullptr) {
       enzo::device_pool::free_device_slab(g_level_rhs_cache[l].d_slab, g_level_rhs_cache[l].bytes);
       g_level_rhs_cache[l].d_slab = nullptr;
@@ -507,6 +511,7 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
         (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
          total_slab_bytes <= rhs_cache_budget);
     std::uint8_t *d_slab_raw = nullptr;
+    enzo::device_pool::ScopedCacheSlotPin rhs_cache_pin;
     if (use_cached_rhs_slab) {
       ensure_level_rhs_evictor_registered();
       const int dev = enzo::target::target_device();
@@ -522,6 +527,7 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
         rc.bytes = total_slab_bytes;
         rc.dev = dev;
       }
+      rhs_cache_pin.pin(rc.in_use);
       d_slab_raw = static_cast<std::uint8_t *>(rc.d_slab);
     } else {
       d_slab_raw =

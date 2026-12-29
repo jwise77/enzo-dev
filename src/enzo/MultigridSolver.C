@@ -888,6 +888,7 @@ constexpr int kPersistentMGLightTPB = 1024;
 // descriptors, and pyramid workspace across substeps within the same RebuildHierarchy epoch.
 struct PersistentMGLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int num_patches = 0;
   int max_iter = 0;
@@ -973,6 +974,9 @@ void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
   const int start_l = std::max(0, min_level);
   for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     PersistentMGLevelCache &c = g_mg_level_cache[l];
+    if (c.in_use) {
+      continue;
+    }
     if (c.d_slab != nullptr) {
       enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
       c.d_slab = nullptr;
@@ -1056,6 +1060,8 @@ bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cac
   if (!hit) {
     return false;
   }
+  enzo::device_pool::ScopedCacheSlotPin mg_slot_pin(c.in_use);
+  enzo::device_pool::MappedDeviceErrorFlag::ScopedPin mg_err_pin(g_mg_unconv_flag);
 
   Real rhs_scale_mult = Real(1.0);
   if (h_rhs_scales != nullptr && num_patches > 0) {
@@ -1762,9 +1768,11 @@ int MultigridSolverPersistentDevice(
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
+  enzo::device_pool::MappedDeviceErrorFlag::ScopedPin mg_err_pin;
   if (d_cached_meta != nullptr || use_persistent_schwarz) {
     ensure_persistent_mg_cache_hooks_registered();
     g_mg_unconv_flag.ensure(dev);
+    mg_err_pin.pin(g_mg_unconv_flag);
     if (g_mg_unconv_flag.is_zero_copy()) {
       if (g_mg_unconv_flag.read_and_clear() != 0) {
         ENZO_VFAIL(

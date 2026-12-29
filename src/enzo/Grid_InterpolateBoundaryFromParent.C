@@ -1564,6 +1564,7 @@ struct SbcParentLevelCache {
   int count = 0;
   int nbf = 0;
   bool any_de = false;
+  bool in_use = false;
   std::int32_t ntiles_f = 0;
   std::int32_t ntiles_de = 0;
   int calls_since_err_check = 0;
@@ -1701,6 +1702,9 @@ void flush_all_sbc_parent_deferred_errors() {
 void evict_sbc_parent_vram_cache_from_level(int min_level) noexcept {
   for (int k = 0; k < kSbcParentCacheSlots; ++k) {
     SbcParentLevelCache &c = g_sbc_parent_cache[k];
+    if (c.in_use) {
+      continue;
+    }
     if (c.level >= min_level || c.level < 0) {
       destroy_sbc_slot_graphs(c);
       if (c.d_meta != nullptr) {
@@ -1823,6 +1827,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
       ensure_sbc_parent_cache_hooks_registered();
       const int dev = enzo::target::target_device();
       g_sbc_err_flag.ensure(dev);
+      enzo::device_pool::MappedDeviceErrorFlag::ScopedPin sbc_err_pin(g_sbc_err_flag);
       const auto tgt = inputs[0].target;
       grid *const first_ch = inputs[0].child;
       int slot = -1;
@@ -1851,6 +1856,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
         }
       }
       SbcParentLevelCache &c = g_sbc_parent_cache[slot];
+      enzo::device_pool::ScopedCacheSlotPin sbc_slot_pin(c.in_use);
       flush_sbc_parent_deferred_error_slot(c);
       destroy_sbc_slot_graphs(c);
       if (c.d_meta != nullptr) {
@@ -3719,6 +3725,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
   }
   if (cache_hit_slot >= 0) {
     SbcParentLevelCache &c = g_sbc_parent_cache[cache_hit_slot];
+    enzo::device_pool::ScopedCacheSlotPin sbc_slot_pin(c.in_use);
     Real lvl_c1 = Real(0.0), lvl_c2 = Real(1.0);
     const FLOAT t_ch0 = first_child->ReturnTime();
     const FLOAT t_pa0 = first_parent->ReturnTime();
@@ -3793,6 +3800,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     if (hit) {
       c.lru_tick = ++g_sbc_parent_lru_clock;
       g_sbc_err_flag.ensure(dev);
+      enzo::device_pool::MappedDeviceErrorFlag::ScopedPin sbc_err_pin(g_sbc_err_flag);
       c.d_err = g_sbc_err_flag.device_ptr();
       bool used_graph = false;
 #if defined(ENZO_GPU_GRAPHS)

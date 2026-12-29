@@ -2837,6 +2837,7 @@ struct PpmDynamicMetaBuf {
 static PpmDynamicMetaBuf g_ppm_dyn_meta;
 static enzo::device_pool::MappedDeviceErrorFlag g_ppm_err_flag;
 static int g_ppm_err_calls = 0;
+static bool g_ppm_caches_in_use = false;
 static bool g_ppm_cache_hooks_registered = false;
 
 void flush_ppm_deferred_gpu_error() {
@@ -2851,6 +2852,9 @@ void flush_ppm_deferred_gpu_error() {
 }
 
 void evict_ppm_vram_caches_from_level(int min_level) noexcept {
+  if (g_ppm_caches_in_use) {
+    return;
+  }
   for (int si = 0; si < kPpmStaticCacheSlots; ++si) {
     PpmStaticMetaCache &c = g_ppm_static_cache[si];
     if (c.level >= min_level || c.level < 0) {
@@ -2865,6 +2869,9 @@ void evict_ppm_vram_caches_from_level(int min_level) noexcept {
 }
 
 void evict_ppm_vram_caches() noexcept {
+  if (g_ppm_caches_in_use) {
+    return;
+  }
   evict_ppm_vram_caches_from_level(0);
   const bool um = enzo::target::unified_memory_compiled();
   if (g_ppm_dyn_meta.d_buf != nullptr && !um && g_ppm_dyn_meta.d_buf != g_ppm_dyn_meta.h_buf) {
@@ -5175,8 +5182,10 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
   enzo::graph::sync_active_backend_if_dirty();
 #endif
   PpmGpuDeviceContext ctx(s_tiles_cache);
+  enzo::device_pool::ScopedCacheSlotPin ppm_cache_pin(g_ppm_caches_in_use);
   prepare_ppm_gpu_device_context(plan, ixyz, ctx);
   ctx.d_err_flag = get_ppm_sticky_err_device();
+  enzo::device_pool::MappedDeviceErrorFlag::ScopedPin ppm_err_pin(g_ppm_err_flag);
   launch_ppm_gpu_initial_pressure(plan, ctx);
 
   const int max_rank = plan.max_rank;

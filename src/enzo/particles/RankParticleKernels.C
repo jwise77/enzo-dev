@@ -374,6 +374,7 @@ struct DepActiveSrcEntry {
 
 struct DepPartLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int start_grid = 0;
@@ -413,6 +414,9 @@ static bool g_dep_part_evictor_registered = false;
 void evict_dep_part_vram_cache_from_level(int min_level) noexcept {
   for (int si = 0; si < kDepPartCacheSlots; ++si) {
     DepPartLevelCache &c = g_dep_part_cache[si];
+    if (c.in_use) {
+      continue;
+    }
     if (c.level >= min_level || c.level < 0) {
       if (c.d_zero_slab != nullptr) {
         enzo::device_pool::free_device_slab(c.d_zero_slab, c.zero_slab_bytes);
@@ -833,6 +837,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
         }
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin dep_part_pin(c.in_use);
         c.last_use = ++g_dep_part_lru;
         for (int i = 0; i < n_targets; ++i) {
           Grids[StartGrid + i]->GridData->RequireOnDevice(
@@ -1311,6 +1316,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
        store.grid_layout_epoch() == cur_layout_epoch);
   if (store_in_cache) {
     DepPartLevelCache &c = g_dep_part_cache[cache_slot];
+    enzo::device_pool::ScopedCacheSlotPin dep_part_pin(c.in_use);
     if (c.d_zero_slab != nullptr) {
       enzo::device_pool::free_device_slab(c.d_zero_slab, c.zero_slab_bytes);
       c.d_zero_slab = nullptr;

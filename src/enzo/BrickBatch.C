@@ -503,6 +503,7 @@ void launch_local_d2d_device(const HaloCopyBlock *d_blocks, const std::int32_t *
 // caches HaloCopyBlock descriptors and tile offsets across substeps within the same hierarchy epoch.
 struct SiblingHaloLocalCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int ngrids = 0;
@@ -536,6 +537,9 @@ static bool g_sib_halo_evictor_registered = false;
 void evict_sib_halo_vram_cache_from_level(int min_level) noexcept {
   for (int si = 0; si < kSibHaloCacheSlots; ++si) {
     SiblingHaloLocalCache &c = g_sib_halo_cache[si];
+    if (c.in_use) {
+      continue;
+    }
     if (c.level >= min_level || c.level < 0) {
       if (c.d_slab != nullptr) {
         enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -1057,6 +1061,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
         }
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin sib_pin(c.in_use);
         c.last_use = ++g_sib_halo_lru;
 #ifdef TRANSFER
         if (!accel_mode_fast) {

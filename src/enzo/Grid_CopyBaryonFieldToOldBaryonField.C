@@ -370,6 +370,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
 
   struct OldCopyLevelCache {
     bool valid = false;
+    bool in_use = false;
     int dev = -1;
     int level = -1;
     int num_grids = 0;
@@ -397,6 +398,9 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     enzo::device_pool::register_vram_cache_evictor([]() noexcept {
       for (int si = 0; si < kOldCopyCacheSlots; ++si) {
         OldCopyLevelCache &c = s_old_copy_cache[si];
+        if (c.in_use) {
+          continue;
+        }
         if (c.d_slab != nullptr) {
           enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
           c.d_slab = nullptr;
@@ -408,6 +412,9 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
       for (int si = 0; si < kOldCopyCacheSlots; ++si) {
         OldCopyLevelCache &c = s_old_copy_cache[si];
+        if (c.in_use) {
+          continue;
+        }
         if (c.level >= min_level || c.level < 0) {
           if (c.d_slab != nullptr) {
             enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -501,6 +508,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
         }
       }
       if (hit && di == c.n_descs) {
+        enzo::device_pool::ScopedCacheSlotPin old_copy_pin(c.in_use);
         c.last_use = ++s_old_copy_lru;
         for (int gi = 0; gi < num_grids; ++gi) {
           grid *g = grids[gi];

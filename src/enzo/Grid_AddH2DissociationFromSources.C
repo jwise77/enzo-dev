@@ -1130,6 +1130,7 @@ ENZO_END_DECLARE_TARGET
 // across RT substeps within the same hierarchy epoch and cutting H2D from ~5.5 MiB to ~8 KiB/step.
 struct LWGpuGridGeomCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int num_input_grids = 0;
   std::size_t n_gpu_grids = 0;
@@ -1165,6 +1166,9 @@ static bool g_lw_geom_evictor_registered = false;
 
 void evict_lw_geom_vram_cache() noexcept {
   LWGpuGridGeomCache &gc = g_lw_grid_geom_cache;
+  if (gc.in_use) {
+    return;
+  }
   if (gc.d_grids != nullptr) {
     enzo::device_pool::free_device_slab(gc.d_grids, gc.grids_cap_bytes);
     enzo::device_pool::free_device_slab(gc.d_boxes, gc.boxes_cap_bytes);
@@ -2710,8 +2714,10 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       const std::uint8_t *d_ow = nullptr;
       const LWStarDesc *d_unique = nullptr;
       const LETGpuOctreeNode *d_nodes = nullptr;
+      enzo::device_pool::ScopedCacheSlotPin lw_geom_pin;
 
       if (lw_geom_cache_hit) {
+        lw_geom_pin.pin(g_lw_grid_geom_cache.in_use);
         // Defer ~8 KiB octree + unique star table H2D into direct stream async upload!
         const auto s_unique = pack.reserve<LWStarDesc>(h_unique);
         const auto s_nodes = pack.reserve<LETGpuOctreeNode>(h_nodes);
@@ -2764,6 +2770,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
         if (can_pop_geom && lw_budget > 0u && est_bytes <= lw_budget) {
           ensure_lw_geom_evictor_registered();
           LWGpuGridGeomCache &gc = g_lw_grid_geom_cache;
+          lw_geom_pin.pin(gc.in_use);
           const int cur_dev = enzo::target::target_device();
           if (gc.dev != cur_dev || req_n > gc.cap_grids || gc.d_grids == nullptr ||
               gc.d_toffs_x4 == nullptr) {
