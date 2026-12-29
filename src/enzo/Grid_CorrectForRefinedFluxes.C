@@ -52,6 +52,7 @@
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
 #include "EnzoLevelPipeline.h"
+#include "EnzoOpenMP.h"
 #include "EnzoMpiTags.h"
 #include "EnzoTarget.h"
 #include "graph/UfgDeviceKernels.h"
@@ -233,6 +234,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   // Step 1: Ensure device residency for parents, optional potentials, and flux slabs.
   static thread_local std::vector<UfgPotInfo> parent_pots;
   parent_pots.resize(touched_parents.size());
+  const UfgPotInfo *const parent_pots_ptr = parent_pots.data();
   for (std::size_t pi = 0; pi < touched_parents.size(); ++pi) {
     touched_parents[pi]->RequireOnDevice(enzo::target::kBaryons,
                                          enzo::target::AccessMode::kReadWrite);
@@ -479,14 +481,18 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
               bf_dirty = true;
             }
           }
-          bool ct_dirty = false;
-          for (std::size_t k = 0; k < c.h_cell_tasks.size(); ++k) {
+          int ct_dirty_cnt = 0;
+          const std::size_t n_ct_hit = c.h_cell_tasks.size();
+#ifdef _OPENMP
+#pragma omp parallel for if (n_ct_hit >= 512u) schedule(static) reduction(| : ct_dirty_cnt)
+#endif
+          for (std::size_t k = 0; k < n_ct_hit; ++k) {
             UfgCellTask &ct = c.h_cell_tasks[k];
             const UfgPairEntry &pe = pairs[static_cast<std::size_t>(c.cell_pair_idx[k])];
             Real *new_slab = pe.parent->GetDeviceBaryonSlab();
             const Real *new_init = pe.init_flux->FluxDeviceSlab;
             const Real *new_cf = pe.child_flux->FluxDeviceSlab;
-            const UfgPotInfo &pinfo = parent_pots[static_cast<std::size_t>(pe.parent_idx)];
+            const UfgPotInfo &pinfo = parent_pots_ptr[static_cast<std::size_t>(pe.parent_idx)];
             if (ct.d_slab != new_slab || ct.d_init != new_init || ct.d_child_flux != new_cf ||
                 ct.d_pot != pinfo.d_pot || ct.pdim0 != pinfo.pdim[0] || ct.pdim1 != pinfo.pdim[1] ||
                 ct.pdim2 != pinfo.pdim[2] || ct.poff0 != pinfo.poff[0] ||
@@ -501,9 +507,10 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
               ct.poff0 = pinfo.poff[0];
               ct.poff1 = pinfo.poff[1];
               ct.poff2 = pinfo.poff[2];
-              ct_dirty = true;
+              ct_dirty_cnt = 1;
             }
           }
+          const bool ct_dirty = (ct_dirty_cnt != 0);
           auto *base = static_cast<char *>(c.d_slab);
           bool bf_uploaded_async = false;
           bool ct_uploaded_async = false;
@@ -637,8 +644,13 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     h_buckets[b].reserve(pairs.size());
   }
 
-  // Convert each parent-child or parent-SUBling pair into axis-aligned GPU tasks.
-  for (std::size_t pair_i = 0; pair_i < pairs.size(); ++pair_i) {
+  // Convert each parent-child or parent-SUBling pair into axis-aligned GPU tasks
+  // in parallel across host OpenMP threads and merge deterministically in pair order.
+  const std::size_t npairs_s3 = pairs.size();
+  int flux_mismatch_err = 0;
+  auto process_pair = [&](std::size_t pair_i, std::vector<UfgBfTask> &out_bf,
+                          std::vector<int> &out_bf_idx,
+                          std::vector<UfgCellEntry> out_bkt[12]) {
     const UfgPairEntry &pe = pairs[pair_i];
     grid *parent = pe.parent;
     grid *child = pe.child;
@@ -692,7 +704,11 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         for (int j = 0; j < ref_rank; ++j) {
           if (InitialFluxes->LeftFluxStartGlobalIndex[dim][j] != ref_lstart[j] ||
               InitialFluxes->LeftFluxEndGlobalIndex[dim][j] != ref_lend[j]) {
-            ENZO_FAIL("InitialFluxes & RefinedFluxes are different (GPU UFG batch).\n");
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+            flux_mismatch_err = 1;
+            return;
           }
         }
       }
@@ -844,8 +860,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
           bt.gfd1 = gfd[1];
           bt.side = side;
           bt.dArea = dArea;
-          h_bf_tasks.push_back(bt);
-          h_bf_pair_idx.push_back(static_cast<int>(pair_i));
+          out_bf.push_back(bt);
+          out_bf_idx.push_back(static_cast<int>(pair_i));
         };
         if (corr_left_bf) {
           push_bf(0);
@@ -900,7 +916,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
           ct.rz = rz;
           ct.side = side;
           ct.is_subling = is_subling ? 1 : 0;
-          const UfgPotInfo &pinfo = parent_pots[static_cast<std::size_t>(pe.parent_idx)];
+          const UfgPotInfo &pinfo = parent_pots_ptr[static_cast<std::size_t>(pe.parent_idx)];
           ct.d_pot = pinfo.d_pot;
           ct.dim = dim;
           ct.off = Offset;
@@ -916,7 +932,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
           const int sz = Start[2] + ((side == 1 && dim == 2) ? Offset : 0);
           const UfgBox3D box{sx, sx + nx - 1, sy, sy + ny - 1, sz, sz + nz - 1};
           const int b = (is_subling ? 6 : 0) + dim * 2 + side;
-          h_buckets[b].push_back(UfgCellEntry{ct, box, pe.parent_idx, static_cast<int>(pair_i)});
+          out_bkt[b].push_back(UfgCellEntry{ct, box, pe.parent_idx, static_cast<int>(pair_i)});
         };
         if (corr_left_b) {
           push_cell(0);
@@ -926,6 +942,55 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
         }
       }
     }
+  };
+
+#ifdef _OPENMP
+  const int n_ufg_thr = (npairs_s3 >= 128u) ? enzo_omp::max_threads() : 1;
+#else
+  const int n_ufg_thr = 1;
+#endif
+  if (n_ufg_thr <= 1) {
+    for (std::size_t pair_i = 0; pair_i < npairs_s3; ++pair_i) {
+      process_pair(pair_i, h_bf_tasks, h_bf_pair_idx, h_buckets);
+    }
+  } else {
+    struct ThrUfgOut {
+      std::vector<UfgBfTask> bf;
+      std::vector<int> bf_idx;
+      std::vector<UfgCellEntry> bkt[12];
+    };
+    std::vector<ThrUfgOut> t_outs(static_cast<std::size_t>(n_ufg_thr));
+#ifdef _OPENMP
+#pragma omp parallel num_threads(n_ufg_thr)
+#endif
+    {
+#ifdef _OPENMP
+      const int tid = omp_get_thread_num();
+      const int nth = omp_get_num_threads();
+#else
+      const int tid = 0;
+      const int nth = 1;
+#endif
+      const std::size_t beg = (npairs_s3 * static_cast<std::size_t>(tid)) /
+                              static_cast<std::size_t>(nth);
+      const std::size_t end = (npairs_s3 * static_cast<std::size_t>(tid + 1)) /
+                              static_cast<std::size_t>(nth);
+      ThrUfgOut &to = t_outs[static_cast<std::size_t>(tid)];
+      for (std::size_t pair_i = beg; pair_i < end; ++pair_i) {
+        process_pair(pair_i, to.bf, to.bf_idx, to.bkt);
+      }
+    }
+    for (int t = 0; t < n_ufg_thr; ++t) {
+      ThrUfgOut &to = t_outs[static_cast<std::size_t>(t)];
+      h_bf_tasks.insert(h_bf_tasks.end(), to.bf.begin(), to.bf.end());
+      h_bf_pair_idx.insert(h_bf_pair_idx.end(), to.bf_idx.begin(), to.bf_idx.end());
+      for (int b = 0; b < 12; ++b) {
+        h_buckets[b].insert(h_buckets[b].end(), to.bkt[b].begin(), to.bkt[b].end());
+      }
+    }
+  }
+  if (flux_mismatch_err != 0) {
+    ENZO_FAIL("InitialFluxes & RefinedFluxes are different (GPU UFG batch).\n");
   }
 
   // Step 4: Coalesce disjoint 3D target boxes into minimal order-preserving GPU waves.
