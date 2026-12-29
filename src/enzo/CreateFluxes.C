@@ -72,7 +72,10 @@ FluxArenaPool &flux_arena_pool() {
 
 void evict_idle_flux_arena_slabs() noexcept {
   FluxArenaPool &pool = flux_arena_pool();
-  std::lock_guard<std::mutex> lock(pool.mtx);
+  std::unique_lock<std::mutex> lock(pool.mtx, std::try_to_lock);
+  if (!lock.owns_lock()) {
+    return;
+  }
   for (std::size_t i = 0; i < pool.arenas.size(); ++i) {
     LevelFluxArena &a = pool.arenas[i];
     if (!a.in_use && a.dev_slab != nullptr) {
@@ -173,24 +176,30 @@ void *ensure_flux_arena_device_slab(std::size_t slot, std::size_t need_bytes) {
   if (need_reg) {
     enzo::device_pool::register_vram_cache_evictor(&evict_idle_flux_arena_slabs);
   }
-  std::lock_guard<std::mutex> lock(pool.mtx);
+  std::unique_lock<std::mutex> lock(pool.mtx);
   LevelFluxArena &a = pool.arenas[slot];
   if (a.dev_slab == nullptr || a.dev_slab_cap < need_bytes || a.dev_slab_id != cur_dev) {
     // Clear tracked range BEFORE returning old slab to device_pool so recycled pool
     // pointers never alias a stale arena range.
     g_flux_arena_ranges[slot].hi.store(0u, std::memory_order_release);
     g_flux_arena_ranges[slot].lo.store(0u, std::memory_order_release);
-    if (a.dev_slab != nullptr) {
-      enzo::device_pool::free_device_slab(a.dev_slab, a.dev_slab_cap);
-      a.dev_slab = nullptr;
-      a.dev_slab_cap = 0;
-      a.dev_slab_id = -1;
+    void *old_slab = a.dev_slab;
+    const std::size_t old_cap = a.dev_slab_cap;
+    a.dev_slab = nullptr;
+    a.dev_slab_cap = 0;
+    a.dev_slab_id = -1;
+    // Release pool.mtx before device_pool free/alloc so re-entrant VRAM cache eviction
+    // (evict_idle_flux_arena_slabs) can reclaim other idle arenas without self-deadlock.
+    lock.unlock();
+    if (old_slab != nullptr) {
+      enzo::device_pool::free_device_slab(old_slab, old_cap);
     }
     const std::size_t alloc_bytes = align128_flux(need_bytes + need_bytes / 4u);
     void *dptr = enzo::device_pool::alloc_device_slab(alloc_bytes);
     if (dptr == nullptr) {
       return nullptr;
     }
+    lock.lock();
     a.dev_slab = dptr;
     a.dev_slab_cap = alloc_bytes;
     a.dev_slab_id = cur_dev;
