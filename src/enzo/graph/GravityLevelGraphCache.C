@@ -1073,9 +1073,9 @@ int query_mg_graph_min_uses() noexcept {
         return static_cast<int>(v);
       }
     }
-    // Defer cuGraphInstantiate until the 3rd use of a level topology so short-lived L9..L12
-    // rebuilds run direct cuLaunchKernel without 370 us graph build/destroy overhead.
-    return 3;
+    // Default to 1 (immediate Tier A WHILE graph build) so multi-iteration Schwarz solves
+    // run completely inside VRAM with zero per-iteration host-device synchronization.
+    return 1;
   }();
   return min_uses;
 }
