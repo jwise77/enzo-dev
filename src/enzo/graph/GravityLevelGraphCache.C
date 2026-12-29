@@ -370,6 +370,8 @@ struct MgKernelTable {
   KernelHandle light_patches_ind_1024_nowf{};
   KernelHandle pot_shell_copy_ind{};
   KernelHandle schwarz_ctrl_cond_ind{};
+  KernelHandle persistent_schwarz_1024{};
+  KernelHandle persistent_schwarz_1024_nowf{};
   bool loaded = false;
 
   void release() noexcept {
@@ -390,6 +392,8 @@ struct MgKernelTable {
     dk(light_patches_ind_1024_nowf);
     dk(pot_shell_copy_ind);
     dk(schwarz_ctrl_cond_ind);
+    dk(persistent_schwarz_1024);
+    dk(persistent_schwarz_1024_nowf);
     if (mod) {
       backend->unload_module(mod);
       mod = ModuleHandle{};
@@ -422,6 +426,8 @@ struct MgKernelTable {
       (void)be->get_kernel(mod, "enzo_mg_pot_shell_copy_ind", pot_shell_copy_ind);
       (void)be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond_ind", schwarz_ctrl_cond_ind);
     }
+    (void)be->get_kernel(mod, "enzo_mg_persistent_schwarz_1024", persistent_schwarz_1024);
+    (void)be->get_kernel(mod, "enzo_mg_persistent_schwarz_1024_nowf", persistent_schwarz_1024_nowf);
     if (!ok) {
       release();
       return false;
@@ -1721,6 +1727,70 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       }
     }
   }
+  return true;
+#endif
+}
+
+bool try_launch_mg_persistent_schwarz_direct(enzo::grav::MGPersistentCtrl *d_ctrl, int n_persist,
+                                             int outer_launches, int skip_last_shell,
+                                             int light_tpb_stride, Real rhs_scale_mult,
+                                             bool allow_wavefront, bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
+  (void)d_ctrl;
+  (void)n_persist;
+  (void)outer_launches;
+  (void)skip_last_shell;
+  (void)light_tpb_stride;
+  (void)rhs_scale_mult;
+  (void)allow_wavefront;
+  (void)do_sync;
+  return false;
+#else
+  if (!graphs_enabled() || d_ctrl == nullptr || n_persist <= 0 || outer_launches <= 0) {
+    return false;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available()) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  auto &st = mg_cache_state();
+  if (!st.registered_invalidator) {
+    st.registered_invalidator = true;
+    register_cache_invalidator(&invalidate_mg_graph_cache);
+    register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
+    enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
+    enzo_omp::register_profile_reporter(&print_mg_graph_profile);
+  }
+  if (!st.kernels.ensure_loaded(be)) {
+    return false;
+  }
+  const KernelHandle &kern = (!allow_wavefront && st.kernels.persistent_schwarz_1024_nowf)
+                                 ? st.kernels.persistent_schwarz_1024_nowf
+                                 : st.kernels.persistent_schwarz_1024;
+  if (!kern) {
+    return false;
+  }
+  const std::int32_t np_i32 = static_cast<std::int32_t>(n_persist);
+  const std::int32_t ol_i32 = static_cast<std::int32_t>(outer_launches);
+  const std::int32_t sl_i32 = static_cast<std::int32_t>(skip_last_shell);
+  const std::int32_t st_i32 = static_cast<std::int32_t>(light_tpb_stride);
+  const KernelArg args[] = {
+      KernelArg::from(d_ctrl),
+      KernelArg::from(np_i32),
+      KernelArg::from(ol_i32),
+      KernelArg::from(sl_i32),
+      KernelArg::from(st_i32),
+      KernelArg::from(rhs_scale_mult),
+  };
+  if (!be->launch_kernel(kern, Dim3{static_cast<std::uint32_t>(n_persist), 1u, 1u},
+                         Dim3{1024u, 1u, 1u}, 0u, args, 6u)) {
+    return false;
+  }
+  if ((do_sync || !async_pipeline_enabled()) && !be->sync()) {
+    return false;
+  }
+  ++mg_cache_stats().direct_launches;
   return true;
 #endif
 }
