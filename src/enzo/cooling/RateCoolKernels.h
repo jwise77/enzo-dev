@@ -102,7 +102,7 @@ struct CoolStepOut {
 ENZO_BEGIN_DECLARE_TARGET
 
 ENZO_HD inline Real rc_fast_ln(Real x) noexcept {
-#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
     float lg2_val;
     asm("lg2.approx.ftz.f32 %0, %1;" : "=f"(lg2_val) : "f"(static_cast<float>(x)));
@@ -113,7 +113,7 @@ ENZO_HD inline Real rc_fast_ln(Real x) noexcept {
 }
 
 ENZO_HD inline Real rc_fast_exp(Real x) noexcept {
-#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
     float ex2_val;
     const float arg = static_cast<float>(x) * 1.4426950408889634f;
@@ -365,7 +365,7 @@ ENZO_RC_ALWAYS_INLINE CloudyAxisPair rc_cloudy_axis_bisect(Real val, const Real 
 }
 
 ENZO_HD inline Real rc_pow10(Real x) noexcept {
-#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
     float ex2_val;
     const float arg = static_cast<float>(x) * 3.3219280948873623f;
@@ -378,7 +378,7 @@ ENZO_HD inline Real rc_pow10(Real x) noexcept {
 }
 
 ENZO_HD inline Real rc_log10(Real x) noexcept {
-#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
     float lg2_val;
     asm("lg2.approx.ftz.f32 %0, %1;" : "=f"(lg2_val) : "f"(static_cast<float>(x)));
