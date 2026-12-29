@@ -32,6 +32,7 @@
 #include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
+#include "graph/UfgDeviceKernels.h"
 #include "ppm/PpmStageHelpers.h"
 
 class grid;
@@ -271,14 +272,89 @@ struct HfStepBind {
   std::int32_t sbc_sib_nblk = 0;
   std::int32_t sbc_sib_tiles = 0;
 
-  // BoundaryFluxes accumulation (`flux_add`)
+  // BoundaryFluxes accumulation (`flux_add`) and Step-2 BoundaryFluxes clear (`bf_zero`).
   const enzo::pdf::FluxAddDesc *flux_add_descs = nullptr;
   const std::int32_t *flux_add_toffs = nullptr;
   std::int32_t n_flux_add = 0;
   std::int32_t flux_add_tiles = 0;
+  std::int32_t flux_add_in_ufg = 0;
+
+  const enzo::pdf::ZeroSlabDesc *bf_zero_descs = nullptr;
+  const std::size_t *bf_zero_offs = nullptr;
+  std::size_t bf_zero_nslabs = 0;
+  std::size_t bf_zero_total = 0;
+
+  // On-device UFG Flux correction + Solution Projection (multi-level W-cycle Phase 2).
+  const enzo::ufg::FluxCorrectMeta *ufg_meta = nullptr;
+  const enzo::ufg::UfgBfTask *ufg_bft = nullptr;
+  const std::int32_t *ufg_bfo = nullptr;
+  std::int32_t ufg_n_bf = 0;
+  std::int32_t ufg_bf_tiles = 0;
+  const enzo::ufg::UfgCellTask *ufg_ct = nullptr;
+  const std::int32_t *ufg_co = nullptr;
+  std::int32_t ufg_n_waves = 0;
+  std::int32_t ufg_wave_t_beg[12] = {};
+  std::int32_t ufg_wave_t_end[12] = {};
+  std::size_t ufg_wave_off_beg[12] = {};
+  std::int32_t ufg_wave_tiles[12] = {};
+  enzo::ufg::UfgWaveScalarParams ufg_sp{};
+
+  const enzo::ufg::ProjPairDesc *ufg_proj_pairs = nullptr;
+  const enzo::ufg::ProjFieldMeta *ufg_proj_metas = nullptr;
+  const std::int32_t *ufg_proj_nbf_offs = nullptr;
+  const std::int32_t *ufg_proj_cell_offs = nullptr;
+  std::int32_t ufg_proj_nb = 0;
+  std::int32_t ufg_proj_nbf_tiles = 0;
+  std::int32_t ufg_proj_cell_tiles = 0;
 
   Real sbc_tiny = Real(1.0e-20);
   Real sbc_eps = Real(1.0e-35);
+};
+
+inline constexpr int kHfWCycleMaxLevels = 16;
+
+// Device-resident multi-level W-cycle scheduler state driving `[l_top..l_max]` inside ONE
+// Tier A CUDA WHILE graph with on-device Step-2 SBC, full physics step, and UFG Flux+Proj.
+struct HfWCycleState {
+  std::int32_t l_top = 0;
+  std::int32_t l_max = 0;
+  std::int32_t cur_lvl = 0;
+  std::int32_t phase = 1;  // 0 = ENTER_SBC, 1 = PRE_STEP, 2 = POST_UFG
+  std::int32_t top_steps_done = 0;
+  std::int32_t max_top_steps = 4;
+  std::int32_t total_ticks = 0;
+  std::int32_t max_ticks = 256;
+  std::uint32_t bailout_mask = 0u;
+  std::int32_t bailout_level = -1;
+
+  Coord top_parent_time = Coord(0.0);
+  Coord top_parent_old_time = Coord(0.0);
+  Coord photon_time = Coord(1.0e20);
+  Coord stop_time = Coord(1.0e20);
+  std::int32_t rt_enabled = 0;
+
+  Coord t_cur[kHfWCycleMaxLevels] = {};
+  Coord old_time[kHfWCycleMaxLevels] = {};
+  Coord dt_so_far[kHfWCycleMaxLevels] = {};
+  Coord dt_parent[kHfWCycleMaxLevels] = {};
+  Real dt_last[kHfWCycleMaxLevels] = {};
+  std::int32_t level_cycle_count[kHfWCycleMaxLevels] = {};
+  std::int32_t steps_since_rebuild[kHfWCycleMaxLevels] = {};
+  std::int32_t rebuild_skip[kHfWCycleMaxLevels] = {};
+  std::int32_t subcycles_done[kHfWCycleMaxLevels] = {};
+
+  // Fixed-address active slots bound into SharedHfWCycleGraph nodes.
+  HfLeafLiveState *d_active_live = nullptr;
+  HfStepBind *d_active_bind = nullptr;
+  enzo::grav::MgGraphLiveBind *d_active_mg_bind = nullptr;
+  enzo::ppm::PpmGraphLiveBind *d_active_ppm_bind = nullptr;
+  enzo::cooling::HfCoolBind *d_active_cool_bind = nullptr;
+
+  // Per-level read-only templates in VRAM (indexed by AMR level `0..kHfWCycleMaxLevels-1`).
+  const HfLeafLiveState *d_lvl_live[kHfWCycleMaxLevels] = {};
+  const HfStepBind *d_lvl_bind[kHfWCycleMaxLevels] = {};
+  const enzo::grav::MgGraphLiveBind *d_lvl_mg_bind[kHfWCycleMaxLevels] = {};
+  const enzo::cooling::HfCoolBind *d_lvl_cool_bind[kHfWCycleMaxLevels] = {};
 };
 
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
@@ -440,6 +516,37 @@ struct StarFilterCacheSnap {
   std::int32_t nb = 0;
 };
 
+struct UfgFluxCacheSnap {
+  bool valid = false;
+  const enzo::ufg::FluxCorrectMeta *d_meta = nullptr;
+  const std::int32_t *d_bfo = nullptr;
+  const std::int32_t *d_co = nullptr;
+  std::int32_t total_bf_tiles = 0;
+  std::int64_t total_cell_tiles = 0;
+  std::vector<grid *> pair_parents;
+  std::vector<grid *> pair_children;
+  std::vector<std::uint8_t> pair_is_subling;
+  std::vector<enzo::ufg::UfgBfTask> h_bf_tasks;
+  std::vector<int> bf_pair_idx;
+  std::vector<enzo::ufg::UfgCellTask> h_cell_tasks;
+  std::vector<int> cell_pair_idx;
+  std::vector<int> wave_t_beg;
+  std::vector<int> wave_t_end;
+  std::vector<std::size_t> wave_off_beg;
+  std::vector<std::int32_t> wave_tiles;
+};
+
+struct UfgProjCacheSnap {
+  bool valid = false;
+  const enzo::ufg::ProjPairDesc *d_pairs = nullptr;
+  const enzo::ufg::ProjFieldMeta *d_metas = nullptr;
+  const std::int32_t *d_nbf_offs = nullptr;
+  const std::int32_t *d_cell_offs = nullptr;
+  std::int32_t npairs = 0;
+  std::int32_t total_nbf_tiles = 0;
+  std::int32_t total_cell_tiles = 0;
+};
+
 // Lookup helpers implemented in the respective cache translation units.
 bool get_cached_cfl_level(int level, int num_grids, const grid *first_local,
                           CflCacheSnap &out) noexcept;
@@ -459,6 +566,9 @@ bool get_cached_ppm_level(int level, int num_grids, std::uint64_t level_epoch,
                           PpmCacheSnap &out);
 bool get_cached_star_filter_level(int level, int num_grids, const grid *first_grid,
                                   StarFilterCacheSnap &out) noexcept;
+bool get_cached_ufg_flux_level(int level, const grid *first_child, UfgFluxCacheSnap &out);
+bool get_cached_ufg_proj_level(int parent_level, const grid *first_child,
+                               UfgProjCacheSnap &out) noexcept;
 const enzo::cooling::RateCoolTableView *get_cached_rate_cool_device_tv() noexcept;
 
 #endif  // !defined(ENZO_GPU_GRAPH_DEVICE)

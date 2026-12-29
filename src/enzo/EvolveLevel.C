@@ -455,6 +455,31 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
     bool hf_nonleaf_pre_step_done = false;
     if (CheckpointRestart == FALSE && level > 0 && dtThisLevelSoFar[level] < dtLevelAbove) {
+      if (LevelArray[level + 1] != NULL) {
+        const enzo::graph::HfLeafBurstOutcome wc_rc =
+            enzo::graph::try_evolve_subtree_full_physics_host_free(
+                MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, level, dtLevelAbove,
+                &dtThisLevelSoFar[level], &dtThisLevel[level], cycle);
+        if (wc_rc == enzo::graph::HfLeafBurstOutcome::kCompleted ||
+            wc_rc == enzo::graph::HfLeafBurstOutcome::kWCycleSubtreeStepDone) {
+          if ((dtThisLevelSoFar[level] < dtLevelAbove) ||
+              (level > 0 && !AncestorWillRebuildHierarchy(level))) {
+            RebuildHierarchy(MetaData, LevelArray, level);
+          }
+          if (OutputNow) {
+            OutputFromEvolveLevel(LevelArray, MetaData, level, Exterior, OutputNow
+#ifdef TRANSFER
+                                  ,
+                                  ImplicitSolver
+#endif
+            );
+          }
+          if (wc_rc == enzo::graph::HfLeafBurstOutcome::kCompleted) {
+            break;
+          }
+          continue;
+        }
+      }
       const enzo::graph::HfLeafBurstOutcome hf_rc =
           enzo::graph::try_evolve_level_full_physics_host_free(
               MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, NumberOfSubgrids,

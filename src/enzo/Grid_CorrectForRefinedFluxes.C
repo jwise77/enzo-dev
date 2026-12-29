@@ -57,8 +57,10 @@
 #include "EnzoTarget.h"
 #include "graph/UfgDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
+#include "LevelAdjacencyCache.h"
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -176,6 +178,89 @@ inline void compute_child_flux_global_indices(grid *child, int rank,
     }
     lend[dim][dim] = lstart[dim][dim];
     rstart[dim][dim] = rend[dim][dim];
+  }
+}
+
+// Associative LRU persistent VRAM epoch cache for rank-local UFG refluxing: skips host
+// pair geometry, 12-bucket conflict-free wave scheduling, and prefix-offset building across
+// substeps (and skips H2D completely whenever pooled flux slab addresses repeat).
+struct UfgFluxLevelCache {
+  bool valid = false;
+  int dev = -1;
+  int level = -1;
+  int ref_rank = 0;
+  int ref_nbf = 0;
+  int hydro_method = 0;
+  int rad_cool = 0;
+  int flux_corr = 0;
+  int corr_pbf = 0;
+  int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  std::uint64_t cache_gen = 0;
+  std::uint64_t child_cache_gen = 0;
+  std::uint64_t child_sib_ep = 0;
+  std::uint64_t lru_tick = 0;
+  void *d_slab = nullptr;
+  std::size_t slab_bytes = 0;
+  std::size_t off_meta = 0;
+  std::size_t off_bft = 0;
+  std::size_t off_bfo = 0;
+  std::size_t off_ct = 0;
+  std::size_t off_co = 0;
+  std::int32_t total_bf_tiles = 0;
+  std::int64_t total_cell_tiles = 0;
+  std::vector<grid *> parents;
+  std::vector<std::uint64_t> parent_ids;
+  std::vector<int> parent_dims;
+  std::vector<FLOAT> parent_le;
+  std::vector<grid *> pair_parents;
+  std::vector<grid *> pair_children;
+  std::vector<std::uint64_t> pair_parent_ids;
+  std::vector<std::uint64_t> pair_child_ids;
+  std::vector<int> pair_child_dims;
+  std::vector<FLOAT> pair_child_le;
+  std::vector<std::uint8_t> pair_is_subling;
+  std::vector<UfgBfTask> h_bf_tasks;
+  std::vector<int> bf_pair_idx;
+  std::vector<UfgCellTask> h_cell_tasks;
+  std::vector<int> cell_pair_idx;
+  std::vector<int> wave_t_beg;
+  std::vector<int> wave_t_end;
+  std::vector<std::size_t> wave_off_beg;
+  std::vector<std::int32_t> wave_tiles;
+};
+
+constexpr int kUfgCacheSlots = 32;
+static UfgFluxLevelCache g_ufg_cache[kUfgCacheSlots];
+static std::uint64_t g_ufg_lru_clock = 0;
+static bool g_ufg_evictor_registered = false;
+
+void ensure_ufg_cache_evictor_registered() {
+  if (!g_ufg_evictor_registered) {
+    g_ufg_evictor_registered = true;
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      for (int k = 0; k < kUfgCacheSlots; ++k) {
+        UfgFluxLevelCache &c = g_ufg_cache[k];
+        if (c.d_slab != nullptr) {
+          enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+          c.d_slab = nullptr;
+          c.slab_bytes = 0;
+        }
+        c.valid = false;
+      }
+    });
+    enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
+      for (int k = 0; k < kUfgCacheSlots; ++k) {
+        UfgFluxLevelCache &c = g_ufg_cache[k];
+        if (c.level >= min_level || c.level + 1 >= min_level || c.level < 0) {
+          if (c.d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+            c.d_slab = nullptr;
+            c.slab_bytes = 0;
+          }
+          c.valid = false;
+        }
+      }
+    });
   }
 }
 
@@ -327,85 +412,16 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     }
   };
 
-  // Associative LRU persistent VRAM epoch cache for rank-local UFG refluxing: skips host
-  // pair geometry, 12-bucket conflict-free wave scheduling, and prefix-offset building across
-  // substeps (and skips H2D completely whenever pooled flux slab addresses repeat).
-  struct UfgFluxLevelCache {
-    bool valid = false;
-    int dev = -1;
-    int level = -1;
-    int ref_rank = 0;
-    int ref_nbf = 0;
-    int hydro_method = 0;
-    int rad_cool = 0;
-    int flux_corr = 0;
-    int corr_pbf = 0;
-    int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-    std::uint64_t cache_gen = 0;
-    std::uint64_t lru_tick = 0;
-    void *d_slab = nullptr;
-    std::size_t slab_bytes = 0;
-    std::size_t off_meta = 0;
-    std::size_t off_bft = 0;
-    std::size_t off_bfo = 0;
-    std::size_t off_ct = 0;
-    std::size_t off_co = 0;
-    std::int32_t total_bf_tiles = 0;
-    std::int64_t total_cell_tiles = 0;
-    std::vector<grid *> parents;
-    std::vector<std::uint64_t> parent_ids;
-    std::vector<int> parent_dims;
-    std::vector<FLOAT> parent_le;
-    std::vector<grid *> pair_parents;
-    std::vector<grid *> pair_children;
-    std::vector<std::uint64_t> pair_parent_ids;
-    std::vector<std::uint64_t> pair_child_ids;
-    std::vector<int> pair_child_dims;
-    std::vector<FLOAT> pair_child_le;
-    std::vector<std::uint8_t> pair_is_subling;
-    std::vector<UfgBfTask> h_bf_tasks;
-    std::vector<int> bf_pair_idx;
-    std::vector<UfgCellTask> h_cell_tasks;
-    std::vector<int> cell_pair_idx;
-    std::vector<int> wave_t_beg;
-    std::vector<int> wave_t_end;
-    std::vector<std::size_t> wave_off_beg;
-    std::vector<std::int32_t> wave_tiles;
-  };
-  constexpr int kUfgCacheSlots = 32;
-  static UfgFluxLevelCache g_ufg_cache[kUfgCacheSlots];
-  static std::uint64_t g_ufg_lru_clock = 0;
-  static bool g_ufg_evictor_registered = false;
-  if (!g_ufg_evictor_registered) {
-    g_ufg_evictor_registered = true;
-    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
-      for (int k = 0; k < kUfgCacheSlots; ++k) {
-        UfgFluxLevelCache &c = g_ufg_cache[k];
-        if (c.d_slab != nullptr) {
-          enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-          c.d_slab = nullptr;
-          c.slab_bytes = 0;
-        }
-        c.valid = false;
-      }
-    });
-    enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
-      for (int k = 0; k < kUfgCacheSlots; ++k) {
-        UfgFluxLevelCache &c = g_ufg_cache[k];
-        if (c.level >= min_level || c.level < 0) {
-          if (c.d_slab != nullptr) {
-            enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-            c.d_slab = nullptr;
-            c.slab_bytes = 0;
-          }
-          c.valid = false;
-        }
-      }
-    });
-  }
+  ensure_ufg_cache_evictor_registered();
 
   const int dev = enzo::target::target_device();
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t cur_child_gen =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY)
+          ? enzo::device_pool::level_epoch_cache_generation(level + 1)
+          : 0u;
+  const std::uint64_t cur_child_sib =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
   const int active_slots = enzo::device_pool::vram_cache_max_slots(kUfgCacheSlots);
   const bool cache_eligible = all_local_pairs && !pairs.empty() && !touched_parents.empty();
   if (cache_eligible) {
@@ -1178,6 +1194,8 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     c.corr_pbf = CorrectParentBoundaryFlux;
     std::memcpy(c.ref_ft, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int));
     c.cache_gen = cur_cache_gen;
+    c.child_cache_gen = cur_child_gen;
+    c.child_sib_ep = cur_child_sib;
     c.lru_tick = ++g_ufg_lru_clock;
     c.d_slab = d_mem;
     c.slab_bytes = total_b;
@@ -3165,3 +3183,69 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   return true;
 #endif
 }
+
+namespace enzo::graph {
+
+bool get_cached_ufg_flux_level([[maybe_unused]] int level,
+                               [[maybe_unused]] const grid *first_child,
+                               UfgFluxCacheSnap &out) {
+  out = UfgFluxCacheSnap{};
+#if !defined(_OPENMP) || !defined(ENZO_OMP_OFFLOAD) || !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (level < 0 || level + 1 >= MAX_DEPTH_OF_HIERARCHY || first_child == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t child_gen = enzo::device_pool::level_epoch_cache_generation(level + 1);
+  const std::uint64_t child_sib = GetLevelSiblingEpoch(level + 1);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kUfgCacheSlots);
+  for (int k = 0; k < active_slots; ++k) {
+    const UfgFluxLevelCache &c = g_ufg_cache[k];
+    if (!c.valid || c.dev != dev || c.level != level || c.cache_gen != cur_gen ||
+        c.child_cache_gen != child_gen || c.child_sib_ep != child_sib || c.d_slab == nullptr ||
+        c.hydro_method != HydroMethod || c.rad_cool != RadiativeCooling ||
+        c.flux_corr != FluxCorrection || c.corr_pbf != CorrectParentBoundaryFlux ||
+        c.pair_children.empty() || c.wave_tiles.size() > 12u) {
+      continue;
+    }
+    bool ok = true;
+    for (std::size_t i = 0; ok && i < c.pair_parents.size(); ++i) {
+      grid *p = c.pair_parents[i];
+      grid *ch = c.pair_children[i];
+      if (p == nullptr || ch == nullptr || p->GetGridInstanceID() != c.pair_parent_ids[i] ||
+          ch->GetGridInstanceID() != c.pair_child_ids[i] ||
+          p->GetDeviceBaryonSlab() == nullptr || ch->ReturnBoundaryFluxesPtr() == nullptr ||
+          ch->ReturnBoundaryFluxesPtr()->FluxDeviceSlab == nullptr) {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      continue;
+    }
+    const auto *base = static_cast<const char *>(c.d_slab);
+    out.valid = true;
+    out.d_meta = reinterpret_cast<const FluxCorrectMeta *>(base + c.off_meta);
+    out.d_bfo = reinterpret_cast<const std::int32_t *>(base + c.off_bfo);
+    out.d_co = reinterpret_cast<const std::int32_t *>(base + c.off_co);
+    out.total_bf_tiles = c.total_bf_tiles;
+    out.total_cell_tiles = c.total_cell_tiles;
+    out.pair_parents = c.pair_parents;
+    out.pair_children = c.pair_children;
+    out.pair_is_subling = c.pair_is_subling;
+    out.h_bf_tasks = c.h_bf_tasks;
+    out.bf_pair_idx = c.bf_pair_idx;
+    out.h_cell_tasks = c.h_cell_tasks;
+    out.cell_pair_idx = c.cell_pair_idx;
+    out.wave_t_beg = c.wave_t_beg;
+    out.wave_t_end = c.wave_t_end;
+    out.wave_off_beg = c.wave_off_beg;
+    out.wave_tiles = c.wave_tiles;
+    return true;
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

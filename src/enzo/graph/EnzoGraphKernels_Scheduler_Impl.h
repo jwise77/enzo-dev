@@ -786,6 +786,212 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_advance_clock(enzo::graph::HfLeafLiveState *
   }
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 1u);
 }
+
+// ---------------------------------------------------------------------------
+// Tier A Multi-Level Host-Free W-Cycle Scheduler (`[l_top..l_max]` + On-Device UFG)
+// ---------------------------------------------------------------------------
+
+ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(enzo::graph::HfWCycleState *w,
+                                               unsigned long long while_handle,
+                                               unsigned long long init_handle,
+                                               unsigned long long cfl_handle,
+                                               unsigned long long step_handle,
+                                               unsigned long long tail_handle,
+                                               unsigned long long ufg_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  auto stop_wc = [&](std::uint32_t bit) noexcept {
+    w->bailout_mask |= bit;
+    w->bailout_level = w->cur_lvl;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(init_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cfl_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(ufg_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+  };
+
+  if (w->bailout_mask != enzo::graph::kBailoutNone) {
+    stop_wc(enzo::graph::kBailoutNone);
+    return;
+  }
+  const int L = static_cast<int>(w->cur_lvl);
+  if (L < w->l_top || L > w->l_max || L < 0 || L >= enzo::graph::kHfWCycleMaxLevels ||
+      w->d_lvl_bind[L] == nullptr || w->d_lvl_live[L] == nullptr) {
+    stop_wc(enzo::graph::kBailoutNumeric);
+    return;
+  }
+
+  // Always bind active fixed-address HfStepBind to level L.
+  *w->d_active_bind = *w->d_lvl_bind[L];
+  w->d_active_bind->d_live = w->d_active_live;
+
+  if (w->phase == 0) {
+    // Phase 0 (ENTER_SBC): Step-2 ClearLevelBoundaryFluxes + SetBoundaryConditions on `L`.
+    const enzo::Coord pt = (L > w->l_top) ? w->t_cur[L - 1] : w->top_parent_time;
+    const enzo::Coord pot = (L > w->l_top) ? w->old_time[L - 1] : w->top_parent_old_time;
+    enzo::Real *d_ov = w->d_lvl_live[L]->d_sbc_ov_coefs;
+    if (d_ov != nullptr) {
+      enzo::Real c1 = enzo::Real(0.0);
+      enzo::Real c2 = enzo::Real(1.0);
+      if (w->t_cur[L] != pt && pt > pot) {
+        const enzo::Real frac = static_cast<enzo::Real>((pt - w->t_cur[L]) / (pt - pot));
+        c1 = (frac > enzo::Real(0.0)) ? frac : enzo::Real(0.0);
+        c2 = enzo::Real(1.0) - c1;
+      }
+      d_ov[0] = c1;
+      d_ov[1] = c2;
+    }
+    if (w->d_lvl_live[L]->d_sbc_err != nullptr) {
+      *w->d_lvl_live[L]->d_sbc_err = 0;
+    }
+    w->phase = 1;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(init_handle), 1u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cfl_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(ufg_handle), 0u);
+    return;
+  }
+
+  if (w->phase == 1) {
+    // Phase 1 (PRE_STEP): Load level L live/MG/Cool bindings and run CFL -> Step -> Tail.
+    enzo::graph::HfLeafLiveState lv = *w->d_lvl_live[L];
+    lv.d_ppm_bind = w->d_active_ppm_bind;
+    lv.t_cur = w->t_cur[L];
+    lv.old_time = w->old_time[L];
+    lv.dt_so_far = w->dt_so_far[L];
+    lv.next_dt_so_far = w->dt_so_far[L];
+    lv.dt_parent = w->dt_parent[L];
+    lv.parent_time = (L > w->l_top) ? w->t_cur[L - 1] : w->top_parent_time;
+    lv.parent_old_time = (L > w->l_top) ? w->old_time[L - 1] : w->top_parent_old_time;
+    lv.photon_time = w->photon_time;
+    lv.stop_time = w->stop_time;
+    lv.rt_enabled = w->rt_enabled;
+    lv.level_cycle_count = w->level_cycle_count[L];
+    lv.steps_since_rebuild = w->steps_since_rebuild[L];
+    lv.subcycles_done = 0;
+    lv.max_burst_steps = 1;
+    lv.bailout_mask = enzo::graph::kBailoutNone;
+    *w->d_active_live = lv;
+    if (w->d_lvl_mg_bind[L] != nullptr) {
+      *w->d_active_mg_bind = *w->d_lvl_mg_bind[L];
+    }
+    if (w->d_lvl_cool_bind[L] != nullptr) {
+      *w->d_active_cool_bind = *w->d_lvl_cool_bind[L];
+    }
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(init_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cfl_handle), 1u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(ufg_handle), 0u);
+    return;
+  }
+
+  // Phase 2 (POST_UFG): Step 7 UFG_Flux -> UFG_Proj -> FluxAdd -> after_ufg.
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(init_handle), 0u);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cfl_handle), 0u);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(ufg_handle), 1u);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_after_tail(enzo::graph::HfWCycleState *w,
+                                                 unsigned long long while_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const int L = static_cast<int>(w->cur_lvl);
+  const enzo::graph::HfLeafLiveState *st = w->d_active_live;
+  if (st->d_sbc_err != nullptr && *st->d_sbc_err != 0) {
+    w->bailout_mask |= enzo::graph::kBailoutNumeric;
+    w->bailout_level = L;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+    return;
+  }
+  w->old_time[L] = st->t_cur;
+  w->t_cur[L] = st->t_cur + static_cast<enzo::Coord>(st->dt_cur);
+  w->dt_so_far[L] = st->next_dt_so_far;
+  w->dt_last[L] = st->dt_cur;
+  w->subcycles_done[L] += 1;
+  w->total_ticks += 1;
+
+  if (L < w->l_max) {
+    // Descend into `L + 1` for its entire subcycle loop over `dt_last[L]`.
+    w->cur_lvl = L + 1;
+    w->dt_parent[L + 1] = static_cast<enzo::Coord>(st->dt_cur);
+    w->dt_so_far[L + 1] = enzo::Coord(0.0);
+    w->phase = 0;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 1u);
+    return;
+  }
+
+  // Leaf level `l_max`: update counters and either continue leaf subcycling or ascend to UFG.
+  w->level_cycle_count[L] += 1;
+  w->steps_since_rebuild[L] += 1;
+  if (w->dt_so_far[L] >= w->dt_parent[L]) {
+    w->cur_lvl = L - 1;
+    w->phase = 2;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 1u);
+    return;
+  }
+  if (w->total_ticks >= w->max_ticks) {
+    w->bailout_mask |= enzo::graph::kBailoutBurstLimit;
+    w->bailout_level = L;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+    return;
+  }
+  w->phase = 1;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 1u);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_after_ufg(enzo::graph::HfWCycleState *w,
+                                                unsigned long long while_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const int L = static_cast<int>(w->cur_lvl);
+  w->level_cycle_count[L] += 1;
+  w->steps_since_rebuild[L] += 1;
+
+  if (L == w->l_top) {
+    w->top_steps_done += 1;
+    if (w->dt_so_far[L] >= w->dt_parent[L]) {
+      w->bailout_mask |= enzo::graph::kBailoutDone;
+      w->bailout_level = L;
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+      return;
+    }
+    if (w->top_steps_done >= w->max_top_steps || w->steps_since_rebuild[L] >= w->rebuild_skip[L] ||
+        w->total_ticks >= w->max_ticks) {
+      w->bailout_mask |= enzo::graph::kBailoutRebuild;
+      w->bailout_level = L;
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+      return;
+    }
+    w->phase = 1;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 1u);
+    return;
+  }
+
+  // Intermediate level `l_top < L < l_max`: either run next subcycle or ascend to `L - 1` UFG.
+  if (w->dt_so_far[L] < w->dt_parent[L]) {
+    if (w->total_ticks >= w->max_ticks) {
+      w->bailout_mask |= enzo::graph::kBailoutBurstLimit;
+      w->bailout_level = L;
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+      return;
+    }
+    w->phase = 1;
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 1u);
+    return;
+  }
+
+  w->cur_lvl = L - 1;
+  w->phase = 2;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 1u);
+}
 #endif
 #endif
 

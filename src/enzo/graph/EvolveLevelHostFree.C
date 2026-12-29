@@ -17,6 +17,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -65,6 +67,8 @@
 
 int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
                  int NumberOfSubgrids[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 bool ReleaseLevelFluxArena(fluxes ***SubgridFluxesEstimate);
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -214,6 +218,9 @@ struct HfLeafKernelTable {
   KernelHandle clock_and_patch{};
   KernelHandle star_gate{};
   KernelHandle advance_clock{};
+  KernelHandle wcycle_dispatch{};
+  KernelHandle wcycle_after_tail{};
+  KernelHandle wcycle_after_ufg{};
 
   // Topology-independent SharedHfGraph indirect wrappers (zero cuGraphInstantiate rebuilds)
   KernelHandle cfl_mesh_hf{};
@@ -237,6 +244,11 @@ struct HfLeafKernelTable {
   KernelHandle star_filter_hf{};
   KernelHandle comoving_h2_hf{};
   KernelHandle flux_add_hf{};
+  KernelHandle zero_bf_hf{};
+  KernelHandle ufg_bf_pass_hf{};
+  KernelHandle ufg_cell_wave_hf{};
+  KernelHandle ufg_proj_restrict_hf{};
+  KernelHandle ufg_proj_post_hf{};
   KernelHandle flux_add{};
 
   // MG kernels (non-RDC)
@@ -279,6 +291,9 @@ struct HfLeafKernelTable {
     dk(clock_and_patch);
     dk(star_gate);
     dk(advance_clock);
+    dk(wcycle_dispatch);
+    dk(wcycle_after_tail);
+    dk(wcycle_after_ufg);
     dk(cfl_mesh_hf);
     dk(cfl_part_hf);
     dk(pdf_zero_gmfp_hf);
@@ -300,6 +315,11 @@ struct HfLeafKernelTable {
     dk(star_filter_hf);
     dk(comoving_h2_hf);
     dk(flux_add_hf);
+    dk(zero_bf_hf);
+    dk(ufg_bf_pass_hf);
+    dk(ufg_cell_wave_hf);
+    dk(ufg_proj_restrict_hf);
+    dk(ufg_proj_post_hf);
     dk(flux_add);
     dk(mg_zero_flags_ind);
     dk(mg_light_1024_nowf);
@@ -363,6 +383,9 @@ struct HfLeafKernelTable {
     ok &= be->get_kernel(mod_sched, "enzo_hf_leaf_clock_and_patch", clock_and_patch);
     ok &= be->get_kernel(mod_sched, "enzo_hf_leaf_star_gate", star_gate);
     ok &= be->get_kernel(mod_sched, "enzo_hf_leaf_advance_clock", advance_clock);
+    ok &= be->get_kernel(mod_sched, "enzo_hf_wcycle_dispatch", wcycle_dispatch);
+    ok &= be->get_kernel(mod_sched, "enzo_hf_wcycle_after_tail", wcycle_after_tail);
+    ok &= be->get_kernel(mod_sched, "enzo_hf_wcycle_after_ufg", wcycle_after_ufg);
 
     ok &= be->get_kernel(mod_sbc, "enzo_cfl_mesh_hf", cfl_mesh_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_cfl_part_hf", cfl_part_hf);
@@ -385,6 +408,11 @@ struct HfLeafKernelTable {
     ok &= be->get_kernel(mod_sbc, "enzo_star_filter_hf", star_filter_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_comoving_h2_hf", comoving_h2_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_flux_add_hf", flux_add_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_zero_bf_hf", zero_bf_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_ufg_bf_pass_hf", ufg_bf_pass_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_ufg_cell_wave_hf", ufg_cell_wave_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_ufg_proj_restrict_hf", ufg_proj_restrict_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_ufg_proj_post_hf", ufg_proj_post_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_flux_add", flux_add);
 
     ok &= be->get_kernel(mod_mg, "enzo_mg_zero_flags_ind", mg_zero_flags_ind);
@@ -484,9 +512,63 @@ struct SharedHfGraph {
   ~SharedHfGraph() { release(); }
 };
 
+// Multi-level Tier A CUDA WHILE + 5 sibling IFs (`init`, `cfl`, `step`, `tail`, `ufg`)
+// executable graph executing an entire Berger-Colella W-cycle `[l_top..l_max]` in ONE
+// GPU launch with on-device Step-2 SBC, full physics, UFG Flux+Proj, and FluxAdd.
+struct SharedHfWCycleGraph {
+  bool valid = false;
+  SharedHfGraphKey key{};
+  GpuGraphBackend *be = nullptr;
+  GraphExecHandle exec{};
+  std::optional<enzo::staging::StagingPack> bind_pack;
+  enzo::staging::Slice<HfWCycleState> sl_wstate{};
+  enzo::staging::Slice<HfLeafLiveState> sl_live{};
+  enzo::staging::Slice<HfStepBind> sl_bind{};
+  enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_mg_bind{};
+  enzo::staging::Slice<enzo::ppm::PpmGraphLiveBind> sl_ppm_bind{};
+  enzo::staging::Slice<enzo::cooling::HfCoolBind> sl_cool_bind{};
+  enzo::staging::Slice<HfLeafLiveState> sl_lvl_live{};
+  enzo::staging::Slice<HfStepBind> sl_lvl_bind{};
+  enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_lvl_mg_bind{};
+  enzo::staging::Slice<enzo::cooling::HfCoolBind> sl_lvl_cool_bind{};
+  HfWCycleState *d_wstate = nullptr;
+  HfLeafLiveState *d_live = nullptr;
+  HfStepBind *d_bind = nullptr;
+  enzo::grav::MgGraphLiveBind *d_mg_bind = nullptr;
+  enzo::ppm::PpmGraphLiveBind *d_ppm_bind = nullptr;
+  enzo::cooling::HfCoolBind *d_cool_bind = nullptr;
+  HfLeafLiveState *d_lvl_live = nullptr;
+  HfStepBind *d_lvl_bind = nullptr;
+  enzo::grav::MgGraphLiveBind *d_lvl_mg_bind = nullptr;
+  enzo::cooling::HfCoolBind *d_lvl_cool_bind = nullptr;
+
+  void release() noexcept {
+    if (be != nullptr && exec) {
+      be->destroy_exec(exec);
+      exec = GraphExecHandle{};
+    }
+    bind_pack.reset();
+    d_wstate = nullptr;
+    d_live = nullptr;
+    d_bind = nullptr;
+    d_mg_bind = nullptr;
+    d_ppm_bind = nullptr;
+    d_cool_bind = nullptr;
+    d_lvl_live = nullptr;
+    d_lvl_bind = nullptr;
+    d_lvl_mg_bind = nullptr;
+    d_lvl_cool_bind = nullptr;
+    be = nullptr;
+    valid = false;
+  }
+
+  ~SharedHfWCycleGraph() { release(); }
+};
+
 struct HfLeafEpoch {
   bool valid = false;
   bool is_leaf = true;
+  bool wcycle_mode = false;
   int level = -1;
   int ng = 0;
   std::uint64_t lvl_gen = 0;
@@ -501,6 +583,7 @@ struct HfLeafEpoch {
   std::vector<const Real *> bound_baryon_slabs;
   std::vector<const Real *> bound_old_baryon_slabs;
   std::vector<const Real *> bound_old_accel_slabs;
+  std::vector<const Real *> bound_pot_slabs;
   std::vector<const Real *> bound_subflux_slabs;
   std::vector<const Real *> bound_parent_new;
   std::vector<const Real *> bound_parent_old;
@@ -522,6 +605,8 @@ struct HfLeafEpoch {
   const enzo::amr::HaloCopyBlock *sbc_sib_d_blocks = nullptr;
   const enzo::amr::HaloCopyBlock *sab_sib_d_blocks = nullptr;
   const enzo::part_dev::StarFilterTilePOD *sf_d_tiles = nullptr;
+  const enzo::ufg::FluxCorrectMeta *ufg_d_meta = nullptr;
+  const enzo::ufg::ProjPairDesc *ufg_proj_d_pairs = nullptr;
 
   std::optional<enzo::staging::StagingPack> pack;
   HfLeafLiveState h_live_template{};
@@ -558,6 +643,7 @@ struct HfLeafEpoch {
     bound_baryon_slabs.clear();
     bound_old_baryon_slabs.clear();
     bound_old_accel_slabs.clear();
+    bound_pot_slabs.clear();
     bound_subflux_slabs.clear();
     bound_parent_new.clear();
     bound_parent_old.clear();
@@ -605,7 +691,9 @@ struct HostFreeRuntimeState {
 #if defined(ENZO_GPU_GRAPHS)
   HfLeafKernelTable leaf_kt;
   HfLeafEpoch level_epochs[kMaxGraphHierarchyDepth];
+  HfLeafEpoch wcycle_epochs[kMaxGraphHierarchyDepth];
   std::vector<std::unique_ptr<SharedHfGraph>> shared_graphs;
+  std::vector<std::unique_ptr<SharedHfWCycleGraph>> shared_wcycle_graphs;
 #endif
 
   HostFreeRuntimeState() noexcept { g_hf_state_alive.store(true, std::memory_order_release); }
@@ -616,11 +704,13 @@ struct HostFreeRuntimeState {
     const int lo = std::max(0, min_level);
     for (int l = lo; l < kMaxGraphHierarchyDepth; ++l) {
       level_epochs[l].invalidate_meta();
+      wcycle_epochs[l].invalidate_meta();
     }
     // Rebuilding level `min_level` can also alter parent-level (`min_level - 1`) subgrid
     // fluxes, child overlap descriptors, and star-filter coverage boxes.
     if (min_level > 0 && min_level - 1 < kMaxGraphHierarchyDepth) {
       level_epochs[min_level - 1].invalidate_meta();
+      wcycle_epochs[min_level - 1].invalidate_meta();
     }
 #endif
     for (auto &ls : level_stages) {
@@ -636,8 +726,10 @@ struct HostFreeRuntimeState {
 #if defined(ENZO_GPU_GRAPHS)
     for (int l = 0; l < kMaxGraphHierarchyDepth; ++l) {
       level_epochs[l].release();
+      wcycle_epochs[l].release();
     }
     shared_graphs.clear();
+    shared_wcycle_graphs.clear();
 #endif
     for (auto &ls : level_stages) {
       if (ls) {
@@ -681,8 +773,8 @@ void print_host_free_profile() noexcept {
   std::printf(
       "[OMP_GPU_GRAPH_HF] mode=%d l_max=%d active_l_crit=%d rec_l_cut=%d "
       "free_vram=%.1fMiB SMs=%d evals=%llu epochs=%llu done=%llu bailed=%llu "
-      "gpu_subcyc=%llu tot_subcyc=%llu hf_pct=%.2f%% bursts=%llu rt_bail=%llu star_bail=%llu "
-      "blockers=[%s]\n",
+      "gpu_subcyc=%llu tot_subcyc=%llu hf_pct=%.2f%% bursts=%llu wcycle=%llu(sc=%llu) "
+      "rt_bail=%llu star_bail=%llu blockers=[%s]\n",
       st.summary.mode, st.summary.l_max, st.summary.active_l_crit, st.summary.rec_l_cut,
       static_cast<double>(st.last_free_vram) / (1024.0 * 1024.0), st.last_num_sms,
       static_cast<unsigned long long>(st.summary.eval_count),
@@ -692,6 +784,8 @@ void print_host_free_profile() noexcept {
       static_cast<unsigned long long>(st.summary.subcycles_gpu),
       static_cast<unsigned long long>(tot_sc), hf_pct,
       static_cast<unsigned long long>(st.summary.leaf_burst_launches),
+      static_cast<unsigned long long>(st.summary.wcycle_launches),
+      static_cast<unsigned long long>(st.summary.wcycle_subcycles_gpu),
       static_cast<unsigned long long>(st.summary.leaf_rt_bailouts),
       static_cast<unsigned long long>(st.summary.leaf_star_bailouts), blk.c_str());
   std::printf(
@@ -829,7 +923,7 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
   if (!graphs_enabled() || LevelArray == nullptr || MetaData == nullptr) {
     return;
   }
-  std::lock_guard<std::mutex> lock(hf_mutex());
+  std::unique_lock<std::mutex> lock(hf_mutex());
   auto &st = hf_state();
   if (!st.registered) {
     st.registered = true;
@@ -1025,7 +1119,7 @@ bool try_evolve_level_host_free([[maybe_unused]] TopGridData *MetaData,
     return false;
   }
 
-  std::lock_guard<std::mutex> lock(hf_mutex());
+  std::unique_lock<std::mutex> lock(hf_mutex());
   auto &st = hf_state();
   if (st.pure_ppm_active_l_crit != level) {
     return false;
@@ -1444,16 +1538,19 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
   return true;
 }
 
-bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, HierarchyEntry *Grids[],
-                               const std::vector<int> &hydro_order, int ng, int level,
-                               const CflCacheSnap &cfl, const DepPartCacheSnap &dep,
+bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_mode,
+                               HierarchyEntry *Grids[], const std::vector<int> &hydro_order, int ng,
+                               int level, const CflCacheSnap &cfl, const DepPartCacheSnap &dep,
                                const PdfCachesSnap &pdf, const MgCacheSnap &mg,
                                const GravAccelCacheSnap &grav, const PpmCacheSnap &ppm,
                                const SbcParentCacheSnap &sbc_par, const SibHaloCacheSnap &sbc_sib,
                                const SbcParentCacheSnap &sab_par, const SibHaloCacheSnap &sab_sib,
                                const StarFilterCacheSnap &star_filt,
-                               const std::vector<Real *> &flat_sf_slabs) noexcept {
-  if (!ep.valid || ep.is_leaf != is_leaf || ep.level != level || ep.ng != ng) {
+                               const std::vector<Real *> &flat_sf_slabs,
+                               const UfgFluxCacheSnap *ufg_flux = nullptr,
+                               const UfgProjCacheSnap *ufg_proj = nullptr) noexcept {
+  if (!ep.valid || ep.is_leaf != is_leaf || ep.wcycle_mode != wcycle_mode || ep.level != level ||
+      ep.ng != ng) {
     return false;
   }
   const std::uint64_t lg = enzo::device_pool::level_epoch_cache_generation(level);
@@ -1464,6 +1561,8 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, HierarchyEnt
   auto &pstore = enzo::particles::RankParticleStore::instance();
   const std::uint64_t ph = GetHierarchySiblingEpoch();
   const std::uint64_t pl = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
+  const enzo::ufg::FluxCorrectMeta *u_meta = (ufg_flux != nullptr) ? ufg_flux->d_meta : nullptr;
+  const enzo::ufg::ProjPairDesc *u_proj = (ufg_proj != nullptr) ? ufg_proj->d_pairs : nullptr;
   if (ep.lvl_gen != lg || ep.par_gen != pg || ep.sib_ep != se || ep.child_sib_ep != cse ||
       ep.part_hier_ep != ph || ep.part_layout_ep != pl || ep.first_grid != Grids[0]->GridData ||
       ep.first_grid_id != Grids[0]->GridData->GetGridInstanceID() ||
@@ -1474,13 +1573,14 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, HierarchyEnt
       ep.grav_d_pg != grav.d_pg || ep.ppm_d_descs != ppm.d_descs ||
       ep.sbc_d_subs != sbc_par.d_subs || ep.sab_d_subs != sab_par.d_subs ||
       ep.sbc_sib_d_blocks != sbc_sib.d_blocks || ep.sab_sib_d_blocks != sab_sib.d_blocks ||
-      ep.sf_d_tiles != star_filt.d_tiles) {
+      ep.sf_d_tiles != star_filt.d_tiles || ep.ufg_d_meta != u_meta ||
+      ep.ufg_proj_d_pairs != u_proj) {
     return false;
   }
   if (static_cast<int>(ep.bound_baryon_slabs.size()) != ng) {
     return false;
   }
-  if (!is_leaf) {
+  if (!is_leaf && !wcycle_mode) {
     if (ep.bound_subflux_slabs.size() != flat_sf_slabs.size()) {
       return false;
     }
@@ -1508,7 +1608,12 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, HierarchyEnt
           g->GetDeviceOldAccelSlab() != ep.bound_old_accel_slabs[static_cast<std::size_t>(li)]) {
         return false;
       }
-    } else {
+      if (wcycle_mode && SelfGravity &&
+          g->GetDevicePotentialField() != ep.bound_pot_slabs[static_cast<std::size_t>(li)]) {
+        return false;
+      }
+    }
+    if (is_leaf || wcycle_mode) {
       const fluxes *bf = g->ReturnBoundaryFluxesPtr();
       const Real *bf_d = (bf != nullptr) ? bf->FluxDeviceSlab : nullptr;
       if (bf_d != ep.bound_flux_dsts[static_cast<std::size_t>(li)]) {
@@ -1530,11 +1635,11 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, HierarchyEnt
 }
 
 bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is_leaf,
-                                   TopGridData *MetaData, HierarchyEntry *Grids[],
-                                   const std::vector<int> &hydro_order, int ng, int level,
-                                   const CflCacheSnap &cfl, const DepPartCacheSnap &dep,
-                                   const PdfCachesSnap &pdf, const MgCacheSnap &mg,
-                                   const GravAccelCacheSnap &grav,
+                                   bool wcycle_mode, TopGridData *MetaData,
+                                   HierarchyEntry *Grids[], const std::vector<int> &hydro_order,
+                                   int ng, int level, const CflCacheSnap &cfl,
+                                   const DepPartCacheSnap &dep, const PdfCachesSnap &pdf,
+                                   const MgCacheSnap &mg, const GravAccelCacheSnap &grav,
                                    const SbcParentCacheSnap &sab_par,
                                    const SibHaloCacheSnap &sab_sib, const PpmCacheSnap &ppm,
                                    const StarFilterCacheSnap &star_filt,
@@ -1542,7 +1647,9 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
                                    const SibHaloCacheSnap &sbc_sib,
                                    const std::vector<Real *> &flat_sf_slabs,
                                    const std::vector<int> &flat_sf_grid_idx,
-                                   const std::vector<int> &flat_sf_nfields) {
+                                   const std::vector<int> &flat_sf_nfields,
+                                   const UfgFluxCacheSnap *ufg_flux = nullptr,
+                                   const UfgProjCacheSnap *ufg_proj = nullptr) {
   ep.invalidate_meta();
 
   grid *fg = Grids[0]->GridData;
@@ -1731,11 +1838,35 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   ep.bound_baryon_slabs.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_old_baryon_slabs.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_old_accel_slabs.resize(static_cast<std::size_t>(ng), nullptr);
+  ep.bound_pot_slabs.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_flux_dsts.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_new.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_old.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_acc_new.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_acc_old.resize(static_cast<std::size_t>(ng), nullptr);
+
+  struct WcSubfluxSlot {
+    grid *parent = nullptr;
+    grid *child = nullptr;  // nullptr for exterior boundary slot
+    std::size_t elem_off = 0;
+    std::size_t elems = 0;
+    int li = 0;
+    int nbf = 0;
+  };
+  std::vector<WcSubfluxSlot> wc_slots;
+  auto calc_flux_elems = [](const fluxes &f, int rank, int nbf) -> std::size_t {
+    std::size_t tot = 0;
+    for (int d = 0; d < rank; ++d) {
+      int fsz = 1;
+      for (int j = 0; j < rank; ++j) {
+        const int len = static_cast<int>(f.LeftFluxEndGlobalIndex[d][j] -
+                                         f.LeftFluxStartGlobalIndex[d][j] + 1);
+        fsz *= (len > 0) ? len : 0;
+      }
+      tot += 2u * static_cast<std::size_t>(nbf) * static_cast<std::size_t>(fsz);
+    }
+    return tot;
+  };
 
   for (int li = 0; li < ng; ++li) {
     const int g1 = hydro_order[static_cast<std::size_t>(li)];
@@ -1745,6 +1876,8 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     ep.bound_old_baryon_slabs[static_cast<std::size_t>(li)] = g->GetDeviceOldBaryonSlab();
     ep.bound_old_accel_slabs[static_cast<std::size_t>(li)] =
         SelfGravity ? g->GetDeviceOldAccelSlab() : nullptr;
+    ep.bound_pot_slabs[static_cast<std::size_t>(li)] =
+        SelfGravity ? g->GetDevicePotentialField() : nullptr;
     ep.bound_parent_new[static_cast<std::size_t>(li)] = par->GetDeviceBaryonSlab();
     ep.bound_parent_old[static_cast<std::size_t>(li)] = par->GetDeviceOldBaryonSlab();
     if (SelfGravity) {
@@ -1758,7 +1891,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
         h_cw_base.push_back(cw);
       }
     }
-    if (is_leaf) {
+    if (is_leaf || wcycle_mode) {
       fluxes *bf = g->ReturnBoundaryFluxesPtr();
       if (FluxCorrection && bf != nullptr) {
         RequireFluxesOnDevice(bf, g->GetGridRank(), g->ReturnNumberOfBaryonFields(),
@@ -1767,9 +1900,35 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
           return false;
         }
         ep.bound_flux_dsts[static_cast<std::size_t>(li)] = bf->FluxDeviceSlab;
+        if (is_leaf) {
+          sf_elem_offsets[static_cast<std::size_t>(li)] = total_sf_elems;
+          sf_elem_counts[static_cast<std::size_t>(li)] = bf->FluxTotalElems;
+          total_sf_elems += enzo::target::align_up_elements(bf->FluxTotalElems, sizeof(Real));
+        }
+      }
+    }
+    if (wcycle_mode && !is_leaf) {
+      const int rank = g->GetGridRank();
+      const int nbf = g->ReturnNumberOfBaryonFields();
+      int rf[MAX_DIMENSION] = {1, 1, 1};
+      for (HierarchyEntry *ch = Grids[g1]->NextGridNextLevel; ch != nullptr;
+           ch = ch->NextGridThisLevel) {
+        fluxes tmp_f{};
+        g->ComputeRefinementFactors(ch->GridData, rf);
+        ch->GridData->ReturnFluxDims(tmp_f, rf);
+        const std::size_t elems = calc_flux_elems(tmp_f, rank, nbf);
+        wc_slots.push_back(WcSubfluxSlot{g, ch->GridData, total_sf_elems, elems, li, nbf});
+        total_sf_elems += enzo::target::align_up_elements(elems, sizeof(Real));
+      }
+      {
+        fluxes tmp_f{};
+        g->ComputeRefinementFactors(g, rf);
+        g->ReturnFluxDims(tmp_f, rf);
+        const std::size_t elems = calc_flux_elems(tmp_f, rank, nbf);
         sf_elem_offsets[static_cast<std::size_t>(li)] = total_sf_elems;
-        sf_elem_counts[static_cast<std::size_t>(li)] = bf->FluxTotalElems;
-        total_sf_elems += enzo::target::align_up_elements(bf->FluxTotalElems, sizeof(Real));
+        sf_elem_counts[static_cast<std::size_t>(li)] = elems;
+        wc_slots.push_back(WcSubfluxSlot{g, nullptr, total_sf_elems, elems, li, nbf});
+        total_sf_elems += enzo::target::align_up_elements(elems, sizeof(Real));
       }
     }
   }
@@ -1777,7 +1936,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     return false;
   }
 
-  if (is_leaf && total_sf_elems > 0) {
+  if ((is_leaf || wcycle_mode) && total_sf_elems > 0) {
     const std::size_t need_sf = enzo::target::align_up_bytes(total_sf_elems * sizeof(Real));
     if (ep.d_subflux_arena == nullptr || ep.subflux_arena_bytes < need_sf) {
       if (ep.d_subflux_arena != nullptr) {
@@ -1797,28 +1956,58 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
 
   std::vector<enzo::pdf::ZeroSlabDesc> h_sf_zero;
   std::vector<std::size_t> h_sf_zero_offs;
+  std::vector<enzo::pdf::ZeroSlabDesc> h_bf_zero;
+  std::vector<std::size_t> h_bf_zero_offs;
   std::vector<enzo::pdf::FluxAddDesc> h_flux_add;
   std::vector<std::int32_t> h_flux_add_toffs;
   h_sf_zero_offs.push_back(0);
+  h_bf_zero_offs.push_back(0);
   h_flux_add_toffs.push_back(0);
-  if (is_leaf && total_sf_elems > 0) {
+  auto push_zero_slab = [](std::vector<enzo::pdf::ZeroSlabDesc> &descs,
+                           std::vector<std::size_t> &offs, void *ptr, std::size_t n_elems) {
+    if (ptr == nullptr || n_elems == 0) {
+      return;
+    }
+    const std::size_t b = n_elems * sizeof(Real);
+    const bool aligned8 = ((reinterpret_cast<std::uintptr_t>(ptr) & 7u) == 0);
+    const std::size_t nw = aligned8 ? (b / sizeof(std::uint64_t)) : 0;
+    const std::size_t items =
+        aligned8 ? ((b + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t)) : b;
+    const std::size_t off = offs.back();
+    descs.push_back(enzo::pdf::ZeroSlabDesc{ptr, b, off, nw});
+    offs.push_back(off + items);
+  };
+  if ((is_leaf || wcycle_mode) && total_sf_elems > 0) {
+    if (wcycle_mode && !is_leaf) {
+      push_zero_slab(h_sf_zero, h_sf_zero_offs, d_sf_base, total_sf_elems);
+    }
     for (int li = 0; li < ng; ++li) {
       const std::size_t cnt = sf_elem_counts[static_cast<std::size_t>(li)];
-      if (cnt == 0) {
+      const int g1 = hydro_order[static_cast<std::size_t>(li)];
+      fluxes *bf = Grids[g1]->GridData->ReturnBoundaryFluxesPtr();
+      if (wcycle_mode && FluxCorrection && bf != nullptr && bf->FluxDeviceSlab != nullptr &&
+          bf->FluxTotalElems > 0) {
+        push_zero_slab(h_bf_zero, h_bf_zero_offs, bf->FluxDeviceSlab, bf->FluxTotalElems);
+      }
+      if (cnt == 0 || bf == nullptr || bf->FluxDeviceSlab == nullptr) {
         continue;
       }
+      if (bf->FluxTotalElems != cnt) {
+        ep.invalidate_meta();
+        return false;
+      }
       Real *d_src = d_sf_base + sf_elem_offsets[static_cast<std::size_t>(li)];
-      const int g1 = hydro_order[static_cast<std::size_t>(li)];
-      Real *d_dst = Grids[g1]->GridData->ReturnBoundaryFluxesPtr()->FluxDeviceSlab;
-      h_sf_zero.push_back(enzo::pdf::ZeroSlabDesc{d_src, cnt});
-      h_sf_zero_offs.push_back(h_sf_zero_offs.back() + cnt);
+      Real *d_dst = bf->FluxDeviceSlab;
+      if (is_leaf) {
+        push_zero_slab(h_sf_zero, h_sf_zero_offs, d_src, cnt);
+      }
       h_flux_add.push_back(enzo::pdf::FluxAddDesc{d_dst, d_src, static_cast<int>(cnt)});
       enzo::batch::append_tile_offset(h_flux_add_toffs, static_cast<std::int64_t>(cnt), 256);
     }
   }
 
-  // Clone PPM subfaces with d_flux_slab redirected either to our private leaf arena
-  // (leaf level) or to CreateFluxes' pooled GPU SubgridFluxesEstimate slabs (non-leaf).
+  // Clone PPM subfaces with d_flux_slab redirected to our private arena (leaf or W-cycle)
+  // or to CreateFluxes' pooled GPU SubgridFluxesEstimate slabs (single-level non-leaf).
   std::vector<enzo::ppm::PpmSubgridFaceDesc> h_sf[3];
   bool has_subfaces = false;
   for (int d = 0; d < 3; ++d) {
@@ -1830,6 +2019,19 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
           return false;
         }
         sf.d_flux_slab = d_sf_base + sf_elem_offsets[static_cast<std::size_t>(sf.grid_idx)];
+        has_subfaces = true;
+      }
+    } else if (wcycle_mode) {
+      if (h_sf[d].size() != wc_slots.size() || d_sf_base == nullptr) {
+        ep.invalidate_meta();
+        return false;
+      }
+      for (std::size_t k = 0; k < h_sf[d].size(); ++k) {
+        if (h_sf[d][k].grid_idx != wc_slots[k].li || h_sf[d][k].nfields != wc_slots[k].nbf) {
+          ep.invalidate_meta();
+          return false;
+        }
+        h_sf[d][k].d_flux_slab = d_sf_base + wc_slots[k].elem_off;
         has_subfaces = true;
       }
     } else {
@@ -1848,8 +2050,76 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
       }
     }
   }
-  if (!is_leaf) {
+  if (!is_leaf && !wcycle_mode) {
     ep.bound_subflux_slabs.assign(flat_sf_slabs.begin(), flat_sf_slabs.end());
+  }
+
+  // Clone and redirect UFG Flux descriptors into our private d_subflux_arena (W-cycle non-leaf).
+  std::vector<enzo::ufg::UfgBfTask> h_ufg_bft;
+  std::vector<enzo::ufg::UfgCellTask> h_ufg_ct;
+  if (wcycle_mode && !is_leaf) {
+    if (ufg_flux == nullptr || !ufg_flux->valid || ufg_proj == nullptr || !ufg_proj->valid ||
+        ufg_flux->wave_t_beg.size() > 12u || d_sf_base == nullptr) {
+      ep.invalidate_meta();
+      return false;
+    }
+    std::unordered_map<const grid *, Real *> ext_flux_map;
+    std::unordered_map<const grid *, std::unordered_map<const grid *, Real *>> sub_flux_map;
+    ext_flux_map.reserve(static_cast<std::size_t>(ng) * 2u);
+    for (const auto &sl : wc_slots) {
+      Real *ptr = d_sf_base + sl.elem_off;
+      if (sl.child == nullptr) {
+        ext_flux_map[sl.parent] = ptr;
+      } else {
+        sub_flux_map[sl.parent][sl.child] = ptr;
+      }
+    }
+    h_ufg_bft = ufg_flux->h_bf_tasks;
+    for (std::size_t k = 0; k < h_ufg_bft.size(); ++k) {
+      const int pi = ufg_flux->bf_pair_idx[k];
+      const grid *par = ufg_flux->pair_parents[static_cast<std::size_t>(pi)];
+      auto it = ext_flux_map.find(par);
+      if (it == ext_flux_map.end()) {
+        ep.invalidate_meta();
+        return false;
+      }
+      h_ufg_bft[k].d_bf = it->second;
+    }
+    h_ufg_ct = ufg_flux->h_cell_tasks;
+    for (std::size_t k = 0; k < h_ufg_ct.size(); ++k) {
+      const int pi = ufg_flux->cell_pair_idx[k];
+      grid *par = ufg_flux->pair_parents[static_cast<std::size_t>(pi)];
+      const grid *ch = ufg_flux->pair_children[static_cast<std::size_t>(pi)];
+      const bool is_sub = (ufg_flux->pair_is_subling[static_cast<std::size_t>(pi)] != 0u);
+      if (is_sub) {
+        auto it = ext_flux_map.find(par);
+        if (it == ext_flux_map.end()) {
+          ep.invalidate_meta();
+          return false;
+        }
+        h_ufg_ct[k].d_init = it->second;
+      } else {
+        auto itp = sub_flux_map.find(par);
+        if (itp == sub_flux_map.end()) {
+          ep.invalidate_meta();
+          return false;
+        }
+        auto itc = itp->second.find(ch);
+        if (itc == itp->second.end()) {
+          ep.invalidate_meta();
+          return false;
+        }
+        h_ufg_ct[k].d_init = itc->second;
+      }
+      if (h_ufg_ct[k].d_pot != nullptr) {
+        Real *dp = par->GetDevicePotentialField();
+        if (dp == nullptr) {
+          ep.invalidate_meta();
+          return false;
+        }
+        h_ufg_ct[k].d_pot = dp;
+      }
+    }
   }
 
   // 5. Build RateCoolBatchItems + CloudyGridCache + tile offsets + stiff queue.
@@ -2067,13 +2337,29 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   }
   enzo::staging::Slice<enzo::pdf::ZeroSlabDesc> sl_sf_z{};
   enzo::staging::Slice<std::size_t> sl_sf_zo{};
+  enzo::staging::Slice<enzo::pdf::ZeroSlabDesc> sl_bf_z{};
+  enzo::staging::Slice<std::size_t> sl_bf_zo{};
   enzo::staging::Slice<enzo::pdf::FluxAddDesc> sl_fa{};
   enzo::staging::Slice<std::int32_t> sl_fat{};
+  enzo::staging::Slice<enzo::ufg::UfgBfTask> sl_ufg_bft{};
+  enzo::staging::Slice<enzo::ufg::UfgCellTask> sl_ufg_ct{};
   if (!h_sf_zero.empty()) {
     sl_sf_z = pk.reserve(h_sf_zero);
     sl_sf_zo = pk.reserve(h_sf_zero_offs);
+  }
+  if (!h_bf_zero.empty()) {
+    sl_bf_z = pk.reserve(h_bf_zero);
+    sl_bf_zo = pk.reserve(h_bf_zero_offs);
+  }
+  if (!h_flux_add.empty()) {
     sl_fa = pk.reserve(h_flux_add);
     sl_fat = pk.reserve(h_flux_add_toffs);
+  }
+  if (!h_ufg_bft.empty()) {
+    sl_ufg_bft = pk.reserve(h_ufg_bft);
+  }
+  if (!h_ufg_ct.empty()) {
+    sl_ufg_ct = pk.reserve(h_ufg_ct);
   }
   enzo::staging::Slice<enzo::cooling::RateCoolBatchItem> sl_ci{};
   enzo::staging::Slice<enzo::cooling::CloudyGridCache> sl_cgc{};
@@ -2317,12 +2603,22 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   if (!sl_sf_z.empty()) {
     pk.copy_in(sl_sf_z, h_sf_zero);
     pk.copy_in(sl_sf_zo, h_sf_zero_offs);
-    pk.copy_in(sl_fa, h_flux_add);
-    pk.copy_in(sl_fat, h_flux_add_toffs);
     h_bind.sf_zero_descs = pk.device_ptr(sl_sf_z);
     h_bind.sf_zero_offs = pk.device_ptr(sl_sf_zo);
     h_bind.sf_zero_nslabs = h_sf_zero.size();
     h_bind.sf_zero_total = h_sf_zero_offs.back();
+  }
+  if (!sl_bf_z.empty()) {
+    pk.copy_in(sl_bf_z, h_bf_zero);
+    pk.copy_in(sl_bf_zo, h_bf_zero_offs);
+    h_bind.bf_zero_descs = pk.device_ptr(sl_bf_z);
+    h_bind.bf_zero_offs = pk.device_ptr(sl_bf_zo);
+    h_bind.bf_zero_nslabs = h_bf_zero.size();
+    h_bind.bf_zero_total = h_bf_zero_offs.back();
+  }
+  if (!sl_fa.empty()) {
+    pk.copy_in(sl_fa, h_flux_add);
+    pk.copy_in(sl_fat, h_flux_add_toffs);
     ep.d_flux_add_descs = pk.device_ptr(sl_fa);
     ep.d_flux_add_toffs = pk.device_ptr(sl_fat);
     ep.n_flux_add = static_cast<std::int32_t>(h_flux_add.size());
@@ -2331,6 +2627,53 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     h_bind.flux_add_toffs = ep.d_flux_add_toffs;
     h_bind.n_flux_add = ep.n_flux_add;
     h_bind.flux_add_tiles = ep.flux_add_tiles;
+  }
+  h_bind.flux_add_in_ufg = (wcycle_mode && !is_leaf) ? 1 : 0;
+  if (wcycle_mode && !is_leaf && ufg_flux != nullptr && ufg_proj != nullptr) {
+    if (!sl_ufg_bft.empty()) {
+      pk.copy_in(sl_ufg_bft, h_ufg_bft);
+      h_bind.ufg_bft = pk.device_ptr(sl_ufg_bft);
+      h_bind.ufg_n_bf = static_cast<std::int32_t>(h_ufg_bft.size());
+      h_bind.ufg_bf_tiles = ufg_flux->total_bf_tiles;
+    }
+    if (!sl_ufg_ct.empty()) {
+      pk.copy_in(sl_ufg_ct, h_ufg_ct);
+      h_bind.ufg_ct = pk.device_ptr(sl_ufg_ct);
+    }
+    h_bind.ufg_meta = ufg_flux->d_meta;
+    h_bind.ufg_bfo = ufg_flux->d_bfo;
+    h_bind.ufg_co = ufg_flux->d_co;
+    h_bind.ufg_n_waves = static_cast<std::int32_t>(ufg_flux->wave_t_beg.size());
+    for (int w = 0; w < h_bind.ufg_n_waves && w < 12; ++w) {
+      h_bind.ufg_wave_t_beg[w] = ufg_flux->wave_t_beg[static_cast<std::size_t>(w)];
+      h_bind.ufg_wave_t_end[w] = ufg_flux->wave_t_end[static_cast<std::size_t>(w)];
+      h_bind.ufg_wave_off_beg[w] = ufg_flux->wave_off_beg[static_cast<std::size_t>(w)];
+      h_bind.ufg_wave_tiles[w] = ufg_flux->wave_tiles[static_cast<std::size_t>(w)];
+    }
+    h_bind.ufg_sp.dual_e = (DualEnergyFormalism == TRUE) ? 1 : 0;
+    h_bind.ufg_sp.use_mhd = 0;
+    h_bind.ufg_sp.rank = 3;
+    h_bind.ufg_sp.dens_f = DensNum;
+    h_bind.ufg_sp.ge_f = GENum;
+    h_bind.ufg_sp.te_f = TENum;
+    h_bind.ufg_sp.v1_f = Vel1Num;
+    h_bind.ufg_sp.v2_f = Vel2Num;
+    h_bind.ufg_sp.v3_f = Vel3Num;
+    h_bind.ufg_sp.b1_f = B1Num;
+    h_bind.ufg_sp.b2_f = B2Num;
+    h_bind.ufg_sp.b3_f = B3Num;
+    h_bind.ufg_sp.tiny_v = static_cast<Real>(tiny_number);
+    h_bind.ufg_sp.min_col = enzo::chem::passive_scalar_floor(h_bind.ufg_sp.tiny_v);
+    h_bind.ufg_sp.de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
+    h_bind.ufg_sp.eos_p = enzo::eos::make_params_at_time(EOSType, t0);
+
+    h_bind.ufg_proj_pairs = ufg_proj->d_pairs;
+    h_bind.ufg_proj_metas = ufg_proj->d_metas;
+    h_bind.ufg_proj_nbf_offs = ufg_proj->d_nbf_offs;
+    h_bind.ufg_proj_cell_offs = ufg_proj->d_cell_offs;
+    h_bind.ufg_proj_nb = ufg_proj->npairs;
+    h_bind.ufg_proj_nbf_tiles = ufg_proj->total_nbf_tiles;
+    h_bind.ufg_proj_cell_tiles = ufg_proj->total_cell_tiles;
   }
   if (use_cool) {
     pk.copy_in(sl_ci, h_cool_items);
@@ -2439,6 +2782,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   ep.graph_key = gkey;
   ep.valid = true;
   ep.is_leaf = is_leaf;
+  ep.wcycle_mode = wcycle_mode;
   ep.level = level;
   ep.ng = ng;
   ep.lvl_gen = enzo::device_pool::level_epoch_cache_generation(level);
@@ -2466,6 +2810,8 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   ep.sbc_sib_d_blocks = sbc_sib.d_blocks;
   ep.sab_sib_d_blocks = sab_sib.d_blocks;
   ep.sf_d_tiles = star_filt.d_tiles;
+  ep.ufg_d_meta = (ufg_flux != nullptr) ? ufg_flux->d_meta : nullptr;
+  ep.ufg_proj_d_pairs = (ufg_proj != nullptr) ? ufg_proj->d_pairs : nullptr;
   return true;
 }
 
@@ -2668,10 +3014,12 @@ SharedHfGraph *ensure_shared_hf_graph(GpuGraphBackend *be, const HfLeafKernelTab
     ok &= add_node(tbody, kt.comoving_h2_hf, kGrid256, 256u, abind, 1u, t_tail);
   }
   if (ok) {
+    const std::int32_t is_ufg_0 = 0;
+    const KernelArg afa_0[] = {KernelArg::from(sg->d_bind), KernelArg::from(is_ufg_0)};
     ok &= add_node(tbody, kt.sbc_prolong_hf, kGrid128, 128u, asbc_arg, 2u, t_tail);
     ok &= add_node(tbody, kt.sbc_restore_de_hf, kGrid256, 256u, abind, 1u, t_tail);
     ok &= add_node(tbody, kt.sbc_sib_hf, kGrid256, 256u, asbc_arg, 2u, t_tail);
-    ok &= add_node(tbody, kt.flux_add_hf, kGrid256, 256u, abind, 1u, t_tail);
+    ok &= add_node(tbody, kt.flux_add_hf, kGrid256, 256u, afa_0, 2u, t_tail);
     const std::uint64_t wh_v = wh.value;
     const KernelArg aac[] = {KernelArg::from(sg->d_live), KernelArg::from(wh_v)};
     ok &= add_node(tbody, kt.advance_clock, 1u, 1u, aac, 2u, t_tail);
@@ -2688,6 +3036,299 @@ SharedHfGraph *ensure_shared_hf_graph(GpuGraphBackend *be, const HfLeafKernelTab
   ++epochs_built_out;
   SharedHfGraph *raw = sg.get();
   cache.push_back(std::move(sg));
+  return raw;
+}
+
+SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
+    GpuGraphBackend *be, const HfLeafKernelTable &kt,
+    std::vector<std::unique_ptr<SharedHfWCycleGraph>> &cache, const SharedHfGraphKey &key,
+    std::uint64_t &epochs_built_out) {
+  for (auto &up : cache) {
+    if (up && up->valid && up->be == be && up->key == key) {
+      return up.get();
+    }
+  }
+  auto wg = std::make_unique<SharedHfWCycleGraph>();
+  wg->be = be;
+  wg->key = key;
+  auto &bp = wg->bind_pack.emplace();
+  wg->sl_wstate = bp.reserve<HfWCycleState>(1);
+  wg->sl_live = bp.reserve<HfLeafLiveState>(1);
+  wg->sl_bind = bp.reserve<HfStepBind>(1);
+  wg->sl_mg_bind = bp.reserve<enzo::grav::MgGraphLiveBind>(1);
+  wg->sl_ppm_bind = bp.reserve<enzo::ppm::PpmGraphLiveBind>(1);
+  wg->sl_cool_bind = bp.reserve<enzo::cooling::HfCoolBind>(1);
+  wg->sl_lvl_live = bp.reserve<HfLeafLiveState>(static_cast<std::size_t>(kHfWCycleMaxLevels));
+  wg->sl_lvl_bind = bp.reserve<HfStepBind>(static_cast<std::size_t>(kHfWCycleMaxLevels));
+  wg->sl_lvl_mg_bind =
+      bp.reserve<enzo::grav::MgGraphLiveBind>(static_cast<std::size_t>(kHfWCycleMaxLevels));
+  wg->sl_lvl_cool_bind =
+      bp.reserve<enzo::cooling::HfCoolBind>(static_cast<std::size_t>(kHfWCycleMaxLevels));
+  bp.allocate();
+  wg->d_wstate = bp.device_ptr(wg->sl_wstate);
+  wg->d_live = bp.device_ptr(wg->sl_live);
+  wg->d_bind = bp.device_ptr(wg->sl_bind);
+  wg->d_mg_bind = bp.device_ptr(wg->sl_mg_bind);
+  wg->d_ppm_bind = bp.device_ptr(wg->sl_ppm_bind);
+  wg->d_cool_bind = bp.device_ptr(wg->sl_cool_bind);
+  wg->d_lvl_live = bp.device_ptr(wg->sl_lvl_live);
+  wg->d_lvl_bind = bp.device_ptr(wg->sl_lvl_bind);
+  wg->d_lvl_mg_bind = bp.device_ptr(wg->sl_lvl_mg_bind);
+  wg->d_lvl_cool_bind = bp.device_ptr(wg->sl_lvl_cool_bind);
+
+  GraphHandle root{};
+  if (!be->create_graph(root)) {
+    return nullptr;
+  }
+  CondHandle wh{}, init_h{}, cfl_h{}, step_h{}, tail_h{}, ufg_h{};
+  bool ok = true;
+  ok &= be->create_conditional_handle(root, 1u, wh);
+  ok &= be->create_conditional_handle(root, 0u, init_h);
+  ok &= be->create_conditional_handle(root, 0u, cfl_h);
+  ok &= be->create_conditional_handle(root, 0u, step_h);
+  ok &= be->create_conditional_handle(root, 0u, tail_h);
+  ok &= be->create_conditional_handle(root, 0u, ufg_h);
+
+  NodeHandle n_while{};
+  GraphHandle wbody{};
+  if (ok) {
+    ok &= be->add_while_node(root, wh, nullptr, 0, n_while, wbody);
+  }
+
+  auto add_node = [&](GraphHandle g, const KernelHandle &k, std::uint32_t gx, std::uint32_t bx,
+                      const KernelArg *args, std::size_t nargs, NodeHandle &tail) -> bool {
+    NodeHandle nn{};
+    const bool r = be->add_kernel_node(g, k, Dim3{gx, 1u, 1u}, Dim3{bx, 1u, 1u}, 0u, args, nargs,
+                                       tail ? &tail : nullptr, tail ? 1u : 0u, nn);
+    if (r) {
+      tail = nn;
+    }
+    return r;
+  };
+
+  const int hw_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+  const std::uint32_t kGrid256 =
+      static_cast<std::uint32_t>(std::max(128, std::min(512, 2 * hw_sms)));
+  const std::uint32_t kGrid128 = kGrid256;
+  const KernelArg abind[] = {KernelArg::from(wg->d_bind)};
+  const std::int32_t is_sab_1 = 1;
+  const std::int32_t is_sab_0 = 0;
+  const std::int32_t is_ufg_0 = 0;
+  const std::int32_t is_ufg_1 = 1;
+  const KernelArg asab_arg[] = {KernelArg::from(wg->d_bind), KernelArg::from(is_sab_1)};
+  const KernelArg asbc_arg[] = {KernelArg::from(wg->d_bind), KernelArg::from(is_sab_0)};
+  const KernelArg afa_0[] = {KernelArg::from(wg->d_bind), KernelArg::from(is_ufg_0)};
+  const KernelArg afa_1[] = {KernelArg::from(wg->d_bind), KernelArg::from(is_ufg_1)};
+
+  NodeHandle w_tail{};
+  if (ok) {
+    const std::uint64_t wh_v = wh.value;
+    const std::uint64_t ih_v = init_h.value;
+    const std::uint64_t ch_v = cfl_h.value;
+    const std::uint64_t sh_v = step_h.value;
+    const std::uint64_t th_v = tail_h.value;
+    const std::uint64_t uh_v = ufg_h.value;
+    const KernelArg adisp[] = {KernelArg::from(wg->d_wstate), KernelArg::from(wh_v),
+                               KernelArg::from(ih_v),         KernelArg::from(ch_v),
+                               KernelArg::from(sh_v),         KernelArg::from(th_v),
+                               KernelArg::from(uh_v)};
+    ok &= add_node(wbody, kt.wcycle_dispatch, 1u, 1u, adisp, 7u, w_tail);
+  }
+
+  // Sibling 1: IF(init_h) -> Phase 0 Step-2 ClearBoundaryFluxes + SetBoundaryConditions.
+  NodeHandle n_init_if{};
+  GraphHandle ibody{};
+  if (ok) {
+    ok &= be->add_if_node(wbody, init_h, &w_tail, 1u, n_init_if, ibody);
+    w_tail = n_init_if;
+  }
+  NodeHandle i_tail{};
+  if (ok) {
+    ok &= add_node(ibody, kt.zero_bf_hf, kGrid256, 256u, abind, 1u, i_tail);
+    ok &= add_node(ibody, kt.sbc_prolong_hf, kGrid128, 128u, asbc_arg, 2u, i_tail);
+    ok &= add_node(ibody, kt.sbc_restore_de_hf, kGrid256, 256u, abind, 1u, i_tail);
+    ok &= add_node(ibody, kt.sbc_sib_hf, kGrid256, 256u, asbc_arg, 2u, i_tail);
+  }
+
+  // Sibling 2: IF(cfl_h) -> Phase 1 CFL + clock_and_patch.
+  NodeHandle n_cfl_if{};
+  GraphHandle cbody{};
+  if (ok) {
+    ok &= be->add_if_node(wbody, cfl_h, &w_tail, 1u, n_cfl_if, cbody);
+    w_tail = n_cfl_if;
+  }
+  NodeHandle c_tail{};
+  if (ok) {
+    const KernelArg a0[] = {KernelArg::from(wg->d_live)};
+    ok &= add_node(cbody, kt.init_cfl, 1u, 1u, a0, 1u, c_tail);
+    ok &= add_node(cbody, kt.cfl_mesh_hf, kGrid256, 256u, abind, 1u, c_tail);
+    ok &= add_node(cbody, kt.cfl_part_hf, kGrid256, 256u, abind, 1u, c_tail);
+    const std::uint64_t wh_v = wh.value;
+    const std::uint64_t sh_v = step_h.value;
+    const std::uint64_t th_v = tail_h.value;
+    const KernelArg a3[] = {KernelArg::from(wg->d_live), KernelArg::from(wh_v),
+                            KernelArg::from(sh_v), KernelArg::from(th_v)};
+    ok &= add_node(cbody, kt.clock_and_patch, 1u, 1u, a3, 4u, c_tail);
+  }
+
+  // Sibling 3: IF(step_h) -> PDF -> MG -> Grav/SAB -> ZeroSF -> PPM -> PartAdv -> Cool -> StarFilter -> Gate.
+  NodeHandle n_step_if{};
+  GraphHandle sbody{};
+  if (ok) {
+    ok &= be->add_if_node(wbody, step_h, &w_tail, 1u, n_step_if, sbody);
+    w_tail = n_step_if;
+  }
+  NodeHandle s_tail{};
+  if (ok && key.self_grav) {
+    ok &= add_node(sbody, kt.pdf_zero_gmfp_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_dep_part_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_pgm1_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_bary_dep_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_ovl_add_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_comov_sub_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_pot_prolong_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_comf_copy_hf, kGrid256, 256u, abind, 1u, s_tail);
+
+    if (ok && key.mg_outer_launches > 0) {
+      const KernelArg amz[] = {KernelArg::from(wg->d_mg_bind)};
+      ok &= add_node(sbody, kt.mg_zero_flags_ind, 1u, 1u, amz, 1u, s_tail);
+      const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
+      const std::int32_t scr_st = 1024;
+      const std::uint32_t mg_gx = static_cast<std::uint32_t>(key.mg_bucket_patches);
+      for (int it = 0; ok && it < key.mg_outer_launches; ++it) {
+        const std::int32_t it_arg = (it == 0) ? 0 : -1;
+        const std::int32_t use_sh = (it == 0) ? 0 : 1;
+        const KernelArg alp[] = {KernelArg::from(wg->d_mg_bind), KernelArg::from(it_arg),
+                                 KernelArg::from(use_sh), KernelArg::from(scr_st)};
+        ok &= add_node(sbody, mg_lp_k, mg_gx, 1024u, alp, 4u, s_tail);
+        if (ok) {
+          const std::int32_t wp = (it == 0) ? 0 : 1;
+          const KernelArg ash[] = {KernelArg::from(wg->d_mg_bind), KernelArg::from(wp)};
+          ok &= add_node(sbody, kt.mg_pot_shell_ind, kGrid256, 256u, ash, 2u, s_tail);
+        }
+        if (ok && it + 1 < key.mg_outer_launches) {
+          const KernelArg ast[] = {KernelArg::from(wg->d_mg_bind)};
+          ok &= add_node(sbody, kt.mg_step_iter_ind, 1u, 1u, ast, 1u, s_tail);
+        }
+      }
+    }
+
+    if (ok) {
+      ok &= add_node(sbody, kt.grav_pot_grad_hf, kGrid256, 256u, abind, 1u, s_tail);
+      ok &= add_node(sbody, kt.part_acc_gather_hf, kGrid256, 256u, abind, 1u, s_tail);
+      ok &= add_node(sbody, kt.grav_rad_pres_hf, kGrid256, 256u, abind, 1u, s_tail);
+      ok &= add_node(sbody, kt.sbc_prolong_hf, kGrid128, 128u, asab_arg, 2u, s_tail);
+      ok &= add_node(sbody, kt.sbc_sib_hf, kGrid256, 256u, asab_arg, 2u, s_tail);
+    }
+  }
+  if (ok) {
+    ok &= add_node(sbody, kt.zero_slabs_hf, kGrid256, 256u, abind, 1u, s_tail);
+    const KernelArg apb[] = {KernelArg::from(wg->d_ppm_bind)};
+    ok &= add_node(sbody, kt.ppm_copy_old_ind, kGrid256, 256u, apb, 1u, s_tail);
+    ok &= add_node(sbody, kt.ppm_init_p_ind, kGrid256, 256u, apb, 1u, s_tail);
+    const KernelHandle &k_s3 = (key.riemann_solver == enzo::ppm::kPpmRiemannHLLC)
+                                   ? kt.ppm_s3_hllc_ind
+                                   : kt.ppm_s3_ts_ind;
+    for (std::int32_t step = 0; ok && step < 3; ++step) {
+      const KernelArg ast[] = {KernelArg::from(wg->d_ppm_bind), KernelArg::from(step)};
+      ok &= add_node(sbody, kt.ppm_s2_unif_ind, kGrid256, 256u, ast, 2u, s_tail);
+      ok &= add_node(sbody, k_s3, kGrid128, 128u, ast, 2u, s_tail);
+      if (ok && key.ppm_colors) {
+        ok &= add_node(sbody, kt.ppm_s4_upwind_ind, kGrid256, 256u, ast, 2u, s_tail);
+      }
+      if (ok && key.ppm_fb) {
+        ok &= add_node(sbody, kt.ppm_s3b_fb_pred_ind, kGrid128, 128u, ast, 2u, s_tail);
+        if (ok && key.ppm_colors) {
+          ok &= add_node(sbody, kt.ppm_s4_fb_pred_ind, kGrid256, 256u, ast, 2u, s_tail);
+        }
+        if (ok) {
+          ok &= add_node(sbody, kt.ppm_clear_fb_ind, 1u, 1u, apb, 1u, s_tail);
+        }
+      }
+      if (ok) {
+        ok &= add_node(sbody, kt.ppm_s5_ind, kGrid128, 128u, ast, 2u, s_tail);
+      }
+      if (ok && key.ppm_de) {
+        ok &= add_node(sbody, kt.ppm_s6_ind, kGrid256, 256u, ast, 2u, s_tail);
+      }
+      if (ok) {
+        ok &= add_node(sbody, kt.ppm_s7_sf_ind, kGrid256, 256u, ast, 2u, s_tail);
+      }
+    }
+  }
+  if (ok) {
+    ok &= add_node(sbody, kt.part_adv_hf, kGrid256, 256u, abind, 1u, s_tail);
+  }
+  if (ok && key.use_cool) {
+    const KernelArg acb[] = {KernelArg::from(wg->d_cool_bind)};
+    ok &= add_node(sbody, kt.cool_r1_hf[key.cool_rslot], kGrid128, 128u, acb, 1u, s_tail);
+    ok &= add_node(sbody, kt.cool_r2_hf[key.cool_rslot], kGrid128, 128u, acb, 1u, s_tail);
+  }
+  if (ok && key.use_star_filt) {
+    ok &= add_node(sbody, kt.star_filter_hf, kGrid256, 256u, abind, 1u, s_tail);
+  }
+  if (ok) {
+    const std::uint64_t wh_v = wh.value;
+    const std::uint64_t th_v = tail_h.value;
+    const KernelArg asg[] = {KernelArg::from(wg->d_live), KernelArg::from(wh_v),
+                             KernelArg::from(th_v)};
+    ok &= add_node(sbody, kt.star_gate, 1u, 1u, asg, 3u, s_tail);
+  }
+
+  // Sibling 4: IF(tail_h) -> Comov -> SBC -> FluxAdd(is_ufg=0) -> wcycle_after_tail.
+  NodeHandle n_tail_if{};
+  GraphHandle tbody{};
+  if (ok) {
+    ok &= be->add_if_node(wbody, tail_h, &w_tail, 1u, n_tail_if, tbody);
+    w_tail = n_tail_if;
+  }
+  NodeHandle t_tail{};
+  if (ok && key.use_comov) {
+    ok &= add_node(tbody, kt.comoving_h2_hf, kGrid256, 256u, abind, 1u, t_tail);
+  }
+  if (ok) {
+    ok &= add_node(tbody, kt.sbc_prolong_hf, kGrid128, 128u, asbc_arg, 2u, t_tail);
+    ok &= add_node(tbody, kt.sbc_restore_de_hf, kGrid256, 256u, abind, 1u, t_tail);
+    ok &= add_node(tbody, kt.sbc_sib_hf, kGrid256, 256u, asbc_arg, 2u, t_tail);
+    ok &= add_node(tbody, kt.flux_add_hf, kGrid256, 256u, afa_0, 2u, t_tail);
+    const std::uint64_t wh_v = wh.value;
+    const KernelArg aat[] = {KernelArg::from(wg->d_wstate), KernelArg::from(wh_v)};
+    ok &= add_node(tbody, kt.wcycle_after_tail, 1u, 1u, aat, 2u, t_tail);
+  }
+
+  // Sibling 5: IF(ufg_h) -> Phase 2 UFG_Flux (BF + 12 waves) -> UFG_Proj -> FluxAdd(is_ufg=1) -> after_ufg.
+  NodeHandle n_ufg_if{};
+  GraphHandle ubody{};
+  if (ok) {
+    ok &= be->add_if_node(wbody, ufg_h, &w_tail, 1u, n_ufg_if, ubody);
+    w_tail = n_ufg_if;
+  }
+  NodeHandle u_tail{};
+  if (ok) {
+    ok &= add_node(ubody, kt.ufg_bf_pass_hf, kGrid256, 64u, abind, 1u, u_tail);
+    for (std::int32_t w = 0; ok && w < 12; ++w) {
+      const KernelArg aw[] = {KernelArg::from(wg->d_bind), KernelArg::from(w)};
+      ok &= add_node(ubody, kt.ufg_cell_wave_hf, kGrid256, 64u, aw, 2u, u_tail);
+    }
+    ok &= add_node(ubody, kt.ufg_proj_restrict_hf, kGrid256, 256u, abind, 1u, u_tail);
+    ok &= add_node(ubody, kt.ufg_proj_post_hf, kGrid256, 256u, abind, 1u, u_tail);
+    ok &= add_node(ubody, kt.flux_add_hf, kGrid256, 256u, afa_1, 2u, u_tail);
+    const std::uint64_t wh_v = wh.value;
+    const KernelArg aau[] = {KernelArg::from(wg->d_wstate), KernelArg::from(wh_v)};
+    ok &= add_node(ubody, kt.wcycle_after_ufg, 1u, 1u, aau, 2u, u_tail);
+  }
+
+  if (ok) {
+    ok = be->instantiate(root, wg->exec);
+  }
+  be->destroy_graph(root);
+  if (!ok) {
+    return nullptr;
+  }
+  wg->valid = true;
+  ++epochs_built_out;
+  SharedHfWCycleGraph *raw = wg.get();
+  cache.push_back(std::move(wg));
   return raw;
 }
 
@@ -2721,7 +3362,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     return HfLeafBurstOutcome::kNotEligible;
   }
 
-  std::lock_guard<std::mutex> lock(hf_mutex());
+  std::unique_lock<std::mutex> lock(hf_mutex());
   auto &st = hf_state();
   if (!st.full_physics_level_eligible[level]) {
     ++st.summary.leaf_rej[0];
@@ -2943,13 +3584,13 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
   }
 
   auto &ep = st.level_epochs[level];
-  if (!leaf_epoch_pointers_match(ep, is_leaf, Grids, hydro_order, NumberOfGrids, level, cfl, dep,
-                                 pdf, mg, grav, ppm, sbc_par, sbc_sib, sab_par, sab_sib, star_filt,
-                                 flat_sf_slabs)) {
-    if (!build_full_physics_leaf_epoch(be, ep, is_leaf, MetaData, Grids, hydro_order, NumberOfGrids,
-                                       level, cfl, dep, pdf, mg, grav, sab_par, sab_sib, ppm,
-                                       star_filt, sbc_par, sbc_sib, flat_sf_slabs, flat_sf_grid_idx,
-                                       flat_sf_nfields)) {
+  if (!leaf_epoch_pointers_match(ep, is_leaf, /*wcycle_mode=*/false, Grids, hydro_order,
+                                 NumberOfGrids, level, cfl, dep, pdf, mg, grav, ppm, sbc_par,
+                                 sbc_sib, sab_par, sab_sib, star_filt, flat_sf_slabs)) {
+    if (!build_full_physics_leaf_epoch(be, ep, is_leaf, /*wcycle_mode=*/false, MetaData, Grids,
+                                       hydro_order, NumberOfGrids, level, cfl, dep, pdf, mg, grav,
+                                       sab_par, sab_sib, ppm, star_filt, sbc_par, sbc_sib,
+                                       flat_sf_slabs, flat_sf_grid_idx, flat_sf_nfields)) {
       release_nonleaf_fluxes();
       ++st.summary.leaf_rej[11];
       return HfLeafBurstOutcome::kNotEligible;
@@ -3203,6 +3844,461 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
 
   release_nonleaf_fluxes();
   return HfLeafBurstOutcome::kBailoutContinueHost;
+#endif
+}
+
+HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
+    [[maybe_unused]] TopGridData *MetaData, [[maybe_unused]] LevelHierarchyEntry *LevelArray[],
+    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] const std::vector<int> &hydro_order,
+    [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int level,
+    [[maybe_unused]] Real dtLevelAbove, [[maybe_unused]] Real *dtThisLevelSoFar,
+    [[maybe_unused]] Real *dtThisLevel, [[maybe_unused]] int &cycle_io) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return HfLeafBurstOutcome::kNotEligible;
+#else
+  if (parse_env_int("ENZO_HOST_FREE_WCYCLE", 1) == 0 || !graphs_enabled() || MetaData == nullptr ||
+      LevelArray == nullptr || Grids == nullptr || NumberOfGrids <= 0 ||
+      NumberOfGrids > kHfLeafMaxGrids || level <= 0 || level + 1 >= kHfWCycleMaxLevels ||
+      LevelArray[level + 1] == nullptr || ProperNestingBufferZones != 0 ||
+      dtLevelAbove <= Real(0.0) || *dtThisLevelSoFar >= dtLevelAbove || NumberOfProcessors > 1 ||
+      LoadBalancing != 0 || OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
+      StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
+      MetaData->FirstTimestepAfterRestart != FALSE || STARMAKE_METHOD(MBH_PARTICLE)) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
+  std::unique_lock<std::mutex> lock(hf_mutex());
+  auto &st = hf_state();
+  int l_max = level;
+  while (l_max + 1 < kHfWCycleMaxLevels && l_max + 1 < MAX_DEPTH_OF_HIERARCHY &&
+         LevelArray[l_max + 1] != nullptr) {
+    ++l_max;
+  }
+  if (l_max <= level || l_max >= kHfWCycleMaxLevels) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  for (int l = level; l <= l_max; ++l) {
+    if (!st.full_physics_level_eligible[l]) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+  }
+  // Ensure intermediate levels `[level+1 .. l_max-1]` do not need a RebuildHierarchy
+  // on their very next subcycle (they will rebuild on step 4 via normal fallback).
+  for (int l = level + 1; l < l_max; ++l) {
+    const int rskip = std::max(1, RebuildHierarchyCycleSkip[l]);
+    if (StepsSinceRebuildHierarchy[l] + 1 >= rskip) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+  }
+
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available() || !be->supports_conditional_nodes()) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
+  grid *fg_top = Grids[0]->GridData;
+  grid *fg_top_par = (Grids[0]->ParentGrid != nullptr) ? Grids[0]->ParentGrid->GridData : nullptr;
+  if (fg_top == nullptr || fg_top_par == nullptr) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  const Coord t_start = fg_top->ReturnTime();
+  const Coord dt_rem = static_cast<Coord>(dtLevelAbove) - static_cast<Coord>(*dtThisLevelSoFar);
+  if (dt_rem <= Coord(0.0)) {
+    return HfLeafBurstOutcome::kCompleted;
+  }
+#ifdef TRANSFER
+  if (RadiativeTransfer != 0) {
+    if (t_start >= PhotonTime) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+    const Coord prev_dt = static_cast<Coord>(fg_top->ReturnTimeStep());
+    const Coord est_dt = (prev_dt > Coord(0.0) && prev_dt < dt_rem) ? prev_dt : dt_rem;
+    if (t_start + est_dt * Coord(0.95) > PhotonTime) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+  }
+#endif
+  const Coord t_window_end = t_start + dt_rem;
+  const Coord top_p_time = fg_top_par->ReturnTime();
+  const Coord top_p_old_time = fg_top_par->ReturnOldTime();
+
+  // RAII holder for per-level HierarchyEntry** arrays allocated for l > level.
+  struct LevelGridsGuard {
+    HierarchyEntry **arr[kHfWCycleMaxLevels] = {};
+    int ng[kHfWCycleMaxLevels] = {};
+    std::vector<int> horder[kHfWCycleMaxLevels];
+    bool owned[kHfWCycleMaxLevels] = {};
+    ~LevelGridsGuard() {
+      for (int l = 0; l < kHfWCycleMaxLevels; ++l) {
+        if (owned[l] && arr[l] != nullptr) {
+          delete[] arr[l];
+        }
+      }
+    }
+  } lg;
+
+  lg.arr[level] = Grids;
+  lg.ng[level] = NumberOfGrids;
+  lg.horder[level] = hydro_order;
+
+  for (int l = level + 1; l <= l_max; ++l) {
+    HierarchyEntry **gl = nullptr;
+    const int ngl = GenerateGridArray(LevelArray, l, &gl);
+    lg.arr[l] = gl;
+    lg.ng[l] = ngl;
+    lg.owned[l] = true;
+    if (ngl <= 0 || ngl > kHfLeafMaxGrids || gl == nullptr) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+    lg.horder[l].resize(static_cast<std::size_t>(ngl));
+    for (int g1 = 0; g1 < ngl; ++g1) {
+      lg.horder[l][static_cast<std::size_t>(g1)] = g1;
+    }
+    if (ngl > 1) {
+      std::sort(lg.horder[l].begin(), lg.horder[l].end(), [&](int a, int b) {
+        const bool la = (gl[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+        const bool lb = (gl[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
+        if (la != lb) {
+          return la;
+        }
+        if (!la) {
+          return a < b;
+        }
+        return gl[a]->GridData->GetActiveSize() > gl[b]->GridData->GetActiveSize();
+      });
+    }
+  }
+
+  // Validate uniform clocks, star-feedback quiet window, and warmed caches across [level..l_max].
+  if (!st.leaf_kt.ensure_loaded(be)) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
+  static const std::vector<Real *> kEmptyRealPtrs;
+  static const std::vector<int> kEmptyInts;
+  SharedHfGraphKey shared_key{};
+  bool have_key = false;
+
+  for (int l = level; l <= l_max; ++l) {
+    HierarchyEntry **Gl = lg.arr[l];
+    const int ngl = lg.ng[l];
+    const auto &hol = lg.horder[l];
+    const bool is_leaf_l = (l == l_max);
+    grid *fg = Gl[0]->GridData;
+    grid *fg_hydro = Gl[hol[0]]->GridData;
+    for (int g1 = 0; g1 < ngl; ++g1) {
+      grid *g = Gl[g1]->GridData;
+      grid *par = (Gl[g1]->ParentGrid != nullptr) ? Gl[g1]->ParentGrid->GridData : nullptr;
+      if (g == nullptr || par == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
+          g->ReturnTime() != t_start) {
+        return HfLeafBurstOutcome::kNotEligible;
+      }
+      if (l == level && (par->ReturnTime() != top_p_time || par->ReturnOldTime() != top_p_old_time)) {
+        return HfLeafBurstOutcome::kNotEligible;
+      }
+    }
+    if (!can_skip_star_feedback_on_level(LevelArray, l, t_start, t_window_end,
+                                         st.summary.star_rej_mask)) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+
+    CflCacheSnap cfl{};
+    DepPartCacheSnap dep{};
+    PdfCachesSnap pdf{};
+    MgCacheSnap mg{};
+    GravAccelCacheSnap grav{};
+    SbcParentCacheSnap sab_par{};
+    SibHaloCacheSnap sab_sib{};
+    PpmCacheSnap ppm{};
+    StarFilterCacheSnap star_filt{};
+    SbcParentCacheSnap sbc_par{};
+    SibHaloCacheSnap sbc_sib{};
+    UfgFluxCacheSnap ufg_flux{};
+    UfgProjCacheSnap ufg_proj{};
+
+    if (!get_cached_cfl_level(l, ngl, fg, cfl) ||
+        !get_cached_ppm_level(l, ngl, GetLevelSiblingEpoch(l), ppm) ||
+        !get_cached_sbc_parent_level(l, ngl, fg, /*accel=*/false, sbc_par) ||
+        (ngl > 1 && !get_cached_sib_halo_level(l, ngl, fg, /*accel=*/false, sbc_sib))) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+    if (SelfGravity) {
+      if (!get_cached_dep_part_level(l, ngl, fg, dep) || !get_cached_pdf_levels(l, ngl, fg, pdf) ||
+          !get_cached_mg_level(l, ngl, GetLevelSiblingEpoch(l), mg) ||
+          mg.num_light != mg.num_patches || !get_cached_grav_accel_level(l, ngl, fg_hydro, grav) ||
+          !get_cached_sbc_parent_level(l, ngl, fg, /*accel=*/true, sab_par) ||
+          (ngl > 1 && !get_cached_sib_halo_level(l, ngl, fg, /*accel=*/true, sab_sib))) {
+        return HfLeafBurstOutcome::kNotEligible;
+      }
+    }
+    if (StarParticleCreation != 0 && !get_cached_star_filter_level(l, ngl, fg, star_filt)) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+    if (!is_leaf_l) {
+      grid *first_child = lg.arr[l + 1][0]->GridData;
+      if (!get_cached_ufg_flux_level(l, first_child, ufg_flux) ||
+          !get_cached_ufg_proj_level(l, first_child, ufg_proj)) {
+        return HfLeafBurstOutcome::kNotEligible;
+      }
+    }
+
+    // Ensure all required device slabs are device-valid before replay.
+    for (int g1 = 0; g1 < ngl; ++g1) {
+      grid *g = Gl[g1]->GridData;
+      grid *par = Gl[g1]->ParentGrid->GridData;
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      if (!is_leaf_l) {
+        const int nf = g->ReturnNumberOfBaryonFields();
+        const int sz = g->GetGridDimension(0) * g->GetGridDimension(1) * g->GetGridDimension(2);
+        g->EnsureOldBaryonSlab(nf, sz);
+        g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+        if (SelfGravity) {
+          g->EnsureOldAccelSlab(sz, false);
+          g->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
+        }
+      } else if (g->GetDeviceOldBaryonSlab() != nullptr) {
+        g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadWrite);
+      }
+      par->RequireOnDevice(enzo::target::kBaryons | enzo::target::kOldBaryons,
+                           enzo::target::AccessMode::kReadOnly);
+      if (SelfGravity) {
+        g->RequireOnDevice(enzo::target::kPotential | enzo::target::kGravMass |
+                               enzo::target::kGravMassParticles | enzo::target::kAccel,
+                           enzo::target::AccessMode::kReadWrite);
+        par->RequireOnDevice(enzo::target::kPotential | enzo::target::kGravMass | enzo::target::kAccel,
+                             enzo::target::AccessMode::kReadOnly);
+        if (par->GetDeviceOldAccelSlab() != nullptr) {
+          par->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kReadOnly);
+        }
+      }
+      if (FluxCorrection) {
+        if (g->ReturnBoundaryFluxesPtr() == nullptr) {
+          g->PrepareBoundaryFluxes();
+        }
+        fluxes *bf = g->ReturnBoundaryFluxesPtr();
+        if (bf == nullptr) {
+          return HfLeafBurstOutcome::kNotEligible;
+        }
+        RequireFluxesOnDevice(bf, g->GetGridRank(), g->ReturnNumberOfBaryonFields(),
+                              enzo::target::AccessMode::kReadWrite);
+      }
+    }
+
+    auto &ep = st.wcycle_epochs[l];
+    const UfgFluxCacheSnap *uf_ptr = is_leaf_l ? nullptr : &ufg_flux;
+    const UfgProjCacheSnap *up_ptr = is_leaf_l ? nullptr : &ufg_proj;
+    if (!leaf_epoch_pointers_match(ep, is_leaf_l, /*wcycle_mode=*/true, Gl, hol, ngl, l, cfl, dep,
+                                   pdf, mg, grav, ppm, sbc_par, sbc_sib, sab_par, sab_sib,
+                                   star_filt, kEmptyRealPtrs, uf_ptr, up_ptr)) {
+      if (!build_full_physics_leaf_epoch(be, ep, is_leaf_l, /*wcycle_mode=*/true, MetaData, Gl, hol,
+                                         ngl, l, cfl, dep, pdf, mg, grav, sab_par, sab_sib, ppm,
+                                         star_filt, sbc_par, sbc_sib, kEmptyRealPtrs, kEmptyInts,
+                                         kEmptyInts, uf_ptr, up_ptr)) {
+        return HfLeafBurstOutcome::kNotEligible;
+      }
+    }
+
+    if (!have_key) {
+      shared_key = ep.graph_key;
+      have_key = true;
+    } else {
+      SharedHfGraphKey cmp = ep.graph_key;
+      const int max_bkt = std::max(shared_key.mg_bucket_patches, cmp.mg_bucket_patches);
+      shared_key.mg_bucket_patches = max_bkt;
+      cmp.mg_bucket_patches = max_bkt;
+      if (!(shared_key == cmp)) {
+        return HfLeafBurstOutcome::kNotEligible;
+      }
+    }
+  }
+
+  SharedHfWCycleGraph *wg = ensure_shared_hf_wcycle_graph(
+      be, st.leaf_kt, st.shared_wcycle_graphs, shared_key, st.summary.epochs_built);
+  if (wg == nullptr) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
+  // Populate W-cycle state and per-level templates into wg->bind_pack (~24 KiB).
+  auto &bp = *wg->bind_pack;
+  HfWCycleState h_w{};
+  h_w.l_top = level;
+  h_w.l_max = l_max;
+  h_w.cur_lvl = level;
+  h_w.phase = 1;  // level's Step-2 SBC/ClearBF already ran on host.
+  h_w.top_steps_done = 0;
+  h_w.max_top_steps = std::max(1, parse_env_int("ENZO_HOST_FREE_WCYCLE_TOP_STEPS", 1));
+  h_w.total_ticks = 0;
+  h_w.max_ticks = std::max(32, parse_env_int("ENZO_HOST_FREE_WCYCLE_MAX_TICKS", 256));
+  h_w.bailout_mask = kBailoutNone;
+  h_w.bailout_level = -1;
+  h_w.top_parent_time = top_p_time;
+  h_w.top_parent_old_time = top_p_old_time;
+#ifdef TRANSFER
+  h_w.rt_enabled = (RadiativeTransfer != 0) ? 1 : 0;
+  h_w.photon_time = PhotonTime;
+#else
+  h_w.rt_enabled = 0;
+  h_w.photon_time = Coord(1.0e20);
+#endif
+  h_w.stop_time = MetaData->StopTime;
+  h_w.d_active_live = wg->d_live;
+  h_w.d_active_bind = wg->d_bind;
+  h_w.d_active_mg_bind = wg->d_mg_bind;
+  h_w.d_active_ppm_bind = wg->d_ppm_bind;
+  h_w.d_active_cool_bind = wg->d_cool_bind;
+
+  HfLeafLiveState *h_lvl_live = bp.host_ptr(wg->sl_lvl_live);
+  HfStepBind *h_lvl_bind = bp.host_ptr(wg->sl_lvl_bind);
+  enzo::grav::MgGraphLiveBind *h_lvl_mg = bp.host_ptr(wg->sl_lvl_mg_bind);
+  enzo::cooling::HfCoolBind *h_lvl_cool = bp.host_ptr(wg->sl_lvl_cool_bind);
+
+  for (int l = level; l <= l_max; ++l) {
+    const auto &ep = st.wcycle_epochs[l];
+    h_w.t_cur[l] = t_start;
+    h_w.old_time[l] = lg.arr[l][0]->GridData->ReturnOldTime();
+    h_w.dt_so_far[l] = (l == level) ? static_cast<Coord>(*dtThisLevelSoFar) : Coord(0.0);
+    h_w.dt_parent[l] = (l == level) ? static_cast<Coord>(dtLevelAbove) : Coord(0.0);
+    h_w.dt_last[l] = Real(0.0);
+    h_w.level_cycle_count[l] = LevelCycleCount[l];
+    h_w.steps_since_rebuild[l] = StepsSinceRebuildHierarchy[l];
+    h_w.rebuild_skip[l] = std::max(1, RebuildHierarchyCycleSkip[l]);
+    h_w.subcycles_done[l] = 0;
+
+    h_lvl_live[l] = ep.h_live_template;
+    h_lvl_bind[l] = ep.h_bind_template;
+    h_lvl_mg[l] = ep.h_mg_bind_template;
+    h_lvl_cool[l] = ep.h_cool_bind_template;
+    h_w.d_lvl_live[l] = wg->d_lvl_live + l;
+    h_w.d_lvl_bind[l] = wg->d_lvl_bind + l;
+    h_w.d_lvl_mg_bind[l] = wg->d_lvl_mg_bind + l;
+    h_w.d_lvl_cool_bind[l] = wg->d_lvl_cool_bind + l;
+  }
+
+  *bp.host_ptr(wg->sl_wstate) = h_w;
+  *bp.host_ptr(wg->sl_live) = st.wcycle_epochs[level].h_live_template;
+  *bp.host_ptr(wg->sl_bind) = st.wcycle_epochs[level].h_bind_template;
+  *bp.host_ptr(wg->sl_mg_bind) = st.wcycle_epochs[level].h_mg_bind_template;
+  *bp.host_ptr(wg->sl_ppm_bind) = st.wcycle_epochs[level].h_ppm_bind_template;
+  *bp.host_ptr(wg->sl_cool_bind) = st.wcycle_epochs[level].h_cool_bind_template;
+
+  // ONE async H2D, ONE W-cycle graph launch across [level..l_max], ONE sync!
+  const bool ok_h2d = be->memcpy_h2d_async(bp.device_base(), bp.host_base(), bp.total_bytes());
+  const bool ok_lch = ok_h2d && be->launch(wg->exec);
+  const bool ok_d2h1 =
+      ok_lch && be->memcpy_d2h_async(bp.host_ptr(wg->sl_wstate), wg->d_wstate, sizeof(HfWCycleState));
+  const bool ok_d2h2 = ok_d2h1 && be->memcpy_d2h_async(bp.host_ptr(wg->sl_live), wg->d_live,
+                                                       sizeof(HfLeafLiveState));
+  const bool ok_syn = ok_d2h2 && be->sync();
+  if (!ok_syn) {
+    std::fprintf(stderr, "[HF_WCYCLE_SYNC_ERR] l_top=%d l_max=%d ok=%d/%d/%d/%d/%d\n", level, l_max,
+                 ok_h2d ? 1 : 0, ok_lch ? 1 : 0, ok_d2h1 ? 1 : 0, ok_d2h2 ? 1 : 0, ok_syn ? 1 : 0);
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
+  const HfWCycleState out_w = *bp.host_ptr(wg->sl_wstate);
+  const HfLeafLiveState out_live = *bp.host_ptr(wg->sl_live);
+
+  // Clean zero-step bailout on Tick 1 (e.g. RT reached on l_top): zero state modified.
+  if (out_w.total_ticks == 0) {
+    if ((out_live.bailout_mask & kBailoutRT) != 0u) {
+      ++st.summary.leaf_rt_bailouts;
+    }
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
+  // Verify clean W-cycle completion at l_top boundary.
+  const bool clean_done =
+      (out_live.bailout_mask == kBailoutNone) &&
+      ((out_w.bailout_mask & (kBailoutDone | kBailoutRebuild)) != 0u) &&
+      ((out_w.bailout_mask & kBailoutNumeric) == 0u) && (out_w.top_steps_done > 0);
+  if (!clean_done) {
+    ENZO_VFAIL(
+        "Host-free W-cycle mid-subtree bailout: l_top={} l_max={} cur_lvl={} phase={} "
+        "ticks={} top_done={} w_mask=0x{:x} live_mask=0x{:x}\n",
+        level, l_max, out_w.cur_lvl, out_w.phase, out_w.total_ticks, out_w.top_steps_done,
+        out_w.bailout_mask, out_live.bailout_mask);
+  }
+
+  // Synchronize ALL level clocks, counters, and accounting across [level..l_max].
+  std::uint64_t total_sc = 0;
+  for (int l = level; l <= l_max; ++l) {
+    const int k_l = out_w.subcycles_done[l];
+    if (k_l <= 0) {
+      continue;
+    }
+    total_sc += static_cast<std::uint64_t>(k_l);
+    const Coord dt_el = out_w.t_cur[l] - t_start;
+    TimeSinceRebuildHierarchy[l] += static_cast<Real>(dt_el);
+    StepsSinceRebuildHierarchy[l] = out_w.steps_since_rebuild[l];
+    LevelCycleCount[l] = out_w.level_cycle_count[l];
+    if (l == level) {
+      LevelSubCycleCount[l] += k_l;
+    } else if (MetaData->StaticHierarchy == 0) {
+      LevelSubCycleCount[l] = 0;
+    } else {
+      LevelSubCycleCount[l] += k_l;
+    }
+    if (l < kHfSummaryMaxDepth) {
+      st.summary.subcycles_gpu_lvl[l] += static_cast<std::uint64_t>(k_l);
+    }
+
+    int tot_act = 0;
+    for (int g1 = 0; g1 < lg.ng[l]; ++g1) {
+      grid *g = lg.arr[l][g1]->GridData;
+      g->SetOldTime(out_w.old_time[l]);
+      g->SetTime(out_w.t_cur[l]);
+      g->SetTimeStep(out_w.dt_last[l]);
+      if (g->ReturnNumberOfStars() > 0) {
+        g->MarkStarParticlesDirty();
+      }
+#ifdef TRANSFER
+      if (l < l_max) {
+        g->MarkRTFieldsDirty();
+        g->MarkKdissH2IDirty();
+      }
+#endif
+      tot_act += g->GetActiveSize();
+    }
+    LevelZoneCycleCount[l] += static_cast<double>(tot_act) * static_cast<double>(k_l);
+    LevelZoneCycleCountPerProc[l] += static_cast<double>(tot_act) * static_cast<double>(k_l);
+  }
+
+  *dtThisLevelSoFar = static_cast<Real>(out_w.dt_so_far[level]);
+  *dtThisLevel = out_w.dt_last[level];
+  cycle_io += out_w.top_steps_done;
+  MetaData->SubcycleNumber += out_w.subcycles_done[l_max];
+  MetaData->MovieTimestepCounter += out_w.subcycles_done[l_max];
+  if (G_TotalNumberOfStars > 0) {
+    LastSupernovaTime = out_w.t_cur[level];
+  }
+
+  ++st.summary.wcycle_launches;
+  st.summary.wcycle_subcycles_gpu += total_sc;
+  st.summary.subcycles_gpu += total_sc;
+  st.summary.last_bailout_mask = out_w.bailout_mask;
+
+  const HfLeafBurstOutcome ret_rc = ((out_w.bailout_mask & kBailoutDone) != 0u)
+                                        ? HfLeafBurstOutcome::kCompleted
+                                        : HfLeafBurstOutcome::kWCycleSubtreeStepDone;
+  if (ret_rc == HfLeafBurstOutcome::kCompleted) {
+    ++st.summary.subtrees_completed;
+  }
+
+  // Release hf_mutex BEFORE calling RebuildHierarchy (which invokes invalidate_hf_from_level).
+  int rebuild_lvl = -1;
+  if (StepsSinceRebuildHierarchy[level] < std::max(1, RebuildHierarchyCycleSkip[level])) {
+    for (int l = level + 1; l < l_max; ++l) {
+      if (StepsSinceRebuildHierarchy[l] >= std::max(1, RebuildHierarchyCycleSkip[l])) {
+        rebuild_lvl = l;
+        break;
+      }
+    }
+  }
+  lock.unlock();
+  if (rebuild_lvl > 0) {
+    RebuildHierarchy(MetaData, LevelArray, rebuild_lvl);
+  }
+  return ret_rc;
 #endif
 }
 

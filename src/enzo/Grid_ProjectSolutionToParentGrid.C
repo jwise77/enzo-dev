@@ -45,6 +45,7 @@
 #include "mpi/EnzoMpiExchange.h"
 #include "graph/UfgDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "fortran.def"
@@ -1543,3 +1544,56 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
   return SUCCESS;
 }
+
+namespace enzo::graph {
+
+bool get_cached_ufg_proj_level([[maybe_unused]] int parent_level,
+                               [[maybe_unused]] const grid *first_child,
+                               UfgProjCacheSnap &out) noexcept {
+  out = UfgProjCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (parent_level < 0 || parent_level + 1 >= MAX_DEPTH_OF_HIERARCHY || first_child == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const int sub_lvl = parent_level + 1;
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(sub_lvl);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kProjParentCacheSlots);
+  for (int k = 0; k < active_slots; ++k) {
+    const ProjParentLevelCache &c = g_proj_parent_cache[k];
+    if (!c.valid || c.dev != dev || c.level != sub_lvl || c.cache_gen != cur_gen ||
+        c.d_meta == nullptr || c.npairs <= 0) {
+      continue;
+    }
+    bool ok = true;
+    for (int i = 0; ok && i < c.npairs; ++i) {
+      const std::size_t iu = static_cast<std::size_t>(i);
+      grid *par = c.parents[iu];
+      grid *sub = c.subs[iu];
+      if (par == nullptr || sub == nullptr || par->GetGridInstanceID() != c.parent_ids[iu] ||
+          sub->GetGridInstanceID() != c.sub_ids[iu] ||
+          par->GetDeviceBaryonSlab() != c.d_parent[iu] ||
+          sub->GetDeviceBaryonSlab() != c.d_child[iu]) {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      continue;
+    }
+    out.valid = true;
+    out.d_pairs = c.d_pairs;
+    out.d_metas = c.d_metas;
+    out.d_nbf_offs = c.d_nbf_offs;
+    out.d_cell_offs = c.d_cell_offs;
+    out.npairs = c.npairs;
+    out.total_nbf_tiles = c.total_nbf_tiles;
+    out.total_cell_tiles = c.total_cell_tiles;
+    return true;
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

@@ -60,6 +60,7 @@ enum class HfLeafBurstOutcome : int {
   kBailoutContinueHost = 2,
   kStarMidStepHandled = 3,
   kNonLeafPreStepDone = 4,
+  kWCycleSubtreeStepDone = 5,
 };
 
 inline constexpr int kHfSummaryMaxDepth = 32;
@@ -80,6 +81,8 @@ struct HostFreeEvalSummary {
   std::uint64_t subcycles_gpu_lvl[kHfSummaryMaxDepth] = {};
   std::uint64_t subcycles_host_lvl[kHfSummaryMaxDepth] = {};
   std::uint64_t leaf_burst_launches = 0;
+  std::uint64_t wcycle_launches = 0;
+  std::uint64_t wcycle_subcycles_gpu = 0;
   std::uint64_t leaf_rt_bailouts = 0;
   std::uint64_t leaf_star_bailouts = 0;
   std::uint64_t leaf_rej[12] = {};
@@ -115,6 +118,18 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     fluxes **SubgridFluxesEstimate[], SiblingGridList SiblingList[], int level, Real dtLevelAbove,
     ExternalBoundary *Exterior, Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io,
     int &output_now_io);
+
+// Attempts to execute an entire multi-level AMR W-cycle `[level..l_max]` inside ONE
+// device-driven Tier A CUDA WHILE graph (`SharedHfWCycleGraph`), running on-device Step-2
+// SBC, full physics steps across all levels, on-device UFG Flux + Proj, and FluxAdd with
+// zero host `CreateFluxes`/`CreateSUBlingList`/`UpdateFromFinerGrids`/`FinalizeFluxes` or
+// intermediate stream syncs. Returns `kCompleted` when `level` finishes `dtLevelAbove`,
+// `kWCycleSubtreeStepDone` when >=1 top-level W-cycle finished (caller checks Rebuild/Output),
+// or `kNotEligible` for seamless fallback to single-level HF / standard `EvolveLevel`.
+HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
+    TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grids[],
+    const std::vector<int> &hydro_order, int NumberOfGrids, int level, Real dtLevelAbove,
+    Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io);
 
 // Tracks total executed host subcycles across all levels for `[OMP_GPU_GRAPH_HF]` reporting.
 void record_host_subcycle_executed(int level) noexcept;
