@@ -99,6 +99,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHaloCopyBlock.h"

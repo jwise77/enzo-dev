@@ -33,6 +33,8 @@ struct SbcRuntimeStats {
   std::uint64_t grav_rp_direct = 0;
   std::uint64_t zero_slabs_direct = 0;
   std::uint64_t pdf_direct = 0;
+  std::uint64_t ufg_proj_direct = 0;
+  std::uint64_t ufg_flux_direct = 0;
 };
 
 static SbcRuntimeStats g_stats{};
@@ -55,6 +57,10 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_pdf_overlap_add{};
   enzo::graph::KernelHandle k_pdf_baryon_dep{};
   enzo::graph::KernelHandle k_pdf_comov_sub{};
+  enzo::graph::KernelHandle k_ufg_proj_restrict{};
+  enzo::graph::KernelHandle k_ufg_proj_post{};
+  enzo::graph::KernelHandle k_ufg_bf_pass{};
+  enzo::graph::KernelHandle k_ufg_cell_wave{};
   bool ready = false;
   bool attempted = false;
 
@@ -85,6 +91,10 @@ struct SbcRuntimeModule {
       destroy_k(k_pdf_overlap_add);
       destroy_k(k_pdf_baryon_dep);
       destroy_k(k_pdf_comov_sub);
+      destroy_k(k_ufg_proj_restrict);
+      destroy_k(k_ufg_proj_post);
+      destroy_k(k_ufg_bf_pass);
+      destroy_k(k_ufg_cell_wave);
       if (mod) {
         backend->unload_module(mod);
         mod = enzo::graph::ModuleHandle{};
@@ -106,7 +116,8 @@ static SbcRuntimeModule &runtime_mod() noexcept {
 static void print_sbc_runtime_profile() noexcept {
   const std::uint64_t total = g_stats.sbc_graph_hits + g_stats.sbc_direct + g_stats.sib_direct +
                               g_stats.grav_pot_direct + g_stats.grav_rp_direct +
-                              g_stats.zero_slabs_direct + g_stats.pdf_direct;
+                              g_stats.zero_slabs_direct + g_stats.pdf_direct +
+                              g_stats.ufg_proj_direct + g_stats.ufg_flux_direct;
   if (total == 0) {
     return;
   }
@@ -114,7 +125,7 @@ static void print_sbc_runtime_profile() noexcept {
   const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
   std::printf(
       "[OMP_GPU_GRAPH] Direct (%s): sbc_graph=%llu(b=%llu) sbc=%llu sib=%llu "
-      "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu\n",
+      "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu ufg_proj=%llu ufg_flux=%llu\n",
       bname, static_cast<unsigned long long>(g_stats.sbc_graph_hits),
       static_cast<unsigned long long>(g_stats.sbc_graph_builds),
       static_cast<unsigned long long>(g_stats.sbc_direct),
@@ -122,7 +133,9 @@ static void print_sbc_runtime_profile() noexcept {
       static_cast<unsigned long long>(g_stats.grav_pot_direct),
       static_cast<unsigned long long>(g_stats.grav_rp_direct),
       static_cast<unsigned long long>(g_stats.zero_slabs_direct),
-      static_cast<unsigned long long>(g_stats.pdf_direct));
+      static_cast<unsigned long long>(g_stats.pdf_direct),
+      static_cast<unsigned long long>(g_stats.ufg_proj_direct),
+      static_cast<unsigned long long>(g_stats.ufg_flux_direct));
 }
 
 static void invalidate_all() noexcept {
@@ -167,6 +180,10 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_pdf_overlap_add", k_pdf_overlap_add);
   ok &= backend->get_kernel(mod, "enzo_pdf_baryon_dep", k_pdf_baryon_dep);
   ok &= backend->get_kernel(mod, "enzo_pdf_comov_sub", k_pdf_comov_sub);
+  ok &= backend->get_kernel(mod, "enzo_ufg_proj_restrict", k_ufg_proj_restrict);
+  ok &= backend->get_kernel(mod, "enzo_ufg_proj_post", k_ufg_proj_post);
+  ok &= backend->get_kernel(mod, "enzo_ufg_bf_pass", k_ufg_bf_pass);
+  ok &= backend->get_kernel(mod, "enzo_ufg_cell_wave", k_ufg_cell_wave);
   if (!ok) {
     shutdown();
     attempted = true;
@@ -707,6 +724,155 @@ bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const 
   (void)n_descs;
   (void)total_tiles;
   (void)avg_dens;
+  return false;
+#endif
+}
+
+bool try_launch_ufg_proj_direct(const enzo::ufg::ProjPairDesc *d_pairs,
+                                const enzo::ufg::ProjFieldMeta *d_metas,
+                                const std::int32_t *d_nbf_offs, const std::int32_t *d_cell_offs,
+                                std::size_t nb, std::int32_t total_nbf_tiles,
+                                std::int32_t total_cell_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || nb == 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const std::int32_t nb_i32 = static_cast<std::int32_t>(nb);
+  bool launched_any = false;
+  if (total_nbf_tiles > 0) {
+    const enzo::graph::KernelArg args1[] = {
+        enzo::graph::KernelArg::from(d_pairs),
+        enzo::graph::KernelArg::from(d_metas),
+        enzo::graph::KernelArg::from(d_nbf_offs),
+        enzo::graph::KernelArg::from(nb_i32),
+        enzo::graph::KernelArg::from(total_nbf_tiles),
+    };
+    if (!m.backend->launch_kernel(
+            m.k_ufg_proj_restrict,
+            enzo::graph::Dim3{static_cast<std::uint32_t>(total_nbf_tiles), 1u, 1u},
+            enzo::graph::Dim3{256u, 1u, 1u}, 0u, args1, 5u)) {
+      return false;
+    }
+    launched_any = true;
+  }
+  if (total_cell_tiles > 0) {
+    const enzo::graph::KernelArg args2[] = {
+        enzo::graph::KernelArg::from(d_pairs),
+        enzo::graph::KernelArg::from(d_metas),
+        enzo::graph::KernelArg::from(d_cell_offs),
+        enzo::graph::KernelArg::from(nb_i32),
+        enzo::graph::KernelArg::from(total_cell_tiles),
+    };
+    if (!m.backend->launch_kernel(
+            m.k_ufg_proj_post,
+            enzo::graph::Dim3{static_cast<std::uint32_t>(total_cell_tiles), 1u, 1u},
+            enzo::graph::Dim3{256u, 1u, 1u}, 0u, args2, 5u)) {
+      if (launched_any) {
+        m.backend->sync();
+      }
+      return false;
+    }
+    launched_any = true;
+  }
+  if (launched_any && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.ufg_proj_direct;
+  return true;
+#else
+  (void)d_pairs;
+  (void)d_metas;
+  (void)d_nbf_offs;
+  (void)d_cell_offs;
+  (void)nb;
+  (void)total_nbf_tiles;
+  (void)total_cell_tiles;
+  return false;
+#endif
+}
+
+bool try_launch_ufg_flux_direct(const enzo::ufg::FluxCorrectMeta *d_meta,
+                                const enzo::ufg::UfgBfTask *d_bft, const std::int32_t *d_bfo,
+                                const enzo::ufg::UfgCellTask *d_ct, const std::int32_t *d_co,
+                                std::size_t n_bf_tasks, std::int32_t total_bf_tiles,
+                                std::size_t n_waves, const int *wave_t_beg, const int *wave_t_end,
+                                const std::size_t *wave_off_beg, const std::int32_t *wave_tiles,
+                                const enzo::ufg::UfgWaveScalarParams &sp) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  bool launched_any = false;
+  if (total_bf_tiles > 0 && n_bf_tasks > 0) {
+    const std::int32_t nbf_i32 = static_cast<std::int32_t>(n_bf_tasks);
+    const enzo::graph::KernelArg bf_args[] = {
+        enzo::graph::KernelArg::from(d_meta),
+        enzo::graph::KernelArg::from(d_bft),
+        enzo::graph::KernelArg::from(d_bfo),
+        enzo::graph::KernelArg::from(nbf_i32),
+        enzo::graph::KernelArg::from(total_bf_tiles),
+    };
+    if (!m.backend->launch_kernel(
+            m.k_ufg_bf_pass,
+            enzo::graph::Dim3{static_cast<std::uint32_t>(total_bf_tiles), 1u, 1u},
+            enzo::graph::Dim3{64u, 1u, 1u}, 0u, bf_args, 5u)) {
+      return false;
+    }
+    launched_any = true;
+  }
+  for (std::size_t w = 0; w < n_waves; ++w) {
+    const std::int32_t ntiles = wave_tiles[w];
+    if (ntiles <= 0) {
+      continue;
+    }
+    const std::int32_t n_seg = static_cast<std::int32_t>(wave_t_end[w] - wave_t_beg[w]);
+    const enzo::ufg::UfgCellTask *d_ct_b = d_ct + wave_t_beg[w];
+    const std::int32_t *d_co_b = d_co + wave_off_beg[w];
+    const enzo::graph::KernelArg w_args[] = {
+        enzo::graph::KernelArg::from(d_meta),
+        enzo::graph::KernelArg::from(d_ct_b),
+        enzo::graph::KernelArg::from(d_co_b),
+        enzo::graph::KernelArg::from(n_seg),
+        enzo::graph::KernelArg::from(ntiles),
+        enzo::graph::KernelArg::from(sp),
+    };
+    if (!m.backend->launch_kernel(
+            m.k_ufg_cell_wave, enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles), 1u, 1u},
+            enzo::graph::Dim3{64u, 1u, 1u}, 0u, w_args, 6u)) {
+      if (launched_any) {
+        m.backend->sync();
+      }
+      return false;
+    }
+    launched_any = true;
+  }
+  if (launched_any && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.ufg_flux_direct;
+  return true;
+#else
+  (void)d_meta;
+  (void)d_bft;
+  (void)d_bfo;
+  (void)d_ct;
+  (void)d_co;
+  (void)n_bf_tasks;
+  (void)total_bf_tiles;
+  (void)n_waves;
+  (void)wave_t_beg;
+  (void)wave_t_end;
+  (void)wave_off_beg;
+  (void)wave_tiles;
+  (void)sp;
   return false;
 #endif
 }

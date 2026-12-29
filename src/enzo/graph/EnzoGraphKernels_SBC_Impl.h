@@ -19,6 +19,7 @@
 #include "graph/EnzoGraphKernelCompat.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
+#include "graph/UfgDeviceKernels.h"
 
 namespace enzo::sbc::graph_detail {
 
@@ -273,6 +274,75 @@ ENZO_GRAPH_GLOBAL void enzo_pdf_comov_sub(ENZO_GRAPH_CPTR(enzo::pdf::ComovSubDes
   const std::int32_t idx =
       (tile_id - d_ct[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   enzo::pdf::comov_sub_item(d_cm, d, idx, avg_dens);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ufg_proj_restrict(ENZO_GRAPH_CPTR(enzo::ufg::ProjPairDesc) d_pairs,
+                                              ENZO_GRAPH_CPTR(enzo::ufg::ProjFieldMeta) d_metas,
+                                              ENZO_GRAPH_CPTR(std::int32_t) d_nbf_offs,
+                                              std::int32_t nb, std::int32_t total_nbf_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_nbf_tiles) {
+    return;
+  }
+  const std::int32_t p = enzo::sbc::graph_detail::find_sub_idx(d_nbf_offs, nb, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_nbf_offs[p]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::ufg::ufg_proj_restrict_item(d_pairs, d_metas, p, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ufg_proj_post(ENZO_GRAPH_CPTR(enzo::ufg::ProjPairDesc) d_pairs,
+                                          ENZO_GRAPH_CPTR(enzo::ufg::ProjFieldMeta) d_metas,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_cell_offs,
+                                          std::int32_t nb, std::int32_t total_cell_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_cell_tiles) {
+    return;
+  }
+  const std::int32_t p = enzo::sbc::graph_detail::find_sub_idx(d_cell_offs, nb, tile_id);
+  const std::int32_t rem =
+      (tile_id - d_cell_offs[p]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::ufg::ufg_proj_post_item(d_pairs, d_metas, p, rem);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(64, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ufg_bf_pass(ENZO_GRAPH_CPTR(enzo::ufg::FluxCorrectMeta) d_meta,
+                                        ENZO_GRAPH_CPTR(enzo::ufg::UfgBfTask) d_bft,
+                                        ENZO_GRAPH_CPTR(std::int32_t) d_bfo,
+                                        std::int32_t n_bf_tasks, std::int32_t total_bf_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_bf_tiles) {
+    return;
+  }
+  const std::int32_t ti = enzo::sbc::graph_detail::find_sub_idx(d_bfo, n_bf_tasks, tile_id);
+  const std::int32_t fpos =
+      (tile_id - d_bfo[ti]) * 64 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::ufg::ufg_bf_pass_item(d_meta, d_bft, ti, fpos);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(64, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ufg_cell_wave(ENZO_GRAPH_CPTR(enzo::ufg::FluxCorrectMeta) d_meta,
+                                          ENZO_GRAPH_CPTR(enzo::ufg::UfgCellTask) d_ct_b,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_co_b, std::int32_t n_seg,
+                                          std::int32_t ntiles,
+                                          enzo::ufg::UfgWaveScalarParams sp) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles) {
+    return;
+  }
+  const std::int32_t ti = enzo::sbc::graph_detail::find_sub_idx(d_co_b, n_seg, tile_id);
+  const std::int32_t fpos =
+      (tile_id - d_co_b[ti]) * 64 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::ufg::ufg_cell_wave_item(d_meta, d_ct_b, ti, fpos, sp);
 }
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_

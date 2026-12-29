@@ -24,6 +24,7 @@
 #include "graph/GpuGraphBackend.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
+#include "graph/UfgDeviceKernels.h"
 
 namespace enzo::sbc::runtime {
 
@@ -100,6 +101,23 @@ bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
 // Direct stream-ordered launch of comoving mean-density subtraction (+ `sync()`).
 bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const std::int32_t *d_ct,
                                      std::int32_t n_descs, std::int32_t total_tiles, Real avg_dens);
+
+// Direct stream-ordered chained launch of UFG restriction + DualEnergy restore (single `sync()`).
+bool try_launch_ufg_proj_direct(const enzo::ufg::ProjPairDesc *d_pairs,
+                                const enzo::ufg::ProjFieldMeta *d_metas,
+                                const std::int32_t *d_nbf_offs, const std::int32_t *d_cell_offs,
+                                std::size_t nb, std::int32_t total_nbf_tiles,
+                                std::int32_t total_cell_tiles);
+
+// Direct stream-ordered chained launch of UFG Pass 0 (BF) + all race-free cell waves
+// (single `sync()` at the end of all waves).
+bool try_launch_ufg_flux_direct(const enzo::ufg::FluxCorrectMeta *d_meta,
+                                const enzo::ufg::UfgBfTask *d_bft, const std::int32_t *d_bfo,
+                                const enzo::ufg::UfgCellTask *d_ct, const std::int32_t *d_co,
+                                std::size_t n_bf_tasks, std::int32_t total_bf_tiles,
+                                std::size_t n_waves, const int *wave_t_beg, const int *wave_t_end,
+                                const std::size_t *wave_off_beg, const std::int32_t *wave_tiles,
+                                const enzo::ufg::UfgWaveScalarParams &sp);
 
 }  // namespace enzo::sbc::runtime
 
