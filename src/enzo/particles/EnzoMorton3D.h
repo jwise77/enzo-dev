@@ -16,7 +16,9 @@
 #ifndef ENZO_PARTICLES_MORTON_3D_H_
 #define ENZO_PARTICLES_MORTON_3D_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstdint>
+#endif
 
 #include "EnzoTarget.h"
 
@@ -28,7 +30,7 @@ ENZO_BEGIN_DECLARE_TARGET
 // Spreads the low 10 bits of `x` across bit positions 0, 3, 6, ..., 27 using five shift-mask
 // stages (bits >= 10 are masked off). Pure scalar arithmetic with zero branches or tables,
 // keeping host and OpenMP offload calls register-resident.
-inline std::uint32_t dilate_10_to_30(std::uint32_t x) noexcept {
+ENZO_HD inline std::uint32_t dilate_10_to_30(std::uint32_t x) noexcept {
   x &= 0x000003FFu;
   x = (x | (x << 16)) & 0x030000FFu;
   x = (x | (x << 8)) & 0x0300F00Fu;
@@ -39,7 +41,7 @@ inline std::uint32_t dilate_10_to_30(std::uint32_t x) noexcept {
 
 // LSB-first Morton code: x at bit 0, y at bit 1, z at bit 2 of each triplet.
 // Used for intra-grid particle Z-order sorting in RankParticleRebin.
-inline std::uint32_t encode_morton30_xyz_lsb(std::uint32_t ix, std::uint32_t iy,
+ENZO_HD inline std::uint32_t encode_morton30_xyz_lsb(std::uint32_t ix, std::uint32_t iy,
                                              std::uint32_t iz) noexcept {
   return dilate_10_to_30(ix) | (dilate_10_to_30(iy) << 1u) | (dilate_10_to_30(iz) << 2u);
 }
@@ -47,7 +49,7 @@ inline std::uint32_t encode_morton30_xyz_lsb(std::uint32_t ix, std::uint32_t iy,
 // MSB-first Morton code: x at bit 2, y at bit 1, z at bit 0 of each triplet.
 // Used for hierarchy LBVH leaf sorting in HierarchyAABBIndex (matches standard
 // Karras LBVH spatial splits along X, then Y, then Z at each octree level).
-inline std::uint32_t encode_morton30_xyz_msb(std::uint32_t ix, std::uint32_t iy,
+ENZO_HD inline std::uint32_t encode_morton30_xyz_msb(std::uint32_t ix, std::uint32_t iy,
                                              std::uint32_t iz) noexcept {
   return (dilate_10_to_30(ix) << 2u) | (dilate_10_to_30(iy) << 1u) | dilate_10_to_30(iz);
 }

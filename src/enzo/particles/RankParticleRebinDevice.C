@@ -55,70 +55,7 @@ inline void wire_attr_set([[maybe_unused]] ParticleWirePOD &w, [[maybe_unused]] 
   }
 }
 
-#if defined(__NVPTX__)
-// Single-warp exclusive scan over a 1024-bin histogram owned by one 32-lane warp.
-inline void radix10_exclusive_scan_warp(int lane, int *my_hist) noexcept {
-  const int base = lane << 5;
-  int sum32 = 0;
-  for (int j = 0; j < 32; ++j) {
-    const int c = my_hist[base + j];
-    my_hist[base + j] = sum32;
-    sum32 += c;
-  }
-  int pref = sum32;
-  for (int d = 1; d < 32; d <<= 1) {
-    const int n = enzo::device::warp_shfl_up_i32(0xFFFFFFFFu, pref, d);
-    if (lane >= d) {
-      pref += n;
-    }
-  }
-  const int add = pref - sum32;
-  if (add != 0) {
-    for (int j = 0; j < 32; ++j) {
-      my_hist[base + j] += add;
-    }
-  }
-  enzo::device::warp_sync();
-}
-#endif
-
-// Team-wide exclusive scan over a 1024-bin shared-memory histogram.
-inline void radix10_exclusive_scan_shared(int tid, int *s_hist, int *s_warp_sum) noexcept {
-  if (tid < 32) {
-    int sum32 = 0;
-    const int base = tid << 5;
-    for (int j = 0; j < 32; ++j) {
-      const int c = s_hist[base + j];
-      s_hist[base + j] = sum32;
-      sum32 += c;
-    }
-    s_warp_sum[tid] = sum32;
-  }
-#ifdef _OPENMP
-#pragma omp barrier
-#endif
-  if (tid == 0) {
-    int acc = 0;
-    for (int w = 0; w < 32; ++w) {
-      const int c = s_warp_sum[w];
-      s_warp_sum[w] = acc;
-      acc += c;
-    }
-  }
-#ifdef _OPENMP
-#pragma omp barrier
-#endif
-  if (tid < 32) {
-    const int base = tid << 5;
-    const int add = s_warp_sum[tid];
-    for (int j = 0; j < 32; ++j) {
-      s_hist[base + j] += add;
-    }
-  }
-#ifdef _OPENMP
-#pragma omp barrier
-#endif
-}
+using enzo::rebin_dev::radix10_exclusive_scan_shared;
 
 // Appends a non-DM particle to the compact inline metadata array on device.
 inline void record_non_dm_particle_device(int dst, int tp, PINT id, Coord px, Coord py, Coord pz,
@@ -147,740 +84,16 @@ inline void record_non_dm_particle_device(int dst, int tp, PINT id, Coord px, Co
   }
 }
 
-// Warp-aggregated classification kernel updating destination indices, mass
-// scales, Morton keys, optional subgrid tallies, and striped stay counts.
-inline void classify_warp_team_body(int blk, int tid, int n_cls_blocks, int n_suf, int sb,
-                                    const DeviceLocatorHeaderPOD &hdr,
-                                    const LocatorGridPOD *d_grids, const LocatorChildBoxPOD *d_cb,
-                                    const int *d_cbo, const int *d_cbi, const OldGridMapPOD *d_old,
-                                    const int *d_l0s, const int *d_l0m, const int *d_co,
-                                    const int *d_cg, const Real *d_mt, Coord *d_px, Coord *d_py,
-                                    Coord *d_pz, const int *d_og, const std::int8_t *d_ol,
-                                    int *d_dst, std::uint32_t *d_mk, Real *d_ms, int *d_sgc,
-                                    int do_dev_sg_tally, int do_dev_stayed, int sg_beg_dev,
-                                    int sg_end_dev, int stayed_off_dev) noexcept {
-#if defined(__NVPTX__)
-  const int lane = enzo::device::warp_lane_id();
-  const int warp_glob = blk * 8 + (tid >> 5);
-  const int num_warps = n_cls_blocks * 8;
-  int stayed_acc = 0;
-  for (int wtile = warp_glob; wtile * 32 < n_suf; wtile += num_warps) {
-    const int s = wtile * 32 + lane;
-    int st = 0;
-    int sg_rel = -1 - lane;
-    if (s < n_suf) {
-      st = classify_single_particle_kernel(s, sb, hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s,
-                                           d_l0m, d_co, d_cg, d_mt, d_px, d_py, d_pz, d_og, d_ol,
-                                           d_dst, d_mk, d_ms, nullptr);
-      if (do_dev_sg_tally != 0) {
-        const int dl = d_dst[s];
-        if (dl >= sg_beg_dev && dl < sg_end_dev) {
-          sg_rel = dl - sg_beg_dev;
-        }
-      }
-    }
-    if (do_dev_sg_tally != 0) {
-      // Aggregate matching subgrid destinations per warp so one lane issues a single atomic.
-      const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, sg_rel);
-      if (sg_rel >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        d_sgc[sg_rel] += __builtin_popcount(peers);
-      }
-    }
-    if (do_dev_stayed != 0) {
-      const std::uint32_t smask = enzo::device::warp_ballot_nz(0xFFFFFFFFu, st);
-      if (lane == 0 && smask != 0u) {
-        stayed_acc += __builtin_popcount(smask);
-      }
-    }
-  }
-  if (do_dev_stayed != 0 && lane == 0 && stayed_acc > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_sgc[stayed_off_dev + (warp_glob & (kStayedStripes - 1))] += stayed_acc;
-  }
-#else
-  // Non-NVPTX host-target fallback: lane 0 of each team classifies its contiguous block slice.
-  if (tid != 0) {
-    return;
-  }
-  const int beg = static_cast<int>((static_cast<std::int64_t>(n_suf) * blk) / n_cls_blocks);
-  const int end = static_cast<int>((static_cast<std::int64_t>(n_suf) * (blk + 1)) / n_cls_blocks);
-  int stayed_acc = 0;
-  for (int s = beg; s < end; ++s) {
-    stayed_acc += classify_single_particle_kernel(s, sb, hdr, d_grids, d_cb, d_cbo, d_cbi, d_old,
-                                                  d_l0s, d_l0m, d_co, d_cg, d_mt, d_px, d_py, d_pz,
-                                                  d_og, d_ol, d_dst, d_mk, d_ms, nullptr);
-    if (do_dev_sg_tally != 0) {
-      const int dl = d_dst[s];
-      if (dl >= sg_beg_dev && dl < sg_end_dev) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        d_sgc[dl - sg_beg_dev] += 1;
-      }
-    }
-  }
-  if (do_dev_stayed != 0 && stayed_acc > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_sgc[stayed_off_dev + (blk & (kStayedStripes - 1))] += stayed_acc;
-  }
-#endif
-}
-
-// Warp-aggregated zero-permute in-place collapse updating mass, grid index,
-// and level directly in device SoA buffers without allocating temp slabs.
-inline void inplace_collapse_warp_team_body(
-    int blk, int tid, int n_cls_blocks, int n_suf, int sb, int prefix_grids, int min_level_val,
-    int num_base_grids, const DeviceLocatorHeaderPOD &hdr, const LocatorGridPOD *d_grids,
-    const LocatorChildBoxPOD *d_cb, const int *d_cbo, const int *d_cbi, const OldGridMapPOD *d_old,
-    const int *d_l0s, const int *d_l0m, const int *d_co, const int *d_cg, const Real *d_mt,
-    Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_mass, int *d_og, std::int8_t *d_ol, int *d_sgc,
-    int do_dev_stayed, int stayed_off_dev) noexcept {
-#if defined(__NVPTX__)
-  const int lane = enzo::device::warp_lane_id();
-  const int warp_glob = blk * 8 + (tid >> 5);
-  const int num_warps = n_cls_blocks * 8;
-  int stayed_acc = 0;
-  for (int wtile = warp_glob; wtile * 32 < n_suf; wtile += num_warps) {
-    const int s = wtile * 32 + lane;
-    int st = 0;
-    int dl_match = -1 - lane;
-    if (s < n_suf) {
-      int dl = -1;
-      Real mscale = Real(1);
-      st = classify_single_particle_scalar(s, sb, hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s,
-                                           d_l0m, d_co, d_cg, d_mt, d_px, d_py, d_pz, d_og, d_ol,
-                                           dl, mscale, nullptr);
-      const int p = sb + s;
-      d_mass[p] *= mscale;
-      if (dl >= 0 && dl < num_base_grids) {
-        d_og[p] = prefix_grids + dl;
-        d_ol[p] = static_cast<std::int8_t>(min_level_val);
-        dl_match = dl;
-      }
-    }
-    // Aggregate matching base-grid destinations per warp and ballot stay flags into stripes.
-    const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, dl_match);
-    if (dl_match >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      d_sgc[dl_match] += __builtin_popcount(peers);
-    }
-    if (do_dev_stayed != 0) {
-      const std::uint32_t smask = enzo::device::warp_ballot_nz(0xFFFFFFFFu, st);
-      if (lane == 0 && smask != 0u) {
-        stayed_acc += __builtin_popcount(smask);
-      }
-    }
-  }
-  if (do_dev_stayed != 0 && lane == 0 && stayed_acc > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_sgc[stayed_off_dev + (warp_glob & (kStayedStripes - 1))] += stayed_acc;
-  }
-#else
-  // Non-NVPTX fallback: one thread per team updates mass, grid index, and level in-place.
-  if (tid != 0) {
-    return;
-  }
-  const int beg = static_cast<int>((static_cast<std::int64_t>(n_suf) * blk) / n_cls_blocks);
-  const int end = static_cast<int>((static_cast<std::int64_t>(n_suf) * (blk + 1)) / n_cls_blocks);
-  int stayed_acc = 0;
-  for (int s = beg; s < end; ++s) {
-    int dl = -1;
-    Real mscale = Real(1);
-    stayed_acc += classify_single_particle_scalar(s, sb, hdr, d_grids, d_cb, d_cbo, d_cbi, d_old,
-                                                  d_l0s, d_l0m, d_co, d_cg, d_mt, d_px, d_py, d_pz,
-                                                  d_og, d_ol, dl, mscale, nullptr);
-    const int p = sb + s;
-    d_mass[p] *= mscale;
-    if (dl >= 0 && dl < num_base_grids) {
-      d_og[p] = prefix_grids + dl;
-      d_ol[p] = static_cast<std::int8_t>(min_level_val);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      d_sgc[dl] += 1;
-    }
-  }
-  if (do_dev_stayed != 0 && stayed_acc > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_sgc[stayed_off_dev + (blk & (kStayedStripes - 1))] += stayed_acc;
-  }
-#endif
-}
-
-// Per-warp local destination-grid histogram builder with remote-send counts.
-inline void rebin_hist_team_body(int blk, int tid, int beff, int n_in, int clen, int G,
-                                 int check_remote, int my_proc, const int *d_dst,
-                                 const int *d_gprocs, int *d_bhist, int *d_brem) noexcept {
-#if defined(__NVPTX__)
-  const int w = blk * 8 + (tid >> 5);
-  const int lane = enzo::device::warp_lane_id();
-  if (w >= beff) {
-    return;
-  }
-  const int beg_w = w * clen;
-  const int end_w = ((beg_w + clen) < n_in) ? (beg_w + clen) : n_in;
-  int *const row_hist = d_bhist + static_cast<std::size_t>(w) * static_cast<std::size_t>(G);
-  for (int g = lane; g < G; g += 32) {
-    row_hist[g] = 0;
-  }
-  if (check_remote != 0 && lane == 0) {
-    d_brem[w] = 0;
-  }
-  enzo::device::warp_sync();
-  int rem_acc = 0;
-  for (int base = beg_w; base < end_w; base += 32) {
-    const int s = base + lane;
-    int loc_dl = -1 - lane;
-    int is_rem = 0;
-    if (s < end_w) {
-      const int dl = d_dst[s];
-      if (dl >= 0 && dl < G) {
-        if (check_remote != 0 && d_gprocs[dl] != my_proc) {
-          is_rem = 1;
-        } else {
-          loc_dl = dl;
-        }
-      }
-    }
-    // Match identical local destinations across lanes to update row_hist without atomics.
-    const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, loc_dl);
-    if (loc_dl >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
-      row_hist[loc_dl] += __builtin_popcount(peers);
-    }
-    if (check_remote != 0) {
-      const std::uint32_t rmask = enzo::device::warp_ballot_nz(0xFFFFFFFFu, is_rem);
-      if (lane == 0 && rmask != 0u) {
-        rem_acc += __builtin_popcount(rmask);
-      }
-    }
-    enzo::device::warp_sync();
-  }
-  if (check_remote != 0 && lane == 0 && rem_acc > 0) {
-    d_brem[w] = rem_acc;
-  }
-#else
-  // Non-NVPTX fallback: accumulate per-chunk histograms sequentially over up to 8 warps.
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 8; ++lw) {
-    const int w = blk * 8 + lw;
-    if (w >= beff) {
-      continue;
-    }
-    const int beg_w = w * clen;
-    const int end_w = ((beg_w + clen) < n_in) ? (beg_w + clen) : n_in;
-    int *const row_hist = d_bhist + static_cast<std::size_t>(w) * static_cast<std::size_t>(G);
-    for (int g = 0; g < G; ++g) {
-      row_hist[g] = 0;
-    }
-    if (check_remote != 0) {
-      d_brem[w] = 0;
-    }
-    int rem_acc = 0;
-    for (int s = beg_w; s < end_w; ++s) {
-      const int dl = d_dst[s];
-      if (dl >= 0 && dl < G) {
-        if (check_remote != 0 && d_gprocs[dl] != my_proc) {
-          ++rem_acc;
-        } else {
-          ++row_hist[dl];
-        }
-      }
-    }
-    if (check_remote != 0 && rem_acc > 0) {
-      d_brem[w] = rem_acc;
-    }
-  }
-#endif
-}
-
-// Exclusive column prefix scan converting per-warp histograms into scatter offsets.
-inline void rebin_col_scan_team_body(int tid, int G, int beff, int *d_bhist,
-                                     int *d_gcnts) noexcept {
-#if defined(__NVPTX__)
-  for (int dl = tid; dl < G; dl += 256) {
-    int run = 0;
-    for (int b = 0; b < beff; ++b) {
-      const std::size_t idx =
-          static_cast<std::size_t>(b) * static_cast<std::size_t>(G) + static_cast<std::size_t>(dl);
-      const int c = d_bhist[idx];
-      d_bhist[idx] = run;
-      run += c;
-    }
-    d_gcnts[dl] = run;
-  }
-#else
-  if (tid != 0) {
-    return;
-  }
-  for (int dl = 0; dl < G; ++dl) {
-    int run = 0;
-    for (int b = 0; b < beff; ++b) {
-      const std::size_t idx =
-          static_cast<std::size_t>(b) * static_cast<std::size_t>(G) + static_cast<std::size_t>(dl);
-      const int c = d_bhist[idx];
-      d_bhist[idx] = run;
-      run += c;
-    }
-    d_gcnts[dl] = run;
-  }
-#endif
-}
-
-// Deterministic arrival-order Stage-A scatter using warp_match_any_i32.
-inline void stage_a_scatter_team_body(int blk, int tid, int beff, int clen, int n_in, int G,
-                                      int check_remote, int my_proc, const int *d_dst,
-                                      const int *d_dlbase, const int *d_gprocs, int *d_bhist,
-                                      int *d_stage_a) noexcept {
-#if defined(__NVPTX__)
-  const int w = blk * 8 + (tid >> 5);
-  const int lane = enzo::device::warp_lane_id();
-  if (w >= beff) {
-    return;
-  }
-  const int beg_w = w * clen;
-  const int end_w = ((beg_w + clen) < n_in) ? (beg_w + clen) : n_in;
-  int *const row_hist = d_bhist + static_cast<std::size_t>(w) * static_cast<std::size_t>(G);
-  for (int base = beg_w; base < end_w; base += 32) {
-    const int s = base + lane;
-    int my_dl = -1 - lane;
-    if (s < end_w) {
-      const int raw_dl = d_dst[s];
-      if (raw_dl >= 0 && raw_dl < G &&
-          !(check_remote != 0 && d_gprocs != nullptr && d_gprocs[raw_dl] != my_proc) &&
-          d_dlbase[raw_dl] >= 0) {
-        my_dl = raw_dl;
-      }
-    }
-    // Compute each lane's intra-warp rank within its destination grid and advance cursor once.
-    const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, my_dl);
-    const int rank_w = __builtin_popcount(peers & ((1u << lane) - 1u));
-    const int leader = __builtin_ctz(peers);
-    int base_pos = 0;
-    if (my_dl >= 0 && rank_w == 0) {
-      const int cur = row_hist[my_dl];
-      row_hist[my_dl] = cur + __builtin_popcount(peers);
-      base_pos = d_dlbase[my_dl] + cur;
-    }
-    base_pos = enzo::device::warp_shfl_idx_i32(0xFFFFFFFFu, base_pos, leader);
-    if (my_dl >= 0) {
-      d_stage_a[base_pos + rank_w] = s;
-    }
-    enzo::device::warp_sync();
-  }
-#else
-  // Non-NVPTX fallback: deterministic sequential scatter using the scanned row_hist cursors.
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 8; ++lw) {
-    const int w = blk * 8 + lw;
-    if (w >= beff) {
-      continue;
-    }
-    const int beg_w = w * clen;
-    const int end_w = ((beg_w + clen) < n_in) ? (beg_w + clen) : n_in;
-    int *const row_hist = d_bhist + static_cast<std::size_t>(w) * static_cast<std::size_t>(G);
-    for (int s = beg_w; s < end_w; ++s) {
-      const int raw_dl = d_dst[s];
-      if (raw_dl >= 0 && raw_dl < G &&
-          !(check_remote != 0 && d_gprocs != nullptr && d_gprocs[raw_dl] != my_proc) &&
-          d_dlbase[raw_dl] >= 0) {
-        d_stage_a[d_dlbase[raw_dl] + (row_hist[raw_dl]++)] = s;
-      }
-    }
-  }
-#endif
-}
-
-// ============================================================================
-// med_radix_sort_spmd_body
-//
-// Purpose:
-//   Single-warp stable LSD 10-bit radix sort over 30-bit grid-local Morton keys
-//   for medium grids ([64, 16384) particles). Packs `(key << 32) | item` into
-//   64-bit ping-pong buffers and skips any 10-bit digit whose bits are uniform.
-//
-// Low-Level Optimization Invariants:
-//   Each warp owns a private 1024-entry histogram slice (`d_mhist`) and uses
-//   `warp_match_any_i32` (Pascal SM 6.1-safe) + `radix10_exclusive_scan_warp`
-//   to achieve conflict-free, deterministic arrival-order-preserving scatters.
-// ============================================================================
-inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDescPOD *d_md,
-                                     int *d_stage_a, const std::uint32_t *d_umk,
-                                     std::uint64_t *d_pa_all, std::uint64_t *d_pb_all,
-                                     int *d_mhist) noexcept {
-#if defined(__NVPTX__)
-  const int mi = gtid >> 5;
-  const int lane = enzo::device::warp_lane_id();
-  if (mi >= num_med) {
-    return;
-  }
-  // Step 1: Pack (morton_key, item_id) pairs and detect non-constant 10-bit key digits.
-  int *const my_hist = d_mhist + static_cast<std::size_t>(mi) * 1024u;
-  const MedSortGridDescPOD md = d_md[mi];
-  const int gbeg = md.gbeg;
-  const int gcnt = md.gcnt;
-  std::uint64_t *const p_buf_a = d_pa_all + static_cast<std::size_t>(md.pair_off);
-  std::uint64_t *const p_buf_b = d_pb_all + static_cast<std::size_t>(md.pair_off);
-  const std::uint32_t first_k = d_umk[d_stage_a[gbeg]];
-
-  std::uint32_t local_or = 0u;
-  for (int i = lane; i < gcnt; i += 32) {
-    const int item = d_stage_a[gbeg + i];
-    const std::uint32_t k = d_umk[item];
-    local_or |= (k ^ first_k);
-    p_buf_a[i] = (static_cast<std::uint64_t>(k) << 32) | static_cast<std::uint32_t>(item);
-  }
-  const std::uint32_t or_diff = enzo::device::warp_reduce_or_u32(local_or);
-  if (or_diff == 0u) {
-    return;
-  }
-  // Step 2: Run up to three 10-bit LSD passes (histogram -> warp scan -> stable scatter).
-  int pass_idx = 0;
-  for (int shift = 0; shift < 30; shift += 10) {
-    if (((or_diff >> shift) & 0x3FFu) == 0u) {
-      continue;
-    }
-    const std::uint64_t *p_src = (pass_idx & 1) ? p_buf_b : p_buf_a;
-    std::uint64_t *p_dst = (pass_idx & 1) ? p_buf_a : p_buf_b;
-    for (int b = lane; b < 1024; b += 32) {
-      my_hist[b] = 0;
-    }
-    enzo::device::warp_sync();
-
-    const int sh32 = 32 + shift;
-    for (int base = 0; base < gcnt; base += 32) {
-      const int i = base + lane;
-      const int bkt = (i < gcnt) ? static_cast<int>((p_src[i] >> sh32) & 0x3FFu) : (-1 - lane);
-      const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, bkt);
-      if (bkt >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
-        my_hist[bkt] += __builtin_popcount(peers);
-      }
-      enzo::device::warp_sync();
-    }
-    // Convert 1024-bin counts to exclusive offsets, then scatter stably preserving lane order.
-    radix10_exclusive_scan_warp(lane, my_hist);
-    for (int base = 0; base < gcnt; base += 32) {
-      const int i = base + lane;
-      std::uint64_t kv = 0u;
-      int bkt = -1 - lane;
-      if (i < gcnt) {
-        kv = p_src[i];
-        bkt = static_cast<int>((kv >> sh32) & 0x3FFu);
-      }
-      const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, bkt);
-      const int rank_w = __builtin_popcount(peers & ((1u << lane) - 1u));
-      const int leader = __builtin_ctz(peers);
-      int base_pos = 0;
-      if (bkt >= 0 && rank_w == 0) {
-        base_pos = my_hist[bkt];
-        my_hist[bkt] = base_pos + __builtin_popcount(peers);
-      }
-      base_pos = enzo::device::warp_shfl_idx_i32(0xFFFFFFFFu, base_pos, leader);
-      if (bkt >= 0) {
-        p_dst[base_pos + rank_w] = kv;
-      }
-      enzo::device::warp_sync();
-    }
-    ++pass_idx;
-  }
-  // Step 3: Unpack sorted lower-32-bit item indices back into d_stage_a.
-  const std::uint64_t *p_fin = (pass_idx & 1) ? p_buf_b : p_buf_a;
-  for (int i = lane; i < gcnt; i += 32) {
-    d_stage_a[gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_fin[i]));
-  }
-#else
-  // Non-NVPTX fallback: sequentially execute the identical 10-bit LSD passes per medium grid.
-  const int blk = gtid >> 8;
-  const int tid = gtid & 255;
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 8; ++lw) {
-    const int mi = blk * 8 + lw;
-    if (mi >= num_med) {
-      continue;
-    }
-    int *const hist = d_mhist + static_cast<std::size_t>(mi) * 1024u;
-    const MedSortGridDescPOD md = d_md[mi];
-    const int gbeg = md.gbeg;
-    const int gcnt = md.gcnt;
-    std::uint64_t *const p_buf_a = d_pa_all + static_cast<std::size_t>(md.pair_off);
-    std::uint64_t *const p_buf_b = d_pb_all + static_cast<std::size_t>(md.pair_off);
-    const std::uint32_t first_k = d_umk[d_stage_a[gbeg]];
-    std::uint32_t or_diff = 0u;
-    for (int i = 0; i < gcnt; ++i) {
-      const int item = d_stage_a[gbeg + i];
-      const std::uint32_t k = d_umk[item];
-      or_diff |= (k ^ first_k);
-      p_buf_a[i] = (static_cast<std::uint64_t>(k) << 32) | static_cast<std::uint32_t>(item);
-    }
-    if (or_diff == 0u) {
-      continue;
-    }
-    // Apply only active 10-bit radix passes and write final sorted item IDs back to d_stage_a.
-    int pass_idx = 0;
-    for (int shift = 0; shift < 30; shift += 10) {
-      if (((or_diff >> shift) & 0x3FFu) == 0u) {
-        continue;
-      }
-      const std::uint64_t *p_src = (pass_idx & 1) ? p_buf_b : p_buf_a;
-      std::uint64_t *p_dst = (pass_idx & 1) ? p_buf_a : p_buf_b;
-      for (int b = 0; b < 1024; ++b) {
-        hist[b] = 0;
-      }
-      const int sh32 = 32 + shift;
-      for (int i = 0; i < gcnt; ++i) {
-        ++hist[static_cast<int>((p_src[i] >> sh32) & 0x3FFu)];
-      }
-      int run = 0;
-      for (int b = 0; b < 1024; ++b) {
-        const int c = hist[b];
-        hist[b] = run;
-        run += c;
-      }
-      for (int i = 0; i < gcnt; ++i) {
-        const std::uint64_t kv = p_src[i];
-        p_dst[hist[static_cast<int>((kv >> sh32) & 0x3FFu)]++] = kv;
-      }
-      ++pass_idx;
-    }
-    const std::uint64_t *p_fin = (pass_idx & 1) ? p_buf_b : p_buf_a;
-    for (int i = 0; i < gcnt; ++i) {
-      d_stage_a[gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_fin[i]));
-    }
-  }
-#endif
-}
-
-// Packs `(morton_key, item_id)` 64-bit pairs for multi-warp large-grid sorting.
-inline void big_batched_pack_team_body(int blk, int tid, int total_warps,
-                                       const BigSortGridDescPOD *d_bd, const int *d_wgrid,
-                                       const int *d_stage_a, const std::uint32_t *d_umk,
-                                       std::uint64_t *d_pa) noexcept {
-#if defined(__NVPTX__)
-  const int w = blk * 8 + (tid >> 5);
-  const int lane = enzo::device::warp_lane_id();
-  if (w >= total_warps) {
-    return;
-  }
-  const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-  const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-  const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-  std::uint64_t *const pa = d_pa + static_cast<std::size_t>(bd.pair_off);
-  for (int i = beg_m + lane; i < end_m; i += 32) {
-    const int item = d_stage_a[bd.gbeg + i];
-    pa[i] = (static_cast<std::uint64_t>(d_umk[item]) << 32) | static_cast<std::uint32_t>(item);
-  }
-#else
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 8; ++lw) {
-    const int w = blk * 8 + lw;
-    if (w >= total_warps) {
-      continue;
-    }
-    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-    const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-    std::uint64_t *const pa = d_pa + static_cast<std::size_t>(bd.pair_off);
-    for (int i = beg_m; i < end_m; ++i) {
-      const int item = d_stage_a[bd.gbeg + i];
-      pa[i] = (static_cast<std::uint64_t>(d_umk[item]) << 32) | static_cast<std::uint32_t>(item);
-    }
-  }
-#endif
-}
-
-// Per-warp 10-bit radix histogram pass for multi-warp large-grid sorting.
-inline void big_batched_hist_spmd_body(int gtid, int total_warps, int sh32,
-                                       const BigSortGridDescPOD *d_bd, const int *d_wgrid,
-                                       const std::uint64_t *p_src_all, int *d_rhist) noexcept {
-  const int shift = sh32 - 32;
-#if defined(__NVPTX__)
-  const int w = gtid >> 5;
-  const int lane = enzo::device::warp_lane_id();
-  if (w >= total_warps) {
-    return;
-  }
-  const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-  if (shift > bd.max_shift) {
-    return;
-  }
-  const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-  const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-  const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
-  int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
-  for (int b = lane; b < 1024; b += 32) {
-    row_hist[b] = 0;
-  }
-  enzo::device::warp_sync();
-  for (int base = beg_m; base < end_m; base += 32) {
-    const int i = base + lane;
-    const int bkt = (i < end_m) ? static_cast<int>((p_src[i] >> sh32) & 0x3FFu) : (-1 - lane);
-    const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, bkt);
-    if (bkt >= 0 && __builtin_popcount(peers & ((1u << lane) - 1u)) == 0) {
-      row_hist[bkt] += __builtin_popcount(peers);
-    }
-    enzo::device::warp_sync();
-  }
-#else
-  // Non-NVPTX fallback: sequentially accumulate 1024-bin digit histograms per warp slice.
-  const int blk = gtid >> 8;
-  const int tid = gtid & 255;
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 8; ++lw) {
-    const int w = blk * 8 + lw;
-    if (w >= total_warps) {
-      continue;
-    }
-    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-    if (shift > bd.max_shift) {
-      continue;
-    }
-    const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-    const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
-    int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
-    for (int b = 0; b < 1024; ++b) {
-      row_hist[b] = 0;
-    }
-    for (int i = beg_m; i < end_m; ++i) {
-      ++row_hist[static_cast<int>((p_src[i] >> sh32) & 0x3FFu)];
-    }
-  }
-#endif
-}
-
-// Per-warp 10-bit stable radix scatter pass for multi-warp large-grid sorting.
-inline void big_batched_scatter_spmd_body(int gtid, int total_warps, int sh32,
-                                          const BigSortGridDescPOD *d_bd, const int *d_wgrid,
-                                          const std::uint64_t *p_src_all, std::uint64_t *p_dst_all,
-                                          int *d_rhist) noexcept {
-  const int shift = sh32 - 32;
-#if defined(__NVPTX__)
-  const int w = gtid >> 5;
-  const int lane = enzo::device::warp_lane_id();
-  if (w >= total_warps) {
-    return;
-  }
-  const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-  if (shift > bd.max_shift) {
-    return;
-  }
-  const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-  const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-  const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
-  std::uint64_t *const p_dst = p_dst_all + static_cast<std::size_t>(bd.pair_off);
-  int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
-  for (int base = beg_m; base < end_m; base += 32) {
-    const int i = base + lane;
-    std::uint64_t kv = 0u;
-    int bkt = -1 - lane;
-    if (i < end_m) {
-      kv = p_src[i];
-      bkt = static_cast<int>((kv >> sh32) & 0x3FFu);
-    }
-    const std::uint32_t peers = enzo::device::warp_match_any_i32(0xFFFFFFFFu, bkt);
-    const int rank_w = __builtin_popcount(peers & ((1u << lane) - 1u));
-    const int leader = __builtin_ctz(peers);
-    int base_pos = 0;
-    if (bkt >= 0 && rank_w == 0) {
-      base_pos = row_hist[bkt];
-      row_hist[bkt] = base_pos + __builtin_popcount(peers);
-    }
-    base_pos = enzo::device::warp_shfl_idx_i32(0xFFFFFFFFu, base_pos, leader);
-    if (bkt >= 0) {
-      p_dst[base_pos + rank_w] = kv;
-    }
-    enzo::device::warp_sync();
-  }
-#else
-  // Non-NVPTX fallback: sequentially scatter 64-bit pairs into scanned per-warp bucket offsets.
-  const int blk = gtid >> 8;
-  const int tid = gtid & 255;
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 8; ++lw) {
-    const int w = blk * 8 + lw;
-    if (w >= total_warps) {
-      continue;
-    }
-    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-    if (shift > bd.max_shift) {
-      continue;
-    }
-    const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-    const std::uint64_t *const p_src = p_src_all + static_cast<std::size_t>(bd.pair_off);
-    std::uint64_t *const p_dst = p_dst_all + static_cast<std::size_t>(bd.pair_off);
-    int *const row_hist = d_rhist + static_cast<std::size_t>(w) * 1024u;
-    for (int i = beg_m; i < end_m; ++i) {
-      const std::uint64_t kv = p_src[i];
-      p_dst[row_hist[static_cast<int>((kv >> sh32) & 0x3FFu)]++] = kv;
-    }
-  }
-#endif
-}
-
-// Writes sorted item IDs back into `d_stage_a` after multi-warp radix passes.
-inline void big_batched_unpack_team_body(int blk, int tid, int total_warps,
-                                         const BigSortGridDescPOD *d_bd, const int *d_wgrid,
-                                         const std::uint64_t *d_pa_all,
-                                         const std::uint64_t *d_pb_all, int *d_stage_a) noexcept {
-#if defined(__NVPTX__)
-  const int w = blk * 8 + (tid >> 5);
-  const int lane = enzo::device::warp_lane_id();
-  if (w >= total_warps) {
-    return;
-  }
-  const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-  const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-  const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-  const std::uint64_t *const p_fin =
-      ((bd.max_shift == 10) ? d_pa_all : d_pb_all) + static_cast<std::size_t>(bd.pair_off);
-  for (int i = beg_m + lane; i < end_m; i += 32) {
-    d_stage_a[bd.gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_fin[i]));
-  }
-#else
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 8; ++lw) {
-    const int w = blk * 8 + lw;
-    if (w >= total_warps) {
-      continue;
-    }
-    const BigSortGridDescPOD bd = d_bd[d_wgrid[w]];
-    const int beg_m = (w - bd.warp_beg) * bd.chunk_m;
-    const int end_m = ((beg_m + bd.chunk_m) < bd.gcnt) ? (beg_m + bd.chunk_m) : bd.gcnt;
-    const std::uint64_t *const p_fin =
-        ((bd.max_shift == 10) ? d_pa_all : d_pb_all) + static_cast<std::size_t>(bd.pair_off);
-    for (int i = beg_m; i < end_m; ++i) {
-      d_stage_a[bd.gbeg + i] = static_cast<int>(static_cast<std::uint32_t>(p_fin[i]));
-    }
-  }
-#endif
-}
+using enzo::rebin_dev::big_batched_hist_spmd_body;
+using enzo::rebin_dev::big_batched_pack_team_body;
+using enzo::rebin_dev::big_batched_scatter_spmd_body;
+using enzo::rebin_dev::big_batched_unpack_team_body;
+using enzo::rebin_dev::classify_warp_team_body;
+using enzo::rebin_dev::inplace_collapse_warp_team_body;
+using enzo::rebin_dev::med_radix_sort_spmd_body;
+using enzo::rebin_dev::rebin_col_scan_team_body;
+using enzo::rebin_dev::rebin_hist_team_body;
+using enzo::rebin_dev::stage_a_scatter_team_body;
 
 ENZO_END_DECLARE_TARGET
 
@@ -1299,6 +512,9 @@ bool run_gpu_gather_permute_channels(
     }
 #endif
 
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::sbc::runtime::sync_direct_stream();
+#endif
     // Launch 1: Gather local (item < n_old_in) and received wire items into aligned temp slab.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)                    \
     is_device_ptr(d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp,     \
@@ -1417,6 +633,9 @@ bool run_gpu_gather_permute_channels(
     return downloaded_fast_dl;
   }
 
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::sbc::runtime::sync_direct_stream();
+#endif
   // Step 3: Two-chunk fallback bounding scratch memory below `max_fused_temp_bytes()`.
   enzo::staging::ScopedDeviceSlab d_chunk(std::max(g1_bytes, g2_bytes));
   auto *base = d_chunk.as<std::uint8_t>();
@@ -1911,9 +1130,6 @@ bool run_gpu_index_permute_and_non_dm(
   did_full_id_type_d2h_out = false;
   non_dm_cnt_out = 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::sync_active_backend_if_dirty();
-#endif
   const int dev = enzo::target::target_device();
   const std::size_t n_new_sz = static_cast<std::size_t>(prm.n_new_suffix);
   enzo::staging::ScopedDeviceSlab d_order_slab(n_new_sz * sizeof(int));
@@ -1977,8 +1193,6 @@ bool run_gpu_index_permute_and_non_dm(
   std::memcpy(hc + off_ro, h_rel_offs.data(), h_rel_offs.size() * sizeof(int));
   std::memcpy(hc + off_gl, h_grid_lvls.data(), h_grid_lvls.size() * sizeof(std::int8_t));
   std::memset(hc + off_ndm_cnt, 0, sizeof(int));
-  cstage.upload(upload_bytes, prm.min_level, enzo::target::FieldGroupIndex::kCount);
-
   auto *dc_mut = static_cast<std::uint8_t *>(cstage.device());
   const auto *dc = static_cast<const std::uint8_t *>(dc_mut);
   int *d_ndm_cnt = reinterpret_cast<int *>(dc_mut + off_ndm_cnt);
@@ -1990,64 +1204,120 @@ bool run_gpu_index_permute_and_non_dm(
   const int *d_ro = reinterpret_cast<const int *>(dc + off_ro);
   const std::int8_t *d_gl = reinterpret_cast<const std::int8_t *>(dc + off_gl);
 
-  // Step 2: Upload received wire particles (when any) and place into Stage-A slots.
   std::optional<enzo::device_pool::ScopedStagingBuffer> recv_stage;
   const ParticleWirePOD *d_rw = nullptr;
-  if (prm.n_recv > 0) {
-    const std::size_t off_rw = align256_offset(static_cast<std::size_t>(prm.n_recv) * sizeof(int));
-    const std::size_t rbytes =
-        align256_offset(off_rw + static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
-    recv_stage.emplace(rbytes);
-    auto *hr = static_cast<std::uint8_t *>(recv_stage->host());
-    std::memcpy(hr, h_recv_pos.data(), static_cast<std::size_t>(prm.n_recv) * sizeof(int));
-    std::memcpy(hr + off_rw, recv_wire.data(),
-                static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
-    recv_stage->upload(rbytes, prm.min_level, enzo::target::FieldGroupIndex::kParticles);
-    const auto *dr = static_cast<const std::uint8_t *>(recv_stage->device());
-    const int *d_rpos = reinterpret_cast<const int *>(dr);
-    d_rw = reinterpret_cast<const ParticleWirePOD *>(dr + off_rw);
-    const int nr_in = prm.n_recv;
-    const int n_old_in = prm.n_old;
+  std::optional<enzo::staging::ScopedDeviceSlab> med_pairs_slab;
+  std::optional<enzo::staging::ScopedDeviceSlab> med_hist_slab;
+  std::optional<enzo::staging::ScopedDeviceSlab> big_pairs_slab;
+  std::optional<enzo::staging::ScopedDeviceSlab> rad_hist_slab;
+
+  bool did_direct_ab = false;
+#if defined(ENZO_GPU_GRAPHS)
+  if (prm.n_recv == 0 && enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+      enzo::graph::graphs_enabled()) {
+    const int num_med = static_cast<int>(sort_plan.med_grids.size());
+    std::uint64_t *d_med_pa = nullptr;
+    std::uint64_t *d_med_pb = nullptr;
+    int *d_mhist = nullptr;
+    if (num_med > 0) {
+      med_pairs_slab.emplace(static_cast<std::size_t>(sort_plan.total_med_pairs) * 2u *
+                             sizeof(std::uint64_t));
+      med_hist_slab.emplace(static_cast<std::size_t>(num_med) * 1024u * sizeof(int));
+      d_med_pa = med_pairs_slab->as<std::uint64_t>();
+      d_med_pb = d_med_pa + static_cast<std::size_t>(sort_plan.total_med_pairs);
+      d_mhist = med_hist_slab->as<int>();
+    }
+    const int num_big =
+        (!sort_plan.big_grids.empty() && sort_plan.total_big_warps > 0 &&
+         sort_plan.total_big_pairs > 0)
+            ? static_cast<int>(sort_plan.big_grids.size())
+            : 0;
+    std::uint64_t *d_big_pa = nullptr;
+    std::uint64_t *d_big_pb = nullptr;
+    int *d_rhist = nullptr;
+    if (num_big > 0) {
+      big_pairs_slab.emplace(static_cast<std::size_t>(sort_plan.total_big_pairs) * 2u *
+                             sizeof(std::uint64_t));
+      rad_hist_slab.emplace(static_cast<std::size_t>(sort_plan.total_big_warps) * 1024u *
+                            sizeof(int));
+      d_big_pa = big_pairs_slab->as<std::uint64_t>();
+      d_big_pb = d_big_pa + static_cast<std::size_t>(sort_plan.total_big_pairs);
+      d_rhist = rad_hist_slab->as<int>();
+    }
+    did_direct_ab = enzo::sbc::runtime::try_launch_rebin_stage_a_and_sort_direct(
+        dc_mut, hc, upload_bytes, prm.single_grid_no_recv, need_stage_a_scatter, prm.b_eff,
+        prm.chunk_len, prm.n_old, prm.num_loc_grids_table, prm.check_remote, prm.my_proc,
+        idx_bufs.d_dst, d_dlbase, idx_bufs.d_gprocs, idx_bufs.d_bhist, d_stage_a,
+        idx_bufs.d_morton, num_med, d_md, d_med_pa, d_med_pb, d_mhist, num_big,
+        sort_plan.total_big_warps, sort_plan.global_max_big_shift, d_bd, d_bwg, d_big_pa, d_big_pb,
+        d_rhist, /*do_sync=*/false);
+  }
+#endif
+
+  if (!did_direct_ab) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
+    cstage.upload(upload_bytes, prm.min_level, enzo::target::FieldGroupIndex::kCount);
+
+    // Step 2: Upload received wire particles (when any) and place into Stage-A slots.
+    if (prm.n_recv > 0) {
+      const std::size_t off_rw =
+          align256_offset(static_cast<std::size_t>(prm.n_recv) * sizeof(int));
+      const std::size_t rbytes =
+          align256_offset(off_rw + static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
+      recv_stage.emplace(rbytes);
+      auto *hr = static_cast<std::uint8_t *>(recv_stage->host());
+      std::memcpy(hr, h_recv_pos.data(), static_cast<std::size_t>(prm.n_recv) * sizeof(int));
+      std::memcpy(hr + off_rw, recv_wire.data(),
+                  static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
+      recv_stage->upload(rbytes, prm.min_level, enzo::target::FieldGroupIndex::kParticles);
+      const auto *dr = static_cast<const std::uint8_t *>(recv_stage->device());
+      const int *d_rpos = reinterpret_cast<const int *>(dr);
+      d_rw = reinterpret_cast<const ParticleWirePOD *>(dr + off_rw);
+      const int nr_in = prm.n_recv;
+      const int n_old_in = prm.n_old;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_stage_a, d_rpos) firstprivate(nr_in, n_old_in)
-    for (int r = 0; r < nr_in; ++r) {
-      d_stage_a[d_rpos[r]] = n_old_in + r;
+      for (int r = 0; r < nr_in; ++r) {
+        d_stage_a[d_rpos[r]] = n_old_in + r;
+      }
     }
-  }
 
-  // Step 3: Stage-A warp-matched deterministic arrival-order scatter.
-  if (prm.single_grid_no_recv) {
-    const int n_in = prm.n_old;
+    // Step 3: Stage-A warp-matched deterministic arrival-order scatter.
+    if (prm.single_grid_no_recv) {
+      const int n_in = prm.n_old;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_stage_a) firstprivate(n_in)
-    for (int s = 0; s < n_in; ++s) {
-      d_stage_a[s] = s;
-    }
-  } else if (need_stage_a_scatter) {
-    const int n_sa_blocks = (prm.b_eff + 7) / 8;
-    const int n_sa_thr = n_sa_blocks * 256;
-    const int beff = prm.b_eff;
-    const int clen = prm.chunk_len;
-    const int n_in = prm.n_old;
-    const int G = prm.num_loc_grids_table;
-    const int check_remote = prm.check_remote;
-    const int my_proc = prm.my_proc;
-    const int *d_dst = idx_bufs.d_dst;
-    const int *d_gprocs = idx_bufs.d_gprocs;
-    int *d_bhist = idx_bufs.d_bhist;
+      for (int s = 0; s < n_in; ++s) {
+        d_stage_a[s] = s;
+      }
+    } else if (need_stage_a_scatter) {
+      const int n_sa_blocks = (prm.b_eff + 7) / 8;
+      const int n_sa_thr = n_sa_blocks * 256;
+      const int beff = prm.b_eff;
+      const int clen = prm.chunk_len;
+      const int n_in = prm.n_old;
+      const int G = prm.num_loc_grids_table;
+      const int check_remote = prm.check_remote;
+      const int my_proc = prm.my_proc;
+      const int *d_dst = idx_bufs.d_dst;
+      const int *d_gprocs = idx_bufs.d_gprocs;
+      int *d_bhist = idx_bufs.d_bhist;
 #pragma omp target teams distribute parallel for num_teams(n_sa_blocks) thread_limit(256) \
     device(dev) is_device_ptr(d_dst, d_dlbase, d_gprocs, d_bhist, d_stage_a)              \
     firstprivate(n_sa_thr, beff, clen, n_in, G, check_remote, my_proc)
-    for (int gtid = 0; gtid < n_sa_thr; ++gtid) {
-      stage_a_scatter_team_body(gtid >> 8, gtid & 255, beff, clen, n_in, G, check_remote, my_proc,
-                                d_dst, d_dlbase, d_gprocs, d_bhist, d_stage_a);
+      for (int gtid = 0; gtid < n_sa_thr; ++gtid) {
+        stage_a_scatter_team_body(gtid >> 8, gtid & 255, beff, clen, n_in, G, check_remote, my_proc,
+                                  d_dst, d_dlbase, d_gprocs, d_bhist, d_stage_a);
+      }
     }
-  }
 
-  // Step 4: Stage-B 2-tier Morton radix sort, then fused multi-channel gather permute.
-  if (!sort_plan.med_grids.empty() || !sort_plan.big_grids.empty()) {
-    run_gpu_stage_b_morton_sort(prm, sort_plan, idx_bufs.d_morton, d_rw, d_md, d_bd, d_bwg,
-                                d_stage_a);
+    // Step 4: Stage-B 2-tier Morton radix sort, then fused multi-channel gather permute.
+    if (!sort_plan.med_grids.empty() || !sort_plan.big_grids.empty()) {
+      run_gpu_stage_b_morton_sort(prm, sort_plan, idx_bufs.d_morton, d_rw, d_md, d_bd, d_bwg,
+                                  d_stage_a);
+    }
   }
   // Step 5: Two-tier inline non-DM download: fetch count + first kInlineNonDmFastDownload slots
   // asynchronously at the tail of direct gather->writeback when active (0 extra syncs!).

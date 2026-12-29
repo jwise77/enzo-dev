@@ -23,6 +23,7 @@
 #include "graph/PdfDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
 #include "graph/RhSubtreeDeviceKernels.h"
+#include "graph/RebinDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
 #include "particles/DistributedSphereDeviceKernels.h"
@@ -987,6 +988,187 @@ ENZO_GRAPH_GLOBAL void enzo_rh_proto_box_sig(
     enzo::device::team_barrier();
     enzo::rh_dev::proto_box_sig_thread_flush(tid, 256, bd, sx, sy, sz, d_sigs);
   }
+}
+__launch_bounds__(256, 2)
+ENZO_GRAPH_GLOBAL void enzo_rebin_classify_warp(enzo::rebin_dev::RebinClassifyArgs a) {
+  const int blk = static_cast<int>(ENZO_GRAPH_BID_X());
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  if (blk >= a.n_cls_blocks) {
+    return;
+  }
+  enzo::rebin_dev::classify_warp_team_body(
+      blk, tid, a.n_cls_blocks, a.n_suf, a.sb, *a.d_hdr, a.d_grids, a.d_cb, a.d_cbo, a.d_cbi,
+      a.d_old, a.d_l0s, a.d_l0m, a.d_co, a.d_cg, a.d_mt, a.d_px, a.d_py, a.d_pz, a.d_og, a.d_ol,
+      a.d_dst, a.d_mk, a.d_ms, a.d_sgc, a.do_dev_sg_tally, a.do_dev_stayed, a.sg_beg_dev,
+      a.sg_end_dev, a.stayed_off_dev);
+}
+
+__launch_bounds__(256, 2)
+ENZO_GRAPH_GLOBAL void enzo_rebin_inplace_collapse(enzo::rebin_dev::RebinInplaceCollapseArgs a) {
+  const int blk = static_cast<int>(ENZO_GRAPH_BID_X());
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  if (blk >= a.n_cls_blocks) {
+    return;
+  }
+  enzo::rebin_dev::inplace_collapse_warp_team_body(
+      blk, tid, a.n_cls_blocks, a.n_suf, a.sb, a.prefix_grids, a.min_level_val, a.num_base_grids,
+      *a.d_hdr, a.d_grids, a.d_cb, a.d_cbo, a.d_cbi, a.d_old, a.d_l0s, a.d_l0m, a.d_co, a.d_cg,
+      a.d_mt, a.d_px, a.d_py, a.d_pz, a.d_mass, a.d_og, a.d_ol, a.d_sgc, a.do_dev_stayed,
+      a.stayed_off_dev);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_hist_fused_1blk(
+    std::int32_t beff, std::int32_t n_in, std::int32_t clen, std::int32_t G,
+    std::int32_t check_remote, std::int32_t my_proc, ENZO_GRAPH_CPTR(int) d_dst,
+    ENZO_GRAPH_CPTR(int) d_gprocs, ENZO_GRAPH_PTR(int) d_bhist, ENZO_GRAPH_PTR(int) d_gcnts,
+    ENZO_GRAPH_PTR(int) d_brem) {
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  enzo::rebin_dev::rebin_hist_team_body(0, tid, beff, n_in, clen, G, check_remote, my_proc, d_dst,
+                                        d_gprocs, d_bhist, d_brem);
+  enzo::device::team_barrier();
+  enzo::rebin_dev::rebin_col_scan_team_body(tid, G, beff, d_bhist, d_gcnts);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_hist_warp(
+    std::int32_t beff, std::int32_t n_in, std::int32_t clen, std::int32_t G,
+    std::int32_t check_remote, std::int32_t my_proc, ENZO_GRAPH_CPTR(int) d_dst,
+    ENZO_GRAPH_CPTR(int) d_gprocs, ENZO_GRAPH_PTR(int) d_bhist, ENZO_GRAPH_PTR(int) d_brem) {
+  const int blk = static_cast<int>(ENZO_GRAPH_BID_X());
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  enzo::rebin_dev::rebin_hist_team_body(blk, tid, beff, n_in, clen, G, check_remote, my_proc, d_dst,
+                                        d_gprocs, d_bhist, d_brem);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_col_scan(std::int32_t G, std::int32_t beff,
+                                           ENZO_GRAPH_PTR(int) d_bhist,
+                                           ENZO_GRAPH_PTR(int) d_gcnts) {
+  const int dl = static_cast<int>(ENZO_GRAPH_GID_X());
+  if (dl >= G) {
+    return;
+  }
+  int run = 0;
+  for (int b = 0; b < beff; ++b) {
+    const std::size_t idx =
+        static_cast<std::size_t>(b) * static_cast<std::size_t>(G) + static_cast<std::size_t>(dl);
+    const int c = d_bhist[idx];
+    d_bhist[idx] = run;
+    run += c;
+  }
+  d_gcnts[dl] = run;
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_stage_a_identity(std::int32_t n_in,
+                                                   ENZO_GRAPH_PTR(int) d_stage_a) {
+  const int s = static_cast<int>(ENZO_GRAPH_GID_X());
+  if (s < n_in) {
+    d_stage_a[s] = s;
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_stage_a_scatter(
+    std::int32_t beff, std::int32_t clen, std::int32_t n_in, std::int32_t G,
+    std::int32_t check_remote, std::int32_t my_proc, ENZO_GRAPH_CPTR(int) d_dst,
+    ENZO_GRAPH_CPTR(int) d_dlbase, ENZO_GRAPH_CPTR(int) d_gprocs, ENZO_GRAPH_PTR(int) d_bhist,
+    ENZO_GRAPH_PTR(int) d_stage_a) {
+  const int blk = static_cast<int>(ENZO_GRAPH_BID_X());
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  enzo::rebin_dev::stage_a_scatter_team_body(blk, tid, beff, clen, n_in, G, check_remote, my_proc,
+                                             d_dst, d_dlbase, d_gprocs, d_bhist, d_stage_a);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_med_radix_sort(
+    std::int32_t num_med, ENZO_GRAPH_CPTR(enzo::rebin_dev::MedSortGridDescPOD) d_md,
+    ENZO_GRAPH_PTR(int) d_stage_a, ENZO_GRAPH_CPTR(std::uint32_t) d_umk,
+    ENZO_GRAPH_PTR(std::uint64_t) d_pa_all, ENZO_GRAPH_PTR(std::uint64_t) d_pb_all,
+    ENZO_GRAPH_PTR(int) d_mhist) {
+  const int gtid = static_cast<int>(ENZO_GRAPH_GID_X());
+  enzo::rebin_dev::med_radix_sort_spmd_body(gtid, num_med, d_md, d_stage_a, d_umk, d_pa_all,
+                                            d_pb_all, d_mhist);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_big_pack(
+    std::int32_t total_warps, ENZO_GRAPH_CPTR(enzo::rebin_dev::BigSortGridDescPOD) d_bd,
+    ENZO_GRAPH_CPTR(int) d_wgrid, ENZO_GRAPH_CPTR(int) d_stage_a,
+    ENZO_GRAPH_CPTR(std::uint32_t) d_umk, ENZO_GRAPH_PTR(std::uint64_t) d_pa) {
+  const int blk = static_cast<int>(ENZO_GRAPH_BID_X());
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  enzo::rebin_dev::big_batched_pack_team_body(blk, tid, total_warps, d_bd, d_wgrid, d_stage_a,
+                                              d_umk, d_pa);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_big_hist(
+    std::int32_t total_warps, std::int32_t sh32,
+    ENZO_GRAPH_CPTR(enzo::rebin_dev::BigSortGridDescPOD) d_bd, ENZO_GRAPH_CPTR(int) d_wgrid,
+    ENZO_GRAPH_CPTR(std::uint64_t) p_src_all, ENZO_GRAPH_PTR(int) d_rhist) {
+  const int gtid = static_cast<int>(ENZO_GRAPH_GID_X());
+  enzo::rebin_dev::big_batched_hist_spmd_body(gtid, total_warps, sh32, d_bd, d_wgrid, p_src_all,
+                                              d_rhist);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_big_scan(
+    std::int32_t num_big, std::int32_t shift,
+    ENZO_GRAPH_CPTR(enzo::rebin_dev::BigSortGridDescPOD) d_bd, ENZO_GRAPH_PTR(int) d_rhist) {
+  const int bi = static_cast<int>(ENZO_GRAPH_BID_X());
+  if (bi >= num_big) {
+    return;
+  }
+  __shared__ int s_bkt_tot[1024];
+  __shared__ int s_warp_sum[32];
+  const enzo::rebin_dev::BigSortGridDescPOD bd = d_bd[bi];
+  int *const g_hist = d_rhist + static_cast<std::size_t>(bd.warp_beg) * 1024u;
+  const int w_cnt = (shift <= bd.max_shift) ? bd.warp_cnt : 0;
+  if (w_cnt <= 0) {
+    return;
+  }
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  for (int b = tid; b < 1024; b += 256) {
+    int run = 0;
+    for (int m = 0; m < w_cnt; ++m) {
+      const int c = g_hist[m * 1024 + b];
+      g_hist[m * 1024 + b] = run;
+      run += c;
+    }
+    s_bkt_tot[b] = run;
+  }
+  enzo::device::team_barrier();
+  enzo::rebin_dev::radix10_exclusive_scan_shared(tid, s_bkt_tot, s_warp_sum);
+  for (int b = tid; b < 1024; b += 256) {
+    const int gbase = s_bkt_tot[b];
+    for (int m = 0; m < w_cnt; ++m) {
+      g_hist[m * 1024 + b] += gbase;
+    }
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_big_scatter(
+    std::int32_t total_warps, std::int32_t sh32,
+    ENZO_GRAPH_CPTR(enzo::rebin_dev::BigSortGridDescPOD) d_bd, ENZO_GRAPH_CPTR(int) d_wgrid,
+    ENZO_GRAPH_CPTR(std::uint64_t) p_src_all, ENZO_GRAPH_PTR(std::uint64_t) p_dst_all,
+    ENZO_GRAPH_PTR(int) d_rhist) {
+  const int gtid = static_cast<int>(ENZO_GRAPH_GID_X());
+  enzo::rebin_dev::big_batched_scatter_spmd_body(gtid, total_warps, sh32, d_bd, d_wgrid, p_src_all,
+                                                 p_dst_all, d_rhist);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_big_unpack(
+    std::int32_t total_warps, ENZO_GRAPH_CPTR(enzo::rebin_dev::BigSortGridDescPOD) d_bd,
+    ENZO_GRAPH_CPTR(int) d_wgrid, ENZO_GRAPH_CPTR(std::uint64_t) d_pa_all,
+    ENZO_GRAPH_CPTR(std::uint64_t) d_pb_all, ENZO_GRAPH_PTR(int) d_stage_a) {
+  const int blk = static_cast<int>(ENZO_GRAPH_BID_X());
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  enzo::rebin_dev::big_batched_unpack_team_body(blk, tid, total_warps, d_bd, d_wgrid, d_pa_all,
+                                                d_pb_all, d_stage_a);
 }
 #endif
 

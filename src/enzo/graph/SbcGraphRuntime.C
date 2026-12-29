@@ -59,6 +59,9 @@ struct SbcRuntimeStats {
   std::uint64_t rh_flag_direct = 0;
   std::uint64_t rh_sub_direct = 0;
   std::uint64_t rh_sig_direct = 0;
+  std::uint64_t rebin_cls_direct = 0;
+  std::uint64_t rebin_hist_direct = 0;
+  std::uint64_t rebin_sort_direct = 0;
 };
 
 static SbcRuntimeStats g_stats{};
@@ -114,6 +117,19 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_rh_flag_k2{};
   enzo::graph::KernelHandle k_rh_subtree_complete{};
   enzo::graph::KernelHandle k_rh_proto_box_sig{};
+  enzo::graph::KernelHandle k_rebin_classify_warp{};
+  enzo::graph::KernelHandle k_rebin_inplace_collapse{};
+  enzo::graph::KernelHandle k_rebin_hist_fused_1blk{};
+  enzo::graph::KernelHandle k_rebin_hist_warp{};
+  enzo::graph::KernelHandle k_rebin_col_scan{};
+  enzo::graph::KernelHandle k_rebin_stage_a_identity{};
+  enzo::graph::KernelHandle k_rebin_stage_a_scatter{};
+  enzo::graph::KernelHandle k_rebin_med_radix_sort{};
+  enzo::graph::KernelHandle k_rebin_big_pack{};
+  enzo::graph::KernelHandle k_rebin_big_hist{};
+  enzo::graph::KernelHandle k_rebin_big_scan{};
+  enzo::graph::KernelHandle k_rebin_big_scatter{};
+  enzo::graph::KernelHandle k_rebin_big_unpack{};
   enzo::device_pool::MappedDeviceErrorFlag ifv_err_flag{};
   void *d_reduce_buf = nullptr;
   std::size_t reduce_buf_bytes = 0;
@@ -180,6 +196,19 @@ struct SbcRuntimeModule {
       destroy_k(k_rh_flag_k2);
       destroy_k(k_rh_subtree_complete);
       destroy_k(k_rh_proto_box_sig);
+      destroy_k(k_rebin_classify_warp);
+      destroy_k(k_rebin_inplace_collapse);
+      destroy_k(k_rebin_hist_fused_1blk);
+      destroy_k(k_rebin_hist_warp);
+      destroy_k(k_rebin_col_scan);
+      destroy_k(k_rebin_stage_a_identity);
+      destroy_k(k_rebin_stage_a_scatter);
+      destroy_k(k_rebin_med_radix_sort);
+      destroy_k(k_rebin_big_pack);
+      destroy_k(k_rebin_big_hist);
+      destroy_k(k_rebin_big_scan);
+      destroy_k(k_rebin_big_scatter);
+      destroy_k(k_rebin_big_unpack);
       ifv_err_flag.release();
       if (d_reduce_buf != nullptr) {
         enzo::device_pool::free_device_slab(d_reduce_buf, reduce_buf_bytes);
@@ -219,7 +248,8 @@ static void print_sbc_runtime_profile() noexcept {
                               g_stats.rh_ifv_direct + g_stats.rebin_perm_direct +
                               g_stats.dse_src_direct + g_stats.rh_pmff_direct +
                               g_stats.rh_flag_direct + g_stats.rh_sub_direct +
-                              g_stats.rh_sig_direct;
+                              g_stats.rh_sig_direct + g_stats.rebin_cls_direct +
+                              g_stats.rebin_hist_direct + g_stats.rebin_sort_direct;
   if (total == 0) {
     return;
   }
@@ -230,7 +260,7 @@ static void print_sbc_runtime_profile() noexcept {
       "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu ufg_proj=%llu ufg_flux=%llu "
       "flux_add=%llu d2d_copy=%llu pot_copy=%llu comov=%llu cfl_mesh=%llu cfl_part=%llu "
       "p_adv=%llu p_acc=%llu p_zero=%llu p_dep=%llu s_flt=%llu s_gth=%llu rh_cp=%llu rh_dil=%llu "
-      "rh_ifv=%llu rebin=%llu dse=%llu pmff=%llu rflag=%llu rsub=%llu rsig=%llu\n",
+      "rh_ifv=%llu rebin=%llu(cls=%llu,h=%llu,ab=%llu) dse=%llu pmff=%llu rflag=%llu rsub=%llu rsig=%llu\n",
       bname, static_cast<unsigned long long>(g_stats.sbc_graph_hits),
       static_cast<unsigned long long>(g_stats.sbc_graph_builds),
       static_cast<unsigned long long>(g_stats.sbc_direct),
@@ -257,6 +287,9 @@ static void print_sbc_runtime_profile() noexcept {
       static_cast<unsigned long long>(g_stats.rh_dilate_direct),
       static_cast<unsigned long long>(g_stats.rh_ifv_direct),
       static_cast<unsigned long long>(g_stats.rebin_perm_direct),
+      static_cast<unsigned long long>(g_stats.rebin_cls_direct),
+      static_cast<unsigned long long>(g_stats.rebin_hist_direct),
+      static_cast<unsigned long long>(g_stats.rebin_sort_direct),
       static_cast<unsigned long long>(g_stats.dse_src_direct),
       static_cast<unsigned long long>(g_stats.rh_pmff_direct),
       static_cast<unsigned long long>(g_stats.rh_flag_direct),
@@ -340,6 +373,19 @@ bool SbcRuntimeModule::ensure_init() {
   (void)backend->get_kernel(mod, "enzo_cfl_part_uniform_min", k_cfl_part_uniform_min);
   (void)backend->get_kernel(mod, "enzo_rh_subtree_complete", k_rh_subtree_complete);
   (void)backend->get_kernel(mod, "enzo_rh_proto_box_sig", k_rh_proto_box_sig);
+  (void)backend->get_kernel(mod, "enzo_rebin_classify_warp", k_rebin_classify_warp);
+  (void)backend->get_kernel(mod, "enzo_rebin_inplace_collapse", k_rebin_inplace_collapse);
+  (void)backend->get_kernel(mod, "enzo_rebin_hist_fused_1blk", k_rebin_hist_fused_1blk);
+  (void)backend->get_kernel(mod, "enzo_rebin_hist_warp", k_rebin_hist_warp);
+  (void)backend->get_kernel(mod, "enzo_rebin_col_scan", k_rebin_col_scan);
+  (void)backend->get_kernel(mod, "enzo_rebin_stage_a_identity", k_rebin_stage_a_identity);
+  (void)backend->get_kernel(mod, "enzo_rebin_stage_a_scatter", k_rebin_stage_a_scatter);
+  (void)backend->get_kernel(mod, "enzo_rebin_med_radix_sort", k_rebin_med_radix_sort);
+  (void)backend->get_kernel(mod, "enzo_rebin_big_pack", k_rebin_big_pack);
+  (void)backend->get_kernel(mod, "enzo_rebin_big_hist", k_rebin_big_hist);
+  (void)backend->get_kernel(mod, "enzo_rebin_big_scan", k_rebin_big_scan);
+  (void)backend->get_kernel(mod, "enzo_rebin_big_scatter", k_rebin_big_scatter);
+  (void)backend->get_kernel(mod, "enzo_rebin_big_unpack", k_rebin_big_unpack);
   if (!ok) {
     shutdown();
     attempted = true;
@@ -2706,6 +2752,395 @@ bool try_launch_rh_proto_box_sig_direct(
   (void)need_zero_sigs;
   (void)h_sigs_dst;
   (void)sig_bytes;
+  return false;
+#endif
+}
+
+bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src,
+                                      std::size_t stage_bytes,
+                                      const enzo::rebin_dev::RebinClassifyArgs &args,
+                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || args.n_cls_blocks <= 0 || args.n_suf <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_rebin_classify_warp) {
+    return false;
+  }
+  if (stage_bytes > 0u && d_stage_dst != nullptr && h_stage_src != nullptr &&
+      d_stage_dst != h_stage_src) {
+    if (!m.backend->memcpy_h2d_async(d_stage_dst, h_stage_src, stage_bytes)) {
+      return false;
+    }
+  }
+  const enzo::graph::KernelArg kargs[] = {enzo::graph::KernelArg::from(args)};
+  if (!m.backend->launch_kernel(
+          m.k_rebin_classify_warp,
+          enzo::graph::Dim3{static_cast<std::uint32_t>(args.n_cls_blocks), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, kargs, 1u)) {
+    m.backend->sync();
+    return false;
+  }
+  if (dl_bytes > 0u && h_dl_dst != nullptr && d_dl_src != nullptr && h_dl_dst != d_dl_src) {
+    if (!m.backend->memcpy_d2h_async(h_dl_dst, d_dl_src, dl_bytes)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.rebin_cls_direct;
+  return true;
+#else
+  (void)d_stage_dst;
+  (void)h_stage_src;
+  (void)stage_bytes;
+  (void)args;
+  (void)h_dl_dst;
+  (void)d_dl_src;
+  (void)dl_bytes;
+  return false;
+#endif
+}
+
+bool try_launch_rebin_inplace_collapse_direct(
+    void *d_stage_dst, const void *h_stage_src, std::size_t stage_bytes,
+    const enzo::rebin_dev::RebinInplaceCollapseArgs &args, void *h_dl_dst, const void *d_dl_src,
+    std::size_t dl_bytes) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || args.n_cls_blocks <= 0 || args.n_suf <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_rebin_inplace_collapse) {
+    return false;
+  }
+  if (stage_bytes > 0u && d_stage_dst != nullptr && h_stage_src != nullptr &&
+      d_stage_dst != h_stage_src) {
+    if (!m.backend->memcpy_h2d_async(d_stage_dst, h_stage_src, stage_bytes)) {
+      return false;
+    }
+  }
+  const enzo::graph::KernelArg kargs[] = {enzo::graph::KernelArg::from(args)};
+  if (!m.backend->launch_kernel(
+          m.k_rebin_inplace_collapse,
+          enzo::graph::Dim3{static_cast<std::uint32_t>(args.n_cls_blocks), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, kargs, 1u)) {
+    m.backend->sync();
+    return false;
+  }
+  if (dl_bytes > 0u && h_dl_dst != nullptr && d_dl_src != nullptr && h_dl_dst != d_dl_src) {
+    if (!m.backend->memcpy_d2h_async(h_dl_dst, d_dl_src, dl_bytes)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.rebin_cls_direct;
+  return true;
+#else
+  (void)d_stage_dst;
+  (void)h_stage_src;
+  (void)stage_bytes;
+  (void)args;
+  (void)h_dl_dst;
+  (void)d_dl_src;
+  (void)dl_bytes;
+  return false;
+#endif
+}
+
+bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_src,
+                                       std::size_t gprocs_bytes, int beff, int n_in, int clen,
+                                       int G, int check_remote, int my_proc, const int *d_dst,
+                                       const int *d_gprocs, int *d_bhist, int *d_gcnts, int *d_brem,
+                                       int *h_gcnts_out, int *h_brem_out) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || beff <= 0 || G <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_rebin_hist_fused_1blk ||
+      !m.k_rebin_hist_warp || !m.k_rebin_col_scan) {
+    return false;
+  }
+  if (gprocs_bytes > 0u && d_gprocs_dst != nullptr && h_gprocs_src != nullptr &&
+      d_gprocs_dst != h_gprocs_src) {
+    if (!m.backend->memcpy_h2d_async(d_gprocs_dst, h_gprocs_src, gprocs_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t beff_i32 = static_cast<std::int32_t>(beff);
+  const std::int32_t nin_i32 = static_cast<std::int32_t>(n_in);
+  const std::int32_t clen_i32 = static_cast<std::int32_t>(clen);
+  const std::int32_t G_i32 = static_cast<std::int32_t>(G);
+  const std::int32_t cr_i32 = static_cast<std::int32_t>(check_remote);
+  const std::int32_t mp_i32 = static_cast<std::int32_t>(my_proc);
+  const int n_hist_blocks = (beff + 7) / 8;
+  if (n_hist_blocks == 1) {
+    const enzo::graph::KernelArg args[] = {
+        enzo::graph::KernelArg::from(beff_i32), enzo::graph::KernelArg::from(nin_i32),
+        enzo::graph::KernelArg::from(clen_i32), enzo::graph::KernelArg::from(G_i32),
+        enzo::graph::KernelArg::from(cr_i32),   enzo::graph::KernelArg::from(mp_i32),
+        enzo::graph::KernelArg::from(d_dst),    enzo::graph::KernelArg::from(d_gprocs),
+        enzo::graph::KernelArg::from(d_bhist),  enzo::graph::KernelArg::from(d_gcnts),
+        enzo::graph::KernelArg::from(d_brem),
+    };
+    if (!m.backend->launch_kernel(m.k_rebin_hist_fused_1blk, enzo::graph::Dim3{1u, 1u, 1u},
+                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 11u)) {
+      m.backend->sync();
+      return false;
+    }
+  } else {
+    const enzo::graph::KernelArg hargs[] = {
+        enzo::graph::KernelArg::from(beff_i32), enzo::graph::KernelArg::from(nin_i32),
+        enzo::graph::KernelArg::from(clen_i32), enzo::graph::KernelArg::from(G_i32),
+        enzo::graph::KernelArg::from(cr_i32),   enzo::graph::KernelArg::from(mp_i32),
+        enzo::graph::KernelArg::from(d_dst),    enzo::graph::KernelArg::from(d_gprocs),
+        enzo::graph::KernelArg::from(d_bhist),  enzo::graph::KernelArg::from(d_brem),
+    };
+    if (!m.backend->launch_kernel(
+            m.k_rebin_hist_warp, enzo::graph::Dim3{static_cast<std::uint32_t>(n_hist_blocks), 1u, 1u},
+            enzo::graph::Dim3{256u, 1u, 1u}, 0u, hargs, 10u)) {
+      m.backend->sync();
+      return false;
+    }
+    const std::uint32_t g_blocks = static_cast<std::uint32_t>((G + 255) / 256);
+    const enzo::graph::KernelArg sargs[] = {
+        enzo::graph::KernelArg::from(G_i32),
+        enzo::graph::KernelArg::from(beff_i32),
+        enzo::graph::KernelArg::from(d_bhist),
+        enzo::graph::KernelArg::from(d_gcnts),
+    };
+    if (!m.backend->launch_kernel(m.k_rebin_col_scan, enzo::graph::Dim3{g_blocks, 1u, 1u},
+                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, sargs, 4u)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (h_gcnts_out != nullptr && h_gcnts_out != d_gcnts) {
+    if (!m.backend->memcpy_d2h_async(h_gcnts_out, d_gcnts,
+                                     static_cast<std::size_t>(G) * sizeof(int))) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (check_remote != 0 && h_brem_out != nullptr && h_brem_out != d_brem) {
+    if (!m.backend->memcpy_d2h_async(h_brem_out, d_brem,
+                                     static_cast<std::size_t>(beff) * sizeof(int))) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.rebin_hist_direct;
+  return true;
+#else
+  (void)d_gprocs_dst;
+  (void)h_gprocs_src;
+  (void)gprocs_bytes;
+  (void)beff;
+  (void)n_in;
+  (void)clen;
+  (void)G;
+  (void)check_remote;
+  (void)my_proc;
+  (void)d_dst;
+  (void)d_gprocs;
+  (void)d_bhist;
+  (void)d_gcnts;
+  (void)d_brem;
+  (void)h_gcnts_out;
+  (void)h_brem_out;
+  return false;
+#endif
+}
+
+bool try_launch_rebin_stage_a_and_sort_direct(
+    void *d_cstage_dst, const void *h_cstage_src, std::size_t upload_bytes,
+    bool single_grid_no_recv, bool need_stage_a_scatter, int beff, int clen, int n_in, int G,
+    int check_remote, int my_proc, const int *d_dst, const int *d_dlbase, const int *d_gprocs,
+    int *d_bhist, int *d_stage_a, const std::uint32_t *d_umk, int num_med,
+    const enzo::rebin_dev::MedSortGridDescPOD *d_md, std::uint64_t *d_med_pa,
+    std::uint64_t *d_med_pb, int *d_mhist, int num_big, int total_big_warps,
+    int global_max_big_shift, const enzo::rebin_dev::BigSortGridDescPOD *d_bd, const int *d_bwg,
+    std::uint64_t *d_big_pa, std::uint64_t *d_big_pb, int *d_rhist, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_rebin_stage_a_identity ||
+      !m.k_rebin_stage_a_scatter || !m.k_rebin_med_radix_sort || !m.k_rebin_big_pack ||
+      !m.k_rebin_big_hist || !m.k_rebin_big_scan || !m.k_rebin_big_scatter ||
+      !m.k_rebin_big_unpack) {
+    return false;
+  }
+  if (upload_bytes > 0u && d_cstage_dst != nullptr && h_cstage_src != nullptr &&
+      d_cstage_dst != h_cstage_src) {
+    if (!m.backend->memcpy_h2d_async(d_cstage_dst, h_cstage_src, upload_bytes)) {
+      return false;
+    }
+  }
+  if (single_grid_no_recv && n_in > 0) {
+    const std::int32_t nin_i32 = static_cast<std::int32_t>(n_in);
+    const std::uint32_t blocks = static_cast<std::uint32_t>((n_in + 255) / 256);
+    const enzo::graph::KernelArg args[] = {
+        enzo::graph::KernelArg::from(nin_i32),
+        enzo::graph::KernelArg::from(d_stage_a),
+    };
+    if (!m.backend->launch_kernel(m.k_rebin_stage_a_identity, enzo::graph::Dim3{blocks, 1u, 1u},
+                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 2u)) {
+      m.backend->sync();
+      return false;
+    }
+  } else if (need_stage_a_scatter && beff > 0) {
+    const std::int32_t beff_i32 = static_cast<std::int32_t>(beff);
+    const std::int32_t clen_i32 = static_cast<std::int32_t>(clen);
+    const std::int32_t nin_i32 = static_cast<std::int32_t>(n_in);
+    const std::int32_t G_i32 = static_cast<std::int32_t>(G);
+    const std::int32_t cr_i32 = static_cast<std::int32_t>(check_remote);
+    const std::int32_t mp_i32 = static_cast<std::int32_t>(my_proc);
+    const std::uint32_t n_sa_blocks = static_cast<std::uint32_t>((beff + 7) / 8);
+    const enzo::graph::KernelArg args[] = {
+        enzo::graph::KernelArg::from(beff_i32), enzo::graph::KernelArg::from(clen_i32),
+        enzo::graph::KernelArg::from(nin_i32),  enzo::graph::KernelArg::from(G_i32),
+        enzo::graph::KernelArg::from(cr_i32),   enzo::graph::KernelArg::from(mp_i32),
+        enzo::graph::KernelArg::from(d_dst),    enzo::graph::KernelArg::from(d_dlbase),
+        enzo::graph::KernelArg::from(d_gprocs), enzo::graph::KernelArg::from(d_bhist),
+        enzo::graph::KernelArg::from(d_stage_a),
+    };
+    if (!m.backend->launch_kernel(m.k_rebin_stage_a_scatter, enzo::graph::Dim3{n_sa_blocks, 1u, 1u},
+                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 11u)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (num_med > 0) {
+    const std::int32_t nm_i32 = static_cast<std::int32_t>(num_med);
+    const std::uint32_t n_med_blocks = static_cast<std::uint32_t>((num_med + 7) / 8);
+    const enzo::graph::KernelArg margs[] = {
+        enzo::graph::KernelArg::from(nm_i32),    enzo::graph::KernelArg::from(d_md),
+        enzo::graph::KernelArg::from(d_stage_a), enzo::graph::KernelArg::from(d_umk),
+        enzo::graph::KernelArg::from(d_med_pa),  enzo::graph::KernelArg::from(d_med_pb),
+        enzo::graph::KernelArg::from(d_mhist),
+    };
+    if (!m.backend->launch_kernel(m.k_rebin_med_radix_sort, enzo::graph::Dim3{n_med_blocks, 1u, 1u},
+                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, margs, 7u)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (num_big > 0 && total_big_warps > 0) {
+    const std::int32_t nb_i32 = static_cast<std::int32_t>(num_big);
+    const std::int32_t tbw_i32 = static_cast<std::int32_t>(total_big_warps);
+    const std::uint32_t n_bw_blocks = static_cast<std::uint32_t>((total_big_warps + 7) / 8);
+    const enzo::graph::KernelArg pargs[] = {
+        enzo::graph::KernelArg::from(tbw_i32),   enzo::graph::KernelArg::from(d_bd),
+        enzo::graph::KernelArg::from(d_bwg),     enzo::graph::KernelArg::from(d_stage_a),
+        enzo::graph::KernelArg::from(d_umk),     enzo::graph::KernelArg::from(d_big_pa),
+    };
+    if (!m.backend->launch_kernel(m.k_rebin_big_pack, enzo::graph::Dim3{n_bw_blocks, 1u, 1u},
+                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, pargs, 6u)) {
+      m.backend->sync();
+      return false;
+    }
+    std::uint64_t *p_src = d_big_pa;
+    std::uint64_t *p_dst = d_big_pb;
+    for (int shift = 0; shift <= global_max_big_shift; shift += 10) {
+      const std::int32_t sh_i32 = static_cast<std::int32_t>(shift);
+      const std::int32_t sh32_i32 = static_cast<std::int32_t>(32 + shift);
+      const enzo::graph::KernelArg hargs[] = {
+          enzo::graph::KernelArg::from(tbw_i32), enzo::graph::KernelArg::from(sh32_i32),
+          enzo::graph::KernelArg::from(d_bd),    enzo::graph::KernelArg::from(d_bwg),
+          enzo::graph::KernelArg::from(p_src),   enzo::graph::KernelArg::from(d_rhist),
+      };
+      if (!m.backend->launch_kernel(m.k_rebin_big_hist, enzo::graph::Dim3{n_bw_blocks, 1u, 1u},
+                                    enzo::graph::Dim3{256u, 1u, 1u}, 0u, hargs, 6u)) {
+        m.backend->sync();
+        return false;
+      }
+      const enzo::graph::KernelArg sargs[] = {
+          enzo::graph::KernelArg::from(nb_i32),
+          enzo::graph::KernelArg::from(sh_i32),
+          enzo::graph::KernelArg::from(d_bd),
+          enzo::graph::KernelArg::from(d_rhist),
+      };
+      if (!m.backend->launch_kernel(m.k_rebin_big_scan,
+                                    enzo::graph::Dim3{static_cast<std::uint32_t>(num_big), 1u, 1u},
+                                    enzo::graph::Dim3{256u, 1u, 1u}, 0u, sargs, 4u)) {
+        m.backend->sync();
+        return false;
+      }
+      const enzo::graph::KernelArg scargs[] = {
+          enzo::graph::KernelArg::from(tbw_i32), enzo::graph::KernelArg::from(sh32_i32),
+          enzo::graph::KernelArg::from(d_bd),    enzo::graph::KernelArg::from(d_bwg),
+          enzo::graph::KernelArg::from(p_src),   enzo::graph::KernelArg::from(p_dst),
+          enzo::graph::KernelArg::from(d_rhist),
+      };
+      if (!m.backend->launch_kernel(m.k_rebin_big_scatter, enzo::graph::Dim3{n_bw_blocks, 1u, 1u},
+                                    enzo::graph::Dim3{256u, 1u, 1u}, 0u, scargs, 7u)) {
+        m.backend->sync();
+        return false;
+      }
+      std::uint64_t *tmp = p_src;
+      p_src = p_dst;
+      p_dst = tmp;
+    }
+    const enzo::graph::KernelArg uargs[] = {
+        enzo::graph::KernelArg::from(tbw_i32),   enzo::graph::KernelArg::from(d_bd),
+        enzo::graph::KernelArg::from(d_bwg),     enzo::graph::KernelArg::from(d_big_pa),
+        enzo::graph::KernelArg::from(d_big_pb),  enzo::graph::KernelArg::from(d_stage_a),
+    };
+    if (!m.backend->launch_kernel(m.k_rebin_big_unpack, enzo::graph::Dim3{n_bw_blocks, 1u, 1u},
+                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, uargs, 6u)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (do_sync && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.rebin_sort_direct;
+  return true;
+#else
+  (void)d_cstage_dst;
+  (void)h_cstage_src;
+  (void)upload_bytes;
+  (void)single_grid_no_recv;
+  (void)need_stage_a_scatter;
+  (void)beff;
+  (void)clen;
+  (void)n_in;
+  (void)G;
+  (void)check_remote;
+  (void)my_proc;
+  (void)d_dst;
+  (void)d_dlbase;
+  (void)d_gprocs;
+  (void)d_bhist;
+  (void)d_stage_a;
+  (void)d_umk;
+  (void)num_med;
+  (void)d_md;
+  (void)d_med_pa;
+  (void)d_med_pb;
+  (void)d_mhist;
+  (void)num_big;
+  (void)total_big_warps;
+  (void)global_max_big_shift;
+  (void)d_bd;
+  (void)d_bwg;
+  (void)d_big_pa;
+  (void)d_big_pb;
+  (void)d_rhist;
+  (void)do_sync;
   return false;
 #endif
 }

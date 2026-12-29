@@ -28,6 +28,7 @@
 #include "graph/PdfDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
 #include "graph/RhSubtreeDeviceKernels.h"
+#include "graph/RebinDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
 #include "particles/DistributedSphereDeviceKernels.h"
@@ -330,6 +331,40 @@ bool try_launch_rh_proto_box_sig_direct(
     void *d_in_dst, const void *h_in_src, std::size_t in_bytes, const std::uint8_t *d_act,
     const enzo::rh_dev::GpuProtoBoxDesc *d_boxes, const std::int32_t *d_team_offs, int num_boxes,
     int total_teams, int *d_sigs, bool need_zero_sigs, void *h_sigs_dst, std::size_t sig_bytes);
+
+// Direct stream-ordered warp-aggregated particle classification (async H2D + launch
+// + optional async D2H of compact tallies + single sync).
+bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src,
+                                      std::size_t stage_bytes,
+                                      const enzo::rebin_dev::RebinClassifyArgs &args,
+                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes);
+
+// Direct stream-ordered zero-permute in-place collapse (async H2D + launch + optional D2H + sync).
+bool try_launch_rebin_inplace_collapse_direct(
+    void *d_stage_dst, const void *h_stage_src, std::size_t stage_bytes,
+    const enzo::rebin_dev::RebinInplaceCollapseArgs &args, void *h_dl_dst, const void *d_dl_src,
+    std::size_t dl_bytes);
+
+// Direct stream-ordered particle rebinning warp-histogram + column scan (optional async H2D
+// + 1-block fused or 2-kernel launch + async D2H of gcnts [+ brem] + single sync).
+bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_src,
+                                       std::size_t gprocs_bytes, int beff, int n_in, int clen,
+                                       int G, int check_remote, int my_proc, const int *d_dst,
+                                       const int *d_gprocs, int *d_bhist, int *d_gcnts, int *d_brem,
+                                       int *h_gcnts_out, int *h_brem_out);
+
+// Direct stream-ordered Stage-A scatter + 2-tier Morton radix sort (async H2D of cstage
+// + Stage-A + optional medium/big radix sort; leave `do_sync=false` to chain directly into
+// `try_launch_rebin_permute_direct` with zero intermediate syncs).
+bool try_launch_rebin_stage_a_and_sort_direct(
+    void *d_cstage_dst, const void *h_cstage_src, std::size_t upload_bytes,
+    bool single_grid_no_recv, bool need_stage_a_scatter, int beff, int clen, int n_in, int G,
+    int check_remote, int my_proc, const int *d_dst, const int *d_dlbase, const int *d_gprocs,
+    int *d_bhist, int *d_stage_a, const std::uint32_t *d_umk, int num_med,
+    const enzo::rebin_dev::MedSortGridDescPOD *d_md, std::uint64_t *d_med_pa,
+    std::uint64_t *d_med_pb, int *d_mhist, int num_big, int total_big_warps,
+    int global_max_big_shift, const enzo::rebin_dev::BigSortGridDescPOD *d_bd, const int *d_bwg,
+    std::uint64_t *d_big_pa, std::uint64_t *d_big_pb, int *d_rhist, bool do_sync = false);
 
 }  // namespace enzo::sbc::runtime
 

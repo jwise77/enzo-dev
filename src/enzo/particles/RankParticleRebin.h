@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "EnzoTarget.h"
+#include "graph/RebinDeviceKernels.h"
 #include "macros_and_parameters.h"
 
 class grid;
@@ -67,36 +68,9 @@ struct RebinStats {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-struct LocatorGridPOD {
-  Coord left_edge[3];
-  Coord right_edge[3];
-  Coord cell_left0[3];
-  Coord inv_cw[3];
-  Real inv_dx_real[3];
-  int start_index[3];
-  int end_index[3];
-  int active_dims[3];
-  int child_bin_dims[3];
-  int child_bin_off;  // -1 if direct linear child scan; >= 0 offset into child_bin_offsets
-  int level;
-  int global_grid_id;
-  int proc;
-  int child_begin;
-  int child_end;
-  int parent_loc_idx;
-};
-
-struct LocatorChildBoxPOD {
-  int si[3];
-  int ei[3];
-  int child_loc_idx;
-};
-
-struct OldGridMapPOD {
-  int min_level_loc_idx;
-  int exact_loc_idx;
-  int old_level;
-};
+using LocatorGridPOD = enzo::rebin_dev::LocatorGridPOD;
+using LocatorChildBoxPOD = enzo::rebin_dev::LocatorChildBoxPOD;
+using OldGridMapPOD = enzo::rebin_dev::OldGridMapPOD;
 
 struct ParticleWirePOD {
   Coord pos[3];

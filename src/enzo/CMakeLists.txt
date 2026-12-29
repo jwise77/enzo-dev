@@ -104,6 +104,8 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhSubtreeDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RebinDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/particles/EnzoMorton3D.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"

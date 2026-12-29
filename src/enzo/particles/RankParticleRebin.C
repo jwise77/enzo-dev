@@ -53,6 +53,9 @@
 #include "mctp/RankMCTracerStore.h"
 #include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "particles/RankParticleRebinInternal.h"
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarChemicalTable.h"
@@ -1214,7 +1217,6 @@ class RankParticleRebinAccess {
       }
       std::memcpy(h_in + off_mt, h_mass_tbl, mass_tbl_elems * sizeof(Real));
       std::memset(h_in + off_sgc, 0, sg_cnt_elems * sizeof(int));
-      stage_in.upload(stage_in_bytes, state.min_level, enzo::target::FieldGroupIndex::kCount);
 
       // Bind typed device pointers into the uploaded locator slab.
       auto *d_in_mut = static_cast<std::uint8_t *>(stage_in.device());
@@ -1288,27 +1290,107 @@ class RankParticleRebinAccess {
       const int sg_end_dev = sg_beg_dev + state.num_subgrids;
       const int stayed_off_dev = tally_grid_slots;
       const int n_cls_blocks = std::clamp((n_suf + 255) / 256, 1, 1024);
-      if (do_inplace_collapse) {
-        rebin_detail::launch_inplace_collapse_warp_device(
-            n_cls_blocks, n_suf, sb, store.level_first_grid_[state.min_level], state.min_level,
-            num_base_grids, d_hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg,
-            d_mt, store.d_pos_[0], store.d_pos_[1], store.d_pos_[2], store.d_mass_,
-            store.d_local_grid_idx_, store.d_level_, d_sgc, do_dev_stayed, stayed_off_dev);
-      } else {
-        rebin_detail::launch_classify_warp_device(
-            n_cls_blocks, n_suf, sb, d_hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co,
-            d_cg, d_mt, store.d_pos_[0], store.d_pos_[1], store.d_pos_[2], store.d_local_grid_idx_,
-            store.d_level_, d_dst, d_mk, d_ms, d_sgc, do_dev_sg_tally, do_dev_stayed, sg_beg_dev,
-            sg_end_dev, stayed_off_dev);
+      const std::size_t keep_dl_elems =
+          keep_all_on_device
+              ? static_cast<std::size_t>(tally_grid_slots +
+                                         (do_dev_stayed != 0 ? kStayedStripes : 0))
+              : 0u;
+      bool did_direct_cls = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (!enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled()) {
+        void *const h_dl_ptr = (keep_dl_elems > 0u) ? static_cast<void *>(h_in + off_sgc) : nullptr;
+        const void *const d_dl_ptr = (keep_dl_elems > 0u) ? static_cast<const void *>(d_sgc) : nullptr;
+        const std::size_t dl_b = keep_dl_elems * sizeof(int);
+        if (do_inplace_collapse) {
+          enzo::rebin_dev::RebinInplaceCollapseArgs cargs{};
+          cargs.d_hdr = d_hdr;
+          cargs.d_grids = d_grids;
+          cargs.d_cb = d_cb;
+          cargs.d_cbo = d_cbo;
+          cargs.d_cbi = d_cbi;
+          cargs.d_old = d_old;
+          cargs.d_l0s = d_l0s;
+          cargs.d_l0m = d_l0m;
+          cargs.d_co = d_co;
+          cargs.d_cg = d_cg;
+          cargs.d_mt = d_mt;
+          cargs.d_px = store.d_pos_[0];
+          cargs.d_py = store.d_pos_[1];
+          cargs.d_pz = store.d_pos_[2];
+          cargs.d_mass = store.d_mass_;
+          cargs.d_og = store.d_local_grid_idx_;
+          cargs.d_ol = store.d_level_;
+          cargs.d_sgc = d_sgc;
+          cargs.n_cls_blocks = n_cls_blocks;
+          cargs.n_suf = n_suf;
+          cargs.sb = sb;
+          cargs.prefix_grids = store.level_first_grid_[state.min_level];
+          cargs.min_level_val = state.min_level;
+          cargs.num_base_grids = num_base_grids;
+          cargs.do_dev_stayed = do_dev_stayed;
+          cargs.stayed_off_dev = stayed_off_dev;
+          did_direct_cls = enzo::sbc::runtime::try_launch_rebin_inplace_collapse_direct(
+              d_in_mut, h_in, stage_in_bytes, cargs, h_dl_ptr, d_dl_ptr, dl_b);
+        } else {
+          enzo::rebin_dev::RebinClassifyArgs cargs{};
+          cargs.d_hdr = d_hdr;
+          cargs.d_grids = d_grids;
+          cargs.d_cb = d_cb;
+          cargs.d_cbo = d_cbo;
+          cargs.d_cbi = d_cbi;
+          cargs.d_old = d_old;
+          cargs.d_l0s = d_l0s;
+          cargs.d_l0m = d_l0m;
+          cargs.d_co = d_co;
+          cargs.d_cg = d_cg;
+          cargs.d_mt = d_mt;
+          cargs.d_px = store.d_pos_[0];
+          cargs.d_py = store.d_pos_[1];
+          cargs.d_pz = store.d_pos_[2];
+          cargs.d_og = store.d_local_grid_idx_;
+          cargs.d_ol = store.d_level_;
+          cargs.d_dst = d_dst;
+          cargs.d_mk = d_mk;
+          cargs.d_ms = d_ms;
+          cargs.d_sgc = d_sgc;
+          cargs.n_cls_blocks = n_cls_blocks;
+          cargs.n_suf = n_suf;
+          cargs.sb = sb;
+          cargs.do_dev_sg_tally = do_dev_sg_tally;
+          cargs.do_dev_stayed = do_dev_stayed;
+          cargs.sg_beg_dev = sg_beg_dev;
+          cargs.sg_end_dev = sg_end_dev;
+          cargs.stayed_off_dev = stayed_off_dev;
+          did_direct_cls = enzo::sbc::runtime::try_launch_rebin_classify_direct(
+              d_in_mut, h_in, stage_in_bytes, cargs, h_dl_ptr, d_dl_ptr, dl_b);
+        }
+      }
+#endif
+      if (!did_direct_cls) {
+        stage_in.upload(stage_in_bytes, state.min_level, enzo::target::FieldGroupIndex::kCount);
+        if (do_inplace_collapse) {
+          rebin_detail::launch_inplace_collapse_warp_device(
+              n_cls_blocks, n_suf, sb, store.level_first_grid_[state.min_level], state.min_level,
+              num_base_grids, d_hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m, d_co, d_cg,
+              d_mt, store.d_pos_[0], store.d_pos_[1], store.d_pos_[2], store.d_mass_,
+              store.d_local_grid_idx_, store.d_level_, d_sgc, do_dev_stayed, stayed_off_dev);
+        } else {
+          rebin_detail::launch_classify_warp_device(
+              n_cls_blocks, n_suf, sb, d_hdr, d_grids, d_cb, d_cbo, d_cbi, d_old, d_l0s, d_l0m,
+              d_co, d_cg, d_mt, store.d_pos_[0], store.d_pos_[1], store.d_pos_[2],
+              store.d_local_grid_idx_, store.d_level_, d_dst, d_mk, d_ms, d_sgc, do_dev_sg_tally,
+              do_dev_stayed, sg_beg_dev, sg_end_dev, stayed_off_dev);
+        }
       }
 
       // Copy compact classification outputs D2H; leave particle channel arrays on GPU.
       if (keep_all_on_device) {
-        const std::size_t dl_elems =
-            static_cast<std::size_t>(tally_grid_slots + (do_dev_stayed != 0 ? kStayedStripes : 0));
+        const std::size_t dl_elems = keep_dl_elems;
         if (dl_elems > 0) {
-          stage_in.download_slice(off_sgc, dl_elems * sizeof(int), state.min_level,
-                                  enzo::target::FieldGroupIndex::kCount);
+          if (!did_direct_cls) {
+            stage_in.download_slice(off_sgc, dl_elems * sizeof(int), state.min_level,
+                                    enzo::target::FieldGroupIndex::kCount);
+          }
           const auto *h_sgc = reinterpret_cast<const int *>(h_in + off_sgc);
           if (do_inplace_collapse && num_base_grids > 0) {
             state.inplace_base_grid_counts.assign(h_sgc, h_sgc + num_base_grids);
@@ -1620,26 +1702,46 @@ class RankParticleRebinAccess {
       const auto s_gcnts = hpack.reserve<int>(static_cast<std::size_t>(G));
       const auto s_brem = hpack.reserve<int>(static_cast<std::size_t>(ctx.gpu_b_eff));
       hpack.allocate();
-      hpack.copy_in(s_gprocs, ctx.h_gpu_grid_procs);
-      hpack.zero_in(s_gcnts);
-      hpack.zero_in(s_brem);
-      hpack.upload(ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
-
-      // Launch warp-aggregated histogram + column prefix scan, then download compact counts.
-      const int *d_gprocs = hpack.device_ptr(s_gprocs);
+      int *d_gprocs_mut = hpack.device_ptr(s_gprocs);
+      const int *d_gprocs = d_gprocs_mut;
       ctx.d_saved_gprocs = d_gprocs;
       int *d_gcnts = hpack.device_ptr(s_gcnts);
       int *d_brem = hpack.device_ptr(s_brem);
-      rebin_detail::launch_gpu_rebin_histogram(
-          ctx.gpu_b_eff, n_old, ctx.gpu_chunk_len, G, check_remote, MyProcessorNumber, ctx.min_lvl,
-          static_cast<const int *>(state.d_dst_owned), d_gprocs, d_bhist, d_gcnts, d_brem);
-
-      hpack.download_into(s_gcnts, ctx.loc_grid_counts.data(), static_cast<std::size_t>(G),
-                          ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+      bool did_direct_hist = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (!enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled()) {
+        std::size_t gp_bytes = 0u;
+        const void *h_gp = nullptr;
+        if (check_remote != 0) {
+          hpack.copy_in(s_gprocs, ctx.h_gpu_grid_procs);
+          h_gp = hpack.host_ptr(s_gprocs);
+          gp_bytes = ctx.h_gpu_grid_procs.size() * sizeof(int);
+        }
+        did_direct_hist = enzo::sbc::runtime::try_launch_rebin_histogram_direct(
+            d_gprocs_mut, h_gp, gp_bytes, ctx.gpu_b_eff, n_old, ctx.gpu_chunk_len, G, check_remote,
+            MyProcessorNumber, static_cast<const int *>(state.d_dst_owned), d_gprocs, d_bhist,
+            d_gcnts, d_brem, ctx.loc_grid_counts.data(),
+            (check_remote != 0) ? ctx.h_gpu_block_rem.data() : nullptr);
+      }
+#endif
+      if (!did_direct_hist) {
+        hpack.copy_in(s_gprocs, ctx.h_gpu_grid_procs);
+        hpack.zero_in(s_gcnts);
+        hpack.zero_in(s_brem);
+        hpack.upload(ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+        rebin_detail::launch_gpu_rebin_histogram(
+            ctx.gpu_b_eff, n_old, ctx.gpu_chunk_len, G, check_remote, MyProcessorNumber,
+            ctx.min_lvl, static_cast<const int *>(state.d_dst_owned), d_gprocs, d_bhist, d_gcnts,
+            d_brem);
+        hpack.download_into(s_gcnts, ctx.loc_grid_counts.data(), static_cast<std::size_t>(G),
+                            ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+      }
       if (check_remote != 0) {
-        hpack.download_into(s_brem, ctx.h_gpu_block_rem.data(),
-                            static_cast<std::size_t>(ctx.gpu_b_eff), ctx.min_lvl,
-                            enzo::target::FieldGroupIndex::kCount);
+        if (!did_direct_hist) {
+          hpack.download_into(s_brem, ctx.h_gpu_block_rem.data(),
+                              static_cast<std::size_t>(ctx.gpu_b_eff), ctx.min_lvl,
+                              enzo::target::FieldGroupIndex::kCount);
+        }
         for (int b = 0; b < ctx.gpu_b_eff; ++b) {
           ctx.remote_send_cnt += ctx.h_gpu_block_rem[static_cast<std::size_t>(b)];
         }
