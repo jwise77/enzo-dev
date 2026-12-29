@@ -24,6 +24,7 @@
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoOpenMP.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoScratchPool.h"
@@ -1346,6 +1347,39 @@ struct RadialReplyWirePOD {
   RadialShellHistogram hist;
 };
 
+struct RadialCoverBoxPOD {
+  int lo[3];
+  int hi[3];
+};
+
+struct GpuRadialTaskPOD {
+  const Real *d_slab;
+  std::int64_t stride;
+  int dims[3];
+  int start_index[3];
+  int ilo[3];
+  int ext[3];
+  int ext01;
+  int n_cells;
+  int q_slot;
+  int num_bins;
+  int need_inv_r2;
+  int cover_off;
+  int n_cover;
+  std::int16_t dens_f;
+  std::int16_t ge_f;
+  std::int16_t vel_f[3];
+  std::int16_t col_f[kNumColourChannels];
+  Coord left_edge[3];
+  Coord dx[3];
+  Coord q_pos[3];
+  double edge_sq[kMaxRadialBins + 1];
+  double cell_vol_code;
+  double mass_conv;
+  double inv_r2_cap;
+  Real cold_thresh;
+};
+
 // Evaluates all radial shell queries mapped to local grid `g` and accumulates uncovered
 // active-cell histograms into `accum_out` (indexed by query slot `qi`).
 //
@@ -1851,89 +1885,403 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
       }
     }
 
-    // Populate temporary ZERO_UNDER_SUBGRID_FIELD masks once before the OpenMP grid loop.
-    ScopedUnderSubgridFields under_guard;
-    under_guard.populate_for_local_grids(under_subgrid_entries);
+    // GPU-resident batched radial shell evaluation when baryon slabs are device-valid and
+    // DualEnergyFormalism provides InternalEnergy directly (zero Baryons D2H and zero host
+    // ZERO_UNDER_SUBGRID_FIELD allocations). Ineligible grids fall back to the host path below.
+    std::vector<TouchedLeafWork> cpu_work_items;
+    std::vector<LevelHierarchyEntry *> cpu_under_entries;
+    const bool try_gpu_radial =
+        (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+         DualEnergyFormalism != 0 && !work_items.empty());
+    if (try_gpu_radial) {
+      std::vector<GpuRadialTaskPOD> h_tasks;
+      std::vector<RadialCoverBoxPOD> h_covers;
+      std::vector<std::int32_t> h_toffs;
+      h_tasks.reserve(work_items.size() * 2u);
+      h_toffs.reserve(work_items.size() * 2u + 1u);
+      h_toffs.push_back(0);
 
-    const int nwork = static_cast<int>(work_items.size());
-    const int nthr = enzo_omp::max_threads();
-    if (nwork <= 1 || nthr <= 1 || enzo::target::gpu_active()) {
+      const auto kBaryons = enzo::target::FieldGroupIndex::kBaryons;
+      const Real cold_temp_k =
+          (MultiSpecies > 1) ? static_cast<Real>(1.0e3) : static_cast<Real>(1.0e4);
+      constexpr Real kDefaultIonizedMu = static_cast<Real>(0.6);
+      bool have_u = false;
+      FLOAT cached_t = static_cast<FLOAT>(0);
+      Real cached_du = static_cast<Real>(1.0);
+      Real cached_lu = static_cast<Real>(1.0);
+      Real cached_tu = static_cast<Real>(1.0);
+
+      std::vector<RadialCoverBoxPOD> grid_covers;
       for (const TouchedLeafWork &w : work_items) {
         const auto &lf = aabb.level_leaves(w.level)[static_cast<std::size_t>(w.leaf_idx)];
-        eval_radial_queries_on_local_grid(lf.grid_ptr, lf, ndim, dom_w, per, eval_queries,
-                                          w.q_indices, eval_hists);
-      }
-    } else {
-      // LPT sort by descending (active_cells * num_queries) to eliminate straggler tails.
-      std::vector<int> order(static_cast<std::size_t>(nwork));
-      for (int wi = 0; wi < nwork; ++wi) {
-        order[static_cast<std::size_t>(wi)] = wi;
-      }
-      std::sort(order.begin(), order.end(), [&](int a, int b) {
-        const auto &wa = work_items[static_cast<std::size_t>(a)];
-        const auto &wb = work_items[static_cast<std::size_t>(b)];
-        return wa.est_work * static_cast<std::int64_t>(wa.q_indices.size()) >
-               wb.est_work * static_cast<std::int64_t>(wb.q_indices.size());
-      });
-
-      const int use_thr = std::min(nthr, nwork);
-      const std::size_t nq = eval_queries.size();
-      // Allocate per-thread histograms and touched flags before entering the OpenMP region.
-      std::vector<std::vector<RadialShellHistogram>> thr_hists(
-          static_cast<std::size_t>(use_thr),
-          std::vector<RadialShellHistogram>(nq, RadialShellHistogram{}));
-      std::vector<std::vector<std::uint8_t>> thr_touched(static_cast<std::size_t>(use_thr),
-                                                         std::vector<std::uint8_t>(nq, 0U));
-
-      enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel num_threads(use_thr)
-#endif
-      {
-#ifdef _OPENMP
-        const int tid = omp_get_thread_num();
-#else
-        const int tid = 0;
-#endif
-        // Accumulate into thread-private histograms and touched flags for lock-free updates.
-        auto &my_hists = thr_hists[static_cast<std::size_t>(tid)];
-        auto &my_touched = thr_touched[static_cast<std::size_t>(tid)];
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic, 1)
-#endif
-        for (int oi = 0; oi < nwork; ++oi) {
-          exc_guard.run([&]() -> int {
-            const TouchedLeafWork &w =
-                work_items[static_cast<std::size_t>(order[static_cast<std::size_t>(oi)])];
-            const auto &lf = aabb.level_leaves(w.level)[static_cast<std::size_t>(w.leaf_idx)];
-            for (int qi : w.q_indices) {
-              my_touched[static_cast<std::size_t>(qi)] = 1U;
-            }
-            eval_radial_queries_on_local_grid(lf.grid_ptr, lf, ndim, dom_w, per, eval_queries,
-                                              w.q_indices, my_hists);
-            return SUCCESS;
-          });
+        grid *g = lf.grid_ptr;
+        if (g == nullptr) {
+          continue;
         }
-      }
-      exc_guard.check_or_rethrow();
+        const int nbf = g->ReturnNumberOfBaryonFields();
+        const int dens_num = g->FindBaryonFieldIndex(Density);
+        const int vel1_num = g->FindBaryonFieldIndex(Velocity1);
+        const int ge_num = g->FindBaryonFieldIndex(InternalEnergy);
+        int col_idx[kNumColourChannels] = {-1, -1, -1, -1, -1, -1, -1};
+        if (g->IdentifyColourFields(col_idx[0], col_idx[1], col_idx[2], col_idx[3], col_idx[4],
+                                    col_idx[5], col_idx[6]) == FAIL) {
+          ENZO_FAIL("GatherMultiGridRadialShells: Error in IdentifyColourFields.\n");
+        }
+        if (dens_num < 0) {
+          continue;
+        }
+        int grid_size = 1;
+        for (int d = 0; d < ndim; ++d) {
+          grid_size *= lf.dims[d];
+        }
+        bool all_cols_in_slab = true;
+        for (int c = 0; c < kNumColourChannels; ++c) {
+          if (col_idx[c] >= nbf) {
+            all_cols_in_slab = false;
+            break;
+          }
+        }
+        const int stride = g->GetBaryonFieldStride();
+        const Real *d_slab = g->GetDeviceBaryonSlab();
+        const bool gpu_ok = (ge_num >= 0 && g->GetDeviceState().is_device_valid(kBaryons) &&
+                             d_slab != nullptr && stride >= grid_size && g->GetLevel() >= 0 &&
+                             dens_num < nbf && ge_num < nbf &&
+                             (vel1_num < 0 || vel1_num + ndim - 1 < nbf) && all_cols_in_slab);
+        if (!gpu_ok) {
+          cpu_work_items.push_back(w);
+          if (lf.lhe_ptr != nullptr) {
+            cpu_under_entries.push_back(lf.lhe_ptr);
+          }
+          continue;
+        }
 
-      // Reduce thread-local histograms in ascending thread-id order for deterministic sums.
-      for (int t = 0; t < use_thr; ++t) {
-        const auto &src_h = thr_hists[static_cast<std::size_t>(t)];
-        const auto &src_t = thr_touched[static_cast<std::size_t>(t)];
-        for (std::size_t qi = 0; qi < nq; ++qi) {
-          if (src_t[qi] == 0U) {
+        // Extract exact child cover boxes matching Grid::ZeroSolutionUnderSubgrid.
+        grid_covers.clear();
+        if (lf.lhe_ptr != nullptr && lf.lhe_ptr->GridHierarchyEntry != nullptr) {
+          for (HierarchyEntry *sg = lf.lhe_ptr->GridHierarchyEntry->NextGridNextLevel;
+               sg != nullptr; sg = sg->NextGridThisLevel) {
+            grid *cg = sg->GridData;
+            if (cg == nullptr) {
+              continue;
+            }
+            bool ov = true;
+            RadialCoverBoxPOD cb{};
+            for (int d = 0; d < 3; ++d) {
+              if (d < ndim) {
+                if (cg->GetGridRightEdge(d) <= g->GetGridLeftEdge(d) ||
+                    cg->GetGridLeftEdge(d) >= g->GetGridRightEdge(d)) {
+                  ov = false;
+                  break;
+                }
+                int slo = enzo::nint((cg->GetGridLeftEdge(d) - g->GetGridLeftEdge(d)) /
+                                     g->GetCellWidthSafe(d)) +
+                          lf.start_index[d];
+                int shi = enzo::nint((cg->GetGridRightEdge(d) - g->GetGridLeftEdge(d)) /
+                                     g->GetCellWidthSafe(d)) +
+                          lf.start_index[d] - 1;
+                slo = std::max(slo, lf.start_index[d]);
+                shi = std::min(shi, lf.end_index[d]);
+                if (slo > shi) {
+                  ov = false;
+                  break;
+                }
+                cb.lo[d] = slo;
+                cb.hi[d] = shi;
+              } else {
+                cb.lo[d] = 0;
+                cb.hi[d] = 0;
+              }
+            }
+            if (ov) {
+              grid_covers.push_back(cb);
+            }
+          }
+        }
+
+        const FLOAT gt = g->ReturnTime();
+        if (!have_u || gt != cached_t) {
+          Real time_u = static_cast<Real>(1.0);
+          Real vel_u = static_cast<Real>(1.0);
+          GetUnits(&cached_du, &cached_lu, &cached_tu, &time_u, &vel_u, gt);
+          cached_t = gt;
+          have_u = true;
+        }
+        double cell_vol_code = 1.0;
+        for (int d = 0; d < ndim; ++d) {
+          cell_vol_code *= static_cast<double>(lf.dx[d]);
+        }
+        for (int d = ndim; d < 3; ++d) {
+          cell_vol_code *= static_cast<double>(lf.dx[0]);
+        }
+        const double cell_vol_cgs = cell_vol_code * static_cast<double>(cached_lu) *
+                                    static_cast<double>(cached_lu) * static_cast<double>(cached_lu);
+        const double mass_conv =
+            cell_vol_cgs * static_cast<double>(cached_du) / enzo::phys::SolarMass;
+        const Real cold_thresh =
+            cold_temp_k / (cached_tu * (Gamma - static_cast<Real>(1.0)) * kDefaultIonizedMu);
+        const Coord cw0_sq4 = static_cast<Coord>(4.0) * lf.dx[0] * lf.dx[0];
+        const double inv_r2_cap = 1.0 / std::max(static_cast<double>(cw0_sq4), 1.0e-60);
+
+        for (int qi : w.q_indices) {
+          const RadialQueryWirePOD &q = eval_queries[static_cast<std::size_t>(qi)];
+          if (q.num_bins <= 0) {
             continue;
           }
+          const int nb = std::min<int>(q.num_bins, kMaxRadialBins);
+          const Coord r_max = static_cast<Coord>(q.bin_edges[nb]);
+          int ilo[3] = {lf.start_index[0], (ndim > 1) ? lf.start_index[1] : 0,
+                        (ndim > 2) ? lf.start_index[2] : 0};
+          int ihi[3] = {lf.end_index[0], (ndim > 1) ? lf.end_index[1] : 0,
+                        (ndim > 2) ? lf.end_index[2] : 0};
+          bool ok = true;
+          for (int d = 0; d < ndim; ++d) {
+            int span_lo = 0;
+            int span_hi = -1;
+            if (!compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
+                                        q.pos[d], r_max, DomainLeftEdge[d], DomainRightEdge[d],
+                                        dom_w[d], per[d], span_lo, span_hi)) {
+              ok = false;
+              break;
+            }
+            ilo[d] = std::max(lf.start_index[d], span_lo);
+            ihi[d] = std::min(lf.end_index[d], span_hi);
+            if (ilo[d] > ihi[d]) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) {
+            continue;
+          }
+
+          // Prune fully-covered query boxes and append only overlapping child cover boxes.
+          const int cover_off = static_cast<int>(h_covers.size());
+          bool fully_covered = false;
+          for (const RadialCoverBoxPOD &cb : grid_covers) {
+            if (cb.lo[0] <= ilo[0] && cb.hi[0] >= ihi[0] && cb.lo[1] <= ilo[1] &&
+                cb.hi[1] >= ihi[1] && cb.lo[2] <= ilo[2] && cb.hi[2] >= ihi[2]) {
+              fully_covered = true;
+              break;
+            }
+            if (cb.hi[0] >= ilo[0] && cb.lo[0] <= ihi[0] && cb.hi[1] >= ilo[1] &&
+                cb.lo[1] <= ihi[1] && cb.hi[2] >= ilo[2] && cb.lo[2] <= ihi[2]) {
+              h_covers.push_back(cb);
+            }
+          }
+          if (fully_covered) {
+            h_covers.resize(static_cast<std::size_t>(cover_off));
+            continue;
+          }
+
+          GpuRadialTaskPOD tk{};
+          tk.d_slab = d_slab;
+          tk.stride = static_cast<std::int64_t>(stride);
+          for (int d = 0; d < 3; ++d) {
+            tk.dims[d] = (d < ndim) ? lf.dims[d] : 1;
+            tk.start_index[d] = (d < ndim) ? lf.start_index[d] : 0;
+            tk.ilo[d] = ilo[d];
+            tk.ext[d] = ihi[d] - ilo[d] + 1;
+            tk.left_edge[d] = lf.left_edge[d];
+            tk.dx[d] = lf.dx[d];
+            tk.q_pos[d] = q.pos[d];
+          }
+          tk.ext01 = tk.ext[0] * tk.ext[1];
+          tk.n_cells = tk.ext01 * tk.ext[2];
+          tk.q_slot = qi;
+          tk.num_bins = nb;
+          tk.need_inv_r2 = q.need_inv_r2;
+          tk.cover_off = cover_off;
+          tk.n_cover = static_cast<int>(h_covers.size()) - cover_off;
+          tk.dens_f = static_cast<std::int16_t>(dens_num);
+          tk.ge_f = static_cast<std::int16_t>(ge_num);
+          for (int d = 0; d < 3; ++d) {
+            tk.vel_f[d] =
+                (d < ndim && vel1_num >= 0) ? static_cast<std::int16_t>(vel1_num + d) : -1;
+          }
+          for (int c = 0; c < kNumColourChannels; ++c) {
+            tk.col_f[c] = static_cast<std::int16_t>(col_idx[c]);
+          }
+          for (int b = 0; b <= nb; ++b) {
+            const double e = static_cast<double>(q.bin_edges[b]);
+            tk.edge_sq[b] = e * e;
+          }
+          tk.cell_vol_code = cell_vol_code;
+          tk.mass_conv = mass_conv;
+          tk.inv_r2_cap = inv_r2_cap;
+          tk.cold_thresh = cold_thresh;
+          h_tasks.push_back(tk);
+          enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(tk.n_cells), 128);
+        }
+      }
+
+      if (!h_tasks.empty() && h_toffs.back() > 0) {
+        const std::size_t nq = eval_queries.size();
+        enzo::staging::StagingPack pack;
+        const auto s_tasks = pack.reserve(h_tasks);
+        const auto s_covers =
+            pack.reserve<RadialCoverBoxPOD>(h_covers.empty() ? 1u : h_covers.size());
+        const auto s_toffs = pack.reserve(h_toffs);
+        const auto s_hists = pack.reserve<RadialShellHistogram>(nq);
+        pack.allocate();
+        pack.copy_in(s_tasks, h_tasks);
+        if (!h_covers.empty()) {
+          pack.copy_in(s_covers, h_covers);
+        }
+        pack.copy_in(s_toffs, h_toffs);
+        pack.zero_in(s_hists);
+        pack.upload(std::max(0, call_level), enzo::target::FieldGroupIndex::kCount);
+
+        const GpuRadialTaskPOD *d_tasks = pack.device_ptr(s_tasks);
+        const RadialCoverBoxPOD *d_covers = pack.device_ptr(s_covers);
+        const std::int32_t *d_toffs = pack.device_ptr(s_toffs);
+        RadialShellHistogram *d_hists = pack.device_ptr(s_hists);
+        const Coord dw0 = dom_w[0], dw1 = dom_w[1], dw2 = dom_w[2];
+        const int p0 = per[0] ? 1 : 0, p1 = per[1] ? 1 : 0, p2 = per[2] ? 1 : 0;
+
+        enzo::batch::for_each_tile_offsets_batch<128>(
+            d_toffs, h_tasks.size(), h_toffs.back(),
+            [=](std::int32_t t_idx, std::int32_t loc_i32) noexcept {
+              const GpuRadialTaskPOD &tk = d_tasks[t_idx];
+              const int loc = static_cast<int>(loc_i32);
+              if (loc >= tk.n_cells) {
+                return;
+              }
+              const int lk = loc / tk.ext01;
+              const int lrem = loc - lk * tk.ext01;
+              const int lj = lrem / tk.ext[0];
+              const int li = lrem - lj * tk.ext[0];
+              const int i = tk.ilo[0] + li;
+              const int j = tk.ilo[1] + lj;
+              const int k = tk.ilo[2] + lk;
+
+              for (int cb = 0; cb < tk.n_cover; ++cb) {
+                const RadialCoverBoxPOD &box = d_covers[tk.cover_off + cb];
+                if (i >= box.lo[0] && i <= box.hi[0] && j >= box.lo[1] && j <= box.hi[1] &&
+                    k >= box.lo[2] && k <= box.hi[2]) {
+                  return;
+                }
+              }
+
+              Coord dx =
+                  std::fabs(tk.left_edge[0] +
+                            (static_cast<Coord>(i - tk.start_index[0]) + static_cast<Coord>(0.5)) *
+                                tk.dx[0] -
+                            tk.q_pos[0]);
+              if (p0 != 0 && dw0 - dx < dx) {
+                dx = dw0 - dx;
+              }
+              Coord dy = static_cast<Coord>(0);
+              if (ndim > 1) {
+                dy = std::fabs(
+                    tk.left_edge[1] +
+                    (static_cast<Coord>(j - tk.start_index[1]) + static_cast<Coord>(0.5)) *
+                        tk.dx[1] -
+                    tk.q_pos[1]);
+                if (p1 != 0 && dw1 - dy < dy) {
+                  dy = dw1 - dy;
+                }
+              }
+              Coord dz = static_cast<Coord>(0);
+              if (ndim > 2) {
+                dz = std::fabs(
+                    tk.left_edge[2] +
+                    (static_cast<Coord>(k - tk.start_index[2]) + static_cast<Coord>(0.5)) *
+                        tk.dx[2] -
+                    tk.q_pos[2]);
+                if (p2 != 0 && dw2 - dz < dz) {
+                  dz = dw2 - dz;
+                }
+              }
+              const double dr2 = static_cast<double>(dx * dx) + static_cast<double>(dy * dy) +
+                                 static_cast<double>(dz * dz);
+              const int nb = tk.num_bins;
+              if (dr2 < tk.edge_sq[0] || dr2 >= tk.edge_sq[nb]) {
+                return;
+              }
+
+              int b = 0;
+              if (nb > 1) {
+                int lo = 0;
+                int hi = nb - 1;
+                while (lo < hi) {
+                  const int mid = lo + (hi - lo + 1) / 2;
+                  if (tk.edge_sq[mid] <= dr2) {
+                    lo = mid;
+                  } else {
+                    hi = mid - 1;
+                  }
+                }
+                b = lo;
+              }
+
+              const std::int64_t idx =
+                  (static_cast<std::int64_t>(k) * tk.dims[1] + j) * tk.dims[0] + i;
+              const Real *bslab = tk.d_slab;
+              const std::int64_t fs = tk.stride;
+              const double gmass =
+                  static_cast<double>(bslab[static_cast<std::int64_t>(tk.dens_f) * fs + idx]) *
+                  tk.mass_conv;
+              RadialShellHistogram &h = d_hists[tk.q_slot];
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+              h.vol_code[b] += tk.cell_vol_code;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+              h.mass_msun[b] += gmass;
+              if (bslab[static_cast<std::int64_t>(tk.ge_f) * fs + idx] < tk.cold_thresh) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                h.cold_mass_msun[b] += gmass;
+              }
+              for (int d = 0; d < ndim; ++d) {
+                if (tk.vel_f[d] >= 0) {
+                  const double mv =
+                      static_cast<double>(bslab[static_cast<std::int64_t>(tk.vel_f[d]) * fs + idx]) *
+                      gmass;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                  h.mom_msun_codevel[d][b] += mv;
+                }
+              }
+              for (int c = 0; c < kNumColourChannels; ++c) {
+                if (tk.col_f[c] >= 0) {
+                  const double cm =
+                      static_cast<double>(bslab[static_cast<std::int64_t>(tk.col_f[c]) * fs + idx]) *
+                      tk.mass_conv;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                  h.colour_mass_msun[c][b] += cm;
+                }
+              }
+              if (tk.need_inv_r2 != 0) {
+                const double ir2 = (dr2 > 0.0) ? ((1.0 / dr2 < tk.inv_r2_cap) ? (1.0 / dr2)
+                                                                              : tk.inv_r2_cap)
+                                               : tk.inv_r2_cap;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+                h.inv_r2_sum[b] += ir2;
+              }
+            });
+
+        pack.download_slice(s_hists, std::max(0, call_level),
+                            enzo::target::FieldGroupIndex::kCount);
+        const RadialShellHistogram *gpu_hists = pack.host_ptr(s_hists);
+        for (std::size_t qi = 0; qi < nq; ++qi) {
           const int nb = std::min<int>(eval_queries[qi].num_bins, kMaxRadialBins);
           RadialShellHistogram &dst = eval_hists[qi];
-          const RadialShellHistogram &s = src_h[qi];
+          const RadialShellHistogram &s = gpu_hists[qi];
           for (int b = 0; b < nb; ++b) {
             dst.vol_code[b] += s.vol_code[b];
             dst.mass_msun[b] += s.mass_msun[b];
             dst.cold_mass_msun[b] += s.cold_mass_msun[b];
-            dst.metal_z2_msun[b] += s.metal_z2_msun[b];
-            dst.colour_z3_msun[b] += s.colour_z3_msun[b];
+            dst.colour_z3_msun[b] += s.colour_mass_msun[0][b];
+            dst.metal_z2_msun[b] += s.colour_mass_msun[1][b];
             for (int c = 0; c < kNumColourChannels; ++c) {
               dst.colour_mass_msun[c][b] += s.colour_mass_msun[c][b];
             }
@@ -1941,6 +2289,106 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
               dst.mom_msun_codevel[d][b] += s.mom_msun_codevel[d][b];
             }
             dst.inv_r2_sum[b] += s.inv_r2_sum[b];
+          }
+        }
+      }
+    } else {
+      cpu_work_items = std::move(work_items);
+      cpu_under_entries = std::move(under_subgrid_entries);
+    }
+
+    if (!cpu_work_items.empty()) {
+      // Populate temporary ZERO_UNDER_SUBGRID_FIELD masks once before the OpenMP grid loop.
+      ScopedUnderSubgridFields under_guard;
+      under_guard.populate_for_local_grids(cpu_under_entries);
+
+      const int nwork = static_cast<int>(cpu_work_items.size());
+      const int nthr = enzo_omp::max_threads();
+      if (nwork <= 1 || nthr <= 1 || enzo::target::gpu_active()) {
+        for (const TouchedLeafWork &w : cpu_work_items) {
+          const auto &lf = aabb.level_leaves(w.level)[static_cast<std::size_t>(w.leaf_idx)];
+          eval_radial_queries_on_local_grid(lf.grid_ptr, lf, ndim, dom_w, per, eval_queries,
+                                            w.q_indices, eval_hists);
+        }
+      } else {
+        // LPT sort by descending (active_cells * num_queries) to eliminate straggler tails.
+        std::vector<int> order(static_cast<std::size_t>(nwork));
+        for (int wi = 0; wi < nwork; ++wi) {
+          order[static_cast<std::size_t>(wi)] = wi;
+        }
+        std::sort(order.begin(), order.end(), [&](int a, int b) {
+          const auto &wa = cpu_work_items[static_cast<std::size_t>(a)];
+          const auto &wb = cpu_work_items[static_cast<std::size_t>(b)];
+          return wa.est_work * static_cast<std::int64_t>(wa.q_indices.size()) >
+                 wb.est_work * static_cast<std::int64_t>(wb.q_indices.size());
+        });
+
+        const int use_thr = std::min(nthr, nwork);
+        const std::size_t nq = eval_queries.size();
+        // Allocate per-thread histograms and touched flags before entering the OpenMP region.
+        std::vector<std::vector<RadialShellHistogram>> thr_hists(
+            static_cast<std::size_t>(use_thr),
+            std::vector<RadialShellHistogram>(nq, RadialShellHistogram{}));
+        std::vector<std::vector<std::uint8_t>> thr_touched(static_cast<std::size_t>(use_thr),
+                                                           std::vector<std::uint8_t>(nq, 0U));
+
+        enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel num_threads(use_thr)
+#endif
+        {
+#ifdef _OPENMP
+          const int tid = omp_get_thread_num();
+#else
+          const int tid = 0;
+#endif
+          // Accumulate into thread-private histograms and touched flags for lock-free updates.
+          auto &my_hists = thr_hists[static_cast<std::size_t>(tid)];
+          auto &my_touched = thr_touched[static_cast<std::size_t>(tid)];
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+          for (int oi = 0; oi < nwork; ++oi) {
+            exc_guard.run([&]() -> int {
+              const TouchedLeafWork &w =
+                  cpu_work_items[static_cast<std::size_t>(order[static_cast<std::size_t>(oi)])];
+              const auto &lf = aabb.level_leaves(w.level)[static_cast<std::size_t>(w.leaf_idx)];
+              for (int qi : w.q_indices) {
+                my_touched[static_cast<std::size_t>(qi)] = 1U;
+              }
+              eval_radial_queries_on_local_grid(lf.grid_ptr, lf, ndim, dom_w, per, eval_queries,
+                                                w.q_indices, my_hists);
+              return SUCCESS;
+            });
+          }
+        }
+        exc_guard.check_or_rethrow();
+
+        // Reduce thread-local histograms in ascending thread-id order for deterministic sums.
+        for (int t = 0; t < use_thr; ++t) {
+          const auto &src_h = thr_hists[static_cast<std::size_t>(t)];
+          const auto &src_t = thr_touched[static_cast<std::size_t>(t)];
+          for (std::size_t qi = 0; qi < nq; ++qi) {
+            if (src_t[qi] == 0U) {
+              continue;
+            }
+            const int nb = std::min<int>(eval_queries[qi].num_bins, kMaxRadialBins);
+            RadialShellHistogram &dst = eval_hists[qi];
+            const RadialShellHistogram &s = src_h[qi];
+            for (int b = 0; b < nb; ++b) {
+              dst.vol_code[b] += s.vol_code[b];
+              dst.mass_msun[b] += s.mass_msun[b];
+              dst.cold_mass_msun[b] += s.cold_mass_msun[b];
+              dst.metal_z2_msun[b] += s.metal_z2_msun[b];
+              dst.colour_z3_msun[b] += s.colour_z3_msun[b];
+              for (int c = 0; c < kNumColourChannels; ++c) {
+                dst.colour_mass_msun[c][b] += s.colour_mass_msun[c][b];
+              }
+              for (int d = 0; d < ndim; ++d) {
+                dst.mom_msun_codevel[d][b] += s.mom_msun_codevel[d][b];
+              }
+              dst.inv_r2_sum[b] += s.inv_r2_sum[b];
+            }
           }
         }
       }
