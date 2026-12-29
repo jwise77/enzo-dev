@@ -3340,15 +3340,17 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
 
   // Pre-build shared HEALPix direction table once before entering the parallel emitter loop.
   enzo_rt::HealpixRayTable::Instance().EnsureBuilt(RadiativeTransferRaysPerCell);
+  const EmitTask *const tasks_ptr = tasks.data();
+  const int *const grp_off_ptr = grp_off.data();
   int emit_failed = 0;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic, 1) reduction(| : emit_failed)
 #endif
   for (int gi = 0; gi < ng; ++gi) {
-    const int beg = grp_off[static_cast<std::size_t>(gi)];
-    const int end = grp_off[static_cast<std::size_t>(gi + 1)];
+    const int beg = grp_off_ptr[gi];
+    const int end = grp_off_ptr[gi + 1];
     for (int ti = beg; ti < end; ++ti) {
-      const EmitTask &t = tasks[static_cast<std::size_t>(ti)];
+      const EmitTask &t = tasks_ptr[ti];
       if (ShineCoalescedEmitter(t.host_g, local_emitters[static_cast<std::size_t>(t.em_idx)],
                                 ss_table, t.r_cnt, t.my_slot, t.cone_tbl) == FAIL) {
         emit_failed = 1;
