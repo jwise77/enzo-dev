@@ -32,6 +32,10 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
+#include "graph/PdfDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "LevelAdjacencyCache.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
@@ -56,50 +60,14 @@ namespace {
 
 using enzo::batch::append_tile_offset;
 using enzo::batch::for_each_tile_offsets_batch;
-
-struct Pgm1Desc {
-  Real *d_dst;
-  const Real *d_src;
-  int gdim0, gdim1, gdim2, gplane, total;
-  int pdim0, pdim1;
-  int ex0, ex1, ex2;
-  int ex0_hi, ex1_hi, ex2_hi;
-  int po0, po1, po2;
-  int r0, r1, r2;
-  Real comov_off;
-  int copy_parent;
-};
-
-struct SubCoverBox {
-  int lo0, hi0;
-  int lo1, hi1;
-  int lo2, hi2;
-  int max_hi2_prefix;
-};
-
-// Shared source/destination active-box and refinement mapping metadata embedded in both
-// `BaryDepDesc` (direct/descendant deposit) and `SelfDriftDepDesc` (velocity-drifted self deposit).
-struct BaryDepBaseGeom {
-  const Real *d_rho;
-  Real *d_gmf;
-  int sdim0, sdim1;
-  int ss0, ss1, ss2;
-  int nx, ny, nz, aplane, nact;
-  int gdim0, gdim1;
-  int go0, go1, go2;
-  int rdim0, rdim1, rdim2;
-  Real start1, start2, start3;
-  Real fact1, fact2, fact3;
-  Real weight;
-  int box_start, box_end;
-};
-
-struct BaryDepDesc {
-  BaryDepBaseGeom g;
-  const Real *d_rho_old;
-  int is_self_simple;
-  int use_old;
-};
+using enzo::pdf::BaryDepBaseGeom;
+using enzo::pdf::BaryDepDesc;
+using enzo::pdf::ComovSubDesc;
+using enzo::pdf::GravOverlapBoxDesc;
+using enzo::pdf::is_cell_covered_by_subbox;
+using enzo::pdf::Pgm1Desc;
+using enzo::pdf::PotProlongDesc;
+using enzo::pdf::SubCoverBox;
 
 struct SelfDriftDepDesc {
   BaryDepBaseGeom g;
@@ -111,30 +79,6 @@ struct SelfDriftDepDesc {
   Real coef1, coef2, coef3;
   Real edge1, edge2, edge3;
   int is_zeus;
-};
-
-struct GravOverlapBoxDesc {
-  Real *d_dst;
-  const Real *d_src;
-  int td0, td1;
-  int od0, od1;
-  int s0, s1, s2;
-  int so0, so1, so2;
-  int d0, d1, d2, plane, total;
-};
-
-struct ComovSubDesc {
-  Real *d_gmf;
-  int size;
-};
-
-struct PotProlongDesc {
-  Real *d_dst;
-  const Real *d_src;
-  int ddim0, ddim1, dplane, size;
-  int sdim0, sdim1, sdim2, sstride;
-  int start0, start1, start2;
-  Real fact0, fact1, fact2;
 };
 
 #ifdef USE_MPI
@@ -174,48 +118,6 @@ const std::vector<SubCoverBox> &non_empty_cover_boxes(const std::vector<SubCover
   static const std::vector<SubCoverBox> kDummyBoxes(1, SubCoverBox{0, -1, 0, -1, 0, -1, -1});
   return h_boxes.empty() ? kDummyBoxes : h_boxes;
 }
-
-ENZO_BEGIN_DECLARE_TARGET
-inline bool is_cell_covered_by_subbox(int ci, int cj, int ck, int box_start, int box_end,
-                                      const SubCoverBox *d_bx) noexcept {
-  const int n = box_end - box_start;
-  if (n <= 0) {
-    return false;
-  }
-  if (n <= 8) {
-    for (int b = box_start; b < box_end; ++b) {
-      const SubCoverBox sb = d_bx[b];
-      if (ci >= sb.lo0 && ci <= sb.hi0 && cj >= sb.lo1 && cj <= sb.hi1 && ck >= sb.lo2 &&
-          ck <= sb.hi2) {
-        return true;
-      }
-    }
-    return false;
-  }
-  // Boxes in [box_start, box_end) are sorted ascending by lo2 with prefix-max hi2.
-  // Binary-search the last box with lo2 <= ck and scan backwards while max_hi2_prefix >= ck.
-  int lo = box_start;
-  int hi = box_end;
-  while (lo < hi) {
-    const int mid = lo + ((hi - lo) >> 1);
-    if (d_bx[mid].lo2 <= ck) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  for (int b = lo - 1; b >= box_start; --b) {
-    const SubCoverBox sb = d_bx[b];
-    if (sb.max_hi2_prefix < ck) {
-      break;
-    }
-    if (ck <= sb.hi2 && cj >= sb.lo1 && cj <= sb.hi1 && ci >= sb.lo0 && ci <= sb.hi0) {
-      return true;
-    }
-  }
-  return false;
-}
-ENZO_END_DECLARE_TARGET
 
 // Populates the shared active-region and target-GMF geometry fields for baryon deposit
 // descriptors. Host-only helper reading src/target grid metadata and pre-resolved device
@@ -603,41 +505,21 @@ void launch_local_overlap_boxes_device(const GravOverlapBoxDesc *d_ov, const std
   if (n_descs <= 0 || total_tiles <= 0 || d_ov == nullptr || d_ot == nullptr) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_pdf_overlap_direct(d_ov, d_ot, n_descs, total_tiles,
+                                                        overwrite)) {
+    return;
+  }
+#endif
   if (overwrite) {
     for_each_tile_offsets_batch<256>(
         d_ot, n_descs, total_tiles, [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          const GravOverlapBoxDesc bd = d_ov[desc_idx];
-          const int idx = static_cast<int>(idx_i32);
-          if (idx >= bd.total)
-            return;
-          int ii = 0, jj = 0, kk = 0;
-          enzo::geo::unflatten_3d_plane(idx, bd.d0, bd.plane, ii, jj, kk);
-          const std::size_t tidx =
-              enzo::geo::grid_offset_3d(ii + bd.s0, jj + bd.s1, kk + bd.s2, bd.td0, bd.td1);
-          const std::size_t oidx =
-              enzo::geo::grid_offset_3d(ii + bd.so0, jj + bd.so1, kk + bd.so2, bd.od0, bd.od1);
-          bd.d_dst[tidx] = bd.d_src[oidx];
+          enzo::pdf::overlap_box_item<true>(d_ov, desc_idx, idx_i32);
         });
   } else {
     for_each_tile_offsets_batch<256>(
         d_ot, n_descs, total_tiles, [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          const GravOverlapBoxDesc od = d_ov[desc_idx];
-          const int idx = static_cast<int>(idx_i32);
-          if (idx >= od.total)
-            return;
-          int ii = 0, jj = 0, kk = 0;
-          enzo::geo::unflatten_3d_plane(idx, od.d0, od.plane, ii, jj, kk);
-          const std::size_t tidx =
-              enzo::geo::grid_offset_3d(ii + od.s0, jj + od.s1, kk + od.s2, od.td0, od.td1);
-          const std::size_t oidx =
-              enzo::geo::grid_offset_3d(ii + od.so0, jj + od.so1, kk + od.so2, od.od0, od.od1);
-          const Real val = od.d_src[oidx];
-          if (val != Real(0.0)) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-            od.d_dst[tidx] += val;
-          }
+          enzo::pdf::overlap_box_item<false>(d_ov, desc_idx, idx_i32);
         });
   }
 }
@@ -653,55 +535,16 @@ void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d
   if (n_descs <= 0 || total_tiles <= 0) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_pdf_baryon_dep_direct(d_bd, d_toffs, d_bx, n_descs,
+                                                           total_tiles)) {
+    return;
+  }
+#endif
   for_each_tile_offsets_batch<256>(
       d_toffs, n_descs, total_tiles,
       [d_bd, d_bx](std::int32_t desc_idx, std::int32_t aidx_i32) noexcept {
-        const BaryDepDesc bd = d_bd[desc_idx];
-        const BaryDepBaseGeom bg = bd.g;
-        const int aidx = static_cast<int>(aidx_i32);
-        if (aidx >= bg.nact)
-          return;
-        int ii = 0, jj = 0, kk = 0;
-        enzo::geo::unflatten_3d_plane(aidx, bg.nx, bg.aplane, ii, jj, kk);
-        const int ci = bg.ss0 + ii;
-        const int cj = bg.ss1 + jj;
-        const int ck = bg.ss2 + kk;
-        if (is_cell_covered_by_subbox(ci, cj, ck, bg.box_start, bg.box_end, d_bx)) {
-          return;
-        }
-        const std::size_t sidx = enzo::geo::grid_offset_3d(ci, cj, ck, bg.sdim0, bg.sdim1);
-        const Real rho_v =
-            bd.use_old ? (Real(0.5) * (bg.d_rho[sidx] + bd.d_rho_old[sidx])) : bg.d_rho[sidx];
-        if (bd.is_self_simple) {
-          // Fast 1:1 self deposit: accumulate active density directly into aligned GMF cell.
-          const std::size_t gidx =
-              enzo::geo::grid_offset_3d(bg.go0 + ii, bg.go1 + jj, bg.go2 + kk, bg.gdim0, bg.gdim1);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-          bg.d_gmf[gidx] += rho_v;
-        } else {
-          // Coarsened descendant NGP deposit weighted by inverse refinement volume 1/(r0*r1*r2).
-          const int i1 = enzo::min(
-              enzo::max(
-                  static_cast<int>((bg.start1 + static_cast<Real>(ci + 1) - Real(0.5)) * bg.fact1),
-                  0),
-              bg.rdim0 - 1);
-          const int j1 = enzo::min(
-              enzo::max(
-                  static_cast<int>((bg.start2 + static_cast<Real>(cj + 1) - Real(0.5)) * bg.fact2),
-                  0),
-              bg.rdim1 - 1);
-          const int k1 = enzo::min(
-              enzo::max(
-                  static_cast<int>((bg.start3 + static_cast<Real>(ck + 1) - Real(0.5)) * bg.fact3),
-                  0),
-              bg.rdim2 - 1);
-          const std::size_t gidx =
-              enzo::geo::grid_offset_3d(bg.go0 + i1, bg.go1 + j1, bg.go2 + k1, bg.gdim0, bg.gdim1);
-          const Real add_val = bg.weight * rho_v;
-          enzo::device::warp_atomic_add_coalesced(&bg.d_gmf[gidx], add_val);
-        }
+        enzo::pdf::baryon_dep_item(d_bd, d_bx, desc_idx, aidx_i32);
       });
 }
 
@@ -879,30 +722,15 @@ void launch_pgm1_kernel_dev(const Pgm1Desc *d_descs, const std::int32_t *d_toffs
   if (n_descs <= 0 || total_tiles <= 0) {
     return;
   }
-  for_each_tile_offsets_batch<256>(d_toffs, n_descs, total_tiles,
-                                   [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-                                     const Pgm1Desc d = d_descs[desc_idx];
-                                     const int idx = static_cast<int>(idx_i32);
-                                     if (idx >= d.total)
-                                       return;
-                                     if (!d.copy_parent) {
-                                       d.d_dst[idx] = Real(0.0);
-                                       return;
-                                     }
-                                     int i = 0, j = 0, k = 0;
-                                     enzo::geo::unflatten_3d_plane(idx, d.gdim0, d.gplane, i, j, k);
-                                     if (k >= d.ex2 && k < d.ex2_hi && j >= d.ex1 && j < d.ex1_hi &&
-                                         i >= d.ex0 && i < d.ex0_hi) {
-                                       d.d_dst[idx] = Real(0.0);
-                                     } else {
-                                       const int kp = (k + d.po2) / d.r2;
-                                       const int jp = (j + d.po1) / d.r1;
-                                       const int ip = (i + d.po0) / d.r0;
-                                       const std::size_t pidx =
-                                           enzo::geo::grid_offset_3d(ip, jp, kp, d.pdim0, d.pdim1);
-                                       d.d_dst[idx] = d.d_src[pidx] + d.comov_off;
-                                     }
-                                   });
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_pdf_pgm1_direct(d_descs, d_toffs, n_descs, total_tiles)) {
+    return;
+  }
+#endif
+  for_each_tile_offsets_batch<256>(
+      d_toffs, n_descs, total_tiles, [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+        enzo::pdf::pgm1_item(d_descs, desc_idx, idx_i32);
+      });
 }
 
 // Stages Pgm1Desc descriptors and compact tile offsets, then initializes each grid's GMF on
@@ -927,18 +755,16 @@ void launch_pot_prolong_kernel_dev(const PotProlongDesc *d_descs, const std::int
   if (n_descs <= 0 || total_tiles <= 0) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_pdf_pot_prolong_direct(d_descs, d_toffs, n_descs,
+                                                            total_tiles)) {
+    return;
+  }
+#endif
   for_each_tile_offsets_batch<256>(
       d_toffs, n_descs, total_tiles,
       [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-        const PotProlongDesc pd = d_descs[desc_idx];
-        const int idx = static_cast<int>(idx_i32);
-        if (idx >= pd.size)
-          return;
-        int i0 = 0, j0 = 0, k0 = 0;
-        enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.dplane, i0, j0, k0);
-        pd.d_dst[idx] = enzo::prolong::prolong_potential_cell_3d(
-            pd.d_src, pd.sdim0, pd.sdim1, pd.sdim2, static_cast<std::size_t>(pd.sstride), pd.start0,
-            pd.start1, pd.start2, pd.fact0, pd.fact1, pd.fact2, i0 + 1, j0 + 1, k0 + 1);
+        enzo::pdf::pot_prolong_item(d_descs, desc_idx, idx_i32);
       });
 }
 
@@ -2189,15 +2015,20 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   if (run_comov) {
     const auto *d_cm = main_pack.device_ptr(s_cm);
     const auto *d_ct = main_pack.device_ptr(s_ct);
-    for_each_tile_offsets_batch<256>(
-        d_ct, static_cast<std::int32_t>(h_comov.size()), h_ctoffs.back(),
-        [d_cm, avg_dens](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          const ComovSubDesc cd = d_cm[desc_idx];
-          const int idx = static_cast<int>(idx_i32);
-          if (idx < cd.size) {
-            cd.d_gmf[idx] -= avg_dens;
-          }
-        });
+    const std::int32_t n_cm = static_cast<std::int32_t>(h_comov.size());
+    const std::int32_t ct_tiles = h_ctoffs.back();
+    bool launched_comov = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_comov =
+        enzo::sbc::runtime::try_launch_pdf_comov_sub_direct(d_cm, d_ct, n_cm, ct_tiles, avg_dens);
+#endif
+    if (!launched_comov) {
+      for_each_tile_offsets_batch<256>(
+          d_ct, n_cm, ct_tiles,
+          [d_cm, avg_dens](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+            enzo::pdf::comov_sub_item(d_cm, desc_idx, idx_i32, avg_dens);
+          });
+    }
   }
 
   return true;

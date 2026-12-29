@@ -31,6 +31,8 @@ struct SbcRuntimeStats {
   std::uint64_t sib_direct = 0;
   std::uint64_t grav_pot_direct = 0;
   std::uint64_t grav_rp_direct = 0;
+  std::uint64_t zero_slabs_direct = 0;
+  std::uint64_t pdf_direct = 0;
 };
 
 static SbcRuntimeStats g_stats{};
@@ -46,6 +48,13 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_sib_d2d{};
   enzo::graph::KernelHandle k_grav_pot_grad{};
   enzo::graph::KernelHandle k_grav_rad_pres{};
+  enzo::graph::KernelHandle k_zero_slabs_batch{};
+  enzo::graph::KernelHandle k_pdf_pgm1{};
+  enzo::graph::KernelHandle k_pdf_pot_prolong{};
+  enzo::graph::KernelHandle k_pdf_overlap_copy{};
+  enzo::graph::KernelHandle k_pdf_overlap_add{};
+  enzo::graph::KernelHandle k_pdf_baryon_dep{};
+  enzo::graph::KernelHandle k_pdf_comov_sub{};
   bool ready = false;
   bool attempted = false;
 
@@ -57,30 +66,25 @@ struct SbcRuntimeModule {
 
   void shutdown() noexcept {
     if (backend != nullptr) {
-      if (k_prolong_new) {
-        backend->destroy_kernel(k_prolong_new);
-        k_prolong_new = enzo::graph::KernelHandle{};
-      }
-      if (k_prolong_interp_scalar) {
-        backend->destroy_kernel(k_prolong_interp_scalar);
-        k_prolong_interp_scalar = enzo::graph::KernelHandle{};
-      }
-      if (k_restore_de) {
-        backend->destroy_kernel(k_restore_de);
-        k_restore_de = enzo::graph::KernelHandle{};
-      }
-      if (k_sib_d2d) {
-        backend->destroy_kernel(k_sib_d2d);
-        k_sib_d2d = enzo::graph::KernelHandle{};
-      }
-      if (k_grav_pot_grad) {
-        backend->destroy_kernel(k_grav_pot_grad);
-        k_grav_pot_grad = enzo::graph::KernelHandle{};
-      }
-      if (k_grav_rad_pres) {
-        backend->destroy_kernel(k_grav_rad_pres);
-        k_grav_rad_pres = enzo::graph::KernelHandle{};
-      }
+      auto destroy_k = [&](enzo::graph::KernelHandle &k) noexcept {
+        if (k) {
+          backend->destroy_kernel(k);
+          k = enzo::graph::KernelHandle{};
+        }
+      };
+      destroy_k(k_prolong_new);
+      destroy_k(k_prolong_interp_scalar);
+      destroy_k(k_restore_de);
+      destroy_k(k_sib_d2d);
+      destroy_k(k_grav_pot_grad);
+      destroy_k(k_grav_rad_pres);
+      destroy_k(k_zero_slabs_batch);
+      destroy_k(k_pdf_pgm1);
+      destroy_k(k_pdf_pot_prolong);
+      destroy_k(k_pdf_overlap_copy);
+      destroy_k(k_pdf_overlap_add);
+      destroy_k(k_pdf_baryon_dep);
+      destroy_k(k_pdf_comov_sub);
       if (mod) {
         backend->unload_module(mod);
         mod = enzo::graph::ModuleHandle{};
@@ -101,21 +105,24 @@ static SbcRuntimeModule &runtime_mod() noexcept {
 
 static void print_sbc_runtime_profile() noexcept {
   const std::uint64_t total = g_stats.sbc_graph_hits + g_stats.sbc_direct + g_stats.sib_direct +
-                              g_stats.grav_pot_direct + g_stats.grav_rp_direct;
+                              g_stats.grav_pot_direct + g_stats.grav_rp_direct +
+                              g_stats.zero_slabs_direct + g_stats.pdf_direct;
   if (total == 0) {
     return;
   }
   auto *gbe = enzo::graph::active_backend();
   const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
   std::printf(
-      "[OMP_GPU_GRAPH] SBC/Sib/Grav (%s): sbc_graph=%llu (builds=%llu) sbc_direct=%llu "
-      "sib_direct=%llu grav_pot=%llu grav_rp=%llu\n",
+      "[OMP_GPU_GRAPH] Direct (%s): sbc_graph=%llu(b=%llu) sbc=%llu sib=%llu "
+      "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu\n",
       bname, static_cast<unsigned long long>(g_stats.sbc_graph_hits),
       static_cast<unsigned long long>(g_stats.sbc_graph_builds),
       static_cast<unsigned long long>(g_stats.sbc_direct),
       static_cast<unsigned long long>(g_stats.sib_direct),
       static_cast<unsigned long long>(g_stats.grav_pot_direct),
-      static_cast<unsigned long long>(g_stats.grav_rp_direct));
+      static_cast<unsigned long long>(g_stats.grav_rp_direct),
+      static_cast<unsigned long long>(g_stats.zero_slabs_direct),
+      static_cast<unsigned long long>(g_stats.pdf_direct));
 }
 
 static void invalidate_all() noexcept {
@@ -153,6 +160,13 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_sbc_sib_d2d", k_sib_d2d);
   ok &= backend->get_kernel(mod, "enzo_grav_pot_grad", k_grav_pot_grad);
   ok &= backend->get_kernel(mod, "enzo_grav_rad_pres", k_grav_rad_pres);
+  ok &= backend->get_kernel(mod, "enzo_zero_slabs_batch", k_zero_slabs_batch);
+  ok &= backend->get_kernel(mod, "enzo_pdf_pgm1", k_pdf_pgm1);
+  ok &= backend->get_kernel(mod, "enzo_pdf_pot_prolong", k_pdf_pot_prolong);
+  ok &= backend->get_kernel(mod, "enzo_pdf_overlap_copy", k_pdf_overlap_copy);
+  ok &= backend->get_kernel(mod, "enzo_pdf_overlap_add", k_pdf_overlap_add);
+  ok &= backend->get_kernel(mod, "enzo_pdf_baryon_dep", k_pdf_baryon_dep);
+  ok &= backend->get_kernel(mod, "enzo_pdf_comov_sub", k_pdf_comov_sub);
   if (!ok) {
     shutdown();
     attempted = true;
@@ -469,6 +483,230 @@ bool try_launch_grav_rad_pres_direct(const enzo::accel::GravRadPresGridDesc *d_r
   (void)n_rg;
   (void)rt_tiles;
   (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_zero_slabs_batch_direct(const enzo::pdf::ZeroSlabDesc *d_descs,
+                                        const std::size_t *d_offs, std::size_t n_slabs,
+                                        std::size_t total_items) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_slabs == 0 || total_items == 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const std::size_t blocks_64 = (total_items + 255u) / 256u;
+  const std::uint32_t gx =
+      (blocks_64 > 65535u) ? 65535u : static_cast<std::uint32_t>(blocks_64);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_offs),
+      enzo::graph::KernelArg::from(n_slabs),
+      enzo::graph::KernelArg::from(total_items),
+  };
+  if (!m.backend->launch_kernel(m.k_zero_slabs_batch, enzo::graph::Dim3{gx, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.zero_slabs_direct;
+  return true;
+#else
+  (void)d_descs;
+  (void)d_offs;
+  (void)n_slabs;
+  (void)total_items;
+  return false;
+#endif
+}
+
+bool try_launch_pdf_pgm1_direct(const enzo::pdf::Pgm1Desc *d_descs, const std::int32_t *d_toffs,
+                                std::int32_t n_descs, std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(n_descs),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_pdf_pgm1, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pdf_direct;
+  return true;
+#else
+  (void)d_descs;
+  (void)d_toffs;
+  (void)n_descs;
+  (void)total_tiles;
+  return false;
+#endif
+}
+
+bool try_launch_pdf_pot_prolong_direct(const enzo::pdf::PotProlongDesc *d_descs,
+                                       const std::int32_t *d_toffs, std::int32_t n_descs,
+                                       std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(n_descs),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_pdf_pot_prolong, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pdf_direct;
+  return true;
+#else
+  (void)d_descs;
+  (void)d_toffs;
+  (void)n_descs;
+  (void)total_tiles;
+  return false;
+#endif
+}
+
+bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
+                                   const std::int32_t *d_ot, std::int32_t n_descs,
+                                   std::int32_t total_tiles, bool overwrite) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_ov),
+      enzo::graph::KernelArg::from(d_ot),
+      enzo::graph::KernelArg::from(n_descs),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  const auto kern = overwrite ? m.k_pdf_overlap_copy : m.k_pdf_overlap_add;
+  if (!m.backend->launch_kernel(kern,
+                                enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pdf_direct;
+  return true;
+#else
+  (void)d_ov;
+  (void)d_ot;
+  (void)n_descs;
+  (void)total_tiles;
+  (void)overwrite;
+  return false;
+#endif
+}
+
+bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
+                                      const std::int32_t *d_toffs,
+                                      const enzo::pdf::SubCoverBox *d_bx, std::int32_t n_descs,
+                                      std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_bd),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(d_bx),
+      enzo::graph::KernelArg::from(n_descs),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_pdf_baryon_dep, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pdf_direct;
+  return true;
+#else
+  (void)d_bd;
+  (void)d_toffs;
+  (void)d_bx;
+  (void)n_descs;
+  (void)total_tiles;
+  return false;
+#endif
+}
+
+bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const std::int32_t *d_ct,
+                                     std::int32_t n_descs, std::int32_t total_tiles,
+                                     Real avg_dens) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_cm),
+      enzo::graph::KernelArg::from(d_ct),
+      enzo::graph::KernelArg::from(n_descs),
+      enzo::graph::KernelArg::from(total_tiles),
+      enzo::graph::KernelArg::from(avg_dens),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_pdf_comov_sub, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pdf_direct;
+  return true;
+#else
+  (void)d_cm;
+  (void)d_ct;
+  (void)n_descs;
+  (void)total_tiles;
+  (void)avg_dens;
   return false;
 #endif
 }

@@ -269,10 +269,12 @@ inline Real eval_trilinear_3d(ParentLoaderT &&load_p, int ip, int jp, int kp, Re
 
 // Computes trilinear potential prolongation value at child 1-based coordinates
 // `(i, j, k)` from a 3D source array `src` with dimensions `(sdim0, sdim1, sdim2)`.
-inline Real prolong_potential_cell_3d(const Real *src, int sdim0, int sdim1, int sdim2,
-                                      std::size_t sstride, int start0, int start1, int start2,
-                                      Real fact0, Real fact1, Real fact2, int i, int j, int k,
-                                      Real half = Real(0.5001)) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE Real prolong_potential_cell_3d(const Real *src, int sdim0, int sdim1,
+                                                          int sdim2, std::size_t sstride,
+                                                          int start0, int start1, int start2,
+                                                          Real fact0, Real fact1, Real fact2, int i,
+                                                          int j, int k,
+                                                          Real half = Real(0.5001)) noexcept {
   const Real edge0 = static_cast<Real>(sdim0) - half;
   const Real edge1 = static_cast<Real>(sdim1) - half;
   const Real edge2 = static_cast<Real>(sdim2) - half;

@@ -22,6 +22,7 @@
 #include "EnzoHaloCopyBlock.h"
 #include "EnzoTypes.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 
 namespace enzo::sbc::runtime {
@@ -70,6 +71,35 @@ bool try_launch_grav_pot_grad_direct(const enzo::accel::GravPotAccelGridDesc *d_
 bool try_launch_grav_rad_pres_direct(const enzo::accel::GravRadPresGridDesc *d_rg,
                                      const std::int32_t *d_rt, std::size_t n_rg,
                                      std::int32_t rt_tiles, bool do_sync = true);
+
+// Direct stream-ordered launch of batched device slab zeroing (+ `sync()`).
+bool try_launch_zero_slabs_batch_direct(const enzo::pdf::ZeroSlabDesc *d_descs,
+                                        const std::size_t *d_offs, std::size_t n_slabs,
+                                        std::size_t total_items);
+
+// Direct stream-ordered launch of PrepareGMF1 initialization (+ `sync()`).
+bool try_launch_pdf_pgm1_direct(const enzo::pdf::Pgm1Desc *d_descs, const std::int32_t *d_toffs,
+                                std::int32_t n_descs, std::int32_t total_tiles);
+
+// Direct stream-ordered launch of coarse-to-fine gravitational potential prolongation (+ `sync()`).
+bool try_launch_pdf_pot_prolong_direct(const enzo::pdf::PotProlongDesc *d_descs,
+                                       const std::int32_t *d_toffs, std::int32_t n_descs,
+                                       std::int32_t total_tiles);
+
+// Direct stream-ordered launch of local GMF overlap copy/accumulate (+ `sync()`).
+bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
+                                   const std::int32_t *d_ot, std::int32_t n_descs,
+                                   std::int32_t total_tiles, bool overwrite);
+
+// Direct stream-ordered launch of masked baryon density deposition (+ `sync()`).
+bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
+                                      const std::int32_t *d_toffs,
+                                      const enzo::pdf::SubCoverBox *d_bx, std::int32_t n_descs,
+                                      std::int32_t total_tiles);
+
+// Direct stream-ordered launch of comoving mean-density subtraction (+ `sync()`).
+bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const std::int32_t *d_ct,
+                                     std::int32_t n_descs, std::int32_t total_tiles, Real avg_dens);
 
 }  // namespace enzo::sbc::runtime
 

@@ -30,6 +30,11 @@
 
 #include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#else
+#include "graph/PdfDeviceKernels.h"
+#endif
 
 namespace enzo::cooling {
 void free_device_tables() noexcept;
@@ -1490,12 +1495,7 @@ StagingPoolState &staging_pool() noexcept {
 thread_local std::vector<std::pair<void *, std::size_t>> *tls_batch_zero = nullptr;
 thread_local std::vector<ScopedBatchH2D::Item> *tls_batch_h2d = nullptr;
 
-struct ZeroSlabDesc {
-  void *ptr;
-  std::size_t bytes;
-  std::size_t word_offset;
-  std::size_t n_words;
-};
+using enzo::pdf::ZeroSlabDesc;
 #endif
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
@@ -3118,40 +3118,18 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
 
   const auto *d_descs = reinterpret_cast<const ZeroSlabDesc *>(stage.device());
   const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_zero_slabs_batch_direct(d_descs, d_offs, n_slabs,
+                                                             total_items)) {
+    return;
+  }
+#endif
   const int dev = enzo::target::target_device();
   // Binary-search d_offs per global work item to locate its target slab.
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \
     device(dev) firstprivate(n_slabs, total_items)
   for (std::size_t w = 0; w < total_items; ++w) {
-    std::size_t lo = 0;
-    std::size_t hi = n_slabs;
-    while (lo + 1 < hi) {
-      const std::size_t mid = lo + ((hi - lo) >> 1);
-      if (d_offs[mid] <= w) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    // Aligned slabs zero 64-bit words plus tail bytes; unaligned zero bytes.
-    const ZeroSlabDesc &sd = d_descs[lo];
-    const std::size_t local = w - sd.word_offset;
-    auto *raw = static_cast<unsigned char *>(sd.ptr);
-    if (sd.n_words > 0) {
-      if (local < sd.n_words) {
-        reinterpret_cast<std::uint64_t *>(raw)[local] = 0ULL;
-      } else {
-        for (std::size_t b = sd.n_words * sizeof(std::uint64_t); b < sd.bytes; ++b) {
-          raw[b] = 0U;
-        }
-      }
-    } else if ((reinterpret_cast<std::uintptr_t>(raw) & 7u) == 0) {
-      for (std::size_t b = 0; b < sd.bytes; ++b) {
-        raw[b] = 0U;
-      }
-    } else {
-      raw[local] = 0U;
-    }
+    enzo::pdf::zero_slabs_batch_item(d_descs, d_offs, n_slabs, w);
   }
 #else
   for (std::size_t i = 0; i < count; ++i) {

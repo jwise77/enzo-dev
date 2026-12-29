@@ -17,6 +17,7 @@
 #include "EnzoAccelKernels.h"
 #include "EnzoHaloCopyBlock.h"
 #include "graph/EnzoGraphKernelCompat.h"
+#include "graph/PdfDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 
 namespace enzo::sbc::graph_detail {
@@ -162,6 +163,116 @@ ENZO_GRAPH_GLOBAL void enzo_grav_rad_pres(ENZO_GRAPH_CPTR(enzo::accel::GravRadPr
   const std::int32_t idx =
       (tile_id - d_rt[gidx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   enzo::accel::grav_rad_pres_item(d_rg, gidx, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_zero_slabs_batch(ENZO_GRAPH_CPTR(enzo::pdf::ZeroSlabDesc) d_descs,
+                                             ENZO_GRAPH_CPTR(std::size_t) d_offs,
+                                             std::size_t n_slabs, std::size_t total_items) {
+  const std::size_t stride =
+      static_cast<std::size_t>(ENZO_GRAPH_GDIM_X()) * static_cast<std::size_t>(ENZO_GRAPH_BDIM_X());
+  for (std::size_t w = static_cast<std::size_t>(ENZO_GRAPH_GID_X()); w < total_items; w += stride) {
+    enzo::pdf::zero_slabs_batch_item(d_descs, d_offs, n_slabs, w);
+  }
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_pgm1(ENZO_GRAPH_CPTR(enzo::pdf::Pgm1Desc) d_descs,
+                                     ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t n_descs,
+                                     std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_descs, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_toffs[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pgm1_item(d_descs, d, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_pot_prolong(ENZO_GRAPH_CPTR(enzo::pdf::PotProlongDesc) d_descs,
+                                            ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                            std::int32_t n_descs, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_descs, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_toffs[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pot_prolong_item(d_descs, d, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_overlap_copy(ENZO_GRAPH_CPTR(enzo::pdf::GravOverlapBoxDesc) d_ov,
+                                             ENZO_GRAPH_CPTR(std::int32_t) d_ot,
+                                             std::int32_t n_descs, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_ot, n_descs, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_ot[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::overlap_box_item<true>(d_ov, d, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_overlap_add(ENZO_GRAPH_CPTR(enzo::pdf::GravOverlapBoxDesc) d_ov,
+                                            ENZO_GRAPH_CPTR(std::int32_t) d_ot,
+                                            std::int32_t n_descs, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_ot, n_descs, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_ot[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::overlap_box_item<false>(d_ov, d, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_baryon_dep(ENZO_GRAPH_CPTR(enzo::pdf::BaryDepDesc) d_bd,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                           ENZO_GRAPH_CPTR(enzo::pdf::SubCoverBox) d_bx,
+                                           std::int32_t n_descs, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_descs, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_toffs[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::baryon_dep_item(d_bd, d_bx, d, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_comov_sub(ENZO_GRAPH_CPTR(enzo::pdf::ComovSubDesc) d_cm,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_ct, std::int32_t n_descs,
+                                          std::int32_t total_tiles, enzo::Real avg_dens) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_ct, n_descs, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_ct[d]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::comov_sub_item(d_cm, d, idx, avg_dens);
 }
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_
