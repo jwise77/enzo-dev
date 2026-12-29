@@ -159,6 +159,12 @@ class GpuGraphBackend {
   virtual bool memcpy_d2h_async(void * /*h_dst*/, const void * /*d_src*/, std::size_t /*bytes*/) {
     return false;
   }
+  virtual bool memcpy_d2d_async(void * /*d_dst*/, const void * /*d_src*/, std::size_t /*bytes*/) {
+    return false;
+  }
+  virtual bool memset_d8_async(void * /*d_dst*/, std::uint8_t /*val*/, std::size_t /*bytes*/) {
+    return false;
+  }
 
   // Optional stream-ordered direct kernel launch on the backend's execution stream
   // (strictly ordered with launch() / memcpy_*_async() / sync()). Return false if

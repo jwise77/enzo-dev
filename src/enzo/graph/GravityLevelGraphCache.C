@@ -438,6 +438,7 @@ struct MgKernelTable {
 struct MgGraphCacheEntry {
   MgTopologyKey key;
   std::uint64_t last_used_tick = 0;
+  std::uint64_t busy_epoch = 0;
 
   enzo::staging::StagingPack meta_pack;
   enzo::staging::Slice<enzo::grav::MGPersistentCtrl> sl_ctrl{};
@@ -470,6 +471,10 @@ struct MgGraphCacheEntry {
   GraphExecHandle exec{};
 
   void release(GpuGraphBackend *be) noexcept {
+    if (busy_epoch != 0u && busy_epoch == current_sync_epoch()) {
+      sync_active_backend_if_dirty();
+    }
+    busy_epoch = 0u;
     if (be != nullptr && exec) {
       be->destroy_exec(exec);
       exec = GraphExecHandle{};
@@ -498,6 +503,7 @@ struct MgCacheState {
   enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_live_bind{};
   std::vector<SharedMgWhileGraph> shared_while_graphs;
   const MgGraphCacheEntry *last_bound_entry = nullptr;
+  std::uint64_t live_bind_busy_epoch = 0;
   std::uint64_t lru_tick = 0;
   bool registered_invalidator = false;
   enzo::device_pool::MappedDeviceErrorFlag unconv_flag{};
@@ -507,6 +513,7 @@ struct MgCacheState {
   MgCacheState() noexcept { g_mg_cache_alive.store(true, std::memory_order_release); }
 
   void release_shared_while_graphs() noexcept {
+    sync_active_backend_if_dirty();
     GpuGraphBackend *be = kernels.backend;
     if (be != nullptr) {
       for (auto &sg : shared_while_graphs) {
@@ -523,6 +530,7 @@ struct MgCacheState {
 
   void release_shared_slab() noexcept {
     if (shared_slab != nullptr) {
+      sync_active_backend_if_dirty();
       enzo::device_pool::free_device_slab(shared_slab, shared_slab_cap);
       shared_slab = nullptr;
       shared_slab_cap = 0;
@@ -1538,6 +1546,9 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
       ++mg_cache_stats().lvl_hits[req.level];
     }
+    if (entry->busy_epoch != 0u && entry->busy_epoch == current_sync_epoch()) {
+      sync_active_backend_if_dirty();
+    }
     auto *h_ctrl = entry->meta_pack.host_ptr(entry->sl_ctrl);
     if (h_ctrl->d_unconv_ext != d_unconv_ext) {
       h_ctrl->d_unconv_ext = d_unconv_ext;
@@ -1615,8 +1626,15 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       (entry->outer_launches > 1 && entry->has_pot_shell && entry->num_light_shell > 0 &&
        be->supports_conditional_nodes() && st.kernels.supports_bucket_while());
 
+  const bool defer_sync = (out_norms == nullptr && out_means == nullptr && use_zc_unconv &&
+                           async_pipeline_enabled());
   if (use_zc_unconv) {
-    st.unconv_flag.clear();
+    if (const int prev_unconv = static_cast<int>(st.unconv_flag.read_and_clear());
+        prev_unconv != 0) {
+      out_unconverged = prev_unconv;
+      be->sync();
+      return true;
+    }
   }
 
   if (can_use_shared_while) {
@@ -1626,6 +1644,9 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       return false;
     }
     if (st.last_bound_entry != entry) {
+      if (st.live_bind_busy_epoch != 0u && st.live_bind_busy_epoch == current_sync_epoch()) {
+        sync_active_backend_if_dirty();
+      }
       auto *h_bind = st.live_bind_pack->host_ptr(st.sl_live_bind);
       h_bind->d_ctrl = entry->d_ctrl;
       h_bind->d_pot_dests = entry->d_pot_dests;
@@ -1639,9 +1660,13 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       upload_mg_slice_fast(be, *st.live_bind_pack, st.sl_live_bind);
       st.last_bound_entry = entry;
     }
-    if (!be->launch(shared_exec) || !be->sync()) {
+    if (!be->launch(shared_exec)) {
       return false;
     }
+    if (!defer_sync && !be->sync()) {
+      return false;
+    }
+    st.live_bind_busy_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
   } else {
     const bool want_graph = (entry->exec || cur_use >= query_mg_graph_min_uses());
     if (want_graph && !entry->exec) {
@@ -1656,11 +1681,15 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       }
       ++mg_cache_stats().direct_launches;
     } else {
-      if (!be->launch(entry->exec) || !be->sync()) {
+      if (!be->launch(entry->exec)) {
+        return false;
+      }
+      if (!defer_sync && !be->sync()) {
         return false;
       }
     }
   }
+  entry->busy_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
   ++mg_cache_stats().launches;
   if (req.level >= 0 && req.level < kMgGraphStatLevels) {
     ++mg_cache_stats().lvl_launches[req.level];

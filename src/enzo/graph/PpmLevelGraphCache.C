@@ -490,6 +490,7 @@ struct PpmPermTilePack {
 struct PpmGraphCacheEntry {
   PpmTopologyKey key;
   std::uint64_t last_used_tick = 0;
+  std::uint64_t busy_epoch = 0;
 
   enzo::staging::StagingPack meta_pack;
   enzo::staging::Slice<enzo::ppm::PpmGridDesc> sl_descs{};
@@ -529,6 +530,10 @@ struct PpmGraphCacheEntry {
   std::size_t vram_bytes() const noexcept { return meta_pack.total_bytes(); }
 
   void release(GpuGraphBackend *be) noexcept {
+    if (busy_epoch != 0u && busy_epoch == current_sync_epoch()) {
+      sync_active_backend_if_dirty();
+    }
+    busy_epoch = 0u;
     if (be != nullptr) {
       for (int p = 0; p < MAX_DIMENSION; ++p) {
         if (exec[p]) {
@@ -713,6 +718,7 @@ bool ensure_shared_ppm_workspaces(PpmCacheState &st, GpuGraphBackend *be, std::s
   const bool grow_ws = (need_ws > tier_ws_cap);
   const bool grow_col = (need_col > tier_col_cap);
   if (grow_ws || grow_col) {
+    sync_active_backend_if_dirty();
     // Only invalidate cached entries sharing the tier whose pointer is changing.
     st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
                                     [&](std::unique_ptr<PpmGraphCacheEntry> &ep) {
@@ -1477,6 +1483,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     }
     // Refresh live grid descriptors (slab pointers, cosmology scalars, and dt when
     // non-uniform), comoving cell widths `a(t)*dx`, and subgrid flux pointers.
+    if (entry->busy_epoch != 0u && entry->busy_epoch == current_sync_epoch()) {
+      sync_active_backend_if_dirty();
+    }
     if (ppm_live_descs_changed(entry->meta_pack.host_ptr(entry->sl_descs), req.h_descs, req.ng,
                                req.uniform_level_dt)) {
       entry->meta_pack.copy_in(entry->sl_descs, req.h_descs, static_cast<std::size_t>(req.ng));
@@ -1529,6 +1538,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   // Update dynamic step control (`dt_override`, `use_dt_override`) — 8-byte async H2D for
   // graph replay (which zeroes `err_flag`/`fb_flag`/`fb_used` via Node 0 memset), or full
   // control struct upload to zero flags cleanly for direct stream-ordered launches.
+  if (entry->busy_epoch != 0u && entry->busy_epoch == current_sync_epoch()) {
+    sync_active_backend_if_dirty();
+  }
   auto *h_ctrl = entry->meta_pack.host_ptr(entry->sl_ctrl);
   const bool ext_changed = (h_ctrl->d_err_ext != d_err_ext || h_ctrl->d_fb_used_ext != d_fb_ext);
   h_ctrl->dt_override = req.dt_override;
@@ -1545,27 +1557,42 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
                                   : offsetof(enzo::ppm::PpmStepControl, err_flag);
   upload_slice_fast(be, entry->meta_pack, entry->sl_ctrl, ctrl_up_bytes);
 
+  const bool defer_sync = (use_zc_flags && async_pipeline_enabled());
+  std::int32_t fb_used = 0;
   if (use_zc_flags) {
-    st.err_flag.clear();
-    st.fb_flag.clear();
+    // Check any sticky error latched by a previous async PPM launch before launching next.
+    if (const std::int32_t prev_err = st.err_flag.read_and_clear(); prev_err != 0) {
+      out_err = prev_err;
+      be->sync();
+      return true;
+    }
+    if (!defer_sync) {
+      st.fb_flag.clear();
+    }
   }
 
   if (run_direct) {
-    if (!launch_perm_direct(be, st.kernels, *entry, ixyz) || !be->sync()) {
+    if (!launch_perm_direct(be, st.kernels, *entry, ixyz)) {
+      return false;
+    }
+    if (!defer_sync && !be->sync()) {
       return false;
     }
     ++ppm_cache_stats().direct_launches;
   } else {
-    if (!be->launch(entry->exec[ixyz]) || !be->sync()) {
+    if (!be->launch(entry->exec[ixyz])) {
+      return false;
+    }
+    if (!defer_sync && !be->sync()) {
       return false;
     }
   }
+  entry->busy_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
   ++ppm_cache_stats().launches;
   if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
     ++ppm_cache_stats().lvl_launches[req.level];
   }
 
-  std::int32_t fb_used = 0;
   if (use_zc_flags) {
     out_err = st.err_flag.read_and_clear();
     fb_used = st.fb_flag.read_and_clear();
