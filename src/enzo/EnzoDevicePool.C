@@ -74,9 +74,18 @@ std::size_t host_pool_max_cached_bytes() noexcept {
     const long pages = sysconf(_SC_PHYS_PAGES);
     const long psize = sysconf(_SC_PAGE_SIZE);
     if (pages > 0 && psize > 0) {
-      const std::size_t ram = static_cast<std::size_t>(pages) * static_cast<std::size_t>(psize);
-      if (ram >= (std::size_t(128) << 30)) {
-        return std::max<std::size_t>(kDefaultHostPoolMaxCachedBytes, 16384ull * kMiB);
+      std::size_t avail_ram = static_cast<std::size_t>(pages) * static_cast<std::size_t>(psize);
+      if (const char *sm = std::getenv("SLURM_MEM_PER_NODE"); sm != nullptr && sm[0] != '\0') {
+        char *end = nullptr;
+        const long long slurm_mb = std::strtoll(sm, &end, 10);
+        if (end != sm && slurm_mb > 0) {
+          avail_ram = std::min(avail_ram, static_cast<std::size_t>(slurm_mb) * kMiB);
+        }
+      }
+      if (avail_ram >= (std::size_t(128) << 30)) {
+        const std::size_t quarter_ram = avail_ram / 4u;
+        const std::size_t scaled = std::min<std::size_t>(quarter_ram, 40960ull * kMiB);
+        return std::max<std::size_t>(kDefaultHostPoolMaxCachedBytes, scaled);
       }
     }
 #endif

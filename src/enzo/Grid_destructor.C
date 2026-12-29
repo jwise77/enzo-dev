@@ -40,6 +40,48 @@ void WriteListOfInts(FILE *fptr, int N, int nums[]);
 // HierarchyAABBIndex and detaches from RankMCTracerStore to prevent dangling grid references;
 // unconditionally frees MHD-CT slabs and prolongation buffers even if UseMHDCT was toggled off.
 // Host-side teardown (Release*Slab() also releases any associated device allocations).
+namespace {
+thread_local int g_defer_grid_dtor_inv_depth = 0;
+thread_local bool g_defer_grid_dtor_inv_all = false;
+thread_local int g_defer_grid_dtor_inv_min_level = MAX_DEPTH_OF_HIERARCHY;
+}  // namespace
+
+void BeginDeferredGridDestructorInvalidation() noexcept {
+  if (g_defer_grid_dtor_inv_depth == 0) {
+    g_defer_grid_dtor_inv_all = false;
+    g_defer_grid_dtor_inv_min_level = MAX_DEPTH_OF_HIERARCHY;
+  }
+  ++g_defer_grid_dtor_inv_depth;
+}
+
+void EndDeferredGridDestructorInvalidation() noexcept {
+  if (g_defer_grid_dtor_inv_depth <= 0) {
+    return;
+  }
+  --g_defer_grid_dtor_inv_depth;
+  if (g_defer_grid_dtor_inv_depth > 0) {
+    return;
+  }
+  if (g_defer_grid_dtor_inv_all) {
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+    InvalidateCachedSiblingLists();
+    InvalidateCachedSublingLists();
+    InvalidateCachedHostPotentialPlans();
+    enzo::device_pool::invalidate_level_epoch_caches(0);
+  } else if (g_defer_grid_dtor_inv_min_level < MAX_DEPTH_OF_HIERARCHY) {
+    const int min_l = g_defer_grid_dtor_inv_min_level;
+    for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      enzo::particles::HierarchyAABBIndex::instance().invalidate_level(l);
+      InvalidateCachedSiblingList(l);
+      InvalidateCachedSublingList(l);
+      InvalidateCachedHostPotentialPlan(l);
+    }
+    enzo::device_pool::invalidate_level_epoch_caches((min_l > 0) ? (min_l - 1) : 0);
+  }
+  g_defer_grid_dtor_inv_all = false;
+  g_defer_grid_dtor_inv_min_level = MAX_DEPTH_OF_HIERARCHY;
+}
+
 grid::~grid() {
   int i, j;
 
@@ -50,7 +92,15 @@ grid::~grid() {
       (ID > 0 || GridDimension[0] > 1 || NumberOfBaryonFields > 0 || GravitatingMassField != NULL ||
        PotentialField != NULL);
   if (is_hierarchy_or_data_grid) {
-    if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
+    if (g_defer_grid_dtor_inv_depth > 0) {
+      if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
+        if (GridLevel < g_defer_grid_dtor_inv_min_level) {
+          g_defer_grid_dtor_inv_min_level = GridLevel;
+        }
+      } else {
+        g_defer_grid_dtor_inv_all = true;
+      }
+    } else if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
       enzo::particles::HierarchyAABBIndex::instance().invalidate_level(GridLevel);
       InvalidateCachedSiblingList(GridLevel);
       InvalidateCachedSublingList(GridLevel);

@@ -35,6 +35,7 @@
 #include "EnzoOpenMP.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "CommunicationUtilities.h"
 #include "communication.h"
 
@@ -150,8 +151,12 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 #endif
         for (int og = 0; og < NumberOfGrids; og++) {
           del_exc.run([&]() -> int {
-            if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)
+            if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber) {
               old_grids[og]->DeleteAllFields();
+#ifdef TRANSFER
+              old_grids[og]->DeleteSubgridMarker();
+#endif
+            }
             return SUCCESS;
           });
         }
@@ -255,10 +260,14 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
   }
 
-  // Step 5: Delete old grid wrappers and purge temporary MPI communication buffers.
-  for (Temp = OldGrids; Temp; Temp = Temp->NextGridThisLevel) {
-    delete Temp->GridData;
-    Temp->GridData = NULL;
+  // Step 5: Delete old grid wrappers with coalesced per-level cache invalidation
+  // (eliminating N redundant level-epoch invalidation sweeps across thousands of grids).
+  {
+    ScopedDeferredGridDestructorInvalidation defer_inv;
+    for (Temp = OldGrids; Temp; Temp = Temp->NextGridThisLevel) {
+      delete Temp->GridData;
+      Temp->GridData = NULL;
+    }
   }
 
 #ifdef USE_MPI
