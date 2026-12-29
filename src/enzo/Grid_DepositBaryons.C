@@ -483,11 +483,13 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
   // Step 4: Host/MPI path -- ensure required baryon and GMF slabs are on host
   // (skipping GMF pull during COMMUNICATION_POST_RECEIVE).
+  const bool use_old_rk2 =
+      (TargetGrid == this && RK2SecondStepBaryonDeposit == 1 && OldBaryonField[DensNum] != NULL);
   if (enzo::target::gpu_active()) {
     if (ProcessorNumber == MyProcessorNumber) {
       const std::uint32_t bmask =
           enzo::target::kBaryons |
-          ((RK2SecondStepBaryonDeposit == 1) ? enzo::target::kOldBaryons : enzo::target::kNone);
+          (use_old_rk2 ? enzo::target::kOldBaryons : enzo::target::kNone);
       this->RequireOnHost(bmask, enzo::target::AccessMode::kReadOnly);
     }
     if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
@@ -562,7 +564,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
       if (RK2SecondStepBaryonDeposit == 1) {
         dt = 0;
-        if (OldBaryonField[DensNum] != NULL) {
+        if (use_old_rk2) {
           for (int ci = 0; ci < c_size; ci++)
             input_density[ci] = (BaryonField[DensNum][ci] + OldBaryonField[DensNum][ci]) * 0.5;
         }

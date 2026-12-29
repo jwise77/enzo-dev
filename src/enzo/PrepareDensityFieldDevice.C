@@ -1417,7 +1417,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
 // != 1, or any processed grid or descendant is non-3D.
 //
 // Physics & discretization: Direct and descendant deposits use NGP coarsening weighted by
-// inverse refinement volume (averaging rho and rho_old when RK2SecondStepBaryonDeposit == 1)
+// inverse refinement volume (averaging self rho and rho_old when RK2SecondStepBaryonDeposit == 1)
 // while skipping cells covered by child sub-boxes. Self deposits with active advection
 // (HydroMethod >= 3, non-RK2 second pass) or non-unit alignment run two-pass CIC drift via
 // run_self_drift_kernel using dt = (TimeMidStep - src->Time) / a. Comoving runs subtract
@@ -1688,7 +1688,10 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
-    const bool use_old = (RK2SecondStepBaryonDeposit == 1 && src->OldBaryonField[DensNum] != NULL);
+    // Only self grids on the active RK2 stage-1 level hold a live predictor/old pair;
+    // descendant grids remain at t_n and may have discarded dead kOldBaryons slabs.
+    const bool use_old =
+        (is_self && RK2SecondStepBaryonDeposit == 1 && src->OldBaryonField[DensNum] != NULL);
     src->RequireOnDevice(
         enzo::target::kBaryons | (use_old ? enzo::target::kOldBaryons : enzo::target::kNone),
         enzo::target::AccessMode::kReadOnly);
