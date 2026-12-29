@@ -26,6 +26,7 @@
 #include "EnzoDevicePool.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/GpuGraphBackend.h"
+#include "graph/SbcGraphRuntime.h"
 #endif
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
@@ -43,572 +44,12 @@
 namespace enzo::amr::subgrid_detail {
 namespace {
 
-ENZO_BEGIN_DECLARE_TARGET
-
-// Accumulates axis-projected flagged counts for one team's row slice of a
-// ProtoSubgrid box, using warp butterfly reductions on NVPTX to minimize
-// shared-memory atomic traffic on Y/Z signature arrays.
-inline void proto_box_sig_thread_accumulate(int tid, int nthr, const std::uint8_t *d_act,
-                                            const GpuProtoBoxDesc &bd, int local_team, int *sx,
-                                            int *sy, int *sz) noexcept {
-  // Partition the box's (dim1 * dim2) X-rows evenly across bd.num_teams teams.
-  const int n_rows = bd.dim1 * bd.dim2;
-  const int row_beg =
-      static_cast<int>((static_cast<std::int64_t>(n_rows) * local_team) / bd.num_teams);
-  const int row_end =
-      static_cast<int>((static_cast<std::int64_t>(n_rows) * (local_team + 1)) / bd.num_teams);
-  const std::uint8_t *const act_base = d_act + bd.act_off + static_cast<std::size_t>(bd.lo0);
-#if defined(__NVPTX__)
-  // NVPTX path: assign one warp per X-row for coalesced 1-byte loads and fold
-  // the row count via warp_reduce_sum_i32 so only lane 0 updates sy[dy]/sz[dz].
-  const int warp_id = tid >> 5;
-  const int lane = tid & 31;
-  const int num_warps = nthr >> 5;
-  for (int row = row_beg + warp_id; row < row_end; row += num_warps) {
-    const int dz = row / bd.dim1;
-    const int dy = row - dz * bd.dim1;
-    const std::uint8_t *const row_ptr =
-        act_base + static_cast<std::size_t>(bd.lo2 + dz) * static_cast<std::size_t>(bd.p_aplane) +
-        static_cast<std::size_t>(bd.lo1 + dy) * static_cast<std::size_t>(bd.p_nx);
-    int row_sum = 0;
-    for (int dx = lane; dx < bd.dim0; dx += 32) {
-      if (row_ptr[dx] != 0) {
-        row_sum += 1;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        sx[dx] += 1;
-      }
-    }
-    row_sum = enzo::device::warp_reduce_sum_i32(row_sum);
-    if (lane == 0 && row_sum > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      sy[dy] += row_sum;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      sz[dz] += row_sum;
-    }
-  }
-#else
-  // Host/non-NVPTX fallback: stride individual threads across the team's rows.
-  for (int row = row_beg + tid; row < row_end; row += nthr) {
-    const int dz = row / bd.dim1;
-    const int dy = row - dz * bd.dim1;
-    const std::uint8_t *const row_ptr =
-        act_base + static_cast<std::size_t>(bd.lo2 + dz) * static_cast<std::size_t>(bd.p_aplane) +
-        static_cast<std::size_t>(bd.lo1 + dy) * static_cast<std::size_t>(bd.p_nx);
-    int row_sum = 0;
-    for (int dx = 0; dx < bd.dim0; ++dx) {
-      if (row_ptr[dx] != 0) {
-        row_sum += 1;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        sx[dx] += 1;
-      }
-    }
-    if (row_sum > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      sy[dy] += row_sum;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      sz[dz] += row_sum;
-    }
-  }
-#endif
-}
-
-// Writes per-team shared-memory signatures into global `d_sigs` (atomic when multi-team).
-inline void proto_box_sig_thread_flush(int tid, int nthr, const GpuProtoBoxDesc &bd, const int *sx,
-                                       const int *sy, const int *sz, int *d_sigs) noexcept {
-  if (bd.num_teams == 1) {
-    for (int t = tid; t < bd.dim0; t += nthr) {
-      d_sigs[bd.sig_off0 + t] = sx[t];
-    }
-    for (int t = tid; t < bd.dim1; t += nthr) {
-      d_sigs[bd.sig_off1 + t] = sy[t];
-    }
-    for (int t = tid; t < bd.dim2; t += nthr) {
-      d_sigs[bd.sig_off2 + t] = sz[t];
-    }
-  } else {
-    // Multi-team box: accumulate non-zero shared entries atomically into global d_sigs.
-    for (int t = tid; t < bd.dim0; t += nthr) {
-      const int v = sx[t];
-      if (v != 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        d_sigs[bd.sig_off0 + t] += v;
-      }
-    }
-    for (int t = tid; t < bd.dim1; t += nthr) {
-      const int v = sy[t];
-      if (v != 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        d_sigs[bd.sig_off1 + t] += v;
-      }
-    }
-    for (int t = tid; t < bd.dim2; t += nthr) {
-      const int v = sz[t];
-      if (v != 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        d_sigs[bd.sig_off2 + t] += v;
-      }
-    }
-  }
-}
-
-// Shared ShrinkToMinimumSize + AcceptableSubgrid test for any box node carrying
-// `dim[3]`, `lo[3]`, `start_idx[3]`, `end_idx[3]`, `left[3]`, `right[3]`.
-// Returns: 1 = acceptable leaf, 0 = needs split, -1 = empty/invalid.
-template <typename NodeT>
-inline int shrink_and_check_acceptable(NodeT &u, const int *sig_ptr[3],
-                                       const GpuSubtreeParams &prm) noexcept {
-  // Trim leading and trailing zero-signature planes along all three axes.
-  bool move_flag = false;
-  int start_new[3] = {0, 0, 0};
-  int end_new[3] = {0, 0, 0};
-  int first_nz[3] = {0, 0, 0};
-  for (int d = 0; d < 3; ++d) {
-    const int *sd = sig_ptr[d];
-    int i0 = 0;
-    while (i0 < u.dim[d] && sd[i0] == 0) {
-      ++i0;
-    }
-    if (i0 == u.dim[d]) {
-      return -1;
-    }
-    int i1 = u.dim[d] - 1;
-    while (i1 >= 0 && sd[i1] == 0) {
-      --i1;
-    }
-    if (i0 != 0 || i1 != u.dim[d] - 1) {
-      move_flag = true;
-    }
-    first_nz[d] = i0;
-    start_new[d] = i0 + u.start_idx[d];
-    end_new[d] = i1 + u.start_idx[d];
-  }
-  // Apply trimmed bounds, advancing physical edges, mask offsets, and signature pointers.
-  if (move_flag) {
-    for (int d = 0; d < 3; ++d) {
-      const int new_dim = end_new[d] - start_new[d] + 1;
-      const FLOAT cw = (u.right[d] - u.left[d]) / static_cast<FLOAT>(u.dim[d]);
-      u.dim[d] = new_dim;
-      u.left[d] = u.left[d] + static_cast<FLOAT>(start_new[d] - u.start_idx[d]) * cw;
-      u.right[d] = u.left[d] + static_cast<FLOAT>(u.dim[d]) * cw;
-      sig_ptr[d] += first_nz[d];
-      u.lo[d] += first_nz[d];
-      u.start_idx[d] = start_new[d];
-      u.end_idx[d] = end_new[d];
-    }
-  }
-
-  // Evaluate flagging efficiency and enforce direction, min-edge, and max-size limits.
-  int num_flagged = 0;
-  for (int i = 0; i < u.dim[0]; ++i) {
-    num_flagged += sig_ptr[0][i];
-  }
-  int size = 1;
-  bool too_wide = false;
-  for (int d = 0; d < 3; ++d) {
-    size *= u.dim[d];
-    if (u.dim[d] >= prm.half_max_dir) {
-      too_wide = true;
-    }
-  }
-  if (too_wide) {
-    return 0;
-  }
-  const Real efficiency = static_cast<Real>(num_flagged) / static_cast<Real>(size);
-  if (static_cast<Real>(size) <= prm.min_edge_cubed) {
-    return 1;
-  }
-  if (size > prm.max_subgrid_size && prm.num_procs > 1) {
-    return 0;
-  }
-  return (efficiency > prm.min_efficiency) ? 1 : 0;
-}
-
-template <typename NodeT>
-inline NodeT make_split_child(const NodeT &src, int sdim, int gstart, int gend) noexcept {
-  NodeT ch = src;
-  const FLOAT cw = (src.right[sdim] - src.left[sdim]) / static_cast<FLOAT>(src.dim[sdim]);
-  ch.dim[sdim] = gend - gstart + 1;
-  ch.left[sdim] = src.left[sdim] + static_cast<FLOAT>(gstart - src.start_idx[sdim]) * cw;
-  ch.right[sdim] = ch.left[sdim] + static_cast<FLOAT>(ch.dim[sdim]) * cw;
-  ch.lo[sdim] = src.lo[sdim] + (gstart - src.start_idx[sdim]);
-  ch.start_idx[sdim] = gstart;
-  ch.end_idx[sdim] = gend;
-  return ch;
-}
-
-// Purpose & algorithm (Berger & Rigoutsos 1991 signature splitting):
-//   Selects the split axis and child index intervals for an unacceptable box `u`
-//   from its 1D axis signatures `sig_ptr[0..2]`, matching Enzo's serial
-//   ProtoSubgrid::FindGridsByZeroSignature / FindGridsBySecondDerivative rules.
-//
-// Decision steps:
-//   Step 1: Sort the three axes by descending box length.
-//   Step 2: Scan axes in sorted order for zero-signature holes (disjoint runs);
-//           if any axis has > 1 run, split into all runs along that axis.
-//   Step 3: If aspect ratio dim_long / dim_short > critical_grid_ratio, bisect
-//           at the longest-axis midpoint; otherwise find the strongest discrete
-//           second-derivative (d2[i] = s[i-1] - 2*s[i] + s[i+1]) zero-crossing
-//           inflection on the longest axis (breaking ties toward center), falling
-//           back to longest-axis bisection when either child is too narrow.
-//
-// Returns 1 on split chosen, or 0 if caller-supplied scratch capacity overflows.
-template <typename NodeT>
-inline int compute_br_split_decision(const NodeT &u, const int *sig_ptr[3],
-                                     const GpuSubtreeParams &prm, int *d2_scratch, int d2_capacity,
-                                     int &split_dim_out, int *zr_s_out, int *zr_e_out, int max_zr,
-                                     int &n_zr_out) noexcept {
-  // Step 1: Sort the three coordinate axes in descending order of box length.
-  int temp_dim[3] = {u.dim[0], u.dim[1], u.dim[2]};
-  int order[3] = {0, 1, 2};
-  for (int pass = 0; pass < 2; ++pass) {
-    for (int d = 0; d < 2; ++d) {
-      if (temp_dim[d] < temp_dim[d + 1]) {
-        const int td = temp_dim[d];
-        temp_dim[d] = temp_dim[d + 1];
-        temp_dim[d + 1] = td;
-        const int to = order[d];
-        order[d] = order[d + 1];
-        order[d + 1] = to;
-      }
-    }
-  }
-
-  // Step 2: Check for zero-signature holes (disjoint non-zero runs) longest axis first.
-  for (int oi = 0; oi < 3; ++oi) {
-    const int dim = order[oi];
-    const int *sd = sig_ptr[dim];
-    const int dlen = u.dim[dim];
-    int n_zr = 0;
-    int idx = 0;
-    while (idx < dlen) {
-      if (sd[idx] != 0) {
-        const int r_start = u.start_idx[dim] + idx;
-        while (idx < dlen && sd[idx] != 0) {
-          ++idx;
-        }
-        if (n_zr < max_zr) {
-          zr_s_out[n_zr] = r_start;
-          zr_e_out[n_zr] = u.start_idx[dim] + idx - 1;
-        }
-        ++n_zr;
-      }
-      ++idx;
-    }
-    if (n_zr > 1) {
-      if (n_zr > max_zr) {
-        return 0;
-      }
-      split_dim_out = dim;
-      n_zr_out = n_zr;
-      return 1;
-    }
-  }
-
-  // Step 3: No zero-signature holes; choose between aspect-ratio bisection and
-  // discrete second-derivative inflection cutting on the longest axis.
-  const int dim_long = order[0];
-  const int dim_short = order[2];
-  int strongest_dim = -1;
-  int s0 = 0, e0 = 0, s1 = 0, e1 = 0;
-
-  if (static_cast<Real>(u.dim[dim_long]) / static_cast<Real>(u.dim[dim_short]) >
-      prm.critical_grid_ratio) {
-    strongest_dim = dim_long;
-    const int center = (u.dim[dim_long] - 1) / 2;
-    s0 = u.start_idx[dim_long];
-    e0 = u.start_idx[dim_long] + center;
-    s1 = enzo::min(e0 + 1, u.end_idx[dim_long]);
-    e1 = u.end_idx[dim_long];
-  } else {
-    const int dim = order[0];
-    if (u.dim[dim] > d2_capacity) {
-      return 0;
-    }
-    int zc_strength = 0;
-    const int center = (u.dim[dim] - 1) / 2;
-    int zc_pos = center;
-    s0 = u.start_idx[dim];
-    e1 = u.end_idx[dim];
-    if (u.dim[dim] < 4) {
-      e0 = s0 + center;
-      s1 = enzo::min(e0 + 1, e1);
-    } else {
-      // Compute discrete Laplacian d2[i] = s[i-1] - 2*s[i] + s[i+1] and select
-      // the strongest sign change |a - b| (ties broken closest to midpoint).
-      const int *sd = sig_ptr[dim];
-      for (int i = 1; i < u.dim[dim] - 1; ++i) {
-        d2_scratch[i] = sd[i - 1] - 2 * sd[i] + sd[i + 1];
-      }
-      for (int i = 1; i < u.dim[dim] - 2; ++i) {
-        const int a = d2_scratch[i];
-        const int b = d2_scratch[i + 1];
-        if (static_cast<std::int64_t>(a) * static_cast<std::int64_t>(b) <= 0) {
-          const int strength = enzo::abs(a - b);
-          if (strength > zc_strength ||
-              (strength == zc_strength && enzo::abs(center - i) < enzo::abs(center - zc_pos))) {
-            zc_strength = strength;
-            zc_pos = i;
-          }
-        }
-      }
-      e0 = s0 + zc_pos;
-      s1 = s0 + zc_pos + 1;
-    }
-    // Accept inflection cut only when both halves exceed min_subgrid_edge;
-    // otherwise fall back to longest-axis midpoint bisection.
-    const int min_new_w = enzo::min(e0 - s0, e1 - s1);
-    if (zc_strength > -1 && min_new_w > prm.min_subgrid_edge) {
-      strongest_dim = dim;
-    }
-    if (strongest_dim < 0 &&
-        static_cast<Real>(u.dim[dim_long]) / static_cast<Real>(u.dim[dim_short]) > Real(0.0)) {
-      strongest_dim = dim_long;
-      const int c2 = (u.dim[dim_long] - 1) / 2;
-      s0 = u.start_idx[dim_long];
-      e0 = s0 + c2;
-      s1 = enzo::min(e0 + 1, u.end_idx[dim_long]);
-      e1 = u.end_idx[dim_long];
-    }
-  }
-
-  if (strongest_dim < 0 || max_zr < 2) {
-    return 0;
-  }
-  split_dim_out = strongest_dim;
-  zr_s_out[0] = s0;
-  zr_e_out[0] = e0;
-  zr_s_out[1] = s1;
-  zr_e_out[1] = e1;
-  n_zr_out = 2;
-  return 1;
-}
-
-// Executes one Berger-Rigoutsos split step inside a 1-warp device subtree queue.
-inline int gpu_subtree_split_step(GpuSubtreeNode *q_base, int qi, int &q_size, int &overflow,
-                                  const int *s_sig, int *d2_scratch,
-                                  const GpuSubtreeParams &prm) noexcept {
-  GpuSubtreeNode u = q_base[qi];
-  const int *sig_ptr[3] = {s_sig, s_sig + u.dim[0], s_sig + u.dim[0] + u.dim[1]};
-  const int status = shrink_and_check_acceptable(u, sig_ptr, prm);
-  if (status < 0) {
-    overflow = 1;
-    return 1;
-  }
-  if (status > 0) {
-    q_base[qi] = u;
-    return 1;
-  }
-
-  int zr_s[96];
-  int zr_e[96];
-  int split_dim = -1;
-  int n_zr = 0;
-  if (!compute_br_split_decision(u, sig_ptr, prm, d2_scratch, kMaxGpuSubtreeAxisDim, split_dim,
-                                 zr_s, zr_e, 96, n_zr)) {
-    overflow = 1;
-    return 1;
-  }
-  if (q_size + (n_zr - 1) > kMaxGpuSubtreeNodes) {
-    overflow = 1;
-    return 1;
-  }
-  for (int j = 1; j < n_zr; ++j) {
-    q_base[q_size++] = make_split_child(u, split_dim, zr_s[j], zr_e[j]);
-  }
-  q_base[qi] = make_split_child(u, split_dim, zr_s[0], zr_e[0]);
-  return 0;
-}
-
-// Purpose & execution model:
-//   Completes the full Berger-Rigoutsos recursion for small ProtoSubgrid boxes
-//   in a single device kernel with zero intermediate host round-trips.
-//
-// Low-level GPU layout & invariants:
-//   - On NVPTX, each 128-thread team hosts 4 independent warps (1 warp per box
-//     `bi = gtid >> 5`). Each box owns fixed slices in `d_q_all` (up to
-//     kMaxGpuSubtreeNodes = 16 leaves), `d_sig_all` (128 ints), and `d_d2_all`.
-//   - All 32 lanes cooperatively project 1-byte active masks along X using
-//     `warp_ballot_nz` + `__builtin_popcount` for Y/Z counts with zero atomics.
-//   - Lane 0 runs `gpu_subtree_split_step` and broadcasts `(q_sz, ovf, done)`
-//     via `warp_shfl_idx_i32`. If queue/iteration/signature limits overflow,
-//     writes `d_out_cnt[bi] = -1` so the host replays that box via wave-BFS.
-//   - Non-NVPTX builds execute 4 boxes per 128-thread block on `tid == 0`.
-inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8_t *d_act,
-                                       const GpuSubtreeNode *d_roots, GpuSubtreeParams prm,
-                                       GpuSubtreeNode *d_q_all, int *d_sig_all, int *d_d2_all,
-                                       int *d_out_cnt) noexcept {
-#if defined(__NVPTX__)
-  // Map one warp to box `bi` and bind its fixed queue, signature, and d2 slices.
-  const int bi = gtid >> 5;
-  const int lane = enzo::device::warp_lane_id();
-  if (bi >= num_boxes) {
-    return;
-  }
-  GpuSubtreeNode *const q_base =
-      d_q_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeNodes);
-  int *const my_sig =
-      d_sig_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeSigInts);
-  int *const d2_scratch =
-      d_d2_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeAxisDim);
-  if (lane == 0) {
-    q_base[0] = d_roots[bi];
-  }
-  enzo::device::warp_sync();
-
-  int q_sz = 1;
-  int ovf = 0;
-  int iter_guard = 0;
-  for (int qi = 0; qi < q_sz && ovf == 0; ++qi) {
-    for (;;) {
-      if (++iter_guard > 128) {
-        ovf = 1;
-        break;
-      }
-      const GpuSubtreeNode cur = q_base[qi];
-      const int dim0 = cur.dim[0];
-      const int dim1 = cur.dim[1];
-      const int dim2 = cur.dim[2];
-      const int sig_len = dim0 + dim1 + dim2;
-      if (sig_len > kMaxGpuSubtreeSigInts) {
-        ovf = 1;
-        break;
-      }
-      // Zero per-box axis signatures cooperatively across all 32 lanes, then
-      // scan 32-cell X chunks using warp_ballot_nz popcounts for Y/Z totals.
-      for (int t = lane; t < sig_len; t += 32) {
-        my_sig[t] = 0;
-      }
-      enzo::device::warp_sync();
-
-      int *const sx = my_sig;
-      int *const sy = my_sig + dim0;
-      int *const sz = my_sig + dim0 + dim1;
-      const std::uint8_t *const act_base =
-          d_act + cur.act_off + static_cast<std::size_t>(cur.lo[0]);
-      // Scan 32-cell X chunks using warp_ballot_nz popcounts for Y/Z totals.
-      for (int dz = 0; dz < dim2; ++dz) {
-        int z_acc = 0;
-        const std::size_t z_off =
-            static_cast<std::size_t>(cur.lo[2] + dz) * static_cast<std::size_t>(cur.p_aplane);
-        for (int dy = 0; dy < dim1; ++dy) {
-          const std::uint8_t *const row_ptr =
-              act_base + z_off +
-              static_cast<std::size_t>(cur.lo[1] + dy) * static_cast<std::size_t>(cur.p_nx);
-          int y_acc = 0;
-          for (int base = 0; base < dim0; base += 32) {
-            const int dx = base + lane;
-            const int f = (dx < dim0 && row_ptr[dx] != 0) ? 1 : 0;
-            if (f != 0) {
-              sx[dx] += 1;
-            }
-            const std::uint32_t mask = enzo::device::warp_ballot_nz(0xFFFFFFFFu, f);
-            y_acc += __builtin_popcount(mask);
-          }
-          if (lane == 0 && y_acc > 0) {
-            sy[dy] = y_acc;
-          }
-          z_acc += y_acc;
-        }
-        if (lane == 0 && z_acc > 0) {
-          sz[dz] = z_acc;
-        }
-      }
-      enzo::device::warp_sync();
-
-      // Run Berger-Rigoutsos accept/split on lane 0 and broadcast queue state
-      // to all lanes so control flow stays warp-uniform.
-      int done = 0;
-      if (lane == 0) {
-        done = gpu_subtree_split_step(q_base, qi, q_sz, ovf, my_sig, d2_scratch, prm);
-      }
-      q_sz = enzo::device::warp_shfl_idx_i32(0xFFFFFFFFu, q_sz, 0);
-      ovf = enzo::device::warp_shfl_idx_i32(0xFFFFFFFFu, ovf, 0);
-      done = enzo::device::warp_shfl_idx_i32(0xFFFFFFFFu, done, 0);
-      enzo::device::warp_sync();
-      if (done != 0 || ovf != 0) {
-        break;
-      }
-    }
-  }
-  if (lane == 0) {
-    d_out_cnt[bi] = (ovf != 0) ? -1 : q_sz;
-  }
-#else
-  // Host/non-NVPTX fallback: thread 0 of each 128-thread block completes up to 4 boxes.
-  const int blk = gtid >> 7;
-  const int tid = gtid & 127;
-  if (tid != 0) {
-    return;
-  }
-  for (int lw = 0; lw < 4; ++lw) {
-    const int bi = blk * 4 + lw;
-    if (bi >= num_boxes) {
-      continue;
-    }
-    GpuSubtreeNode *const q_base =
-        d_q_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeNodes);
-    int *const my_sig =
-        d_sig_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeSigInts);
-    int *const d2_scratch =
-        d_d2_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeAxisDim);
-    q_base[0] = d_roots[bi];
-    int q_sz = 1;
-    int ovf = 0;
-    int iter_guard = 0;
-    for (int qi = 0; qi < q_sz && ovf == 0; ++qi) {
-      for (;;) {
-        if (++iter_guard > 128) {
-          ovf = 1;
-          break;
-        }
-        const GpuSubtreeNode cur = q_base[qi];
-        const int sig_len = cur.dim[0] + cur.dim[1] + cur.dim[2];
-        for (int t = 0; t < sig_len; ++t) {
-          my_sig[t] = 0;
-        }
-        // Compute axis signatures via the shared scalar accumulator, then split.
-        GpuProtoBoxDesc bd{};
-        bd.act_off = cur.act_off;
-        bd.p_nx = cur.p_nx;
-        bd.p_aplane = cur.p_aplane;
-        bd.lo0 = cur.lo[0];
-        bd.lo1 = cur.lo[1];
-        bd.lo2 = cur.lo[2];
-        bd.dim0 = cur.dim[0];
-        bd.dim1 = cur.dim[1];
-        bd.dim2 = cur.dim[2];
-        bd.num_teams = 1;
-        proto_box_sig_thread_accumulate(0, 1, d_act, bd, 0, my_sig, my_sig + bd.dim0,
-                                        my_sig + bd.dim0 + bd.dim1);
-        if (gpu_subtree_split_step(q_base, qi, q_sz, ovf, my_sig, d2_scratch, prm) != 0) {
-          break;
-        }
-      }
-    }
-    d_out_cnt[bi] = (ovf != 0) ? -1 : q_sz;
-  }
-#endif
-}
-
-ENZO_END_DECLARE_TARGET
+using enzo::rh_dev::compute_br_split_decision;
+using enzo::rh_dev::gpu_subtree_warp_spmd_body;
+using enzo::rh_dev::make_split_child;
+using enzo::rh_dev::proto_box_sig_thread_accumulate;
+using enzo::rh_dev::proto_box_sig_thread_flush;
+using enzo::rh_dev::shrink_and_check_acceptable;
 
 // Launches 1-warp-per-box GPU subtree completion for small ProtoSubgrid nodes
 // so shallow Berger-Rigoutsos subtrees finish in a single kernel with zero
@@ -1034,7 +475,6 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
       }
       std::memcpy(wave_in_buf->host(), h_sub_roots.data(),
                   static_cast<std::size_t>(nb) * sizeof(GpuSubtreeNode));
-      wave_in_buf->upload(roots_bytes, level, enzo::target::FieldGroupIndex::kCount);
 
       // Lay out 128B-aligned output/scratch slices (out_cnt + q_all downloaded;
       // sig_all + d2_all device-only) and launch 1-warp subtree completion.
@@ -1054,15 +494,30 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
         wave_sig_buf.emplace(wave_sig_cap);
       }
 
-      const auto *d_roots = reinterpret_cast<const GpuSubtreeNode *>(
-          enzo::target::unified_memory_compiled() ? wave_in_buf->host() : wave_in_buf->device());
+      std::uint8_t *d_in_roots_base =
+          enzo::target::unified_memory_compiled() ? wave_in_buf->host() : wave_in_buf->device();
+      const auto *d_roots = reinterpret_cast<const GpuSubtreeNode *>(d_in_roots_base);
       std::uint8_t *d_out_base =
           enzo::target::unified_memory_compiled() ? wave_sig_buf->host() : wave_sig_buf->device();
-      complete_proto_subtrees_device(
-          d_act, d_roots, nb, prm, reinterpret_cast<GpuSubtreeNode *>(d_out_base + off_q),
-          reinterpret_cast<int *>(d_out_base + off_sig),
-          reinterpret_cast<int *>(d_out_base + off_d2), reinterpret_cast<int *>(d_out_base));
-      wave_sig_buf->download_slice(0, dl_bytes, level, enzo::target::FieldGroupIndex::kCount);
+      bool did_direct_sub = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+        did_direct_sub = enzo::sbc::runtime::try_launch_rh_subtree_complete_direct(
+            d_in_roots_base, wave_in_buf->host(), roots_bytes, d_act, d_roots, nb, prm,
+            reinterpret_cast<GpuSubtreeNode *>(d_out_base + off_q),
+            reinterpret_cast<int *>(d_out_base + off_sig),
+            reinterpret_cast<int *>(d_out_base + off_d2), reinterpret_cast<int *>(d_out_base),
+            wave_sig_buf->host(), d_out_base, dl_bytes);
+      }
+#endif
+      if (!did_direct_sub) {
+        wave_in_buf->upload(roots_bytes, level, enzo::target::FieldGroupIndex::kCount);
+        complete_proto_subtrees_device(
+            d_act, d_roots, nb, prm, reinterpret_cast<GpuSubtreeNode *>(d_out_base + off_q),
+            reinterpret_cast<int *>(d_out_base + off_sig),
+            reinterpret_cast<int *>(d_out_base + off_d2), reinterpret_cast<int *>(d_out_base));
+        wave_sig_buf->download_slice(0, dl_bytes, level, enzo::target::FieldGroupIndex::kCount);
+      }
 
       // Commit completed leaf sets into the split tree; requeue overflowed boxes
       // (lcnt < 0) and pause the subtree fast path for one wave so they split on host.
@@ -1160,7 +615,6 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
     }
     std::memcpy(wave_in_buf->host(), h_boxes.data(), bytes_boxes);
     std::memcpy(wave_in_buf->host() + off_toffs, h_team_offs.data(), bytes_toffs);
-    wave_in_buf->upload(in_bytes, level, enzo::target::FieldGroupIndex::kCount);
 
     const std::size_t sig_bytes =
         static_cast<std::size_t>(std::max(1, total_sig_ints)) * sizeof(int);
@@ -1173,17 +627,30 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
         enzo::target::unified_memory_compiled() ? wave_in_buf->host() : wave_in_buf->device();
     int *d_sigs = reinterpret_cast<int *>(
         enzo::target::unified_memory_compiled() ? wave_sig_buf->host() : wave_sig_buf->device());
-    if (need_zero_sigs) {
-      if (enzo::target::unified_memory_compiled()) {
-        std::memset(d_sigs, 0, sig_bytes);
-      } else {
-        enzo::device_pool::zero_device_slab(d_sigs, sig_bytes);
-      }
+    bool did_direct_sig = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+      did_direct_sig = enzo::sbc::runtime::try_launch_rh_proto_box_sig_direct(
+          d_in_base, wave_in_buf->host(), in_bytes, d_act,
+          reinterpret_cast<const GpuProtoBoxDesc *>(d_in_base),
+          reinterpret_cast<const std::int32_t *>(d_in_base + off_toffs), nb, total_teams, d_sigs,
+          need_zero_sigs, wave_sig_buf->host(), sig_bytes);
     }
-    compute_proto_box_signatures_device(
-        d_act, reinterpret_cast<const GpuProtoBoxDesc *>(d_in_base),
-        reinterpret_cast<const std::int32_t *>(d_in_base + off_toffs), nb, total_teams, d_sigs);
-    wave_sig_buf->download_slice(0, sig_bytes, level, enzo::target::FieldGroupIndex::kCount);
+#endif
+    if (!did_direct_sig) {
+      wave_in_buf->upload(in_bytes, level, enzo::target::FieldGroupIndex::kCount);
+      if (need_zero_sigs) {
+        if (enzo::target::unified_memory_compiled()) {
+          std::memset(d_sigs, 0, sig_bytes);
+        } else {
+          enzo::device_pool::zero_device_slab(d_sigs, sig_bytes);
+        }
+      }
+      compute_proto_box_signatures_device(
+          d_act, reinterpret_cast<const GpuProtoBoxDesc *>(d_in_base),
+          reinterpret_cast<const std::int32_t *>(d_in_base + off_toffs), nb, total_teams, d_sigs);
+      wave_sig_buf->download_slice(0, sig_bytes, level, enzo::target::FieldGroupIndex::kCount);
+    }
     const int *h_sigs = reinterpret_cast<const int *>(wave_sig_buf->host());
 
     // Apply Berger-Rigoutsos shrink/accept/split on host from downloaded 1D

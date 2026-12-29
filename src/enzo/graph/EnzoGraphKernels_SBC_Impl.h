@@ -22,6 +22,7 @@
 #include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
+#include "graph/RhSubtreeDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
 #include "particles/DistributedSphereDeviceKernels.h"
@@ -943,5 +944,50 @@ ENZO_GRAPH_GLOBAL void enzo_dse_source_subbricks(
         dw2, p0 != 0U, p1 != 0U, p2 != 0U, overlap_mode);
   }
 }
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(128, 4)
+ENZO_GRAPH_GLOBAL void enzo_rh_subtree_complete(
+    ENZO_GRAPH_CPTR(std::uint8_t) d_act, ENZO_GRAPH_CPTR(enzo::rh_dev::GpuSubtreeNode) d_roots,
+    std::int32_t num_boxes, enzo::rh_dev::GpuSubtreeParams prm,
+    ENZO_GRAPH_PTR(enzo::rh_dev::GpuSubtreeNode) d_q_all, ENZO_GRAPH_PTR(int) d_sig_all,
+    ENZO_GRAPH_PTR(int) d_d2_all, ENZO_GRAPH_PTR(int) d_out_cnt) {
+  const int gtid = static_cast<int>(ENZO_GRAPH_GID_X());
+  enzo::rh_dev::gpu_subtree_warp_spmd_body(gtid, static_cast<int>(num_boxes), d_act, d_roots, prm,
+                                           d_q_all, d_sig_all, d_d2_all, d_out_cnt);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rh_proto_box_sig(
+    ENZO_GRAPH_CPTR(std::uint8_t) d_act, ENZO_GRAPH_CPTR(enzo::rh_dev::GpuProtoBoxDesc) d_boxes,
+    ENZO_GRAPH_CPTR(std::int32_t) d_team_offs, std::int32_t num_boxes, std::int32_t total_teams,
+    ENZO_GRAPH_PTR(int) d_sigs) {
+  const std::int32_t team_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (team_id >= total_teams) {
+    return;
+  }
+  __shared__ int s_sig[enzo::rh_dev::kMaxTeamSigInts];
+  const std::int32_t bi = enzo::sbc::graph_detail::find_sub_idx(d_team_offs, num_boxes, team_id);
+  const enzo::rh_dev::GpuProtoBoxDesc bd = d_boxes[bi];
+  const int local_team = static_cast<int>(team_id - d_team_offs[bi]);
+  const int sig_len = bd.dim0 + bd.dim1 + bd.dim2;
+  const bool use_shared = (sig_len <= enzo::rh_dev::kMaxTeamSigInts);
+  int *const sx = use_shared ? s_sig : (d_sigs + bd.sig_off0);
+  int *const sy = use_shared ? (s_sig + bd.dim0) : (d_sigs + bd.sig_off1);
+  int *const sz = use_shared ? (s_sig + bd.dim0 + bd.dim1) : (d_sigs + bd.sig_off2);
+  const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
+  if (use_shared) {
+    for (int t = tid; t < sig_len; t += 256) {
+      s_sig[t] = 0;
+    }
+    enzo::device::team_barrier();
+  }
+  enzo::rh_dev::proto_box_sig_thread_accumulate(tid, 256, d_act, bd, local_team, sx, sy, sz);
+  if (use_shared) {
+    enzo::device::team_barrier();
+    enzo::rh_dev::proto_box_sig_thread_flush(tid, 256, bd, sx, sy, sz, d_sigs);
+  }
+}
+#endif
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_

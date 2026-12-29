@@ -27,6 +27,7 @@
 #include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
+#include "graph/RhSubtreeDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
 #include "particles/DistributedSphereDeviceKernels.h"
@@ -313,6 +314,22 @@ bool try_launch_rh_flag_chain_direct(
     const enzo::rh_dev::StaticBoxDesc *d_stboxes, const enzo::rh_dev::GpuFlagForbBoxDesc *d_forb,
     int *d_counts, int *h_counts_out, const enzo::rh_dev::RhFlagK1Params &k1_prm,
     const enzo::rh_dev::RhFlagK2Params &k2_prm);
+
+// Direct stream-ordered 1-warp Berger-Rigoutsos subtree completion (async H2D + launch
+// + async D2H + single sync).
+bool try_launch_rh_subtree_complete_direct(
+    void *d_roots_dst, const void *h_roots_src, std::size_t roots_bytes,
+    const std::uint8_t *d_act, const enzo::rh_dev::GpuSubtreeNode *d_roots, int num_boxes,
+    const enzo::rh_dev::GpuSubtreeParams &prm, enzo::rh_dev::GpuSubtreeNode *d_q_all,
+    int *d_sig_all, int *d_d2_all, int *d_out_cnt, void *h_dl_dst, const void *d_dl_src,
+    std::size_t dl_bytes);
+
+// Direct stream-ordered multi-team ProtoSubgrid axis signature projection (async H2D
+// + optional async memset + launch + async D2H + single sync).
+bool try_launch_rh_proto_box_sig_direct(
+    void *d_in_dst, const void *h_in_src, std::size_t in_bytes, const std::uint8_t *d_act,
+    const enzo::rh_dev::GpuProtoBoxDesc *d_boxes, const std::int32_t *d_team_offs, int num_boxes,
+    int total_teams, int *d_sigs, bool need_zero_sigs, void *h_sigs_dst, std::size_t sig_bytes);
 
 }  // namespace enzo::sbc::runtime
 

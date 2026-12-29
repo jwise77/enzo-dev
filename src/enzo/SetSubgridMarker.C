@@ -180,7 +180,39 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     if (nlev == 0)
       continue;
 
-    // Step 3: Run the four SubgridMarker passes; reuse CreateSiblingList's cached
+    // Step 3: On single-rank incremental rebuilds from StartLevel > 0, grids on
+    // StartLevel itself were NOT modified (only StartLevel+1..Lmax were rebuilt).
+    // If every StartLevel grid already owns a populated SubgridMarker, its parent
+    // and sibling ghost zones are invariant: reset active cells to `this` and
+    // restamp child subgrids in one fused OpenMP pass, skipping Pass 2 & Pass 4.
+    bool start_level_active_only = (i == StartLevel && StartLevel > 0 && nlev > 1 &&
+                                    NumberOfProcessors == 1 && !UpdateReplicatedGridsOnly);
+    if (start_level_active_only) {
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        if (!Grids[i][grid1]->GridData->HasSubgridMarker()) {
+          start_level_active_only = false;
+          break;
+        }
+      }
+    }
+    if (start_level_active_only) {
+#ifdef _OPENMP
+      const int sm_chunk = (nlev >= 64) ? 16 : 1;
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(Subgrid)
+#endif
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        grid *const g = Grids[i][grid1]->GridData;
+        g->ResetActiveSubgridMarkerToSelf();
+        Subgrid = Grids[i][grid1]->NextGridNextLevel;
+        while (Subgrid != NULL) {
+          g->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
+          Subgrid = Subgrid->NextGridThisLevel;
+        }
+      }
+      continue;
+    }
+
+    // Run the four SubgridMarker passes; reuse CreateSiblingList's cached
     // CSR sibling table on full-level updates instead of building a throwaway ChainingMesh.
     const bool use_cached_siblings = (!UpdateReplicatedGridsOnly);
     if (!use_cached_siblings) {
