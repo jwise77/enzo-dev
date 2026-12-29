@@ -206,10 +206,11 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
       }
 
-      // Step 2f: Release local old-grid fields in parallel (all slab frees are mutex-safe).
+      // Step 2f: Release local old-grid fields (serialized when GPU offload is active
+      // to avoid multi-thread pool mutex contention).
       enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (NumberOfGrids >= 8) schedule(dynamic, 1)
+#pragma omp parallel for if (NumberOfGrids >= 8 && !use_gpu) schedule(static)
 #endif
       for (int og = 0; og < NumberOfGrids; og++) {
         del_exc.run([&]() -> int {

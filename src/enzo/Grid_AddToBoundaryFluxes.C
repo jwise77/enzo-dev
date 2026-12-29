@@ -175,8 +175,9 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     return true;
   }
 
-  // Stage descriptors and prefix tile offsets in a grow-only persistent host/device buffer
-  // to avoid per-substep device/host pool alloc/free mutex locks across 6k+ calls/cycle.
+  // Stage descriptors and prefix tile offsets in a 4-slot grow-only ring of persistent
+  // host/device buffers to avoid per-substep pool locks AND avoid stalling the async
+  // GPU stream on back-to-back flux_add calls within the same sync epoch.
   struct PersistentFluxAddBuf {
     int dev = -1;
     std::size_t cap_bytes = 0;
@@ -184,7 +185,9 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     void *d_buf = nullptr;
     std::uint64_t busy_epoch = 0;
   };
-  static PersistentFluxAddBuf s_buf;
+  static constexpr int kFluxAddRingSlots = 4;
+  static PersistentFluxAddBuf s_bufs[kFluxAddRingSlots];
+  static int s_ring_cursor = 0;
 
   const std::size_t descs_bytes = ng * sizeof(FluxAddDesc);
   const std::size_t toffs_off = enzo::staging::align128(descs_bytes);
@@ -192,6 +195,29 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
   const std::size_t total_bytes = enzo::staging::align128(toffs_off + toffs_bytes);
   const int dev = enzo::target::target_device();
   const bool um = enzo::target::unified_memory_compiled();
+
+#if defined(ENZO_GPU_GRAPHS)
+  const std::uint64_t cur_ep =
+      enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+  const std::uint64_t cur_ep = 0u;
+#endif
+  int chosen = -1;
+  for (int k = 0; k < kFluxAddRingSlots; ++k) {
+    const int idx = (s_ring_cursor + k) & (kFluxAddRingSlots - 1);
+    if (cur_ep == 0u || s_bufs[idx].busy_epoch != cur_ep) {
+      chosen = idx;
+      break;
+    }
+  }
+  if (chosen < 0) {
+    chosen = s_ring_cursor;
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
+  }
+  s_ring_cursor = (chosen + 1) & (kFluxAddRingSlots - 1);
+  PersistentFluxAddBuf &s_buf = s_bufs[chosen];
 
   if (s_buf.dev != dev || s_buf.cap_bytes < total_bytes) {
     if (s_buf.d_buf != nullptr && !um && s_buf.d_buf != s_buf.h_buf) {
@@ -208,11 +234,6 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     s_buf.dev = dev;
   }
 
-#if defined(ENZO_GPU_GRAPHS)
-  if (s_buf.busy_epoch != 0 && s_buf.busy_epoch == enzo::graph::current_sync_epoch()) {
-    enzo::graph::sync_active_backend_if_dirty();
-  }
-#endif
   auto *h_base = static_cast<char *>(s_buf.h_buf);
   std::memcpy(h_base, h_descs.data(), descs_bytes);
   std::memcpy(h_base + toffs_off, h_toffs.data(), toffs_bytes);

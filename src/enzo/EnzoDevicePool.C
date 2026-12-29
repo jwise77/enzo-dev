@@ -3708,7 +3708,25 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
       }
       chosen = (best_fit >= 0) ? best_fit : largest_free;
       if (chosen < 0) {
-        if (attempt == 0 && cur_ep != 0u && sp.slots.size() >= 32u) {
+        // Scale async staging-slot ceiling hardware-agnostically with GPU VRAM so deep
+        // multi-stage async subcycles never hit mid-pipeline sync stalls on large-VRAM GPUs.
+        const std::size_t soft_slot_cap = []() noexcept -> std::size_t {
+          std::size_t free_b = 0;
+          std::size_t total_b = 0;
+          if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
+            return 32u;
+          }
+          constexpr std::size_t k16GiB = std::size_t(16) * 1024u * 1024u * 1024u;
+          constexpr std::size_t k32GiB = std::size_t(32) * 1024u * 1024u * 1024u;
+          if (total_b <= k16GiB) {
+            return 32u;
+          }
+          if (total_b <= k32GiB) {
+            return 64u;
+          }
+          return 128u;
+        }();
+        if (attempt == 0 && cur_ep != 0u && sp.slots.size() >= soft_slot_cap) {
           need_sync_retry = true;
         } else {
           chosen = static_cast<int>(sp.slots.size());

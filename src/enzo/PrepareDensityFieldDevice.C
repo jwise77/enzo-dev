@@ -1224,23 +1224,40 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
           const std::size_t iu = static_cast<std::size_t>(i);
           grid *g = c.grids[iu];
           grid *p = c.parents[iu];
-          if (g->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
-            if (g->InitializeGravitatingMassField(RefineBy) == FAIL) {
-              ENZO_FAIL("Error in grid->InitializeGravitatingMassField.\n");
+          const Real *cached_dst = c.h_descs[iu].d_dst;
+          const Real *cached_src = c.h_descs[iu].d_src;
+          const auto &gds = g->GetDeviceState();
+          Real *new_dst = nullptr;
+          if (cached_dst != nullptr && g->GravitatingMassFieldCellSize > FLOAT(0.0) &&
+              gds.residency(enzo::target::FieldGroupIndex::kGravMass) ==
+                  enzo::target::Residency::kDeviceValid &&
+              g->GetDeviceGravitatingMassField() == cached_dst) {
+            new_dst = const_cast<Real *>(cached_dst);
+          } else {
+            if (g->GravitatingMassFieldCellSize <= FLOAT(0.0)) {
+              if (g->InitializeGravitatingMassField(RefineBy) == FAIL) {
+                ENZO_FAIL("Error in grid->InitializeGravitatingMassField.\n");
+              }
             }
+            g->EnsureGravMassSlab(c.h_descs[iu].total, false);
+            g->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kWriteOverwrite);
+            new_dst = g->GetDeviceGravitatingMassField();
           }
-          g->EnsureGravMassSlab(c.h_descs[iu].total, false);
-          g->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kWriteOverwrite);
-          Real *new_dst = g->GetDeviceGravitatingMassField();
           const Real *new_src = nullptr;
           if (p != NULL) {
-            p->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
-            new_src = p->GetDeviceGravitatingMassField();
-            if (new_src == nullptr) {
-              ENZO_FAIL("PrepareGMF1LevelDevice: null local parent device GMF.\n");
+            if (cached_src != nullptr &&
+                p->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kGravMass) &&
+                p->GetDeviceGravitatingMassField() == cached_src) {
+              new_src = cached_src;
+            } else {
+              p->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+              new_src = p->GetDeviceGravitatingMassField();
+              if (new_src == nullptr) {
+                ENZO_FAIL("PrepareGMF1LevelDevice: null local parent device GMF.\n");
+              }
             }
           }
-          if (c.h_descs[iu].d_dst != new_dst || c.h_descs[iu].d_src != new_src) {
+          if (cached_dst != new_dst || cached_src != new_src) {
             c.h_descs[iu].d_dst = new_dst;
             c.h_descs[iu].d_src = new_src;
             ptr_dirty = true;
@@ -1676,8 +1693,11 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       if (hit_i) {
         c.last_use = ++g_pgm2a_lru;
         for (int i = 0; i < ng; ++i) {
-          c.grids[static_cast<std::size_t>(i)]->RequireOnDevice(
-              enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+          grid *g = c.grids[static_cast<std::size_t>(i)];
+          if (g->GetDeviceState().residency(enzo::target::FieldGroupIndex::kGravMass) !=
+              enzo::target::Residency::kDeviceValid) {
+            g->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+          }
         }
 #if defined(ENZO_GPU_GRAPHS)
         if (enzo::graph::graphs_enabled()) {
@@ -2050,7 +2070,10 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     const int p1 = cur->ProcessorNumber;
     Real *d_dst_gmf = nullptr;
     if (p1 == MyProcessorNumber) {
-      cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+      if (cur->GetDeviceState().residency(enzo::target::FieldGroupIndex::kGravMass) !=
+          enzo::target::Residency::kDeviceValid) {
+        cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
+      }
       d_dst_gmf = cur->GetDeviceGravitatingMassField();
       if (d_dst_gmf == nullptr) {
         ENZO_FAIL("PrepareGMF2aLevelDevice: null destination GMF slab.\n");
@@ -2598,16 +2621,33 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
           const std::size_t iu = static_cast<std::size_t>(i);
           grid *child = c.grids[iu];
           grid *parent = c.parents[iu];
-          child->EnsurePotentialSlab(c.h_descs[iu].size, false);
-          child->RequireOnDevice(enzo::target::kPotential,
-                                 enzo::target::AccessMode::kWriteOverwrite);
-          parent->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
-          Real *new_dst = child->GetDevicePotentialField();
-          const Real *new_src = parent->GetDevicePotentialField();
+          const Real *cached_dst = c.h_descs[iu].d_dst;
+          const Real *cached_src = c.h_descs[iu].d_src;
+          Real *new_dst = nullptr;
+          if (cached_dst != nullptr &&
+              child->GetDeviceState().residency(enzo::target::FieldGroupIndex::kPotential) ==
+                  enzo::target::Residency::kDeviceValid &&
+              child->GetDevicePotentialField() == cached_dst) {
+            new_dst = const_cast<Real *>(cached_dst);
+          } else {
+            child->EnsurePotentialSlab(c.h_descs[iu].size, false);
+            child->RequireOnDevice(enzo::target::kPotential,
+                                   enzo::target::AccessMode::kWriteOverwrite);
+            new_dst = child->GetDevicePotentialField();
+          }
+          const Real *new_src = nullptr;
+          if (cached_src != nullptr &&
+              parent->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kPotential) &&
+              parent->GetDevicePotentialField() == cached_src) {
+            new_src = cached_src;
+          } else {
+            parent->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+            new_src = parent->GetDevicePotentialField();
+          }
           if (new_dst == nullptr || new_src == nullptr) {
             ENZO_FAIL("PrepareGMF2bLevelDevice: null device potential slab.\n");
           }
-          if (c.h_descs[iu].d_dst != new_dst || c.h_descs[iu].d_src != new_src) {
+          if (cached_dst != new_dst || cached_src != new_src) {
             c.h_descs[iu].d_dst = new_dst;
             c.h_descs[iu].d_src = new_src;
             ptr_dirty = true;
