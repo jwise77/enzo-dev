@@ -491,6 +491,7 @@ struct MgCacheState {
   std::optional<enzo::staging::StagingPack> live_bind_pack;
   enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_live_bind{};
   std::vector<SharedMgWhileGraph> shared_while_graphs;
+  const MgGraphCacheEntry *last_bound_entry = nullptr;
   std::uint64_t lru_tick = 0;
   bool registered_invalidator = false;
   enzo::device_pool::MappedDeviceErrorFlag unconv_flag{};
@@ -511,6 +512,7 @@ struct MgCacheState {
     }
     shared_while_graphs.clear();
     live_bind_pack.reset();
+    last_bound_entry = nullptr;
   }
 
   void release_shared_slab() noexcept {
@@ -1026,17 +1028,16 @@ bool build_mg_graph(GpuGraphBackend *be, const MgKernelTable &kt, MgGraphCacheEn
   return ok;
 }
 
-inline std::uint32_t mg_bucket_blocks(int count, std::uint32_t min_b,
-                                      std::uint32_t max_b) noexcept {
+inline std::uint32_t mg_bucket_blocks_exact(int count, std::uint32_t min_b) noexcept {
   if (count <= 0) {
     return min_b;
   }
   std::uint32_t b = min_b;
   const std::uint32_t target = static_cast<std::uint32_t>(count);
-  while (b < target && b < max_b) {
+  while (b < target) {
     b <<= 1u;
   }
-  return (b > max_b) ? max_b : b;
+  return b;
 }
 
 GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheState &st,
@@ -1046,11 +1047,10 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
     st.sl_live_bind = st.live_bind_pack->reserve<enzo::grav::MgGraphLiveBind>(1);
     st.live_bind_pack->allocate();
   }
-  const int num_sms = enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
-  const std::uint32_t max_light_b =
-      static_cast<std::uint32_t>(enzo::max<int>(256, num_sms * 2));
-  const std::uint32_t g_light = mg_bucket_blocks(num_light, 16u, max_light_b);
-  const std::uint32_t g_shell = mg_bucket_blocks(num_shell_tiles, 32u, 1024u);
+  // Power-of-2 buckets strictly >= num_light and >= num_shell_tiles guarantee 1-block-per-patch
+  // hardware scheduling with zero grid-stride loop and zero extra register spill!
+  const std::uint32_t g_light = mg_bucket_blocks_exact(num_light, 8u);
+  const std::uint32_t g_shell = mg_bucket_blocks_exact(num_shell_tiles, 32u);
 
   for (const auto &sg : st.shared_while_graphs) {
     if (sg.g_light == g_light && sg.g_shell == g_shell && sg.exec) {
@@ -1337,6 +1337,9 @@ void invalidate_mg_graph_cache_from_level(int min_level) noexcept {
                                       return true;
                                     }
                                     if (ep->key.level < 0 || ep->key.level >= min_level) {
+                                      if (st.last_bound_entry == ep.get()) {
+                                        st.last_bound_entry = nullptr;
+                                      }
                                       ep->release(be);
                                       return true;
                                     }
@@ -1366,6 +1369,7 @@ void evict_mg_graph_cache_entries() noexcept {
     }
   }
   st.entries.clear();
+  st.last_bound_entry = nullptr;
   st.release_shared_slab();
   ++mg_cache_stats().vram_evictions;
 #endif
@@ -1493,6 +1497,9 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
                                       [&](std::unique_ptr<MgGraphCacheEntry> &ep) {
                                         if (ep && ep->key.level == req.level) {
+                                          if (st.last_bound_entry == ep.get()) {
+                                            st.last_bound_entry = nullptr;
+                                          }
                                           ep->release(be);
                                           return true;
                                         }
@@ -1604,17 +1611,20 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     if (!shared_exec) {
       return false;
     }
-    auto *h_bind = st.live_bind_pack->host_ptr(st.sl_live_bind);
-    h_bind->d_ctrl = entry->d_ctrl;
-    h_bind->d_pot_dests = entry->d_pot_dests;
-    h_bind->d_pot_overlaps = entry->d_pot_overlaps;
-    h_bind->d_shell_tiles = entry->d_shell_tiles;
-    h_bind->d_dest_to_patch = entry->d_dest_to_patch;
-    h_bind->num_light = entry->num_light;
-    h_bind->num_light_shell = entry->num_light_shell;
-    h_bind->num_shell_tiles = entry->num_shell_tiles;
-    h_bind->skip_final_shell_copy = entry->skip_final_shell_copy ? 1 : 0;
-    upload_mg_slice_fast(be, *st.live_bind_pack, st.sl_live_bind);
+    if (st.last_bound_entry != entry) {
+      auto *h_bind = st.live_bind_pack->host_ptr(st.sl_live_bind);
+      h_bind->d_ctrl = entry->d_ctrl;
+      h_bind->d_pot_dests = entry->d_pot_dests;
+      h_bind->d_pot_overlaps = entry->d_pot_overlaps;
+      h_bind->d_shell_tiles = entry->d_shell_tiles;
+      h_bind->d_dest_to_patch = entry->d_dest_to_patch;
+      h_bind->num_light = entry->num_light;
+      h_bind->num_light_shell = entry->num_light_shell;
+      h_bind->num_shell_tiles = entry->num_shell_tiles;
+      h_bind->skip_final_shell_copy = entry->skip_final_shell_copy ? 1 : 0;
+      upload_mg_slice_fast(be, *st.live_bind_pack, st.sl_live_bind);
+      st.last_bound_entry = entry;
+    }
     if (!be->launch(shared_exec) || !be->sync()) {
       return false;
     }

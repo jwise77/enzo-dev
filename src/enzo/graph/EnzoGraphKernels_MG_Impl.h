@@ -115,14 +115,13 @@ ENZO_GRAPH_GLOBAL void enzo_mg_zero_flags_ind(
   d_ctrl->any_shell_changed[1] = 0;
 }
 
-// Grid-stride indirect light-patch Schwarz solver reading live entry pointers and counts
-// from `d_bind`. Uses `bid` as scratch slot (guaranteed < num_light whenever slot < n_launch).
+// Indirect 1-block-per-patch light-patch Schwarz solver reading live entry pointers and
+// counts from `d_bind` (bucket gridDim.x >= num_light, so zero grid-stride loop / zero spill).
 __launch_bounds__(1024, 1)
 ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
     ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
     std::int32_t use_shell_list, std::int32_t scr_stride) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
-  const std::int32_t gdim = ENZO_GRAPH_GDIM_X();
   const std::int32_t n_launch =
       (use_shell_list != 0) ? d_bind->num_light_shell : d_bind->num_light;
   if (bid >= n_launch) {
@@ -132,22 +131,19 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
   const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
   const std::int32_t lid = ENZO_GRAPH_LID_X();
   const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
-  for (std::int32_t slot = bid; slot < n_launch; slot += gdim) {
-    const int p =
-        (use_shell_list != 0) ? d_ctrl->light_shell_patches[slot] : d_ctrl->light_patches[slot];
-    if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
-      continue;
-    }
-    enzo::grav::mg_light_patch_team_body(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
-    enzo::grav::mg_team_sync();
-    if (lid == 0) {
-      d_ctrl->descs[p].active = 0;
-    }
-    enzo::grav::mg_team_sync();
+  const int p =
+      (use_shell_list != 0) ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
+  if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
+    return;
+  }
+  enzo::grav::mg_light_patch_team_body(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
+  enzo::grav::mg_team_sync();
+  if (lid == 0) {
+    d_ctrl->descs[p].active = 0;
   }
 }
 
-// Grid-stride indirect potential boundary shell copy/average kernel reading live pointers
+// Indirect 1-block-per-tile potential boundary shell copy/average kernel reading live pointers
 // and tile count from `d_bind`. `is_while_pass == 0` -> iter 0 (do_avg=false);
 // `is_while_pass != 0` -> iter >= 1 (do_avg=true, honoring `d_bind->skip_final_shell_copy`).
 ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
@@ -157,30 +153,21 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
       d_ctrl->any_shell_changed[1] + 1 >= d_ctrl->num_pot_iters) {
     return;
   }
-  const std::int32_t n_tiles = d_bind->num_shell_tiles;
   const std::int32_t bid = ENZO_GRAPH_BID_X();
-  if (bid >= n_tiles) {
+  if (bid >= d_bind->num_shell_tiles) {
     return;
   }
-  const std::int32_t gdim = ENZO_GRAPH_GDIM_X();
-  const std::int32_t lid = ENZO_GRAPH_LID_X();
-  const enzo::grav::PotDestDesc *const d_pot_dests = d_bind->d_pot_dests;
-  const enzo::grav::PotOverlapDesc *const d_pot_overlaps = d_bind->d_pot_overlaps;
-  const enzo::grav::PotShellTile *const d_shell_tiles = d_bind->d_shell_tiles;
-  const std::int32_t *const d_dest_to_patch = d_bind->d_dest_to_patch;
-  const bool do_avg = (is_while_pass != 0);
-  for (std::int32_t tid = bid; tid < n_tiles; tid += gdim) {
-    const enzo::grav::PotShellTile tile = d_shell_tiles[tid];
-    const enzo::grav::PotDestDesc dd = d_pot_dests[tile.dest_idx];
-    const int sh = tile.start_sh + lid;
-    if (sh < dd.n_shell) {
-      if (enzo::grav::apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg)) {
-        if (d_ctrl != nullptr && d_dest_to_patch != nullptr) {
-          const int p = d_dest_to_patch[tile.dest_idx];
-          if (p >= 0) {
-            d_ctrl->descs[p].active = 1;
-            d_ctrl->any_shell_changed[0] = 1;
-          }
+  const enzo::grav::PotShellTile tile = d_bind->d_shell_tiles[bid];
+  const enzo::grav::PotDestDesc dd = d_bind->d_pot_dests[tile.dest_idx];
+  const int sh = tile.start_sh + ENZO_GRAPH_LID_X();
+  if (sh < dd.n_shell) {
+    if (enzo::grav::apply_pot_boundary_shell_cell<false>(dd, d_bind->d_pot_overlaps, sh, true,
+                                                         is_while_pass != 0)) {
+      if (d_ctrl != nullptr && d_bind->d_dest_to_patch != nullptr) {
+        const int p = d_bind->d_dest_to_patch[tile.dest_idx];
+        if (p >= 0) {
+          d_ctrl->descs[p].active = 1;
+          d_ctrl->any_shell_changed[0] = 1;
         }
       }
     }
