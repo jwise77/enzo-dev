@@ -24,6 +24,7 @@
 #include "graph/RhDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
+#include "particles/DistributedSphereDeviceKernels.h"
 
 namespace enzo::sbc::graph_detail {
 
@@ -830,6 +831,25 @@ __launch_bounds__(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_rebin_writeback(enzo::part_dev::RebinPermuteArgs args) {
   const int i = ENZO_GRAPH_GID_X();
   enzo::part_dev::rebin_writeback_item(args, i);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_dse_source_subbricks(
+    ENZO_GRAPH_CPTR(enzo::particles::SourceSubBrickTilePOD) d_tiles, std::int32_t num_tiles,
+    ENZO_GRAPH_CPTR(enzo::particles::SourceGridDescriptorPOD) d_grids,
+    ENZO_GRAPH_CPTR(std::int32_t) d_csr_indices,
+    ENZO_GRAPH_CPTR(enzo::particles::SphereSourceProxyPOD) d_proxies,
+    ENZO_GRAPH_CPTR(double) d_proxy_yields, std::int64_t total_cells, std::int32_t ndim,
+    enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2, std::uint8_t p0, std::uint8_t p1,
+    std::uint8_t p2, std::int32_t overlap_mode) {
+  const std::int64_t tid = static_cast<std::int64_t>(ENZO_GRAPH_GID_X());
+  if (tid < total_cells) {
+    enzo::particles::dse_detail::dse_eval_tile_cell(
+        d_tiles, num_tiles, d_grids, d_csr_indices, d_proxies, d_proxy_yields, tid, ndim, dw0, dw1,
+        dw2, p0 != 0U, p1 != 0U, p2 != 0U, overlap_mode);
+  }
 }
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_

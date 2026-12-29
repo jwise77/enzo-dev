@@ -957,6 +957,9 @@ std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fst
   const std::int32_t nxy = nx * ny;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, d_subs, d_count, d_cands)
 #elif defined(_OPENMP)
@@ -1106,6 +1109,9 @@ enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
   // Pass 2: Conserved apply from delta -> baryon slab (preserving DualEnergy & MHD 0.5*B^2)
   if (on_device) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, delta, d_scale_fields)
 #elif defined(_OPENMP)
@@ -1375,6 +1381,9 @@ std::int32_t RunNormalStarFormationDevice(
 
   // Separate dm_grav_slab != nullptr branch avoids passing null into OpenMP is_device_ptr.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   if (dm_grav_slab != nullptr) {
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, dm_grav_slab, d_subs, d_drain, d_append_records, d_append_count)
@@ -1507,6 +1516,9 @@ enzo::Real RunNormalStarFeedbackAppendedDevice(
   // Pass 2: Apply delta slab conservatively to baryon fields, then release device temporaries.
   if (on_device) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, delta, d_scale_fields)
 #elif defined(_OPENMP)

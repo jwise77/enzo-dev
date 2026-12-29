@@ -54,6 +54,7 @@ struct SbcRuntimeStats {
   std::uint64_t rh_dilate_direct = 0;
   std::uint64_t rh_ifv_direct = 0;
   std::uint64_t rebin_perm_direct = 0;
+  std::uint64_t dse_src_direct = 0;
 };
 
 static SbcRuntimeStats g_stats{};
@@ -102,6 +103,8 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_ifv_prolong_k2{};
   enzo::graph::KernelHandle k_rebin_gather_local{};
   enzo::graph::KernelHandle k_rebin_writeback{};
+  enzo::graph::KernelHandle k_dse_source_subbricks{};
+  enzo::device_pool::MappedDeviceErrorFlag ifv_err_flag{};
   void *d_reduce_buf = nullptr;
   std::size_t reduce_buf_bytes = 0;
   void *h_acc_gd_buf = nullptr;
@@ -164,6 +167,8 @@ struct SbcRuntimeModule {
       destroy_k(k_ifv_prolong_k2);
       destroy_k(k_rebin_gather_local);
       destroy_k(k_rebin_writeback);
+      destroy_k(k_dse_source_subbricks);
+      ifv_err_flag.release();
       if (d_reduce_buf != nullptr) {
         enzo::device_pool::free_device_slab(d_reduce_buf, reduce_buf_bytes);
         d_reduce_buf = nullptr;
@@ -208,7 +213,8 @@ static void print_sbc_runtime_profile() noexcept {
                               g_stats.part_zero_direct + g_stats.part_dep_direct +
                               g_stats.star_flt_direct + g_stats.star_gth_direct +
                               g_stats.rh_copy_direct + g_stats.rh_dilate_direct +
-                              g_stats.rh_ifv_direct + g_stats.rebin_perm_direct;
+                              g_stats.rh_ifv_direct + g_stats.rebin_perm_direct +
+                              g_stats.dse_src_direct;
   if (total == 0) {
     return;
   }
@@ -219,7 +225,7 @@ static void print_sbc_runtime_profile() noexcept {
       "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu ufg_proj=%llu ufg_flux=%llu "
       "flux_add=%llu d2d_copy=%llu pot_copy=%llu comov=%llu cfl_mesh=%llu cfl_part=%llu "
       "p_adv=%llu p_acc=%llu p_zero=%llu p_dep=%llu s_flt=%llu s_gth=%llu rh_cp=%llu rh_dil=%llu "
-      "rh_ifv=%llu rebin=%llu\n",
+      "rh_ifv=%llu rebin=%llu dse=%llu\n",
       bname, static_cast<unsigned long long>(g_stats.sbc_graph_hits),
       static_cast<unsigned long long>(g_stats.sbc_graph_builds),
       static_cast<unsigned long long>(g_stats.sbc_direct),
@@ -245,7 +251,8 @@ static void print_sbc_runtime_profile() noexcept {
       static_cast<unsigned long long>(g_stats.rh_copy_direct),
       static_cast<unsigned long long>(g_stats.rh_dilate_direct),
       static_cast<unsigned long long>(g_stats.rh_ifv_direct),
-      static_cast<unsigned long long>(g_stats.rebin_perm_direct));
+      static_cast<unsigned long long>(g_stats.rebin_perm_direct),
+      static_cast<unsigned long long>(g_stats.dse_src_direct));
 }
 
 static void invalidate_all() noexcept {
@@ -314,6 +321,7 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_ifv_prolong_k2", k_ifv_prolong_k2);
   ok &= backend->get_kernel(mod, "enzo_rebin_gather_local", k_rebin_gather_local);
   ok &= backend->get_kernel(mod, "enzo_rebin_writeback", k_rebin_writeback);
+  ok &= backend->get_kernel(mod, "enzo_dse_source_subbricks", k_dse_source_subbricks);
   // Optional CUDA-only atomic-min CFL reduction kernels (fallback cleanly if absent).
   (void)backend->get_kernel(mod, "enzo_cfl_mesh_min", k_cfl_mesh_min);
   (void)backend->get_kernel(mod, "enzo_cfl_part_uniform_min", k_cfl_part_uniform_min);
@@ -2159,12 +2167,25 @@ bool try_launch_rh_ifv_prolong_direct(void *d_pack, const void *h_pack, std::siz
       return false;
     }
   }
+  const int cur_dev = enzo::target::target_device();
+  m.ifv_err_flag.ensure(cur_dev);
+  const bool use_zc_err = m.ifv_err_flag.is_zero_copy() && enzo::graph::async_pipeline_enabled();
+  std::int32_t *const err_dev = use_zc_err ? m.ifv_err_flag.device_ptr() : d_err;
+  if (use_zc_err) {
+    if (const std::int32_t prev_err = m.ifv_err_flag.read_and_clear(); prev_err != 0) {
+      if (h_err_pinned != nullptr) {
+        *h_err_pinned = prev_err;
+      }
+      m.backend->sync();
+      return true;
+    }
+  }
   if (n_t1 > 0 && d_t1 != nullptr) {
     const std::int32_t nt1_i32 = static_cast<std::int32_t>(n_t1);
     const enzo::graph::KernelArg args1[] = {
         enzo::graph::KernelArg::from(d_subs),   enzo::graph::KernelArg::from(d_metas),
         enzo::graph::KernelArg::from(d_t1),     enzo::graph::KernelArg::from(nt1_i32),
-        enzo::graph::KernelArg::from(d_err),    enzo::graph::KernelArg::from(tiny_val),
+        enzo::graph::KernelArg::from(err_dev),  enzo::graph::KernelArg::from(tiny_val),
         enzo::graph::KernelArg::from(eps_denom),
     };
     if (!m.backend->launch_kernel(m.k_ifv_prolong_k1,
@@ -2189,15 +2210,21 @@ bool try_launch_rh_ifv_prolong_direct(void *d_pack, const void *h_pack, std::siz
       return false;
     }
   }
-  if (h_err_pinned != nullptr &&
-      static_cast<const void *>(d_err) != static_cast<const void *>(h_err_pinned)) {
-    if (!m.backend->memcpy_d2h_async(h_err_pinned, d_err, sizeof(std::int32_t))) {
-      m.backend->sync();
+  if (use_zc_err) {
+    if (h_err_pinned != nullptr) {
+      *h_err_pinned = m.ifv_err_flag.read_and_clear();
+    }
+  } else {
+    if (h_err_pinned != nullptr &&
+        static_cast<const void *>(d_err) != static_cast<const void *>(h_err_pinned)) {
+      if (!m.backend->memcpy_d2h_async(h_err_pinned, d_err, sizeof(std::int32_t))) {
+        m.backend->sync();
+        return false;
+      }
+    }
+    if (!m.backend->sync()) {
       return false;
     }
-  }
-  if (!m.backend->sync()) {
-    return false;
   }
   ++g_stats.rh_ifv_direct;
   return true;
@@ -2242,13 +2269,15 @@ bool try_launch_rebin_permute_direct(const enzo::part_dev::RebinPermuteArgs &arg
     m.backend->sync();
     return false;
   }
-  if (dl_bytes > 0 && h_dl_dst != nullptr && d_dl_src != nullptr && h_dl_dst != d_dl_src) {
+  const bool need_dl =
+      (dl_bytes > 0 && h_dl_dst != nullptr && d_dl_src != nullptr && h_dl_dst != d_dl_src);
+  if (need_dl) {
     if (!m.backend->memcpy_d2h_async(h_dl_dst, d_dl_src, dl_bytes)) {
       m.backend->sync();
       return false;
     }
   }
-  if (!m.backend->sync()) {
+  if ((need_dl || !enzo::graph::async_pipeline_enabled()) && !m.backend->sync()) {
     return false;
   }
   ++g_stats.rebin_perm_direct;
@@ -2258,6 +2287,67 @@ bool try_launch_rebin_permute_direct(const enzo::part_dev::RebinPermuteArgs &arg
   (void)h_dl_dst;
   (void)d_dl_src;
   (void)dl_bytes;
+  return false;
+#endif
+}
+
+bool try_launch_dse_source_subbricks_direct(const enzo::particles::SourceSubBrickTilePOD *d_tiles,
+                                            int num_tiles,
+                                            const enzo::particles::SourceGridDescriptorPOD *d_grids,
+                                            const std::int32_t *d_csr_indices,
+                                            const enzo::particles::SphereSourceProxyPOD *d_proxies,
+                                            const double *d_proxy_yields, std::int64_t total_cells,
+                                            int ndim, Coord dw0, Coord dw1, Coord dw2,
+                                            std::uint8_t p0, std::uint8_t p1, std::uint8_t p2,
+                                            int overlap_mode) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || total_cells <= 0 || num_tiles <= 0 || d_tiles == nullptr ||
+      d_grids == nullptr) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_dse_source_subbricks) {
+    return false;
+  }
+  const std::int32_t nt_i32 = static_cast<std::int32_t>(num_tiles);
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(ndim);
+  const std::int32_t ov_i32 = static_cast<std::int32_t>(overlap_mode);
+  const std::uint32_t gx = static_cast<std::uint32_t>((total_cells + 255) / 256);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_tiles),        enzo::graph::KernelArg::from(nt_i32),
+      enzo::graph::KernelArg::from(d_grids),        enzo::graph::KernelArg::from(d_csr_indices),
+      enzo::graph::KernelArg::from(d_proxies),      enzo::graph::KernelArg::from(d_proxy_yields),
+      enzo::graph::KernelArg::from(total_cells),    enzo::graph::KernelArg::from(nd_i32),
+      enzo::graph::KernelArg::from(dw0),            enzo::graph::KernelArg::from(dw1),
+      enzo::graph::KernelArg::from(dw2),            enzo::graph::KernelArg::from(p0),
+      enzo::graph::KernelArg::from(p1),             enzo::graph::KernelArg::from(p2),
+      enzo::graph::KernelArg::from(ov_i32),
+  };
+  if (!m.backend->launch_kernel(m.k_dse_source_subbricks, enzo::graph::Dim3{gx, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 15u)) {
+    return false;
+  }
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.dse_src_direct;
+  return true;
+#else
+  (void)d_tiles;
+  (void)num_tiles;
+  (void)d_grids;
+  (void)d_csr_indices;
+  (void)d_proxies;
+  (void)d_proxy_yields;
+  (void)total_cells;
+  (void)ndim;
+  (void)dw0;
+  (void)dw1;
+  (void)dw2;
+  (void)p0;
+  (void)p1;
+  (void)p2;
+  (void)overlap_mode;
   return false;
 #endif
 }

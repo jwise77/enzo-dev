@@ -91,6 +91,9 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
     const std::size_t patch_bytes =
         static_cast<std::size_t>(num_patches) * sizeof(PendingMirrorPatchPOD);
     if (enzo::target::unified_memory_compiled()) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for
       for (int i = 0; i < num_patches; ++i) {
         apply_single_mirror_patch(h_patches[i], ndim, nattr, d_px, d_py, d_pz, d_vx, d_vy, d_vz,
@@ -103,6 +106,9 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
     std::memcpy(stage.host(), h_patches, patch_bytes);
     stage.upload(patch_bytes, 0, enzo::target::FieldGroupIndex::kParticles);
     const auto *d_patches = reinterpret_cast<const PendingMirrorPatchPOD *>(stage.device());
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 
 #pragma omp target teams distribute parallel for is_device_ptr( \
         d_patches, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2)
@@ -168,6 +174,9 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
     }
 #endif
     stg.upload_slice(0, idx_bytes, level, grp);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(128) device(dev) \
     is_device_ptr(d_s, d_o, px, py, pz, vx, vy, vz, d_mass, a0, a1, a2)
@@ -215,6 +224,9 @@ void copy_old_grid_channel_slices_device(T *d_tmp, const T *d_src,
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_src, d_ranges)
     for (int r = 0; r < num_ranges; ++r) {
       const DeviceSpliceGridRangePOD rg = d_ranges[r];
@@ -290,6 +302,9 @@ void splice_channel_device(ElemT *d_chan, void *d_tmp_raw, const DeviceSpliceGri
   if (num_appends > 0) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
       for (int r = 0; r < num_ranges; ++r) {
         const DeviceSpliceGridRangePOD rg = d_ranges[r];

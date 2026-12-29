@@ -29,6 +29,7 @@
 #include "graph/RhDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
+#include "particles/DistributedSphereDeviceKernels.h"
 
 namespace enzo::sbc::runtime {
 
@@ -276,6 +277,17 @@ bool try_launch_rh_ifv_prolong_direct(void *d_pack, const void *h_pack, std::siz
 // of inline non-DM slots + single sync).
 bool try_launch_rebin_permute_direct(const enzo::part_dev::RebinPermuteArgs &args, void *h_dl_dst,
                                      const void *d_dl_src, std::size_t dl_bytes);
+
+// Direct stream-ordered launch of distributed spherical source sub-brick deposition (async).
+bool try_launch_dse_source_subbricks_direct(const enzo::particles::SourceSubBrickTilePOD *d_tiles,
+                                            int num_tiles,
+                                            const enzo::particles::SourceGridDescriptorPOD *d_grids,
+                                            const std::int32_t *d_csr_indices,
+                                            const enzo::particles::SphereSourceProxyPOD *d_proxies,
+                                            const double *d_proxy_yields, std::int64_t total_cells,
+                                            int ndim, Coord dw0, Coord dw1, Coord dw2,
+                                            std::uint8_t p0, std::uint8_t p1, std::uint8_t p2,
+                                            int overlap_mode);
 
 }  // namespace enzo::sbc::runtime
 
