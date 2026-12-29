@@ -86,7 +86,7 @@ struct alignas(16) LWGpuRelProxy {
 
 // Computes exact periodic minimum-image squared distance from point (px,py,pz)
 // to axis-aligned box [lo, hi] in code coordinates.
-ENZO_DEVICE_INLINE double min_periodic_dist_sq_pt_box_dev(
+ENZO_HD inline double min_periodic_dist_sq_pt_box_dev(
     FLOAT px, FLOAT py, FLOAT pz, FLOAT lo0, FLOAT lo1, FLOAT lo2, FLOAT hi0, FLOAT hi1, FLOAT hi2,
     FLOAT dw0, FLOAT dw1, FLOAT dw2, bool p0, bool p1, bool p2) noexcept {
   double r2 = 0.0;
@@ -147,7 +147,7 @@ ENZO_DEVICE_INLINE double min_periodic_dist_sq_pt_box_dev(
 // Pass 1 single-grid Barnes-Hut octree DFS walk emitting FP64-centered FP32
 // relative proxies into `d_rel[gi * mpg_i32 + ...]` and signed count (negative
 // iff any proxy requires per-cell periodic wrapping in Pass 2).
-ENZO_DEVICE_INLINE void lw_octree_walk_rel_item(
+ENZO_HD inline void lw_octree_walk_rel_item(
     std::int32_t gi, const LWGridDesc *d_grids, const LWGpuGridBox *d_boxes,
     const LETGpuOctreeNode *d_nodes, const LWStarDesc *d_unique, LWGpuRelProxy *d_rel,
     std::int32_t *d_proxy_cnts, std::int32_t mpg_i32, FLOAT dw0, FLOAT dw1, FLOAT dw2,
@@ -283,7 +283,7 @@ ENZO_DEVICE_INLINE void lw_octree_walk_rel_item(
 // Computes softened 1/c0 and 1/c1 using 2-element Montgomery batch inversion
 // (1 SFU rcp + 1 shared Newton-Raphson step) with exact scalar fallback whenever
 // c0*c1 leaves the safe FP32 normal range [1e-30, 1e30].
-ENZO_DEVICE_INLINE void lw_rcp_pair_fp32(float c0, float c1, float &i0, float &i1) noexcept {
+ENZO_HD inline void lw_rcp_pair_fp32(float c0, float c1, float &i0, float &i1) noexcept {
 #if defined(__CUDA_ARCH__) || defined(__NVPTX__)
   const float p01 = c0 * c1;
   if (p01 >= 1.0e-30f && p01 <= 1.0e30f) {
@@ -306,7 +306,7 @@ ENZO_DEVICE_INLINE void lw_rcp_pair_fp32(float c0, float c1, float &i0, float &i
 
 // Accumulates a chunk of `chunk_cnt` wrap-free relative proxies into 4 adjacent
 // X-pencil cells sharing (y_rel, z_rel) and cell spacing cw0_f.
-ENZO_DEVICE_INLINE void lw_accum_x4_chunk_nowrap(
+ENZO_HD inline void lw_accum_x4_chunk_nowrap(
     const LWGpuRelProxy *rps, std::int32_t chunk_cnt, float x0, float y_rel, float z_rel,
     float cw0_f, float dil_l, float &acc0, float &acc1, float &acc2, float &acc3) noexcept {
   if (dil_l >= 1.0e-30f) {
@@ -386,7 +386,7 @@ ENZO_DEVICE_INLINE void lw_accum_x4_chunk_nowrap(
 
 // Accumulates a chunk of `chunk_cnt` periodic-wrap relative proxies into 4
 // adjacent X-pencil cells sharing (y_rel, z_rel).
-ENZO_DEVICE_INLINE void lw_accum_x4_chunk_wrap(
+ENZO_HD inline void lw_accum_x4_chunk_wrap(
     const LWGpuRelProxy *rps, std::int32_t chunk_cnt, float x0, float y_rel, float z_rel,
     float cw0_f, float dil_l, float dw0_f, float dw1_f, float dw2_f, bool p0, bool p1, bool p2,
     float &acc0, float &acc1, float &acc2, float &acc3) noexcept {
