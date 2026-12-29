@@ -19,6 +19,7 @@
 #include "PotentialBatchTypes.h"
 #include "graph/CflDeviceKernels.h"
 #include "graph/EnzoGraphKernelCompat.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
@@ -1250,6 +1251,125 @@ ENZO_GRAPH_GLOBAL void enzo_rebin_big_unpack(
   const int tid = static_cast<int>(ENZO_GRAPH_LID_X());
   enzo::rebin_dev::big_batched_unpack_team_body(blk, tid, total_warps, d_bd, d_wgrid, d_pa_all,
                                                 d_pb_all, d_stage_a);
+}
+
+// ---------------------------------------------------------------------------
+// Host-Free Full-Physics Leaf Burst indirect scalar wrappers (read live a(t)/dt
+// directly from HfLeafLiveState so zero H2D updates are needed between substeps)
+// ---------------------------------------------------------------------------
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_cfl_mesh_min_ind(
+    ENZO_GRAPH_CPTR(enzo::cfl::CflGridDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_PTR(enzo::graph::HfLeafLiveState) d_st, std::int32_t n_descs,
+    std::int32_t total_tiles, enzo::cfl::CflScalarParams sp) {
+  __shared__ enzo::Real smem[256];
+  sp.afloat = d_st->a_cur;
+  enzo::Real best = sp.huge_v;
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < total_tiles; tile_id += stride) {
+    const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_descs, tile_id);
+    const std::int32_t lin = (tile_id - d_toffs[d]) * 256 + lid;
+    const enzo::Real v = enzo::cfl::eval_cfl_grid_item(d_descs[d], lin, sp);
+    if (v < best) {
+      best = v;
+    }
+  }
+  const enzo::Real blk_min = enzo::cfl::graph_detail::block_reduce_min_256(best, smem);
+  if (lid == 0 && blk_min < sp.huge_v) {
+    enzo::cfl::graph_detail::atomic_min_positive_real(&d_st->dt_min_scratch, blk_min);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_cfl_part_uniform_min_ind(
+    ENZO_GRAPH_CPTR(enzo::Real) vx, ENZO_GRAPH_CPTR(enzo::Real) vy,
+    ENZO_GRAPH_CPTR(enzo::Real) vz, ENZO_GRAPH_CPTR(int) ptype,
+    ENZO_GRAPH_PTR(enzo::graph::HfLeafLiveState) d_st, std::int32_t lvl_begin, std::int32_t n_lvl,
+    std::int32_t ndim, std::int32_t deleted_type) {
+  __shared__ enzo::Real smem[256];
+  const enzo::Real huge_v = d_st->huge_val;
+  const enzo::Real tiny_v = d_st->tiny_val;
+  const enzo::Real a_c = d_st->a_cur;
+  const enzo::Real dc0 = d_st->dx_part[0] * a_c;
+  const enzo::Real dc1 = d_st->dx_part[1] * a_c;
+  const enzo::Real dc2 = d_st->dx_part[2] * a_c;
+  enzo::Real best = huge_v;
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
+  for (std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); i < n_lvl; i += stride) {
+    const std::int32_t p = lvl_begin + i;
+    if (ptype[p] == deleted_type) {
+      continue;
+    }
+    const enzo::Real vy_v = (ndim > 1 && vy != nullptr) ? vy[p] : enzo::Real(0.0);
+    const enzo::Real vz_v = (ndim > 2 && vz != nullptr) ? vz[p] : enzo::Real(0.0);
+    const enzo::Real v =
+        enzo::cfl::eval_particle_cfl_dt(vx[p], vy_v, vz_v, ndim, dc0, dc1, dc2, tiny_v);
+    if (v < best) {
+      best = v;
+    }
+  }
+  const enzo::Real blk_min = enzo::cfl::graph_detail::block_reduce_min_256(best, smem);
+  if (ENZO_GRAPH_LID_X() == 0 && blk_min < huge_v) {
+    enzo::cfl::graph_detail::atomic_min_positive_real(&d_st->dt_min_scratch,
+                                                      blk_min * d_st->part_cfl_safety);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_grav_pot_grad_ind(
+    ENZO_GRAPH_CPTR(enzo::accel::GravPotAccelGridDesc) d_pg,
+    ENZO_GRAPH_CPTR(std::int32_t) d_pt, ENZO_GRAPH_CPTR(enzo::graph::HfLeafLiveState) d_st,
+    std::int32_t n_pg, std::int32_t pt_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= pt_tiles) {
+    return;
+  }
+  const std::int32_t gidx = enzo::sbc::graph_detail::find_sub_idx(d_pt, n_pg, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_pt[gidx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::accel::grav_pot_grad_item(d_pg, gidx, idx, d_st->a_half);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_part_adv_uniform_ind(
+    ENZO_GRAPH_PTR(enzo::Coord) px, ENZO_GRAPH_PTR(enzo::Coord) py, ENZO_GRAPH_PTR(enzo::Coord) pz,
+    ENZO_GRAPH_PTR(enzo::Real) vx, ENZO_GRAPH_PTR(enzo::Real) vy, ENZO_GRAPH_PTR(enzo::Real) vz,
+    ENZO_GRAPH_CPTR(enzo::Real) ax, ENZO_GRAPH_CPTR(enzo::Real) ay, ENZO_GRAPH_CPTR(enzo::Real) az,
+    ENZO_GRAPH_CPTR(int) ptype, ENZO_GRAPH_CPTR(enzo::graph::HfLeafLiveState) d_st,
+    std::int32_t lvl_begin, std::int32_t n_lvl, std::int32_t ndim, std::int32_t deleted_type,
+    std::int32_t has_acc, std::int32_t comov) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (i >= n_lvl) {
+    return;
+  }
+  const int p = static_cast<int>(lvl_begin + i);
+  if (ptype[p] == deleted_type) {
+    return;
+  }
+  enzo::part_dev::advance_particle_kdk_nd(px, py, pz, vx, vy, vz, ax, ay, az, p, ndim,
+                                          has_acc != 0, comov != 0, d_st->part_half_dt,
+                                          d_st->part_pos_coef, d_st->part_c1, d_st->part_c2);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_star_filter_batch_ind(
+    ENZO_GRAPH_CPTR(enzo::part_dev::StarFilterTilePOD) d_tiles, std::int32_t ntiles,
+    ENZO_GRAPH_CPTR(enzo::part_dev::StarCandidateBatchGridPOD) d_grids,
+    ENZO_GRAPH_CPTR(enzo::part_dev::SubgridBoxPOD) d_subs, ENZO_GRAPH_PTR(std::uint8_t) d_flags,
+    ENZO_GRAPH_CPTR(enzo::graph::HfLeafLiveState) d_st) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles) {
+    return;
+  }
+  const enzo::part_dev::StarFilterTilePOD t = d_tiles[tile_id];
+  const std::int32_t c =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::part_dev::sf_eval_batch_filter_cell(d_grids, d_subs, d_flags, t.item_idx, c,
+                                            d_st->star_rho_thresh, d_st->star_check_div);
 }
 #endif
 

@@ -47,6 +47,7 @@
 #include "EnzoScratchPool.h"
 #include "graph/CflDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "particles/RankParticleKernels.h"
@@ -58,6 +59,41 @@
 int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 
 namespace {
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+struct CflLevelCache {
+  bool valid = false;
+  int dev = -1;
+  int level = -1;
+  int num_grids = 0;
+  int ref_nbf = 0;
+  bool full_grid = false;
+  bool check_accel = false;
+  std::uint64_t cache_gen = 0;
+  const grid *first_local = nullptr;
+  std::uint64_t first_local_id = 0;
+  std::uint64_t last_use = 0;
+  void *d_slab = nullptr;
+  std::size_t slab_bytes = 0;
+  const enzo::cfl::CflGridDesc *d_descs = nullptr;
+  const std::int32_t *d_toffs = nullptr;
+  std::size_t n_descs = 0;
+  std::int32_t total_tiles = 0;
+  int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  std::vector<grid *> grids;
+  std::vector<std::uint64_t> grid_ids;
+  std::vector<int> dims;
+  std::vector<FLOAT> cell_widths;
+  std::vector<std::size_t> baryon_strides;
+  std::vector<const Real *> d_bars;
+  std::vector<const Real *> d_accs;
+  std::vector<int> eff_ghosts;
+};
+constexpr int kCflCacheSlots = 32;
+static CflLevelCache s_cfl_cache[kCflCacheSlots];
+static std::uint64_t s_cfl_lru = 0;
+static bool s_cfl_evictor_registered = false;
+#endif
 
 // Vectorized max-abs reduction over a contiguous Real array (for gravity/rad-pressure
 // acceleration and particle-velocity CFL bounds without per-cell sqrt/divide).
@@ -1624,38 +1660,6 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                                                          count_cfl_cells, huge_v, eval_cfl_cell);
       };
 
-      struct CflLevelCache {
-        bool valid = false;
-        int dev = -1;
-        int level = -1;
-        int num_grids = 0;
-        int ref_nbf = 0;
-        bool full_grid = false;
-        bool check_accel = false;
-        std::uint64_t cache_gen = 0;
-        const grid *first_local = nullptr;
-        std::uint64_t first_local_id = 0;
-        std::uint64_t last_use = 0;
-        void *d_slab = nullptr;
-        std::size_t slab_bytes = 0;
-        const CflGridDesc *d_descs = nullptr;
-        const std::int32_t *d_toffs = nullptr;
-        std::size_t n_descs = 0;
-        std::int32_t total_tiles = 0;
-        int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-        std::vector<grid *> grids;
-        std::vector<std::uint64_t> grid_ids;
-        std::vector<int> dims;
-        std::vector<FLOAT> cell_widths;
-        std::vector<std::size_t> baryon_strides;
-        std::vector<const Real *> d_bars;
-        std::vector<const Real *> d_accs;
-        std::vector<int> eff_ghosts;
-      };
-      constexpr int kCflCacheSlots = 32;
-      static CflLevelCache s_cfl_cache[kCflCacheSlots];
-      static std::uint64_t s_cfl_lru = 0;
-      static bool s_cfl_evictor_registered = false;
       if (!s_cfl_evictor_registered) {
         s_cfl_evictor_registered = true;
         enzo::device_pool::register_vram_cache_evictor([]() noexcept {
@@ -1693,7 +1697,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       int evict = 0;
       for (int si = 0; si < active_slots; ++si) {
         const CflLevelCache &cand = s_cfl_cache[si];
-        if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+        if (!cand.valid ||
+            cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
           evict = si;
           oldest = 0;
         } else if (cand.last_use < oldest) {
@@ -2279,3 +2284,42 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 
   return dtMin;
 }
+
+namespace enzo::graph {
+
+bool get_cached_cfl_level(int level, int num_grids, const grid *first_local,
+                          CflCacheSnap &out) noexcept {
+  out = CflCacheSnap{};
+#if !defined(_OPENMP) || !defined(ENZO_OMP_OFFLOAD) || !defined(ENZO_GPU_GRAPHS)
+  (void)level;
+  (void)num_grids;
+  (void)first_local;
+  return false;
+#else
+  if (level < 0 || num_grids <= 0 || first_local == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t fl_id = first_local->GetGridInstanceID();
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kCflCacheSlots);
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &c = s_cfl_cache[si];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.level == level &&
+        c.num_grids == num_grids && c.first_local == first_local && c.first_local_id == fl_id &&
+        c.d_slab != nullptr) {
+      out.valid = true;
+      out.d_descs = c.d_descs;
+      out.d_toffs = c.d_toffs;
+      out.n_descs = static_cast<std::int32_t>(c.n_descs);
+      out.total_tiles = c.total_tiles;
+      out.full_grid = c.full_grid;
+      out.check_accel = c.check_accel;
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

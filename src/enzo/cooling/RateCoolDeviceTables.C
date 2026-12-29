@@ -33,6 +33,7 @@
 #include "cooling/RateCoolKernels.h"
 #include "global_data.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/GpuGraphBackend.h"
 namespace enzo::graph::blobs {
 extern const unsigned char enzo_cool_blob[];
@@ -2199,3 +2200,15 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
 }
 
 }  // namespace enzo::cooling
+
+#if defined(ENZO_GPU_GRAPHS)
+namespace enzo::graph {
+
+const enzo::cooling::RateCoolTableView *get_cached_rate_cool_device_tv() noexcept {
+  auto &c = enzo::cooling::table_cache();
+  std::lock_guard<std::mutex> lk(c.mtx);
+  return c.valid ? c.d_tv_dev : nullptr;
+}
+
+}  // namespace enzo::graph
+#endif

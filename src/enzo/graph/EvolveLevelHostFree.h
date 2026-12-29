@@ -31,9 +31,13 @@
 #define ENZO_GRAPH_EVOLVE_LEVEL_HOST_FREE_H_
 
 #include <cstdint>
+#include <vector>
 
 struct TopGridData;
 struct LevelHierarchyEntry;
+struct HierarchyEntry;
+struct SiblingGridList;
+class ExternalBoundary;
 
 namespace enzo::graph {
 
@@ -49,6 +53,13 @@ inline constexpr std::uint32_t kHfBlockNonPpmHydro = 1u << 6;
 inline constexpr std::uint32_t kHfBlockBoundarySync = 1u << 7;
 inline constexpr std::uint32_t kHfBlockBackend = 1u << 8;
 
+enum class HfLeafBurstOutcome : int {
+  kNotEligible = 0,
+  kCompleted = 1,
+  kBailoutContinueHost = 2,
+  kStarMidStepHandled = 3,
+};
+
 struct HostFreeEvalSummary {
   bool evaluated = false;
   int mode = 0;
@@ -61,6 +72,12 @@ struct HostFreeEvalSummary {
   std::uint64_t subtrees_completed = 0;
   std::uint64_t subtrees_bailed = 0;
   std::uint64_t subcycles_gpu = 0;
+  std::uint64_t subcycles_total_all = 0;
+  std::uint64_t leaf_burst_launches = 0;
+  std::uint64_t leaf_rt_bailouts = 0;
+  std::uint64_t leaf_star_bailouts = 0;
+  std::uint64_t leaf_rej[12] = {};
+  std::uint32_t star_rej_mask = 0u;
   std::uint32_t last_bailout_mask = 0u;
 };
 
@@ -76,6 +93,21 @@ void evaluate_host_free_subtree_controller(LevelHierarchyEntry *LevelArray[],
 // fallback to standard host `EvolveLevel` execution.
 bool try_evolve_level_host_free(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                                 Real dtLevelAbove);
+
+// Attempts to execute remaining full-physics leaf-level (`level == l_max`, single-rank)
+// subcycles inside a single device-driven Tier A CUDA WHILE command graph, reusing
+// already-warmed per-level VRAM descriptor caches for CFL, PDF, MG, Gravity, SAB,
+// PPM, Particles, RateCool, StarFilter, Comoving, SBC, and FluxAdd.
+// Handles clean RT bailout (returns `kBailoutContinueHost` after syncing completed
+// subcycles) and mid-step StarFilter candidate bailout (`kStarMidStepHandled`).
+HfLeafBurstOutcome try_evolve_leaf_level_full_physics_host_free(
+    TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grids[],
+    const std::vector<int> &hydro_order, int NumberOfGrids, SiblingGridList SiblingList[],
+    int level, Real dtLevelAbove, ExternalBoundary *Exterior, Real *dtThisLevelSoFar,
+    Real *dtThisLevel, int &cycle_io, int &output_now_io);
+
+// Tracks total executed host subcycles across all levels for `[OMP_GPU_GRAPH_HF]` reporting.
+void record_host_subcycle_executed(int level) noexcept;
 
 // Releases the cached host-free subtree engine epoch & GPU workspaces.
 void invalidate_host_free_subtree_cache() noexcept;

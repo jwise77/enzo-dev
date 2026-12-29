@@ -25,6 +25,7 @@
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 
@@ -791,7 +792,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const DepPartLevelCache &cand = g_dep_part_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -3369,3 +3371,54 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
 }
 
 }  // namespace enzo::particles
+
+namespace enzo::graph {
+
+bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
+                               DepPartCacheSnap &out) noexcept {
+  out = DepPartCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  (void)level;
+  (void)num_grids;
+  (void)first_grid;
+  return false;
+#else
+  if (level < 0 || num_grids <= 0 || first_grid == nullptr) {
+    return false;
+  }
+  auto &store = enzo::particles::RankParticleStore::instance();
+  if (!store.is_initialized()) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t fg_id = first_grid->GetGridInstanceID();
+  const std::uint64_t h_ep = GetHierarchySiblingEpoch();
+  const std::uint64_t l_ep = store.grid_layout_epoch();
+  const int active_slots =
+      enzo::device_pool::vram_cache_max_slots(enzo::particles::kDepPartCacheSlots);
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &c = enzo::particles::g_dep_part_cache[si];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.level == level &&
+        c.start_grid == 0 && c.end_grid == num_grids && c.first_grid == first_grid &&
+        c.first_grid_id == fg_id && c.hier_epoch == h_ep && c.layout_epoch == l_ep) {
+      const int p_beg = enzo::particles::RankParticleKernelsAccess::level_begin(store, level);
+      const int p_end = store.num_particles();
+      out.valid = true;
+      out.d_zd = c.d_zd;
+      out.d_ztoffs = c.d_ztoffs;
+      out.n_zero_descs = c.n_zero_descs;
+      out.zero_total_tiles = c.zero_total_tiles;
+      out.d_sd = static_cast<enzo::part_dev::DepSourceGridDescPOD *>(c.d_sd_slab);
+      out.g_first = c.g_first;
+      out.num_src_grids = std::max(0, c.g_total - c.g_first);
+      out.p_begin = p_beg;
+      out.n_dep_particles = std::max(0, p_end - p_beg);
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

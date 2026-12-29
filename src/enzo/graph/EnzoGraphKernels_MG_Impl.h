@@ -134,6 +134,9 @@ template <bool AllowWavefront>
   }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
   const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
+  if (eff_it >= d_ctrl->num_pot_iters) {
+    return;
+  }
   const std::int32_t lid = ENZO_GRAPH_LID_X();
   const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
   const int p =
@@ -175,6 +178,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(
 ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
     ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t is_while_pass) {
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
+  if (is_while_pass != 0 && d_ctrl != nullptr &&
+      d_ctrl->any_shell_changed[1] >= d_ctrl->num_pot_iters) {
+    return;
+  }
   if (is_while_pass != 0 && d_bind->skip_final_shell_copy != 0 && d_ctrl != nullptr &&
       d_ctrl->any_shell_changed[1] + 1 >= d_ctrl->num_pot_iters) {
     return;
@@ -198,6 +205,23 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
       }
     }
   }
+}
+
+// Non-RDC 1-thread Schwarz iteration advancer for unrolled host-free MG loops
+// (avoids depth-3 nested WHILE while early-exiting converged iterations in 1 check).
+ENZO_GRAPH_GLOBAL void enzo_mg_step_iter_ind(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
+  if (d_ctrl == nullptr || d_ctrl->any_shell_changed[1] >= d_ctrl->num_pot_iters) {
+    return;
+  }
+  const int next_it = d_ctrl->any_shell_changed[1] + 1;
+  d_ctrl->any_shell_changed[1] =
+      (d_ctrl->any_shell_changed[0] != 0) ? next_it : d_ctrl->num_pot_iters;
+  d_ctrl->any_shell_changed[0] = 0;
 }
 
 #if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040) && !defined(ENZO_GPU_GRAPH_NO_RDC)

@@ -40,6 +40,7 @@
 #include "EnzoScratchPool.h"
 #include "graph/SbcDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "mpi/EnzoMpiNodeShmP2P.h"
@@ -4842,3 +4843,51 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 }
 
 }  // namespace enzo::amr
+
+namespace enzo::graph {
+
+bool get_cached_sbc_parent_level(int level, int num_grids, const grid *first_child,
+                                 bool accel_target, SbcParentCacheSnap &out) noexcept {
+  out = SbcParentCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  (void)level;
+  (void)num_grids;
+  (void)first_child;
+  (void)accel_target;
+  return false;
+#else
+  if (level <= 0 || num_grids <= 0 || first_child == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t par_gen = enzo::device_pool::level_epoch_cache_generation(level - 1);
+  const std::uint64_t fc_id = first_child->GetGridInstanceID();
+  const enzo::amr::BoundaryFieldTarget tgt = accel_target
+                                                 ? enzo::amr::BoundaryFieldTarget::Acceleration
+                                                 : enzo::amr::BoundaryFieldTarget::Baryons;
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kSbcParentCacheSlots);
+  for (int k = 0; k < active_slots; ++k) {
+    const auto &c = g_sbc_parent_cache[k];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.parent_cache_gen == par_gen &&
+        c.target == tgt && c.count == num_grids && !c.children.empty() &&
+        c.children[0] == first_child && c.child_ids[0] == fc_id && c.d_meta != nullptr) {
+      out.valid = true;
+      out.d_subs = c.d_subs;
+      out.d_metas = c.d_metas;
+      out.d_toffs = c.d_toffs;
+      out.d_toffs_f = c.d_toffs_f;
+      out.d_err = c.d_err;
+      out.d_ov_coefs = c.d_ov_coefs;
+      out.count = c.count;
+      out.any_de = c.any_de;
+      out.ntiles_f = c.ntiles_f;
+      out.ntiles_de = c.ntiles_de;
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

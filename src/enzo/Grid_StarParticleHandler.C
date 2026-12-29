@@ -28,6 +28,7 @@
 #include "EnzoDevicePool.h"
 #include "LevelAdjacencyCache.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "star/StarFeedbackKernels.h"
@@ -2844,7 +2845,15 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const StarFilterLevelCache &cand = g_star_filter_cache[si];
-      if (!cand.valid || cand.lvl_gen != lvl_gen || cand.child_gen != child_gen) {
+      const std::uint64_t c_lg =
+          (cand.valid && cand.level >= 0)
+              ? enzo::device_pool::level_epoch_cache_generation(cand.level)
+              : 0u;
+      const std::uint64_t c_cg =
+          (cand.valid && cand.level >= 0 && cand.level + 1 < MAX_DEPTH_OF_HIERARCHY)
+              ? enzo::device_pool::level_epoch_cache_generation(cand.level + 1)
+              : 0u;
+      if (!cand.valid || cand.lvl_gen != c_lg || cand.child_gen != c_cg) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -3162,3 +3171,50 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   }
   return true;
 }
+
+namespace enzo::graph {
+
+bool get_cached_star_filter_level(int level, int num_grids, const grid *first_grid,
+                                  StarFilterCacheSnap &out) noexcept {
+  out = StarFilterCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  (void)level;
+  (void)num_grids;
+  (void)first_grid;
+  return false;
+#else
+  if (level < 0 || num_grids <= 0 || first_grid == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t lvl_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t child_gen =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY)
+          ? enzo::device_pool::level_epoch_cache_generation(level + 1)
+          : 0u;
+  const std::uint64_t lvl_sib_ep = GetLevelSiblingEpoch(level);
+  const std::uint64_t child_sib_ep =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
+  const std::uint64_t fg_id = first_grid->GetGridInstanceID();
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kStarFilterCacheSlots);
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &c = g_star_filter_cache[si];
+    if (c.valid && c.dev == dev && c.level == level && c.num_grids == num_grids &&
+        c.lvl_gen == lvl_gen && c.child_gen == child_gen && c.lvl_sib_ep == lvl_sib_ep &&
+        c.child_sib_ep == child_sib_ep && c.first_grid == first_grid &&
+        c.first_grid_id == fg_id && c.d_slab != nullptr) {
+      out.valid = true;
+      out.d_grids = reinterpret_cast<const enzo::part_dev::StarCandidateBatchGridPOD *>(c.d_grids);
+      out.d_tiles = reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(c.d_tiles);
+      out.d_subs = reinterpret_cast<const enzo::part_dev::SubgridBoxPOD *>(c.d_subs);
+      out.d_flags = c.d_flags;
+      out.ntiles = static_cast<std::int32_t>(c.ntiles);
+      out.nb = static_cast<std::int32_t>(c.h_grids.size());
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

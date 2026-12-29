@@ -435,7 +435,8 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const OldCopyLevelCache &cand = s_old_copy_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {

@@ -838,6 +838,89 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_unif_ind(
   }
 }
 
+// Predicated indirect Stage 3b/4 fallback & clear kernels for depth-2 host-free
+// burst graphs (no depth-3 CUDA IF node needed; skips in 1 load when fb_flag == 0).
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage3b_fallback_pred_ind(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGraphLiveBind) d_bind, std::int32_t step) {
+  const enzo::ppm::PpmStepControl *d_ctrl = d_bind->d_ctrl;
+  if (d_ctrl == nullptr || d_ctrl->fb_flag == 0) {
+    return;
+  }
+  const std::int32_t dir = d_bind->step_dir[step];
+  const std::int32_t nt = d_bind->n_iface_128[step];
+  if (dir < 0 || nt <= 0) {
+    return;
+  }
+  const auto *d_descs = d_bind->d_descs;
+  const std::int32_t *d_toffs = d_bind->d_iface_128[step];
+  const Real *d_cw = d_bind->d_cw;
+  Real *d_ws = d_bind->d_ws;
+  const enzo::ppm::PpmSweepParams *d_bsp = d_bind->d_base_sp;
+  const std::int32_t ng = d_bind->ng;
+  const std::size_t tc = static_cast<std::size_t>(d_bind->total_cells);
+  const std::int32_t p0 = d_bind->step_prune0[step];
+  const std::int32_t p1 = d_bind->step_prune1[step];
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t bid = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()); bid < nt; bid += gdim) {
+    std::int32_t g = 0;
+    std::int32_t elem = 0;
+    enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, lid, 128, g, elem);
+    enzo::ppm::ppm_body_stage3b_fallback_elem(d_descs[g], *d_bsp, d_cw, d_ws, tc, dir, p0, p1,
+                                              d_ctrl, elem);
+  }
+}
+
+ENZO_PPM_LAUNCH_BOUNDS(256, 3)
+ENZO_GRAPH_GLOBAL void enzo_ppm_stage4_unif_fb_pred_ind(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGraphLiveBind) d_bind, std::int32_t step) {
+  const enzo::ppm::PpmStepControl *d_ctrl = d_bind->d_ctrl;
+  if (d_ctrl == nullptr || d_ctrl->fb_flag == 0) {
+    return;
+  }
+  const std::int32_t dir = d_bind->step_dir[step];
+  const std::int32_t nt = d_bind->n_iface_256[step];
+  const std::int32_t nchunk = d_bind->max_ncolors;
+  if (dir < 0 || nt <= 0 || nchunk <= 0) {
+    return;
+  }
+  const auto *d_descs = d_bind->d_descs;
+  const std::int32_t *d_toffs = d_bind->d_iface_256[step];
+  const Real *d_cw = d_bind->d_cw;
+  const int *d_colnum = d_bind->d_colnum;
+  const Real *d_ws = d_bind->d_ws;
+  Real *d_col_f = d_bind->d_col_ws;
+  const enzo::ppm::PpmSweepParams *d_bsp = d_bind->d_base_sp;
+  const std::int32_t ng = d_bind->ng;
+  const std::size_t tc = static_cast<std::size_t>(d_bind->total_cells);
+  const std::int32_t p0 = d_bind->step_prune0[step];
+  const std::int32_t p1 = d_bind->step_prune1[step];
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t bid = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()); bid < nt; bid += gdim) {
+    std::int32_t g = 0;
+    std::int32_t elem = 0;
+    enzo::ppm::graph_detail::decode_tile_item(d_toffs, ng, bid, lid, 256, g, elem);
+    enzo::ppm::ppm_body_stage4_unif_elem<false>(d_descs[g], *d_bsp, d_cw, d_colnum, d_ws, d_col_f,
+                                                tc, dir, p0, p1, 0, nchunk, d_ctrl, elem);
+  }
+}
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_clear_fb_flag_ind(
+    ENZO_GRAPH_CPTR(enzo::ppm::PpmGraphLiveBind) d_bind) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  enzo::ppm::PpmStepControl *const d_ctrl = d_bind->d_ctrl;
+  if (d_ctrl != nullptr && d_ctrl->fb_flag != 0) {
+    d_ctrl->fb_used = 1;
+    if (d_ctrl->d_fb_used_ext != nullptr) {
+      *d_ctrl->d_fb_used_ext = 1;
+    }
+    d_ctrl->fb_flag = 0;
+  }
+}
+
 ENZO_PPM_LAUNCH_BOUNDS(128, 6)
 ENZO_GRAPH_GLOBAL void enzo_ppm_stage5_ind(
     ENZO_GRAPH_CPTR(enzo::ppm::PpmGraphLiveBind) d_bind, std::int32_t step) {

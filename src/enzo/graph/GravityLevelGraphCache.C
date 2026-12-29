@@ -30,7 +30,9 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "LevelAdjacencyCache.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/MgDeviceKernels.h"
 
 namespace enzo::graph {
@@ -1819,6 +1821,54 @@ bool try_launch_mg_persistent_schwarz_direct(enzo::grav::MGPersistentCtrl *d_ctr
     return false;
   }
   ++mg_cache_stats().direct_launches;
+  return true;
+#endif
+}
+
+bool get_cached_mg_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                         [[maybe_unused]] std::uint64_t level_epoch, MgCacheSnap &out) noexcept {
+  out = MgCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
+  return false;
+#else
+  if (!g_mg_cache_alive.load(std::memory_order_acquire) || level < 0 || num_grids <= 0) {
+    return false;
+  }
+  const std::uint64_t cur_ep = level_epoch;
+  std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  auto &st = mg_cache_state();
+  MgGraphCacheEntry *best = nullptr;
+  for (auto &ep : st.entries) {
+    if (ep && ep->key.level == level && ep->key.level_epoch == cur_ep &&
+        ep->key.num_patches == num_grids && ep->d_ctrl != nullptr && ep->d_slab != nullptr) {
+      if (best == nullptr || ep->last_used_tick > best->last_used_tick) {
+        best = ep.get();
+      }
+    }
+  }
+  if (best == nullptr) {
+    return false;
+  }
+  out.valid = true;
+  out.d_ctrl = best->d_ctrl;
+  out.d_pot_dests = best->d_pot_dests;
+  out.d_pot_overlaps = best->d_pot_overlaps;
+  out.d_shell_tiles = best->d_shell_tiles;
+  out.d_dest_to_patch = best->d_dest_to_patch;
+  out.num_patches = best->key.num_patches;
+  out.num_light = best->num_light;
+  out.num_light_shell = best->num_light_shell;
+  out.num_shell_tiles = best->num_shell_tiles;
+  out.outer_launches = best->outer_launches;
+  out.max_patch_size = best->max_patch_size;
+  out.has_pot_shell = best->has_pot_shell;
+  out.has_rhs_scales = best->has_rhs_scales;
+  out.skip_final_shell_copy = best->skip_final_shell_copy;
+  if (best->has_rhs_scales && !best->sl_rhs_c.empty()) {
+    out.d_rhs_c = best->meta_pack.device_ptr(best->sl_rhs_c);
+    const Real *h_rc = best->meta_pack.host_ptr(best->sl_rhs_c);
+    out.rhs_c_last.assign(h_rc, h_rc + best->key.num_patches);
+  }
   return true;
 #endif
 }

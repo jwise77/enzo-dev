@@ -39,6 +39,7 @@
 #include "TopGridData.h"
 #include "BrickBatch.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "mpi/EnzoMpi.h"
@@ -1013,7 +1014,8 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const SiblingHaloLocalCache &cand = g_sib_halo_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -2852,3 +2854,45 @@ int ExchangeLevelDenseOutputSlopes(HierarchyEntry *Grids[], int NumberOfGrids,
 }
 
 }  // namespace enzo::amr
+
+namespace enzo::graph {
+
+bool get_cached_sib_halo_level(int level, int num_grids, const grid *first_grid,
+                               bool accel_target, SibHaloCacheSnap &out) noexcept {
+  out = SibHaloCacheSnap{};
+#if !defined(_OPENMP) || !defined(ENZO_OMP_OFFLOAD) || !defined(ENZO_GPU_GRAPHS)
+  (void)level;
+  (void)num_grids;
+  (void)first_grid;
+  (void)accel_target;
+  return false;
+#else
+  if (level < 0 || num_grids <= 0 || first_grid == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t cur_sib_ep = GetLevelSiblingEpoch(level);
+  const std::uint64_t fg_id = first_grid->GetGridInstanceID();
+  const enzo::amr::BoundaryFieldTarget tgt = accel_target
+                                                 ? enzo::amr::BoundaryFieldTarget::Acceleration
+                                                 : enzo::amr::BoundaryFieldTarget::Baryons;
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(enzo::amr::kSibHaloCacheSlots);
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &c = enzo::amr::g_sib_halo_cache[si];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.sib_epoch == cur_sib_ep &&
+        c.level == level && c.ngrids == num_grids && c.target == tgt &&
+        c.first_grid == first_grid && c.first_grid_id == fg_id) {
+      out.valid = true;
+      out.d_blocks = c.d_blocks;
+      out.d_toffs = c.d_toffs;
+      out.nblk = static_cast<std::int32_t>(c.nblk);
+      out.total_tiles = c.total_tiles;
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

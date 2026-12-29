@@ -540,6 +540,7 @@ class grid {
 
   FLOAT ReturnTime() { return Time; };
   FLOAT ReturnOldTime() { return OldTime; };
+  void SetOldTime(FLOAT NewOldTime) noexcept { OldTime = NewOldTime; };
   Real ReturnTimeStep() { return dtFixed; };
   // Get the volume of one cell on this grid
   Real GetVCell() { return CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0]; };
@@ -634,6 +635,7 @@ class grid {
 
   /* Baryons: return pointer to the BoundaryFluxes of this grid */
 
+  fluxes *ReturnBoundaryFluxesPtr() const noexcept { return BoundaryFluxes; };
   int ReturnFluxDims(fluxes &f, int RefinementFactors[]);
 
   /* Baryons: prepare and clear the accumulated boundary fluxes for this grid.

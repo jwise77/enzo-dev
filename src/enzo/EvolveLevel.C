@@ -453,6 +453,28 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
+    if (CheckpointRestart == FALSE && level > 0 && LevelArray[level + 1] == NULL &&
+        dtThisLevelSoFar[level] < dtLevelAbove) {
+      const enzo::graph::HfLeafBurstOutcome hf_rc =
+          enzo::graph::try_evolve_leaf_level_full_physics_host_free(
+              MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, SiblingList, level,
+              dtLevelAbove, Exterior, &dtThisLevelSoFar[level], &dtThisLevel[level], cycle,
+              OutputNow);
+      if (hf_rc == enzo::graph::HfLeafBurstOutcome::kCompleted) {
+        break;
+      }
+      if (hf_rc == enzo::graph::HfLeafBurstOutcome::kStarMidStepHandled) {
+        if (OutputNow) {
+          OutputFromEvolveLevel(LevelArray, MetaData, level, Exterior, OutputNow
+#ifdef TRANSFER
+                                ,
+                                ImplicitSolver
+#endif
+          );
+        }
+        continue;
+      }
+    }
     enzo::device_pool::ScopedDeferredGpuErrorWindow deferred_err_window;
     const double root_win_t0 = (level == 0) ? ReturnWallTime() : 0.0;
     const bool diag_on = enzo::lb5diag::enabled();
@@ -1386,6 +1408,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     enzo::device_pool::flush_deferred_gpu_error_checks();
 
     cycle++;
+    enzo::graph::record_host_subcycle_executed(level);
     LevelCycleCount[level]++;
     LevelSubCycleCount[level]++;
     if ((MetaData->StaticHierarchy == 0) && (level < MaximumRefinementLevel)) {

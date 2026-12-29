@@ -34,6 +34,7 @@
 #include "EnzoTarget.h"
 #include "graph/PdfDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "LevelAdjacencyCache.h"
@@ -1174,7 +1175,8 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const Pgm1LevelCache &cand = g_pgm1_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -1627,7 +1629,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     const bool comov_b = (ComovingCoordinates != 0);
     for (int si = 0; si < active_slots; ++si) {
       const Pgm2aLevelCache &cand = g_pgm2a_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.gen_lvl)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -2571,7 +2574,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const Pgm2bLevelCache &cand = g_pgm2b_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -2958,7 +2962,8 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const ComfLevelCache &cand = g_comf_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -3326,3 +3331,113 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
 #endif
   return true;
 }
+
+namespace enzo::graph {
+
+bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
+                           PdfCachesSnap &out) noexcept {
+  out = PdfCachesSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  (void)level;
+  (void)num_grids;
+  (void)first_grid;
+  return false;
+#else
+  if (level <= 0 || num_grids <= 0 || first_grid == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const int gen_lvl_2a = (level >= MaximumRefinementLevel) ? level : (MAX_DEPTH_OF_HIERARCHY - 1);
+  const std::uint64_t gen_2a = enzo::device_pool::level_epoch_cache_generation(gen_lvl_2a);
+  const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(level);
+  const std::uint64_t sib_ep = GetLevelSiblingEpoch(level);
+  const std::uint64_t fg_id = first_grid->GetGridInstanceID();
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
+
+  const Pgm1LevelCache *c1 = nullptr;
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &cand = g_pgm1_cache[si];
+    if (cand.valid && cand.dev == dev && cand.level == level && cand.cache_gen == cur_gen &&
+        cand.ng == num_grids && cand.first_grid == first_grid && cand.first_grid_id == fg_id) {
+      c1 = &cand;
+      break;
+    }
+  }
+  if (c1 == nullptr) {
+    return false;
+  }
+  const Pgm2aLevelCache *c2a = nullptr;
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &cand = g_pgm2a_cache[si];
+    if (cand.valid && cand.dev == dev && cand.level == level && cand.gen_lvl == gen_lvl_2a &&
+        cand.cache_gen == gen_2a && cand.sib_epoch == topo_ep && cand.ng == num_grids &&
+        cand.first_grid == first_grid && cand.first_grid_id == fg_id) {
+      c2a = &cand;
+      break;
+    }
+  }
+  if (c2a == nullptr) {
+    return false;
+  }
+  const Pgm2bLevelCache *c2b = nullptr;
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &cand = g_pgm2b_cache[si];
+    if (cand.valid && cand.dev == dev && cand.level == level && cand.cache_gen == cur_gen &&
+        cand.ng == num_grids && cand.first_grid == first_grid && cand.first_grid_id == fg_id) {
+      c2b = &cand;
+      break;
+    }
+  }
+  if (c2b == nullptr) {
+    return false;
+  }
+  const ComfLevelCache *ccf = nullptr;
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &cand = g_comf_cache[si];
+    if (cand.valid && cand.dev == dev && cand.level == level && cand.cache_gen == cur_gen &&
+        cand.sib_epoch == sib_ep && cand.ng == num_grids && cand.first_grid == first_grid &&
+        cand.first_grid_id == fg_id) {
+      ccf = &cand;
+      break;
+    }
+  }
+  if (ccf == nullptr) {
+    return false;
+  }
+
+  out.valid = true;
+  out.d_pgm1_descs = c1->d_descs;
+  out.d_pgm1_toffs = c1->d_toffs;
+  out.n_pgm1 = c1->n_descs;
+  out.pgm1_tiles = c1->total_tiles;
+  out.run_bary = c2a->run_bary;
+  out.run_ovl = c2a->run_ovl;
+  out.run_comov = c2a->run_comov;
+  out.d_bd = c2a->d_bd;
+  out.d_bt = c2a->d_bt;
+  out.d_bx = c2a->d_bx;
+  out.n_bd = c2a->n_bd;
+  out.bt_tiles = c2a->bt_tiles;
+  out.d_ov = c2a->d_ov;
+  out.d_ot = c2a->d_ot;
+  out.n_ov = c2a->n_ov;
+  out.ot_tiles = c2a->ot_tiles;
+  out.d_cm = c2a->d_cm;
+  out.d_ct = c2a->d_ct;
+  out.n_cm = c2a->n_cm;
+  out.ct_tiles = c2a->ct_tiles;
+  out.avg_dens = c2a->avg_dens;
+  out.d_pgm2b_descs = c2b->d_descs;
+  out.d_pgm2b_toffs = c2b->d_toffs;
+  out.n_pgm2b = c2b->n_descs;
+  out.pgm2b_tiles = c2b->total_tiles;
+  out.d_comf_boxes = ccf->d_boxes;
+  out.d_comf_toffs = ccf->d_toffs;
+  out.n_comf = ccf->n_boxes;
+  out.comf_tiles = ccf->total_tiles;
+  return true;
+#endif
+}
+
+}  // namespace enzo::graph

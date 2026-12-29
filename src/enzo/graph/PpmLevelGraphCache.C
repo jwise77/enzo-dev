@@ -32,7 +32,9 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "LevelAdjacencyCache.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/PpmGraphRecorder.h"
 
 namespace enzo::graph {
@@ -1994,6 +1996,126 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     if (req.level >= 0 && req.level < kPpmGraphStatLevels) {
       ++ppm_cache_stats().lvl_fb[req.level];
     }
+  }
+  return true;
+#endif
+}
+
+bool get_cached_ppm_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                          [[maybe_unused]] std::uint64_t level_epoch, PpmCacheSnap &out) {
+  out = PpmCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (!g_ppm_cache_alive.load(std::memory_order_acquire) || level < 0 || num_grids <= 0) {
+    return false;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available()) {
+    return false;
+  }
+  const std::uint64_t cur_ep = level_epoch;
+  std::lock_guard<std::mutex> lock(ppm_cache_mutex());
+  auto &st = cache_state();
+  PpmGraphCacheEntry *best = nullptr;
+  for (auto &ep : st.entries) {
+    if (ep && !ep->uses_transient_ws && ep->key.level == level && ep->key.level_epoch == cur_ep &&
+        ep->key.ng == num_grids && ep->d_descs != nullptr && ep->d_ws != nullptr &&
+        shared_ppm_eligible(be, st.kernels, *ep)) {
+      if (best == nullptr || ep->last_used_tick > best->last_used_tick) {
+        best = ep.get();
+      }
+    }
+  }
+  if (best == nullptr) {
+    return false;
+  }
+  for (int ixyz = 0; ixyz < 3; ++ixyz) {
+    if (!ensure_perm_tiles(be, *best, ixyz)) {
+      return false;
+    }
+  }
+  const auto &bsp = best->key.base_sp;
+  const bool do_fb = (bsp.riemann_fallback != 0);
+  const bool can_prune = best->key.can_prune_transverse;
+  out.valid = true;
+  out.d_descs = best->d_descs;
+  out.d_offs = best->d_offs;
+  out.d_cw = best->d_cw;
+  out.d_colnum = best->d_colnum;
+  out.d_base_sp = best->d_base_sp;
+  out.d_ctrl = best->d_ctrl;
+  out.d_ws = best->d_ws;
+  out.d_col_ws = best->d_col_ws;
+  out.ng = best->key.ng;
+  out.total_cells = static_cast<std::uint64_t>(best->key.total_cells);
+  out.cw_count = static_cast<std::int32_t>(best->key.cw_count);
+  out.max_rank = best->key.max_rank;
+  out.max_ncolors = best->key.max_ncolors;
+  out.n_copy_old = best->n_copy_old;
+  out.n_copy_old_tiles = best->n_copy_old_tiles;
+  out.riemann_solver = bsp.riemann_solver;
+  out.dual_energy = (bsp.dual_energy == 1);
+  out.do_fb = do_fb;
+  out.uniform_level_dt = best->key.uniform_level_dt;
+  out.prob_type = bsp.problem_type;
+  out.self_grav = bsp.self_gravity;
+  for (int d = 0; d < 3; ++d) {
+    out.h_subfaces[d] = best->key.subfaces[d];
+    out.d_subface_offs[d] = best->d_subface_offs[d];
+    out.total_face_elems[d] = static_cast<std::uint64_t>(best->total_face_elems[d]);
+  }
+  for (int ixyz = 0; ixyz < 3; ++ixyz) {
+    const PpmPermTilePack &tp = best->perm_tiles[ixyz];
+    enzo::ppm::PpmGraphLiveBind b{};
+    b.d_descs = best->d_descs;
+    b.d_offs = best->d_offs;
+    b.d_cw = best->d_cw;
+    b.d_colnum = best->d_colnum;
+    b.d_ws = best->d_ws;
+    b.d_col_ws = best->d_col_ws;
+    b.d_base_sp = best->d_base_sp;
+    b.d_ctrl = best->d_ctrl;
+    b.d_err_ext = nullptr;
+    b.d_fb_used_ext = nullptr;
+    b.d_copy_old = best->d_copy_old;
+    b.d_copy_old_toffs = best->d_copy_old_toffs;
+    b.total_cells = static_cast<std::uint64_t>(best->key.total_cells);
+    b.dt_override = Real(0.0);
+    b.use_dt_override = 1;
+    b.ng = best->key.ng;
+    b.max_ncolors = best->key.max_ncolors;
+    b.n_copy_old = best->n_copy_old;
+    b.n_copy_old_tiles = best->n_copy_old_tiles;
+    b.prob_type = bsp.problem_type;
+    b.self_grav = bsp.self_gravity;
+    b.do_fb = do_fb ? 1 : 0;
+    for (int step = 0; step < 3; ++step) {
+      const int dir = (ixyz + step) % 3;
+      if (!best->key.any_active_dir[dir]) {
+        b.step_dir[step] = -1;
+        continue;
+      }
+      b.step_dir[step] = dir;
+      b.step_prune0[step] = (can_prune && step >= 1) ? ixyz : -1;
+      b.step_prune1[step] = (can_prune && step >= 2) ? ((ixyz + 1) % 3) : -1;
+      b.step_is_last_pruned[step] = (can_prune && step == 2) ? 1 : 0;
+      b.d_subfaces[step] = best->d_subfaces[dir];
+      b.d_subface_offs[step] = best->d_subface_offs[dir];
+      b.total_face_elems[step] = static_cast<std::uint64_t>(best->total_face_elems[dir]);
+      b.subface_counts[step] = static_cast<std::int32_t>(best->key.subfaces[dir].size());
+      b.d_pad1_256[step] = tp.pad1_256[step];
+      b.n_pad1_256[step] = tp.n_pad1_256[step];
+      b.d_iface_128[step] = tp.iface_128[step];
+      b.n_iface_128[step] = tp.n_iface_128[step];
+      b.d_iface_256[step] = tp.iface_256[step];
+      b.n_iface_256[step] = tp.n_iface_256[step];
+      b.d_s5_128[step] = tp.s5_128[step];
+      b.n_s5_128[step] = tp.n_s5_128[step];
+      b.d_s6_256[step] = tp.s6_256[step];
+      b.n_s6_256[step] = tp.n_s6_256[step];
+    }
+    out.perm_binds[ixyz] = b;
   }
   return true;
 #endif
