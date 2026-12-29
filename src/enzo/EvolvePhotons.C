@@ -34,6 +34,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoDebugFlag.h"
 #include "EnzoOpenMP.h"
+#include "EnzoDevicePool.h"
 #include "EnzoLevelPipeline.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -222,6 +223,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     std::vector<HierarchyEntry *> entries;
     std::uint64_t topo_ep = 0u;
     std::uint64_t lvl_store_ep = 0u;
+    std::uint64_t epoch_gen = 0u;
     LevelHierarchyEntry *head = nullptr;
     grid *head_grid = nullptr;
     std::uint64_t head_inst = 0u;
@@ -246,6 +248,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       if (lc.valid || !lc.entries.empty()) {
         lc.entries.clear();
         lc.valid = false;
+        lc.epoch_gen = 0u;
         lc.head = nullptr;
         lc.head_grid = nullptr;
         lc.head_inst = 0u;
@@ -262,14 +265,21 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(lvl);
     const std::uint64_t lvl_store_ep =
         pstore_rt_init ? (pstore_rt.level_layout_epoch(lvl) + 1u) : 0u;
+    const std::uint64_t epoch_gen = enzo::device_pool::level_epoch_cache_generation(lvl);
     const std::uint64_t head_inst =
         (head->GridData != nullptr) ? head->GridData->GetGridInstanceID() : 0u;
+    // Validate all non-dereferencing epochs (including per-level destruction generation)
+    // and head identity BEFORE dereferencing cached lc.witness_grid to prevent UAF after
+    // RebuildHierarchy destroys grids on level lvl.
+    const bool meta_ok =
+        (lvl_store_ep > 0u && lc.valid && lc.epoch_gen == epoch_gen && lc.topo_ep == topo_ep &&
+         lc.lvl_store_ep == lvl_store_ep && lc.head == head && lc.head_grid == head->GridData &&
+         lc.head_inst == head_inst);
     const bool witness_ok =
-        (lvl_store_ep > 0u && lc.valid && lc.witness_grid != nullptr &&
+        (meta_ok && lc.witness_grid != nullptr &&
          lc.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
          lc.witness_grid->GetGridInstanceID() == lc.witness_inst);
-    if (witness_ok && lc.topo_ep == topo_ep && lc.lvl_store_ep == lvl_store_ep &&
-        lc.head == head && lc.head_grid == head->GridData && lc.head_inst == head_inst) {
+    if (witness_ok) {
       nGrids[lvl] = static_cast<int>(lc.entries.size());
       Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
       continue;
@@ -290,6 +300,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
     lc.topo_ep = topo_ep;
     lc.lvl_store_ep = (w_grid != nullptr) ? lvl_store_ep : 0u;
+    lc.epoch_gen = epoch_gen;
     lc.head = head;
     lc.head_grid = head->GridData;
     lc.head_inst = head_inst;
