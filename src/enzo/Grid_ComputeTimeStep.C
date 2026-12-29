@@ -1896,12 +1896,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                   enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
                 }
                 void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-                if (enzo::target::unified_memory_compiled()) {
-                  std::memcpy(d_raw, spack.host_base(), sbytes);
-                } else {
-                  enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, level,
-                                                enzo::target::FieldGroupIndex::kCount);
-                }
+                spack.upload_to(d_raw, level, enzo::target::FieldGroupIndex::kCount);
                 auto *db = static_cast<char *>(d_raw);
                 c.valid = true;
                 c.dev = dev;

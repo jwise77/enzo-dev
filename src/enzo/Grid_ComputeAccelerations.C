@@ -312,7 +312,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       } else if (pending_graph_stream) {
         // Fallback or zero-particle early return: ensure pot_grad completed if not synced yet.
 #if defined(ENZO_GPU_GRAPHS)
-        if (!has_rp) {
+        if (!has_rp && !enzo::graph::async_pipeline_enabled()) {
           enzo::sbc::runtime::sync_direct_stream();
           pending_graph_stream = false;
         }
@@ -339,7 +339,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       }
     }
 #if defined(ENZO_GPU_GRAPHS)
-    if (pending_graph_stream) {
+    if (pending_graph_stream && !enzo::graph::async_pipeline_enabled()) {
       enzo::sbc::runtime::sync_direct_stream();
     }
 #endif
@@ -721,12 +721,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     }
     void *d_raw = (sbytes > 0) ? enzo::device_pool::alloc_device_slab(sbytes) : nullptr;
     if (d_raw != nullptr) {
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(d_raw, pack.host_base(), sbytes);
-      } else {
-        enzo::device_pool::memcpy_h2d(d_raw, pack.host_base(), sbytes, 0,
-                                      enzo::target::FieldGroupIndex::kCount);
-      }
+      pack.upload_to(d_raw, 0, enzo::target::FieldGroupIndex::kCount);
     }
     auto *db = static_cast<char *>(d_raw);
     c.valid = true;

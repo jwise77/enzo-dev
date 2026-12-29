@@ -1315,12 +1315,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
         enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
       }
       void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(d_raw, spack.host_base(), sbytes);
-      } else {
-        enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
-                                      enzo::target::FieldGroupIndex::kCount);
-      }
+      spack.upload_to(d_raw, 0, enzo::target::FieldGroupIndex::kCount);
       auto *db = static_cast<char *>(d_raw);
       c.valid = true;
       c.dev = dev;
@@ -2069,7 +2064,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
             static_cast<std::int32_t>(h_comov.size()), h_ctoffs.back(), avg_dens,
             /*do_sync=*/false);
       }
-      if (ok && enzo::sbc::runtime::sync_direct_stream()) {
+      if (ok &&
+          (enzo::graph::async_pipeline_enabled() || enzo::sbc::runtime::sync_direct_stream())) {
         return true;
       }
       enzo::sbc::runtime::sync_direct_stream();
@@ -2342,12 +2338,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
         enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
       }
       void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(d_raw, spack.host_base(), sbytes);
-      } else {
-        enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
-                                      enzo::target::FieldGroupIndex::kCount);
-      }
+      spack.upload_to(d_raw, 0, enzo::target::FieldGroupIndex::kCount);
       auto *db = static_cast<char *>(d_raw);
       c.valid = true;
       c.dev = dev;
@@ -2829,12 +2820,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
         spack.copy_in(s_boxes, h_boxes);
         spack.copy_in(s_toffs, h_toffs);
         void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-        if (enzo::target::unified_memory_compiled()) {
-          std::memcpy(d_raw, spack.host_base(), sbytes);
-        } else {
-          enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, 0,
-                                        enzo::target::FieldGroupIndex::kCount);
-        }
+        spack.upload_to(d_raw, 0, enzo::target::FieldGroupIndex::kCount);
         auto *db = static_cast<char *>(d_raw);
         c.d_slab = d_raw;
         c.slab_bytes = sbytes;

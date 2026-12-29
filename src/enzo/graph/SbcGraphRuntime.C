@@ -107,10 +107,6 @@ struct SbcRuntimeModule {
   enzo::device_pool::MappedDeviceErrorFlag ifv_err_flag{};
   void *d_reduce_buf = nullptr;
   std::size_t reduce_buf_bytes = 0;
-  void *h_acc_gd_buf = nullptr;
-  void *d_acc_gd_buf = nullptr;
-  std::size_t acc_gd_bytes = 0;
-  std::uint64_t acc_gd_busy_epoch = 0;
   bool ready = false;
   bool attempted = false;
 
@@ -174,15 +170,6 @@ struct SbcRuntimeModule {
         d_reduce_buf = nullptr;
         reduce_buf_bytes = 0;
       }
-      if (d_acc_gd_buf != nullptr) {
-        enzo::device_pool::free_device_slab(d_acc_gd_buf, acc_gd_bytes);
-        d_acc_gd_buf = nullptr;
-      }
-      if (h_acc_gd_buf != nullptr) {
-        enzo::device_pool::free_host_slab(h_acc_gd_buf, acc_gd_bytes);
-        h_acc_gd_buf = nullptr;
-      }
-      acc_gd_bytes = 0;
       if (mod) {
         backend->unload_module(mod);
         mod = enzo::graph::ModuleHandle{};
@@ -1690,44 +1677,19 @@ bool try_launch_part_acc_gather_direct(const enzo::part_dev::AccGatherGridDescPO
   }
   const std::size_t gd_bytes =
       static_cast<std::size_t>(num_lvl_grids) * sizeof(enzo::part_dev::AccGatherGridDescPOD);
-  if (gd_bytes > m.acc_gd_bytes) {
-    // Sync before replacing persistent descriptor buffer in case an async gather is in flight.
-    if (m.d_acc_gd_buf != nullptr) {
-      m.backend->sync();
-      enzo::device_pool::free_device_slab(m.d_acc_gd_buf, m.acc_gd_bytes);
-      m.d_acc_gd_buf = nullptr;
-    }
-    if (m.h_acc_gd_buf != nullptr) {
-      enzo::device_pool::free_host_slab(m.h_acc_gd_buf, m.acc_gd_bytes);
-      m.h_acc_gd_buf = nullptr;
-    }
-    const std::size_t alloc_bytes = (gd_bytes + 4095u) & ~std::size_t(4095u);
-    m.h_acc_gd_buf = enzo::device_pool::alloc_host_slab(alloc_bytes);
-    m.d_acc_gd_buf = enzo::device_pool::alloc_device_slab(alloc_bytes);
-    if (m.h_acc_gd_buf == nullptr || m.d_acc_gd_buf == nullptr) {
-      if (m.d_acc_gd_buf != nullptr) {
-        enzo::device_pool::free_device_slab(m.d_acc_gd_buf, alloc_bytes);
-        m.d_acc_gd_buf = nullptr;
-      }
-      if (m.h_acc_gd_buf != nullptr) {
-        enzo::device_pool::free_host_slab(m.h_acc_gd_buf, alloc_bytes);
-        m.h_acc_gd_buf = nullptr;
-      }
-      m.acc_gd_bytes = 0;
-      return false;
-    }
-    m.acc_gd_bytes = alloc_bytes;
-  }
-  if (m.acc_gd_busy_epoch != 0u && m.acc_gd_busy_epoch == enzo::graph::current_sync_epoch()) {
-    enzo::graph::sync_active_backend_if_dirty();
-  }
-  std::memcpy(m.h_acc_gd_buf, h_gd, gd_bytes);
-  if (enzo::target::unified_memory_compiled()) {
-    std::memcpy(m.d_acc_gd_buf, m.h_acc_gd_buf, gd_bytes);
-  } else if (!m.backend->memcpy_h2d_async(m.d_acc_gd_buf, m.h_acc_gd_buf, gd_bytes)) {
+  enzo::device_pool::ScopedStagingBuffer stg(gd_bytes);
+  if (stg.host() == nullptr || stg.device() == nullptr) {
     return false;
   }
-  const auto *d_gd = static_cast<const enzo::part_dev::AccGatherGridDescPOD *>(m.d_acc_gd_buf);
+  std::memcpy(stg.host(), h_gd, gd_bytes);
+  if (enzo::target::unified_memory_compiled()) {
+    if (stg.device() != stg.host()) {
+      std::memcpy(stg.device(), stg.host(), gd_bytes);
+    }
+  } else if (!m.backend->memcpy_h2d_async(stg.device(), stg.host(), gd_bytes)) {
+    return false;
+  }
+  const auto *d_gd = reinterpret_cast<const enzo::part_dev::AccGatherGridDescPOD *>(stg.device());
   const std::int32_t lb_i32 = static_cast<std::int32_t>(lvl_begin);
   const std::int32_t nl_i32 = static_cast<std::int32_t>(n_lvl);
   const std::int32_t gf_i32 = static_cast<std::int32_t>(g_first);
@@ -1752,8 +1714,6 @@ bool try_launch_part_acc_gather_direct(const enzo::part_dev::AccGatherGridDescPO
   if (do_sync && !enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
     return false;
   }
-  m.acc_gd_busy_epoch =
-      enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
   ++g_stats.part_acc_direct;
   return true;
 #else

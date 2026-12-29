@@ -1884,12 +1884,7 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
       const InterpSubDesc *cached_subs_ptr = staged_subs;
       const std::size_t total_b = pack.total_bytes();
       void *d_meta = enzo::device_pool::alloc_device_slab(total_b);
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(d_meta, pack.host_base(), total_b);
-      } else {
-        enzo::device_pool::memcpy_h2d(d_meta, pack.host_base(), total_b, 0,
-                                      enzo::target::FieldGroupIndex::kCount);
-      }
+      pack.upload_to(d_meta, 0, enzo::target::FieldGroupIndex::kCount);
       auto *base = static_cast<char *>(d_meta);
       flush_all_sbc_parent_deferred_errors();
       std::int32_t *d_err = g_sbc_err_flag.device_ptr();

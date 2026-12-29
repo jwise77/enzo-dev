@@ -3236,12 +3236,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
           enzo::device_pool::free_device_slab(c.d_static, c.static_bytes);
         }
         void *d_stat = enzo::device_pool::alloc_device_slab(sbytes);
-        if (enzo::target::unified_memory_compiled()) {
-          std::memcpy(d_stat, spack.host_base(), sbytes);
-        } else {
-          enzo::device_pool::memcpy_h2d(d_stat, spack.host_base(), sbytes, 0,
-                                        enzo::target::FieldGroupIndex::kCount);
-        }
+        spack.upload_to(d_stat, 0, enzo::target::FieldGroupIndex::kCount);
         auto *sb = static_cast<char *>(d_stat);
         c.valid = true;
         c.dev = dev;

@@ -306,6 +306,8 @@ class ScopedStagingBuffer {
 
   void upload(std::size_t bytes, int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
+  void upload_to(void *d_dst, std::size_t bytes, int level = 0,
+                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void download(std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void upload_slice(

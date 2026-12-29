@@ -1436,12 +1436,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
           const std::size_t sbytes = blk_pack.total_bytes();
           if (sib_budget > 0u && sbytes <= sib_budget) {
             void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-            if (enzo::target::unified_memory_compiled()) {
-              std::memcpy(d_raw, blk_pack.host_base(), sbytes);
-            } else {
-              enzo::device_pool::memcpy_h2d(d_raw, blk_pack.host_base(), sbytes, level,
-                                            enzo::target::FieldGroupIndex::kCount);
-            }
+            blk_pack.upload_to(d_raw, level, enzo::target::FieldGroupIndex::kCount);
             auto *db = static_cast<char *>(d_raw);
             c.d_slab = d_raw;
             c.slab_bytes = sbytes;

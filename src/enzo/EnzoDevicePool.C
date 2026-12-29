@@ -3722,6 +3722,26 @@ void ScopedStagingBuffer::upload(std::size_t bytes, int level,
   memcpy_h2d_impl(device_, host_, bytes, level, group, /*try_pin=*/false);
 }
 
+void ScopedStagingBuffer::upload_to(void *d_dst, std::size_t bytes, int level,
+                                    enzo::target::FieldGroupIndex group) const {
+  if (bytes == 0 || d_dst == nullptr || host_ == nullptr || d_dst == host_) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    std::memcpy(d_dst, host_, bytes);
+    return;
+  }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() && be->memcpy_h2d_async(d_dst, host_, bytes)) {
+      return;
+    }
+  }
+#endif
+  memcpy_h2d_impl(d_dst, host_, bytes, level, group, /*try_pin=*/false);
+}
+
 void ScopedStagingBuffer::download(std::size_t bytes, int level,
                                    enzo::target::FieldGroupIndex group) const {
   if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {

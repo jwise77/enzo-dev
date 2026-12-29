@@ -1080,12 +1080,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     }
     const std::size_t total_b = pack.total_bytes();
     void *d_mem = enzo::device_pool::alloc_device_slab(total_b);
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_mem, pack.host_base(), total_b);
-    } else {
-      enzo::device_pool::memcpy_h2d(d_mem, pack.host_base(), total_b, level,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
+    pack.upload_to(d_mem, level, enzo::target::FieldGroupIndex::kCount);
     c.valid = true;
     c.dev = dev;
     c.level = level;

@@ -265,12 +265,7 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
     }
     const std::size_t total_b = pack.total_bytes();
     void *d_meta = enzo::device_pool::alloc_device_slab(total_b);
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_meta, pack.host_base(), total_b);
-    } else {
-      enzo::device_pool::memcpy_h2d(d_meta, pack.host_base(), total_b, level,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
+    pack.upload_to(d_meta, level, enzo::target::FieldGroupIndex::kCount);
     auto *base = static_cast<char *>(d_meta);
     c.d_pairs = reinterpret_cast<const ProjPairDesc *>(base + s_pairs.offset);
     c.d_metas = reinterpret_cast<const ProjFieldMeta *>(base + s_metas.offset);

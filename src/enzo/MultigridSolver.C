@@ -1767,12 +1767,7 @@ int MultigridSolverPersistentDevice(
   meta_pack.copy_in(sl_descs, h_descs.data(), sl_descs.count);
 
   if (d_cached_meta != nullptr) {
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_cached_meta, meta_pack.host_base(), cached_meta_bytes);
-    } else {
-      enzo::device_pool::memcpy_h2d(d_cached_meta, meta_pack.host_base(), cached_meta_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
+    meta_pack.upload_to(d_cached_meta, 0, enzo::target::FieldGroupIndex::kCount);
   } else {
     meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
   }

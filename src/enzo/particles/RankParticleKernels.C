@@ -1381,12 +1381,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       zpack.copy_in(s_zt, h_ztoffs);
       const std::size_t zbytes = zpack.total_bytes();
       void *d_zraw = enzo::device_pool::alloc_device_slab(zbytes);
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(d_zraw, zpack.host_base(), zbytes);
-      } else {
-        enzo::device_pool::memcpy_h2d(d_zraw, zpack.host_base(), zbytes, level,
-                                      enzo::target::FieldGroupIndex::kCount);
-      }
+      zpack.upload_to(d_zraw, level, enzo::target::FieldGroupIndex::kCount);
       auto *zb = static_cast<char *>(d_zraw);
       c.d_zero_slab = d_zraw;
       c.zero_slab_bytes = zbytes;

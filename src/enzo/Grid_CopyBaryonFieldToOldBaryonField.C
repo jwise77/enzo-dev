@@ -643,12 +643,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
       enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
     }
     void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_raw, pack.host_base(), sbytes);
-    } else {
-      enzo::device_pool::memcpy_h2d(d_raw, pack.host_base(), sbytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
+    pack.upload_to(d_raw, 0, enzo::target::FieldGroupIndex::kCount);
     auto *db = static_cast<char *>(d_raw);
     c.valid = true;
     c.dev = dev;
