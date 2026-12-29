@@ -58,7 +58,7 @@ MgGraphCacheStats &mg_cache_stats() noexcept {
 
 constexpr std::size_t kMaxMgCacheEntries = 16;
 #if defined(ENZO_GPU_GRAPH_CUDA)
-constexpr int kGraphMgTpb = 1024;
+constexpr int kGraphMgTpb = 512;
 #else
 constexpr int kGraphMgTpb = 256;
 #endif
@@ -497,7 +497,7 @@ std::atomic<bool> g_mg_cache_alive{false};
 struct SharedMgWhileGraph {
   std::uint32_t g_light = 0;
   std::uint32_t g_shell = 0;
-  int tpb = 1024;
+  int tpb = kGraphMgTpb;
   bool allow_wf = true;
   GraphExecHandle exec{};
 };
