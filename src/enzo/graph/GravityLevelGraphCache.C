@@ -367,6 +367,7 @@ struct MgKernelTable {
   KernelHandle schwarz_ctrl_cond{};
   KernelHandle zero_flags_ind{};
   KernelHandle light_patches_ind{};
+  KernelHandle light_patches_ind_1024_nowf{};
   KernelHandle pot_shell_copy_ind{};
   KernelHandle schwarz_ctrl_cond_ind{};
   bool loaded = false;
@@ -386,6 +387,7 @@ struct MgKernelTable {
     dk(schwarz_ctrl_cond);
     dk(zero_flags_ind);
     dk(light_patches_ind);
+    dk(light_patches_ind_1024_nowf);
     dk(pot_shell_copy_ind);
     dk(schwarz_ctrl_cond_ind);
     if (mod) {
@@ -416,6 +418,7 @@ struct MgKernelTable {
       be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond", schwarz_ctrl_cond);
       (void)be->get_kernel(mod, "enzo_mg_zero_flags_ind", zero_flags_ind);
       (void)be->get_kernel(mod, "enzo_mg_light_patches_ind", light_patches_ind);
+      (void)be->get_kernel(mod, "enzo_mg_light_patches_ind_1024_nowf", light_patches_ind_1024_nowf);
       (void)be->get_kernel(mod, "enzo_mg_pot_shell_copy_ind", pot_shell_copy_ind);
       (void)be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond_ind", schwarz_ctrl_cond_ind);
     }
@@ -454,6 +457,7 @@ struct MgGraphCacheEntry {
   Real *d_nm = nullptr;
 
   std::vector<int> patch_size0;
+  int max_patch_size = 0;
   int num_light = 0;
   int num_light_shell = 0;
   int num_shell_tiles = 0;
@@ -482,6 +486,8 @@ std::atomic<bool> g_mg_cache_alive{false};
 struct SharedMgWhileGraph {
   std::uint32_t g_light = 0;
   std::uint32_t g_shell = 0;
+  int tpb = 1024;
+  bool allow_wf = true;
   GraphExecHandle exec{};
 };
 
@@ -715,6 +721,7 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
     std::sort(h_light_shell.begin(), h_light_shell.end(), cmp_desc);
   }
 
+  e.max_patch_size = h_ctrl.max_cells[0];
   e.num_light = static_cast<int>(h_light.size());
   e.num_light_shell = static_cast<int>(h_light_shell.size());
   e.num_shell_tiles = static_cast<int>(h_shell_tiles.size());
@@ -1041,7 +1048,8 @@ inline std::uint32_t mg_bucket_blocks_exact(int count, std::uint32_t min_b) noex
 }
 
 GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheState &st,
-                                                   int num_light, int num_shell_tiles) {
+                                                   int num_light, int num_shell_tiles,
+                                                   int max_patch_size) {
   if (!st.live_bind_pack.has_value()) {
     st.live_bind_pack.emplace();
     st.sl_live_bind = st.live_bind_pack->reserve<enzo::grav::MgGraphLiveBind>(1);
@@ -1051,9 +1059,15 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   // hardware scheduling with zero grid-stride loop and zero extra register spill!
   const std::uint32_t g_light = mg_bucket_blocks_exact(num_light, 8u);
   const std::uint32_t g_shell = mg_bucket_blocks_exact(num_shell_tiles, 32u);
+  const bool allow_wf = (max_patch_size >= 131072);
+  const int tpb = kGraphMgTpb;
+  KernelHandle k_lp =
+      (!allow_wf && st.kernels.light_patches_ind_1024_nowf) ? st.kernels.light_patches_ind_1024_nowf
+                                                            : st.kernels.light_patches_ind;
 
   for (const auto &sg : st.shared_while_graphs) {
-    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.exec) {
+    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.tpb == tpb &&
+        sg.allow_wf == allow_wf && sg.exec) {
       return sg.exec;
     }
   }
@@ -1086,8 +1100,8 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
         KernelArg::from(scr_stride),
     };
     NodeHandle n_lp0{};
-    ok &= be->add_kernel_node(graph, st.kernels.light_patches_ind, Dim3{g_light, 1, 1},
-                              Dim3{static_cast<std::uint32_t>(kGraphMgTpb), 1, 1}, 0, args_lp0, 4,
+    ok &= be->add_kernel_node(graph, k_lp, Dim3{g_light, 1, 1},
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4,
                               &prev, 1, n_lp0);
     prev = n_lp0;
   }
@@ -1130,8 +1144,8 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
           KernelArg::from(scr_stride),
       };
       NodeHandle n_lpw{};
-      ok &= be->add_kernel_node(body, st.kernels.light_patches_ind, Dim3{g_light, 1, 1},
-                                Dim3{static_cast<std::uint32_t>(kGraphMgTpb), 1, 1}, 0, args_lpw, 4,
+      ok &= be->add_kernel_node(body, k_lp, Dim3{g_light, 1, 1},
+                                Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lpw, 4,
                                 nullptr, 0, n_lpw);
       b_tail = n_lpw;
 
@@ -1162,7 +1176,7 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   if (!ok || !exec) {
     return GraphExecHandle{};
   }
-  st.shared_while_graphs.push_back(SharedMgWhileGraph{g_light, g_shell, exec});
+  st.shared_while_graphs.push_back(SharedMgWhileGraph{g_light, g_shell, tpb, allow_wf, exec});
   ++mg_cache_stats().graph_builds;
   return exec;
 }
@@ -1607,7 +1621,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
 
   if (can_use_shared_while) {
     GraphExecHandle shared_exec = get_or_build_shared_mg_while_graph(
-        be, st, entry->num_light, entry->num_shell_tiles);
+        be, st, entry->num_light, entry->num_shell_tiles, entry->max_patch_size);
     if (!shared_exec) {
       return false;
     }

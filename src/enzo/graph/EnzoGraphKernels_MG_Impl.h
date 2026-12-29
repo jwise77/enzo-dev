@@ -39,7 +39,13 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
   if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
     return;
   }
-  enzo::grav::mg_light_patch_team_body(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  __shared__ enzo::Real sh_red[64];
+  enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride,
+                                             enzo::Real(1.0), sh_red, sh_red + 32);
+#else
+  enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
+#endif
   enzo::grav::mg_team_sync();
   if (lid == 0) {
     d_ctrl->descs[p].active = 0;
@@ -115,12 +121,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_zero_flags_ind(
   d_ctrl->any_shell_changed[1] = 0;
 }
 
-// Indirect 1-block-per-patch light-patch Schwarz solver reading live entry pointers and
-// counts from `d_bind` (bucket gridDim.x >= num_light, so zero grid-stride loop / zero spill).
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
-    std::int32_t use_shell_list, std::int32_t scr_stride) {
+template <bool AllowWavefront>
+[[gnu::always_inline]] __device__ inline void mg_light_patches_ind_body(
+    const enzo::grav::MgGraphLiveBind *d_bind, std::int32_t outer_it, std::int32_t use_shell_list,
+    std::int32_t scr_stride, enzo::Real *sh_red) noexcept {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   const std::int32_t n_launch =
       (use_shell_list != 0) ? d_bind->num_light_shell : d_bind->num_light;
@@ -136,11 +140,32 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
   if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
     return;
   }
-  enzo::grav::mg_light_patch_team_body(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
+  enzo::grav::mg_light_patch_team_body<AllowWavefront>(
+      d_ctrl, p, bid, lid, bdim, eff_it, scr_stride, enzo::Real(1.0), sh_red, sh_red + 32);
   enzo::grav::mg_team_sync();
   if (lid == 0) {
     d_ctrl->descs[p].active = 0;
   }
+}
+
+// Indirect 1-block-per-patch light-patch Schwarz solver reading live entry pointers and
+// counts from `d_bind` (bucket gridDim.x >= num_light, so zero grid-stride loop / zero spill).
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
+    std::int32_t use_shell_list, std::int32_t scr_stride) {
+  __shared__ enzo::Real sh_red[64];
+  mg_light_patches_ind_body<true>(d_bind, outer_it, use_shell_list, scr_stride, sh_red);
+}
+
+// Zero-wavefront small-patch (< 131072 cells) specialization eliminating dead wavefront
+// register pressure / stack spills (STACK 96 -> 40) with on-chip shared-memory reduction.
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
+    std::int32_t use_shell_list, std::int32_t scr_stride) {
+  __shared__ enzo::Real sh_red[64];
+  mg_light_patches_ind_body<false>(d_bind, outer_it, use_shell_list, scr_stride, sh_red);
 }
 
 // Indirect 1-block-per-tile potential boundary shell copy/average kernel reading live pointers
