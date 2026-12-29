@@ -1014,7 +1014,9 @@ set(ENZO_CORE_SOURCES
     graph/LevelStepGraphBuilder.C
     graph/AdaptiveHostFreeController.C
     graph/HostFreeSubtreeEngine.C
+    graph/EvolveLevelHostFree.C
     graph/MorayWavefrontGraph.C
+    graph/SbcGraphRuntime.C
 )
 
 # Bundled UUID sources compiled only when ENZO_USE_UUID is ON

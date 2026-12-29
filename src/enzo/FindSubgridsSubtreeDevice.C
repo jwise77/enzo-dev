@@ -24,6 +24,9 @@
 #include "EnzoBatchExec.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDevicePool.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -620,6 +623,9 @@ void complete_proto_subtrees_device(const std::uint8_t *d_act, const GpuSubtreeN
   const int n_thr = n_blocks * 128;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active()) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for num_teams(n_blocks) thread_limit(128) device(dev) \
     is_device_ptr(d_act, d_roots, d_q_all, d_sig_all, d_d2_all, d_out_cnt)                         \
@@ -647,6 +653,9 @@ void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuPro
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active()) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute num_teams(total_teams) thread_limit(256) device(dev) \
     is_device_ptr(d_act, d_boxes, d_team_offs, d_sigs) firstprivate(num_boxes, total_teams)

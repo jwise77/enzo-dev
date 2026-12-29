@@ -26,6 +26,11 @@
 #include "EnzoExec.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
+#include "graph/PdfDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -120,11 +125,7 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     return false;
   }
 
-  struct FluxAddDesc {
-    Real *d_dst;
-    const Real *d_src;
-    int nelems;
-  };
+  using enzo::pdf::FluxAddDesc;
 
   // Thread-local descriptor and tile-offset vectors avoid per-level heap reallocations.
   thread_local std::vector<FluxAddDesc> h_descs;
@@ -181,6 +182,7 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     std::size_t cap_bytes = 0;
     void *h_buf = nullptr;
     void *d_buf = nullptr;
+    std::uint64_t busy_epoch = 0;
   };
   static PersistentFluxAddBuf s_buf;
 
@@ -206,24 +208,36 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     s_buf.dev = dev;
   }
 
+#if defined(ENZO_GPU_GRAPHS)
+  if (s_buf.busy_epoch != 0 && s_buf.busy_epoch == enzo::graph::current_sync_epoch()) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
+#endif
   auto *h_base = static_cast<char *>(s_buf.h_buf);
   std::memcpy(h_base, h_descs.data(), descs_bytes);
   std::memcpy(h_base + toffs_off, h_toffs.data(), toffs_bytes);
-  if (!um) {
-    enzo::device_pool::memcpy_h2d(s_buf.d_buf, s_buf.h_buf, total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
 
   auto *d_base = static_cast<char *>(s_buf.d_buf);
   const auto *d_descs = reinterpret_cast<const FluxAddDesc *>(d_base);
   const auto *d_toffs = reinterpret_cast<const std::int32_t *>(d_base + toffs_off);
 
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_flux_add_direct(s_buf.d_buf, s_buf.h_buf,
+                                                     um ? std::size_t(0) : total_bytes, d_descs,
+                                                     d_toffs, ng, total_tiles)) {
+    s_buf.busy_epoch = enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+    return true;
+  }
+#endif
+
+  if (!um) {
+    enzo::device_pool::memcpy_h2d(s_buf.d_buf, s_buf.h_buf, total_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+  }
+
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_toffs, ng, total_tiles, [d_descs](std::int32_t seg, std::int32_t local) noexcept {
-        const FluxAddDesc &fd = d_descs[seg];
-        if (local < fd.nelems) {
-          fd.d_dst[local] += fd.d_src[local];
-        }
+        enzo::pdf::flux_add_item(d_descs, seg, local);
       });
   return true;
 #else

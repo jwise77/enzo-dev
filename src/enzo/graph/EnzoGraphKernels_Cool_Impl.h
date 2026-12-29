@@ -1,0 +1,195 @@
+/***********************************************************************
+/
+/  SHARED GPU GRAPH KERNEL WRAPPERS FOR BATCHED RATE & COOLING
+/
+/  PURPOSE:
+/    Offline-compiled direct/graph kernels for two-regime batched
+/    `solve_rate_cool` (`kSpecCloudyRank` in {0, 3, 4, 5}), sharing
+/    single-source `rc_run_rate_cool_cell` from `cooling/RateCoolKernels.h`.
+/
+************************************************************************/
+
+#ifndef ENZO_GRAPH_KERNELS_COOL_IMPL_H_
+#define ENZO_GRAPH_KERNELS_COOL_IMPL_H_
+
+#include "cooling/RateCoolKernels.h"
+#include "graph/EnzoGraphKernelCompat.h"
+
+namespace enzo::cooling::graph_detail {
+
+ENZO_HD inline std::int32_t find_tile_item(const std::int32_t *d_toffs, std::int32_t n_items,
+                                           std::int32_t tile_id) noexcept {
+  std::int32_t lo = 0;
+  std::int32_t hi = n_items;
+  while (lo + 1 < hi) {
+    const std::int32_t mid = lo + ((hi - lo) >> 1);
+    if (d_toffs[mid] <= tile_id) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void run_r1_tile(const RateCoolTableView *d_tv,
+                                       const RateCoolBatchItem *d_items,
+                                       const CloudyGridCache *d_gc, std::int32_t gc_uniform,
+                                       const std::int32_t *d_toffs, std::int32_t chunk_n,
+                                       std::int32_t ntiles, StiffBatchWorkItem *d_queue,
+                                       std::int32_t *d_stiff_cnt, std::uint32_t *d_wsub) noexcept {
+  constexpr int kBatchFastMaxIters = 4;
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles) {
+    return;
+  }
+  const std::int32_t li = find_tile_item(d_toffs, chunk_n, tile_id);
+  const std::int32_t aidx_i32 =
+      (tile_id - d_toffs[li]) * 128 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const RateCoolBatchItem &it = d_items[li];
+  const RateCoolParams &dp = it.params;
+  const CloudyGridCache *gc_ptr =
+      (d_gc != nullptr) ? ((gc_uniform != 0) ? &d_gc[0] : &d_gc[li]) : nullptr;
+  int ax = 0, ay = 0, az = 0;
+  const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
+  std::uint32_t lane_iters = 0u;
+  if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
+    StiffCellWorkItem st{};
+    st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix, st.iy,
+                                    st.iz);
+    const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
+        *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kBatchFastMaxIters, gc_ptr);
+    lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+    if (!conv) {
+      const std::int32_t slot = enzo::device::atomic_fetch_add_i32(d_stiff_cnt, 1);
+      d_queue[slot].item_idx = li;
+      d_queue[slot].st = st;
+    }
+  }
+  if (d_wsub != nullptr) {
+    rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
+  }
+}
+
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void run_r2_stiff(const RateCoolTableView *d_tv,
+                                        const RateCoolBatchItem *d_items,
+                                        const CloudyGridCache *d_gc, std::int32_t gc_uniform,
+                                        StiffBatchWorkItem *d_queue, std::uint32_t *d_wsub,
+                                        std::int32_t n_stiff, std::int32_t ns_padded) noexcept {
+  constexpr int kBatchFastMaxIters = 4;
+  const std::int32_t sidx = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (sidx >= ns_padded) {
+    return;
+  }
+  std::int32_t li = -1;
+  std::uint32_t extra_iters = 0u;
+  if (sidx < n_stiff) {
+    li = d_queue[sidx].item_idx;
+    const RateCoolBatchItem &it = d_items[li];
+    const CloudyGridCache *gc_ptr =
+        (d_gc != nullptr) ? ((gc_uniform != 0) ? &d_gc[0] : &d_gc[li]) : nullptr;
+    StiffCellWorkItem st = d_queue[sidx].st;
+    rc_run_rate_cool_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st,
+                                           false, kBatchFastMaxIters + 1, kMaxSubcycleIters,
+                                           gc_ptr);
+    if (st.iter > kBatchFastMaxIters) {
+      extra_iters = static_cast<std::uint32_t>(st.iter - kBatchFastMaxIters);
+    }
+  }
+  if (d_wsub != nullptr) {
+    rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
+  }
+}
+
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
+    const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items, const CloudyGridCache *d_gc,
+    std::int32_t gc_uniform, StiffBatchWorkItem *d_queue, std::uint32_t *d_wsub,
+    const std::int32_t *d_stiff_cnt) noexcept {
+  const std::int32_t n_stiff = *d_stiff_cnt;
+  if (n_stiff <= 0) {
+    return;
+  }
+  constexpr int kBatchFastMaxIters = 4;
+  const std::int32_t ns_padded = ((n_stiff + 31) / 32) * 32;
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X()) * static_cast<std::int32_t>(ENZO_GRAPH_BDIM_X());
+  for (std::int32_t sidx = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); sidx < ns_padded;
+       sidx += stride) {
+    std::int32_t li = -1;
+    std::uint32_t extra_iters = 0u;
+    if (sidx < n_stiff) {
+      li = d_queue[sidx].item_idx;
+      const RateCoolBatchItem &it = d_items[li];
+      const CloudyGridCache *gc_ptr =
+          (d_gc != nullptr) ? ((gc_uniform != 0) ? &d_gc[0] : &d_gc[li]) : nullptr;
+      StiffCellWorkItem st = d_queue[sidx].st;
+      rc_run_rate_cool_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st,
+                                             false, kBatchFastMaxIters + 1, kMaxSubcycleIters,
+                                             gc_ptr);
+      if (st.iter > kBatchFastMaxIters) {
+        extra_iters = static_cast<std::uint32_t>(st.iter - kBatchFastMaxIters);
+      }
+    }
+    if (d_wsub != nullptr) {
+      rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
+    }
+  }
+}
+
+}  // namespace enzo::cooling::graph_detail
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+#define ENZO_COOL_LAUNCH_BOUNDS(MIN_BLOCKS) __launch_bounds__(128, MIN_BLOCKS)
+#else
+#define ENZO_COOL_LAUNCH_BOUNDS(MIN_BLOCKS)
+#endif
+
+#define ENZO_DEFINE_COOL_KERNELS(RANK, MIN_BLOCKS)                                                \
+  ENZO_COOL_LAUNCH_BOUNDS(MIN_BLOCKS)                                                             \
+  ENZO_GRAPH_GLOBAL void enzo_rc_r1_rank##RANK(                                                   \
+      ENZO_GRAPH_CPTR(enzo::cooling::RateCoolTableView) d_tv,                                     \
+      ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,                                  \
+      ENZO_GRAPH_CPTR(enzo::cooling::CloudyGridCache) d_gc, std::int32_t gc_uniform,              \
+      ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t chunk_n, std::int32_t ntiles,           \
+      ENZO_GRAPH_PTR(enzo::cooling::StiffBatchWorkItem) d_queue,                                  \
+      ENZO_GRAPH_PTR(std::int32_t) d_stiff_cnt, ENZO_GRAPH_PTR(std::uint32_t) d_wsub) {           \
+    enzo::cooling::graph_detail::run_r1_tile<RANK>(d_tv, d_items, d_gc, gc_uniform, d_toffs,      \
+                                                   chunk_n, ntiles, d_queue, d_stiff_cnt,         \
+                                                   d_wsub);                                       \
+  }                                                                                               \
+  ENZO_COOL_LAUNCH_BOUNDS(MIN_BLOCKS)                                                             \
+  ENZO_GRAPH_GLOBAL void enzo_rc_r2_rank##RANK(                                                   \
+      ENZO_GRAPH_CPTR(enzo::cooling::RateCoolTableView) d_tv,                                     \
+      ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,                                  \
+      ENZO_GRAPH_CPTR(enzo::cooling::CloudyGridCache) d_gc, std::int32_t gc_uniform,              \
+      ENZO_GRAPH_PTR(enzo::cooling::StiffBatchWorkItem) d_queue,                                  \
+      ENZO_GRAPH_PTR(std::uint32_t) d_wsub, std::int32_t n_stiff, std::int32_t ns_padded) {       \
+    enzo::cooling::graph_detail::run_r2_stiff<RANK>(d_tv, d_items, d_gc, gc_uniform, d_queue,     \
+                                                    d_wsub, n_stiff, ns_padded);                  \
+  }                                                                                               \
+  ENZO_COOL_LAUNCH_BOUNDS(MIN_BLOCKS)                                                             \
+  ENZO_GRAPH_GLOBAL void enzo_rc_r2_ind_rank##RANK(                                               \
+      ENZO_GRAPH_CPTR(enzo::cooling::RateCoolTableView) d_tv,                                     \
+      ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,                                  \
+      ENZO_GRAPH_CPTR(enzo::cooling::CloudyGridCache) d_gc, std::int32_t gc_uniform,              \
+      ENZO_GRAPH_PTR(enzo::cooling::StiffBatchWorkItem) d_queue,                                  \
+      ENZO_GRAPH_PTR(std::uint32_t) d_wsub, ENZO_GRAPH_CPTR(std::int32_t) d_stiff_cnt) {          \
+    enzo::cooling::graph_detail::run_r2_stiff_indirect<RANK>(d_tv, d_items, d_gc, gc_uniform,     \
+                                                             d_queue, d_wsub, d_stiff_cnt);       \
+  }
+
+// Rank 0 invokes out-of-line `rc_cloudy_edot` (>168 regs on sm_61), so cap at 2 blocks/SM;
+// specialized Cloudy 9-species ranks 3/4/5 inline `rc_cloudy_edot_ranked<kRank>` and keep
+// 3 blocks/SM (<=168 regs) for peak Hopper occupancy.
+ENZO_DEFINE_COOL_KERNELS(0, 2)
+ENZO_DEFINE_COOL_KERNELS(3, 3)
+ENZO_DEFINE_COOL_KERNELS(4, 3)
+ENZO_DEFINE_COOL_KERNELS(5, 3)
+
+#undef ENZO_DEFINE_COOL_KERNELS
+#undef ENZO_COOL_LAUNCH_BOUNDS
+
+#endif  // ENZO_GRAPH_KERNELS_COOL_IMPL_H_

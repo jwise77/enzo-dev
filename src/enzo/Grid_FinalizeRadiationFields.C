@@ -40,6 +40,8 @@
 #include "EnzoOpenMP.h"
 #include "star/IndividualStarParams.h"
 #include "LevelHierarchy.h"
+#include "rt/PausedRayDeviceKernels.h"
+#include "graph/MorayWavefrontGraph.h"
 
 #ifdef TRANSFER
 namespace enzo::rt {
@@ -48,133 +50,12 @@ extern bool g_last_moray_step_ionizing_only;
 
 namespace {
 
-// OpenMP target region containing pure-value RT and FUV/PE finalization kernels.
+using enzo::rt::detail::finalize_rt_cell;
+using enzo::rt::detail::RTFinalizeSlimDesc;
+using enzo::rt::detail::safe_rt_div;
+
+// OpenMP target region containing pure-value FUV/PE finalization kernels.
 ENZO_BEGIN_DECLARE_TARGET
-// Divides num by denom in double precision to avoid FP32 intermediate overflow or
-// underflow, returning zero for zero numerators or non-positive denominators and
-// clamping magnitudes to 1e35 (FP32) or 1e300 (FP64). Device-callable noexcept.
-inline Real safe_rt_div(Real num, double denom) noexcept {
-  if (num == Real(0) || denom <= 0.0)
-    return Real(0);
-  if constexpr (sizeof(Real) == 4) {
-    if (denom >= 1.0e-30 && denom <= 1.0e30) {
-      float q = static_cast<float>(num) / static_cast<float>(denom);
-      if (q > 1.0e35f)
-        q = 1.0e35f;
-      else if (q < -1.0e35f)
-        q = -1.0e35f;
-      return static_cast<Real>(q);
-    }
-  }
-  constexpr double kMaxVal = (sizeof(Real) == 4) ? 1.0e35 : 1.0e300;
-  double q = static_cast<double>(num) / denom;
-  if (q > kMaxVal)
-    q = kMaxVal;
-  else if (q < -kMaxVal)
-    q = -kMaxVal;
-  return static_cast<Real>(q);
-}
-
-inline Real safe_rt_scale(Real num, float inv_f, double denom_d, bool use_f) noexcept {
-  if (num == Real(0) || denom_d <= 0.0)
-    return Real(0);
-  if constexpr (sizeof(Real) == 4) {
-    if (use_f) {
-      float q = static_cast<float>(num) * inv_f;
-      if (q > 1.0e35f)
-        q = 1.0e35f;
-      else if (q < -1.0e35f)
-        q = -1.0e35f;
-      return static_cast<Real>(q);
-    }
-  }
-  return safe_rt_div(num, denom_d);
-}
-
-// Finalizes accumulated Moray photo-ionization, photo-heating, and optional
-// He / H2 / H- / H2+ dissociation rates at cell index by dividing each sum by
-// d_factor * species_density (with a 0.25 factor for HeI/HeII, reflecting
-// m_He / m_H = 4 in Enzo mass-density fields). Skips species loads and writes
-// when accumulated rates are zero (identical to safe_rt_div(0, denom) == 0).
-inline void finalize_rt_cell(std::size_t index, double d_factor, bool do_he, bool do_ms2,
-                             bool do_kdiss, const Real *hi, Real *kphHI, Real *gamma,
-                             const Real *hei, Real *kphHeI, const Real *heii, Real *kphHeII,
-                             const Real *h2i, Real *kdissH2I, const Real *hm, Real *kphHM,
-                             const Real *h2ii, Real *kdissH2II) noexcept {
-  const Real kph_v = kphHI[index];
-  const Real gam_v = gamma[index];
-  if (kph_v != Real(0) || gam_v != Real(0)) {
-    const double denom_hi = d_factor * static_cast<double>(hi[index]);
-    const bool use_f = (sizeof(Real) == 4 && denom_hi >= 1.0e-30 && denom_hi <= 1.0e30);
-    const float inv_hi = use_f ? (1.0f / static_cast<float>(denom_hi)) : 0.0f;
-    if (kph_v != Real(0)) {
-      kphHI[index] = safe_rt_scale(kph_v, inv_hi, denom_hi, use_f);
-    }
-    if (gam_v != Real(0)) {
-      gamma[index] = safe_rt_scale(gam_v, inv_hi, denom_hi, use_f);
-    }
-  }
-
-  if (do_he) {
-    const Real kph1_v = kphHeI[index];
-    if (kph1_v != Real(0)) {
-      if constexpr (sizeof(Real) == 4) {
-        const float denom_f = 0.25f * static_cast<float>(d_factor) * static_cast<float>(hei[index]);
-        if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
-          float q = static_cast<float>(kph1_v) / denom_f;
-          if (q > 1.0e35f)
-            q = 1.0e35f;
-          else if (q < -1.0e35f)
-            q = -1.0e35f;
-          kphHeI[index] = static_cast<Real>(q);
-        } else {
-          kphHeI[index] = safe_rt_div(kph1_v, 0.25 * d_factor * static_cast<double>(hei[index]));
-        }
-      } else {
-        kphHeI[index] = safe_rt_div(kph1_v, 0.25 * d_factor * static_cast<double>(hei[index]));
-      }
-    }
-    const Real kph2_v = kphHeII[index];
-    if (kph2_v != Real(0)) {
-      if constexpr (sizeof(Real) == 4) {
-        const float denom_f =
-            0.25f * static_cast<float>(d_factor) * static_cast<float>(heii[index]);
-        if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
-          float q = static_cast<float>(kph2_v) / denom_f;
-          if (q > 1.0e35f)
-            q = 1.0e35f;
-          else if (q < -1.0e35f)
-            q = -1.0e35f;
-          kphHeII[index] = static_cast<Real>(q);
-        } else {
-          kphHeII[index] = safe_rt_div(kph2_v, 0.25 * d_factor * static_cast<double>(heii[index]));
-        }
-      } else {
-        kphHeII[index] = safe_rt_div(kph2_v, 0.25 * d_factor * static_cast<double>(heii[index]));
-      }
-    }
-  }
-  if (do_ms2) {
-    if (do_kdiss) {
-      const Real kd_v = kdissH2I[index];
-      if (kd_v != Real(0)) {
-        kdissH2I[index] = safe_rt_div(kd_v, d_factor * static_cast<double>(h2i[index]));
-      }
-    }
-    if (kphHM != nullptr && hm != nullptr) {
-      const Real hm_v = kphHM[index];
-      if (hm_v != Real(0)) {
-        kphHM[index] = safe_rt_div(hm_v, d_factor * static_cast<double>(hm[index]));
-      }
-    }
-    if (kdissH2II != nullptr && h2ii != nullptr) {
-      const Real kd2_v = kdissH2II[index];
-      if (kd2_v != Real(0)) {
-        kdissH2II[index] = safe_rt_div(kd2_v, d_factor * static_cast<double>(h2ii[index]));
-      }
-    }
-  }
-}
 
 struct RTFinalizeFUVParams {
   enzo::pe::PEUnitContext pe_ctx{};
@@ -291,24 +172,6 @@ RTFinalizeFUVParams build_fuv_finalize_params(Real DensityUnits, Real LengthUnit
   fp.g_bg_code = g_bg_cgs * fp.pe_ctx.inv_flux_conv;
   return fp;
 }
-
-struct RTFinalizeSlimDesc {
-  Real *d_slab = nullptr;
-  std::int64_t field_stride = 0;
-  Real factor = Real(1);
-  std::int32_t dim0 = 0, dim1 = 0;
-  std::int32_t gs0 = 0, gs1 = 0, gs2 = 0;
-  std::int32_t nx = 0, nxy = 0, nact = 0;
-  enzo::device::FastDiv32 fd_nx{};
-  enzo::device::FastDiv32 fd_nxy{};
-  std::int32_t max_kph_idx = -1;
-  std::int16_t f_hi = -1, f_hei = -1, f_heii = -1, f_h2i = -1, f_hm = -1, f_h2ii = -1;
-  std::int16_t f_kphHI = -1, f_gamma = -1, f_kphHeI = -1, f_kphHeII = -1;
-  std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
-  std::uint8_t do_he = 0;
-  std::uint8_t do_ms2 = 0;
-  std::uint8_t do_kdiss = 0;
-};
 
 struct RTFinalizeGridDesc {
   Real *d_slab = nullptr;
@@ -463,7 +326,9 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     if (!rad_present && !want_fuv_bg_only)
       continue;
 
-    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    if (!g->IsBaryonsStrictlyDeviceResident()) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
 
     const bool use_ref = (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
                           std::memcmp(g->FieldType, ref_fl.ft,
@@ -645,6 +510,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   // ionizing-only MS2 skip to cut descriptor traffic, integer divisions, and wasted kphHM loads.
   enzo::staging::StagingPack pack;
   enzo::staging::Slice<Real> s_hi_max{};
+  bool direct_downloaded_hi = false;
   if (fuv_prm.active) {
     auto s_descs = pack.reserve(descs);
     auto s_toffs = pack.reserve(h_toffs);
@@ -773,55 +639,33 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     if (any_max) {
       pack.zero_in(s_hi_max);
     }
-    pack.upload();
 
     const auto *d_descs = pack.device_ptr(s_descs);
     const auto *d_toffs = pack.device_ptr(s_toffs);
     auto *d_hi_max = any_max ? pack.device_ptr(s_hi_max) : nullptr;
+    auto *h_hi_max_p = any_max ? pack.host_ptr(s_hi_max) : nullptr;
+    const std::size_t hi_max_bytes = any_max ? (ng * sizeof(Real)) : 0u;
 
-    enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
-        d_toffs, ng, h_toffs.back(),
-        [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
-          const RTFinalizeSlimDesc &d = d_descs[lo];
-          if (rem >= d.nact)
-            return;
-          int ii = 0, jj = 0, kk = 0;
-          enzo::device::unflatten_3d_fast(rem, d.nx, d.nxy, d.fd_nx, d.fd_nxy, ii, jj, kk);
-          const std::size_t index =
-              enzo::geo::grid_offset_3d(ii + d.gs0, jj + d.gs1, kk + d.gs2, d.dim0, d.dim1);
-
-          Real *const slab = d.d_slab;
-          const std::int64_t fs = d.field_stride;
-          const bool do_he = (d.do_he != 0);
-          const bool do_ms2 = (d.do_ms2 != 0);
-          const bool do_kdiss = (d.do_kdiss != 0);
-          const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
-          const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
-          const Real *hi_ptr = slab + static_cast<std::int64_t>(d.f_hi) * fs;
-          finalize_rt_cell(
-              index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss, hi_ptr,
-              slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
-              slab + static_cast<std::int64_t>(d.f_gamma) * fs,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
-              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
-              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
-              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
-              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
-              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
-              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
-          if (d_hi_max != nullptr && static_cast<std::int32_t>(index) == d.max_kph_idx) {
-            d_hi_max[lo] = hi_ptr[index];
-          }
-        });
+    if (enzo::graph::global_moray_wavefront_graph().try_finalize_rt_slim(
+            pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_hi_max,
+            h_hi_max_p, hi_max_bytes, static_cast<std::int32_t>(ng), h_toffs.back())) {
+      direct_downloaded_hi = any_max;
+    } else {
+      pack.upload();
+      enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
+          d_toffs, ng, h_toffs.back(),
+          [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+            enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+          });
+    }
   }
 
   // Step 6: Download cached HI densities only when at least one grid tracks an
   // I-front maximum cell, then finalize MaximumkphIfront on host.
   if (any_max) {
-    pack.download_slice(s_hi_max);
+    if (!direct_downloaded_hi) {
+      pack.download_slice(s_hi_max);
+    }
     const auto *h_hi_max = pack.host_ptr(s_hi_max);
     for (std::size_t i = 0; i < ng; i++) {
       if (descs[i].max_kph_idx >= 0) {

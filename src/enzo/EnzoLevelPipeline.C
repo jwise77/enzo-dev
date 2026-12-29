@@ -50,6 +50,9 @@
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
 #endif
+#include "particles/RankStarTable.h"
+#include "graph/GpuGraphBackend.h"
+#include "graph/PpmLevelGraphCache.h"
 
 extern int RK2SecondStepBaryonDeposit;
 extern FLOAT RK4BaryonDepositStageWhen;
@@ -457,12 +460,39 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   // Step 3a: Single-source batched PPM_DE path (saves OldBaryonField, zeroes subgrid fluxes).
   if (use_ss_ppm) {
     std::vector<grid *> b_grids(static_cast<std::size_t>(n_flat_grids));
+    std::size_t lvl_act_cells = 0;
+    std::size_t lvl_tot_cells = 0;
     for (int li = 0; li < n_flat_grids; ++li) {
-      b_grids[li] = fgrids[li].g;
+      grid *g = fgrids[li].g;
+      b_grids[li] = g;
+      if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber &&
+          g->ReturnNumberOfBaryonFields() > 0) {
+        const int rk = g->GetGridRank();
+        std::size_t ga = 1;
+        std::size_t gt = 1;
+        for (int d = 0; d < rk; ++d) {
+          const int dn = g->GetGridDimension(d);
+          const int an = g->GetGridEndIndex(d) - g->GetGridStartIndex(d) + 1;
+          gt *= static_cast<std::size_t>(dn > 0 ? dn : 0);
+          ga *= static_cast<std::size_t>(an > 0 ? an : 0);
+        }
+        lvl_act_cells += ga;
+        lvl_tot_cells += gt;
+      }
     }
-    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids,
-                                                   level < MaximumRefinementLevel) == FAIL) {
-      prep_fail = TRUE;
+    const bool copy_old_accel = (level < MaximumRefinementLevel);
+    // Only defer CopyOld into the PPM GPU graph on levels that actually pass
+    // the PPM graph eligibility gate; coarse levels (L0/L1) must allocate
+    // OldBaryonSlab before SolvePPM_DE_Batch computes VRAM chunk caps.
+    const bool defer_copy_old =
+        enzo::target::gpu_active() && enzo::graph::graphs_enabled() &&
+        !enzo::hydro::is_mhd_ct(HydroMethod) &&
+        enzo::graph::ppm_graph_eligible(lvl_act_cells, lvl_tot_cells, 0, false);
+    if (!defer_copy_old) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids,
+                                                     copy_old_accel) == FAIL) {
+        prep_fail = TRUE;
+      }
     }
     if (!prep_fail) {
       // Coalesce subgrid-flux zeroing kernels across all grids in the batch.
@@ -502,7 +532,8 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       }
       grid::SolvePPM_DE_Batch(b_grids.data(), n_flat_grids, LevelCycleCount[level], b_nsub.data(),
                               b_sflux.data(), b_ggs.data(), b_cw.data(), b_grav.data(),
-                              b_ncol.data(), b_colnum.data(), b_minsup.data());
+                              b_ncol.data(), b_colnum.data(), b_minsup.data(),
+                              defer_copy_old ? (copy_old_accel ? 1 : 0) : -1);
     }
   } else {
     // Step 3b: Legacy Fortran host slice-sweep path; stage required slabs back to host first.
@@ -1584,6 +1615,13 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
 
   if (!enzo::target::gpu_active()) {
     return SUCCESS;
+  }
+
+  // Enqueue async special-star SoA gather BEFORE EnzoBatchPreFilterPop3Cluster's
+  // stream sync so StarParticleFinalize consumes the updated star kinematics with
+  // zero extra stream synchronization whenever no new stars are formed.
+  if (StarParticleCreation || StarParticleFeedback) {
+    enzo::particles::RankStarTable::instance().prefetch_local_kinematics_async(level);
   }
 
   EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, state_out.skip_star_handler);

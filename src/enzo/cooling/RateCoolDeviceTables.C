@@ -35,6 +35,13 @@
 #include "cooling/RateCoolKernels.h"
 #include "cooling/RosenbrockSolver.h"
 #include "global_data.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+namespace enzo::graph::blobs {
+extern const unsigned char enzo_cool_blob[];
+extern const std::size_t enzo_cool_blob_size;
+}  // namespace enzo::graph::blobs
+#endif
 #include "macros_and_parameters.h"
 #include "star/IndividualStarParams.h"
 #include "typedefs.h"
@@ -328,507 +335,6 @@ struct RateCoolDeviceArgs {
   RateCoolFieldIdx fidx;
 };
 
-inline Real rc_load_field(const Real *bslab, std::size_t fstride, int fidx,
-                          std::size_t cell) noexcept {
-  return (fidx >= 0) ? bslab[static_cast<std::size_t>(fidx) * fstride + cell] : Real(0.0);
-}
-
-// Computes specific kinetic energy 0.5 * |v|^2 in code units along the
-// active problem rank, treating missing velocity indices as zero.
-// Device/host pure read of the SoA baryon slab bslab (stride fstride).
-inline Real rc_compute_ke_spec(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                               int rank, std::size_t cell) noexcept {
-  const Real vx = rc_load_field(bslab, fstride, fidx.vel1, cell);
-  Real v2 = vx * vx;
-  if (rank > 1 && fidx.vel2 >= 0) {
-    const Real vy = rc_load_field(bslab, fstride, fidx.vel2, cell);
-    v2 += vy * vy;
-  }
-  if (rank > 2 && fidx.vel3 >= 0) {
-    const Real vz = rc_load_field(bslab, fstride, fidx.vel3, cell);
-    v2 += vz * vz;
-  }
-  return Real(0.5) * v2;
-}
-
-// Computes specific magnetic energy 0.5 * |B|^2 / d_raw in code units when
-// MHD is enabled and density is positive; returns 0 otherwise.
-// Device/host pure read of the SoA baryon slab bslab (stride fstride).
-inline Real rc_compute_mag_spec(const Real *bslab, std::size_t fstride,
-                                const RateCoolFieldIdx &fidx, int use_mhd, Real d_raw,
-                                std::size_t cell) noexcept {
-  if (use_mhd == 0 || fidx.b1 < 0 || fidx.b2 < 0 || fidx.b3 < 0 || !(d_raw > Real(0.0))) {
-    return Real(0.0);
-  }
-  const Real bx = bslab[static_cast<std::size_t>(fidx.b1) * fstride + cell];
-  const Real by = bslab[static_cast<std::size_t>(fidx.b2) * fstride + cell];
-  const Real bz = bslab[static_cast<std::size_t>(fidx.b3) * fstride + cell];
-  return Real(0.5) * (bx * bx + by * by + bz * bz) / d_raw;
-}
-
-// Loads one cell's state from the SoA baryon slab bslab (stride fstride) into
-// StiffCellWorkItem for device/host kernels. Scales density, metals, and
-// species by inv_a3 (aye^-3) and strips specific magnetic energy from total
-// energy te so kernels evolve hydrodynamic energy only. Sums metal and
-// sn_colour when imetal == 1; when apply_ceiling is true, floors species at
-// tiny_val (HeIII at 1e-5 * tiny_val) and caps metal at 0.9 * d.
-inline void rc_load_cell_state(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                               const RateCoolParams &p, std::size_t cell, int ix, int iy, int iz,
-                               bool apply_ceiling, StiffCellWorkItem &st) noexcept {
-  st = StiffCellWorkItem{};
-  st.cell = cell;
-  st.ix = ix;
-  st.iy = iy;
-  st.iz = iz;
-  const Real d_raw = bslab[static_cast<std::size_t>(fidx.dens) * fstride + cell];
-  st.d = d_raw * p.inv_a3;
-  const Real mag_e = rc_compute_mag_spec(bslab, fstride, fidx, p.use_mhd, d_raw, cell);
-  st.e = (fidx.te >= 0) ? (bslab[static_cast<std::size_t>(fidx.te) * fstride + cell] - mag_e)
-                        : Real(0.0);
-  st.ge = (p.idual == 1 && fidx.ge >= 0) ? bslab[static_cast<std::size_t>(fidx.ge) * fstride + cell]
-                                         : Real(0.0);
-  if (p.imetal == 1) {
-    Real m_raw = Real(0.0);
-    if (fidx.metal >= 0)
-      m_raw += bslab[static_cast<std::size_t>(fidx.metal) * fstride + cell];
-    if (fidx.sn_colour >= 0) {
-      m_raw += bslab[static_cast<std::size_t>(fidx.sn_colour) * fstride + cell];
-    }
-    st.metal = m_raw * p.inv_a3;
-    if (apply_ceiling) {
-      st.metal = enzo::min(enzo::max(st.metal, p.tiny_val), Real(0.9) * st.d);
-    }
-  }
-  // Six-species H/He densities scaled by inv_a3 with optional tiny_val floor.
-  if (p.ispecies >= 1) {
-    st.de = rc_load_field(bslab, fstride, fidx.de, cell) * p.inv_a3;
-    st.HI = rc_load_field(bslab, fstride, fidx.hi, cell) * p.inv_a3;
-    st.HII = rc_load_field(bslab, fstride, fidx.hii, cell) * p.inv_a3;
-    st.HeI = rc_load_field(bslab, fstride, fidx.hei, cell) * p.inv_a3;
-    st.HeII = rc_load_field(bslab, fstride, fidx.heii, cell) * p.inv_a3;
-    st.HeIII = rc_load_field(bslab, fstride, fidx.heiii, cell) * p.inv_a3;
-    if (apply_ceiling) {
-      st.de = enzo::max(st.de, p.tiny_val);
-      st.HI = enzo::max(st.HI, p.tiny_val);
-      st.HII = enzo::max(st.HII, p.tiny_val);
-      st.HeI = enzo::max(st.HeI, p.tiny_val);
-      st.HeII = enzo::max(st.HeII, p.tiny_val);
-      st.HeIII = enzo::max(st.HeIII, Real(1.0e-5) * p.tiny_val);
-    }
-  }
-  // Optional 9-species (H2/HM) and 12-species (D/HD) densities.
-  if (p.ispecies > 1) {
-    st.HM = rc_load_field(bslab, fstride, fidx.hm, cell) * p.inv_a3;
-    st.H2I = rc_load_field(bslab, fstride, fidx.h2i, cell) * p.inv_a3;
-    st.H2II = rc_load_field(bslab, fstride, fidx.h2ii, cell) * p.inv_a3;
-    if (apply_ceiling) {
-      st.HM = enzo::max(st.HM, p.tiny_val);
-      st.H2I = enzo::max(st.H2I, p.tiny_val);
-      st.H2II = enzo::max(st.H2II, p.tiny_val);
-    }
-  }
-  if (p.ispecies > 2) {
-    st.DI = rc_load_field(bslab, fstride, fidx.di, cell) * p.inv_a3;
-    st.DII = rc_load_field(bslab, fstride, fidx.dii, cell) * p.inv_a3;
-    st.HDI = rc_load_field(bslab, fstride, fidx.hdi, cell) * p.inv_a3;
-    if (apply_ceiling) {
-      st.DI = enzo::max(st.DI, p.tiny_val);
-      st.DII = enzo::max(st.DII, p.tiny_val);
-      st.HDI = enzo::max(st.HDI, p.tiny_val);
-    }
-  }
-}
-
-// Writes evolved species densities from StiffCellWorkItem back to the SoA
-// baryon slab bslab (stride fstride). Multiplies by a3 (aye^3) when
-// scale_by_a3 is true (solve_rate_cool path); writes unscaled values when
-// false (solve_rate pre-scales in rc_finalize_solve_rate_cell).
-// Device/host callable; requires valid indices for the active ispecies tier.
-inline void rc_store_species_fields(Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                                    const RateCoolParams &p, const StiffCellWorkItem &st,
-                                    bool scale_by_a3) noexcept {
-  const std::size_t cell = st.cell;
-  const Real s = scale_by_a3 ? p.a3 : Real(1.0);
-  bslab[static_cast<std::size_t>(fidx.de) * fstride + cell] = scale_by_a3 ? (st.de * s) : st.de;
-  bslab[static_cast<std::size_t>(fidx.hi) * fstride + cell] = scale_by_a3 ? (st.HI * s) : st.HI;
-  bslab[static_cast<std::size_t>(fidx.hii) * fstride + cell] = scale_by_a3 ? (st.HII * s) : st.HII;
-  bslab[static_cast<std::size_t>(fidx.hei) * fstride + cell] = scale_by_a3 ? (st.HeI * s) : st.HeI;
-  bslab[static_cast<std::size_t>(fidx.heii) * fstride + cell] =
-      scale_by_a3 ? (st.HeII * s) : st.HeII;
-  bslab[static_cast<std::size_t>(fidx.heiii) * fstride + cell] =
-      scale_by_a3 ? (st.HeIII * s) : st.HeIII;
-  // Optional 9-species (H2/HM) and 12-species (D/HD) densities.
-  if (p.ispecies > 1) {
-    bslab[static_cast<std::size_t>(fidx.hm) * fstride + cell] = scale_by_a3 ? (st.HM * s) : st.HM;
-    bslab[static_cast<std::size_t>(fidx.h2i) * fstride + cell] =
-        scale_by_a3 ? (st.H2I * s) : st.H2I;
-    bslab[static_cast<std::size_t>(fidx.h2ii) * fstride + cell] =
-        scale_by_a3 ? (st.H2II * s) : st.H2II;
-  }
-  if (p.ispecies > 2) {
-    bslab[static_cast<std::size_t>(fidx.di) * fstride + cell] = scale_by_a3 ? (st.DI * s) : st.DI;
-    bslab[static_cast<std::size_t>(fidx.dii) * fstride + cell] =
-        scale_by_a3 ? (st.DII * s) : st.DII;
-    bslab[static_cast<std::size_t>(fidx.hdi) * fstride + cell] =
-        scale_by_a3 ? (st.HDI * s) : st.HDI;
-  }
-}
-
-// Writes updated energy back to bslab (stride fstride), re-adding specific
-// magnetic energy to te. Under MHD with dual-energy (idual == 1), rebuilds
-// te from ge + ke_spec + mag_e; writes ge when idual == 1 and ge >= 0.
-inline void rc_store_energy_only(Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                                 const RateCoolParams &p, const StiffCellWorkItem &st) noexcept {
-  const std::size_t cell = st.cell;
-  const Real d_raw = bslab[static_cast<std::size_t>(fidx.dens) * fstride + cell];
-  const Real mag_e = rc_compute_mag_spec(bslab, fstride, fidx, p.use_mhd, d_raw, cell);
-  if (p.use_mhd != 0 && p.idual == 1) {
-    const Real ke_spec = rc_compute_ke_spec(bslab, fstride, fidx, p.rank, cell);
-    bslab[static_cast<std::size_t>(fidx.te) * fstride + cell] = st.ge + ke_spec + mag_e;
-  } else {
-    bslab[static_cast<std::size_t>(fidx.te) * fstride + cell] = st.e + mag_e;
-  }
-  if (p.idual == 1 && fidx.ge >= 0) {
-    bslab[static_cast<std::size_t>(fidx.ge) * fstride + cell] = st.ge;
-  }
-}
-
-inline void rc_store_rate_cool_state(Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                                     const RateCoolParams &p,
-                                     const StiffCellWorkItem &st) noexcept {
-  rc_store_energy_only(bslab, fstride, fidx, p, st);
-  rc_store_species_fields(bslab, fstride, fidx, p, st, true);
-}
-
-inline void rc_store_species_only(Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                                  const RateCoolParams &p, const StiffCellWorkItem &st) noexcept {
-  rc_store_species_fields(bslab, fstride, fidx, p, st, false);
-}
-
-// Computes inclusive active grid extents (ax, ay, az) from params.start/end
-// and returns total active cell count, or 0 if any extent is non-positive.
-inline std::size_t rc_active_dims(const RateCoolParams &p, int &ax, int &ay, int &az) noexcept {
-  ax = p.end[0] - p.start[0] + 1;
-  ay = p.end[1] - p.start[1] + 1;
-  az = p.end[2] - p.start[2] + 1;
-  if (ax <= 0 || ay <= 0 || az <= 0) {
-    return 0;
-  }
-  return static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay) * static_cast<std::size_t>(az);
-}
-
-// Maps linear active-region index aidx into full-grid coordinates (ix, iy, iz)
-// using active extents (ax, ay) and returns the flattened SoA cell offset
-// within params.dims. Device/host pure integer arithmetic.
-inline std::size_t rc_active_cell_coords(std::size_t aidx, const RateCoolParams &p, int ax, int ay,
-                                         int &ix, int &iy, int &iz) noexcept {
-  const std::size_t uax = static_cast<std::size_t>(ax);
-  const std::size_t uay = static_cast<std::size_t>(ay);
-  const std::size_t rem_y = aidx / uax;
-  ix = p.start[0] + static_cast<int>(aidx - rem_y * uax);
-  const std::size_t uiz = rem_y / uay;
-  iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
-  iz = p.start[2] + static_cast<int>(uiz);
-  return (static_cast<std::size_t>(iz) * static_cast<std::size_t>(p.dims[1]) +
-          static_cast<std::size_t>(iy)) *
-             static_cast<std::size_t>(p.dims[0]) +
-         static_cast<std::size_t>(ix);
-}
-
-struct RcCellRTInput {
-  Real kphHI = Real(0.0);
-  Real kphHeI = Real(0.0);
-  Real kphHeII = Real(0.0);
-  Real kdissH2I = Real(0.0);
-  Real photogamma_hi = Real(0.0);
-  double edot_he = 0.0;
-  bool skip = false;
-};
-
-// Loads positive photoelectric heating rate from bslab (stride fstride) and
-// scales by inv_a3 into double precision; returns 0 when absent or <= 0.
-inline double rc_load_pe_edot(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                              const RateCoolParams &p, std::size_t cell) noexcept {
-  if (fidx.pe_heating < 0 || (p.dust_params.enabled != 0 && p.dust_params.couple_pe_heat != 0)) {
-    return 0.0;
-  }
-  const Real pe_raw = rc_load_field(bslab, fstride, fidx.pe_heating, cell);
-  return (pe_raw > Real(0.0)) ? (static_cast<double>(pe_raw) * static_cast<double>(p.inv_a3)) : 0.0;
-}
-
-// Evaluates cell gas temperature [K] and proper H nucleon density n_H [cm^-3] matching
-// rc_eval_cool_multi_cell conventions (including H2 gamma_eff and depleted metal mu).
-inline void rc_compute_cell_temp_nh(const RateCoolParams &p, const StiffCellWorkItem &st,
-                                    Real ke_spec, Real dust_d_to_g, Real &tgas_out,
-                                    Real &nh_out) noexcept {
-  if (!(st.d > Real(0.0))) {
-    tgas_out = p.temstart;
-    nh_out = Real(0.0);
-    return;
-  }
-  const Real p2d = rc_compute_gas_pressure(p, st.d, st.e, st.ge, ke_spec);
-  const Real metal_cool = (p.dust_params.enabled != 0 && p.dust_params.couple_depletion != 0)
-                              ? enzo::max(Real(0.0), st.metal - st.d * dust_d_to_g)
-                              : st.metal;
-  Real n_tot = Real(0.25) * (st.HeI + st.HeII + st.HeIII) + st.HI + st.HII + st.de;
-  Real rhoH = st.HI + st.HII;
-  if (p.ispecies > 1) {
-    n_tot += st.HM + Real(0.5) * (st.H2I + st.H2II);
-    rhoH += st.H2I + st.H2II;
-  }
-  if (p.imetal == 1) {
-    n_tot += metal_cool / Real(16.0);
-  }
-  Real tgas = (n_tot > Real(0.0)) ? enzo::max(p2d * p.utem / n_tot, p.temstart) : p.temstart;
-  if (p.ispecies > 1) {
-    const Real nH2 = Real(0.5) * (st.H2I + st.H2II);
-    const Real nother = Real(0.25) * (st.HeI + st.HeII + st.HeIII) + st.HI + st.HII + st.de;
-    const Real gamma2 = enzo::eos::compute_h2_gamma_eff(tgas, nother, nH2, p.gamma);
-    const Real gm1 = p.gamma - Real(1.0);
-    if (enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon) {
-      tgas = tgas * (gamma2 - Real(1.0)) / gm1;
-    }
-  }
-  tgas_out = tgas;
-  nh_out = rhoH * p.dom;
-}
-
-// Evaluates the local Habing FUV intensity G0 [1.6e-3 erg cm^-2 s^-1] for cell from bslab.
-// Converts code FUVRate via FP64 fuv_flux_to_g0 and applies optically thin proper-cell dust
-// attenuation exp(-Q_abs,FUV * (n_d*sigma_d) * dx_proper_cgs) when dust_ot_fuv_shield != 0;
-// falls back to p.dust_g0_bg when FUVRate is absent. Device/host callable; pure read.
-inline Real rc_compute_dust_g0_cell(const Real *bslab, std::size_t fstride,
-                                    const RateCoolFieldIdx &fidx, const RateCoolParams &p,
-                                    std::size_t cell, Real dust_nd_sigma_d) noexcept {
-  if (fidx.fuv_rate >= 0) {
-    Real g0 =
-        static_cast<Real>(static_cast<double>(enzo::max(
-                              Real(0.0), rc_load_field(bslab, fstride, fidx.fuv_rate, cell))) *
-                          p.fuv_flux_to_g0);
-    if (p.dust_ot_fuv_shield != 0 && dust_nd_sigma_d > Real(0.0) && p.dx_proper_cgs > Real(0.0)) {
-      g0 *= enzo::dust::SafeExpDust(-static_cast<Real>(enzo::dust::kQAbsFUV) * dust_nd_sigma_d *
-                                    p.dx_proper_cgs);
-    }
-    return g0;
-  }
-  return p.dust_g0_bg;
-}
-
-// Evaluates live dust cross-section per volume out_nd_sigma_d [cm^-1] and total dust-to-gas mass
-// ratio out_d_to_g from the 6 coupled dust fields in bslab (stride fstride) at cell without
-// advancing dust kinetics. Outputs zero when CoupledDust is disabled or any dust field is absent.
-// Device/host callable; pure read.
-inline void rc_eval_dust_diagnostics_cell(const Real *bslab, std::size_t fstride,
-                                          const RateCoolFieldIdx &fidx, const RateCoolParams &p,
-                                          std::size_t cell, Real &out_nd_sigma_d,
-                                          Real &out_d_to_g) noexcept {
-  out_nd_sigma_d = Real(0.0);
-  out_d_to_g = Real(0.0);
-  if (p.dust_params.enabled == 0 || fidx.dust_c_s < 0 || fidx.dust_c_l < 0 ||
-      fidx.dust_mgsil_s < 0 || fidx.dust_mgsil_l < 0 || fidx.dust_fesil_s < 0 ||
-      fidx.dust_fesil_l < 0) {
-    return;
-  }
-  const Real d_raw = rc_load_field(bslab, fstride, fidx.dens, cell);
-  if (!(d_raw > Real(0.0))) {
-    return;
-  }
-  const Real d_c_s = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_c_s, cell));
-  const Real d_c_l = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_c_l, cell));
-  const Real d_mg_s = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_mgsil_s, cell));
-  const Real d_mg_l = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_mgsil_l, cell));
-  const Real d_fe_s = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_fesil_s, cell));
-  const Real d_fe_l = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_fesil_l, cell));
-  Real m_raw = Real(0.0);
-  if (fidx.metal >= 0) {
-    m_raw += rc_load_field(bslab, fstride, fidx.metal, cell);
-  }
-  if (fidx.sn_colour >= 0) {
-    m_raw += rc_load_field(bslab, fstride, fidx.sn_colour, cell);
-  }
-  const Real z_tot = enzo::max(Real(0.0), m_raw) / d_raw;
-  const enzo::dust::DustDiagnostics diag = enzo::dust::ComputeDustDiagnostics(
-      d_c_s, d_c_l, d_mg_s, d_mg_l, d_fe_s, d_fe_l, z_tot, d_raw, p.dens_units_cgs, p.dust_derived);
-  out_nd_sigma_d = diag.n_d_sigma_d;
-  out_d_to_g = diag.d_to_g;
-}
-
-// Advances the 6 coupled dust species and gas-phase C/O/Mg/(Si)/Fe densities in bslab (stride
-// fstride) at st.cell over half-step dt_half_phys [s] via enzo::dust::StepCell, then returns
-// post-step out_nd_sigma_d [cm^-1] and out_d_to_g. Uses implicit-Si budget from Metallicity +
-// SNColour minus tracked gas metals and dust when Si_Density is absent. Device/host callable;
-// mutates dust and element slots in-place at st.cell only.
-inline void rc_step_coupled_dust_cell(Real *bslab, std::size_t fstride,
-                                      const RateCoolFieldIdx &fidx, const RateCoolParams &p,
-                                      const StiffCellWorkItem &st, Real ke_spec, Real dt_half_phys,
-                                      Real &out_nd_sigma_d, Real &out_d_to_g) noexcept {
-  out_nd_sigma_d = Real(0.0);
-  out_d_to_g = Real(0.0);
-  if (p.dust_params.enabled == 0 || fidx.dust_c_s < 0 || fidx.dust_c_l < 0 ||
-      fidx.dust_mgsil_s < 0 || fidx.dust_mgsil_l < 0 || fidx.dust_fesil_s < 0 ||
-      fidx.dust_fesil_l < 0) {
-    return;
-  }
-  const std::size_t cell = st.cell;
-  const Real d_raw = rc_load_field(bslab, fstride, fidx.dens, cell);
-  if (!(d_raw > Real(0.0))) {
-    return;
-  }
-  Real d_c_s = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_c_s, cell));
-  Real d_c_l = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_c_l, cell));
-  Real d_mg_s = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_mgsil_s, cell));
-  Real d_mg_l = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_mgsil_l, cell));
-  Real d_fe_s = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_fesil_s, cell));
-  Real d_fe_l = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.dust_fesil_l, cell));
-
-  Real m_raw = Real(0.0);
-  if (fidx.metal >= 0) {
-    m_raw += rc_load_field(bslab, fstride, fidx.metal, cell);
-  }
-  if (fidx.sn_colour >= 0) {
-    m_raw += rc_load_field(bslab, fstride, fidx.sn_colour, cell);
-  }
-  const Real d_tot_pre = d_c_s + d_c_l + d_mg_s + d_mg_l + d_fe_s + d_fe_l;
-  const Real pre_d_to_g = d_tot_pre / d_raw;
-
-  if (dt_half_phys > Real(0.0) && fidx.elem_c >= 0 && fidx.elem_o >= 0 && fidx.elem_mg >= 0 &&
-      fidx.elem_fe >= 0) {
-    Real tgas = p.temstart;
-    Real nh = Real(0.0);
-    rc_compute_cell_temp_nh(p, st, ke_spec, pre_d_to_g, tgas, nh);
-
-    Real rho_c = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.elem_c, cell));
-    Real rho_o = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.elem_o, cell));
-    Real rho_mg = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.elem_mg, cell));
-    Real rho_fe = enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.elem_fe, cell));
-    const bool explicit_si = (fidx.elem_si >= 0);
-    Real rho_si = explicit_si
-                      ? enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.elem_si, cell))
-                      : Real(0.0);
-    Real rho_si_implicit = Real(0.0);
-    if (!explicit_si) {
-      Real sum_gas = rho_c + rho_o + rho_mg + rho_fe;
-      for (int em = 0; em < fidx.extra_metal_count; ++em) {
-        sum_gas +=
-            enzo::max(Real(0.0), rc_load_field(bslab, fstride, fidx.extra_metal_idx[em], cell));
-      }
-      rho_si_implicit = enzo::max(Real(0.0), m_raw - sum_gas - d_tot_pre);
-    }
-
-    enzo::dust::StepCell(d_raw, nh, tgas, dt_half_phys, p.dust_params, p.dust_derived, d_c_s, d_c_l,
-                         d_mg_s, d_mg_l, d_fe_s, d_fe_l, rho_c, rho_o, rho_mg, rho_si, rho_fe,
-                         explicit_si, rho_si_implicit);
-
-    bslab[static_cast<std::size_t>(fidx.dust_c_s) * fstride + cell] = d_c_s;
-    bslab[static_cast<std::size_t>(fidx.dust_c_l) * fstride + cell] = d_c_l;
-    bslab[static_cast<std::size_t>(fidx.dust_mgsil_s) * fstride + cell] = d_mg_s;
-    bslab[static_cast<std::size_t>(fidx.dust_mgsil_l) * fstride + cell] = d_mg_l;
-    bslab[static_cast<std::size_t>(fidx.dust_fesil_s) * fstride + cell] = d_fe_s;
-    bslab[static_cast<std::size_t>(fidx.dust_fesil_l) * fstride + cell] = d_fe_l;
-    bslab[static_cast<std::size_t>(fidx.elem_c) * fstride + cell] = rho_c;
-    bslab[static_cast<std::size_t>(fidx.elem_o) * fstride + cell] = rho_o;
-    bslab[static_cast<std::size_t>(fidx.elem_mg) * fstride + cell] = rho_mg;
-    bslab[static_cast<std::size_t>(fidx.elem_fe) * fstride + cell] = rho_fe;
-    if (explicit_si) {
-      bslab[static_cast<std::size_t>(fidx.elem_si) * fstride + cell] = rho_si;
-    }
-  }
-
-  const Real z_tot = enzo::max(Real(0.0), m_raw) / d_raw;
-  const enzo::dust::DustDiagnostics diag = enzo::dust::ComputeDustDiagnostics(
-      d_c_s, d_c_l, d_mg_s, d_mg_l, d_fe_s, d_fe_l, z_tot, d_raw, p.dens_units_cgs, p.dust_derived);
-  out_nd_sigma_d = diag.n_d_sigma_d;
-  out_d_to_g = diag.d_to_g;
-}
-
-// Loads per-cell radiative-transfer photo-ionization, H2 dissociation, and
-// optional heating rates from bslab (stride fstride). When iradtrans != 1,
-// reads only kdissH2I and photoelectric heating. Under coupled RT
-// (iradcoupled == 1) with heating, sets rt.skip so iradstep == 1 runs only
-// illuminated cells (kphHI > 0) and iradstep == 0 runs only dark cells.
-// When ipiht != 0, delegates photogamma partitioning to
-// rc_split_rt_photoheating using inv_a3-scaled HI/HeI/HeII densities.
-// Device/host callable; pure read with zero heap allocation.
-inline RcCellRTInput rc_load_rt_rates(const Real *bslab, std::size_t fstride,
-                                      const RateCoolFieldIdx &fidx, const RateCoolParams &p,
-                                      std::size_t cell, bool with_heating) noexcept {
-  RcCellRTInput rt{};
-  if (p.iradtrans != 1) {
-    if (p.ispecies > 1 && fidx.kdissH2I >= 0) {
-      rt.kdissH2I = rc_load_field(bslab, fstride, fidx.kdissH2I, cell);
-    }
-    if (with_heating) {
-      rt.edot_he = rc_load_pe_edot(bslab, fstride, fidx, p, cell);
-    }
-    return rt;
-  }
-  rt.kphHI = (fidx.kphHI >= 0) ? rc_load_field(bslab, fstride, fidx.kphHI, cell) : Real(0.0);
-  if (with_heating && p.iradcoupled == 1) {
-    if ((p.iradstep == 1 && !(rt.kphHI > Real(0.0))) ||
-        (p.iradstep == 0 && (rt.kphHI > Real(0.0)))) {
-      rt.skip = true;
-      return rt;
-    }
-  }
-  // He photo-ionization, H2 dissociation, and photogamma/PE heating split.
-  if (p.irt_honly == 0) {
-    rt.kphHeI = (fidx.kphHeI >= 0) ? rc_load_field(bslab, fstride, fidx.kphHeI, cell) : Real(0.0);
-    rt.kphHeII =
-        (fidx.kphHeII >= 0) ? rc_load_field(bslab, fstride, fidx.kphHeII, cell) : Real(0.0);
-  }
-  if (p.ispecies > 1 && fidx.kdissH2I >= 0) {
-    rt.kdissH2I = rc_load_field(bslab, fstride, fidx.kdissH2I, cell);
-  }
-  if (with_heating) {
-    if (p.ipiht != 0) {
-      const Real photogamma_raw =
-          (fidx.photogamma >= 0) ? rc_load_field(bslab, fstride, fidx.photogamma, cell) : Real(0.0);
-      const Real hi_0 =
-          (p.ispecies >= 1) ? (rc_load_field(bslab, fstride, fidx.hi, cell) * p.inv_a3) : Real(0.0);
-      const Real hei_0 = (p.irt_honly == 0 && p.ispecies >= 1)
-                             ? (rc_load_field(bslab, fstride, fidx.hei, cell) * p.inv_a3)
-                             : Real(0.0);
-      const Real heii_0 = (p.irt_honly == 0 && p.ispecies >= 1)
-                              ? (rc_load_field(bslab, fstride, fidx.heii, cell) * p.inv_a3)
-                              : Real(0.0);
-      const RTPhotoHeatSplit split = rc_split_rt_photoheating(p, photogamma_raw, hi_0, rt.kphHI,
-                                                              hei_0, rt.kphHeI, heii_0, rt.kphHeII);
-      rt.photogamma_hi = split.photogamma_hi;
-      rt.edot_he = split.edot_he;
-    }
-    rt.edot_he += rc_load_pe_edot(bslab, fstride, fidx, p, cell);
-  }
-  return rt;
-}
-
-// Finalizes one cell of the rate-only solver: multiplies evolved species
-// densities in st by a3 (aye^3), enforces species consistency via
-// rc_make_consistent_rate, and stores species fields back into bslab
-// (stride fstride) without rescaling a second time. Device/host callable.
-inline void rc_finalize_solve_rate_cell(Real *bslab, std::size_t fstride,
-                                        const RateCoolFieldIdx &fidx, const RateCoolParams &p,
-                                        StiffCellWorkItem &st) noexcept {
-  st.de *= p.a3;
-  st.HI *= p.a3;
-  st.HII *= p.a3;
-  st.HeI *= p.a3;
-  st.HeII *= p.a3;
-  st.HeIII *= p.a3;
-  // Optional 9-species (H2/HM) and 12-species (D/HD) densities.
-  if (p.ispecies > 1) {
-    st.HM *= p.a3;
-    st.H2I *= p.a3;
-    st.H2II *= p.a3;
-  }
-  if (p.ispecies > 2) {
-    st.DI *= p.a3;
-    st.DII *= p.a3;
-    st.HDI *= p.a3;
-  }
-  rc_make_consistent_rate(p, st);
-  rc_store_species_only(bslab, fstride, fidx, p, st);
-}
-
 struct RosCellRef {
   std::size_t cell = 0;
   int ix = 0;
@@ -880,65 +386,6 @@ inline std::uint32_t rc_ros_weighted_substeps(const RateCoolParams &p,
       static_cast<std::uint32_t>((res.ros_iters > 0) ? res.ros_iters : 0) * ros_weight +
       static_cast<std::uint32_t>((res.bdf_iters > 0) ? res.bdf_iters : 0);
   return (weighted > 0u) ? weighted : 1u;
-}
-
-// Advances one cell of solve_rate_cool across subcycles [iter_start, iter_end].
-// Specializes kSpecCloudyRank in {0, 3, 4, 5}: nonzero ranks enable the
-// Cloudy 9-species path (Sobolev divrho enabled, ke_spec skipped under idual).
-// Loads initial state from bslab only when load_initial is true (Regime 1 /
-// CPU); writes consistent energy and species back on convergence or final cap
-// (unless store_on_fail is false, keeping bslab pristine for Rosenbrock rollback).
-template <int kSpecCloudyRank = 0>
-ENZO_RC_ALWAYS_INLINE bool rc_run_rate_cool_cell(
-    const RateCoolTableView &tv, const RateCoolParams &p, const RateCoolFieldIdx &fidx, Real *bslab,
-    std::size_t fstride, StiffCellWorkItem &st, bool load_initial, int iter_start, int iter_end,
-    const CloudyGridCache *gc = nullptr, bool store_on_fail = true) noexcept {
-  static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
-                "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
-  constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
-  const RcCellRTInput rt = rc_load_rt_rates(bslab, fstride, fidx, p, st.cell, true);
-  if (rt.skip) {
-    return true;
-  }
-  if (load_initial) {
-    rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, true, st);
-  }
-  const Real ke_spec =
-      kCloudy9Species ? Real(0.0) : rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
-  if constexpr (!kCloudy9Species) {
-    if (p.dust_params.enabled != 0 && load_initial) {
-      rc_step_coupled_dust_cell(bslab, fstride, fidx, p, st, ke_spec,
-                                Real(0.5) * p.dt * p.time_units_s, st.dust_nd_sigma_d,
-                                st.dust_d_to_g);
-    }
-  }
-  const Real dust_g0_cell =
-      (!kCloudy9Species && p.dust_params.enabled != 0 && p.dust_params.couple_pe_heat != 0)
-          ? rc_compute_dust_g0_cell(bslab, fstride, fidx, p, st.cell, st.dust_nd_sigma_d)
-          : Real(0.0);
-  const Real *d_arr = bslab + static_cast<std::size_t>(fidx.dens) * fstride;
-  const Real k31_raw = (p.iradtrans == 0) ? p.k31 : (p.k31 + rt.kdissH2I);
-  const Real divrho =
-      (k31_raw > Real(0.0) &&
-       (kCloudy9Species || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3))))
-          ? rc_sobolev_divrho(d_arr, p, st.ix, st.iy, st.iz, st.d)
-          : p.tiny_val;
-  const bool conv = rc_advance_rate_cool_cell<kSpecCloudyRank>(
-      tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I, rt.photogamma_hi,
-      rt.edot_he, divrho, iter_start, iter_end, gc, dust_g0_cell);
-  if (conv || (store_on_fail && iter_end >= kMaxSubcycleIters)) {
-    rc_make_consistent(p, st);
-    rc_store_rate_cool_state(bslab, fstride, fidx, p, st);
-    if constexpr (!kCloudy9Species) {
-      if (p.dust_params.enabled != 0) {
-        Real post_nd = Real(0.0);
-        Real post_dg = Real(0.0);
-        rc_step_coupled_dust_cell(bslab, fstride, fidx, p, st, ke_spec,
-                                  Real(0.5) * p.dt * p.time_units_s, post_nd, post_dg);
-      }
-    }
-  }
-  return conv;
 }
 
 // Solves one cell of solve_rate_cool from its clean initial bslab state using the
@@ -1018,7 +465,6 @@ ENZO_NOINLINE inline RosCellRunResult rc_run_rate_cool_rosenbrock_cell(
   }
   return RosCellRunResult{conv, ros_iters, bdf_iters};
 }
-
 // Advances one cell of multi_cool (fixed species, energy-only update) over
 // subcycles [iter_start, iter_end], loading optional RT photogamma and PE
 // heating from bslab (stride fstride). Stores energy only on convergence or
@@ -2612,10 +2058,267 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
 
 namespace {
 
-struct StiffBatchWorkItem {
-  std::int32_t item_idx;
-  StiffCellWorkItem st;
+#if defined(ENZO_GPU_GRAPHS)
+struct CoolDirectRuntime {
+  enzo::graph::GpuGraphBackend *backend = nullptr;
+  enzo::graph::ModuleHandle mod{};
+  enzo::graph::KernelHandle r1[4]{};  // idx: 0->rank0, 1->rank3, 2->rank4, 3->rank5
+  enzo::graph::KernelHandle r2[4]{};
+  enzo::graph::KernelHandle r2_ind[4]{};
+  std::uint64_t r1_launches = 0;
+  std::uint64_t r2_launches = 0;
+  std::uint64_t r2_ind_launches = 0;
+  bool ready = false;
+  bool attempted = false;
+
+  static int rank_slot(int rank) noexcept {
+    switch (rank) {
+      case 3:
+        return 1;
+      case 4:
+        return 2;
+      case 5:
+        return 3;
+      default:
+        return 0;
+    }
+  }
+
+  void shutdown() noexcept {
+    if (backend != nullptr) {
+      for (int i = 0; i < 4; ++i) {
+        if (r1[i]) {
+          backend->destroy_kernel(r1[i]);
+          r1[i] = enzo::graph::KernelHandle{};
+        }
+        if (r2[i]) {
+          backend->destroy_kernel(r2[i]);
+          r2[i] = enzo::graph::KernelHandle{};
+        }
+        if (r2_ind[i]) {
+          backend->destroy_kernel(r2_ind[i]);
+          r2_ind[i] = enzo::graph::KernelHandle{};
+        }
+      }
+      if (mod) {
+        backend->unload_module(mod);
+        mod = enzo::graph::ModuleHandle{};
+      }
+    }
+    backend = nullptr;
+    ready = false;
+    attempted = false;
+  }
+
+  ~CoolDirectRuntime() { shutdown(); }
 };
+
+std::atomic<bool> g_cool_rt_alive{false};
+
+CoolDirectRuntime &cool_direct_rt() noexcept {
+  static CoolDirectRuntime inst = []() {
+    g_cool_rt_alive.store(true, std::memory_order_release);
+    return CoolDirectRuntime{};
+  }();
+  return inst;
+}
+
+void invalidate_cool_direct_rt() noexcept {
+  if (g_cool_rt_alive.load(std::memory_order_acquire)) {
+    cool_direct_rt().shutdown();
+  }
+}
+
+void print_cool_direct_profile() noexcept {
+  if (!g_cool_rt_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  const auto &rt = cool_direct_rt();
+  if (rt.r1_launches > 0 || rt.r2_launches > 0 || rt.r2_ind_launches > 0) {
+    auto *gbe = enzo::graph::active_backend();
+    const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
+    std::printf("[OMP_GPU_GRAPH] Cool (%s): r1=%llu r2=%llu r2_ind=%llu\n", bname,
+                static_cast<unsigned long long>(rt.r1_launches),
+                static_cast<unsigned long long>(rt.r2_launches),
+                static_cast<unsigned long long>(rt.r2_ind_launches));
+  }
+}
+
+bool ensure_cool_direct_rt() {
+  if (!enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  auto &rt = cool_direct_rt();
+  if (rt.ready) {
+    return true;
+  }
+  if (rt.attempted) {
+    return false;
+  }
+  rt.attempted = true;
+  auto *gbe = enzo::graph::active_backend();
+  if (gbe == nullptr || !gbe->is_available() || enzo::graph::blobs::enzo_cool_blob_size == 0) {
+    return false;
+  }
+  rt.backend = gbe;
+  if (!rt.backend->load_module(enzo::graph::blobs::enzo_cool_blob,
+                               enzo::graph::blobs::enzo_cool_blob_size, rt.mod)) {
+    rt.shutdown();
+    rt.attempted = true;
+    return false;
+  }
+  bool ok = true;
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank0", rt.r1[0]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank3", rt.r1[1]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank4", rt.r1[2]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank5", rt.r1[3]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank0", rt.r2[0]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank3", rt.r2[1]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank4", rt.r2[2]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank5", rt.r2[3]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank0", rt.r2_ind[0]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank3", rt.r2_ind[1]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank4", rt.r2_ind[2]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank5", rt.r2_ind[3]);
+  if (!ok) {
+    rt.shutdown();
+    rt.attempted = true;
+    return false;
+  }
+  [[maybe_unused]] static const bool s_reg = []() {
+    enzo::graph::register_cache_invalidator(&invalidate_cool_direct_rt);
+    enzo_omp::register_profile_reporter(&print_cool_direct_profile);
+    return true;
+  }();
+  rt.ready = true;
+  return true;
+}
+
+bool try_dispatch_rate_cool_batch_direct(
+    int cloudy_9species_rank, const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items,
+    const CloudyGridCache *d_gc, bool gc_uniform, const std::int32_t *d_toffs, std::size_t chunk_n,
+    std::int32_t ntiles, StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt,
+    std::uint32_t *d_wsub, enzo::staging::StagingPack &meta_pack,
+    const enzo::staging::Slice<std::uint32_t> &sl_wsub, std::uint32_t *warp_substeps_dst) {
+  if (!ensure_cool_direct_rt()) {
+    return false;
+  }
+  auto &rt = cool_direct_rt();
+  auto *be = rt.backend;
+  if (!enzo::target::unified_memory_compiled() && meta_pack.total_bytes() > 0) {
+    if (!be->memcpy_h2d_async(meta_pack.device_base(), meta_pack.host_base(),
+                              meta_pack.total_bytes())) {
+      return false;
+    }
+  }
+  const int rslot = CoolDirectRuntime::rank_slot(cloudy_9species_rank);
+  const std::int32_t gc_unif_i32 = gc_uniform ? 1 : 0;
+  const std::int32_t cn_i32 = static_cast<std::int32_t>(chunk_n);
+  const enzo::graph::KernelArg args1[] = {
+      enzo::graph::KernelArg::from(d_tv),       enzo::graph::KernelArg::from(d_items),
+      enzo::graph::KernelArg::from(d_gc),       enzo::graph::KernelArg::from(gc_unif_i32),
+      enzo::graph::KernelArg::from(d_toffs),    enzo::graph::KernelArg::from(cn_i32),
+      enzo::graph::KernelArg::from(ntiles),     enzo::graph::KernelArg::from(d_queue),
+      enzo::graph::KernelArg::from(d_stiff_cnt), enzo::graph::KernelArg::from(d_wsub),
+  };
+  if (!be->launch_kernel(rt.r1[rslot],
+                         enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles), 1u, 1u},
+                         enzo::graph::Dim3{128u, 1u, 1u}, 0u, args1, 10u)) {
+    be->sync();
+    return false;
+  }
+  ++rt.r1_launches;
+
+  // Zero-sync device-side Regime 2 dispatch: avoids the per-call D2H(4) + host sync
+  // between r1 and r2 by reading *d_stiff_cnt directly on the GPU (~2 us early return
+  // when n_stiff == 0, bit-identical grid-stride stiff loop when n_stiff > 0).
+  if (enzo::graph::async_pipeline_enabled()) {
+    const int num_sms =
+        enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
+    const std::uint32_t max_r2_blocks = static_cast<std::uint32_t>(num_sms) * 3u;
+    const std::uint32_t r2_blocks =
+        enzo::min<std::uint32_t>(static_cast<std::uint32_t>(ntiles), max_r2_blocks);
+    const enzo::graph::KernelArg args2_ind[] = {
+        enzo::graph::KernelArg::from(d_tv),    enzo::graph::KernelArg::from(d_items),
+        enzo::graph::KernelArg::from(d_gc),    enzo::graph::KernelArg::from(gc_unif_i32),
+        enzo::graph::KernelArg::from(d_queue), enzo::graph::KernelArg::from(d_wsub),
+        enzo::graph::KernelArg::from(d_stiff_cnt),
+    };
+    if (!be->launch_kernel(rt.r2_ind[rslot], enzo::graph::Dim3{r2_blocks, 1u, 1u},
+                           enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2_ind, 7u)) {
+      be->sync();
+      return false;
+    }
+    ++rt.r2_ind_launches;
+    if (warp_substeps_dst != nullptr) {
+      const std::size_t wb = chunk_n * sizeof(std::uint32_t);
+      if (!enzo::target::unified_memory_compiled()) {
+        if (!be->memcpy_d2h_async(meta_pack.host_ptr(sl_wsub), d_wsub, wb) || !be->sync()) {
+          return false;
+        }
+        std::memcpy(warp_substeps_dst, meta_pack.host_ptr(sl_wsub), wb);
+      } else {
+        if (!be->sync()) {
+          return false;
+        }
+        std::memcpy(warp_substeps_dst, d_wsub, wb);
+      }
+    }
+    return true;
+  }
+
+  std::int32_t n_stiff = 0;
+  if (!enzo::target::unified_memory_compiled()) {
+    if (!be->memcpy_d2h_async(&n_stiff, d_stiff_cnt, sizeof(std::int32_t))) {
+      be->sync();
+      return false;
+    }
+  }
+  if (!be->sync()) {
+    return false;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    n_stiff = *d_stiff_cnt;
+  }
+
+  if (n_stiff > 0) {
+    const std::int32_t ns_padded = ((n_stiff + 31) / 32) * 32;
+    const std::uint32_t n_teams_stiff = static_cast<std::uint32_t>((ns_padded + 127) / 128);
+    const enzo::graph::KernelArg args2[] = {
+        enzo::graph::KernelArg::from(d_tv),       enzo::graph::KernelArg::from(d_items),
+        enzo::graph::KernelArg::from(d_gc),       enzo::graph::KernelArg::from(gc_unif_i32),
+        enzo::graph::KernelArg::from(d_queue),    enzo::graph::KernelArg::from(d_wsub),
+        enzo::graph::KernelArg::from(n_stiff),    enzo::graph::KernelArg::from(ns_padded),
+    };
+    if (!be->launch_kernel(rt.r2[rslot], enzo::graph::Dim3{n_teams_stiff, 1u, 1u},
+                           enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2, 8u)) {
+      be->sync();
+      return false;
+    }
+    ++rt.r2_launches;
+  }
+
+  if (warp_substeps_dst != nullptr) {
+    const std::size_t wb = chunk_n * sizeof(std::uint32_t);
+    if (!enzo::target::unified_memory_compiled()) {
+      if (!be->memcpy_d2h_async(meta_pack.host_ptr(sl_wsub), d_wsub, wb) || !be->sync()) {
+        return false;
+      }
+      std::memcpy(warp_substeps_dst, meta_pack.host_ptr(sl_wsub), wb);
+    } else {
+      if (n_stiff > 0 && !be->sync()) {
+        return false;
+      }
+      std::memcpy(warp_substeps_dst, d_wsub, wb);
+    }
+  } else if (n_stiff > 0 && !enzo::graph::async_pipeline_enabled()) {
+    if (!be->sync()) {
+      return false;
+    }
+  }
+  return true;
+}
+#endif  // ENZO_GPU_GRAPHS
 
 // Launches the batched two-regime GPU solve_rate_cool kernels for one VRAM
 // chunk of grids using 128-cell tiles (kTile = 128) and Cloudy specialization
@@ -3050,7 +2753,6 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     if (warp_substeps_out != nullptr) {
       meta_pack.zero_in(sl_wsub);
     }
-    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
     // Bind staged device pointers and allocate stiff queue only when BDF/Hybrid is active.
     const RateCoolTableView *d_tv =
@@ -3077,33 +2779,45 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     const int cloudy_9species_rank =
         select_cloudy_9species_rank_batch(tv, items + start_item, chunk_n);
 
-    switch (cloudy_9species_rank) {
-      case 3:
-        dispatch_rate_cool_batch_regimes<3>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
-      case 4:
-        dispatch_rate_cool_batch_regimes<4>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
-      case 5:
-        dispatch_rate_cool_batch_regimes<5>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
-      default:
-        dispatch_rate_cool_batch_regimes<0>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
+    bool ran_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (chunk_chem_solver == kChemSolverBDF) {
+      ran_direct = try_dispatch_rate_cool_batch_direct(
+          cloudy_9species_rank, d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n, ntiles, d_queue,
+          d_stiff_cnt, d_wsub, meta_pack, sl_wsub,
+          (warp_substeps_out != nullptr) ? (warp_substeps_out + start_item) : nullptr);
     }
+#endif
+    if (!ran_direct) {
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      switch (cloudy_9species_rank) {
+        case 3:
+          dispatch_rate_cool_batch_regimes<3>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+        case 4:
+          dispatch_rate_cool_batch_regimes<4>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+        case 5:
+          dispatch_rate_cool_batch_regimes<5>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+        default:
+          dispatch_rate_cool_batch_regimes<0>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+      }
 
-    // Step 5: Download optional per-grid warp-max substeps and free queue.
-    if (warp_substeps_out != nullptr) {
-      meta_pack.download_into(sl_wsub, warp_substeps_out + start_item, chunk_n, 0,
-                              enzo::target::FieldGroupIndex::kCount);
+      // Step 5: Download optional per-grid warp-max substeps and free queue.
+      if (warp_substeps_out != nullptr) {
+        meta_pack.download_into(sl_wsub, warp_substeps_out + start_item, chunk_n, 0,
+                                enzo::target::FieldGroupIndex::kCount);
+      }
     }
 
     if (d_queue != nullptr) {

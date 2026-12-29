@@ -611,6 +611,9 @@ class grid {
   int CopyBaryonFieldToOldBaryonField(bool copy_old_accel);
   static int CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids,
                                                   bool copy_old_accel = true);
+  static bool PrepareCopyOldDeviceDescs(grid *const grids[], int num_grids, bool copy_old_accel,
+                                        void *out_descs_vec);
+  static void MarkCopyOldTimeBatch(grid *const grids[], int num_grids);
   int CopyOldBaryonFieldToBaryonField();
 
   /* Copy potential field to baryon potential for output purposes. */
@@ -2005,7 +2008,8 @@ iveParticles;
                                const std::int64_t *const *GridGlobalStartPerGrid,
                                const Real *const *const *CellWidthTempPerGrid,
                                const int *GravityOnPerGrid, const int *NumberOfColoursPerGrid,
-                               const int *const *ColnumPerGrid, const Real *MinSupportCoeffPerGrid);
+                               const int *const *ColnumPerGrid, const Real *MinSupportCoeffPerGrid,
+                               int defer_copy_old_accel = -1);
 
   int xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
                   std::int64_t GridGlobalStart[], Real *CellWidthTemp[], int GravityOn,
@@ -2778,6 +2782,17 @@ iveParticles;
   }
 
   void RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode);
+  // O(1) inline fast-path check: true when kBaryons is strictly device-resident with no
+  // host-valid mirror and no pending lazy-zero masks (so GPU-only read/write passes need
+  // neither legacy pointer adoption nor residency state transitions).
+  bool IsBaryonsStrictlyDeviceResident() const noexcept {
+    return ProcessorNumber == MyProcessorNumber && NumberOfBaryonFields > 0 &&
+           BaryonSlab_ != NULL && BaryonFieldStride_ > 0 && ZeroBaryonFieldMask_ == 0 &&
+           ZeroBaryonFieldHostPendingMask_ == 0 &&
+           DeviceState_.residency(enzo::target::FieldGroupIndex::kBaryons) ==
+               enzo::target::Residency::kDeviceValid &&
+           DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons) != nullptr;
+  }
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
   std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);

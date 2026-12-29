@@ -42,6 +42,7 @@
 #include "EnzoGridContext.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "LevelAdjacencyCache.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/PpmLevelGraphCache.h"
 #include "mctp/RankMCTracerStore.h"
@@ -2966,6 +2967,50 @@ void stage_ppm_dynamic_meta_persistent(const PpmBatchHostPlan &plan, PpmGpuDevic
 
 // Builds GPU subgrid-face prefix sums, pruned active-subbox tile plans, coalesced metadata H2D
 // staging, and pooled 3D hydro/colour workspace allocations.
+// Computes runtime VRAM-proportional transient PPM workspace and passive-colour
+// budgets from detected GPU VRAM (total and live free), with optional ENZO_PPM_WS_MAX_MB.
+void query_ppm_runtime_ws_budgets(std::size_t &ws_budget_out,
+                                  std::size_t &col_budget_out) noexcept {
+  constexpr std::size_t kMiB = std::size_t(1024) * 1024u;
+  constexpr std::size_t kMinBudget = std::size_t(128) * kMiB;
+  static const long long env_ws_mb = []() noexcept -> long long {
+    const char *env = std::getenv("ENZO_PPM_WS_MAX_MB");
+    if (env != nullptr && env[0] != '\0') {
+      char *end = nullptr;
+      const long long mb = std::strtoll(env, &end, 10);
+      if (end != env && mb > 0) {
+        return mb;
+      }
+    }
+    return -1;
+  }();
+  std::size_t ws_budget =
+      (env_ws_mb > 0) ? (static_cast<std::size_t>(env_ws_mb) * kMiB) : (std::size_t(4096) * kMiB);
+  std::size_t col_budget =
+      (env_ws_mb > 0) ? std::max<std::size_t>(kMinBudget, ws_budget / 2u)
+                      : (std::size_t(2048) * kMiB);
+  std::size_t free_vram = 0;
+  std::size_t total_vram = 0;
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && total_vram > 0) {
+    if (env_ws_mb <= 0) {
+      ws_budget = enzo::min<std::size_t>(ws_budget, total_vram / 12u);
+      col_budget = enzo::min<std::size_t>(col_budget, total_vram / 24u);
+    }
+    if (free_vram > 0) {
+      const std::size_t avail_ws = free_vram / 3u;
+      if (avail_ws < ws_budget) {
+        ws_budget = enzo::max<std::size_t>(kMinBudget, avail_ws);
+      }
+      const std::size_t avail_col = free_vram / 4u;
+      if (avail_col < col_budget) {
+        col_budget = enzo::max<std::size_t>(kMinBudget, avail_col);
+      }
+    }
+  }
+  ws_budget_out = enzo::max<std::size_t>(kMinBudget, ws_budget);
+  col_budget_out = enzo::max<std::size_t>(kMinBudget, col_budget);
+}
+
 void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDeviceContext &ctx) {
   using namespace enzo::ppm;
   const PpmSweepParams &base_sp = plan.base_sp;
@@ -3191,12 +3236,7 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
           enzo::device_pool::free_device_slab(c.d_static, c.static_bytes);
         }
         void *d_stat = enzo::device_pool::alloc_device_slab(sbytes);
-        if (enzo::target::unified_memory_compiled()) {
-          std::memcpy(d_stat, spack.host_base(), sbytes);
-        } else {
-          enzo::device_pool::memcpy_h2d(d_stat, spack.host_base(), sbytes, 0,
-                                        enzo::target::FieldGroupIndex::kCount);
-        }
+        spack.upload_to(d_stat, 0, enzo::target::FieldGroupIndex::kCount);
         auto *sb = static_cast<char *>(d_stat);
         c.valid = true;
         c.dev = dev;
@@ -3340,9 +3380,11 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
   ctx.d_ws = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ctx.ws_bytes));
 
   if (max_ncolors > 0) {
-    constexpr std::size_t kMaxColWsBytes = std::size_t(2048) * 1024u * 1024u;
+    std::size_t ws_budget_unused = 0;
+    std::size_t max_col_ws_bytes = 0;
+    query_ppm_runtime_ws_budgets(ws_budget_unused, max_col_ws_bytes);
     const std::size_t bytes_per_color = enzo::max<std::size_t>(total_cells, 1) * sizeof(Real);
-    const int mem_chunk = enzo::max<int>(4, static_cast<int>(kMaxColWsBytes / bytes_per_color));
+    const int mem_chunk = enzo::max<int>(4, static_cast<int>(max_col_ws_bytes / bytes_per_color));
     ctx.color_chunk = enzo::min<int>(max_ncolors, mem_chunk);
     if (max_ncolors > 4) {
       ctx.col_ws_bytes = static_cast<std::size_t>(ctx.color_chunk) * bytes_per_color;
@@ -5031,7 +5073,8 @@ std::int32_t *get_ppm_sticky_err_device() {
 
 // Executes the GPU OpenMP target pure-SPMD directional sweeps for a prepared sub-batch
 // (delegating to the cached GPU command graph backend when enabled and available).
-int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
+int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
+                             grid *const *all_grids, int all_num_grids, int defer_copy_old_accel) {
   if (enzo::graph::graphs_enabled()) {
     enzo::graph::PpmGraphBatchRequest req{};
     req.base_sp = &plan.base_sp;
@@ -5060,18 +5103,75 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
     }
     req.uniform_level_dt = same_dt;
     req.dt_override = dt0;
+    req.level = (!plan.active_grids.empty() && plan.active_grids[0] != nullptr)
+                    ? plan.active_grids[0]->GetLevel()
+                    : -1;
+    req.level_epoch = (req.level >= 0 && req.level < MAX_DEPTH_OF_HIERARCHY)
+                          ? GetLevelSiblingEpoch(req.level)
+                          : 0u;
+    req.child_epoch = (req.level >= 0 && req.level + 1 < MAX_DEPTH_OF_HIERARCHY)
+                          ? GetLevelSiblingEpoch(req.level + 1)
+                          : 0u;
+    std::size_t act_cells = 0;
+    for (const auto &gd : plan.h_descs) {
+      std::size_t gc = 1;
+      for (int d = 0; d < gd.rank; ++d) {
+        const int n = gd.end[d] - gd.start[d] + 1;
+        gc *= static_cast<std::size_t>(n > 0 ? n : 0);
+      }
+      act_cells += gc;
+    }
+    req.active_cells = act_cells;
+    req.is_chunked = is_chunked;
+
+    thread_local std::vector<enzo::graph::PpmCopyOldDesc> h_copy_old;
+    bool copy_old_fused = false;
+    if (defer_copy_old_accel >= 0) {
+      if (enzo::graph::ppm_graph_eligible(act_cells, plan.total_cells, plan.max_ncolors,
+                                          is_chunked) &&
+          grid::PrepareCopyOldDeviceDescs(all_grids, all_num_grids, defer_copy_old_accel != 0,
+                                          &h_copy_old)) {
+        req.h_copy_old = h_copy_old.data();
+        req.copy_old_count = h_copy_old.size();
+        copy_old_fused = true;
+      } else {
+        if (grid::CopyBaryonFieldToOldBaryonFieldBatch(all_grids, all_num_grids,
+                                                       defer_copy_old_accel != 0) == FAIL) {
+          return FAIL;
+        }
+        defer_copy_old_accel = -1;
+      }
+    }
 
     std::int32_t gpu_err = 0;
     if (enzo::graph::try_execute_ppm_graph(req, ixyz, gpu_err)) {
+      if (copy_old_fused) {
+        grid::MarkCopyOldTimeBatch(all_grids, all_num_grids);
+      }
       if (gpu_err != 0) {
         ENZO_VFAIL("SolvePPM_DE_Batch (GPU Graph): negative density/energy error code {}.\n",
                    gpu_err);
       }
       return SUCCESS;
     }
+    if (copy_old_fused && defer_copy_old_accel >= 0) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(all_grids, all_num_grids,
+                                                     defer_copy_old_accel != 0) == FAIL) {
+        return FAIL;
+      }
+      defer_copy_old_accel = -1;
+    }
+  } else if (defer_copy_old_accel >= 0) {
+    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(all_grids, all_num_grids,
+                                                   defer_copy_old_accel != 0) == FAIL) {
+      return FAIL;
+    }
   }
 
   thread_local PpmSweepTilePlan s_tiles_cache;
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   PpmGpuDeviceContext ctx(s_tiles_cache);
   prepare_ppm_gpu_device_context(plan, ixyz, ctx);
   ctx.d_err_flag = get_ppm_sticky_err_device();
@@ -5115,14 +5215,29 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz) {
 }
 
 // Validates, stages, and dispatches one PPM_DE sub-batch on CPU or GPU.
-int run_ppm_subbatch(const PpmSubbatchInput &in, int CycleNumber, bool use_gpu) {
+int run_ppm_subbatch(const PpmSubbatchInput &in, int CycleNumber, bool use_gpu,
+                     bool is_chunked = false, int defer_copy_old_accel = -1) {
   thread_local PpmBatchHostPlan plan;
   build_ppm_subbatch_plan(in, use_gpu, plan);
   if (plan.h_descs.empty() || plan.total_cells == 0) {
+    if (defer_copy_old_accel >= 0) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(in.Grids, in.NumberOfGrids,
+                                                     defer_copy_old_accel != 0) == FAIL) {
+        return FAIL;
+      }
+    }
     return SUCCESS;
   }
   const int ixyz = CycleNumber % plan.max_rank;
-  return use_gpu ? execute_ppm_subbatch_gpu(plan, ixyz) : execute_ppm_subbatch_cpu(plan, ixyz);
+  if (!use_gpu && defer_copy_old_accel >= 0) {
+    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(in.Grids, in.NumberOfGrids,
+                                                   defer_copy_old_accel != 0) == FAIL) {
+      return FAIL;
+    }
+  }
+  return use_gpu ? execute_ppm_subbatch_gpu(plan, ixyz, is_chunked, in.Grids, in.NumberOfGrids,
+                                            defer_copy_old_accel)
+                 : execute_ppm_subbatch_cpu(plan, ixyz);
 }
 
 // Computes VRAM-bounded maximum cell capacity per GPU sub-batch and total local cells across
@@ -5131,22 +5246,9 @@ std::size_t compute_ppm_gpu_subbatch_cell_cap(grid *const *AllGrids, int AllNumb
                                               const int *AllNumberOfColoursPerGrid,
                                               std::size_t &all_cells_out) {
   using namespace enzo::ppm;
-  constexpr std::size_t kMaxWsBytes = std::size_t(4096) * 1024u * 1024u;
-  constexpr std::size_t kMaxColBytes = std::size_t(2048) * 1024u * 1024u;
-  std::size_t ws_budget = kMaxWsBytes;
-  std::size_t col_budget = kMaxColBytes;
-  std::size_t free_vram = 0;
-  std::size_t total_vram = 0;
-  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && free_vram > 0) {
-    const std::size_t avail_ws = free_vram / 3u;
-    if (avail_ws < ws_budget) {
-      ws_budget = enzo::max<std::size_t>(std::size_t(128) * 1024u * 1024u, avail_ws);
-    }
-    const std::size_t avail_col = free_vram / 4u;
-    if (avail_col < col_budget) {
-      col_budget = enzo::max<std::size_t>(std::size_t(128) * 1024u * 1024u, avail_col);
-    }
-  }
+  std::size_t ws_budget = 0;
+  std::size_t col_budget = 0;
+  query_ppm_runtime_ws_budgets(ws_budget, col_budget);
   const std::size_t ws_cell_cap =
       enzo::max<std::size_t>(1, ws_budget / (kWsTotalFields * sizeof(Real)));
 
@@ -5194,7 +5296,7 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
                             const Real *const *const *AllCellWidthTempPerGrid,
                             const int *AllGravityOnPerGrid, const int *AllNumberOfColoursPerGrid,
                             const int *const *AllColnumPerGrid,
-                            const Real *AllMinSupportCoeffPerGrid) {
+                            const Real *AllMinSupportCoeffPerGrid, int defer_copy_old_accel) {
   if (AllNumberOfGrids <= 0 || AllGrids == nullptr) {
     return SUCCESS;
   }
@@ -5229,6 +5331,12 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
     const std::size_t chunk_cell_cap = compute_ppm_gpu_subbatch_cell_cap(
         AllGrids, AllNumberOfGrids, AllNumberOfColoursPerGrid, all_cells);
     if (all_cells > chunk_cell_cap) {
+      if (defer_copy_old_accel >= 0) {
+        if (grid::CopyBaryonFieldToOldBaryonFieldBatch(AllGrids, AllNumberOfGrids,
+                                                       defer_copy_old_accel != 0) == FAIL) {
+          return FAIL;
+        }
+      }
       int start = 0;
       while (start < AllNumberOfGrids) {
         std::size_t chunk_cells = 0;
@@ -5250,7 +5358,7 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
           ++end;
         }
         // Dispatch chunk once adding the next local grid would exceed `chunk_cell_cap`.
-        if (run_ppm_subbatch(make_subbatch_slice(start, end - start), CycleNumber, use_gpu) ==
+        if (run_ppm_subbatch(make_subbatch_slice(start, end - start), CycleNumber, use_gpu, true) ==
             FAIL) {
           return FAIL;
         }
@@ -5260,5 +5368,6 @@ int grid::SolvePPM_DE_Batch(grid *const *AllGrids, int AllNumberOfGrids, int Cyc
     }
   }
 
-  return run_ppm_subbatch(make_subbatch_slice(0, AllNumberOfGrids), CycleNumber, use_gpu);
+  return run_ppm_subbatch(make_subbatch_slice(0, AllNumberOfGrids), CycleNumber, use_gpu, false,
+                          defer_copy_old_accel);
 }

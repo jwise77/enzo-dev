@@ -289,7 +289,7 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
   // Invalidate any empty/derefined levels across the entire hierarchy depth so dangling grid_ptr
   // leaves can never survive partial-range ensure_built calls, and refresh [l0, l1] trees.
   const auto &pstore = RankParticleStore::instance();
-  const std::uint64_t store_ep = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
+  const bool pstore_init = pstore.is_initialized();
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     if (LevelArray[l] == nullptr) {
       if (levels_[l].valid) {
@@ -300,15 +300,16 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
     if (l >= l0 && l <= l1) {
       LevelHierarchyEntry *head = LevelArray[l];
       const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(l);
+      const std::uint64_t lvl_store_ep = pstore_init ? (pstore.level_layout_epoch(l) + 1u) : 0u;
       LevelTree &tree = levels_[l];
-      // O(1) epoch fast-path when RankParticleStore manages this hierarchy and neither
-      // topology epoch, store layout epoch, nor level head identity changed (grid destruction
-      // invalidates `tree.valid` directly in grid::~grid()). Uses a locally-owned witness
-      // grid so all N MPI ranks hit O(1) while rejecting synthetic non-store LevelArrays.
+      // O(1) per-level epoch fast-path when RankParticleStore manages this hierarchy and neither
+      // topology epoch, per-level store layout epoch, nor level head identity changed (grid
+      // destruction invalidates `tree.valid` directly in grid::~grid()). Uses a locally-owned
+      // witness grid so all N MPI ranks hit O(1) while rejecting synthetic non-store LevelArrays.
       const std::uint64_t head_inst_id =
           (head->GridData != nullptr) ? head->GridData->GetGridInstanceID() : 0u;
       bool level_in_store = false;
-      if (store_ep > 0u && tree.valid) {
+      if (lvl_store_ep > 0u && tree.valid) {
         if (tree.built_local_grid != nullptr) {
           level_in_store =
               (tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
@@ -322,7 +323,7 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
         }
       }
       if (level_in_store && tree.built_topology_epoch == topo_ep &&
-          tree.built_store_epoch == store_ep && tree.built_head == head &&
+          tree.built_store_epoch == lvl_store_ep && tree.built_head == head &&
           tree.built_head_grid == head->GridData && tree.built_head_instance_id == head_inst_id) {
         continue;
       }
@@ -337,12 +338,13 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
         tree.geometry_fingerprint = fp;
       }
       const bool built_store_ok =
-          (store_ep > 0u && ((tree.built_local_grid != nullptr &&
-                              tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0) ||
-                             (tree.built_has_no_local_grids && !pstore.local_grids().empty() &&
-                              levels_[0].built_local_grid != nullptr &&
-                              levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0)));
-      tree.built_store_epoch = built_store_ok ? store_ep : 0u;
+          (lvl_store_ep > 0u &&
+           ((tree.built_local_grid != nullptr &&
+             tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0) ||
+            (tree.built_has_no_local_grids && !pstore.local_grids().empty() &&
+             levels_[0].built_local_grid != nullptr &&
+             levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0)));
+      tree.built_store_epoch = built_store_ok ? lvl_store_ep : 0u;
       tree.built_head = head;
       tree.built_head_grid = head->GridData;
       tree.built_head_instance_id = head_inst_id;

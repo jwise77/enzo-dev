@@ -24,15 +24,20 @@
 #ifndef ENZO_COOLING_COUPLED_DUST_H_
 #define ENZO_COOLING_COUPLED_DUST_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cmath>
 #include <cstdio>
+#endif
 
+#include "EnzoPhysConstants.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "macros_and_parameters.h"
 #include "phys_constants.h"
 #include "typedefs.h"
+#endif
 
 class grid;
 
@@ -56,7 +61,11 @@ ENZO_BEGIN_DECLARE_TARGET
 //   3: Forsterite Mg-Silicate (Mg2SiO4) Large (a_L = 0.10 um)
 //   4: Fayalite Fe-Silicate (Fe2SiO4) Small (a_S = 0.01 um)
 //   5: Fayalite Fe-Silicate (Fe2SiO4) Large (a_L = 0.10 um)
-inline constexpr int kNumCoupledDustSpecies = enzo::chem::kNumCoupledDustSpecies;
+inline constexpr int kNumCoupledDustSpecies = 6;
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+static_assert(kNumCoupledDustSpecies == enzo::chem::kNumCoupledDustSpecies,
+              "kNumCoupledDustSpecies must match enzo::chem::kNumCoupledDustSpecies.");
+#endif
 inline constexpr int kNumChemicalTypes = 3;
 inline constexpr int kNumSizeBins = 2;
 
@@ -80,25 +89,29 @@ inline constexpr Real kOInFeSil = static_cast<Real>(0.314);
 inline constexpr Real kSiInFeSil = static_cast<Real>(0.138);
 
 // --- Solar reference mass fractions (Asplund et al. 2009, Z_solar = 0.0134) ---
+#if defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4)
+inline constexpr float kDustZSolarRef = 0.0134f;
+#else
 inline constexpr double kDustZSolarRef = 0.0134;
+#endif
 inline constexpr Real kXCSolarRef = static_cast<Real>(0.176 * kDustZSolarRef);
 inline constexpr Real kXMgSilSolarRef = static_cast<Real>(0.053 * kDustZSolarRef / 0.345);
 inline constexpr Real kXFeSilSolarRef = static_cast<Real>(0.096 * kDustZSolarRef / 0.548);
 
 // --- Gas-phase metal accretion / grain growth (Hirashita & Voshchinnikov 2013; COLIBRE) ---
-inline constexpr Real kTauGrowthCarbonS = static_cast<Real>(180.0 * Myr_s);
-inline constexpr Real kTauGrowthSilS = static_cast<Real>(99.3 * Myr_s);
+inline constexpr Real kTauGrowthCarbonS = static_cast<Real>(180.0 * enzo::phys::Myr_s);
+inline constexpr Real kTauGrowthSilS = static_cast<Real>(99.3 * enzo::phys::Myr_s);
 inline constexpr Real kTGrowthMax = static_cast<Real>(100.0);
 inline constexpr Real kNGrowthMin = static_cast<Real>(10.0);
 
 // --- Thermal sputtering in hot gas (Tsai & Mathews 1995) ---
-inline constexpr Real kTauSputS = static_cast<Real>(0.85 * Myr_s);
+inline constexpr Real kTauSputS = static_cast<Real>(0.85 * enzo::phys::Myr_s);
 inline constexpr Real kTSput0 = static_cast<Real>(2.0e6);
 inline constexpr Real kTSputMin = static_cast<Real>(1.0e5);
 
 // --- Grain-grain shattering & coagulation (Aoyama et al. 2017; Granato+21) ---
-inline constexpr Real kTauShatS = static_cast<Real>(54.1 * Myr_s);
-inline constexpr Real kTauCoagS = static_cast<Real>(27.1 * Myr_s);
+inline constexpr Real kTauShatS = static_cast<Real>(54.1 * enzo::phys::Myr_s);
+inline constexpr Real kTauCoagS = static_cast<Real>(27.1 * enzo::phys::Myr_s);
 inline constexpr Real kVCoagKms = static_cast<Real>(0.20);
 
 // --- Subgrid molecular-cloud clumping factor C(n_H) (COLIBRE Section 3.8) ---
@@ -107,7 +120,11 @@ inline constexpr Real kNClumpMin = static_cast<Real>(0.10);
 inline constexpr Real kNClumpMax = static_cast<Real>(100.0);
 
 // --- FUV absorption efficiency Q_abs,FUV for live two-size dust attenuation ---
+#if defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4)
+inline constexpr float kQAbsFUV = 1.0f;
+#else
 inline constexpr double kQAbsFUV = 1.0;
+#endif
 
 // --- Safe exponential bound preventing FP32/FP64 overflow ---
 inline constexpr Real kMaxDustExpArg = static_cast<Real>(69.0);
@@ -125,7 +142,7 @@ static_assert(kNClumpMin > static_cast<Real>(0.0) && kNClumpMax > kNClumpMin &&
               "CoupledDust subgrid clumping bounds must satisfy 0 < kNClumpMin < kNClumpMax "
               "and kCMax >= 1.");
 
-inline Real SafeExpDust(Real x) noexcept {
+ENZO_HD inline Real SafeExpDust(Real x) noexcept {
   if (x > kMaxDustExpArg) {
     return enzo::exp(kMaxDustExpArg);
   }
@@ -193,7 +210,7 @@ struct CoupledDustDerived {
   Real area_fe_l = static_cast<Real>(0.0);
 };
 
-inline CoupledDustDerived MakeCoupledDustDerived(const CoupledDustParams &params) noexcept {
+ENZO_HD inline CoupledDustDerived MakeCoupledDustDerived(const CoupledDustParams &params) noexcept {
   CoupledDustDerived d{};
   d.couple_depletion = params.couple_depletion;
   d.couple_h2 = params.couple_h2;
@@ -234,7 +251,7 @@ struct DustDiagnostics {
 };
 
 // Effective subgrid molecular-cloud clumping factor C(n_H).
-inline Real ClumpingFactor(Real n_H, const CoupledDustDerived &derived) noexcept {
+ENZO_HD inline Real ClumpingFactor(Real n_H, const CoupledDustDerived &derived) noexcept {
   if (derived.clump_valid == 0 || !(n_H > kNClumpMin)) {
     return static_cast<Real>(1.0);
   }
@@ -246,7 +263,7 @@ inline Real ClumpingFactor(Real n_H, const CoupledDustDerived &derived) noexcept
 
 // Compute total grain cross-section per unit volume n_d * sigma_d [cm^-1], D/G, S/L, and
 // depleted gas metallicity from the 6 dust densities in code units and dens_units_cgs [g cm^-3].
-inline DustDiagnostics ComputeDustDiagnostics(Real d_C_S, Real d_C_L, Real d_MgSil_S,
+ENZO_HD inline DustDiagnostics ComputeDustDiagnostics(Real d_C_S, Real d_C_L, Real d_MgSil_S,
                                               Real d_MgSil_L, Real d_FeSil_S, Real d_FeSil_L,
                                               Real z_tot, Real rho_gas_code, Real dens_units_cgs,
                                               const CoupledDustDerived &derived) noexcept {
@@ -281,7 +298,7 @@ inline DustDiagnostics ComputeDustDiagnostics(Real d_C_S, Real d_C_L, Real d_MgS
 
 // Dust-catalyzed H2 surface formation rate R_H2 [cm^-3 s^-1] (Cazaux & Tielens 2002; Draine 2011).
 // Pass n_HI_cgs = 1.0 to obtain R_H2 / n_HI [s^-1]; per-HI destruction rate is 2 * (R_H2 / n_HI).
-inline Real DustH2FormationRateCgs(Real T, Real n_HI_cgs, Real n_d_sigma_d) noexcept {
+ENZO_HD inline Real DustH2FormationRateCgs(Real T, Real n_HI_cgs, Real n_d_sigma_d) noexcept {
   if (!(n_d_sigma_d > static_cast<Real>(0.0)) || !(n_HI_cgs > static_cast<Real>(0.0)) ||
       !(T > static_cast<Real>(0.0))) {
     return static_cast<Real>(0.0);
@@ -302,7 +319,7 @@ inline Real DustH2FormationRateCgs(Real T, Real n_HI_cgs, Real n_d_sigma_d) noex
 }
 
 // Photoelectric heating from dust grains Gamma_PE [erg cm^-3 s^-1] (Bakes & Tielens 1994).
-inline Real DustPhotoelectricHeatingCgs(Real T, Real n_H_cgs, Real n_e_cgs, Real n_d_sigma_d,
+ENZO_HD inline Real DustPhotoelectricHeatingCgs(Real T, Real n_H_cgs, Real n_e_cgs, Real n_d_sigma_d,
                                         Real g0_habing) noexcept {
   if (!(n_d_sigma_d > static_cast<Real>(0.0)) || !(n_H_cgs > static_cast<Real>(0.0)) ||
       !(g0_habing > static_cast<Real>(0.0))) {
@@ -324,6 +341,7 @@ inline Real DustPhotoelectricHeatingCgs(Real T, Real n_H_cgs, Real n_e_cgs, Real
   return static_cast<Real>(1.3e-3) * eps_pe * g0_habing * n_d_sigma_d;
 }
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Single-source stoichiometric condensation/depletion helper shared by initial dust lockup
 // and AGB/SN stellar dust condensation. Computes exact carbon, Mg2SiO4, and Fe2SiO4 dust
 // masses from available (C, O, Mg, Si, Fe) budgets with proportional shared-O / shared-Si
@@ -402,6 +420,7 @@ inline StoichiometricCondensationResult ComputeStoichiometricCondensation(
   }
   return res;
 }
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 // Purpose:
 //   Advances a single cell's six coupled two-size ISM dust mass densities (small and large
@@ -432,7 +451,7 @@ inline StoichiometricCondensationResult ComputeStoichiometricCondensation(
 //   Device/host callable inside ENZO_BEGIN_DECLARE_TARGET; register-only (zero heap/local
 //   buffers). Conserves total (gas + dust) mass of C, O, Mg, Fe, and (when explicit_si is true,
 //   else bounded by rho_Si_implicit) Si to machine precision while keeping all densities >= 0.
-inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys, const CoupledDustParams &params,
+ENZO_HD inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys, const CoupledDustParams &params,
                      const CoupledDustDerived &derived, Real &d_C_S, Real &d_C_L, Real &d_MgSil_S,
                      Real &d_MgSil_L, Real &d_FeSil_S, Real &d_FeSil_L, Real &rho_C, Real &rho_O,
                      Real &rho_Mg, Real &rho_Si, Real &rho_Fe, bool explicit_si,
@@ -694,6 +713,7 @@ inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys, const Couple
 
 ENZO_END_DECLARE_TARGET
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Host-side global configuration, parameter I/O, validation, schema, and grid initialization.
 CoupledDustParams &GlobalCoupledDustParams() noexcept;
 bool IsCoupledDustEnabled() noexcept;
@@ -708,6 +728,7 @@ void AppendCoupledDustToSchema(enzo::init::FieldSchema &schema,
                                const CoupledDustParams &p = GlobalCoupledDustParams());
 void InitializeGridCoupledDustFields(grid &g,
                                      const CoupledDustParams &p = GlobalCoupledDustParams());
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 }  // namespace dust
 }  // namespace enzo

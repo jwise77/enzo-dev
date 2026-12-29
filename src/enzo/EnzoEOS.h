@@ -117,6 +117,19 @@ struct RKEOSResult {
 
 ENZO_BEGIN_DECLARE_TARGET
 
+inline constexpr int kHydroMethodZeus = 2;
+inline constexpr int kHydroMethodHdRk = 3;
+inline constexpr int kHydroMethodMhdRk = 4;
+
+#if !defined(ENZO_EOS_PURE_CORE) && !defined(ENZO_GPU_GRAPH_DEVICE)
+static_assert(static_cast<int>(Zeus_Hydro) == kHydroMethodZeus,
+              "kHydroMethodZeus must match Zeus_Hydro enum value");
+static_assert(static_cast<int>(HD_RK) == kHydroMethodHdRk,
+              "kHydroMethodHdRk must match HD_RK enum value");
+static_assert(static_cast<int>(MHD_RK) == kHydroMethodMhdRk,
+              "kHydroMethodMhdRk must match MHD_RK enum value");
+#endif
+
 ENZO_HD constexpr bool is_barotropic(int eos_type) noexcept {
   return (eos_type >= 1 && eos_type <= 5) || (eos_type == 7);
 }
@@ -563,9 +576,9 @@ ENZO_HD inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Re
   if (p.dual_energy != 0) {
     return ge;
   }
-  const bool is_zeus = (p.hydro_method == static_cast<int>(Zeus_Hydro));
+  const bool is_zeus = (p.hydro_method == kHydroMethodZeus);
   Real eint = etot - kinetic_energy_spec(vx, vy, vz, p.max_vel_index, is_zeus);
-  if (p.use_mhd != 0 || p.hydro_method == static_cast<int>(MHD_RK) || p.use_mhd_ct != 0) {
+  if (p.use_mhd != 0 || p.hydro_method == kHydroMethodMhdRk || p.use_mhd_ct != 0) {
     eint -= magnetic_specific(rho, bx, by, bz, true);
   }
   return eint;

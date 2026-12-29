@@ -119,6 +119,7 @@
 #include "mctp/RankMCTracerStore.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "EvolveLevelHelpers.h"
+#include "graph/EvolveLevelHostFree.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -440,6 +441,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
   // Step 3: Subcycle grids on this level until elapsed time matches
   // `dtLevelAbove` (or once on level 0 / checkpoint restart entry).
+  if (level == 0 && CheckpointRestart == FALSE) {
+    enzo::graph::evaluate_host_free_subtree_controller(LevelArray, MetaData);
+  }
+  if (level > 0 && CheckpointRestart == FALSE) {
+    if (enzo::graph::try_evolve_level_host_free(MetaData, LevelArray, level, dtLevelAbove)) {
+      dtThisLevelSoFar[level] = dtLevelAbove;
+    }
+  }
 
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 

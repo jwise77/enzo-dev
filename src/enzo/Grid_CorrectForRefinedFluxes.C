@@ -54,6 +54,10 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoMpiTags.h"
 #include "EnzoTarget.h"
+#include "graph/UfgDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -72,182 +76,15 @@ int MakeFieldConservative(field_type field);
 
 namespace {
 
+using enzo::ufg::eval_ufg_potential_work_delta;
+using enzo::ufg::FluxCorrectMeta;
+using enzo::ufg::sync_ufg_dual_energy_cell;
+using enzo::ufg::ufg_project_flux;
+using enzo::ufg::UfgBfTask;
+using enzo::ufg::UfgCellTask;
+using enzo::ufg::UfgWaveScalarParams;
+
 ENZO_BEGIN_DECLARE_TARGET
-
-struct FluxCorrectMeta {
-  int nfields = 0;
-  int nlist = 0;
-  int list[MAX_NUMBER_OF_BARYON_FIELDS];
-  int is_color_density[MAX_NUMBER_OF_BARYON_FIELDS];
-  int is_pos_check[MAX_NUMBER_OF_BARYON_FIELDS];
-  int is_cons_scale[MAX_NUMBER_OF_BARYON_FIELDS];
-  int is_species_scale[MAX_NUMBER_OF_BARYON_FIELDS];
-};
-
-struct UfgBfTask {
-  Real *d_bf;
-  const Real *d_child_flux;
-  std::size_t bf_dim_off;
-  std::size_t bf_face;
-  std::size_t src_dim_off;
-  std::size_t src_face;
-  int bf_nf;
-  int src_nf;
-  int d0;
-  int d1;
-  int rx;
-  int ry;
-  int rz;
-  int nx;
-  int ny;
-  int nz;
-  int s0;
-  int s1;
-  int s2;
-  int gfs0;
-  int gfs1;
-  int gfs2;
-  int gfd0;
-  int gfd1;
-  int side;
-  Real dArea;
-};
-
-struct UfgCellTask {
-  Real *d_slab;
-  const Real *d_init;
-  const Real *d_child_flux;
-  const Real *d_pot;
-  std::size_t fstride;
-  std::size_t init_dim_off;
-  std::size_t init_face;
-  std::size_t src_dim_off;
-  std::size_t src_face;
-  int init_nf;
-  int src_nf;
-  int gd0;
-  int gd1;
-  int s0;
-  int s1;
-  int s2;
-  int cell_offset;
-  int nx;
-  int ny;
-  int nz;
-  int dim0;
-  int dim1;
-  int ioff0;
-  int ioff1;
-  int ioff2;
-  int roff0;
-  int roff1;
-  int roff2;
-  int d0;
-  int d1;
-  int rx;
-  int ry;
-  int rz;
-  int side;
-  int is_subling;
-  int dim;
-  int off;
-  int pdim0;
-  int pdim1;
-  int pdim2;
-  int poff0;
-  int poff1;
-  int poff2;
-  Real dArea;
-};
-
-// Compute Mullen+21 coarse-face gravitational potential-work correction on modified cell
-// (ci, cj, ck) given applied density delta d_dens. When face_on_right is true
-// ((side == 0) != is_subling), the shared face lies at (c, c + e_dim) with work
-// +0.5 * (Phi_R - Phi_L) * d_dens; otherwise it lies at (c - e_dim, c) with work
-// -0.5 * (Phi_R - Phi_L) * d_dens. Clamps GMF indices to [0, pdim - 1].
-inline Real eval_ufg_potential_work_delta(const Real *d_pot, int pdim0, int pdim1, int pdim2,
-                                          int poff0, int poff1, int poff2, int ci, int cj, int ck,
-                                          int dim, int side, int is_subling, Real d_dens) noexcept {
-  auto load_p = [&](int x, int y, int z) noexcept -> Real {
-    const int xi = x + poff0;
-    const int yi = y + poff1;
-    const int zi = z + poff2;
-    const int px = (xi < 0) ? 0 : ((xi >= pdim0) ? (pdim0 - 1) : xi);
-    const int py = (yi < 0) ? 0 : ((yi >= pdim1) ? (pdim1 - 1) : yi);
-    const int pz = (zi < 0) ? 0 : ((zi >= pdim2) ? (pdim2 - 1) : zi);
-    const std::size_t idx = (static_cast<std::size_t>(pz) * static_cast<std::size_t>(pdim1) +
-                             static_cast<std::size_t>(py)) *
-                                static_cast<std::size_t>(pdim0) +
-                            static_cast<std::size_t>(px);
-    return d_pot[idx];
-  };
-  const int dx = (dim == 0) ? 1 : 0;
-  const int dy = (dim == 1) ? 1 : 0;
-  const int dz = (dim == 2) ? 1 : 0;
-  const bool face_on_right = ((side == 0) != (is_subling != 0));
-  const Real phi_l = face_on_right ? load_p(ci, cj, ck) : load_p(ci - dx, cj - dy, ck - dz);
-  const Real phi_r = face_on_right ? load_p(ci + dx, cj + dy, ck + dz) : load_p(ci, cj, ck);
-  const Real sgn = face_on_right ? Real(0.5) : Real(-0.5);
-  return sgn * (phi_r - phi_l) * d_dens;
-}
-
-// Synchronize post-reflux GasEnergy and TotalEnergy under DualEnergyFormalism. When
-// has_grav_pot is false, preserves legacy restore_total_energy(ge, ...). When has_grav_pot
-// is true (Mullen+21 RK potential-work refluxing), preserves refluxed TotalEnergy + wgrav
-// and syncs GasEnergy = max(te - ke - me, tiny_v) in non-hypersonic cells satisfying the
-// DualEnergyFormalismEta1 criterion (matching RkKernels.h:update_prim_cell), falling back
-// to restore_total_energy(ge, ...) only in cold hypersonic / magnetically dominated cells.
-inline void sync_ufg_dual_energy_cell(Real &te_inout, Real &ge_inout, Real rho1, Real vx, Real vy,
-                                      Real vz, Real bx, Real by, Real bz, int rank, bool use_mhd,
-                                      bool has_grav_pot, Real tiny_v, Real de_eta1,
-                                      const enzo::eos::Params &eos_p) noexcept {
-  const Real ge = (ge_inout < tiny_v) ? tiny_v : ge_inout;
-  if (has_grav_pot) {
-    Real v2 = vx * vx;
-    if (rank > 1) {
-      v2 += vy * vy;
-    }
-    if (rank > 2) {
-      v2 += vz * vz;
-    }
-    const Real me = use_mhd ? enzo::eos::magnetic_specific(rho1, bx, by, bz, true) : Real(0.0);
-    const Real ke_me = Real(0.5) * v2 + me;
-    const Real b2_over_rho = Real(2.0) * me;
-    const Real eint1 = te_inout - ke_me;
-    Real cs_out = Real(0.0);
-    if (eint1 > Real(0.0)) {
-      Real p = Real(0.0), h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0), e_tmp = eint1;
-      enzo::eos::eval(p, rho1, e_tmp, h, cs_out, dpdrho, dpde,
-                      enzo::eos::Mode::FromInternalEnergyRho, eos_p);
-    }
-    const Real cs2 = cs_out * cs_out;
-    if (cs2 > de_eta1 * v2 && (!use_mhd || cs2 > de_eta1 * b2_over_rho) && eint1 > Real(0.5) * ge) {
-      ge_inout = (eint1 < tiny_v) ? tiny_v : eint1;
-      te_inout = ge_inout + ke_me;
-      return;
-    }
-  }
-  ge_inout = ge;
-  te_inout = enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
-}
-
-inline Real ufg_project_flux(const Real *d_src, std::size_t src_dim_off, std::size_t src_face,
-                             int src_nf, int side, int fld, int pi, int pj, int pk, int d0, int d1,
-                             int rx, int ry, int rz, Real dArea) noexcept {
-  const std::size_t sbase = src_dim_off + static_cast<std::size_t>(side * src_nf + fld) * src_face;
-  Real sum = Real(0.0);
-  for (int ok = 0; ok < rz; ++ok) {
-    const int sk = pk * rz + ok;
-    for (int oj = 0; oj < ry; ++oj) {
-      const int sj = pj * ry + oj;
-      const std::size_t row = static_cast<std::size_t>(sk * d1 + sj) * static_cast<std::size_t>(d0);
-      for (int oi = 0; oi < rx; ++oi) {
-        sum += d_src[sbase + row + static_cast<std::size_t>(pi * rx + oi)];
-      }
-    }
-  }
-  return sum * dArea;
-}
 
 struct UfgFluxPackTask {
   const Real *d_src;
@@ -433,56 +270,44 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
                                    const std::vector<int> &wave_t_end,
                                    const std::vector<std::size_t> &wave_off_beg,
                                    const std::vector<std::int32_t> &wave_tiles) {
+    UfgWaveScalarParams sp{};
+    sp.dual_e = (DualEnergyFormalism == TRUE) ? 1 : 0;
+    sp.use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0) ? 1 : 0;
+    sp.rank = ref_rank;
+    sp.dens_f = DensNum;
+    sp.ge_f = GENum;
+    sp.te_f = TENum;
+    sp.v1_f = Vel1Num;
+    sp.v2_f = Vel2Num;
+    sp.v3_f = Vel3Num;
+    sp.b1_f = B1Num;
+    sp.b2_f = B2Num;
+    sp.b3_f = B3Num;
+    sp.tiny_v = static_cast<Real>(tiny_number);
+    sp.min_col = enzo::chem::passive_scalar_floor(sp.tiny_v);
+    sp.de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
+    sp.eos_p = touched_parents.empty()
+                   ? enzo::eos::make_params_at_time(EOSType, FLOAT(0.0))
+                   : enzo::eos::make_params_at_time(EOSType, touched_parents[0]->ReturnTime());
+
+#if defined(ENZO_GPU_GRAPHS)
+    if (enzo::sbc::runtime::try_launch_ufg_flux_direct(
+            d_meta, d_bft, d_bfo, d_ct, d_co, n_bf_tasks, total_bf_tiles, n_waves,
+            wave_t_beg.empty() ? nullptr : wave_t_beg.data(),
+            wave_t_end.empty() ? nullptr : wave_t_end.data(),
+            wave_off_beg.empty() ? nullptr : wave_off_beg.data(),
+            wave_tiles.empty() ? nullptr : wave_tiles.data(), sp)) {
+      return;
+    }
+#endif
+
     // Pass 0: Replace parent BoundaryFluxesThisTimeStep on coincident parent boundaries.
     if (total_bf_tiles > 0) {
       enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
           d_bfo, n_bf_tasks, total_bf_tiles, [=](std::int32_t ti, std::int32_t fpos) {
-            const UfgBfTask &t = d_bft[ti];
-            const int nplane = t.nx * t.ny;
-            if (fpos >= nplane * t.nz) {
-              return;
-            }
-            const int kk = fpos / nplane;
-            const int rem = fpos - kk * nplane;
-            const int jj = rem / t.nx;
-            const int ii = rem - jj * t.nx;
-            const std::size_t gfidx =
-                static_cast<std::size_t>((t.s0 + ii - t.gfs0) + (t.s1 + jj - t.gfs1) * t.gfd0 +
-                                         (t.s2 + kk - t.gfs2) * t.gfd1 * t.gfd0);
-            const int nlist = d_meta->nlist;
-            for (int fi = 0; fi < nlist; ++fi) {
-              const int fld = d_meta->list[fi];
-              const Real ref_val =
-                  ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, t.side, fld,
-                                   ii, jj, kk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-              const std::size_t dst_idx =
-                  t.bf_dim_off + static_cast<std::size_t>(t.side * t.bf_nf + fld) * t.bf_face +
-                  gfidx;
-              t.d_bf[dst_idx] = ref_val;
-            }
+            enzo::ufg::ufg_bf_pass_item(d_meta, d_bft, ti, fpos);
           });
     }
-
-    // Scalarize hydro/MHD/EOS indices and passive-scalar floor before wave launches.
-    const bool dual_e = (DualEnergyFormalism == TRUE);
-    const bool use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0);
-    const int rank = ref_rank;
-    const int dens_f = DensNum;
-    const int ge_f = GENum;
-    const int te_f = TENum;
-    const int v1_f = Vel1Num;
-    const int v2_f = Vel2Num;
-    const int v3_f = Vel3Num;
-    const int b1_f = B1Num;
-    const int b2_f = B2Num;
-    const int b3_f = B3Num;
-    const Real tiny_v = static_cast<Real>(tiny_number);
-    const Real min_col = enzo::chem::passive_scalar_floor(tiny_v);
-    const Real de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
-    const enzo::eos::Params eos_p =
-        touched_parents.empty()
-            ? enzo::eos::make_params_at_time(EOSType, FLOAT(0.0))
-            : enzo::eos::make_params_at_time(EOSType, touched_parents[0]->ReturnTime());
 
     // Execute each race-free wave sequentially via kUfgTile = 64 tiled batch dispatch.
     for (std::size_t w = 0; w < n_waves; ++w) {
@@ -493,142 +318,10 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       const std::size_t n_seg = static_cast<std::size_t>(wave_t_end[w] - wave_t_beg[w]);
       const std::int32_t *d_co_b = d_co + wave_off_beg[w];
       const UfgCellTask *d_ct_b = d_ct + wave_t_beg[w];
-      enzo::batch::for_each_tile_offsets_batch<
-          kUfgTile>(d_co_b, n_seg, ntiles, [=](std::int32_t ti, std::int32_t fpos) {
-        const UfgCellTask &t = d_ct_b[ti];
-        const int nplane = t.nx * t.ny;
-        if (fpos >= nplane * t.nz) {
-          return;
-        }
-        const int kk = fpos / nplane;
-        const int rem = fpos - kk * nplane;
-        const int jj = rem / t.nx;
-        const int ii = rem - jj * t.nx;
-
-        const std::size_t idx_l =
-            (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
-             static_cast<std::size_t>(t.s1 + jj)) *
-                static_cast<std::size_t>(t.gd0) +
-            static_cast<std::size_t>(t.s0 + ii);
-        const std::size_t cidx =
-            (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
-
-        const std::size_t fidx = static_cast<std::size_t>(
-            ((kk + t.ioff2) * t.dim1 + (jj + t.ioff1)) * t.dim0 + (ii + t.ioff0));
-        const int pi = (t.is_subling != 0) ? (ii + t.roff0) : (ii + t.ioff0);
-        const int pj = (t.is_subling != 0) ? (jj + t.roff1) : (jj + t.ioff1);
-        const int pk = (t.is_subling != 0) ? (kk + t.roff2) : (kk + t.ioff2);
-        const int init_side = t.side;
-        const int ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
-        const Real sgn = ((t.side == 0) != (t.is_subling != 0)) ? Real(1.0) : Real(-1.0);
-
-        // Pre-scale conserved fields by rho0 and FluxCorrection == 1 passive
-        // scalars to mass fractions before applying Berger-Colella flux deltas.
-        Real *d_slab = t.d_slab;
-        const std::size_t fstride = t.fstride;
-        const int nf_tot = d_meta->nfields;
-        const int nlist = d_meta->nlist;
-        const Real rho0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
-        const Real inv_rho0 = Real(1.0) / rho0;
-
-        for (int f = 0; f < nf_tot; ++f) {
-          Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
-          if (d_meta->is_cons_scale[f]) {
-            fp[cidx] *= rho0;
-          }
-          if (d_meta->is_species_scale[f]) {
-            fp[cidx] *= inv_rho0;
-          }
-        }
-
-        // Apply flux deltas sgn * (init_v - ref_v), Mullen+21 potential work on TE,
-        // floor color densities to min_col, and roll back 0..fi if density/energy <= 0.
-        const int ci = t.s0 + ii + ((t.side == 1 && t.dim == 0) ? t.off : 0);
-        const int cj = t.s1 + jj + ((t.side == 1 && t.dim == 1) ? t.off : 0);
-        const int ck = t.s2 + kk + ((t.side == 1 && t.dim == 2) ? t.off : 0);
-        Real d_dens_w = Real(0.0);
-        if (t.d_pot != nullptr) {
-          const Real init_d =
-              t.d_init[t.init_dim_off +
-                       static_cast<std::size_t>(init_side * t.init_nf + dens_f) * t.init_face +
-                       fidx];
-          const Real ref_d =
-              ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side,
-                               dens_f, pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-          d_dens_w = sgn * (init_d - ref_d);
-        }
-        const Real wgrav = (t.d_pot != nullptr)
-                               ? eval_ufg_potential_work_delta(
-                                     t.d_pot, t.pdim0, t.pdim1, t.pdim2, t.poff0, t.poff1, t.poff2,
-                                     ci, cj, ck, t.dim, t.side, t.is_subling, d_dens_w)
-                               : Real(0.0);
-        bool undo = false;
-        for (int fi = 0; fi < nlist; ++fi) {
-          if (undo) {
-            break;
-          }
-          const int fld = d_meta->list[fi];
-          Real *fp = d_slab + static_cast<std::size_t>(fld) * fstride;
-          const Real init_v =
-              t.d_init[t.init_dim_off +
-                       static_cast<std::size_t>(init_side * t.init_nf + fld) * t.init_face + fidx];
-          const Real ref_v =
-              ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, fld,
-                               pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-          fp[cidx] += sgn * (init_v - ref_v) + ((fld == te_f) ? wgrav : Real(0.0));
-          if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
-            fp[cidx] = min_col;
-            // Roll back applied fields 0..fi (including Mullen+21 TE work) on <= 0.
-          } else if (d_meta->is_pos_check[fi] && fp[cidx] <= Real(0.0)) {
-            for (int u = 0; u <= fi; ++u) {
-              const int ufld = d_meta->list[u];
-              const Real u_init =
-                  t.d_init[t.init_dim_off +
-                           static_cast<std::size_t>(init_side * t.init_nf + ufld) * t.init_face +
-                           fidx];
-              const Real u_ref =
-                  ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side,
-                                   ufld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
-              d_slab[static_cast<std::size_t>(ufld) * fstride + cidx] -=
-                  sgn * (u_init - u_ref) + ((ufld == te_f) ? wgrav : Real(0.0));
-            }
-            undo = true;
-          }
-        }
-
-        // Restore conserved fields, dual-energy TotalEnergy, and passive species scaling.
-        const Real rho1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
-        const Real inv_rho1 = Real(1.0) / rho1;
-        for (int f = 0; f < nf_tot; ++f) {
-          if (d_meta->is_cons_scale[f]) {
-            d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= inv_rho1;
-          }
-        }
-
-        if (dual_e) {
-          const Real vx = d_slab[static_cast<std::size_t>(v1_f) * fstride + cidx];
-          const Real vy =
-              (rank > 1) ? d_slab[static_cast<std::size_t>(v2_f) * fstride + cidx] : Real(0.0);
-          const Real vz =
-              (rank > 2) ? d_slab[static_cast<std::size_t>(v3_f) * fstride + cidx] : Real(0.0);
-          const Real bx =
-              use_mhd ? d_slab[static_cast<std::size_t>(b1_f) * fstride + cidx] : Real(0.0);
-          const Real by =
-              use_mhd ? d_slab[static_cast<std::size_t>(b2_f) * fstride + cidx] : Real(0.0);
-          const Real bz =
-              use_mhd ? d_slab[static_cast<std::size_t>(b3_f) * fstride + cidx] : Real(0.0);
-          sync_ufg_dual_energy_cell(d_slab[static_cast<std::size_t>(te_f) * fstride + cidx],
-                                    d_slab[static_cast<std::size_t>(ge_f) * fstride + cidx], rho1,
-                                    vx, vy, vz, bx, by, bz, rank, use_mhd, t.d_pot != nullptr,
-                                    tiny_v, de_eta1, eos_p);
-        }
-
-        for (int f = 0; f < nf_tot; ++f) {
-          if (d_meta->is_species_scale[f]) {
-            d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= rho1;
-          }
-        }
-      });
+      enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
+          d_co_b, n_seg, ntiles, [=](std::int32_t ti, std::int32_t fpos) {
+            enzo::ufg::ufg_cell_wave_item(d_meta, d_ct_b, ti, fpos, sp);
+          });
     }
   };
 
@@ -723,7 +416,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     int hit_slot = -1;
     for (int k = 0; k < active_slots; ++k) {
       const UfgFluxLevelCache &cand = g_ufg_cache[k];
-      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+      if (cand.valid && cand.dev == dev && cand.level == level && cand.cache_gen == cur_cache_gen &&
           cand.pair_parents.size() == npairs && cand.parents.size() == nparents &&
           cand.ref_rank == ref_rank && cand.ref_nbf == ref_nbf &&
           cand.hydro_method == HydroMethod && cand.rad_cool == RadiativeCooling &&
@@ -812,22 +505,41 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
             }
           }
           auto *base = static_cast<char *>(c.d_slab);
-          if (bf_dirty && !c.h_bf_tasks.empty()) {
-            const std::size_t bytes = c.h_bf_tasks.size() * sizeof(UfgBfTask);
-            if (enzo::target::unified_memory_compiled()) {
-              std::memcpy(base + c.off_bft, c.h_bf_tasks.data(), bytes);
-            } else {
-              enzo::device_pool::memcpy_h2d(base + c.off_bft, c.h_bf_tasks.data(), bytes, level,
-                                            enzo::target::FieldGroupIndex::kCount);
+          bool bf_uploaded_async = false;
+          bool ct_uploaded_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+          if (enzo::graph::graphs_enabled()) {
+            if (bf_dirty && !c.h_bf_tasks.empty()) {
+              bf_uploaded_async = enzo::sbc::runtime::try_upload_staging_async(
+                  base + c.off_bft, c.h_bf_tasks.data(), c.h_bf_tasks.size() * sizeof(UfgBfTask));
+            }
+            if (ct_dirty && !c.h_cell_tasks.empty()) {
+              ct_uploaded_async = enzo::sbc::runtime::try_upload_staging_async(
+                  base + c.off_ct, c.h_cell_tasks.data(),
+                  c.h_cell_tasks.size() * sizeof(UfgCellTask));
             }
           }
-          if (ct_dirty && !c.h_cell_tasks.empty()) {
-            const std::size_t bytes = c.h_cell_tasks.size() * sizeof(UfgCellTask);
-            if (enzo::target::unified_memory_compiled()) {
-              std::memcpy(base + c.off_ct, c.h_cell_tasks.data(), bytes);
-            } else {
-              enzo::device_pool::memcpy_h2d(base + c.off_ct, c.h_cell_tasks.data(), bytes, level,
-                                            enzo::target::FieldGroupIndex::kCount);
+#endif
+          if ((bf_dirty && !bf_uploaded_async && !c.h_bf_tasks.empty()) ||
+              (ct_dirty && !ct_uploaded_async && !c.h_cell_tasks.empty())) {
+            enzo::device_pool::ScopedBatchH2D ufg_upd_h2d;
+            if (bf_dirty && !bf_uploaded_async && !c.h_bf_tasks.empty()) {
+              const std::size_t bytes = c.h_bf_tasks.size() * sizeof(UfgBfTask);
+              if (enzo::target::unified_memory_compiled()) {
+                std::memcpy(base + c.off_bft, c.h_bf_tasks.data(), bytes);
+              } else {
+                enzo::device_pool::memcpy_h2d(base + c.off_bft, c.h_bf_tasks.data(), bytes, level,
+                                              enzo::target::FieldGroupIndex::kCount);
+              }
+            }
+            if (ct_dirty && !ct_uploaded_async && !c.h_cell_tasks.empty()) {
+              const std::size_t bytes = c.h_cell_tasks.size() * sizeof(UfgCellTask);
+              if (enzo::target::unified_memory_compiled()) {
+                std::memcpy(base + c.off_ct, c.h_cell_tasks.data(), bytes);
+              } else {
+                enzo::device_pool::memcpy_h2d(base + c.off_ct, c.h_cell_tasks.data(), bytes, level,
+                                              enzo::target::FieldGroupIndex::kCount);
+              }
             }
           }
           launch_ufg_gpu_passes(reinterpret_cast<const FluxCorrectMeta *>(base + c.off_meta),
@@ -1368,12 +1080,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     }
     const std::size_t total_b = pack.total_bytes();
     void *d_mem = enzo::device_pool::alloc_device_slab(total_b);
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_mem, pack.host_base(), total_b);
-    } else {
-      enzo::device_pool::memcpy_h2d(d_mem, pack.host_base(), total_b, level,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
+    pack.upload_to(d_mem, level, enzo::target::FieldGroupIndex::kCount);
     c.valid = true;
     c.dev = dev;
     c.level = level;
@@ -2739,9 +2446,11 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     return true;
   }
 
-  std::vector<UfgPairEntry> pairs;
+  static thread_local std::vector<UfgPairEntry> pairs;
+  static thread_local std::vector<grid *> touched_parents;
+  pairs.clear();
+  touched_parents.clear();
   pairs.reserve(static_cast<std::size_t>(nloc_flux) * 4u);
-  std::vector<grid *> touched_parents;
   touched_parents.reserve(static_cast<std::size_t>(nloc_flux));
 
   int ref_rank = -1;
@@ -2772,13 +2481,10 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
         return false;
       }
     } else {
-      if (parent->GridRank != ref_rank || parent->NumberOfBaryonFields != ref_nbf) {
+      if (parent->GridRank != ref_rank || parent->NumberOfBaryonFields != ref_nbf ||
+          std::memcmp(parent->FieldType, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int)) !=
+              0) {
         return false;
-      }
-      for (int f = 0; f < ref_nbf; ++f) {
-        if (parent->FieldType[f] != ref_ft[f]) {
-          return false;
-        }
       }
     }
 
@@ -2866,9 +2572,10 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   }
 
   // Step 3: Execute batched GPU boundary-flux replacement and wave-ordered cell refluxing.
+  const int ufg_level = touched_parents.empty() ? 0 : touched_parents[0]->GetLevel();
   return execute_ufg_flux_pairs_device(pairs, touched_parents, ref_rank, ref_nbf, ref_ft, DensNum,
                                        GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num,
-                                       MetaData, 0);
+                                       MetaData, ufg_level);
 }
 
 // Purpose & pipeline role:

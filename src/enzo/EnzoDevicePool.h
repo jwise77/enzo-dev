@@ -221,6 +221,14 @@ void free_device_slab(void *d_ptr, std::size_t bytes) noexcept;
 void prefetch_managed_to_device(void *ptr, std::size_t bytes) noexcept;
 bool warmup_device() noexcept;
 void zero_device_slab(void *d_ptr, std::size_t bytes);
+// Registers an optional direct-driver launcher for `zero_device_slabs_batch`
+// (used by GPU graph runtimes without creating a hard link dependency from
+// `EnzoDevicePool.C` onto offline device blobs in standalone unit tests).
+using BatchZeroLauncherFn = bool (*)(void *d_stage, const void *h_stage, std::size_t pack_bytes,
+                                     const void *d_descs, const std::size_t *d_offs,
+                                     std::size_t n_slabs, std::size_t total_items);
+void register_batch_zero_launcher(BatchZeroLauncherFn fn) noexcept;
+
 void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count);
 
 // Thread-local RAII scope that collects zero_device_slab() calls on discrete GPU
@@ -298,6 +306,8 @@ class ScopedStagingBuffer {
 
   void upload(std::size_t bytes, int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
+  void upload_to(void *d_dst, std::size_t bytes, int level = 0,
+                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void download(std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void upload_slice(

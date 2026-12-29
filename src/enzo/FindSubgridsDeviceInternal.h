@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "EnzoTarget.h"
+#include "graph/RhDeviceKernels.h"
 #include "macros_and_parameters.h"
 
 struct HierarchyEntry;
@@ -41,40 +42,7 @@ struct StaticBoxDesc {
   int hi[3] = {0, 0, 0};
 };
 
-struct FlagGridDesc {
-  const Real *d_baryon = nullptr;
-  std::size_t bstride = 0;
-  std::size_t raw_off = 0;
-  std::size_t act_off = 0;
-  std::int64_t pmff_word_off = -1;
-  int gd0 = 1, gd1 = 1, gd2 = 1;
-  int gplane = 1;
-  int gs0 = 0, gs1 = 0, gs2 = 0;
-  int nx = 1, ny = 1, nz = 1;
-  int aplane = 1, nact = 1;
-  int r0_lo = 0, r1_lo = 0, r2_lo = 0;
-  int rx = 1, rplane = 1, rsize = 1;
-  int static_off = 0, n_static = 0;
-  int forb_off = 0, n_forb = 0;
-  std::size_t pad_off = 0;
-  std::size_t tx_off = 0;
-  std::size_t ty_off = 0;
-  std::uint8_t has_inbound_halo = 0;
-  std::uint8_t skip_k1 = 0;
-  std::uint8_t pad[2] = {0, 0};
-  Real cell_vol = Real(1.0);
-  Real temp_units = Real(1.0);
-  FLOAT dx2 = FLOAT(0.0);
-  FLOAT jl_sq = FLOAT(0.0);
-  FLOAT cle0 = FLOAT(0.0), cle1 = FLOAT(0.0), cle2 = FLOAT(0.0);
-  FLOAT cw0 = FLOAT(1.0), cw1 = FLOAT(1.0), cw2 = FLOAT(1.0);
-  std::int16_t dens_f = -1, ge_f = -1, te_f = -1;
-  std::int16_t v1_f = -1, v2_f = -1, v3_f = -1;
-  std::int16_t de_f = -1, hi_f = -1, hii_f = -1;
-  std::int16_t hei_f = -1, heii_f = -1, heiii_f = -1;
-  std::int16_t hm_f = -1, h2i_f = -1, h2ii_f = -1;
-  std::int16_t metal_f = -1;
-};
+using FlagGridDesc = enzo::rh_dev::FlagGridDesc;
 
 struct GpuProtoBoxDesc {
   std::size_t act_off = 0;

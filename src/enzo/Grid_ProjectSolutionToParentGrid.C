@@ -43,6 +43,10 @@
 #include "EnzoMpiTags.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
+#include "graph/UfgDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "fortran.def"
 
 /* function prototypes */
@@ -59,56 +63,8 @@ int MakeFieldConservative(field_type field);
 
 namespace {
 
-struct ProjFieldMeta {
-  std::uint8_t no_interp = 0;
-  std::uint8_t is_ray_seg = 0;
-  std::uint8_t is_conservative = 0;
-  std::uint8_t skip_x = 1;
-  std::uint8_t skip_y = 1;
-  std::uint8_t skip_z = 1;
-  std::uint8_t pad0 = 0;
-  std::uint8_t pad1 = 0;
-};
-
-struct ProjPairDesc {
-  const Real *d_child = nullptr;
-  Real *d_parent = nullptr;
-  int c_stride = 0;
-  int p_stride = 0;
-  int gd0 = 1;
-  int gd1 = 1;
-  int gs0 = 0;
-  int gs1 = 0;
-  int gs2 = 0;
-  int pd0 = 1;
-  int pd1 = 1;
-  int ps0 = 0;
-  int ps1 = 0;
-  int ps2 = 0;
-  int pnx = 0;
-  int pny = 0;
-  int pnz = 0;
-  int pplane = 0;
-  int pbox = 0;
-  int r0 = 1;
-  int r1 = 1;
-  int r2 = 1;
-  int nbf = 0;
-  int dens_f = -1;
-  int ge_f = -1;
-  int te_f = -1;
-  int v1_f = -1;
-  int v2_f = -1;
-  int v3_f = -1;
-  int b1_f = -1;
-  int b2_f = -1;
-  int b3_f = -1;
-  int rank = 3;
-  int dual_energy = 0;
-  int use_mhd = 0;
-  int meta_off = 0;
-  Real rel_vol = Real(1.0);
-};
+using enzo::ufg::ProjFieldMeta;
+using enzo::ufg::ProjPairDesc;
 
 struct ProjUnpackDesc {
   Real *d_parent = nullptr;
@@ -150,107 +106,22 @@ void launch_project_solution_kernels_gpu(const ProjPairDesc *d_pairs, const Proj
                                          const std::int32_t *d_cell_offs, std::size_t nb,
                                          std::int32_t total_nbf_tiles,
                                          std::int32_t total_cell_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_ufg_proj_direct(d_pairs, d_metas, d_nbf_offs, d_cell_offs, nb,
+                                                     total_nbf_tiles, total_cell_tiles)) {
+    return;
+  }
+#endif
   /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 tile-offset pass. */
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_nbf_offs, nb, total_nbf_tiles, [=](std::int32_t p, std::int32_t idx) {
-        const ProjPairDesc &pd = d_pairs[p];
-        if (idx >= pd.nbf * pd.pbox) {
-          return;
-        }
-        const int f = idx / pd.pbox;
-        const ProjFieldMeta fm = d_metas[pd.meta_off + f];
-        if (fm.no_interp && !fm.is_ray_seg) {
-          return;
-        }
-        const int rem = idx - f * pd.pbox;
-        const int pk = rem / pd.pplane;
-        const int rem2 = rem - pk * pd.pplane;
-        const int pj = rem2 / pd.pnx;
-        const int p_i = rem2 - pj * pd.pnx;
-        const std::size_t pidx =
-            static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.p_stride) +
-            (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
-             static_cast<std::size_t>(pj + pd.ps1)) *
-                static_cast<std::size_t>(pd.pd0) +
-            static_cast<std::size_t>(p_i + pd.ps0);
-        if (fm.is_ray_seg) {
-          pd.d_parent[pidx] = Real(0.0);
-          return;
-        }
-        // Restrict fine cells within [gs + p*r .. gs + (p+1)*r) using Zeus face
-        // skip strides when applicable and density weighting for conservative fields.
-        const int sx = static_cast<int>(fm.skip_x);
-        const int sy = static_cast<int>(fm.skip_y);
-        const int sz = static_cast<int>(fm.skip_z);
-        const Real wgt = pd.rel_vol * static_cast<Real>(sx * sy * sz);
-        const bool is_cons = (fm.is_conservative != 0);
-        const std::size_t cbase =
-            static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.c_stride);
-        const std::size_t rbase =
-            static_cast<std::size_t>(pd.dens_f) * static_cast<std::size_t>(pd.c_stride);
-        Real acc = Real(0.0);
-        for (int kk = 0; kk < pd.r2; kk += sz) {
-          const int ck = pd.gs2 + pk * pd.r2 + kk;
-          for (int jj = 0; jj < pd.r1; jj += sy) {
-            const int cj = pd.gs1 + pj * pd.r1 + jj;
-            const std::size_t crow =
-                (static_cast<std::size_t>(ck) * static_cast<std::size_t>(pd.gd1) +
-                 static_cast<std::size_t>(cj)) *
-                static_cast<std::size_t>(pd.gd0);
-            for (int ii = 0; ii < pd.r0; ii += sx) {
-              const std::size_t ci = crow + static_cast<std::size_t>(pd.gs0 + p_i * pd.r0 + ii);
-              const Real val = pd.d_child[cbase + ci];
-              acc += is_cons ? (val * pd.d_child[rbase + ci] * wgt) : (val * wgt);
-            }
-          }
-        }
-        pd.d_parent[pidx] = acc;
+        enzo::ufg::ufg_proj_restrict_item(d_pairs, d_metas, p, idx);
       });
 
   /* Launch 2: fused conservative divide-by-density + DualEnergyFormalism restore per coarse cell. */
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_cell_offs, nb, total_cell_tiles, [=](std::int32_t p, std::int32_t rem) {
-        const ProjPairDesc &pd = d_pairs[p];
-        if (rem >= pd.pbox) {
-          return;
-        }
-        const int pk = rem / pd.pplane;
-        const int rem2 = rem - pk * pd.pplane;
-        const int pj = rem2 / pd.pnx;
-        const int pi = rem2 - pj * pd.pnx;
-        const std::size_t cell =
-            (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
-             static_cast<std::size_t>(pj + pd.ps1)) *
-                static_cast<std::size_t>(pd.pd0) +
-            static_cast<std::size_t>(pi + pd.ps0);
-        const std::size_t p_stride = static_cast<std::size_t>(pd.p_stride);
-        const Real rho_c = pd.d_parent[static_cast<std::size_t>(pd.dens_f) * p_stride + cell];
-        for (int f = 0; f < pd.nbf; ++f) {
-          if (d_metas[pd.meta_off + f].is_conservative) {
-            pd.d_parent[static_cast<std::size_t>(f) * p_stride + cell] /= rho_c;
-          }
-        }
-        // Under DualEnergyFormalism, recompute parent TotalEnergy from restricted
-        // internal energy, velocity, and (for MHD) cell-centered magnetic energy.
-        if (pd.dual_energy) {
-          const bool use_mhd = (pd.use_mhd != 0);
-          const Real ge = pd.d_parent[static_cast<std::size_t>(pd.ge_f) * p_stride + cell];
-          const Real vx = pd.d_parent[static_cast<std::size_t>(pd.v1_f) * p_stride + cell];
-          const Real vy = (pd.rank > 1)
-                              ? pd.d_parent[static_cast<std::size_t>(pd.v2_f) * p_stride + cell]
-                              : Real(0.0);
-          const Real vz = (pd.rank > 2)
-                              ? pd.d_parent[static_cast<std::size_t>(pd.v3_f) * p_stride + cell]
-                              : Real(0.0);
-          const Real bx = use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b1_f) * p_stride + cell]
-                                  : Real(0.0);
-          const Real by = use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b2_f) * p_stride + cell]
-                                  : Real(0.0);
-          const Real bz = use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b3_f) * p_stride + cell]
-                                  : Real(0.0);
-          pd.d_parent[static_cast<std::size_t>(pd.te_f) * p_stride + cell] =
-              enzo::eos::restore_total_energy(ge, rho_c, vx, vy, vz, bx, by, bz, pd.rank, use_mhd);
-        }
+        enzo::ufg::ufg_proj_post_item(d_pairs, d_metas, p, rem);
       });
 }
 
@@ -394,12 +265,7 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
     }
     const std::size_t total_b = pack.total_bytes();
     void *d_meta = enzo::device_pool::alloc_device_slab(total_b);
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_meta, pack.host_base(), total_b);
-    } else {
-      enzo::device_pool::memcpy_h2d(d_meta, pack.host_base(), total_b, level,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
+    pack.upload_to(d_meta, level, enzo::target::FieldGroupIndex::kCount);
     auto *base = static_cast<char *>(d_meta);
     c.d_pairs = reinterpret_cast<const ProjPairDesc *>(base + s_pairs.offset);
     c.d_metas = reinterpret_cast<const ProjFieldMeta *>(base + s_metas.offset);

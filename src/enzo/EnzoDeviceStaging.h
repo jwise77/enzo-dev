@@ -159,6 +159,17 @@ class StagingPack {
     stage_->upload(total_bytes_, level, group);
   }
 
+  // Uploads the staged host payload to an external persistent device slab `d_dst`,
+  // keeping the transfer stream-ordered and asynchronous on the active graph backend
+  // while the StagingPoolSlot busy_epoch protects `host_base()` until stream completion.
+  void upload_to(void *d_dst, int level = 0,
+                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
+    if (total_bytes_ == 0 || d_dst == nullptr || !stage_.has_value()) {
+      return;
+    }
+    stage_->upload_to(d_dst, total_bytes_, level, group);
+  }
+
   // Reserves, allocates, copies in, and uploads multiple host std::vector<T>
   // buffers in a single coalesced H2D transfer, returning their Slice<T> tuple.
   template <typename... Ts>

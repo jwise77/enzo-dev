@@ -27,6 +27,8 @@ struct PpmStepControl {
   std::int32_t err_flag = 0;
   std::int32_t fb_flag = 0;
   std::int32_t fb_used = 0;
+  std::int32_t *d_err_ext = nullptr;
+  std::int32_t *d_fb_used_ext = nullptr;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
@@ -613,7 +615,7 @@ ENZO_HD inline bool maybe_apply_interface_hll_fallback_device(
 // Single-Source Per-Cell / Per-Tile Stage Kernel Bodies (OpenMP & GPU Graphs)
 // ============================================================================
 
-ENZO_HD inline void ppm_body_init_pressure(const PpmGridDesc *d_descs, const std::size_t *d_offs,
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_init_pressure(const PpmGridDesc *d_descs, const std::size_t *d_offs,
                                            int ng, std::size_t total_cells, Real *d_ws,
                                            int prob_type, int self_grav, std::size_t idx) noexcept {
   const int g = find_grid_index(d_offs, ng, idx);
@@ -761,7 +763,7 @@ ENZO_HD inline void ppm_body_stage1b(const PpmGridDesc *d_descs, const std::size
 }
 
 template <bool kClean>
-ENZO_HD inline void ppm_body_stage2_unif_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage2_unif_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
                                               const Real *d_cw, Real *d_ws, std::size_t total_cells,
                                               int dir, int prune0, int prune1,
                                               std::int32_t elem) noexcept {
@@ -1154,7 +1156,7 @@ ENZO_HD inline void ppm_body_stage2b_cons_cell(const PpmGridDesc *d_descs,
 }
 
 template <int kRiemann>
-ENZO_HD inline void ppm_body_stage3_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage3_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
                                          const Real *d_cw, Real *d_ws, std::size_t total_cells,
                                          int dir, int prune0, int prune1, bool do_fb_stage,
                                          std::int32_t *d_fb_flag, const PpmStepControl *ctrl,
@@ -1223,7 +1225,7 @@ ENZO_HD inline void ppm_body_stage3b_fallback_elem(const PpmGridDesc &gd, const 
 }
 
 template <bool kUpwindOnly>
-ENZO_HD inline void ppm_body_stage4_unif_elem(
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage4_unif_elem(
     const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, const int *d_colnum,
     const Real *d_ws, Real *d_col_f, std::size_t total_cells, int dir, int prune0, int prune1,
     int c0, int nchunk, const PpmStepControl *ctrl, std::int32_t elem) noexcept {
@@ -1538,7 +1540,7 @@ ENZO_HD inline void ppm_body_stage4_multichunk_subface_elem(
   }
 }
 
-ENZO_HD inline void ppm_body_stage5_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage5_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
                                          const Real *d_cw, const int *d_colnum, Real *d_ws,
                                          const Real *d_fused_col_f, std::int32_t *d_err_flag,
                                          const PpmStepControl *ctrl, std::size_t total_cells,
@@ -1593,6 +1595,9 @@ ENZO_HD inline void ppm_body_stage5_elem(const PpmGridDesc &gd, const PpmSweepPa
         d_ws[kWsUadv * total_cells + idx_p1], sp);
     if (upd.err != 0 && d_err_flag != nullptr) {
       ppm_atomic_store_flag(d_err_flag, upd.err);
+      if (ctrl != nullptr && ctrl->d_err_ext != nullptr) {
+        ppm_atomic_store_flag(ctrl->d_err_ext, upd.err);
+      }
     }
     d_cur = upd.d;
     e_cur = upd.e;
@@ -1638,7 +1643,7 @@ ENZO_HD inline void ppm_body_stage5_elem(const PpmGridDesc &gd, const PpmSweepPa
   }
 }
 
-ENZO_HD inline void ppm_body_stage6_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage6_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
                                          const Real *d_ws, std::size_t total_cells, int dir,
                                          int prune0, int prune1, bool is_last_pruned,
                                          std::int32_t elem) noexcept {

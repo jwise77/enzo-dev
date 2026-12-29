@@ -322,6 +322,24 @@ ENZO_DEV_ALWAYS_INLINE void atomic_max_nonneg_real(T *ptr, T val) noexcept {
 #endif
 }
 
+// Atomic unsigned 32-bit fetch-add for warp-max telemetry on CPU and GPU targets.
+ENZO_DEV_ALWAYS_INLINE void atomic_add_u32(std::uint32_t *ptr, std::uint32_t val) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  atomic_fetch_add_explicit(reinterpret_cast<volatile atomic_uint *>(ptr), val,
+                            memory_order_relaxed);
+#elif defined(__NVPTX__)
+  std::uint32_t old = 0u;
+  asm volatile("atom.global.add.u32 %0, [%1], %2;" : "=r"(old) : "l"(ptr), "r"(val) : "memory");
+#elif defined(__AMDGCN__) || defined(__GNUC__) || defined(__clang__)
+  __atomic_fetch_add(ptr, val, __ATOMIC_RELAXED);
+#else
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *ptr += val;
+#endif
+}
+
 // Atomic unsigned 64-bit fetch-add for histogram accumulation on CPU and GPU targets.
 ENZO_DEV_ALWAYS_INLINE void atomic_add_u64(std::uint64_t *ptr, std::uint64_t val) noexcept {
 #if defined(__NVPTX__)
@@ -528,13 +546,13 @@ ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(PtrScalarT *t_a, PtrScalarT *t_
   }
 }
 
-#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Accumulates per-item warp-max counts into `d_counts[item_idx]`.
 // Fast path: full uniform warp emits a single atomic add from lane 0.
 // Fallback: partial or tile-straddling warp segments contiguous runs of
 // `item_idx` on the lowest active lane via `shfl.sync.idx`.
-inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int32_t item_idx,
-                                              std::uint32_t lane_val) noexcept {
+ENZO_HD inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts,
+                                                      std::int32_t item_idx,
+                                                      std::uint32_t lane_val) noexcept {
   if (d_counts == nullptr) {
     return;
   }
@@ -565,11 +583,7 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
     }
     if (id_min == id_max) {
       if (my_lane == 0 && vmax > 0 && item_idx >= 0) {
-        const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        d_counts[item_idx] += umax;
+        atomic_add_u32(&d_counts[item_idx], static_cast<std::uint32_t>(vmax));
       }
       return;
     }
@@ -592,10 +606,7 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
         }
       } else {
         if (cur_id >= 0 && cur_max > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-          d_counts[cur_id] += static_cast<std::uint32_t>(cur_max);
+          atomic_add_u32(&d_counts[cur_id], static_cast<std::uint32_t>(cur_max));
         }
         cur_id = s_id;
         cur_max = s_v;
@@ -604,18 +615,12 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
   }
   // Flush the trailing segmented run after draining all bits in `active`.
   if (my_lane == leader && cur_id >= 0 && cur_max > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[cur_id] += static_cast<std::uint32_t>(cur_max);
+    atomic_add_u32(&d_counts[cur_id], static_cast<std::uint32_t>(cur_max));
   }
 // Non-NVPTX fallback updates `d_counts[item_idx]` directly per active lane.
 #else
   if (lane_val > 0u && item_idx >= 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[item_idx] += lane_val;
+    atomic_add_u32(&d_counts[item_idx], lane_val);
   }
 #endif
 }
@@ -623,8 +628,8 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
 // Attributes the active warp's maximum count across mixed `item_idx` lanes to
 // the lane achieving that maximum (tie-breaking by lowest lane ID) with one
 // atomic add per warp.
-inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t item_idx,
-                                       std::uint32_t lane_val) noexcept {
+ENZO_HD inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t item_idx,
+                                               std::uint32_t lane_val) noexcept {
   if (d_counts == nullptr) {
     return;
   }
@@ -647,11 +652,7 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
       }
     }
     if (vmax > 0 && my_lane == best_lane && item_idx >= 0) {
-      const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      d_counts[item_idx] += umax;
+      atomic_add_u32(&d_counts[item_idx], static_cast<std::uint32_t>(vmax));
     }
     return;
   }
@@ -671,21 +672,17 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
     }
   }
   if (my_lane == leader && win_v > 0 && win_id >= 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[win_id] += static_cast<std::uint32_t>(win_v);
+    atomic_add_u32(&d_counts[win_id], static_cast<std::uint32_t>(win_v));
   }
 // Non-NVPTX fallback updates `d_counts[item_idx]` directly per active lane.
 #else
   if (lane_val > 0u && item_idx >= 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[item_idx] += lane_val;
+    atomic_add_u32(&d_counts[item_idx], lane_val);
   }
 #endif
 }
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Warp-coalesced floating-point atomic addition into `*dst`. On NVPTX FP32, merges
 // active lanes targeting the identical address via `match.any.sync` + `shfl.sync` so
 // heavily contended coarsened deposits (e.g. L4..L12 -> L0 GMF) issue 1 atomic per
