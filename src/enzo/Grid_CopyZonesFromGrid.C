@@ -43,6 +43,10 @@
 #include "EnzoGravXrank.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "graph/RhDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -233,19 +237,7 @@ struct XrankUnpackDesc {
   std::size_t buf_off = 0;
 };
 
-struct CopyZoneBoxDesc {
-  const Real *src_slab;
-  Real *dst_slab;
-  std::size_t src_stride;
-  std::size_t dst_stride;
-  int sdim0, sdim1;
-  int ddim0, ddim1;
-  int s0, s1, s2;
-  int ds0, ds1, ds2;
-  int d0, d1, d2;
-  int plane, box;
-  int nbf, total;
-};
+using CopyZoneBoxDesc = enzo::rh_dev::CopyZoneBoxDesc;
 
 }  // namespace
 
@@ -1116,28 +1108,24 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   pack.allocate();
   pack.copy_in(s_boxes, h_boxes);
   pack.copy_in(s_toffs, h_toffs);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_boxes = pack.device_ptr(s_boxes);
   const auto *d_toffs = pack.device_ptr(s_toffs);
 
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_rh_copy_zones_direct(pack.device_base(), pack.host_base(),
+                                                          pack.total_bytes(), d_boxes, d_toffs,
+                                                          h_boxes.size(), h_toffs.back())) {
+    return SUCCESS;
+  }
+#endif
+
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_toffs, h_boxes.size(), h_toffs.back(),
       [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
-        const CopyZoneBoxDesc bd = d_boxes[box_idx];
-        const int cell_idx = static_cast<int>(cell_idx_i32);
-        if (cell_idx >= bd.box)
-          return;
-        int i = 0, j = 0, k = 0;
-        enzo::geo::unflatten_3d_plane(cell_idx, bd.d0, bd.plane, i, j, k);
-        const std::size_t si0 =
-            enzo::geo::grid_offset_3d(i + bd.s0, j + bd.s1, k + bd.s2, bd.sdim0, bd.sdim1);
-        const std::size_t di0 =
-            enzo::geo::grid_offset_3d(i + bd.ds0, j + bd.ds1, k + bd.ds2, bd.ddim0, bd.ddim1);
-        for (int f = 0; f < bd.nbf; ++f) {
-          bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
-              bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
-        }
+        enzo::rh_dev::copy_zone_box_item(d_boxes, box_idx, cell_idx_i32);
       });
 
   return SUCCESS;

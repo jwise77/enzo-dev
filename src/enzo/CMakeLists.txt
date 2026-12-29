@@ -102,6 +102,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/CflDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/ParticleStarDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"

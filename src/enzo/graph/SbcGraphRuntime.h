@@ -26,6 +26,7 @@
 #include "graph/GpuGraphBackend.h"
 #include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
+#include "graph/RhDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
 
@@ -237,6 +238,21 @@ bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots
                                           const Real *a2, enzo::part_dev::SpecialStarStatePOD *d_out,
                                           enzo::part_dev::SpecialStarStatePOD *h_out_stage,
                                           std::size_t out_bytes);
+
+// Direct stream-ordered RH old-to-new baryon zone copy (async H2D + launch + single sync).
+bool try_launch_rh_copy_zones_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
+                                     const enzo::rh_dev::CopyZoneBoxDesc *d_boxes,
+                                     const std::int32_t *d_toffs, std::size_t n_boxes,
+                                     std::int32_t total_tiles);
+
+// Direct stream-ordered chained 3-pass X->Y->Z separable dilation (single sync at end).
+bool try_launch_rh_dilate_3d_direct(const enzo::rh_dev::FlagGridDesc *d_gp,
+                                    const std::int32_t *d_tx_off, const std::int32_t *d_ty_off,
+                                    const std::int32_t *d_tz_off, int nloc, int b,
+                                    std::int32_t n_tx_tiles, std::int32_t n_ty_tiles,
+                                    std::int32_t n_tz_tiles, const std::uint8_t *d_pad,
+                                    std::uint8_t *d_tx, std::uint8_t *d_ty,
+                                    std::uint8_t *d_dilated);
 
 }  // namespace enzo::sbc::runtime
 

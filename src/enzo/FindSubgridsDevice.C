@@ -34,6 +34,9 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "FindSubgridsDeviceInternal.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "ProperNesting.h"
 #include "TopGridData.h"
 #include "typedefs.h"
@@ -58,30 +61,7 @@ using enzo::amr::subgrid_detail::GpuFlagHaloCopyDesc;
 using enzo::amr::subgrid_detail::kMaxGpuStaticBoxes;
 using enzo::amr::subgrid_detail::StaticBoxDesc;
 
-ENZO_BEGIN_DECLARE_TARGET
-
-// 1D sliding-window dilation along a strided line of length in_len with radius b,
-// writing out_len = in_len - 2*b binary flags (window [i, i + 2*b] per output cell).
-inline void dilate_strided_1d(const std::uint8_t *in, std::ptrdiff_t in_stride, int in_len,
-                              std::uint8_t *out, std::ptrdiff_t out_stride, int b) noexcept {
-  const int out_len = in_len - 2 * b;
-  const int hi_init = (2 * b < in_len - 1) ? (2 * b) : (in_len - 1);
-  int win_sum = 0;
-  for (int j = 0; j <= hi_init; ++j) {
-    win_sum += (in[static_cast<std::ptrdiff_t>(j) * in_stride] != 0) ? 1 : 0;
-  }
-  for (int i = 0; i < out_len; ++i) {
-    out[static_cast<std::ptrdiff_t>(i) * out_stride] =
-        (win_sum != 0) ? std::uint8_t(1) : std::uint8_t(0);
-    win_sum -= (in[static_cast<std::ptrdiff_t>(i) * in_stride] != 0) ? 1 : 0;
-    const int add = i + 2 * b + 1;
-    if (add < in_len) {
-      win_sum += (in[static_cast<std::ptrdiff_t>(add) * in_stride] != 0) ? 1 : 0;
-    }
-  }
-}
-
-ENZO_END_DECLARE_TARGET
+using enzo::rh_dev::dilate_strided_1d;
 
 // Builds device halo-copy descriptors from host FlagHaloCopyDesc list.
 std::vector<GpuFlagHaloCopyDesc> build_gpu_halo_descs(
@@ -123,54 +103,29 @@ void run_gpu_separable_dilation_3d(const FlagGridDesc *d_gp, const std::int32_t 
                                    std::int32_t n_ty_tiles, std::int32_t n_tz_tiles,
                                    const std::uint8_t *d_pad, std::uint8_t *d_tx,
                                    std::uint8_t *d_ty, std::uint8_t *d_dilated) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_rh_dilate_3d_direct(d_gp, d_tx_off, d_ty_off, d_tz_off, nloc,
+                                                         b, n_tx_tiles, n_ty_tiles, n_tz_tiles,
+                                                         d_pad, d_tx, d_ty, d_dilated)) {
+    return;
+  }
+#endif
   enzo::batch::for_each_tile_offsets_batch<64>(
       d_tx_off, static_cast<std::size_t>(nloc), n_tx_tiles,
       [=](std::int32_t grid_idx, std::int32_t line_i32) noexcept {
-        const FlagGridDesc &gd = d_gp[grid_idx];
-        const int px = gd.nx + 2 * b;
-        const int py = gd.ny + 2 * b;
-        const int pz = gd.nz + 2 * b;
-        const int nlines = py * pz;
-        if (line_i32 >= nlines) {
-          return;
-        }
-        const int k = static_cast<int>(line_i32) / py;
-        const int j = static_cast<int>(line_i32) - k * py;
-        const std::uint8_t *in_ptr =
-            d_pad + gd.pad_off + static_cast<std::size_t>((k * py + j) * px);
-        std::uint8_t *out_ptr = d_tx + gd.tx_off + static_cast<std::size_t>((k * py + j) * gd.nx);
-        dilate_strided_1d(in_ptr, 1, px, out_ptr, 1, b);
+        enzo::rh_dev::dilate_x_line_item(d_gp, grid_idx, line_i32, b, d_pad, d_tx);
       });
 
   enzo::batch::for_each_tile_offsets_batch<64>(
       d_ty_off, static_cast<std::size_t>(nloc), n_ty_tiles,
       [=](std::int32_t grid_idx, std::int32_t line_i32) noexcept {
-        const FlagGridDesc &gd = d_gp[grid_idx];
-        const int py = gd.ny + 2 * b;
-        const int pz = gd.nz + 2 * b;
-        const int nlines = gd.nx * pz;
-        if (line_i32 >= nlines) {
-          return;
-        }
-        const int k = static_cast<int>(line_i32) / gd.nx;
-        const int i = static_cast<int>(line_i32) - k * gd.nx;
-        const std::uint8_t *in_ptr =
-            d_tx + gd.tx_off + static_cast<std::size_t>(k * py * gd.nx + i);
-        std::uint8_t *out_ptr = d_ty + gd.ty_off + static_cast<std::size_t>(k * gd.ny * gd.nx + i);
-        dilate_strided_1d(in_ptr, gd.nx, py, out_ptr, gd.nx, b);
+        enzo::rh_dev::dilate_y_line_item(d_gp, grid_idx, line_i32, b, d_tx, d_ty);
       });
 
   enzo::batch::for_each_tile_offsets_batch<64>(
       d_tz_off, static_cast<std::size_t>(nloc), n_tz_tiles,
       [=](std::int32_t grid_idx, std::int32_t line_i32) noexcept {
-        const FlagGridDesc &gd = d_gp[grid_idx];
-        const int pz = gd.nz + 2 * b;
-        if (line_i32 >= gd.aplane) {
-          return;
-        }
-        const std::uint8_t *in_ptr = d_ty + gd.ty_off + static_cast<std::size_t>(line_i32);
-        std::uint8_t *out_ptr = d_dilated + gd.act_off + static_cast<std::size_t>(line_i32);
-        dilate_strided_1d(in_ptr, gd.aplane, pz, out_ptr, gd.aplane, b);
+        enzo::rh_dev::dilate_z_line_item(d_gp, grid_idx, line_i32, b, d_ty, d_dilated);
       });
 }
 

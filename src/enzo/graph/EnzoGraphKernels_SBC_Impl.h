@@ -21,6 +21,7 @@
 #include "graph/EnzoGraphKernelCompat.h"
 #include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
+#include "graph/RhDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
 
@@ -709,6 +710,76 @@ ENZO_GRAPH_GLOBAL void enzo_star_gather_states(
   }
   enzo::part_dev::gather_special_star_state_item(d_slots[k], nattr, px, py, pz, vx, vy, vz, d_mass,
                                                  a0, a1, a2, d_out[k]);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rh_copy_zones(ENZO_GRAPH_CPTR(enzo::rh_dev::CopyZoneBoxDesc) d_boxes,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                          std::int32_t n_boxes, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t box_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_boxes, tile_id);
+  const std::int32_t cell_idx =
+      (tile_id - d_toffs[box_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::copy_zone_box_item(d_boxes, box_idx, cell_idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(64, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rh_dilate_x(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDesc) d_gp,
+                                        ENZO_GRAPH_CPTR(std::int32_t) d_tx_off, std::int32_t nloc,
+                                        std::int32_t n_tx_tiles, std::int32_t b,
+                                        ENZO_GRAPH_CPTR(std::uint8_t) d_pad,
+                                        ENZO_GRAPH_PTR(std::uint8_t) d_tx) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tx_tiles) {
+    return;
+  }
+  const std::int32_t grid_idx = enzo::sbc::graph_detail::find_sub_idx(d_tx_off, nloc, tile_id);
+  const std::int32_t line_i32 =
+      (tile_id - d_tx_off[grid_idx]) * 64 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::dilate_x_line_item(d_gp, grid_idx, line_i32, b, d_pad, d_tx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(64, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rh_dilate_y(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDesc) d_gp,
+                                        ENZO_GRAPH_CPTR(std::int32_t) d_ty_off, std::int32_t nloc,
+                                        std::int32_t n_ty_tiles, std::int32_t b,
+                                        ENZO_GRAPH_CPTR(std::uint8_t) d_tx,
+                                        ENZO_GRAPH_PTR(std::uint8_t) d_ty) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_ty_tiles) {
+    return;
+  }
+  const std::int32_t grid_idx = enzo::sbc::graph_detail::find_sub_idx(d_ty_off, nloc, tile_id);
+  const std::int32_t line_i32 =
+      (tile_id - d_ty_off[grid_idx]) * 64 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::dilate_y_line_item(d_gp, grid_idx, line_i32, b, d_tx, d_ty);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(64, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rh_dilate_z(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDesc) d_gp,
+                                        ENZO_GRAPH_CPTR(std::int32_t) d_tz_off, std::int32_t nloc,
+                                        std::int32_t n_tz_tiles, std::int32_t b,
+                                        ENZO_GRAPH_CPTR(std::uint8_t) d_ty,
+                                        ENZO_GRAPH_PTR(std::uint8_t) d_dilated) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tz_tiles) {
+    return;
+  }
+  const std::int32_t grid_idx = enzo::sbc::graph_detail::find_sub_idx(d_tz_off, nloc, tile_id);
+  const std::int32_t line_i32 =
+      (tile_id - d_tz_off[grid_idx]) * 64 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::dilate_z_line_item(d_gp, grid_idx, line_i32, b, d_ty, d_dilated);
 }
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_
