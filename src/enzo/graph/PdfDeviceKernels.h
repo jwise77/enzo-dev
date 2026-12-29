@@ -407,7 +407,11 @@ ENZO_HD inline void comoving_fast_item(const ComovingFastGridDesc *d_descs, std:
   }
 }
 
-ENZO_HD inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size_t fs,
+ENZO_HD
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size_t fs,
                                             std::size_t ofs, std::size_t idx, int field,
                                             Real c_new, Real c_old) noexcept {
   const Real v_new = d_b[static_cast<std::size_t>(field) * fs + idx];
@@ -416,7 +420,11 @@ ENZO_HD inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, s
                               : Real(0.0));
 }
 
-ENZO_HD inline Real eval_comoving_cell_pressure(const ComovingGridDesc &gd, std::size_t idx,
+ENZO_HD
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+inline Real eval_comoving_cell_pressure(const ComovingGridDesc &gd, std::size_t idx,
                                                 const enzo::eos::EOSParams &ep, int idual_l,
                                                 int icr_l, Real c_new, Real c_old) noexcept {
   const Real *d_b = gd.d_b;
@@ -474,7 +482,11 @@ ENZO_HD inline Real eval_comoving_cell_pressure(const ComovingGridDesc &gd, std:
                                           cr_m, nd, nh2, ep_g);
 }
 
-ENZO_HD inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr,
+ENZO_HD
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr,
                                                     Real *u_arr, Real *v_arr, Real *w_arr,
                                                     std::size_t idx, Real d_now, Real d_old,
                                                     Real p_mid, Real coef, Real efac, Real vfac,
@@ -510,7 +522,11 @@ ENZO_HD inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, R
   }
 }
 
-ENZO_HD inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_t idx,
+ENZO_HD
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_t idx,
                                                   const enzo::eos::EOSParams &ep, Real gterm,
                                                   bool need_p, int idual_l, int imethod_l,
                                                   int icr_l) noexcept {

@@ -419,7 +419,7 @@ ENZO_GRAPH_GLOBAL void enzo_comoving_fast(ENZO_GRAPH_CPTR(enzo::pdf::ComovingFas
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
-__launch_bounds__(256, 4)
+__launch_bounds__(256, 2)
 #endif
 ENZO_GRAPH_GLOBAL void enzo_comoving_full(ENZO_GRAPH_CPTR(enzo::pdf::ComovingGridDesc) d_descs,
                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t ng,

@@ -38,19 +38,6 @@
 
 namespace enzo::eos {
 
-inline constexpr int kHydroMethodZeus = 2;
-inline constexpr int kHydroMethodHdRk = 3;
-inline constexpr int kHydroMethodMhdRk = 4;
-
-#if !defined(ENZO_EOS_PURE_CORE) && !defined(ENZO_GPU_GRAPH_DEVICE)
-static_assert(static_cast<int>(Zeus_Hydro) == kHydroMethodZeus,
-              "kHydroMethodZeus must match Zeus_Hydro enum value");
-static_assert(static_cast<int>(HD_RK) == kHydroMethodHdRk,
-              "kHydroMethodHdRk must match HD_RK enum value");
-static_assert(static_cast<int>(MHD_RK) == kHydroMethodMhdRk,
-              "kHydroMethodMhdRk must match MHD_RK enum value");
-#endif
-
 enum class Mode : int {
   Barotropic = 0,
   FromPressureRho = 1,
@@ -129,6 +116,19 @@ struct RKEOSResult {
 };
 
 ENZO_BEGIN_DECLARE_TARGET
+
+inline constexpr int kHydroMethodZeus = 2;
+inline constexpr int kHydroMethodHdRk = 3;
+inline constexpr int kHydroMethodMhdRk = 4;
+
+#if !defined(ENZO_EOS_PURE_CORE) && !defined(ENZO_GPU_GRAPH_DEVICE)
+static_assert(static_cast<int>(Zeus_Hydro) == kHydroMethodZeus,
+              "kHydroMethodZeus must match Zeus_Hydro enum value");
+static_assert(static_cast<int>(HD_RK) == kHydroMethodHdRk,
+              "kHydroMethodHdRk must match HD_RK enum value");
+static_assert(static_cast<int>(MHD_RK) == kHydroMethodMhdRk,
+              "kHydroMethodMhdRk must match MHD_RK enum value");
+#endif
 
 ENZO_HD constexpr bool is_barotropic(int eos_type) noexcept {
   return (eos_type >= 1 && eos_type <= 5) || (eos_type == 7);
