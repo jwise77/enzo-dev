@@ -264,6 +264,11 @@ bool try_launch_rh_ifv_prolong_direct(void *d_pack, const void *h_pack, std::siz
                                       std::size_t n_t2, std::int32_t *d_err,
                                       std::int32_t *h_err_pinned, Real tiny_val, Real eps_denom);
 
+// Direct stream-ordered chained particle rebinning gather -> writeback (+ optional async D2H
+// of inline non-DM slots + single sync).
+bool try_launch_rebin_permute_direct(const enzo::part_dev::RebinPermuteArgs &args, void *h_dl_dst,
+                                     const void *d_dl_src, std::size_t dl_bytes);
+
 }  // namespace enzo::sbc::runtime
 
 #endif  // ENZO_GRAPH_SBC_GRAPH_RUNTIME_H_

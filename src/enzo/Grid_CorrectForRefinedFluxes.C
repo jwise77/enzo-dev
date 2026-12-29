@@ -505,22 +505,41 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
             }
           }
           auto *base = static_cast<char *>(c.d_slab);
-          if (bf_dirty && !c.h_bf_tasks.empty()) {
-            const std::size_t bytes = c.h_bf_tasks.size() * sizeof(UfgBfTask);
-            if (enzo::target::unified_memory_compiled()) {
-              std::memcpy(base + c.off_bft, c.h_bf_tasks.data(), bytes);
-            } else {
-              enzo::device_pool::memcpy_h2d(base + c.off_bft, c.h_bf_tasks.data(), bytes, level,
-                                            enzo::target::FieldGroupIndex::kCount);
+          bool bf_uploaded_async = false;
+          bool ct_uploaded_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+          if (enzo::graph::graphs_enabled()) {
+            if (bf_dirty && !c.h_bf_tasks.empty()) {
+              bf_uploaded_async = enzo::sbc::runtime::try_upload_staging_async(
+                  base + c.off_bft, c.h_bf_tasks.data(), c.h_bf_tasks.size() * sizeof(UfgBfTask));
+            }
+            if (ct_dirty && !c.h_cell_tasks.empty()) {
+              ct_uploaded_async = enzo::sbc::runtime::try_upload_staging_async(
+                  base + c.off_ct, c.h_cell_tasks.data(),
+                  c.h_cell_tasks.size() * sizeof(UfgCellTask));
             }
           }
-          if (ct_dirty && !c.h_cell_tasks.empty()) {
-            const std::size_t bytes = c.h_cell_tasks.size() * sizeof(UfgCellTask);
-            if (enzo::target::unified_memory_compiled()) {
-              std::memcpy(base + c.off_ct, c.h_cell_tasks.data(), bytes);
-            } else {
-              enzo::device_pool::memcpy_h2d(base + c.off_ct, c.h_cell_tasks.data(), bytes, level,
-                                            enzo::target::FieldGroupIndex::kCount);
+#endif
+          if ((bf_dirty && !bf_uploaded_async && !c.h_bf_tasks.empty()) ||
+              (ct_dirty && !ct_uploaded_async && !c.h_cell_tasks.empty())) {
+            enzo::device_pool::ScopedBatchH2D ufg_upd_h2d;
+            if (bf_dirty && !bf_uploaded_async && !c.h_bf_tasks.empty()) {
+              const std::size_t bytes = c.h_bf_tasks.size() * sizeof(UfgBfTask);
+              if (enzo::target::unified_memory_compiled()) {
+                std::memcpy(base + c.off_bft, c.h_bf_tasks.data(), bytes);
+              } else {
+                enzo::device_pool::memcpy_h2d(base + c.off_bft, c.h_bf_tasks.data(), bytes, level,
+                                              enzo::target::FieldGroupIndex::kCount);
+              }
+            }
+            if (ct_dirty && !ct_uploaded_async && !c.h_cell_tasks.empty()) {
+              const std::size_t bytes = c.h_cell_tasks.size() * sizeof(UfgCellTask);
+              if (enzo::target::unified_memory_compiled()) {
+                std::memcpy(base + c.off_ct, c.h_cell_tasks.data(), bytes);
+              } else {
+                enzo::device_pool::memcpy_h2d(base + c.off_ct, c.h_cell_tasks.data(), bytes, level,
+                                              enzo::target::FieldGroupIndex::kCount);
+              }
             }
           }
           launch_ufg_gpu_passes(reinterpret_cast<const FluxCorrectMeta *>(base + c.off_meta),

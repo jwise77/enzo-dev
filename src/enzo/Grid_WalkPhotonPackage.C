@@ -2845,6 +2845,8 @@ struct MorayTransportPhaseAccess {
       dc.f_fuv_rate = ctx.f_fuv_rate;
     };
 
+    int stable_end_cached = 0;
+    int tail_cnt_cached = 0;
     if (can_cache_dctx) {
       const std::size_t need_bytes = enzo::staging::align128(static_cast<std::size_t>(total_grids) *
                                                              sizeof(enzo_rt::RTDeviceGridCtx));
@@ -2938,6 +2940,8 @@ struct MorayTransportPhaseAccess {
 
       // 2) For changed tail [stable_end..total_grids), rebuild and batch tail + meta + ctrl H2D.
       const int tail_cnt = total_grids - stable_end;
+      stable_end_cached = stable_end;
+      tail_cnt_cached = tail_cnt;
       if (tail_cnt > 0) {
 #ifdef _OPENMP
 #pragma omp parallel for if (tail_cnt >= 64) schedule(static)
@@ -2960,16 +2964,6 @@ struct MorayTransportPhaseAccess {
       const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
       meta_pack.allocate();
       meta_pack.copy_in_scalar(sl_prm, prm);
-      {
-        enzo::device_pool::ScopedBatchH2D tail_meta_h2d;
-        if (tail_cnt > 0) {
-          enzo::device_pool::memcpy_h2d(
-              dc_dev + stable_end, hc + stable_end,
-              static_cast<std::size_t>(tail_cnt) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
-              enzo::target::FieldGroupIndex::kCount);
-        }
-        meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-      }
       gpu.d_prm = meta_pack.device_ptr(sl_prm);
       gpu.d_grid_ctx = dc_dev;
       gpu.h_dctx_pinned_cache = hc;
@@ -2987,7 +2981,6 @@ struct MorayTransportPhaseAccess {
       meta_pack.allocate();
       meta_pack.copy_in_scalar(sl_prm, prm);
       meta_pack.copy_in(sl_dctx, h_dctx);
-      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       gpu.sl_dctx = sl_dctx;
       gpu.d_prm = meta_pack.device_ptr(sl_prm);
       gpu.d_grid_ctx = meta_pack.device_ptr(sl_dctx);
@@ -3011,7 +3004,18 @@ struct MorayTransportPhaseAccess {
         ctrl_pack.reserve<std::int32_t>(static_cast<std::size_t>(std::max(1, 2 * ss_count)));
     ctrl_pack.allocate();
     std::memset(ctrl_pack.host_base(), 0, ctrl_pack.total_bytes());
-    ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    {
+      enzo::device_pool::ScopedBatchH2D stage_all_h2d;
+      if (gpu.using_cached_dctx && tail_cnt_cached > 0) {
+        enzo::device_pool::memcpy_h2d(
+            static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab) + stable_end_cached,
+            static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab) + stable_end_cached,
+            static_cast<std::size_t>(tail_cnt_cached) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+            enzo::target::FieldGroupIndex::kCount);
+      }
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    }
     gpu.sl_cnt = sl_cnt;
     gpu.sl_rseg = sl_rseg;
     gpu.sl_gt = sl_gt;

@@ -816,4 +816,20 @@ ENZO_GRAPH_GLOBAL void enzo_ifv_prolong_k2(
   enzo::rh_dev::ifv_prolong_k2_item(d_subs, d_metas, t.item_idx, cidx_i64);
 }
 
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rebin_gather_local(enzo::part_dev::RebinPermuteArgs args) {
+  const int dst = ENZO_GRAPH_GID_X();
+  enzo::part_dev::rebin_gather_local_item(args, dst);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rebin_writeback(enzo::part_dev::RebinPermuteArgs args) {
+  const int i = ENZO_GRAPH_GID_X();
+  enzo::part_dev::rebin_writeback_item(args, i);
+}
+
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_

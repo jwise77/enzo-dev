@@ -22,6 +22,7 @@
 
 #include "EnzoBoxGeometry.h"
 #include "EnzoCICPrimitives.h"
+#include "EnzoDeviceAtomics.h"
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
 
@@ -98,6 +99,65 @@ struct StarCandidateBatchGridPOD {
 struct StarFilterTilePOD {
   std::int32_t item_idx = 0;
   std::int64_t elem_start = 0;
+};
+
+// Binary-compatible POD mirror of `rebin_detail::NonDmSlotPOD` (verified via static_assert).
+struct RebinNonDmSlotPOD {
+  Coord pos[3];
+  Real vel[3];
+  PINT id;
+  int dst;
+  int type;
+};
+
+struct RebinPermuteArgs {
+  const int *d_stage_a;
+  const Real *d_ms;
+  Coord *d_px;
+  Coord *d_py;
+  Coord *d_pz;
+  PINT *d_id;
+  Real *d_vx;
+  Real *d_vy;
+  Real *d_vz;
+  Real *d_m;
+  int *d_tp;
+  Real *d_a0;
+  Real *d_a1;
+  Real *d_a2;
+  Real *d_a3;
+  Real *d_a4;
+  Real *d_a5;
+  Real *d_a6;
+  Coord *t_px;
+  Coord *t_py;
+  Coord *t_pz;
+  PINT *t_id;
+  Real *t_vx;
+  Real *t_vy;
+  Real *t_vz;
+  Real *t_m;
+  int *t_tp;
+  Real *t_a0;
+  Real *t_a1;
+  Real *t_a2;
+  Real *t_a3;
+  Real *t_a4;
+  Real *t_a5;
+  Real *t_a6;
+  int *d_ndm_cnt;
+  RebinNonDmSlotPOD *d_ndm_inl;
+  const int *d_ro;
+  const std::int8_t *d_gl;
+  int *d_lg_dst;
+  std::int8_t *d_lv_dst;
+  int n_new;
+  int ndim;
+  int nattr;
+  int ng_suf;
+  int pref_g;
+  int dm_type;
+  int ndm_cap;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
@@ -283,6 +343,139 @@ ENZO_PART_ALWAYS_INLINE void gather_special_star_state_item(
   r.num_attrs = nattr;
   r.valid = 1;
   out = r;
+}
+
+// Single-source local-only gather pass for particle rebinning: gathers SoA channels
+// according to `d_stage_a`, applies mass scaling `d_ms`, and records non-DM slots.
+ENZO_PART_ALWAYS_INLINE void rebin_gather_local_item(const RebinPermuteArgs &a, int dst) noexcept {
+  if (dst < 0 || dst >= a.n_new) {
+    return;
+  }
+  const int item = a.d_stage_a[dst];
+  const Coord px_v = a.d_px[item];
+  Coord py_v = Coord(0);
+  Coord pz_v = Coord(0);
+  a.t_px[dst] = px_v;
+  if (a.ndim > 1 && a.d_py != nullptr) {
+    py_v = a.d_py[item];
+    a.t_py[dst] = py_v;
+  }
+  if (a.ndim > 2 && a.d_pz != nullptr) {
+    pz_v = a.d_pz[item];
+    a.t_pz[dst] = pz_v;
+  }
+  const PINT id_v = a.d_id[item];
+  a.t_id[dst] = id_v;
+  const Real vx_v = a.d_vx[item];
+  Real vy_v = Real(0);
+  Real vz_v = Real(0);
+  a.t_vx[dst] = vx_v;
+  if (a.ndim > 1 && a.d_vy != nullptr) {
+    vy_v = a.d_vy[item];
+    a.t_vy[dst] = vy_v;
+  }
+  if (a.ndim > 2 && a.d_vz != nullptr) {
+    vz_v = a.d_vz[item];
+    a.t_vz[dst] = vz_v;
+  }
+  a.t_m[dst] = a.d_m[item] * a.d_ms[item];
+  const int tp_v = a.d_tp[item];
+  a.t_tp[dst] = tp_v;
+  if (a.nattr > 0 && a.d_a0 != nullptr) {
+    a.t_a0[dst] = a.d_a0[item];
+  }
+  if (a.nattr > 1 && a.d_a1 != nullptr) {
+    a.t_a1[dst] = a.d_a1[item];
+  }
+  if (a.nattr > 2 && a.d_a2 != nullptr) {
+    a.t_a2[dst] = a.d_a2[item];
+  }
+  if (a.nattr > 3 && a.d_a3 != nullptr) {
+    a.t_a3[dst] = a.d_a3[item];
+  }
+  if (a.nattr > 4 && a.d_a4 != nullptr) {
+    a.t_a4[dst] = a.d_a4[item];
+  }
+  if (a.nattr > 5 && a.d_a5 != nullptr) {
+    a.t_a5[dst] = a.d_a5[item];
+  }
+  if (a.nattr > 6 && a.d_a6 != nullptr) {
+    a.t_a6[dst] = a.d_a6[item];
+  }
+  if (tp_v != a.dm_type) {
+    const int slot_out = enzo::device::atomic_fetch_add_i32(a.d_ndm_cnt, 1);
+    if (slot_out < a.ndm_cap) {
+      RebinNonDmSlotPOD e{};
+      e.pos[0] = px_v;
+      e.pos[1] = py_v;
+      e.pos[2] = pz_v;
+      e.vel[0] = vx_v;
+      e.vel[1] = vy_v;
+      e.vel[2] = vz_v;
+      e.id = id_v;
+      e.dst = dst;
+      e.type = tp_v;
+      a.d_ndm_inl[slot_out] = e;
+    }
+  }
+}
+
+// Single-source writeback pass for particle rebinning: copies gathered temp channels
+// back to SoA slabs and stamps `(local_grid_idx, level)` via binary search over `d_ro`.
+ENZO_PART_ALWAYS_INLINE void rebin_writeback_item(const RebinPermuteArgs &a, int i) noexcept {
+  if (i < 0 || i >= a.n_new) {
+    return;
+  }
+  a.d_px[i] = a.t_px[i];
+  if (a.ndim > 1 && a.d_py != nullptr) {
+    a.d_py[i] = a.t_py[i];
+  }
+  if (a.ndim > 2 && a.d_pz != nullptr) {
+    a.d_pz[i] = a.t_pz[i];
+  }
+  a.d_id[i] = a.t_id[i];
+  a.d_vx[i] = a.t_vx[i];
+  if (a.ndim > 1 && a.d_vy != nullptr) {
+    a.d_vy[i] = a.t_vy[i];
+  }
+  if (a.ndim > 2 && a.d_vz != nullptr) {
+    a.d_vz[i] = a.t_vz[i];
+  }
+  a.d_m[i] = a.t_m[i];
+  a.d_tp[i] = a.t_tp[i];
+  if (a.nattr > 0 && a.d_a0 != nullptr) {
+    a.d_a0[i] = a.t_a0[i];
+  }
+  if (a.nattr > 1 && a.d_a1 != nullptr) {
+    a.d_a1[i] = a.t_a1[i];
+  }
+  if (a.nattr > 2 && a.d_a2 != nullptr) {
+    a.d_a2[i] = a.t_a2[i];
+  }
+  if (a.nattr > 3 && a.d_a3 != nullptr) {
+    a.d_a3[i] = a.t_a3[i];
+  }
+  if (a.nattr > 4 && a.d_a4 != nullptr) {
+    a.d_a4[i] = a.t_a4[i];
+  }
+  if (a.nattr > 5 && a.d_a5 != nullptr) {
+    a.d_a5[i] = a.t_a5[i];
+  }
+  if (a.nattr > 6 && a.d_a6 != nullptr) {
+    a.d_a6[i] = a.t_a6[i];
+  }
+  int lo = 0;
+  int hi = a.ng_suf;
+  while (lo + 1 < hi) {
+    const int mid = lo + ((hi - lo) >> 1);
+    if (a.d_ro[mid] <= i) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  a.d_lg_dst[i] = a.pref_g + lo;
+  a.d_lv_dst[i] = a.d_gl[lo];
 }
 
 #undef ENZO_PART_ALWAYS_INLINE

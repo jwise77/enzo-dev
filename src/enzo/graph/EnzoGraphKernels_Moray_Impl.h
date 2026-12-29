@@ -535,7 +535,7 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
     ENZO_GRAPH_CPTR(std::int32_t) d_proxy_cnts, std::int32_t n_grids, std::int32_t total_tiles_x4,
     std::int32_t mpg_i32, float dil_r2_f, float dw0_f, float dw1_f, float dw2_f, std::uint8_t p0,
     std::uint8_t p1, std::uint8_t p2) {
-  constexpr std::int32_t kShChunk = 64;
+  constexpr std::int32_t kShChunk = 128;
   ENZO_LW_SHARED std::int32_t sh_gi;
   ENZO_LW_SHARED enzo::rt::lw_dev::LWGpuRelProxy sh_rps[kShChunk];
 

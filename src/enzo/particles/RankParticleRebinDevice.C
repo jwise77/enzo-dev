@@ -26,6 +26,9 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "particles/RankParticleRebinInternal.h"
 
 namespace enzo::particles::rebin_detail {
@@ -1132,14 +1135,17 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
 //   chunks (`{pos, id}` then `{vel, mass, type, attr}`, 4 launches) on smaller
 //   GPUs to stay safely within available device VRAM.
 // ============================================================================
-void run_gpu_gather_permute_channels(
+bool run_gpu_gather_permute_channels(
     [[maybe_unused]] const GpuRebinLaunchParams &prm,
     [[maybe_unused]] const DeviceParticleChannels &ch, [[maybe_unused]] const int *d_stage_a,
     [[maybe_unused]] const Real *d_ms, [[maybe_unused]] const ParticleWirePOD *d_rw,
     [[maybe_unused]] const int *d_ro, [[maybe_unused]] const std::int8_t *d_gl,
-    [[maybe_unused]] int *d_ndm_cnt, [[maybe_unused]] NonDmSlotPOD *d_ndm_inl) {
+    [[maybe_unused]] int *d_ndm_cnt, [[maybe_unused]] NonDmSlotPOD *d_ndm_inl,
+    [[maybe_unused]] void *h_dl_dst = nullptr, [[maybe_unused]] const void *d_dl_src = nullptr,
+    [[maybe_unused]] std::size_t dl_bytes = 0u) {
   static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
                 "Extend fused attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
+  bool downloaded_fast_dl = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   // Step 1: Offset SoA device channel pointers to suffix start `sb` and size slab groups.
   const int dev = enzo::target::target_device();
@@ -1227,6 +1233,65 @@ void run_gpu_gather_permute_channels(
     if (nattr > 5)
       off += real_stride;
     auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
+
+#if defined(ENZO_GPU_GRAPHS)
+    static_assert(sizeof(NonDmSlotPOD) == sizeof(enzo::part_dev::RebinNonDmSlotPOD),
+                  "NonDmSlotPOD must match RebinNonDmSlotPOD");
+    if (d_rw == nullptr && n_new_in == n_old_in && enzo::graph::graphs_enabled()) {
+      enzo::part_dev::RebinPermuteArgs pargs{};
+      pargs.d_stage_a = d_stage_a;
+      pargs.d_ms = d_ms;
+      pargs.d_px = d_px;
+      pargs.d_py = d_py;
+      pargs.d_pz = d_pz;
+      pargs.d_id = d_id;
+      pargs.d_vx = d_vx;
+      pargs.d_vy = d_vy;
+      pargs.d_vz = d_vz;
+      pargs.d_m = d_m;
+      pargs.d_tp = d_tp;
+      pargs.d_a0 = d_a0;
+      pargs.d_a1 = d_a1;
+      pargs.d_a2 = d_a2;
+      pargs.d_a3 = d_a3;
+      pargs.d_a4 = d_a4;
+      pargs.d_a5 = d_a5;
+      pargs.d_a6 = d_a6;
+      pargs.t_px = t_px;
+      pargs.t_py = t_py;
+      pargs.t_pz = t_pz;
+      pargs.t_id = t_id;
+      pargs.t_vx = t_vx;
+      pargs.t_vy = t_vy;
+      pargs.t_vz = t_vz;
+      pargs.t_m = t_m;
+      pargs.t_tp = t_tp;
+      pargs.t_a0 = t_a0;
+      pargs.t_a1 = t_a1;
+      pargs.t_a2 = t_a2;
+      pargs.t_a3 = t_a3;
+      pargs.t_a4 = t_a4;
+      pargs.t_a5 = t_a5;
+      pargs.t_a6 = t_a6;
+      pargs.d_ndm_cnt = d_ndm_cnt;
+      pargs.d_ndm_inl = reinterpret_cast<enzo::part_dev::RebinNonDmSlotPOD *>(d_ndm_inl);
+      pargs.d_ro = d_ro;
+      pargs.d_gl = d_gl;
+      pargs.d_lg_dst = d_lg_dst;
+      pargs.d_lv_dst = d_lv_dst;
+      pargs.n_new = n_new_in;
+      pargs.ndim = ndim;
+      pargs.nattr = nattr;
+      pargs.ng_suf = ng_suf;
+      pargs.pref_g = pref_g;
+      pargs.dm_type = PARTICLE_TYPE_DARK_MATTER;
+      pargs.ndm_cap = kInlineNonDmCap;
+      if (enzo::sbc::runtime::try_launch_rebin_permute_direct(pargs, h_dl_dst, d_dl_src,
+                                                              dl_bytes)) {
+        return (dl_bytes > 0u && h_dl_dst != nullptr && d_dl_src != nullptr);
+      }
+    }
+#endif
 
     // Launch 1: Gather local (item < n_old_in) and received wire items into aligned temp slab.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)                    \
@@ -1343,7 +1408,7 @@ void run_gpu_gather_permute_channels(
       d_lg_dst[i] = pref_g + rg;
       d_lv_dst[i] = d_gl[rg];
     }
-    return;
+    return downloaded_fast_dl;
   }
 
   // Step 3: Two-chunk fallback bounding scratch memory below `max_fused_temp_bytes()`.
@@ -1527,6 +1592,7 @@ void run_gpu_gather_permute_channels(
     }
   }
 #endif
+  return downloaded_fast_dl;
 }
 
 // Updates sparse host non-DM metadata from inline device output without
@@ -1965,16 +2031,18 @@ bool run_gpu_index_permute_and_non_dm(
     run_gpu_stage_b_morton_sort(prm, sort_plan, idx_bufs.d_morton, d_rw, d_md, d_bd, d_bwg,
                                 d_stage_a);
   }
-  run_gpu_gather_permute_channels(prm, ch, d_stage_a, idx_bufs.d_mass_scale, d_rw, d_ro, d_gl,
-                                  d_ndm_cnt, d_ndm_inl);
-
   // Step 5: Two-tier inline non-DM download: fetch count + first kInlineNonDmFastDownload slots
-  // in one tiny D2H (~3.8 KiB), then fetch only the exact overflow tail if count > 64.
+  // asynchronously at the tail of direct gather->writeback when active (0 extra syncs!).
   const std::size_t fast_dl_bytes =
       align256_offset((off_ndm_inl - off_ndm_cnt) +
                       static_cast<std::size_t>(kInlineNonDmFastDownload) * sizeof(NonDmSlotPOD));
-  cstage.download_slice(off_ndm_cnt, fast_dl_bytes, prm.min_level,
-                        enzo::target::FieldGroupIndex::kCount);
+  const bool fast_dl_done = run_gpu_gather_permute_channels(
+      prm, ch, d_stage_a, idx_bufs.d_mass_scale, d_rw, d_ro, d_gl, d_ndm_cnt, d_ndm_inl,
+      hc + off_ndm_cnt, dc_mut + off_ndm_cnt, fast_dl_bytes);
+  if (!fast_dl_done) {
+    cstage.download_slice(off_ndm_cnt, fast_dl_bytes, prm.min_level,
+                          enzo::target::FieldGroupIndex::kCount);
+  }
   const int non_dm_cnt = *reinterpret_cast<const int *>(hc + off_ndm_cnt);
   non_dm_cnt_out = non_dm_cnt;
   if (non_dm_cnt <= kInlineNonDmCap) {

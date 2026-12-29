@@ -53,6 +53,7 @@ struct SbcRuntimeStats {
   std::uint64_t rh_copy_direct = 0;
   std::uint64_t rh_dilate_direct = 0;
   std::uint64_t rh_ifv_direct = 0;
+  std::uint64_t rebin_perm_direct = 0;
 };
 
 static SbcRuntimeStats g_stats{};
@@ -99,6 +100,8 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_rh_dilate_z{};
   enzo::graph::KernelHandle k_ifv_prolong_k1{};
   enzo::graph::KernelHandle k_ifv_prolong_k2{};
+  enzo::graph::KernelHandle k_rebin_gather_local{};
+  enzo::graph::KernelHandle k_rebin_writeback{};
   void *d_reduce_buf = nullptr;
   std::size_t reduce_buf_bytes = 0;
   void *h_acc_gd_buf = nullptr;
@@ -158,6 +161,8 @@ struct SbcRuntimeModule {
       destroy_k(k_rh_dilate_z);
       destroy_k(k_ifv_prolong_k1);
       destroy_k(k_ifv_prolong_k2);
+      destroy_k(k_rebin_gather_local);
+      destroy_k(k_rebin_writeback);
       if (d_reduce_buf != nullptr) {
         enzo::device_pool::free_device_slab(d_reduce_buf, reduce_buf_bytes);
         d_reduce_buf = nullptr;
@@ -202,7 +207,7 @@ static void print_sbc_runtime_profile() noexcept {
                               g_stats.part_zero_direct + g_stats.part_dep_direct +
                               g_stats.star_flt_direct + g_stats.star_gth_direct +
                               g_stats.rh_copy_direct + g_stats.rh_dilate_direct +
-                              g_stats.rh_ifv_direct;
+                              g_stats.rh_ifv_direct + g_stats.rebin_perm_direct;
   if (total == 0) {
     return;
   }
@@ -213,7 +218,7 @@ static void print_sbc_runtime_profile() noexcept {
       "grav_pot=%llu grav_rp=%llu zero_batch=%llu pdf=%llu ufg_proj=%llu ufg_flux=%llu "
       "flux_add=%llu d2d_copy=%llu pot_copy=%llu comov=%llu cfl_mesh=%llu cfl_part=%llu "
       "p_adv=%llu p_acc=%llu p_zero=%llu p_dep=%llu s_flt=%llu s_gth=%llu rh_cp=%llu rh_dil=%llu "
-      "rh_ifv=%llu\n",
+      "rh_ifv=%llu rebin=%llu\n",
       bname, static_cast<unsigned long long>(g_stats.sbc_graph_hits),
       static_cast<unsigned long long>(g_stats.sbc_graph_builds),
       static_cast<unsigned long long>(g_stats.sbc_direct),
@@ -238,7 +243,8 @@ static void print_sbc_runtime_profile() noexcept {
       static_cast<unsigned long long>(g_stats.star_gth_direct),
       static_cast<unsigned long long>(g_stats.rh_copy_direct),
       static_cast<unsigned long long>(g_stats.rh_dilate_direct),
-      static_cast<unsigned long long>(g_stats.rh_ifv_direct));
+      static_cast<unsigned long long>(g_stats.rh_ifv_direct),
+      static_cast<unsigned long long>(g_stats.rebin_perm_direct));
 }
 
 static void invalidate_all() noexcept {
@@ -305,6 +311,8 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_rh_dilate_z", k_rh_dilate_z);
   ok &= backend->get_kernel(mod, "enzo_ifv_prolong_k1", k_ifv_prolong_k1);
   ok &= backend->get_kernel(mod, "enzo_ifv_prolong_k2", k_ifv_prolong_k2);
+  ok &= backend->get_kernel(mod, "enzo_rebin_gather_local", k_rebin_gather_local);
+  ok &= backend->get_kernel(mod, "enzo_rebin_writeback", k_rebin_writeback);
   // Optional CUDA-only atomic-min CFL reduction kernels (fallback cleanly if absent).
   (void)backend->get_kernel(mod, "enzo_cfl_mesh_min", k_cfl_mesh_min);
   (void)backend->get_kernel(mod, "enzo_cfl_part_uniform_min", k_cfl_part_uniform_min);
@@ -2151,6 +2159,49 @@ bool try_launch_rh_ifv_prolong_direct(void *d_pack, const void *h_pack, std::siz
   (void)h_err_pinned;
   (void)tiny_val;
   (void)eps_denom;
+  return false;
+#endif
+}
+
+bool try_launch_rebin_permute_direct(const enzo::part_dev::RebinPermuteArgs &args, void *h_dl_dst,
+                                     const void *d_dl_src, std::size_t dl_bytes) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || args.n_new <= 0 || args.d_stage_a == nullptr) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_rebin_gather_local ||
+      !m.k_rebin_writeback) {
+    return false;
+  }
+  const std::uint32_t nblk = static_cast<std::uint32_t>((args.n_new + 255) / 256);
+  const enzo::graph::KernelArg kargs[] = {enzo::graph::KernelArg::from(args)};
+  if (!m.backend->launch_kernel(m.k_rebin_gather_local, enzo::graph::Dim3{nblk, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, kargs, 1u)) {
+    m.backend->sync();
+    return false;
+  }
+  if (!m.backend->launch_kernel(m.k_rebin_writeback, enzo::graph::Dim3{nblk, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, kargs, 1u)) {
+    m.backend->sync();
+    return false;
+  }
+  if (dl_bytes > 0 && h_dl_dst != nullptr && d_dl_src != nullptr && h_dl_dst != d_dl_src) {
+    if (!m.backend->memcpy_d2h_async(h_dl_dst, d_dl_src, dl_bytes)) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.rebin_perm_direct;
+  return true;
+#else
+  (void)args;
+  (void)h_dl_dst;
+  (void)d_dl_src;
+  (void)dl_bytes;
   return false;
 #endif
 }
