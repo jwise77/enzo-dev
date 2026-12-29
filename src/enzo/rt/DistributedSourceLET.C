@@ -993,9 +993,12 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   req_theta = std::max(req_theta, static_cast<Real>(0.0));
 
   Box3D my_boxes[4];
-  // Target bounding boxes are only consumed by multi-rank remote LET subtree exchange;
-  // on 1-rank or non-collective calls skip the 37k-grid serial AABB scan & clustering.
-  const bool need_target_boxes = (NumberOfProcessors > 1 && collective_exchange);
+  // Target bounding boxes are only consumed by multi-rank remote LET subtree exchange
+  // (or hierarchical-summary test mode with hierarchical_summary_min_ranks_ <= nranks);
+  // on normal 1-rank or non-collective calls skip the 37k-grid serial AABB scan.
+  const bool need_target_boxes =
+      (collective_exchange &&
+       (NumberOfProcessors > 1 || NumberOfProcessors >= hierarchical_summary_min_ranks_));
   const int n_my_boxes =
       need_target_boxes ? build_local_target_boxes(local_eval_grids, num_local_eval_grids, my_boxes)
                         : 0;
