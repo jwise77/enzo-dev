@@ -169,6 +169,18 @@ enzo_add_unit_test(test_gpu_graph_runtime
 target_link_libraries(test_gpu_graph_runtime PRIVATE dl)
 
 enzo_add_gpu_graph_blob(
+    OUT_SRC _enzo_test_sched_graph_blob_src
+    SYMBOL enzo_sched_blob
+    INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler.clcpp"
+    CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler.cu"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler_Impl.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceSubtreeState.h"
+        "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+)
+
+enzo_add_gpu_graph_blob(
     OUT_SRC _enzo_test_ppm_graph_blob_src
     SYMBOL enzo_ppm_blob
     INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_PPM.clcpp"
@@ -184,6 +196,7 @@ enzo_add_gpu_graph_blob(
 enzo_add_unit_test(test_ppm_gpu_graph_parity
     unit/test_ppm_gpu_graph_parity.C
     ${_enzo_test_ppm_graph_blob_src}
+    ${_enzo_test_sched_graph_blob_src}
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
@@ -244,6 +257,7 @@ enzo_add_unit_test(test_level_step_gpu_graph
     unit/test_level_step_gpu_graph.C
     ${_enzo_test_clock_graph_blob_src}
     ${_enzo_test_ppm_graph_blob_src}
+    ${_enzo_test_sched_graph_blob_src}
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
@@ -255,17 +269,6 @@ enzo_add_unit_test(test_level_step_gpu_graph
 )
 target_link_libraries(test_level_step_gpu_graph PRIVATE dl)
 
-enzo_add_gpu_graph_blob(
-    OUT_SRC _enzo_test_sched_graph_blob_src
-    SYMBOL enzo_sched_blob
-    INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler.clcpp"
-    CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler.cu"
-    DEPENDS
-        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
-        "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler_Impl.h"
-        "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceSubtreeState.h"
-        "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-)
 enzo_add_unit_test(test_host_free_subtree_amr_parity
     unit/test_host_free_subtree_amr_parity.C
     ${_enzo_test_clock_graph_blob_src}
@@ -302,6 +305,7 @@ enzo_add_gpu_graph_blob(
 enzo_add_unit_test(test_moray_gpu_graph_parity
     unit/test_moray_gpu_graph_parity.C
     ${_enzo_test_moray_graph_blob_src}
+    ${_enzo_test_sched_graph_blob_src}
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"
