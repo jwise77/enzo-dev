@@ -3392,19 +3392,16 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     return is_leaf ? HfLeafBurstOutcome::kCompleted : HfLeafBurstOutcome::kNotEligible;
   }
 #ifdef TRANSFER
-  // Fast O(1) RT pre-check: if PhotonTime is already reached at t_start, OR on non-leaf
-  // levels where dt almost always equals min(prev_dt, dt_rem) and that step will cross
-  // PhotonTime, skip CreateFluxes + doomed 0-subcycle SharedHfGraph launch & sync.
+  // Fast O(1) RT pre-check: if PhotonTime is already reached at t_start, OR the next step
+  // will clearly cross PhotonTime, skip CreateFluxes + doomed 0-subcycle SharedHfGraph launch.
   if (RadiativeTransfer != 0) {
     if (t_start >= PhotonTime) {
       return HfLeafBurstOutcome::kNotEligible;
     }
-    if (!is_leaf) {
-      const Coord prev_dt = static_cast<Coord>(fg->ReturnTimeStep());
-      const Coord est_dt = (prev_dt > Coord(0.0) && prev_dt < dt_rem) ? prev_dt : dt_rem;
-      if (t_start + est_dt * Coord(0.95) > PhotonTime) {
-        return HfLeafBurstOutcome::kNotEligible;
-      }
+    const Coord prev_dt = static_cast<Coord>(fg->ReturnTimeStep());
+    const Coord est_dt = (prev_dt > Coord(0.0) && prev_dt < dt_rem) ? prev_dt : dt_rem;
+    if (t_start + est_dt * Coord(0.95) > PhotonTime) {
+      return HfLeafBurstOutcome::kNotEligible;
     }
   }
 #endif
@@ -3883,13 +3880,19 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
     }
   }
   // Ensure intermediate levels `[level+1 .. l_max-1]` do not need a RebuildHierarchy
-  // on their very next subcycle (they will rebuild on step 4 via normal fallback).
+  // on their very next subcycle, and compute safe multi-top-step W-cycle burst count.
+  int min_inter_rem = std::max(1, RebuildHierarchyCycleSkip[level]) - StepsSinceRebuildHierarchy[level];
   for (int l = level + 1; l < l_max; ++l) {
     const int rskip = std::max(1, RebuildHierarchyCycleSkip[l]);
-    if (StepsSinceRebuildHierarchy[l] + 1 >= rskip) {
+    const int rem = rskip - StepsSinceRebuildHierarchy[l];
+    if (rem <= 1) {
       return HfLeafBurstOutcome::kNotEligible;
     }
+    if (rem - 1 < min_inter_rem) {
+      min_inter_rem = rem - 1;
+    }
   }
+  const int safe_max_top_steps = std::max(1, std::min(4, min_inter_rem));
 
   GpuGraphBackend *be = active_backend();
   if (be == nullptr || !be->is_available() || !be->supports_conditional_nodes()) {
@@ -4126,7 +4129,8 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
   h_w.cur_lvl = level;
   h_w.phase = 1;  // level's Step-2 SBC/ClearBF already ran on host.
   h_w.top_steps_done = 0;
-  h_w.max_top_steps = std::max(1, parse_env_int("ENZO_HOST_FREE_WCYCLE_TOP_STEPS", 1));
+  const int env_top_cap = parse_env_int("ENZO_HOST_FREE_WCYCLE_TOP_STEPS", 4);
+  h_w.max_top_steps = std::max(1, std::min(safe_max_top_steps, env_top_cap));
   h_w.total_ticks = 0;
   h_w.max_ticks = std::max(32, parse_env_int("ENZO_HOST_FREE_WCYCLE_MAX_TICKS", 256));
   h_w.bailout_mask = kBailoutNone;
@@ -4206,11 +4210,18 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
     return HfLeafBurstOutcome::kNotEligible;
   }
 
-  // Verify clean W-cycle completion at l_top boundary.
+  // Verify clean W-cycle completion at l_top boundary (including clean RT stop before step k+1).
+  const bool clean_top_rt = (out_live.bailout_mask == kBailoutRT && out_w.cur_lvl == level &&
+                             out_w.phase == 1 && out_w.top_steps_done > 0 &&
+                             (out_w.bailout_mask & kBailoutNumeric) == 0u);
   const bool clean_done =
-      (out_live.bailout_mask == kBailoutNone) &&
-      ((out_w.bailout_mask & (kBailoutDone | kBailoutRebuild)) != 0u) &&
-      ((out_w.bailout_mask & kBailoutNumeric) == 0u) && (out_w.top_steps_done > 0);
+      clean_top_rt ||
+      ((out_live.bailout_mask == kBailoutNone) &&
+       ((out_w.bailout_mask & (kBailoutDone | kBailoutRebuild)) != 0u) &&
+       ((out_w.bailout_mask & kBailoutNumeric) == 0u) && (out_w.top_steps_done > 0));
+  if (clean_top_rt) {
+    ++st.summary.leaf_rt_bailouts;
+  }
   if (!clean_done) {
     ENZO_VFAIL(
         "Host-free W-cycle mid-subtree bailout: l_top={} l_max={} cur_lvl={} phase={} "
