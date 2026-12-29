@@ -2472,6 +2472,45 @@ ENZO_NOINLINE inline Real compute_carbuncle_hll_alpha(const RkGridDesc &gd, int 
    register-resident Riemann problem (maxLOCAL = 0 for GPU SROA), and unpermutes directional
    momentum/B-field fluxes into `flux_out` (code units). Returns 0 on success or non-zero on
    Riemann failure. */
+// Plain value-returning 6-cell HP reconstruction helpers (no [&] captures) so LLVM OpenMP
+// GPU offload keeps all locals register-resident instead of globalizing them via
+// __kmpc_alloc_shared -> CUDA device malloc().
+struct RkReconPair {
+  Real l;
+  Real r;
+};
+
+inline RkReconPair rk_reconstruct_6cell_pair(int recon_val, Real q0, Real q1, Real q2, Real q3,
+                                             Real q4, Real q5, Real flat_l, Real flat_r,
+                                             bool shock_l, bool shock_r, Real theta, Real sl,
+                                             Real sr) noexcept {
+  RkReconPair out{Real(0.0), Real(0.0)};
+  Real dummy_r = Real(0.0);
+  Real dummy_l = Real(0.0);
+  if (shock_l) {
+    out.l = plm_left_state(q1, q2, q3, theta);
+  } else {
+    hp::reconstruct_scalar_hp(recon_val, q0, q1, q2, q3, q4, flat_l, out.l, dummy_r, theta, sl);
+  }
+  if (shock_r) {
+    out.r = plm_right_state(q2, q3, q4, theta);
+  } else {
+    hp::reconstruct_scalar_hp(recon_val, q1, q2, q3, q4, q5, flat_r, dummy_l, out.r, theta, sr);
+  }
+  return out;
+}
+
+inline RkReconPair rk_reconstruct_6cell_bf_pair(const Real *slab, std::size_t fs, int bf,
+                                                const std::size_t cs[6], int recon_val, Real flat_l,
+                                                Real flat_r, bool shock_l, bool shock_r,
+                                                Real theta) noexcept {
+  return rk_reconstruct_6cell_pair(recon_val, load_bf(slab, fs, bf, cs[0]),
+                                   load_bf(slab, fs, bf, cs[1]), load_bf(slab, fs, bf, cs[2]),
+                                   load_bf(slab, fs, bf, cs[3]), load_bf(slab, fs, bf, cs[4]),
+                                   load_bf(slab, fs, bf, cs[5]), flat_l, flat_r, shock_l, shock_r,
+                                   theta, Real(0.0), Real(0.0));
+}
+
 template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
 inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int base_j, int base_k,
                                          int axis, int f_idx, const RkStageParams &sp,
@@ -2501,7 +2540,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
   const int c_l = f_idx + gd.start[axis] - 1;
   const Real p_floor_base = effective_p_floor(sp);
 
-  auto cell_at = [&](int pos) noexcept -> std::size_t {
+  auto cell_at = [base_cell, s_axis, g_lo, g_hi](int pos) noexcept -> std::size_t {
     const int cp = clamp_populated_pos(pos, g_lo, g_hi);
     return base_cell + static_cast<std::size_t>(cp) * s_axis;
   };
@@ -2979,31 +3018,14 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     }
 
     // Reconstruct scalar primitives (rho, p, vn, vt1, vt2, and B/Phi for MHD) at the face.
-    auto recon_arr_hp = [&](const Real q[6], int slot, Real sl, Real sr) noexcept {
-      Real dummy_r = Real(0.0);
-      Real dummy_l = Real(0.0);
-      if (shock_l) {
-        priml[slot] = plm_left_state(q[1], q[2], q[3], sp.theta_limiter);
-      } else {
-        hp::reconstruct_scalar_hp(recon_val, q[0], q[1], q[2], q[3], q[4], flat_l, priml[slot],
-                                  dummy_r, sp.theta_limiter, sl);
-      }
-      if (shock_r) {
-        primr[slot] = plm_right_state(q[2], q[3], q[4], sp.theta_limiter);
-      } else {
-        hp::reconstruct_scalar_hp(recon_val, q[1], q[2], q[3], q[4], q[5], flat_r, dummy_l,
-                                  primr[slot], sp.theta_limiter, sr);
-      }
-    };
-    auto recon_bf_hp = [&](int bf, int slot) noexcept {
-      Real q[6];
-      for (int m = 0; m < 6; ++m) {
-        q[m] = load_bf(slab, fs, bf, cs[m]);
-      }
-      recon_arr_hp(q, slot, Real(0.0), Real(0.0));
-    };
-
-    recon_arr_hp(rho6, 0, steep_l, steep_r);
+    const Real theta = sp.theta_limiter;
+    {
+      const RkReconPair r = rk_reconstruct_6cell_pair(recon_val, rho6[0], rho6[1], rho6[2], rho6[3],
+                                                      rho6[4], rho6[5], flat_l, flat_r, shock_l,
+                                                      shock_r, theta, steep_l, steep_r);
+      priml[0] = r.l;
+      primr[0] = r.r;
+    }
     if (wb_active) {
       // Reconstruct hydrostatic pressure perturbation around peq_l_r / peq_r_l.
       const Real *g_axis = gd.accel_slab + static_cast<std::size_t>(axis) * gd.accel_stride;
@@ -3031,17 +3053,50 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
         primr[1] += peq_r_l;
       }
     } else {
-      recon_arr_hp(p6, 1, Real(0.0), Real(0.0));
+      const RkReconPair p = rk_reconstruct_6cell_pair(recon_val, p6[0], p6[1], p6[2], p6[3], p6[4],
+                                                      p6[5], flat_l, flat_r, shock_l, shock_r,
+                                                      theta, Real(0.0), Real(0.0));
+      priml[1] = p.l;
+      primr[1] = p.r;
     }
-    recon_arr_hp(vn6, 2, Real(0.0), Real(0.0));
-    recon_bf_hp(f_vt1, 3);
-    recon_bf_hp(f_vt2, 4);
+    {
+      const RkReconPair vn = rk_reconstruct_6cell_pair(recon_val, vn6[0], vn6[1], vn6[2], vn6[3],
+                                                       vn6[4], vn6[5], flat_l, flat_r, shock_l,
+                                                       shock_r, theta, Real(0.0), Real(0.0));
+      priml[2] = vn.l;
+      primr[2] = vn.r;
+    }
+    {
+      const RkReconPair vt1 = rk_reconstruct_6cell_bf_pair(slab, fs, f_vt1, cs, recon_val, flat_l,
+                                                           flat_r, shock_l, shock_r, theta);
+      const RkReconPair vt2 = rk_reconstruct_6cell_bf_pair(slab, fs, f_vt2, cs, recon_val, flat_l,
+                                                           flat_r, shock_l, shock_r, theta);
+      priml[3] = vt1.l;
+      primr[3] = vt1.r;
+      priml[4] = vt2.l;
+      primr[4] = vt2.r;
+    }
     if constexpr (IsMHD) {
       const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
-      recon_bf_hp(b_fields[kRkCyclicMap[axis][0]], 5);
-      recon_bf_hp(b_fields[kRkCyclicMap[axis][1]], 6);
-      recon_bf_hp(b_fields[kRkCyclicMap[axis][2]], 7);
-      recon_bf_hp(gd.bf_map[eq.iPhi], 8);
+      const RkReconPair b0 = rk_reconstruct_6cell_bf_pair(
+          slab, fs, b_fields[kRkCyclicMap[axis][0]], cs, recon_val, flat_l, flat_r, shock_l,
+          shock_r, theta);
+      const RkReconPair b1 = rk_reconstruct_6cell_bf_pair(
+          slab, fs, b_fields[kRkCyclicMap[axis][1]], cs, recon_val, flat_l, flat_r, shock_l,
+          shock_r, theta);
+      const RkReconPair b2 = rk_reconstruct_6cell_bf_pair(
+          slab, fs, b_fields[kRkCyclicMap[axis][2]], cs, recon_val, flat_l, flat_r, shock_l,
+          shock_r, theta);
+      const RkReconPair phi = rk_reconstruct_6cell_bf_pair(
+          slab, fs, gd.bf_map[eq.iPhi], cs, recon_val, flat_l, flat_r, shock_l, shock_r, theta);
+      priml[5] = b0.l;
+      primr[5] = b0.r;
+      priml[6] = b1.l;
+      primr[6] = b1.r;
+      priml[7] = b2.l;
+      primr[7] = b2.r;
+      priml[8] = phi.l;
+      primr[8] = phi.r;
     }
   }
 
@@ -3190,7 +3245,7 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
 
   int g_lo = 0, g_hi = gd.dims[axis] - 1;
   populated_axis_bounds(gd, axis, g_lo, g_hi);
-  auto clamped_cell = [&](int pos) noexcept -> std::size_t {
+  auto clamped_cell = [base_cell, s_axis, g_lo, g_hi](int pos) noexcept -> std::size_t {
     return base_cell + static_cast<std::size_t>(clamp_populated_pos(pos, g_lo, g_hi)) * s_axis;
   };
   const int iprim = f_idx + gd.start[axis] - 1;
