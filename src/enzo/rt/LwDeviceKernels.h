@@ -309,7 +309,15 @@ ENZO_HD inline void lw_rcp_pair_fp32(float c0, float c1, float &i0, float &i1) n
 // pairwise inversion if the 4-way product leaves the safe FP32 normal range.
 ENZO_HD inline void lw_rcp_quad_fp32(float c0, float c1, float c2, float c3, float &i0, float &i1,
                                      float &i2, float &i3) noexcept {
-#if defined(__CUDA_ARCH__) || defined(__NVPTX__)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  // Direct hardware SFU reciprocal (~23-bit IEEE accuracy, zero branches, zero
+  // dependent Montgomery product chain) overlaps SFU pipe with x4 FMA pipeline.
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i0) : "f"(c0));
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i1) : "f"(c1));
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i2) : "f"(c2));
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(i3) : "f"(c3));
+  return;
+#elif defined(__CUDA_ARCH__) || defined(__NVPTX__)
   const float p01 = c0 * c1;
   const float p23 = c2 * c3;
   const float p0123 = p01 * p23;

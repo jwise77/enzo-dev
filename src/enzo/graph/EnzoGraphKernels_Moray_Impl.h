@@ -226,9 +226,9 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
 }  // namespace enzo::graph::moray_detail
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive with ray-segment stats.
-// 10 blocks/SM x 64 threads = 640 threads/SM (20 warps/SM, 2 warps/block) maximizes HBM latency
-// hiding on random 3D AMR ray walks while halving per-block warp-tail stalls vs 128-thread CTAs.
-ENZO_MORAY_LAUNCH_BOUNDS(64, 10)
+// 12 blocks/SM x 64 threads = 768 threads/SM (24 warps/SM, 2 warps/block) maximizes HBM latency
+// hiding on random 3D AMR ray walks while keeping local stack inside SM L1 cache.
+ENZO_MORAY_LAUNCH_BOUNDS(64, 12)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -238,7 +238,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
 }
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive without segment stats.
-ENZO_MORAY_LAUNCH_BOUNDS(64, 10)
+ENZO_MORAY_LAUNCH_BOUNDS(64, 12)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
