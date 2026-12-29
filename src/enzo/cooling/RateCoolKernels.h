@@ -101,6 +101,29 @@ struct CoolStepOut {
 
 ENZO_BEGIN_DECLARE_TARGET
 
+ENZO_HD inline Real rc_fast_ln(Real x) noexcept {
+#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+  if constexpr (sizeof(Real) == 4) {
+    float lg2_val;
+    asm("lg2.approx.ftz.f32 %0, %1;" : "=f"(lg2_val) : "f"(static_cast<float>(x)));
+    return static_cast<Real>(lg2_val * 0.6931471805599453f);
+  }
+#endif
+  return enzo::log(x);
+}
+
+ENZO_HD inline Real rc_fast_exp(Real x) noexcept {
+#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+  if constexpr (sizeof(Real) == 4) {
+    float ex2_val;
+    const float arg = static_cast<float>(x) * 1.4426950408889634f;
+    asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(ex2_val) : "f"(arg));
+    return static_cast<Real>(ex2_val);
+  }
+#endif
+  return enzo::exp(x);
+}
+
 template <typename TabT>
 ENZO_HD inline Real rc_interp1d(const TabT *tab, int idx, Real tdef) noexcept {
   return static_cast<Real>(tab[idx] + static_cast<TabT>(tdef) * (tab[idx + 1] - tab[idx]));
@@ -120,7 +143,7 @@ struct LogTempBin {
 ENZO_HD inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dlogtem,
                                           int nbins,
                                   bool exact_span = false) noexcept {
-  const Real logtem = enzo::min(enzo::max(enzo::log(temp), logtem0), logtem9);
+  const Real logtem = enzo::min(enzo::max(rc_fast_ln(temp), logtem0), logtem9);
   int idx = static_cast<int>((logtem - logtem0) / dlogtem);
   if (idx < 0) {
     idx = 0;
@@ -342,11 +365,26 @@ ENZO_RC_ALWAYS_INLINE CloudyAxisPair rc_cloudy_axis_bisect(Real val, const Real 
 }
 
 ENZO_HD inline Real rc_pow10(Real x) noexcept {
+#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+  if constexpr (sizeof(Real) == 4) {
+    float ex2_val;
+    const float arg = static_cast<float>(x) * 3.3219280948873623f;
+    asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(ex2_val) : "f"(arg));
+    return static_cast<Real>(ex2_val);
+  }
+#endif
   constexpr Real kLn10 = static_cast<Real>(2.30258509299404568402);
   return enzo::exp(x * kLn10);
 }
 
 ENZO_HD inline Real rc_log10(Real x) noexcept {
+#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
+  if constexpr (sizeof(Real) == 4) {
+    float lg2_val;
+    asm("lg2.approx.ftz.f32 %0, %1;" : "=f"(lg2_val) : "f"(static_cast<float>(x)));
+    return static_cast<Real>(lg2_val * 0.3010299956639812f);
+  }
+#endif
   constexpr Real kInvLn10 = static_cast<Real>(0.43429448190325182765);
   return enzo::log(x) * kInvLn10;
 }
@@ -1095,7 +1133,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
         tv, p, d, de, rhoH, metallicity, logtem, cloudy_cache));
   } else if (p.imcool == 1 && tv.metals != nullptr) {
     const Real xe = de / d;
-    Real log_xe = enzo::max(enzo::min(enzo::log(xe), p.logxe1), p.logxe0);
+    Real log_xe = enzo::max(enzo::min(rc_fast_ln(xe), p.logxe1), p.logxe0);
     if (logtem < Real(9.7859)) {
       const Real xe_max = enzo::max(Real(5.0) * (logtem - Real(9.7859)), Real(-9.21));
       log_xe = enzo::min(log_xe, xe_max);
@@ -1208,9 +1246,9 @@ ENZO_HD inline Real rc_eval_k13dd_value(Real d1, Real d2, Real d3, Real d4, Real
     return tiny_val;
   }
   const Real nh_loc = enzo::min(hi_density * dom, Real(1.0e9));
-  const Real p1 = (nh_loc > Real(0.0) && d5 > Real(0.0)) ? enzo::exp(d7 * enzo::log(nh_loc / d5))
+  const Real p1 = (nh_loc > Real(0.0) && d5 > Real(0.0)) ? rc_fast_exp(d7 * rc_fast_ln(nh_loc / d5))
                                                          : enzo::pow(nh_loc / d5, d7);
-  const Real p2 = (nh_loc > Real(0.0) && d6 > Real(0.0)) ? enzo::exp(d7 * enzo::log(nh_loc / d6))
+  const Real p2 = (nh_loc > Real(0.0) && d6 > Real(0.0)) ? rc_fast_exp(d7 * rc_fast_ln(nh_loc / d6))
                                                          : enzo::pow(nh_loc / d6, d7);
   const Real lg = d1 - d2 / (Real(1.0) + p1) + d3 - d4 / (Real(1.0) + p2);
   return enzo::max(rc_pow10(lg), tiny_val);
