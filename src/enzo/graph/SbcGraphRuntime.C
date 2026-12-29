@@ -94,6 +94,8 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_pot_copy_shell{};
   enzo::graph::KernelHandle k_comoving_fast{};
   enzo::graph::KernelHandle k_comoving_full{};
+  enzo::graph::KernelHandle k_comoving_ideal_de{};
+  enzo::graph::KernelHandle k_comoving_ideal_de_h2{};
   enzo::graph::KernelHandle k_cfl_mesh_min{};
   enzo::graph::KernelHandle k_cfl_part_uniform_min{};
   enzo::graph::KernelHandle k_part_adv_uniform{};
@@ -174,6 +176,8 @@ struct SbcRuntimeModule {
       destroy_k(k_pot_copy_shell);
       destroy_k(k_comoving_fast);
       destroy_k(k_comoving_full);
+      destroy_k(k_comoving_ideal_de);
+      destroy_k(k_comoving_ideal_de_h2);
       destroy_k(k_cfl_mesh_min);
       destroy_k(k_cfl_part_uniform_min);
       destroy_k(k_part_adv_uniform);
@@ -351,6 +355,8 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_pot_copy_shell", k_pot_copy_shell);
   ok &= backend->get_kernel(mod, "enzo_comoving_fast", k_comoving_fast);
   ok &= backend->get_kernel(mod, "enzo_comoving_full", k_comoving_full);
+  (void)backend->get_kernel(mod, "enzo_comoving_ideal_de", k_comoving_ideal_de);
+  (void)backend->get_kernel(mod, "enzo_comoving_ideal_de_h2", k_comoving_ideal_de_h2);
   ok &= backend->get_kernel(mod, "enzo_part_adv_uniform", k_part_adv_uniform);
   ok &= backend->get_kernel(mod, "enzo_part_adv_hetero", k_part_adv_hetero);
   ok &= backend->get_kernel(mod, "enzo_part_acc_gather", k_part_acc_gather);
@@ -1345,7 +1351,7 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
                                      const std::int32_t *d_toffs, std::size_t ng,
                                      std::int32_t total_tiles, const enzo::eos::EOSParams &ep,
                                      Real gterm, bool need_p, int idual_l, int imethod_l,
-                                     int icr_l) {
+                                     int icr_l, bool has_dense) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || ng == 0 || total_tiles <= 0) {
     return false;
@@ -1355,11 +1361,45 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
     return false;
   }
   if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
-    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+    if (!enzo::graph::upload_h2d_ring_async(m.backend, d_stage, h_stage, h2d_bytes) &&
+        !m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
       return false;
     }
   }
   const std::int32_t ng_i32 = static_cast<std::int32_t>(ng);
+  const bool fast_ideal_de =
+      (!has_dense && need_p && idual_l == 1 && icr_l == 0 && ep.equation_of_state == 0 &&
+       ep.eos_type == 0 && ep.use_mhd == 0 && ep.use_mhd_ct == 0 && ep.pressure_free == 0 &&
+       ep.cr_model == 0 && ep.include_crs == 0 &&
+       imethod_l != enzo::eos::kHydroMethodZeus &&
+       ep.hydro_method != enzo::eos::kHydroMethodMhdRk);
+  if (fast_ideal_de) {
+    const enzo::graph::KernelHandle k_fast =
+        (ep.multi_species > 1) ? m.k_comoving_ideal_de_h2 : m.k_comoving_ideal_de;
+    if (k_fast) {
+      const enzo::graph::KernelArg fast_args[] = {
+          enzo::graph::KernelArg::from(d_descs),
+          enzo::graph::KernelArg::from(d_toffs),
+          enzo::graph::KernelArg::from(ng_i32),
+          enzo::graph::KernelArg::from(total_tiles),
+          enzo::graph::KernelArg::from(ep.gamma),
+          enzo::graph::KernelArg::from(ep.tiny_val),
+          enzo::graph::KernelArg::from(ep.min_support_coeff),
+          enzo::graph::KernelArg::from(ep.temp_units),
+          enzo::graph::KernelArg::from(gterm),
+      };
+      if (!m.backend->launch_kernel(
+              k_fast, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+              enzo::graph::Dim3{256u, 1u, 1u}, 0u, fast_args, 9u)) {
+        return false;
+      }
+      if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
+        return false;
+      }
+      ++g_stats.comoving_direct;
+      return true;
+    }
+  }
   const std::int32_t need_p_i32 = need_p ? 1 : 0;
   const std::int32_t idual_i32 = static_cast<std::int32_t>(idual_l);
   const std::int32_t imethod_i32 = static_cast<std::int32_t>(imethod_l);
@@ -1400,6 +1440,7 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
   (void)idual_l;
   (void)imethod_l;
   (void)icr_l;
+  (void)has_dense;
   return false;
 #endif
 }

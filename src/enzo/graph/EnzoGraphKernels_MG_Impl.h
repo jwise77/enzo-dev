@@ -91,7 +91,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy(ENZO_GRAPH_CPTR(enzo::grav::PotDes
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
-#if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040)
+#if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040) && !defined(ENZO_GPU_GRAPH_NO_RDC)
 // Tier A (NVIDIA CUDA 12.4+) 1-thread Schwarz early-exit controller driving
 // `CU_GRAPH_COND_TYPE_WHILE`. Advances `any_shell_changed[1]` (`outer_it`) and
 // halts immediately once no boundary shell cell changed or `num_pot_iters` reached.
@@ -107,6 +107,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond(enzo::grav::MGPersistentCtrl *d
   d_ctrl->any_shell_changed[0] = 0;
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), cont);
 }
+#endif
 
 // Zeroes unconverged and any_shell_changed[0..1] through the fixed-address live binding
 // so bucketed Tier A WHILE graphs never bake per-entry MGPersistentCtrl device addresses.
@@ -199,6 +200,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
   }
 }
 
+#if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040) && !defined(ENZO_GPU_GRAPH_NO_RDC)
 ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond_ind(
     ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, unsigned long long while_handle) {
   if (ENZO_GRAPH_GID_X() != 0) {

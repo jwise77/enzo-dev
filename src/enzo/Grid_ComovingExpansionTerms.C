@@ -13,6 +13,7 @@
 ************************************************************************/
 
 #include <stdio.h>
+#include <algorithm>
 #include <cstring>
 #include <vector>
 #include "performance.h"
@@ -24,6 +25,7 @@
 #include "EnzoTarget.h"
 #include "graph/PdfDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "ErrorExceptions.h"
@@ -584,6 +586,76 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   }
 #endif
 
+  // Persistent 4-slot grow-only staging ring avoids 3,000+ per-substep StagingPack
+  // pool alloc/free cycles and eliminates host-DMA lifetime hazards on async launches.
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::graphs_enabled()) {
+    struct PersistentComovBuf {
+      int dev = -1;
+      std::size_t cap_bytes = 0;
+      void *h_buf = nullptr;
+      void *d_buf = nullptr;
+      std::uint64_t busy_epoch = 0;
+    };
+    static constexpr int kComovRingSlots = 4;
+    static PersistentComovBuf s_bufs[kComovRingSlots];
+    static int s_ring_cursor = 0;
+
+    const std::size_t descs_bytes = ng * sizeof(ComovingGridDesc);
+    const std::size_t toffs_off = enzo::staging::align128(descs_bytes);
+    const std::size_t toffs_bytes = h_toffs.size() * sizeof(std::int32_t);
+    const std::size_t total_bytes = enzo::staging::align128(toffs_off + toffs_bytes);
+    const int dev = enzo::target::target_device();
+    const bool um = enzo::target::unified_memory_compiled();
+    const std::uint64_t cur_ep =
+        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+    int chosen = -1;
+    for (int k = 0; k < kComovRingSlots; ++k) {
+      const int idx = (s_ring_cursor + k) & (kComovRingSlots - 1);
+      if (cur_ep == 0u || s_bufs[idx].busy_epoch != cur_ep) {
+        chosen = idx;
+        break;
+      }
+    }
+    if (chosen < 0) {
+      chosen = s_ring_cursor;
+      enzo::graph::sync_active_backend_if_dirty();
+    }
+    s_ring_cursor = (chosen + 1) & (kComovRingSlots - 1);
+    PersistentComovBuf &s_buf = s_bufs[chosen];
+    if (s_buf.dev != dev || s_buf.cap_bytes < total_bytes) {
+      if (s_buf.d_buf != nullptr && !um && s_buf.d_buf != s_buf.h_buf) {
+        enzo::device_pool::free_device_slab(s_buf.d_buf, s_buf.cap_bytes);
+      }
+      if (s_buf.h_buf != nullptr) {
+        enzo::device_pool::free_host_slab(s_buf.h_buf, s_buf.cap_bytes);
+      }
+      const std::size_t new_cap =
+          enzo::staging::align128(std::max<std::size_t>(total_bytes, total_bytes * 2u));
+      s_buf.h_buf = enzo::device_pool::alloc_host_slab(new_cap);
+      s_buf.d_buf = um ? s_buf.h_buf : enzo::device_pool::alloc_device_slab(new_cap);
+      s_buf.cap_bytes = new_cap;
+      s_buf.dev = dev;
+    }
+    auto *h_base = static_cast<char *>(s_buf.h_buf);
+    std::memcpy(h_base, h_descs.data(), descs_bytes);
+    std::memcpy(h_base + toffs_off, h_toffs.data(), toffs_bytes);
+    auto *d_base = static_cast<char *>(s_buf.d_buf);
+    const auto *d_descs_ring = reinterpret_cast<const ComovingGridDesc *>(d_base);
+    const auto *d_toffs_ring = reinterpret_cast<const std::int32_t *>(d_base + toffs_off);
+    if (enzo::sbc::runtime::try_launch_comoving_full_direct(
+            s_buf.d_buf, s_buf.h_buf, um ? std::size_t(0) : total_bytes, d_descs_ring,
+            d_toffs_ring, ng, total_tiles, ep, gterm, need_p, idual_l, imethod_l, icr_l,
+            !dense_grids.empty())) {
+      s_buf.busy_epoch = enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+      for (grid *dg : dense_grids) {
+        dg->MarkDenseOutputSlopesDeviceModified();
+      }
+      return true;
+    }
+  }
+#endif
+
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<ComovingGridDesc>(h_descs);
   const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
@@ -593,17 +665,6 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_toffs = pack.device_ptr(s_toffs);
-
-#if defined(ENZO_GPU_GRAPHS)
-  if (enzo::sbc::runtime::try_launch_comoving_full_direct(
-          pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, ng,
-          total_tiles, ep, gterm, need_p, idual_l, imethod_l, icr_l)) {
-    for (grid *dg : dense_grids) {
-      dg->MarkDenseOutputSlopesDeviceModified();
-    }
-    return true;
-  }
-#endif
 
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 

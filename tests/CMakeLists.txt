@@ -209,6 +209,7 @@ enzo_add_unit_test(test_ppm_gpu_graph_parity
 target_link_libraries(test_ppm_gpu_graph_parity PRIVATE dl)
 
 enzo_add_gpu_graph_blob(
+    NO_RDC
     OUT_SRC _enzo_test_mg_graph_blob_src
     SYMBOL enzo_mg_blob
     INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_MG.clcpp"
@@ -226,6 +227,7 @@ enzo_add_gpu_graph_blob(
 enzo_add_unit_test(test_gravity_gpu_graph_parity
     unit/test_gravity_gpu_graph_parity.C
     ${_enzo_test_mg_graph_blob_src}
+    ${_enzo_test_sched_graph_blob_src}
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDevicePool.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/EnzoOpenMP.C"
     "${CMAKE_SOURCE_DIR}/src/enzo/ErrorExceptions.C"

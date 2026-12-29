@@ -39,6 +39,8 @@ namespace enzo::graph {
 namespace blobs {
 extern const unsigned char enzo_mg_blob[];
 extern const std::size_t enzo_mg_blob_size;
+extern const unsigned char enzo_sched_blob[];
+extern const std::size_t enzo_sched_blob_size;
 }  // namespace blobs
 #endif
 
@@ -369,6 +371,7 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req, std::uint64_t
 struct MgKernelTable {
   GpuGraphBackend *backend = nullptr;
   ModuleHandle mod{};
+  ModuleHandle mod_cond{};
   KernelHandle light_patches{};
   KernelHandle pot_shell_copy{};
   KernelHandle schwarz_ctrl_cond{};
@@ -401,6 +404,10 @@ struct MgKernelTable {
     dk(schwarz_ctrl_cond_ind);
     dk(persistent_schwarz_1024);
     dk(persistent_schwarz_1024_nowf);
+    if (mod_cond) {
+      backend->unload_module(mod_cond);
+      mod_cond = ModuleHandle{};
+    }
     if (mod) {
       backend->unload_module(mod);
       mod = ModuleHandle{};
@@ -426,12 +433,19 @@ struct MgKernelTable {
     ok &= be->get_kernel(mod, "enzo_mg_light_patches", light_patches);
     ok &= be->get_kernel(mod, "enzo_mg_pot_shell_copy", pot_shell_copy);
     if (be->supports_conditional_nodes()) {
-      be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond", schwarz_ctrl_cond);
       (void)be->get_kernel(mod, "enzo_mg_zero_flags_ind", zero_flags_ind);
       (void)be->get_kernel(mod, "enzo_mg_light_patches_ind", light_patches_ind);
       (void)be->get_kernel(mod, "enzo_mg_light_patches_ind_1024_nowf", light_patches_ind_1024_nowf);
       (void)be->get_kernel(mod, "enzo_mg_pot_shell_copy_ind", pot_shell_copy_ind);
-      (void)be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond_ind", schwarz_ctrl_cond_ind);
+      if (!be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond", schwarz_ctrl_cond) &&
+          blobs::enzo_sched_blob_size > 0) {
+        if (be->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_cond)) {
+          (void)be->get_kernel(mod_cond, "enzo_mg_schwarz_ctrl_cond", schwarz_ctrl_cond);
+          (void)be->get_kernel(mod_cond, "enzo_mg_schwarz_ctrl_cond_ind", schwarz_ctrl_cond_ind);
+        }
+      } else {
+        (void)be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond_ind", schwarz_ctrl_cond_ind);
+      }
     }
     (void)be->get_kernel(mod, "enzo_mg_persistent_schwarz_1024", persistent_schwarz_1024);
     (void)be->get_kernel(mod, "enzo_mg_persistent_schwarz_1024_nowf", persistent_schwarz_1024_nowf);

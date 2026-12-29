@@ -157,7 +157,7 @@ ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
 }  // namespace enzo::cooling::graph_detail
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
-#define ENZO_COOL_LAUNCH_BOUNDS __launch_bounds__(128, 4)
+#define ENZO_COOL_LAUNCH_BOUNDS __launch_bounds__(128, 3)
 #define ENZO_COOL_R2_LAUNCH_BOUNDS __launch_bounds__(128, 2)
 #else
 #define ENZO_COOL_LAUNCH_BOUNDS

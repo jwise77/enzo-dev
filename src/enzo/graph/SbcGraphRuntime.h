@@ -169,7 +169,7 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
                                      const std::int32_t *d_toffs, std::size_t ng,
                                      std::int32_t total_tiles, const enzo::eos::EOSParams &ep,
                                      Real gterm, bool need_p, int idual_l, int imethod_l,
-                                     int icr_l);
+                                     int icr_l, bool has_dense = true);
 
 // Direct stream-ordered min-reduction for batched mesh CFL timestep (optional deferred sync
 // when fused with the subsequent uniform particle CFL reduction into one D2H + sync).

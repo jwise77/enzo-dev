@@ -30,6 +30,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_ppm_graph_blob_src}")
     enzo_add_gpu_graph_blob(
+        NO_RDC
         OUT_SRC _enzo_mg_graph_blob_src
         SYMBOL enzo_mg_blob
         INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.clcpp"
@@ -73,6 +74,8 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )

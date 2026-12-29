@@ -22,6 +22,7 @@
 #include "graph/DeviceMorayState.h"
 #include "graph/DeviceSubtreeState.h"
 #include "graph/EnzoGraphKernelCompat.h"
+#include "graph/MgDeviceKernels.h"
 #include "ppm/PpmStageHelpers.h"
 
 namespace enzo::graph::sched_detail {
@@ -334,6 +335,35 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond_ind(
     d_ctrl->fb_flag = 0;
   }
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cond_handle), active);
+}
+
+// Tier A CUDA 12.4+ 1-thread MG Schwarz WHILE controllers hosted in the RDC
+// scheduler blob so `enzo_mg_blob` compiles whole-program without `-fgpu-rdc`.
+ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond(enzo::grav::MGPersistentCtrl *d_ctrl,
+                                                 unsigned long long while_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const int next_it = d_ctrl->any_shell_changed[1] + 1;
+  d_ctrl->any_shell_changed[1] = next_it;
+  const unsigned int cont =
+      (d_ctrl->any_shell_changed[0] != 0 && next_it < d_ctrl->num_pot_iters) ? 1u : 0u;
+  d_ctrl->any_shell_changed[0] = 0;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), cont);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond_ind(const enzo::grav::MgGraphLiveBind *d_bind,
+                                                     unsigned long long while_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
+  const int next_it = d_ctrl->any_shell_changed[1] + 1;
+  d_ctrl->any_shell_changed[1] = next_it;
+  const unsigned int cont =
+      (d_ctrl->any_shell_changed[0] != 0 && next_it < d_ctrl->num_pot_iters) ? 1u : 0u;
+  d_ctrl->any_shell_changed[0] = 0;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), cont);
 }
 #endif
 #endif
