@@ -2936,17 +2936,57 @@ struct MorayTransportPhaseAccess {
           }
         }
         if (dirty_count > 0) {
-          if (static_cast<std::size_t>(dirty_count) * 8u >= static_cast<std::size_t>(stable_end)) {
-            enzo::device_pool::memcpy_h2d(
-                dc_dev, hc, static_cast<std::size_t>(stable_end) * sizeof(enzo_rt::RTDeviceGridCtx),
-                0, enzo::target::FieldGroupIndex::kCount);
-          } else {
-            enzo::device_pool::ScopedBatchH2D patch_h2d;
-            for (int fid = 0; fid < stable_end; fid++) {
-              if (dirty_ptr[fid] != 0) {
-                enzo::device_pool::memcpy_h2d(dc_dev + fid, hc + fid,
-                                              sizeof(enzo_rt::RTDeviceGridCtx), 0,
-                                              enzo::target::FieldGroupIndex::kCount);
+          bool patched_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+          if (enzo::graph::async_pipeline_enabled()) {
+            auto *be = enzo::graph::active_backend();
+            if (be != nullptr && be->is_available()) {
+              if (static_cast<std::size_t>(dirty_count) * 8u >=
+                  static_cast<std::size_t>(stable_end)) {
+                patched_async = be->memcpy_h2d_async(
+                    dc_dev, hc,
+                    static_cast<std::size_t>(stable_end) * sizeof(enzo_rt::RTDeviceGridCtx));
+              } else {
+                bool ok_all = true;
+                int fid = 0;
+                while (fid < stable_end && ok_all) {
+                  if (dirty_ptr[fid] == 0) {
+                    ++fid;
+                    continue;
+                  }
+                  const int run_beg = fid;
+                  while (fid < stable_end && dirty_ptr[fid] != 0) {
+                    ++fid;
+                  }
+                  ok_all = be->memcpy_h2d_async(
+                      dc_dev + run_beg, hc + run_beg,
+                      static_cast<std::size_t>(fid - run_beg) * sizeof(enzo_rt::RTDeviceGridCtx));
+                }
+                patched_async = ok_all;
+              }
+              if (patched_async) {
+                g_dctx_cache.busy_epoch = enzo::graph::current_sync_epoch();
+              } else {
+                be->sync();
+              }
+            }
+          }
+#endif
+          if (!patched_async) {
+            if (static_cast<std::size_t>(dirty_count) * 8u >=
+                static_cast<std::size_t>(stable_end)) {
+              enzo::device_pool::memcpy_h2d(
+                  dc_dev, hc,
+                  static_cast<std::size_t>(stable_end) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                  enzo::target::FieldGroupIndex::kCount);
+            } else {
+              enzo::device_pool::ScopedBatchH2D patch_h2d;
+              for (int fid = 0; fid < stable_end; fid++) {
+                if (dirty_ptr[fid] != 0) {
+                  enzo::device_pool::memcpy_h2d(dc_dev + fid, hc + fid,
+                                                sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                                                enzo::target::FieldGroupIndex::kCount);
+                }
               }
             }
           }
@@ -3134,6 +3174,11 @@ struct MorayTransportPhaseAccess {
       }
       bool changed = false;
       if (!grid_dev_ready[fid]) {
+#if defined(ENZO_GPU_GRAPHS)
+        if (gpu.using_cached_dctx) {
+          enzo::graph::sync_active_backend_if_dirty();
+        }
+#endif
         grid *g = grid_ctx[fid].g;
         g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         Real *d_slab = g->GetDeviceBaryonSlab();
@@ -3145,6 +3190,11 @@ struct MorayTransportPhaseAccess {
         }
       }
       if (h_dctx_arr[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
+#if defined(ENZO_GPU_GRAPHS)
+        if (gpu.using_cached_dctx) {
+          enzo::graph::sync_active_backend_if_dirty();
+        }
+#endif
         g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx_arr[fid].all_self_marker,
                               h_dctx_arr[fid].d_subgrid_marker);
         changed = true;
@@ -3161,31 +3211,69 @@ struct MorayTransportPhaseAccess {
         return;
       }
       if (gpu.using_cached_dctx) {
-        if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
-          enzo::device_pool::memcpy_h2d(
-              d_grid_ctx, h_dctx_arr,
-              static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
-              enzo::target::FieldGroupIndex::kCount);
-        } else {
-          if (dirty_dctx_fids.size() > 1u) {
-            std::sort(dirty_dctx_fids.begin(), dirty_dctx_fids.end());
-            dirty_dctx_fids.erase(std::unique(dirty_dctx_fids.begin(), dirty_dctx_fids.end()),
-                                  dirty_dctx_fids.end());
-          }
-          enzo::device_pool::ScopedBatchH2D patch_h2d;
-          const std::size_t nd = dirty_dctx_fids.size();
-          std::size_t i = 0;
-          while (i < nd) {
-            const int run_beg = dirty_dctx_fids[i];
-            std::size_t j = i + 1u;
-            while (j < nd && dirty_dctx_fids[j] == dirty_dctx_fids[j - 1u] + 1) {
-              ++j;
+        bool uploaded_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+        if (enzo::graph::async_pipeline_enabled()) {
+          auto *be = enzo::graph::active_backend();
+          if (be != nullptr && be->is_available()) {
+            if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+              uploaded_async = be->memcpy_h2d_async(
+                  d_grid_ctx, h_dctx_arr,
+                  static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx));
+            } else {
+              if (dirty_dctx_fids.size() > 1u) {
+                std::sort(dirty_dctx_fids.begin(), dirty_dctx_fids.end());
+                dirty_dctx_fids.erase(std::unique(dirty_dctx_fids.begin(), dirty_dctx_fids.end()),
+                                      dirty_dctx_fids.end());
+              }
+              bool ok_all = true;
+              const std::size_t nd = dirty_dctx_fids.size();
+              std::size_t i = 0;
+              while (i < nd && ok_all) {
+                const int run_beg = dirty_dctx_fids[i];
+                std::size_t j = i + 1u;
+                while (j < nd && dirty_dctx_fids[j] == dirty_dctx_fids[j - 1u] + 1) {
+                  ++j;
+                }
+                ok_all = be->memcpy_h2d_async(d_grid_ctx + run_beg, h_dctx_arr + run_beg,
+                                              (j - i) * sizeof(enzo_rt::RTDeviceGridCtx));
+                i = j;
+              }
+              uploaded_async = ok_all;
             }
-            const std::size_t run_len = j - i;
-            enzo::device_pool::memcpy_h2d(d_grid_ctx + run_beg, h_dctx_arr + run_beg,
-                                          run_len * sizeof(enzo_rt::RTDeviceGridCtx), 0,
-                                          enzo::target::FieldGroupIndex::kCount);
-            i = j;
+            if (!uploaded_async) {
+              be->sync();
+            }
+          }
+        }
+#endif
+        if (!uploaded_async) {
+          if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+            enzo::device_pool::memcpy_h2d(
+                d_grid_ctx, h_dctx_arr,
+                static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                enzo::target::FieldGroupIndex::kCount);
+          } else {
+            if (dirty_dctx_fids.size() > 1u) {
+              std::sort(dirty_dctx_fids.begin(), dirty_dctx_fids.end());
+              dirty_dctx_fids.erase(std::unique(dirty_dctx_fids.begin(), dirty_dctx_fids.end()),
+                                    dirty_dctx_fids.end());
+            }
+            enzo::device_pool::ScopedBatchH2D patch_h2d;
+            const std::size_t nd = dirty_dctx_fids.size();
+            std::size_t i = 0;
+            while (i < nd) {
+              const int run_beg = dirty_dctx_fids[i];
+              std::size_t j = i + 1u;
+              while (j < nd && dirty_dctx_fids[j] == dirty_dctx_fids[j - 1u] + 1) {
+                ++j;
+              }
+              const std::size_t run_len = j - i;
+              enzo::device_pool::memcpy_h2d(d_grid_ctx + run_beg, h_dctx_arr + run_beg,
+                                            run_len * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                                            enzo::target::FieldGroupIndex::kCount);
+              i = j;
+            }
           }
         }
       } else if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
@@ -3243,7 +3331,16 @@ struct MorayTransportPhaseAccess {
       if (!need_sm_fids.empty()) {
         g_sm_cache.EnsureGridsBatch(need_sm_fids, grid_ctx, h_dctx_arr);
       }
-      ctrl_pack.upload_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
+      bool need_cleared_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (enzo::graph::async_pipeline_enabled()) {
+        need_cleared_async = enzo::sbc::runtime::try_upload_staging_async(
+            d_need_grid, h_need_pinned, static_cast<std::size_t>(total_grids));
+      }
+#endif
+      if (!need_cleared_async) {
+        ctrl_pack.upload_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
+      }
       if (activated_any) {
         sync_activated_dctx();
       }
@@ -3411,6 +3508,17 @@ struct MorayTransportPhaseAccess {
         }
 
         // Counter reset helpers: full reset drains aux queues; hop reset keeps them live.
+        auto upload_cnt_fast = [&]() {
+#if defined(ENZO_GPU_GRAPHS)
+          if (enzo::graph::async_pipeline_enabled() &&
+              enzo::sbc::runtime::try_upload_staging_async(
+                  d_counters, h_cnt_pinned,
+                  static_cast<std::size_t>(enzo_rt::kNumCounters) * sizeof(std::int32_t))) {
+            return;
+          }
+#endif
+          ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+        };
         auto reset_aux_counters = [&]() {
           h_cnt_pinned[enzo_rt::kCntRemote] = 0;
           h_cnt_pinned[enzo_rt::kCntFinished] = 0;
@@ -3418,7 +3526,7 @@ struct MorayTransportPhaseAccess {
           h_cnt_pinned[enzo_rt::kCntNext] = 0;
           h_cnt_pinned[enzo_rt::kCntErr] = 0;
           h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
-          ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+          upload_cnt_fast();
         };
 
         auto reset_hop_counters = [&]() {
@@ -3426,7 +3534,7 @@ struct MorayTransportPhaseAccess {
           h_cnt_pinned[enzo_rt::kCntNext] = 0;
           h_cnt_pinned[enzo_rt::kCntErr] = 0;
           h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
-          ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+          upload_cnt_fast();
         };
 
         // Grow device-resident d_paused_q with full-capacity SoA layout via device copy.

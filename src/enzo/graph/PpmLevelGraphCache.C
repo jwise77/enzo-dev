@@ -1160,9 +1160,10 @@ int query_ppm_graph_min_uses() noexcept {
         return static_cast<int>(v);
       }
     }
-    // Defer cuGraphInstantiate until the 3rd use of an exact (topology, ixyz) permutation so
-    // short-lived L5..L12 topologies run direct cuLaunchKernel without 370 us build/destroy churn.
-    return 3;
+    // Defer cuGraphInstantiate until the 6th use of an exact (topology, ixyz) permutation so
+    // short-lived L5..L12 topologies (typically 1..3 uses/ixyz per rebuild) run direct
+    // cuLaunchKernel without ~1.2 ms cuGraphInstantiateWithFlags churn that never pays back.
+    return 6;
   }();
   return min_uses;
 }
