@@ -17,6 +17,7 @@
 
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
+#include "cooling/CoupledDust.h"
 #include "macros_and_parameters.h"
 
 namespace enzo::cooling {
@@ -137,6 +138,22 @@ struct RateCoolFieldIdx {
   int kdissH2I = -1;
   int photogamma = -1;
   int pe_heating = -1;
+  int fuv_rate = -1;
+  /* Coupled two-size ISM dust & element reservoirs (-1 when absent) */
+  int dust_c_s = -1;
+  int dust_c_l = -1;
+  int dust_mgsil_s = -1;
+  int dust_mgsil_l = -1;
+  int dust_fesil_s = -1;
+  int dust_fesil_l = -1;
+  int elem_c = -1;
+  int elem_o = -1;
+  int elem_mg = -1;
+  int elem_si = -1;
+  int elem_fe = -1;
+  /* Extra primary element fields summed only for implicit-Si fallback (elem_si < 0) */
+  int extra_metal_count = 0;
+  int extra_metal_idx[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 };
 
 struct RateCoolParams {
@@ -238,6 +255,17 @@ struct RateCoolParams {
   Real avgsighp = Real(0.0);
   Real avgsighep = Real(0.0);
   Real avgsighe2p = Real(0.0);
+
+  /* Coupled two-size ISM dust configuration & precomputed CGS unit factors */
+  enzo::dust::CoupledDustParams dust_params{};
+  enzo::dust::CoupledDustDerived dust_derived{};
+  Real dens_units_cgs = Real(1.0);
+  Real time_units_s = Real(1.0);
+  Real inv_pe_conv_a3 = Real(0.0);
+  Real fuv_flux_to_g0 = Real(0.0);
+  Real dust_g0_bg = Real(0.0);
+  Real fuv_temp_cutoff = Real(0.0);
+  int dust_ot_fuv_shield = 0;
 };
 
 /* Host-side API implemented in src/enzo/cooling/RateCoolDeviceTables.C */
@@ -246,6 +274,9 @@ void SetForceLegacyFortranCooling(bool force) noexcept;
 
 void free_device_tables() noexcept;
 std::uint64_t table_upload_count() noexcept;
+
+void populate_coupled_dust_field_idx(const int *field_types, int nbf,
+                                     RateCoolFieldIdx &fidx) noexcept;
 
 RateCoolTableView get_table_view(bool for_device);
 

@@ -207,6 +207,7 @@ struct RTDeviceGridCtx {
   std::int16_t f_metal = -1;
   std::int16_t f_sn_colour = -1;
   std::int16_t f_fuv_rate = -1;
+  std::int16_t f_dust[6] = {-1, -1, -1, -1, -1, -1};
 
   std::uint8_t is_local = 0;
   std::uint8_t is_secondary_replica = 0;
@@ -258,6 +259,8 @@ struct MorayStepParams {
   std::int32_t RadiationXRayComptonHeating = 0;
   std::int32_t RadiationFieldType = 0;
   std::int32_t geo_correction = 1;
+  std::int32_t use_live_dust = 0;
+  enzo::Real dust_area[6] = {};
 
   static constexpr int kMaxMorayLevels = 64;
   enzo::Real level_min_flux[kMaxMorayLevels] = {};
@@ -700,8 +703,22 @@ ENZO_MORAY_INLINE DepositFUVResult DeviceEvaluateFUVCellSegment(
     const enzo::Real *h2i, const enzo::Real *h2ii, const enzo::Real *metal,
     const enzo::Real *sn_colour, std::int32_t cidx, int multi_species, double h_mass_frac,
     double dens_units_cgs, double len_units_cm, enzo::Coord ddr, enzo::Real volume_inv,
-    enzo::Coord f1, enzo::Real r_phot, enzo::Real r_energy, double fuv_code_factor) noexcept {
+    enzo::Coord f1, enzo::Real r_phot, enzo::Real r_energy, double fuv_code_factor,
+    const enzo::Real *d_c_s = nullptr, const enzo::Real *d_c_l = nullptr,
+    const enzo::Real *d_mg_s = nullptr, const enzo::Real *d_mg_l = nullptr,
+    const enzo::Real *d_fe_s = nullptr, const enzo::Real *d_fe_l = nullptr,
+    bool use_live_dust = false,
+    const enzo::dust::CoupledDustDerived *dust_derived = nullptr) noexcept {
   const enzo::Real rho_v = (dens != nullptr) ? dens[cidx] : enzo::Real(0.0);
+  if (use_live_dust && dust_derived != nullptr && d_c_s != nullptr && d_c_l != nullptr &&
+      d_mg_s != nullptr && d_mg_l != nullptr && d_fe_s != nullptr && d_fe_l != nullptr) {
+    const auto seg = enzo::pe::EvaluateRaySegmentFUVLiveDust(
+        rho_v, d_c_s[cidx], d_c_l[cidx], d_mg_s[cidx], d_mg_l[cidx], d_fe_s[cidx], d_fe_l[cidx],
+        dens_units_cgs, len_units_cm, *dust_derived, ddr, volume_inv, static_cast<enzo::Real>(f1),
+        r_phot, r_energy, fuv_code_factor);
+    const enzo::Real tau_r = static_cast<enzo::Real>(seg.tau_fuv);
+    return {DeviceAttenuatePhotons(r_phot, tau_r), tau_r, seg.dfuv_rate};
+  }
   const enzo::Real hi_v = (hi != nullptr) ? hi[cidx] : enzo::Real(0.0);
   const enzo::Real hii_v = (hii != nullptr) ? hii[cidx] : enzo::Real(0.0);
   const enzo::Real hm_v = (multi_species > 1 && hm != nullptr) ? hm[cidx] : enzo::Real(0.0);
@@ -2535,13 +2552,23 @@ inline void RunMorayWavefrontGeneralDeviceImpl(
                 auto field_ptr = [&](std::int16_t slot) noexcept -> const enzo::Real * {
                   return (slot >= 0) ? &slab[static_cast<std::int64_t>(slot) * fs] : nullptr;
                 };
+                enzo::dust::CoupledDustDerived dust_drv{};
+                dust_drv.area_c_s = prm.dust_area[0];
+                dust_drv.area_c_l = prm.dust_area[1];
+                dust_drv.area_mg_s = prm.dust_area[2];
+                dust_drv.area_mg_l = prm.dust_area[3];
+                dust_drv.area_fe_s = prm.dust_area[4];
+                dust_drv.area_fe_l = prm.dust_area[5];
                 const DepositFUVResult fuv_dep = DeviceEvaluateFUVCellSegment(
                     field_ptr(ctx.f_dens), field_ptr(ctx.f_hi), field_ptr(ctx.f_hii),
                     field_ptr(ctx.f_hm), field_ptr(ctx.f_h2i), field_ptr(ctx.f_h2ii),
                     field_ptr(ctx.f_metal), field_ptr(ctx.f_sn_colour), cidx,
                     static_cast<int>(prm.MultiSpecies), static_cast<double>(prm.h_mass_frac),
                     static_cast<double>(prm.DensityUnits), static_cast<double>(prm.LengthUnits),
-                    ddr, ctx.Volume_inv, f1, r_phot, r_energy, prm.fuv_code_factor);
+                    ddr, ctx.Volume_inv, f1, r_phot, r_energy, prm.fuv_code_factor,
+                    field_ptr(ctx.f_dust[0]), field_ptr(ctx.f_dust[1]), field_ptr(ctx.f_dust[2]),
+                    field_ptr(ctx.f_dust[3]), field_ptr(ctx.f_dust[4]), field_ptr(ctx.f_dust[5]),
+                    prm.use_live_dust != 0, &dust_drv);
                 dP = fuv_dep.dP;
                 if (ctx.f_fuv_rate >= 0) {
                   DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_fuv_rate) * fs + cidx],

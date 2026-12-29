@@ -25,6 +25,7 @@
 #include "StarParticleData.h"
 #include "phys_constants.h"
 #include "EnzoChemicalRegistry.h"
+#include "cooling/CoupledDust.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
 #include "lb/EnzoLoadBalanceConfig.h"
@@ -532,6 +533,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   CIECooling = 1;
   H2OpticalDepthApproximation = 1;
   H2ChemistryTimestepLimiter = 0;
+  ChemistryStrangSplit = FALSE;
   H2FormationOnDust = FALSE;
   GloverChemistryModel = 0;          // 0ff
   CRModel = 0;                       // off
@@ -1185,6 +1187,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   PopIIIRotating = 0;  // 0 = off; 1 = rotating; 2 = non-rotating
 
   enzo::chem::ResetGlobalConfigDefaults();
+  enzo::dust::ResetCoupledDustDefaults();
   enzo::star::ResetIndividualStarParamsDefaults();
   enzo::star::ResetPopIIINSMParamsDefaults();
 

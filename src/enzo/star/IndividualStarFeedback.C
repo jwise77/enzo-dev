@@ -23,6 +23,7 @@
 #include "StarParticleData.h"
 #include "StarTypeDescriptors.h"
 #include "particles/RankStarChemicalTable.h"
+#include "cooling/CoupledDust.h"
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
@@ -41,6 +42,7 @@ struct RawComponentYields {
   double m_h_msun = 0.0;
   double m_he_msun = 0.0;
   std::array<double, enzo::chem::kMaxAtomicNumber + 1> elem_msun{};
+  std::array<double, enzo::chem::kNumCoupledDustSpecies> dust_msun{};
   bool is_wind = false;
   bool is_agb_wind = false;
   bool is_pop3 = false;
@@ -61,6 +63,93 @@ inline void ScaleComponentYields(RawComponentYields &comp, double scale) noexcep
   for (double &v : comp.elem_msun) {
     v *= scale;
   }
+  for (double &v : comp.dust_msun) {
+    v *= scale;
+  }
+}
+
+// Condenses carbonaceous and olivine-silicate dust out of AGB wind or core-collapse /
+// Pop III / PISN ejecta while deducting exact stoichiometric C/O/Mg/Si/Fe masses from
+// gas-phase elem_msun (leaving total m_metal_msun invariant). AGB winds enforce CO-locking
+// C/O gating; massive winds, SNIa, and NSM produce zero direct dust condensation.
+void ApplyStellarDustCondensation(RawComponentYields &comp,
+                                  const enzo::chem::ChemicalRegistryConfig &chem_cfg) noexcept {
+  comp.dust_msun.fill(0.0);
+  if (!enzo::dust::IsCoupledDustEnabled()) {
+    return;
+  }
+  const auto &dust_p = enzo::dust::GlobalCoupledDustParams();
+  if (dust_p.stellar_condensation == 0 || !(comp.m_eject_msun > 0.0) ||
+      !(comp.m_metal_msun > 0.0)) {
+    return;
+  }
+
+  const bool is_agb = (comp.is_wind && comp.is_agb_wind);
+  const bool is_sn_cond = (!comp.is_wind && (comp.is_ccsn || comp.is_pisn));
+  if (!is_agb && !is_sn_cond) {
+    return;
+  }
+
+  double frac_c = is_agb ? static_cast<double>(dust_p.agb_cond_carbon)
+                         : static_cast<double>(dust_p.sn_cond_carbon);
+  double frac_sil = is_agb ? static_cast<double>(dust_p.agb_cond_silicate)
+                           : static_cast<double>(dust_p.sn_cond_silicate);
+  if (!(frac_c > 0.0) && !(frac_sil > 0.0)) {
+    return;
+  }
+
+  // Untabulated fallback: seed solar-scaled C/O/Mg/Si/Fe from m_metal_msun when yield tables
+  // are inactive so gas-phase and condensed dust yields stay self-consistent.
+  const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
+  if (!follow_yields && comp.elem_msun[6] == 0.0 && comp.elem_msun[8] == 0.0 &&
+      comp.elem_msun[12] == 0.0 && comp.elem_msun[14] == 0.0 && comp.elem_msun[26] == 0.0) {
+    const int solar_tbl = is_agb ? 1 : 0;
+    const double z_ej = comp.m_metal_msun / comp.m_eject_msun;
+    static constexpr std::array<int, 5> kDustZ = {6, 8, 12, 14, 26};
+    for (int z : kDustZ) {
+      comp.elem_msun[static_cast<std::size_t>(z)] =
+          comp.m_eject_msun * enzo::chem::ScaledSolarMassFraction(z_ej, z, solar_tbl);
+    }
+  }
+
+  double avail_c = std::max(0.0, comp.elem_msun[6]);
+  double avail_o = std::max(0.0, comp.elem_msun[8]);
+  const double avail_mg = std::max(0.0, comp.elem_msun[12]);
+  const double avail_si = std::max(0.0, comp.elem_msun[14]);
+  const double avail_fe = std::max(0.0, comp.elem_msun[26]);
+
+  // AGB winds lock the lesser of C and O in CO molecules before dust condensation.
+  if (is_agb) {
+    const double a_c = enzo::chem::AtomicWeightAmu(6);
+    const double a_o = enzo::chem::AtomicWeightAmu(8);
+    const double n_c = avail_c / a_c;
+    const double n_o = avail_o / a_o;
+    if (n_c > n_o) {
+      avail_c = std::max(0.0, avail_c - (a_c / a_o) * avail_o);
+      frac_sil = 0.0;
+    } else {
+      avail_o = std::max(0.0, avail_o - (a_o / a_c) * avail_c);
+      frac_c = 0.0;
+    }
+  }
+
+  const auto cond = enzo::dust::ComputeStoichiometricCondensation(
+      avail_c, avail_o, avail_mg, avail_si, avail_fe, frac_c, frac_sil);
+  const double f_small = std::clamp(static_cast<double>(dust_p.stellar_small_fraction), 0.0, 1.0);
+  const double f_large = 1.0 - f_small;
+
+  comp.dust_msun[0] = cond.d_C * f_small;
+  comp.dust_msun[1] = cond.d_C * f_large;
+  comp.dust_msun[2] = cond.d_MgSil * f_small;
+  comp.dust_msun[3] = cond.d_MgSil * f_large;
+  comp.dust_msun[4] = cond.d_FeSil * f_small;
+  comp.dust_msun[5] = cond.d_FeSil * f_large;
+
+  comp.elem_msun[6] = std::max(0.0, comp.elem_msun[6] - cond.consumed_C);
+  comp.elem_msun[8] = std::max(0.0, comp.elem_msun[8] - cond.consumed_O);
+  comp.elem_msun[12] = std::max(0.0, comp.elem_msun[12] - cond.consumed_Mg);
+  comp.elem_msun[14] = std::max(0.0, comp.elem_msun[14] - cond.consumed_Si);
+  comp.elem_msun[26] = std::max(0.0, comp.elem_msun[26] - cond.consumed_Fe);
 }
 
 inline double ComputeDefaultSupernovaEnergyErg(const IndividualStarParams &params,
@@ -592,6 +681,9 @@ inline double ResolveChannelYieldMassMsun(
     field_type ft, const RawComponentYields &comp, double mproj, int snia_ch, double rproc_scale,
     const IndividualStarParams &params,
     const enzo::chem::ChemicalRegistryConfig &chem_cfg) noexcept {
+  if (enzo::chem::is_coupled_dust_density(ft)) {
+    return comp.dust_msun[static_cast<std::size_t>(ft - CoupledDustBase)];
+  }
   if (enzo::chem::is_primary_element_density(ft)) {
     const int z = enzo::chem::element_atomic_number(ft);
     return (z >= 3 && z <= enzo::chem::kMaxAtomicNumber)
@@ -625,11 +717,15 @@ inline double ResolveChannelYieldMassMsun(
 
 // Accumulates one evaluated feedback component's mass, energy, natural kinetic energy, H/He,
 // and per-channel tracer yields [Msun, erg] into out_event and e_kin_natural_sum.
-void AccumulateEventComponent(const Star &star, const RawComponentYields &comp, bool is_wind_mass,
-                              double rproc_scale, const IndividualStarParams &params,
+void AccumulateEventComponent(const Star &star, const RawComponentYields &comp_in,
+                              bool is_wind_mass, double rproc_scale,
+                              const IndividualStarParams &params,
                               const enzo::chem::ChemicalRegistryConfig &chem_cfg,
                               const std::vector<field_type> &yield_channels,
                               IndividualStarFeedbackEvent &out_event, double &e_kin_natural_sum) {
+  RawComponentYields comp = comp_in;
+  ApplyStellarDustCondensation(comp, chem_cfg);
+
   out_event.ejecta_mass_msun += comp.m_eject_msun;
   if (is_wind_mass) {
     out_event.wind_mass_msun += comp.m_eject_msun;
@@ -682,6 +778,14 @@ std::vector<field_type> BuildIndividualStarYieldChannels() {
           channels.push_back(ft);
         }
       });
+  if (enzo::dust::IsCoupledDustEnabled()) {
+    for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+      const auto ft = static_cast<field_type>(CoupledDustBase + di);
+      if (std::find(channels.begin(), channels.end(), ft) == channels.end()) {
+        channels.push_back(ft);
+      }
+    }
+  }
   return channels;
 }
 

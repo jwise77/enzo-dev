@@ -43,6 +43,7 @@
 #include "EnzoHydroConfig.h"
 #include "CosmologyParameters.h"
 #include "Star.h"
+#include "cooling/CoupledDust.h"
 #include "cooling/PhotoelectricHeating.h"
 #include "phys_constants.h"
 #include "EnzoSubgridKernels.h"
@@ -1073,6 +1074,7 @@ struct OTMultiBandGridDesc {
   const Real *h2ii;
   const Real *metal;
   const Real *sn_colour;
+  const Real *dust[6];
   Real *kdiss_h2i;
   Real *kph_hm;
   Real *kdiss_h2ii;
@@ -1178,6 +1180,23 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
     }
     if (gd.pe_heating != nullptr) {
       const Real rho = (gd.dens != nullptr) ? gd.dens[cell] : Real(0.0);
+      const Real te_v = (gd.te != nullptr) ? gd.te[cell] : Real(0.0);
+      const Real ge_v = (gd.ge != nullptr) ? gd.ge[cell] : Real(0.0);
+      const Real vx_v = (gd.vx != nullptr) ? gd.vx[cell] : Real(0.0);
+      const Real vy_v = (gd.vy != nullptr) ? gd.vy[cell] : Real(0.0);
+      const Real vz_v = (gd.vz != nullptr) ? gd.vz[cell] : Real(0.0);
+      const Real bx_v = (gd.bx != nullptr) ? gd.bx[cell] : Real(0.0);
+      const Real by_v = (gd.by != nullptr) ? gd.by[cell] : Real(0.0);
+      const Real bz_v = (gd.bz != nullptr) ? gd.bz[cell] : Real(0.0);
+      const Real hi_v = (gd.hi != nullptr) ? gd.hi[cell] : Real(0.0);
+      const Real hii_v = (gd.hii != nullptr) ? gd.hii[cell] : Real(0.0);
+      const Real hei_v = (gd.hei != nullptr) ? gd.hei[cell] : Real(0.0);
+      const Real heii_v = (gd.heii != nullptr) ? gd.heii[cell] : Real(0.0);
+      const Real heiii_v = (gd.heiii != nullptr) ? gd.heiii[cell] : Real(0.0);
+      const Real hm_v = (gd.hm != nullptr) ? gd.hm[cell] : Real(0.0);
+      const Real h2i_v = (gd.h2i != nullptr) ? gd.h2i[cell] : Real(0.0);
+      const Real h2ii_v = (gd.h2ii != nullptr) ? gd.h2ii[cell] : Real(0.0);
+      const Real de_v = (gd.de != nullptr) ? gd.de[cell] : Real(0.0);
       Real met = Real(0.0);
       if (gd.metal != nullptr) {
         met += gd.metal[cell];
@@ -1185,25 +1204,19 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
       if (gd.sn_colour != nullptr) {
         met += gd.sn_colour[cell];
       }
-      gd.pe_heating[cell] =
-          enzo::pe::EvaluateCellPEHeatingCode(sp.pe_ctx, acc_fuv_cgs, gd.dx_shield_cm, rho,
-                                              (gd.te != nullptr) ? gd.te[cell] : Real(0.0),
-                                              (gd.ge != nullptr) ? gd.ge[cell] : Real(0.0),
-                                              (gd.vx != nullptr) ? gd.vx[cell] : Real(0.0),
-                                              (gd.vy != nullptr) ? gd.vy[cell] : Real(0.0),
-                                              (gd.vz != nullptr) ? gd.vz[cell] : Real(0.0),
-                                              (gd.bx != nullptr) ? gd.bx[cell] : Real(0.0),
-                                              (gd.by != nullptr) ? gd.by[cell] : Real(0.0),
-                                              (gd.bz != nullptr) ? gd.bz[cell] : Real(0.0),
-                                              (gd.hi != nullptr) ? gd.hi[cell] : Real(0.0),
-                                              (gd.hii != nullptr) ? gd.hii[cell] : Real(0.0),
-                                              (gd.hei != nullptr) ? gd.hei[cell] : Real(0.0),
-                                              (gd.heii != nullptr) ? gd.heii[cell] : Real(0.0),
-                                              (gd.heiii != nullptr) ? gd.heiii[cell] : Real(0.0),
-                                              (gd.hm != nullptr) ? gd.hm[cell] : Real(0.0),
-                                              (gd.h2i != nullptr) ? gd.h2i[cell] : Real(0.0),
-                                              (gd.h2ii != nullptr) ? gd.h2ii[cell] : Real(0.0),
-                                              (gd.de != nullptr) ? gd.de[cell] : Real(0.0), met);
+      if (sp.pe_ctx.use_live_dust != 0U && gd.dust[0] != nullptr && gd.dust[1] != nullptr &&
+          gd.dust[2] != nullptr && gd.dust[3] != nullptr && gd.dust[4] != nullptr &&
+          gd.dust[5] != nullptr) {
+        gd.pe_heating[cell] = enzo::pe::EvaluateCellPEHeatingCodeLiveDust(
+            sp.pe_ctx, acc_fuv_cgs, gd.dx_shield_cm, rho, te_v, ge_v, vx_v, vy_v, vz_v, bx_v, by_v,
+            bz_v, hi_v, hii_v, hei_v, heii_v, heiii_v, hm_v, h2i_v, h2ii_v, de_v, met,
+            gd.dust[0][cell], gd.dust[1][cell], gd.dust[2][cell], gd.dust[3][cell],
+            gd.dust[4][cell], gd.dust[5][cell]);
+      } else {
+        gd.pe_heating[cell] = enzo::pe::EvaluateCellPEHeatingCode(
+            sp.pe_ctx, acc_fuv_cgs, gd.dx_shield_cm, rho, te_v, ge_v, vx_v, vy_v, vz_v, bx_v, by_v,
+            bz_v, hi_v, hii_v, hei_v, heii_v, heiii_v, hm_v, h2i_v, h2ii_v, de_v, met);
+      }
     }
   }
 }
@@ -1776,6 +1789,12 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       static_cast<double>(CoolData.HydrogenFractionByMass), Gamma, Mu,
       static_cast<std::int32_t>(MultiSpecies), static_cast<std::int32_t>(indiv_p.pe_dust_model),
       DualEnergyFormalism != 0, enzo::eos::is_mhd_active(), enzo::eos::is_zeus_hydro());
+  if (enzo::dust::IsCoupledDustEnabled() &&
+      enzo::dust::GlobalCoupledDustParams().couple_pe_heat != 0) {
+    sp.pe_ctx.use_live_dust = 1U;
+    sp.pe_ctx.dust_derived =
+        enzo::dust::MakeCoupledDustDerived(enzo::dust::GlobalCoupledDustParams());
+  }
   sp.dw0 = DomainRightEdge[0] - DomainLeftEdge[0];
   sp.dw1 = DomainRightEdge[1] - DomainLeftEdge[1];
   sp.dw2 = DomainRightEdge[2] - DomainLeftEdge[2];
@@ -1903,6 +1922,12 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     }
     const int f_metal = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
     const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+    int f_dust[6] = {-1, -1, -1, -1, -1, -1};
+    if (sp.pe_ctx.use_live_dust != 0U) {
+      for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+        f_dust[di] = FindField(CoupledDustBase + di, g->FieldType, g->NumberOfBaryonFields);
+      }
+    }
 
     // Populate grid geometry, quarter-cell FUV softening, and cell shielding length [cm].
     const FLOAT cw0 = g->CellWidth[0][0];
@@ -1966,6 +1991,9 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       gd.h2ii = dptr(f_h2ii);
       gd.metal = dptr(f_metal);
       gd.sn_colour = dptr(f_snc);
+      for (int di = 0; di < 6; ++di) {
+        gd.dust[di] = dptr(f_dust[di]);
+      }
       // Bind optically thin output slots (kdiss_h2i gated on active LW target).
       gd.kdiss_h2i = has_lw_target ? dptr(f_kdiss_h2i) : nullptr;
       gd.kph_hm = dptr(f_kph_hm);
@@ -1999,6 +2027,9 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
       gd.h2ii = hptr(f_h2ii);
       gd.metal = hptr(f_metal);
       gd.sn_colour = hptr(f_snc);
+      for (int di = 0; di < 6; ++di) {
+        gd.dust[di] = hptr(f_dust[di]);
+      }
       gd.kdiss_h2i = has_lw_target ? hptr(f_kdiss_h2i) : nullptr;
       gd.kph_hm = hptr(f_kph_hm);
       gd.kdiss_h2ii = hptr(f_kdiss_h2ii);

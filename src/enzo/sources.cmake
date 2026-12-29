@@ -943,6 +943,7 @@ set(ENZO_CORE_SOURCES
     Grid_FDMCollapse.C
     PopIIIRotationModel.C
     ppm/Grid_SolvePPM_DE_Tiled.C
+    cooling/CoupledDust.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
     star/IndividualStarParams.C

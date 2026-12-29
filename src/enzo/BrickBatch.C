@@ -1882,7 +1882,8 @@ namespace {
 // Returns true if baryon field type `ft` is evolved directly by RK hydro/MHD kernels and
 // therefore has valid interior dense-output slopes recorded by `accumulate_dense_output_cell`.
 bool is_rk_dense_evolved_field(int ft) noexcept {
-  if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
+  if ((ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) || enzo::chem::is_element_density(ft) ||
+      enzo::chem::is_coupled_dust_density(ft)) {
     return true;
   }
   switch (ft) {

@@ -28,6 +28,7 @@
 #include "EnzoParamIO.h"
 #include "graph/GpuGraphBackend.h"
 #include "EnzoChemicalRegistry.h"
+#include "cooling/CoupledDust.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
 #include "typedefs.h"
@@ -869,6 +870,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "CIECooling", CIECooling);
   ret += enzo::read_param(line, "H2OpticalDepthApproximation", H2OpticalDepthApproximation);
   ret += enzo::read_param(line, "H2ChemistryTimestepLimiter", H2ChemistryTimestepLimiter);
+  ret += enzo::read_param(line, "ChemistryStrangSplit", ChemistryStrangSplit);
   ret += enzo::read_param(line, "ThreeBodyRate", ThreeBodyRate);
   ret += enzo::read_param(line, "H2FormationOnDust", H2FormationOnDust);
   if (enzo::read_param_str(line, "CloudyCoolingGridFile", dummy, MAX_LINE_LENGTH) == 1) {
@@ -944,6 +946,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   // Metal/chemistry registry extensions, Spitzer thermal conduction, and c-limit timestep.
   ret += enzo::read_param(line, "MultiMetals", MultiMetals);
   ret += enzo::chem::ReadChemicalRegistryParam(line);
+  ret += enzo::dust::ReadCoupledDustParam(line);
   ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
   ret += enzo::read_param(line, "AnisotropicConduction", AnisotropicConduction);
   ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction",
@@ -2218,6 +2221,9 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
       ENZO_VFAIL("H2ChemistryTimestepLimiter must be 0 or 1; got {}.\n",
                  H2ChemistryTimestepLimiter);
     }
+    if (ChemistryStrangSplit != 0 && ChemistryStrangSplit != 1) {
+      ENZO_VFAIL("ChemistryStrangSplit must be 0 or 1; got {}.\n", ChemistryStrangSplit);
+    }
 
     /* If set, initialize the RadiativeCooling and RateEquations data. */
     if (MultiSpecies > 0) {
@@ -2287,6 +2293,7 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
   }
 
   enzo::star::FinalizePopIIINSMParams();
+  enzo::dust::FinalizeCoupledDustConfig(enzo::chem::GlobalConfig());
   enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals);
   enzo::star::FinalizeIndividualStarParams();
 

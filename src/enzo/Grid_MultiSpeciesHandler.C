@@ -30,7 +30,7 @@ void EnzoSetGrackleRTIntermediateStep(int step);
 // GrackleWrapper (USE_GRACKLE with grackle_data->use_grackle), coupled
 // SolveRateAndCoolEquations, or split SolveRateEquations / SolveRadiativeCooling,
 // then resets energies for ProblemType == 62. Ownership/residency checks occur in callees.
-int grid::MultiSpeciesHandler() {
+int grid::MultiSpeciesHandler(Real dt_factor, Real time_offset_frac) {
   if ((!MultiSpecies) && (!RadiativeCooling))
     return SUCCESS;
   if (GadgetEquilibriumCooling != 0)
@@ -41,7 +41,7 @@ int grid::MultiSpeciesHandler() {
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == TRUE) {
     EnzoSetGrackleRTIntermediateStep(FALSE);
-    if (this->GrackleWrapper() == FAIL) {
+    if (this->GrackleWrapper(dt_factor, time_offset_frac) == FAIL) {
       ENZO_FAIL("Error in GrackleWrapper.\n");
     }
     return SUCCESS;
@@ -50,12 +50,12 @@ int grid::MultiSpeciesHandler() {
 
   if (MultiSpecies && RadiativeCooling) {
     int RTCoupledSolverIntermediateStep = FALSE;
-    this->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep);
+    this->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep, dt_factor, time_offset_frac);
   } else {
     if (MultiSpecies)
-      this->SolveRateEquations();
+      this->SolveRateEquations(dt_factor, time_offset_frac);
     if (RadiativeCooling)
-      this->SolveRadiativeCooling();
+      this->SolveRadiativeCooling(dt_factor, time_offset_frac);
   }
 
   if (ProblemType == 62)

@@ -18,6 +18,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTarget.h"
+#include "cooling/CoupledDust.h"
 #include "cooling/RateCoolTypes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -92,7 +93,8 @@ extern "C" void FORTRAN_NAME(solve_rate_cool)(
 // Residency & Invariants: Single-source path requests kBaryons read-write
 // on device when gpu_active() (else host) for zero steady-state transfers.
 // Fortran fallback (forced or CEN_METAL_COOLING) runs strictly on host.
-int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
+int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep, Real dt_factor,
+                                    Real time_offset_frac) {
   /* Return if this doesn't concern us. */
   if (!(MultiSpecies && RadiativeCooling))
     return SUCCESS;
@@ -108,12 +110,19 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
   this->DebugCheck("SolveRadiativeCooling");
 
   // Step 1: Select dtCool, build cooling context, and check metal fields.
-  Real dtCool = dtFixed;
+  Real dtCool = dt_factor * dtFixed;
+  Real evalOffset = time_offset_frac * dtFixed;
 #ifdef TRANSFER
-  dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtFixed;
+  if (RTCoupledSolverIntermediateStep == TRUE) {
+    dtCool = dtPhoton;
+    evalOffset = Real(0.5) * dtPhoton;
+  }
 #endif
 
-  auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling(dtCool));
+  auto ctx_opts = enzo::ctx::PhysicsContextOptions::Cooling(dtCool);
+  ctx_opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+  ctx_opts.custom_time = Time + evalOffset;
+  auto ctx = this->BuildPhysicsContext(ctx_opts);
   enzo::ScratchScope scratch;
   const int size = ctx.size;
 
@@ -138,7 +147,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
   /* Calculate the rates due to the radiation field. */
 
   if (!GadgetEquilibriumCooling) {
-    if (RadiationFieldCalculateRates(Time + 0.5 * dtCool) == FAIL) {
+    if (RadiationFieldCalculateRates(Time + evalOffset) == FAIL) {
       ENZO_FAIL("Error in RadiationFieldCalculateRates.");
     }
   }
@@ -211,6 +220,7 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
                         : (ot_lw_only ? FindField(kdissH2I, FieldType, NumberOfBaryonFields) : -1);
     fidx.photogamma = addRT ? ctx.rt.gamma : -1;
     fidx.pe_heating = (indiv_p.fuv_heating != 0) ? ctx.rt.peHeating : -1;
+    enzo::cooling::populate_coupled_dust_field_idx(FieldType, NumberOfBaryonFields, fidx);
 
     // Assemble scalar cooling/EOS/RT parameters and launch solver on slab.
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
@@ -227,6 +237,11 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
   }
 
   // Step 3: Legacy host Fortran fallback; strip magnetic energy from TE.
+  if (enzo::dust::IsCoupledDustEnabled()) {
+    ENZO_FAIL(
+        "CoupledDust = 1 requires Enzo's single-source C++/GPU chemistry solver (slab-backed "
+        "baryons with MetalCooling != CEN_METAL_COOLING and ENZO_COOL_LEGACY_FORTRAN=0).\n");
+  }
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
   Real *density = BaryonField[ctx.hydro.Dens];
@@ -324,7 +339,8 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
 // Residency & Invariants: Requests kBaryons read-write on device for every
 // owned non-empty grid added to batch_items.
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
-                                       int RTCoupledSolverIntermediateStep) {
+                                       int RTCoupledSolverIntermediateStep, Real dt_factor,
+                                       Real time_offset_frac) {
   if (!(MultiSpecies && RadiativeCooling) || NumberOfGrids <= 0 || Grids == NULL)
     return SUCCESS;
 
@@ -335,7 +351,8 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   if (!want_ss_cool) {
     for (int gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL) {
-        if (Grids[gi]->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL)
+        if (Grids[gi]->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep, dt_factor,
+                                                 time_offset_frac) == FAIL)
           return FAIL;
       }
     }
@@ -378,7 +395,8 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   const int use_mhd_int = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
   const bool ot_lw_only = (!addRT && MultiSpecies > 1 && indiv_p.lw_radiation != 0);
-  const bool need_ft_scan = ot_lw_only || (indiv_p.fuv_heating != 0);
+  const bool coupled_dust_on = enzo::dust::IsCoupledDustEnabled();
+  const bool need_ft_scan = ot_lw_only || (indiv_p.fuv_heating != 0) || coupled_dust_on;
 
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
@@ -387,9 +405,13 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
       continue;
     }
     const FLOAT gtime = g->ReturnTime();
-    Real dtCool = g->ReturnTimeStep();
+    Real dtCool = dt_factor * g->ReturnTimeStep();
+    Real evalOffset = time_offset_frac * g->ReturnTimeStep();
 #ifdef TRANSFER
-    dtCool = (RTCoupledSolverIntermediateStep == TRUE) ? dtPhoton : dtCool;
+    if (RTCoupledSolverIntermediateStep == TRUE) {
+      dtCool = dtPhoton;
+      evalOffset = Real(0.5) * dtPhoton;
+    }
 #endif
     int ep_idx = -1;
     for (int e = 0; e < static_cast<int>(epochs.size()); ++e) {
@@ -403,7 +425,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
       FLOAT a = 1.0, dadt = 0.0;
       Real aUnits = Real(1.0);
       if (ComovingCoordinates) {
-        if (CosmologyComputeExpansionFactor(gtime + 0.5 * dtCool, &a, &dadt) == FAIL) {
+        if (CosmologyComputeExpansionFactor(gtime + evalOffset, &a, &dadt) == FAIL) {
           ENZO_FAIL("Error in CosmologyComputeExpansionFactors.");
         }
         aUnits = Real(1.0) / Real(1.0 + InitialRedshift);
@@ -416,7 +438,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
         ENZO_FAIL("Error in GetUnits.");
       }
       if (!GadgetEquilibriumCooling) {
-        if (RadiationFieldCalculateRates(gtime + 0.5 * dtCool) == FAIL) {
+        if (RadiationFieldCalculateRates(gtime + evalOffset) == FAIL) {
           ENZO_FAIL("Error in RadiationFieldCalculateRates.");
         }
       }
@@ -470,6 +492,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     int kdissH2INum = -1, kphHMNum = -1, kdissH2IINum = -1;
     enzo::ctx::ColourFieldIndices colours{};
     int kdiss_ft = -1, pe_ft = -1;
+    enzo::cooling::RateCoolFieldIdx dust_fidx{};
   };
   RefCoolFieldLayout ref_fl{};
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
@@ -506,6 +529,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     if (need_ft_scan) {
       ref_fl.kdiss_ft = FindField(kdissH2I, ref_fl.ft, nbf0);
       ref_fl.pe_ft = FindField(PeHeatingRate, ref_fl.ft, nbf0);
+      if (coupled_dust_on) {
+        enzo::cooling::populate_coupled_dust_field_idx(ref_fl.ft, nbf0, ref_fl.dust_fidx);
+      }
     }
     ref_fl.valid = true;
     break;
@@ -679,6 +705,28 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.pe_heating = (indiv_p.fuv_heating != 0)
                           ? (use_ref ? ref_fl.pe_ft : FindField(PeHeatingRate, g_ft, nbf_g))
                           : -1;
+    if (coupled_dust_on) {
+      if (use_ref) {
+        fidx.fuv_rate = ref_fl.dust_fidx.fuv_rate;
+        fidx.dust_c_s = ref_fl.dust_fidx.dust_c_s;
+        fidx.dust_c_l = ref_fl.dust_fidx.dust_c_l;
+        fidx.dust_mgsil_s = ref_fl.dust_fidx.dust_mgsil_s;
+        fidx.dust_mgsil_l = ref_fl.dust_fidx.dust_mgsil_l;
+        fidx.dust_fesil_s = ref_fl.dust_fidx.dust_fesil_s;
+        fidx.dust_fesil_l = ref_fl.dust_fidx.dust_fesil_l;
+        fidx.elem_c = ref_fl.dust_fidx.elem_c;
+        fidx.elem_o = ref_fl.dust_fidx.elem_o;
+        fidx.elem_mg = ref_fl.dust_fidx.elem_mg;
+        fidx.elem_si = ref_fl.dust_fidx.elem_si;
+        fidx.elem_fe = ref_fl.dust_fidx.elem_fe;
+        fidx.extra_metal_count = ref_fl.dust_fidx.extra_metal_count;
+        for (int em = 0; em < ref_fl.dust_fidx.extra_metal_count; ++em) {
+          fidx.extra_metal_idx[em] = ref_fl.dust_fidx.extra_metal_idx[em];
+        }
+      } else {
+        enzo::cooling::populate_coupled_dust_field_idx(g_ft, nbf_g, fidx);
+      }
+    }
 
     const RateCoolEpochTemplate &ep = epochs[static_cast<std::size_t>(ep_idx)];
     enzo::cooling::RateCoolParams p = ep.params;
@@ -743,7 +791,8 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     }
   }
   for (grid *fg : fallback_grids) {
-    if (fg->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL)
+    if (fg->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep, dt_factor,
+                                      time_offset_frac) == FAIL)
       return FAIL;
   }
   return SUCCESS;

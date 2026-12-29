@@ -71,7 +71,7 @@ extern "C" void FORTRAN_NAME(solve_rate)(
 // Residency & Invariants: Single-source path requests kBaryons read-write
 // on device when gpu_active() (else host). Device temperature slab d_tgas
 // is allocated and freed via enzo::device_pool within this call.
-int grid::SolveRateEquations() {
+int grid::SolveRateEquations(Real dt_factor, Real time_offset_frac) {
   /* Return if this doesn't concern us. */
   /* We should be calling SolveRateAndCoolingEquations if both are true */
 
@@ -86,6 +86,9 @@ int grid::SolveRateEquations() {
 
   this->DebugCheck("SolveRateEquations");
 
+  Real dtRate = dt_factor * dtFixed;
+  Real evalOffset = time_offset_frac * dtFixed;
+
   // Step 1: Build species/RT/unit context and refresh radiation rates.
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = false;
@@ -93,7 +96,8 @@ int grid::SolveRateEquations() {
   opts.include_rt = true;
   opts.include_units = true;
   opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtGridTime;
-  opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtHalfStep;
+  opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtCustomTime;
+  opts.custom_time = Time + evalOffset;
   auto ctx = this->BuildPhysicsContext(opts);
   enzo::ScratchScope scratch;
 
@@ -104,7 +108,7 @@ int grid::SolveRateEquations() {
 
   /* Calculate the rates due to the radiation field. */
 
-  if (RadiationFieldCalculateRates(Time + 0.5 * dtFixed) == FAIL) {
+  if (RadiationFieldCalculateRates(Time + evalOffset) == FAIL) {
     ENZO_FAIL("Error in RadiationFieldCalculateRates.\n");
   }
 
@@ -175,7 +179,7 @@ int grid::SolveRateEquations() {
     // Build scalar rate-solver parameters matching the Fortran interface.
     const int imetal_flag = (ctx.colours.Metal != -1) ? 1 : 0;
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
-        GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
+        GridDimension, GridStartIndex, GridEndIndex, GridRank, dtRate,
         static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
         ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, MultiSpecies,
         imetal_flag, 0, 0, DualEnergyFormalism, static_cast<int>(HydroMethod),
@@ -224,7 +228,7 @@ int grid::SolveRateEquations() {
       BaryonField[ctx.species.HeI], BaryonField[ctx.species.HeII], BaryonField[ctx.species.HeIII],
       temperature, BaryonField[DensNum], GridDimension, GridDimension + 1, GridDimension + 2,
       &CoolData.NumberOfTemperatureBins, &MultiSpecies, GridStartIndex, GridStartIndex + 1,
-      GridStartIndex + 2, GridEndIndex, GridEndIndex + 1, GridEndIndex + 2, &dtFixed, &afloat,
+      GridStartIndex + 2, GridEndIndex, GridEndIndex + 1, GridEndIndex + 2, &dtRate, &afloat,
       &CoolData.TemperatureStart, &CoolData.TemperatureEnd, &ctx.units.aUnits, &ctx.units.TimeUnits,
       &ctx.units.DensityUnits, &ctx.units.LengthUnits, &CoolData.HydrogenFractionByMass,
       &CoolData.DeuteriumToHydrogenRatio, RateData.k1, RateData.k2, RateData.k3, RateData.k4,

@@ -24,6 +24,7 @@
 #include "Grid.h"
 #include "StarParticleData.h"
 #include "particles/RankStarChemicalTable.h"
+#include "cooling/CoupledDust.h"
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
@@ -139,6 +140,14 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
 
   const int CDensityNum = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(6));
   const int FeDensityNum = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(26));
+  int DustNum[enzo::chem::kNumCoupledDustSpecies] = {-1, -1, -1, -1, -1, -1};
+  bool has_dust_fields = false;
+  for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+    DustNum[di] = g.FindBaryonFieldIndex(static_cast<field_type>(CoupledDustBase + di));
+    if (DustNum[di] >= 0) {
+      has_dust_fields = true;
+    }
+  }
   if (chem_cfg.pop3_formation != 0 && PopIIIMetalCriticalFraction < static_cast<Real>(0)) {
     if (CDensityNum < 0 || FeDensityNum < 0) {
       ENZO_FAIL(
@@ -243,6 +252,36 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
     }
     const double rho_c = static_cast<double>(bf[DensNum][cell_idx]);
     return (rho_c > 0.0) ? (val / rho_c) : 0.0;
+  };
+
+  // Returns the solid-phase elemental mass fraction locked inside coupled dust species for
+  // Z in {6, 8, 12, 14, 26} so newborn stars inherit total (gas + dust) birth abundances.
+  auto read_dust_element_fraction_at = [&](int atomic_number, int cell_idx) -> double {
+    if (!has_dust_fields) {
+      return 0.0;
+    }
+    const double d_c =
+        read_fraction_at(DustNum[0], cell_idx) + read_fraction_at(DustNum[1], cell_idx);
+    const double d_mg =
+        read_fraction_at(DustNum[2], cell_idx) + read_fraction_at(DustNum[3], cell_idx);
+    const double d_fe =
+        read_fraction_at(DustNum[4], cell_idx) + read_fraction_at(DustNum[5], cell_idx);
+    switch (atomic_number) {
+      case 6:
+        return std::max(0.0, d_c);
+      case 8:
+        return std::max(0.0, static_cast<double>(enzo::dust::kOInMgSil) * d_mg +
+                                 static_cast<double>(enzo::dust::kOInFeSil) * d_fe);
+      case 12:
+        return std::max(0.0, static_cast<double>(enzo::dust::kMgInMgSil) * d_mg);
+      case 14:
+        return std::max(0.0, static_cast<double>(enzo::dust::kSiInMgSil) * d_mg +
+                                 static_cast<double>(enzo::dust::kSiInFeSil) * d_fe);
+      case 26:
+        return std::max(0.0, static_cast<double>(enzo::dust::kFeInFeSil) * d_fe);
+      default:
+        return 0.0;
+    }
   };
 
   auto read_total_h_fraction_at = [&](int cell_idx, double z_frac) -> double {
@@ -418,8 +457,10 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           if (PopIIIMetalCriticalFraction > static_cast<Real>(0)) {
             form_pop3 = (z_stencil <= static_cast<double>(PopIIIMetalCriticalFraction));
           } else {
-            const double c_frac = read_fraction_at(CDensityNum, index);
-            const double fe_frac = read_fraction_at(FeDensityNum, index);
+            const double c_frac =
+                read_fraction_at(CDensityNum, index) + read_dust_element_fraction_at(6, index);
+            const double fe_frac =
+                read_fraction_at(FeDensityNum, index) + read_dust_element_fraction_at(26, index);
             const double h_frac = read_total_h_fraction_at(index, z_stencil);
             form_pop3 = !IsAbovePopIIIChiakiThreshold(c_frac, fe_frac, h_frac);
           }
@@ -619,6 +660,9 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
               fval = he_tot_frac;
             } else {
               fval = read_fraction_at(tag_baryon_idx[static_cast<std::size_t>(t)], index);
+              if (has_dust_fields && enzo::chem::is_primary_element_density(ft)) {
+                fval += read_dust_element_fraction_at(enzo::chem::element_atomic_number(ft), index);
+              }
             }
             cell_tag_fractions[static_cast<std::size_t>(t)] = static_cast<Real>(fval);
           }

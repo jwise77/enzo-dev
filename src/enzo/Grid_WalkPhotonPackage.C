@@ -54,6 +54,7 @@
 #include "PhotonPackage.h"
 #include "GroupPhotonList.h"
 #include "RadiativeTransferRayTables.h"
+#include "cooling/CoupledDust.h"
 #include "rt/MorayDeviceKernels.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -206,6 +207,7 @@ struct RTGridCtx {
   const Real *de_field = nullptr;
   const Real *metal = nullptr;
   const Real *sn_colour = nullptr;
+  const Real *dust[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   const Real *temp_h2_shield = nullptr;
   const Real *temp_compton = nullptr;
 #if USE_H2II_LOOKUP
@@ -232,6 +234,7 @@ struct RTGridCtx {
   std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
   std::int16_t f_rpres0 = -1, f_rpres1 = -1, f_rpres2 = -1;
   std::int16_t f_ray_seg = -1, f_metal = -1, f_sn_colour = -1, f_fuv_rate = -1;
+  std::int16_t f_dust[6] = {-1, -1, -1, -1, -1, -1};
 };
 
 // 64-byte aligned uninitialized grow-only buffer for per-thread AoS RT tile arenas.
@@ -1069,6 +1072,8 @@ struct MorayTransportStepCtx {
   // Feature flags and sparse tile accumulator slot layout.
   bool track_ifront = false;
   bool fuv_ray_active = false;
+  bool use_live_dust = false;
+  enzo::dust::CoupledDustDerived dust_derived{};
   double fuv_code_factor = 0.0;
   Real h_mass_frac = Real(0.76);
   int n_acc = 4;
@@ -1438,6 +1443,10 @@ struct MorayTransportPhaseAccess {
     step.rt_max_t = rt_max_t;
     step.track_ifront = track_ifront;
     step.fuv_ray_active = fuv_ray_active;
+    step.use_live_dust = (fuv_ray_active && enzo::dust::IsCoupledDustEnabled());
+    if (step.use_live_dust) {
+      step.dust_derived = enzo::dust::MakeCoupledDustDerived(enzo::dust::GlobalCoupledDustParams());
+    }
     step.fuv_code_factor = fuv_code_factor;
     step.h_mass_frac = h_mass_frac;
     step.n_acc = n_acc;
@@ -1524,6 +1533,7 @@ struct MorayTransportPhaseAccess {
         int kdissH2INum = -1, kphHMNum = -1, kdissH2IINum = -1;
         int RPresNum1 = -1, RPresNum2 = -1, RPresNum3 = -1;
         int f_met = -1, f_snc = -1, f_fuv = -1, rs_num = -1;
+        int f_dust[6] = {-1, -1, -1, -1, -1, -1};
       };
       RefRTFieldLayout ref_fl;
       if (MultiSpecies >= 1) {
@@ -1551,6 +1561,12 @@ struct MorayTransportPhaseAccess {
             ref_fl.f_met = FindField(Metallicity, g0->FieldType, g0->NumberOfBaryonFields);
             ref_fl.f_snc = FindField(SNColour, g0->FieldType, g0->NumberOfBaryonFields);
             ref_fl.f_fuv = FindField(FUVRate, g0->FieldType, g0->NumberOfBaryonFields);
+            if (step.use_live_dust) {
+              for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+                ref_fl.f_dust[di] =
+                    FindField(CoupledDustBase + di, g0->FieldType, g0->NumberOfBaryonFields);
+              }
+            }
           }
           if (RadiationPressure) {
             g0->IdentifyRadiationPressureFields(ref_fl.RPresNum1, ref_fl.RPresNum2,
@@ -1616,6 +1632,10 @@ struct MorayTransportPhaseAccess {
         ctx.de_field = nullptr;
         ctx.metal = nullptr;
         ctx.sn_colour = nullptr;
+        for (int di = 0; di < 6; ++di) {
+          ctx.dust[di] = nullptr;
+          ctx.f_dust[di] = -1;
+        }
         ctx.temp_h2_shield = nullptr;
         ctx.temp_compton = nullptr;
 #if USE_H2II_LOOKUP
@@ -1665,6 +1685,9 @@ struct MorayTransportPhaseAccess {
               ctx.fuv_rate = t2v.fuv_rate;
               ctx.metal = t2v.metal;
               ctx.sn_colour = t2v.sn_colour;
+              for (int di = 0; di < 6; ++di) {
+                ctx.dust[di] = t2v.dust[di];
+              }
               ctx.ray_segments = t2v.ray_segments;
               ctx.subgrid_marker = t2v.subgrid_marker;
               ctx.valid = true;
@@ -1774,6 +1797,15 @@ struct MorayTransportPhaseAccess {
           ctx.metal = (f_met >= 0) ? g->BaryonField[f_met] : NULL;
           ctx.sn_colour = (f_snc >= 0) ? g->BaryonField[f_snc] : NULL;
           ctx.fuv_rate = (f_fuv >= 0) ? g->BaryonField[f_fuv] : NULL;
+          if (step.use_live_dust) {
+            for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+              const int f_d =
+                  use_ref ? ref_fl.f_dust[di]
+                          : FindField(CoupledDustBase + di, g->FieldType, g->NumberOfBaryonFields);
+              ctx.f_dust[di] = (f_d >= 0) ? static_cast<std::int16_t>(f_d) : -1;
+              ctx.dust[di] = (f_d >= 0) ? g->BaryonField[f_d] : NULL;
+            }
+          }
         }
 
         if (RadiationPressure) {
@@ -2009,6 +2041,13 @@ struct MorayTransportPhaseAccess {
     }
     prm.rp_unit_denom = rp_unit_denom;
     prm.fuv_code_factor = fuv_code_factor;
+    prm.use_live_dust = step.use_live_dust ? 1 : 0;
+    prm.dust_area[0] = step.dust_derived.area_c_s;
+    prm.dust_area[1] = step.dust_derived.area_c_l;
+    prm.dust_area[2] = step.dust_derived.area_mg_s;
+    prm.dust_area[3] = step.dust_derived.area_mg_l;
+    prm.dust_area[4] = step.dust_derived.area_fe_s;
+    prm.dust_area[5] = step.dust_derived.area_fe_l;
     prm.h_mass_frac = h_mass_frac;
     prm.RadiationPressureScale = RadiationPressureScale;
     prm.RadiativeTransferPhotonMergeRadius = RadiativeTransferPhotonMergeRadius;
@@ -2508,6 +2547,9 @@ struct MorayTransportPhaseAccess {
       dc.f_metal = ctx.f_metal;
       dc.f_sn_colour = ctx.f_sn_colour;
       dc.f_fuv_rate = ctx.f_fuv_rate;
+      for (int di = 0; di < 6; ++di) {
+        dc.f_dust[di] = ctx.f_dust[di];
+      }
     };
 
     if (can_cache_dctx) {
@@ -3764,6 +3806,8 @@ struct MorayTransportPhaseAccess {
     const Real *DomainWidth = step.DomainWidth;
     const double rp_unit_denom = step.rp_unit_denom;
     const bool track_ifront = step.track_ifront;
+    const bool use_live_dust = step.use_live_dust;
+    const enzo::dust::CoupledDustDerived dust_derived = step.dust_derived;
     const double fuv_code_factor = step.fuv_code_factor;
     const Real h_mass_frac = step.h_mass_frac;
     const int tile_stride = step.tile_stride;
@@ -4430,7 +4474,9 @@ struct MorayTransportPhaseAccess {
                             static_cast<std::int32_t>(index), MultiSpecies,
                             static_cast<double>(h_mass_frac), static_cast<double>(DensityUnits),
                             static_cast<double>(LengthUnits), ddr, ctx.Volume_inv, factor1,
-                            cur_ray.Photons, cur_ray.Energy, fuv_code_factor);
+                            cur_ray.Photons, cur_ray.Energy, fuv_code_factor, ctx.dust[0],
+                            ctx.dust[1], ctx.dust[2], ctx.dust[3], ctx.dust[4], ctx.dust[5],
+                            use_live_dust, &dust_derived);
                         dP = fuv_dep.dP;
                         if (ctx.fuv_rate != NULL) {
                           AddTileOrField(tile_base, tile_stride_u, fuv_slot, ctx.fuv_rate, act_idx,

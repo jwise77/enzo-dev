@@ -177,6 +177,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     fidx.photogamma = addRT ? ctx.rt.gamma : -1;
     fidx.pe_heating =
         (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) ? ctx.rt.peHeating : -1;
+    enzo::cooling::populate_coupled_dust_field_idx(FieldType, NumberOfBaryonFields, fidx);
 
     // Cover full GridDimension including ghost zones so refinement flagging sees buffers.
     const int ct_start[3] = {0, 0, 0};
