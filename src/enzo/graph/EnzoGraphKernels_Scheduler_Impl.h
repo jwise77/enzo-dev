@@ -316,6 +316,25 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_
   d_ctrl->fb_flag = 0;
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cond_handle), active);
 }
+
+ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond_ind(
+    const enzo::ppm::PpmGraphLiveBind *d_bind, unsigned long long cond_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  enzo::ppm::PpmStepControl *const d_ctrl = d_bind->d_ctrl;
+  const unsigned int active = (d_ctrl != nullptr && d_ctrl->fb_flag != 0) ? 1u : 0u;
+  if (active != 0u) {
+    d_ctrl->fb_used = 1;
+    if (d_ctrl->d_fb_used_ext != nullptr) {
+      *d_ctrl->d_fb_used_ext = 1;
+    }
+  }
+  if (d_ctrl != nullptr) {
+    d_ctrl->fb_flag = 0;
+  }
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cond_handle), active);
+}
 #endif
 #endif
 

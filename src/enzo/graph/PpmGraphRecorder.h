@@ -66,6 +66,20 @@ struct PpmGraphKernelTable {
   KernelHandle stage5{};
   KernelHandle stage6{};
   KernelHandle stage7_subface{};
+  // Indirect grid-stride kernels for topology-independent `SharedPpmGraph`.
+  KernelHandle prep_step_ind{};
+  KernelHandle copy_old_ind{};
+  KernelHandle init_pressure_ind{};
+  KernelHandle stage2_unif_clean_ind{};
+  KernelHandle stage3_hllc_ind{};
+  KernelHandle stage3_twoshock_ind{};
+  KernelHandle stage4_unif_upwind_ind{};
+  KernelHandle gate_fb_cond_ind{};
+  KernelHandle stage3b_fb_ind{};
+  KernelHandle stage4_unif_ind{};
+  KernelHandle stage5_ind{};
+  KernelHandle stage6_ind{};
+  KernelHandle stage7_subface_ind{};
   bool loaded = false;
 
   void release() noexcept {
@@ -104,6 +118,19 @@ struct PpmGraphKernelTable {
     dk(stage5);
     dk(stage6);
     dk(stage7_subface);
+    dk(prep_step_ind);
+    dk(copy_old_ind);
+    dk(init_pressure_ind);
+    dk(stage2_unif_clean_ind);
+    dk(stage3_hllc_ind);
+    dk(stage3_twoshock_ind);
+    dk(stage4_unif_upwind_ind);
+    dk(gate_fb_cond_ind);
+    dk(stage3b_fb_ind);
+    dk(stage4_unif_ind);
+    dk(stage5_ind);
+    dk(stage6_ind);
+    dk(stage7_subface_ind);
     if (mod_cond) {
       backend->unload_module(mod_cond);
       mod_cond = ModuleHandle{};
@@ -158,12 +185,28 @@ struct PpmGraphKernelTable {
     ok &= be->get_kernel(mod, "enzo_ppm_stage5", stage5);
     ok &= be->get_kernel(mod, "enzo_ppm_stage6", stage6);
     ok &= be->get_kernel(mod, "enzo_ppm_stage7_subface", stage7_subface);
+    // Optional indirect shared-graph kernels (all present in rebuilt blobs).
+    (void)be->get_kernel(mod, "enzo_ppm_prep_step_ind", prep_step_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_copy_old_ind", copy_old_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_init_pressure_ind", init_pressure_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage2_unif_clean_ind", stage2_unif_clean_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage3_hllc_ind", stage3_hllc_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage3_twoshock_ind", stage3_twoshock_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage4_unif_upwind_ind", stage4_unif_upwind_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage3b_fallback_ind", stage3b_fb_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage4_unif_ind", stage4_unif_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage5_ind", stage5_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage6_ind", stage6_ind);
+    (void)be->get_kernel(mod, "enzo_ppm_stage7_subface_ind", stage7_subface_ind);
     if (be->supports_conditional_nodes()) {
       if (!be->get_kernel(mod, "enzo_ppm_gate_fallback_cond", gate_fb_cond) &&
           blobs::enzo_sched_blob_size > 0) {
         if (be->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_cond)) {
           be->get_kernel(mod_cond, "enzo_ppm_gate_fallback_cond", gate_fb_cond);
+          be->get_kernel(mod_cond, "enzo_ppm_gate_fallback_cond_ind", gate_fb_cond_ind);
         }
+      } else {
+        (void)be->get_kernel(mod, "enzo_ppm_gate_fallback_cond_ind", gate_fb_cond_ind);
       }
     }
     if (!ok) {
