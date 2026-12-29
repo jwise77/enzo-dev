@@ -69,6 +69,7 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist", k_ss_hist_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist_pair", k_ss_hist_pair_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_rt_zero_vec16", k_rt_zero_vec16_);
   if (backend_->supports_conditional_nodes()) {
     backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
   }
@@ -130,6 +131,7 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_ss_hist_);
     dk(k_ss_hist_pair_);
     dk(k_copy_slots_);
+    dk(k_rt_zero_vec16_);
     if (mod_moray_) {
       backend_->unload_module(mod_moray_);
       mod_moray_ = ModuleHandle{};
@@ -709,6 +711,54 @@ bool MorayWavefrontGraph::try_copy_slots([[maybe_unused]] PhotonSoAView dst_v,
 #endif
 }
 
+bool MorayWavefrontGraph::try_zero_rt_vec16(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::rt::detail::RTZeroGridJob *d_jobs,
+    [[maybe_unused]] const std::int32_t *d_toffs, [[maybe_unused]] std::int32_t n_jobs,
+    [[maybe_unused]] std::int32_t total_tiles, [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (n_jobs <= 0 || total_tiles <= 0) {
+    return true;
+  }
+  if (!graphs_enabled() || d_jobs == nullptr || d_toffs == nullptr) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!backend_->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const KernelArg args[] = {
+      KernelArg::from(d_jobs),
+      KernelArg::from(d_toffs),
+      KernelArg::from(n_jobs),
+      KernelArg::from(total_tiles),
+  };
+  if (!backend_->launch_kernel(k_rt_zero_vec16_,
+                               Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                               Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  if (do_sync && !backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_zero_rt;
+  }
+  return true;
+#endif
+}
+
 MorayGraphStats get_moray_graph_stats(bool reset) noexcept {
   std::lock_guard<std::mutex> lock(moray_stats_mutex());
   MorayGraphStats out = moray_stats();
@@ -728,7 +778,7 @@ void print_moray_graph_profile() noexcept {
     std::printf(
         "[OMP_GPU_GRAPH] RT  (%s cond=%d): hits=%llu misses=%llu launches=%llu hops=%llu "
         "non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu maxh=%llu) "
-        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu)\n",
+        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu zero=%llu)\n",
         bname, cond, static_cast<unsigned long long>(st.hits),
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.hops), static_cast<unsigned long long>(st.non_hi_skips),
@@ -741,7 +791,8 @@ void print_moray_graph_profile() noexcept {
         static_cast<unsigned long long>(st.aux_regrid),
         static_cast<unsigned long long>(st.aux_hash),
         static_cast<unsigned long long>(st.aux_compact),
-        static_cast<unsigned long long>(st.aux_sshist));
+        static_cast<unsigned long long>(st.aux_sshist),
+        static_cast<unsigned long long>(st.aux_zero_rt));
   }
 }
 

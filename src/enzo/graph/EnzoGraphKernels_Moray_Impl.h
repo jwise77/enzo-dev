@@ -449,4 +449,27 @@ ENZO_GRAPH_GLOBAL void enzo_moray_copy_slots(PhotonSoAView dst_v, std::int32_t d
   }
 }
 
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
+    ENZO_GRAPH_CPTR(enzo::rt::detail::RTZeroGridJob) d_jobs,
+    ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t n_jobs, std::int32_t total_tiles) {
+  const std::int32_t tile = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile >= total_tiles) {
+    return;
+  }
+  std::int32_t lo = 0;
+  std::int32_t hi = n_jobs;
+  while (lo + 1 < hi) {
+    const std::int32_t mid = lo + ((hi - lo) >> 1);
+    if (d_toffs[mid] <= tile) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const std::int32_t local_tile = tile - d_toffs[lo];
+  const std::int32_t v = local_tile * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rt::detail::rt_zero_vec16_item(d_jobs, lo, v);
+}
+
 #endif  // ENZO_GRAPH_KERNELS_MORAY_IMPL_H_

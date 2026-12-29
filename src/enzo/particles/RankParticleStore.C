@@ -428,6 +428,7 @@ void RankParticleStore::shutdown() noexcept {
     level_residency_[l] = enzo::target::Residency::kUnallocated;
     accel_residency_[l] = enzo::target::Residency::kUnallocated;
     ++level_kinematics_epoch_[l];
+    ++level_layout_epoch_[l];
     level_offsets_[l] = 0;
     level_first_grid_[l] = 0;
   }
@@ -1537,6 +1538,7 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
     host_grid_meta_dirty_[lvl] = false;
     host_grid_idx_unpermuted_[lvl] = false;
     ++level_kinematics_epoch_[lvl];
+    ++level_layout_epoch_[lvl];
     level_offsets_[lvl + 1] = prefix_particles;
     level_first_grid_[lvl + 1] = prefix_grids;
   }
@@ -1959,6 +1961,7 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
       level_residency_[lvl] = enzo::target::Residency::kHostValid;
     }
     ++level_kinematics_epoch_[lvl];
+    ++level_layout_epoch_[lvl];
   }
 
   // Step 6: Commit CSR totals, rebuild special-ID index, and bind suffix grid views.
@@ -4301,6 +4304,7 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
                                                        : enzo::target::Residency::kHostValid)
             : enzo::target::Residency::kUnallocated;
     ++level_kinematics_epoch_[l];
+    ++level_layout_epoch_[l];
   }
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = p_cursor;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = g_cursor;

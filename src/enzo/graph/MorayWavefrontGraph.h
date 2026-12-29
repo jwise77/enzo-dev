@@ -33,6 +33,10 @@ struct MorayStepParams;
 struct RTDeviceGridCtx;
 }  // namespace enzo_rt
 
+namespace enzo::rt::detail {
+struct RTZeroGridJob;
+}  // namespace enzo::rt::detail
+
 namespace enzo::graph {
 
 inline bool photon_soa_view_equal(const PhotonSoAView &a, const PhotonSoAView &b) noexcept {
@@ -154,6 +158,9 @@ class MorayWavefrontGraph {
                         std::int32_t *h_hist_pinned);
   bool try_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off, PhotonSoAConstView src_v,
                       std::int32_t count, bool do_sync = true);
+  bool try_zero_rt_vec16(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                         const enzo::rt::detail::RTZeroGridJob *d_jobs, const std::int32_t *d_toffs,
+                         std::int32_t n_jobs, std::int32_t total_tiles, bool do_sync = true);
 
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);
@@ -172,6 +179,7 @@ class MorayWavefrontGraph {
   KernelHandle k_ss_hist_{};
   KernelHandle k_ss_hist_pair_{};
   KernelHandle k_copy_slots_{};
+  KernelHandle k_rt_zero_vec16_{};
 
   bool initialized_ = false;
   bool graph_ready_ = false;
@@ -201,6 +209,7 @@ struct MorayGraphStats {
   std::uint64_t aux_hash = 0;
   std::uint64_t aux_compact = 0;
   std::uint64_t aux_sshist = 0;
+  std::uint64_t aux_zero_rt = 0;
 };
 
 // Process-global cached Moray wavefront graph (registered with invalidate_all_graph_caches).

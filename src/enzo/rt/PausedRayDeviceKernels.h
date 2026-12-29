@@ -268,6 +268,52 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
       next_sid, paused_cv.GridFlatID[rep]);
 }
 
+struct RTZeroGridJob {
+  enzo::Real *d_slab = nullptr;
+  std::int64_t fstride = 0;
+  std::uint64_t field_mask = 0;
+  std::int32_t size = 0;
+};
+
+struct alignas(16) RTZeroVec16 {
+  std::uint64_t lo = 0ull;
+  std::uint64_t hi = 0ull;
+};
+
+ENZO_HD inline int ctz64_rt(std::uint64_t x) noexcept {
+#if defined(__CUDA_ARCH__)
+  return __ffsll(static_cast<long long>(x)) - 1;
+#elif defined(__GNUC__) || defined(__clang__)
+  return __builtin_ctzll(x);
+#else
+  int c = 0;
+  while ((x & 1ull) == 0ull) {
+    x >>= 1;
+    ++c;
+  }
+  return c;
+#endif
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item(const RTZeroGridJob *d_jobs,
+                                                              std::int32_t job_idx,
+                                                              std::int32_t v) noexcept {
+  constexpr std::int32_t kElemsPerVec = static_cast<std::int32_t>(16u / sizeof(enzo::Real));
+  const RTZeroGridJob job = d_jobs[job_idx];
+  const std::int32_t nvec = (job.size + kElemsPerVec - 1) / kElemsPerVec;
+  if (v < nvec) {
+    const std::int64_t vstride = job.fstride / kElemsPerVec;
+    auto *const vslab = reinterpret_cast<RTZeroVec16 *>(job.d_slab);
+    const RTZeroVec16 z{};
+    std::uint64_t m = job.field_mask;
+    while (m != 0ull) {
+      const int f = ctz64_rt(m);
+      m &= (m - 1ull);
+      vslab[static_cast<std::int64_t>(f) * vstride + v] = z;
+    }
+  }
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::rt::detail

@@ -230,6 +230,10 @@ class RankParticleStore {
     return level_first_grid_[level];
   }
   std::uint64_t grid_layout_epoch() const noexcept { return grid_layout_epoch_; }
+  std::uint64_t level_layout_epoch(int level) const noexcept {
+    return (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level_layout_epoch_[level]
+                                                          : grid_layout_epoch_;
+  }
   std::uint64_t level_kinematics_epoch(int level) const noexcept {
     if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY)
       return 0u;
@@ -426,6 +430,7 @@ class RankParticleStore {
   enzo::target::Residency accel_residency_[MAX_DEPTH_OF_HIERARCHY] = {};
   std::uint64_t level_kinematics_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
   std::uint64_t grid_layout_epoch_ = 0u;
+  std::uint64_t level_layout_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
   int level_offsets_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   int level_first_grid_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   std::vector<int> grid_offsets_;
