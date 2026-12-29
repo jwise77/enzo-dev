@@ -3420,6 +3420,7 @@ void launch_ppm_gpu_initial_pressure(const PpmBatchHostPlan &plan, PpmGpuDeviceC
   const int prob_type = plan.base_sp.problem_type;
   const int self_grav = plan.base_sp.self_gravity;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_descs, d_offs, d_ws)
 #endif
@@ -4406,6 +4407,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
       }
     } else {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_colnum, d_ws, d_col_f, d_base_sp)
 #endif

@@ -2811,6 +2811,9 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     if (any_active && active_changed && !enzo::target::unified_memory_compiled()) {
       enzo::device_pool::memcpy_h2d(d_descs, h_descs.data(), desc_bytes, 0,
                                     enzo::target::FieldGroupIndex::kCount);
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
     }
     return any_active;
   };

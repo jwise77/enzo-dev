@@ -1002,6 +1002,9 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
       enzo::device_pool::memcpy_d2d(d_umk_mut, d_morton_local,
                                     static_cast<std::size_t>(prm.n_old) * sizeof(std::uint32_t));
     }
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int nr_in = prm.n_recv;
     const int n_old_in = prm.n_old;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
@@ -2003,6 +2006,9 @@ bool run_gpu_index_permute_and_non_dm(
     std::memcpy(hr + off_rw, recv_wire.data(),
                 static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
     recv_stage->upload(rbytes, prm.min_level, enzo::target::FieldGroupIndex::kParticles);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const auto *dr = static_cast<const std::uint8_t *>(recv_stage->device());
     const int *d_rpos = reinterpret_cast<const int *>(dr);
     d_rw = reinterpret_cast<const ParticleWirePOD *>(dr + off_rw);
@@ -2016,6 +2022,9 @@ bool run_gpu_index_permute_and_non_dm(
   }
 
   // Step 3: Stage-A warp-matched deterministic arrival-order scatter.
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   if (prm.single_grid_no_recv) {
     const int n_in = prm.n_old;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
@@ -2682,6 +2691,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
         }
       }
       enzo::device_pool::memcpy_d2d(ch.pos[d] + sb, d_tmp, n_new_sz * sizeof(Coord));
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
     }
     {
       auto *d_tmp = static_cast<Real *>(d_tmp_raw);
@@ -2697,6 +2709,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
         }
       }
       enzo::device_pool::memcpy_d2d(ch.vel[d] + sb, d_tmp, n_new_sz * sizeof(Real));
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
     }
   }
   // Permute mass (with level-crossing scaling), particle ID, type, and auxiliary attributes.
@@ -2714,6 +2729,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.mass + sb, d_tmp, n_new_sz * sizeof(Real));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
   {
     auto *d_tmp = static_cast<PINT *>(d_tmp_raw);
@@ -2729,6 +2747,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.id + sb, d_tmp, n_new_sz * sizeof(PINT));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
   // Permute particle type and optional per-particle floating-point attribute channels.
   {
@@ -2745,6 +2766,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.type + sb, d_tmp, n_new_sz * sizeof(int));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
   for (int a = 0; a < nattr; ++a) {
     auto *d_tmp = static_cast<Real *>(d_tmp_raw);
@@ -2760,6 +2784,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.attr[a] + sb, d_tmp, n_new_sz * sizeof(Real));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
 }
 
@@ -2782,6 +2809,9 @@ bool launch_gpu_fill_grid_level_meta([[maybe_unused]] int sb, [[maybe_unused]] i
     fpack.copy_in(s_ro, h_rel_offs);
     fpack.copy_in(s_gl, h_grid_lvls);
     fpack.upload(min_lvl, enzo::target::FieldGroupIndex::kParticles);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int *d_ro = fpack.device_ptr(s_ro);
     const std::int8_t *d_gl = fpack.device_ptr(s_gl);
     int *d_lg_dst = ch.local_grid_idx + sb;

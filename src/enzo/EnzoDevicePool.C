@@ -3253,6 +3253,9 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
     return;
   }
   stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   // Binary-search d_offs per global work item to locate its target slab.
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \
