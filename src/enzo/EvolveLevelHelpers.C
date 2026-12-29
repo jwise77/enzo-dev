@@ -84,8 +84,8 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
       LevelArray[target_level] == NULL) {
     return;
   }
-  // Always discard transient parent dense-output slopes on level exit (CPU, UM, and GPU).
-  if (discard_device) {
+  // Always discard transient parent dense-output slopes on level exit when active (CPU, UM, and GPU).
+  if (discard_device && HighOrderParams.amr_high_order_time_interp != 0) {
     for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
       grid *g = t->GridData;
       if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -100,10 +100,10 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
   static const int evict_mode = []() noexcept -> int {
     const char *env = std::getenv("ENZO_EVICT_INACTIVE_OLD_FIELDS");
     if (env == nullptr || env[0] == '\0' || std::strcmp(env, "auto") == 0) {
-      return 1;  // auto: VRAM-pressure-gated D2H spillover (dead discard always enabled)
+      return 1;  // auto: VRAM-pressure-gated D2H spillover (dead discard gated on ample VRAM)
     }
     if (env[0] == '0') {
-      return 0;  // disable D2H spillover (dead discard at level exit still runs)
+      return 0;  // disable D2H spillover
     }
     return 2;  // explicit "1"/"2": always evict regardless of VRAM headroom
   }();
@@ -120,6 +120,20 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
   }();
   if (!discard_device && evict_mode == 0) {
     return;
+  }
+  // On large-VRAM GPUs with ample free headroom, retain dead OldBaryons/OldAccel/GravMass slabs
+  // across EvolveLevel re-entries (matching retain_gmfp_gpu) so thousands of level slabs do not
+  // churn on every level exit/re-entry and PPM/MG/PDF pointer caches stay warm.
+  if (discard_device && evict_mode != 2) {
+    std::size_t free_bytes = 0, total_bytes = 0;
+    if (enzo::device_pool::query_vram_info_cached(0, &free_bytes, &total_bytes) &&
+        total_bytes >= (std::size_t(24) << 30)) {
+      const std::size_t retain_floor =
+          std::max(std::size_t(16) << 30, total_bytes / std::size_t(8));
+      if (free_bytes >= retain_floor) {
+        return;
+      }
+    }
   }
   // Step 2: Build the target field-group mask (`kGravMass` only on dead
   // discard) and tally rank-local resident device bytes on `target_level`.

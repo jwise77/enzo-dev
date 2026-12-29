@@ -434,7 +434,14 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       bool topo_hit =
           (std::memcmp(c.ref_ft, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int)) == 0);
       if (topo_hit) {
+        int topo_ok = 1;
+#ifdef _OPENMP
+#pragma omp parallel for if (nparents >= 512u) schedule(static) reduction(& : topo_ok)
+#endif
         for (std::size_t pi = 0; pi < nparents; ++pi) {
+          if (!topo_ok) {
+            continue;
+          }
           grid *p = touched_parents[pi];
           if (p != c.parents[pi] || p->GetGridInstanceID() != c.parent_ids[pi] ||
               p->GetGridDimension(0) != c.parent_dims[pi * 3u + 0u] ||
@@ -443,13 +450,20 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
               p->GetGridLeftEdge(0) != c.parent_le[pi * 3u + 0u] ||
               p->GetGridLeftEdge(1) != c.parent_le[pi * 3u + 1u] ||
               p->GetGridLeftEdge(2) != c.parent_le[pi * 3u + 2u]) {
-            topo_hit = false;
-            break;
+            topo_ok = 0;
           }
         }
+        topo_hit = (topo_ok != 0);
       }
       if (topo_hit) {
+        int topo_ok = 1;
+#ifdef _OPENMP
+#pragma omp parallel for if (npairs >= 512u) schedule(static) reduction(& : topo_ok)
+#endif
         for (std::size_t i = 0; i < npairs; ++i) {
+          if (!topo_ok) {
+            continue;
+          }
           const UfgPairEntry &pe = pairs[i];
           if (pe.parent != c.pair_parents[i] || pe.child != c.pair_children[i] ||
               pe.parent->GetGridInstanceID() != c.pair_parent_ids[i] ||
@@ -461,16 +475,20 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
               pe.child->GetGridLeftEdge(0) != c.pair_child_le[i * 3u + 0u] ||
               pe.child->GetGridLeftEdge(1) != c.pair_child_le[i * 3u + 1u] ||
               pe.child->GetGridLeftEdge(2) != c.pair_child_le[i * 3u + 2u]) {
-            topo_hit = false;
-            break;
+            topo_ok = 0;
           }
         }
+        topo_hit = (topo_ok != 0);
       }
       if (topo_hit) {
         c.lru_tick = ++g_ufg_lru_clock;
         if (c.total_bf_tiles > 0 || c.total_cell_tiles > 0) {
-          bool bf_dirty = false;
-          for (std::size_t k = 0; k < c.h_bf_tasks.size(); ++k) {
+          int bf_dirty_cnt = 0;
+          const std::size_t n_bf_hit = c.h_bf_tasks.size();
+#ifdef _OPENMP
+#pragma omp parallel for if (n_bf_hit >= 512u) schedule(static) reduction(| : bf_dirty_cnt)
+#endif
+          for (std::size_t k = 0; k < n_bf_hit; ++k) {
             UfgBfTask &bt = c.h_bf_tasks[k];
             const UfgPairEntry &pe = pairs[static_cast<std::size_t>(c.bf_pair_idx[k])];
             Real *new_bf = (pe.bf_flux != nullptr) ? pe.bf_flux->FluxDeviceSlab : nullptr;
@@ -478,9 +496,10 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
             if (bt.d_bf != new_bf || bt.d_child_flux != new_cf) {
               bt.d_bf = new_bf;
               bt.d_child_flux = new_cf;
-              bf_dirty = true;
+              bf_dirty_cnt = 1;
             }
           }
+          const bool bf_dirty = (bf_dirty_cnt != 0);
           int ct_dirty_cnt = 0;
           const std::size_t n_ct_hit = c.h_cell_tasks.size();
 #ifdef _OPENMP
