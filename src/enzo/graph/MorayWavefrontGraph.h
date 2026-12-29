@@ -147,7 +147,7 @@ class MorayWavefrontGraph {
   std::optional<enzo::staging::StagingPack> pack_opt_;
   enzo::staging::Slice<DeviceMorayState> sl_state_{};
   enzo::staging::Slice<DeviceMorayBindings> sl_bind_{};
-  enzo::staging::Slice<PhotonSoAView> sl_views_{};
+  enzo::staging::Slice<DeviceMorayViews> sl_views_{};
   enzo::staging::Slice<IndirectGroupCount> sl_gc_{};
   GraphExecHandle exec_{};
 };
@@ -159,6 +159,11 @@ struct MorayGraphStats {
   std::uint64_t hops = 0;
   std::uint64_t non_hi_skips = 0;
   std::uint64_t vram_evictions = 0;
+  std::uint64_t bail_done = 0;
+  std::uint64_t bail_need_grid = 0;
+  std::uint64_t bail_cap = 0;
+  std::uint64_t bail_paused = 0;
+  std::uint64_t bail_max_hops = 0;
 };
 
 // Process-global cached Moray wavefront graph (registered with invalidate_all_graph_caches).

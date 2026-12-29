@@ -52,7 +52,7 @@ struct DeviceMorayState {
   std::uint32_t bailout_mask = kMorayBailoutNone;
   std::int32_t paused_flush_threshold = 1;  // Bail out for SuperSource merge once pau >= threshold
   std::int32_t eager_hop_limit = 0;         // Optional hop interval for multi-rank eager probes
-  std::int32_t pad0 = 0;
+  std::int32_t ray_cursor = 0;              // Dynamic per-hop warp work-stealing ray cursor
 
   // Live atomic counters shared directly with the Moray wavefront kernel!
   std::int32_t counters[kMorayNumCounters] = {0, 0, 0, 0, 0, 0};
@@ -66,6 +66,13 @@ struct DeviceMorayBindings {
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
+};
+
+// Pre-built const & mutable SoA views in device memory so wavefront kernels bind
+// `cur_cv` by const reference into global memory (0-byte stack copy, REG<=128).
+struct DeviceMorayViews {
+  PhotonSoAConstView cur_cv[2];  // [0]=q0 const, [1]=q1 const
+  PhotonSoAView v[5];            // [0]=q0, [1]=q1, [2]=remote, [3]=finished, [4]=paused
 };
 
 }  // namespace enzo::graph

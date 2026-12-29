@@ -3168,16 +3168,35 @@ struct MorayTransportPhaseAccess {
         // Ensure next-hop/aux VRAM queues have headroom before each local wavefront launch.
         int wf_hop_idx = 0;
         std::int32_t last_eager_paused = 0;
+        bool ctrl_pack_counters_stale = false;
         while (n_active > 0) {
           ++wf_hop_idx;
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
+            const bool graph_fast_hi = hi_only_rays && prm.RadiativeTransferHydrogenOnly &&
+                                       !prm.RadiativeTransferSourceClustering &&
+                                       !prm.RadiationPressure;
+            const bool graph_moray_ok = (graph_fast_hi || ionizing_only_rays);
+            const bool will_try_graph = (graph_moray_ok && enzo::graph::graphs_enabled());
+
             const std::size_t next_cap = std::max<std::size_t>(4 * n_active, 1024);
-            d_nxt_q.ensure_capacity(next_cap);
+            const std::size_t graph_headroom_cap =
+                (will_try_graph && n_active <= 16384)
+                    ? std::min<std::size_t>(kMaxRaysPerLaunch,
+                                            std::max<std::size_t>(16 * n_active, 4096))
+                    : next_cap;
+            const std::size_t pau_need = n_active;
+
+            d_nxt_q.ensure_capacity(graph_headroom_cap);
             d_nxt_q.rebind_full_capacity();
             if (!aux_initialized) {
               const std::size_t aux_cap = std::max<std::size_t>(4 * n_active, 1024);
-              ensure_aux_capacities(aux_cap, accum_rem_cap, accum_fin_cap, accum_pau_cap);
-              reset_aux_counters();
+              ensure_aux_capacities(will_try_graph ? std::max(aux_cap, pau_need) : aux_cap,
+                                    accum_rem_cap, accum_fin_cap, accum_pau_cap);
+              if (!will_try_graph) {
+                reset_aux_counters();
+              } else {
+                ctrl_pack_counters_stale = true;
+              }
               aux_initialized = true;
             } else {
               const bool rem_full =
@@ -3189,15 +3208,23 @@ struct MorayTransportPhaseAccess {
               if (rem_full || fin_full) {
                 if (aux_dirty) {
                   flush_accumulated_outputs();
-                } else {
+                } else if (!will_try_graph) {
                   reset_aux_counters();
                 }
                 const std::size_t need_aux = std::min<std::size_t>(
                     kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
-                ensure_aux_capacities(need_aux, accum_rem_cap, accum_fin_cap, accum_pau_cap);
+                ensure_aux_capacities(will_try_graph ? std::max(need_aux, pau_need) : need_aux,
+                                      accum_rem_cap, accum_fin_cap, accum_pau_cap);
+                if (will_try_graph) {
+                  ctrl_pack_counters_stale = true;
+                }
               } else {
-                accum_pau_cap = ensure_paused_vram_capacity(n_active);
-                reset_hop_counters();
+                accum_pau_cap = ensure_paused_vram_capacity(pau_need);
+                if (!will_try_graph) {
+                  reset_hop_counters();
+                } else {
+                  ctrl_pack_counters_stale = true;
+                }
               }
             }
 
@@ -3205,26 +3232,15 @@ struct MorayTransportPhaseAccess {
             // (HI/HeI/HeII) local wavefront loops: runs ping-pong hops completely inside VRAM
             // without per-hop CPU counter round-trips.
             bool ran_moray_graph = false;
-            const bool graph_fast_hi = hi_only_rays && prm.RadiativeTransferHydrogenOnly &&
-                                       !prm.RadiativeTransferSourceClustering &&
-                                       !prm.RadiationPressure;
-            const bool graph_moray_ok = (graph_fast_hi || ionizing_only_rays);
             if (!graph_moray_ok && enzo::graph::graphs_enabled()) {
               enzo::graph::record_moray_non_hi_skip();
             }
-            if (graph_moray_ok && enzo::graph::graphs_enabled()) {
+            if (will_try_graph) {
               auto *gbe = enzo::graph::active_backend();
               auto &mgraph = enzo::graph::global_moray_wavefront_graph();
               if (gbe != nullptr && gbe->is_available() &&
                   (mgraph.is_initialized() || mgraph.init(gbe))) {
-                const std::size_t graph_q_cap =
-                    (n_active <= 16384)
-                        ? std::min<std::size_t>(kMaxRaysPerLaunch,
-                                                std::max<std::size_t>(16 * n_active, 4096))
-                        : next_cap;
-                d_nxt_q.ensure_capacity(graph_q_cap);
-                d_nxt_q.rebind_full_capacity();
-                d_cur_q.grow_and_repack_full_capacity(graph_q_cap, n_active);
+                d_cur_q.grow_and_repack_full_capacity(graph_headroom_cap, n_active);
                 const bool sra = (prm.RadiativeTransferAdaptiveTimestep != 0 &&
                                   accum_rem_cap == 0 && accum_fin_cap == 0);
                 enzo::graph::MorayGraphLaunchConfig gcfg{};
@@ -3286,16 +3302,11 @@ struct MorayTransportPhaseAccess {
                   h_cnt_pinned[enzo_rt::kCntNext] = 0;
                   h_cnt_pinned[enzo_rt::kCntErr] = 0;
                   h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
+                  ctrl_pack_counters_stale = true;
                   if (accum_rem_cnt > 0 || accum_fin_cnt > 0) {
                     aux_dirty = true;
                   }
                   n_active = static_cast<std::size_t>(mst.n_active);
-                  if (n_active > 0) {
-                    // Sync updated remote/finished/paused counters to ctrl_pack so any
-                    // subsequent fallback to RunMorayWavefrontStepDevice never overwrites
-                    // live accumulated rays.
-                    ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
-                  }
                   if ((gres.bailout_mask & enzo::graph::kMorayBailoutNeedGrid) != 0u) {
                     if (!service_needed_grids()) {
                       any_err = 9;
@@ -3307,6 +3318,16 @@ struct MorayTransportPhaseAccess {
             }
 
             if (!ran_moray_graph) {
+              if (ctrl_pack_counters_stale) {
+                h_cnt_pinned[enzo_rt::kCntRemote] = accum_rem_cnt;
+                h_cnt_pinned[enzo_rt::kCntFinished] = accum_fin_cnt;
+                h_cnt_pinned[enzo_rt::kCntPaused] = gpu_paused_cnt;
+                h_cnt_pinned[enzo_rt::kCntNext] = 0;
+                h_cnt_pinned[enzo_rt::kCntErr] = 0;
+                h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
+                ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+                ctrl_pack_counters_stale = false;
+              }
               // Launch device Amanatides-Woo wavefront kernel and read back device counters.
               const PhotonSoAConstView cur_cv = enzo_rt::make_const_view(d_cur_q.d_view);
               enzo_rt::RunMorayWavefrontStepDevice(

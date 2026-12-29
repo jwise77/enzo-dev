@@ -134,10 +134,11 @@ ENZO_HD inline bool moray_hop_control_tick(DeviceMorayState &st) noexcept {
     st.started = 1;
   }
 
-  // Clear per-hop next-queue and lazy-need counters directly in VRAM before next hop!
+  // Clear per-hop next-queue, lazy-need, and dynamic ray work-stealing counters in VRAM!
   st.counters[enzo_rt::kCntNext] = 0;
   st.counters[enzo_rt::kCntErr] = 0;
   st.counters[enzo_rt::kCntNeedGrid] = 0;
+  st.ray_cursor = 0;
   return true;
 }
 
@@ -194,7 +195,7 @@ ENZO_MORAY_LAUNCH_BOUNDS(64, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_hi_only_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
-    ENZO_GRAPH_CPTR(PhotonSoAView) d_views) {
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
   const std::int32_t n_active = d_state->n_active;
   if (n_active <= 0 || d_state->bailout_mask != enzo::graph::kMorayBailoutNone) {
     return;
@@ -202,10 +203,10 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_hi_only_hop(
   const auto *d_prm = static_cast<const enzo_rt::MorayStepParams *>(d_bind->d_prm);
   const auto *d_grid_ctx = static_cast<const enzo_rt::RTDeviceGridCtx *>(d_bind->d_grid_ctx);
   const std::int32_t parity = d_state->parity;
-  const PhotonSoAConstView cur_cv = enzo_rt::make_const_view((parity == 0) ? d_views[0] : d_views[1]);
-  const PhotonSoAView &nxt_v = (parity == 0) ? d_views[1] : d_views[0];
-  const PhotonSoAView &rem_v = d_views[2];
-  const PhotonSoAView &fin_v = d_views[3];
+  const PhotonSoAConstView &cur_cv = (parity == 0) ? d_views->cur_cv[0] : d_views->cur_cv[1];
+  const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
+  const PhotonSoAView &rem_v = d_views->v[2];
+  const PhotonSoAView &fin_v = d_views->v[3];
 
   const std::int32_t q_cap = d_state->q_cap;
   const std::int32_t rem_cap = d_state->remote_cap;
@@ -215,11 +216,38 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_hi_only_hop(
   const std::int32_t tid = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
 
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  const bool direct = (n_active <= stride);
+  const unsigned int lane = static_cast<unsigned int>(ENZO_GRAPH_LID_X()) & 31u;
+  for (;;) {
+    std::int32_t ri = tid;
+    if (!direct) {
+      std::int32_t base = 0;
+      if (lane == 0u) {
+        base = atomicAdd(&d_state->ray_cursor, 32);
+      }
+      base = __shfl_sync(0xffffffffu, base, 0);
+      if (base >= n_active) {
+        break;
+      }
+      ri = base + static_cast<std::int32_t>(lane);
+    }
+    if (ri < n_active) {
+      enzo_rt::MorayWalkSingleRayHIOnly(d_prm, d_grid_ctx, ri, cur_cv, nxt_v, q_cap, rem_v, rem_cap,
+                                        fin_v, fin_cap, d_cnt, d_bind->d_grid_touched,
+                                        d_bind->d_need_grid, d_bind->d_grid_ray_segments);
+    }
+    if (direct) {
+      break;
+    }
+  }
+#else
   for (std::int32_t ri = tid; ri < n_active; ri += stride) {
     enzo_rt::MorayWalkSingleRayHIOnly(d_prm, d_grid_ctx, ri, cur_cv, nxt_v, q_cap, rem_v, rem_cap,
                                       fin_v, fin_cap, d_cnt, d_bind->d_grid_touched,
                                       d_bind->d_need_grid, d_bind->d_grid_ray_segments);
   }
+#endif
 }
 
 namespace enzo::graph::moray_detail {
@@ -227,7 +255,7 @@ namespace enzo::graph::moray_detail {
 template <bool SingleRankAdaptive, bool TrackRaySegs>
 [[gnu::always_inline]] ENZO_HD inline void moray_wavefront_ionizing_hop_body(
     DeviceMorayState *d_state, const DeviceMorayBindings *d_bind,
-    const PhotonSoAView *d_views) noexcept {
+    const DeviceMorayViews *d_views) noexcept {
   const std::int32_t n_active = d_state->n_active;
   if (n_active <= 0 || d_state->bailout_mask != kMorayBailoutNone) {
     return;
@@ -235,11 +263,11 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
   const auto *d_prm = static_cast<const enzo_rt::MorayStepParams *>(d_bind->d_prm);
   const auto *d_grid_ctx = static_cast<const enzo_rt::RTDeviceGridCtx *>(d_bind->d_grid_ctx);
   const std::int32_t parity = d_state->parity;
-  const PhotonSoAConstView cur_cv = enzo_rt::make_const_view((parity == 0) ? d_views[0] : d_views[1]);
-  const PhotonSoAView &nxt_v = (parity == 0) ? d_views[1] : d_views[0];
-  const PhotonSoAView &rem_v = d_views[2];
-  const PhotonSoAView &fin_v = d_views[3];
-  const PhotonSoAView &pau_v = d_views[4];
+  const PhotonSoAConstView &cur_cv = (parity == 0) ? d_views->cur_cv[0] : d_views->cur_cv[1];
+  const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
+  const PhotonSoAView &rem_v = d_views->v[2];
+  const PhotonSoAView &fin_v = d_views->v[3];
+  const PhotonSoAView &pau_v = d_views->v[4];
 
   const std::int32_t q_cap = d_state->q_cap;
   const std::int32_t rem_cap = d_state->remote_cap;
@@ -250,31 +278,60 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
   const std::int32_t tid = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
 
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  const bool direct = (n_active <= stride);
+  const unsigned int lane = static_cast<unsigned int>(ENZO_GRAPH_LID_X()) & 31u;
+  for (;;) {
+    std::int32_t ri = tid;
+    if (!direct) {
+      std::int32_t base = 0;
+      if (lane == 0u) {
+        base = atomicAdd(&d_state->ray_cursor, 32);
+      }
+      base = __shfl_sync(0xffffffffu, base, 0);
+      if (base >= n_active) {
+        break;
+      }
+      ri = base + static_cast<std::int32_t>(lane);
+    }
+    if (ri < n_active) {
+      enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
+          d_prm, d_grid_ctx, ri, cur_cv, nxt_v, q_cap, rem_v, rem_cap, fin_v, fin_cap, pau_v,
+          pau_cap, d_cnt, d_bind->d_grid_touched, d_bind->d_need_grid,
+          d_bind->d_grid_ray_segments);
+    }
+    if (direct) {
+      break;
+    }
+  }
+#else
   for (std::int32_t ri = tid; ri < n_active; ri += stride) {
     enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
         d_prm, d_grid_ctx, ri, cur_cv, nxt_v, q_cap, rem_v, rem_cap, fin_v, fin_cap, pau_v, pau_cap,
         d_cnt, d_bind->d_grid_touched, d_bind->d_need_grid, d_bind->d_grid_ray_segments);
   }
+#endif
 }
 
 }  // namespace enzo::graph::moray_detail
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive with ray-segment stats.
-ENZO_MORAY_LAUNCH_BOUNDS(128, 3)
+// 4 blocks/SM x 128 threads = 512 threads/SM (REG <= 128, matching Hopper occupancy sweet spot).
+ENZO_MORAY_LAUNCH_BOUNDS(128, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
-    ENZO_GRAPH_CPTR(PhotonSoAView) d_views) {
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
   enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<true, true>(d_state, d_bind,
                                                                            d_views);
 }
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive without segment stats.
-ENZO_MORAY_LAUNCH_BOUNDS(128, 3)
+ENZO_MORAY_LAUNCH_BOUNDS(128, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
-    ENZO_GRAPH_CPTR(PhotonSoAView) d_views) {
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
   enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<true, false>(d_state, d_bind,
                                                                             d_views);
 }
@@ -284,7 +341,7 @@ ENZO_MORAY_LAUNCH_BOUNDS(128, 2)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
-    ENZO_GRAPH_CPTR(PhotonSoAView) d_views) {
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
   enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<false, true>(d_state, d_bind,
                                                                             d_views);
 }

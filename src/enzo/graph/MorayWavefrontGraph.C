@@ -131,7 +131,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int burst = (cfg.burst_hops > 0) ? cfg.burst_hops : 16;
   const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
   const int default_blocks =
-      (cfg.mode == MorayKernelMode::kHiOnly) ? (4 * num_sms) : (3 * num_sms);
+      (cfg.mode == MorayKernelMode::kIonizingGeneral) ? (2 * num_sms) : (4 * num_sms);
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   // Key ONLY on structural graph shape (`mode`, `burst_hops`, `cuda_while_blocks`):
   // all live runtime pointers (`d_prm`, `d_grid_ctx`, `PhotonSoAView[5]`, touched/need/rseg)
@@ -157,7 +157,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   auto &pk = pack_opt_.emplace();
   sl_state_ = pk.reserve<DeviceMorayState>(1);
   sl_bind_ = pk.reserve<DeviceMorayBindings>(1);
-  sl_views_ = pk.reserve<PhotonSoAView>(5);  // [0]=q0, [1]=q1, [2]=remote, [3]=finished, [4]=paused
+  sl_views_ = pk.reserve<DeviceMorayViews>(1);
   sl_gc_ = pk.reserve<IndirectGroupCount>(1);
   pk.allocate();
   pk.zero_in(sl_state_);
@@ -168,7 +168,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
 
   DeviceMorayState *d_state = pk.device_ptr(sl_state_);
   const DeviceMorayBindings *d_bind = pk.device_ptr(sl_bind_);
-  const PhotonSoAView *d_views = pk.device_ptr(sl_views_);
+  const DeviceMorayViews *d_views = pk.device_ptr(sl_views_);
   IndirectGroupCount *d_gc = pk.device_ptr(sl_gc_);
 
   KernelHandle k_hop = k_hop_hi_only_;
@@ -309,12 +309,33 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   h_bind.d_need_grid = cfg.d_need_grid;
   h_bind.d_grid_ray_segments = cfg.d_grid_ray_segments;
   pk.copy_in_scalar(sl_bind_, h_bind);
-  PhotonSoAView *h_views = pk.host_ptr(sl_views_);
-  h_views[0] = cfg.q0_view;
-  h_views[1] = cfg.q1_view;
-  h_views[2] = cfg.remote_view;
-  h_views[3] = cfg.finished_view;
-  h_views[4] = cfg.paused_view;
+  auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
+    return PhotonSoAConstView{v.Photons,
+                              v.Radius,
+                              v.SourcePositionX,
+                              v.SourcePositionY,
+                              v.SourcePositionZ,
+                              v.ipix,
+                              v.level,
+                              v.Type,
+                              v.Energy,
+                              v.CrossSection,
+                              v.ColumnDensity,
+                              v.SourcePositionDiff,
+                              v.EmissionTimeInterval,
+                              v.EmissionTime,
+                              v.CurrentTime,
+                              v.SuperSourceID,
+                              v.GridFlatID};
+  };
+  DeviceMorayViews *h_views = pk.host_ptr(sl_views_);
+  h_views->cur_cv[0] = to_const_view(cfg.q0_view);
+  h_views->cur_cv[1] = to_const_view(cfg.q1_view);
+  h_views->v[0] = cfg.q0_view;
+  h_views->v[1] = cfg.q1_view;
+  h_views->v[2] = cfg.remote_view;
+  h_views->v[3] = cfg.finished_view;
+  h_views->v[4] = cfg.paused_view;
   const std::size_t upload_bytes = sl_views_.offset + sl_views_.bytes;
   if (enzo::target::unified_memory_compiled() ||
       !backend_->memcpy_h2d_async(pk.device_base(), pk.host_base(), upload_bytes)) {
@@ -341,8 +362,24 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   res.hops_executed = io_state.hop_count - hops_before;
   {
     std::lock_guard<std::mutex> lock(moray_stats_mutex());
-    moray_stats().launches += static_cast<std::uint64_t>(res.graph_launches);
-    moray_stats().hops += static_cast<std::uint64_t>(res.hops_executed);
+    auto &st = moray_stats();
+    st.launches += static_cast<std::uint64_t>(res.graph_launches);
+    st.hops += static_cast<std::uint64_t>(res.hops_executed);
+    if ((res.bailout_mask & kMorayBailoutDone) != 0u) {
+      ++st.bail_done;
+    }
+    if ((res.bailout_mask & kMorayBailoutNeedGrid) != 0u) {
+      ++st.bail_need_grid;
+    }
+    if ((res.bailout_mask & kMorayBailoutCapacity) != 0u) {
+      ++st.bail_cap;
+    }
+    if ((res.bailout_mask & kMorayBailoutPausedFlush) != 0u) {
+      ++st.bail_paused;
+    }
+    if ((res.bailout_mask & kMorayBailoutMaxHops) != 0u) {
+      ++st.bail_max_hops;
+    }
   }
   return res;
 #endif
@@ -366,11 +403,16 @@ void print_moray_graph_profile() noexcept {
     const int cond = (gbe != nullptr && gbe->supports_conditional_nodes()) ? 1 : 0;
     std::printf(
         "[OMP_GPU_GRAPH] RT  (%s cond=%d): hits=%llu misses=%llu launches=%llu hops=%llu "
-        "non_hi_skip=%llu evict=%llu\n",
+        "non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu maxh=%llu)\n",
         bname, cond, static_cast<unsigned long long>(st.hits),
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.hops), static_cast<unsigned long long>(st.non_hi_skips),
-        static_cast<unsigned long long>(st.vram_evictions));
+        static_cast<unsigned long long>(st.vram_evictions),
+        static_cast<unsigned long long>(st.bail_done),
+        static_cast<unsigned long long>(st.bail_need_grid),
+        static_cast<unsigned long long>(st.bail_cap),
+        static_cast<unsigned long long>(st.bail_paused),
+        static_cast<unsigned long long>(st.bail_max_hops));
   }
 }
 
