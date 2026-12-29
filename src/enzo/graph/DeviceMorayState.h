@@ -86,7 +86,7 @@ inline constexpr int kMorayCntNeedGrid = 5;
 // Single-source ping-pong Moray wavefront hop control transition shared between
 // `EnzoGraphKernels_Moray_Impl.h` and `EnzoGraphKernels_Scheduler_Impl.h`.
 // Returns `true` iff the next wavefront hop should execute with `st.n_active` rays.
-#if defined(ENZO_GPU_GRAPH_CUDA) || defined(ENZO_GPU_GRAPH_HIP)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
 inline bool moray_hop_control_tick_shared(DeviceMorayState &st) noexcept {
