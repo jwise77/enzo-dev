@@ -111,6 +111,22 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_sbc_graph_blob_src}")
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_cool_graph_blob_src
+        SYMBOL enzo_cool_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoPhysConstants.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_cool_graph_blob_src}")
 endif()
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})
