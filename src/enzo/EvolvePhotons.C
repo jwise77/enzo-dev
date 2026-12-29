@@ -944,8 +944,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 #pragma omp parallel for if (n_all_loc > 1) schedule(static)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
-        del_exc.run([&]() { return AllLocalGrids[gi]->DeletePhotonPackages(); });
-        AllLocalGrids[gi]->SetNumberOfPhotonPackages(0);
+        grid *g_del = AllLocalGrids[gi];
+        if (g_del->ReturnNumberOfPhotonPackages() != 0 || !g_del->ReturnPhotonPackages().empty() ||
+            !g_del->ReturnFinishedPhotonPackages().empty()) {
+          del_exc.run([&]() { return g_del->DeletePhotonPackages(); });
+          g_del->SetNumberOfPhotonPackages(0);
+        }
       }
       if (del_exc.check_or_rethrow() == FAIL) {
         ENZO_FAIL("Error in DeletePhotonPackages.\n");

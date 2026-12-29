@@ -71,6 +71,8 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_rt_zero_vec16", k_rt_zero_vec16_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_rt_finalize_slim", k_rt_finalize_slim_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_lw_octree_walk", k_lw_octree_walk_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_lw_eval_rel_x4", k_lw_eval_rel_x4_);
   if (backend_->supports_conditional_nodes()) {
     backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
   }
@@ -134,6 +136,8 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_copy_slots_);
     dk(k_rt_zero_vec16_);
     dk(k_rt_finalize_slim_);
+    dk(k_lw_octree_walk_);
+    dk(k_lw_eval_rel_x4_);
     if (mod_moray_) {
       backend_->unload_module(mod_moray_);
       mod_moray_ = ModuleHandle{};
@@ -819,6 +823,100 @@ bool MorayWavefrontGraph::try_finalize_rt_slim(
 #endif
 }
 
+bool MorayWavefrontGraph::try_lw_octree_rel_x4(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::rt::lw_dev::LWGridDesc *d_grids,
+    [[maybe_unused]] const enzo::rt::lw_dev::LWGpuGridBox *d_boxes,
+    [[maybe_unused]] const std::int32_t *d_toffs_x4, [[maybe_unused]] const std::uint8_t *d_ow,
+    [[maybe_unused]] const enzo::rt::lw_dev::LETGpuOctreeNode *d_nodes,
+    [[maybe_unused]] const enzo::rt::lw_dev::LWStarDesc *d_unique,
+    [[maybe_unused]] enzo::rt::lw_dev::LWGpuRelProxy *d_rel,
+    [[maybe_unused]] std::int32_t *d_proxy_cnts, [[maybe_unused]] std::int32_t n_grids,
+    [[maybe_unused]] std::int32_t total_tiles_x4, [[maybe_unused]] std::int32_t mpg_i32,
+    [[maybe_unused]] enzo::Coord dw0, [[maybe_unused]] enzo::Coord dw1,
+    [[maybe_unused]] enzo::Coord dw2, [[maybe_unused]] std::uint8_t p0,
+    [[maybe_unused]] std::uint8_t p1, [[maybe_unused]] std::uint8_t p2,
+    [[maybe_unused]] double theta_sq, [[maybe_unused]] float dil_r2_f) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (!graphs_enabled() || n_grids <= 0 || total_tiles_x4 <= 0 || d_grids == nullptr ||
+      d_boxes == nullptr || d_toffs_x4 == nullptr || d_nodes == nullptr || d_unique == nullptr ||
+      d_rel == nullptr || d_proxy_cnts == nullptr) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!backend_->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const KernelArg walk_args[] = {
+      KernelArg::from(d_grids),
+      KernelArg::from(d_boxes),
+      KernelArg::from(d_nodes),
+      KernelArg::from(d_unique),
+      KernelArg::from(d_rel),
+      KernelArg::from(d_proxy_cnts),
+      KernelArg::from(n_grids),
+      KernelArg::from(mpg_i32),
+      KernelArg::from(dw0),
+      KernelArg::from(dw1),
+      KernelArg::from(dw2),
+      KernelArg::from(p0),
+      KernelArg::from(p1),
+      KernelArg::from(p2),
+      KernelArg::from(theta_sq),
+  };
+  const std::uint32_t walk_blocks = static_cast<std::uint32_t>((n_grids + 255) / 256);
+  if (!backend_->launch_kernel(k_lw_octree_walk_, Dim3{walk_blocks, 1u, 1u}, Dim3{256u, 1u, 1u},
+                               0u, walk_args, 15u)) {
+    backend_->sync();
+    return false;
+  }
+  const float dw0_f = static_cast<float>(dw0);
+  const float dw1_f = static_cast<float>(dw1);
+  const float dw2_f = static_cast<float>(dw2);
+  const KernelArg eval_args[] = {
+      KernelArg::from(d_grids),
+      KernelArg::from(d_toffs_x4),
+      KernelArg::from(d_ow),
+      KernelArg::from(d_rel),
+      KernelArg::from(d_proxy_cnts),
+      KernelArg::from(n_grids),
+      KernelArg::from(total_tiles_x4),
+      KernelArg::from(mpg_i32),
+      KernelArg::from(dil_r2_f),
+      KernelArg::from(dw0_f),
+      KernelArg::from(dw1_f),
+      KernelArg::from(dw2_f),
+      KernelArg::from(p0),
+      KernelArg::from(p1),
+      KernelArg::from(p2),
+  };
+  if (!backend_->launch_kernel(k_lw_eval_rel_x4_,
+                               Dim3{static_cast<std::uint32_t>(total_tiles_x4), 1u, 1u},
+                               Dim3{256u, 1u, 1u}, 0u, eval_args, 15u)) {
+    backend_->sync();
+    return false;
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_lw_oct;
+  }
+  return true;
+#endif
+}
+
 MorayGraphStats get_moray_graph_stats(bool reset) noexcept {
   std::lock_guard<std::mutex> lock(moray_stats_mutex());
   MorayGraphStats out = moray_stats();
@@ -838,7 +936,7 @@ void print_moray_graph_profile() noexcept {
     std::printf(
         "[OMP_GPU_GRAPH] RT  (%s cond=%d): hits=%llu misses=%llu launches=%llu hops=%llu "
         "non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu maxh=%llu) "
-        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu zero=%llu fin=%llu)\n",
+        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu zero=%llu fin=%llu lw=%llu)\n",
         bname, cond, static_cast<unsigned long long>(st.hits),
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
         static_cast<unsigned long long>(st.hops), static_cast<unsigned long long>(st.non_hi_skips),
@@ -853,7 +951,8 @@ void print_moray_graph_profile() noexcept {
         static_cast<unsigned long long>(st.aux_compact),
         static_cast<unsigned long long>(st.aux_sshist),
         static_cast<unsigned long long>(st.aux_zero_rt),
-        static_cast<unsigned long long>(st.aux_fin_rt));
+        static_cast<unsigned long long>(st.aux_fin_rt),
+        static_cast<unsigned long long>(st.aux_lw_oct));
   }
 }
 

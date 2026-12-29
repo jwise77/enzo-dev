@@ -2936,7 +2936,7 @@ struct MorayTransportPhaseAccess {
         }
       }
 
-      // 2) For changed tail [stable_end..total_grids), rebuild and upload ONLY the tail slice.
+      // 2) For changed tail [stable_end..total_grids), rebuild and batch tail + meta + ctrl H2D.
       const int tail_cnt = total_grids - stable_end;
       if (tail_cnt > 0) {
 #ifdef _OPENMP
@@ -2945,10 +2945,6 @@ struct MorayTransportPhaseAccess {
         for (int fid = stable_end; fid < total_grids; fid++) {
           populate_dctx_entry(fid, hc[fid]);
         }
-        enzo::device_pool::memcpy_h2d(
-            dc_dev + stable_end, hc + stable_end,
-            static_cast<std::size_t>(tail_cnt) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
-            enzo::target::FieldGroupIndex::kCount);
       }
 
       g_dctx_cache.cached_dev = cur_dev;
@@ -2964,7 +2960,16 @@ struct MorayTransportPhaseAccess {
       const auto sl_prm = meta_pack.reserve<enzo_rt::MorayStepParams>(1);
       meta_pack.allocate();
       meta_pack.copy_in_scalar(sl_prm, prm);
-      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      {
+        enzo::device_pool::ScopedBatchH2D tail_meta_h2d;
+        if (tail_cnt > 0) {
+          enzo::device_pool::memcpy_h2d(
+              dc_dev + stable_end, hc + stable_end,
+              static_cast<std::size_t>(tail_cnt) * sizeof(enzo_rt::RTDeviceGridCtx), 0,
+              enzo::target::FieldGroupIndex::kCount);
+        }
+        meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      }
       gpu.d_prm = meta_pack.device_ptr(sl_prm);
       gpu.d_grid_ctx = dc_dev;
       gpu.h_dctx_pinned_cache = hc;

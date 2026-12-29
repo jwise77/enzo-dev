@@ -26,6 +26,7 @@
 
 #include "graph/DeviceMorayState.h"
 #include "graph/EnzoGraphKernelCompat.h"
+#include "rt/LwDeviceKernels.h"
 #include "rt/MorayDeviceKernels.h"
 #include "rt/PausedRayDeviceKernels.h"
 
@@ -493,6 +494,171 @@ ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
   }
   const std::int32_t rem = (tile - d_toffs[lo]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+}
+
+#if defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
+    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
+#define ENZO_LW_SHARED local
+#define ENZO_LW_BARRIER() work_group_barrier(CLK_LOCAL_MEM_FENCE)
+#elif defined(__CUDACC__) || defined(__HIP__)
+#define ENZO_LW_SHARED __shared__
+#define ENZO_LW_BARRIER() __syncthreads()
+#else
+#define ENZO_LW_SHARED
+#define ENZO_LW_BARRIER()
+#endif
+
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_lw_octree_walk(
+    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids,
+    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGpuGridBox) d_boxes,
+    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LETGpuOctreeNode) d_nodes,
+    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWStarDesc) d_unique,
+    ENZO_GRAPH_PTR(enzo::rt::lw_dev::LWGpuRelProxy) d_rel,
+    ENZO_GRAPH_PTR(std::int32_t) d_proxy_cnts, std::int32_t ng_i32, std::int32_t mpg_i32,
+    enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2, std::uint8_t p0, std::uint8_t p1,
+    std::uint8_t p2, double theta_sq) {
+  const std::int32_t gi = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (gi >= ng_i32) {
+    return;
+  }
+  enzo::rt::lw_dev::lw_octree_walk_rel_item(gi, d_grids, d_boxes, d_nodes, d_unique, d_rel,
+                                            d_proxy_cnts, mpg_i32, dw0, dw1, dw2, p0, p1, p2,
+                                            theta_sq);
+}
+
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
+    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids,
+    ENZO_GRAPH_CPTR(std::int32_t) d_toffs_x4, ENZO_GRAPH_CPTR(std::uint8_t) d_ow,
+    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGpuRelProxy) d_rel,
+    ENZO_GRAPH_CPTR(std::int32_t) d_proxy_cnts, std::int32_t n_grids, std::int32_t total_tiles_x4,
+    std::int32_t mpg_i32, float dil_r2_f, float dw0_f, float dw1_f, float dw2_f, std::uint8_t p0,
+    std::uint8_t p1, std::uint8_t p2) {
+  constexpr std::int32_t kShChunk = 64;
+  ENZO_LW_SHARED std::int32_t sh_gi;
+  ENZO_LW_SHARED enzo::rt::lw_dev::LWGpuRelProxy sh_rps[kShChunk];
+
+  const std::int32_t tile = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile >= total_tiles_x4) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  if (lid == 0) {
+    std::int32_t lo = 0;
+    std::int32_t hi = n_grids;
+    while (lo + 1 < hi) {
+      const std::int32_t mid = lo + ((hi - lo) >> 1);
+      if (d_toffs_x4[mid] <= tile) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    sh_gi = lo;
+  }
+  ENZO_LW_BARRIER();
+
+  const std::int32_t grid_idx = sh_gi;
+  const enzo::rt::lw_dev::LWGridDesc gd = d_grids[grid_idx];
+  const std::int32_t raw_cnt = d_proxy_cnts[grid_idx];
+  const bool do_ow = (d_ow != nullptr) ? (d_ow[grid_idx] != 0u) : (gd.overwrite != 0);
+  const std::int32_t nx4 = (gd.nx + 3) >> 2;
+  const std::int32_t plane4 = nx4 * gd.ny;
+  const std::int32_t np = plane4 * gd.nz;
+  const std::int32_t pidx = (tile - d_toffs_x4[grid_idx]) * 256 + lid;
+  const bool active = (pidx < np);
+
+  int ii0 = 0, jj = 0, kk = 0;
+  std::size_t cell0 = 0;
+  if (active) {
+    kk = pidx / plane4;
+    const std::int32_t rem = pidx - kk * plane4;
+    jj = rem / nx4;
+    ii0 = (rem - jj * nx4) << 2;
+    cell0 = (static_cast<std::size_t>(kk + gd.gs2) * static_cast<std::size_t>(gd.gd1) +
+             static_cast<std::size_t>(jj + gd.gs1)) *
+                static_cast<std::size_t>(gd.gd0) +
+            static_cast<std::size_t>(ii0 + gd.gs0);
+  }
+
+  if (raw_cnt == 0) {
+    if (active && do_ow) {
+      gd.d_kdiss[cell0] = enzo::Real(0.0);
+      if (ii0 + 1 < gd.nx) {
+        gd.d_kdiss[cell0 + 1u] = enzo::Real(0.0);
+      }
+      if (ii0 + 2 < gd.nx) {
+        gd.d_kdiss[cell0 + 2u] = enzo::Real(0.0);
+      }
+      if (ii0 + 3 < gd.nx) {
+        gd.d_kdiss[cell0 + 3u] = enzo::Real(0.0);
+      }
+    }
+    return;
+  }
+
+  const float cw0_f = static_cast<float>(gd.cw0);
+  const float x0 =
+      active ? ((static_cast<float>(ii0) - 0.5f * static_cast<float>(gd.nx - 1)) * cw0_f) : 0.0f;
+  const float y_rel =
+      active ? ((static_cast<float>(jj) - 0.5f * static_cast<float>(gd.ny - 1)) *
+                static_cast<float>(gd.cw1))
+             : 0.0f;
+  const float z_rel =
+      active ? ((static_cast<float>(kk) - 0.5f * static_cast<float>(gd.nz - 1)) *
+                static_cast<float>(gd.cw2))
+             : 0.0f;
+
+  float acc0 = 0.0f, acc1 = 0.0f, acc2 = 0.0f, acc3 = 0.0f;
+  if (active && !do_ow) {
+    acc0 = static_cast<float>(gd.d_kdiss[cell0]);
+    if (ii0 + 1 < gd.nx) {
+      acc1 = static_cast<float>(gd.d_kdiss[cell0 + 1u]);
+    }
+    if (ii0 + 2 < gd.nx) {
+      acc2 = static_cast<float>(gd.d_kdiss[cell0 + 2u]);
+    }
+    if (ii0 + 3 < gd.nx) {
+      acc3 = static_cast<float>(gd.d_kdiss[cell0 + 3u]);
+    }
+  }
+
+  const enzo::rt::lw_dev::LWGpuRelProxy *rps =
+      d_rel + static_cast<std::size_t>(grid_idx) * static_cast<std::size_t>(mpg_i32);
+  const std::int32_t cnt = (raw_cnt > 0) ? raw_cnt : -raw_cnt;
+  const bool nowrap = (raw_cnt > 0);
+  for (std::int32_t base_k = 0; base_k < cnt; base_k += kShChunk) {
+    const std::int32_t chunk = (cnt - base_k < kShChunk) ? (cnt - base_k) : kShChunk;
+    if (lid < chunk) {
+      sh_rps[lid] = rps[base_k + lid];
+    }
+    ENZO_LW_BARRIER();
+    if (active) {
+      if (nowrap) {
+        enzo::rt::lw_dev::lw_accum_x4_chunk_nowrap(sh_rps, chunk, x0, y_rel, z_rel, cw0_f,
+                                                   dil_r2_f, acc0, acc1, acc2, acc3);
+      } else {
+        enzo::rt::lw_dev::lw_accum_x4_chunk_wrap(sh_rps, chunk, x0, y_rel, z_rel, cw0_f, dil_r2_f,
+                                                 dw0_f, dw1_f, dw2_f, p0 != 0u, p1 != 0u, p2 != 0u,
+                                                 acc0, acc1, acc2, acc3);
+      }
+    }
+    ENZO_LW_BARRIER();
+  }
+
+  if (active) {
+    gd.d_kdiss[cell0] = static_cast<enzo::Real>(acc0);
+    if (ii0 + 1 < gd.nx) {
+      gd.d_kdiss[cell0 + 1u] = static_cast<enzo::Real>(acc1);
+    }
+    if (ii0 + 2 < gd.nx) {
+      gd.d_kdiss[cell0 + 2u] = static_cast<enzo::Real>(acc2);
+    }
+    if (ii0 + 3 < gd.nx) {
+      gd.d_kdiss[cell0 + 3u] = static_cast<enzo::Real>(acc3);
+    }
+  }
 }
 
 #endif  // ENZO_GRAPH_KERNELS_MORAY_IMPL_H_

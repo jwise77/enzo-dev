@@ -38,6 +38,14 @@ struct RTZeroGridJob;
 struct RTFinalizeSlimDesc;
 }  // namespace enzo::rt::detail
 
+namespace enzo::rt::lw_dev {
+struct LWGridDesc;
+struct LWGpuGridBox;
+struct LETGpuOctreeNode;
+struct LWStarDesc;
+struct LWGpuRelProxy;
+}  // namespace enzo::rt::lw_dev
+
 namespace enzo::graph {
 
 inline bool photon_soa_view_equal(const PhotonSoAView &a, const PhotonSoAView &b) noexcept {
@@ -167,6 +175,17 @@ class MorayWavefrontGraph {
                             const std::int32_t *d_toffs, enzo::Real *d_hi_max,
                             enzo::Real *h_hi_max_pinned, std::size_t hi_max_bytes,
                             std::int32_t n_grids, std::int32_t total_tiles);
+  bool try_lw_octree_rel_x4(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                            const enzo::rt::lw_dev::LWGridDesc *d_grids,
+                            const enzo::rt::lw_dev::LWGpuGridBox *d_boxes,
+                            const std::int32_t *d_toffs_x4, const std::uint8_t *d_ow,
+                            const enzo::rt::lw_dev::LETGpuOctreeNode *d_nodes,
+                            const enzo::rt::lw_dev::LWStarDesc *d_unique,
+                            enzo::rt::lw_dev::LWGpuRelProxy *d_rel, std::int32_t *d_proxy_cnts,
+                            std::int32_t n_grids, std::int32_t total_tiles_x4,
+                            std::int32_t mpg_i32, enzo::Coord dw0, enzo::Coord dw1,
+                            enzo::Coord dw2, std::uint8_t p0, std::uint8_t p1, std::uint8_t p2,
+                            double theta_sq, float dil_r2_f);
 
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);
@@ -187,6 +206,8 @@ class MorayWavefrontGraph {
   KernelHandle k_copy_slots_{};
   KernelHandle k_rt_zero_vec16_{};
   KernelHandle k_rt_finalize_slim_{};
+  KernelHandle k_lw_octree_walk_{};
+  KernelHandle k_lw_eval_rel_x4_{};
 
   bool initialized_ = false;
   bool graph_ready_ = false;
@@ -218,6 +239,7 @@ struct MorayGraphStats {
   std::uint64_t aux_sshist = 0;
   std::uint64_t aux_zero_rt = 0;
   std::uint64_t aux_fin_rt = 0;
+  std::uint64_t aux_lw_oct = 0;
 };
 
 // Process-global cached Moray wavefront graph (registered with invalidate_all_graph_caches).
