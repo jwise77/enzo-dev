@@ -323,6 +323,7 @@ set(ENZO_CORE_SOURCES
     Grid_AddToBoundaryFluxes.C
     Grid_AllocateGrids.C
     Grid_SlabManagement.C
+    GridDeviceState.C
     Grid_AnalyzeTrackPeaks.C
     Grid_AppendForcingToBaryonFields.C
     Grid_ApplyGalaxyParticleFeedback.C
@@ -944,6 +945,8 @@ set(ENZO_CORE_SOURCES
     PopIIIRotationModel.C
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/CoupledDust.C
+    cooling/RateCoolCpu.C
+    cooling/RateCoolBatchDevice.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
     star/IndividualStarParams.C
@@ -1003,6 +1006,7 @@ set(ENZO_CORE_SOURCES
     HPRefinementParameters.C
     rk/Grid_RK2Entrypoints.C
     rk/Grid_SolveRK2_Batch.C
+    rk/Grid_SolveRK2_CpuRecon.C
     rk/Grid_NonIdealMHD_Device.C
     rk/Grid_ComputeHPSmoothness_Device.C
     graph/GpuGraphBackend.C
@@ -1150,6 +1154,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C
     rk/Grid_ComputeHPSmoothness_Device.C
+    cooling/RateCoolBatchDevice.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
     particles/RankParticleDeviceOps.C

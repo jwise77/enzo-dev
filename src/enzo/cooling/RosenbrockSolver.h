@@ -512,11 +512,16 @@ inline void rc_ros_eval_rhs(const RateCoolTableView &tv, const RateCoolParams &p
    Integrates species (and optional specific internal energy u) over full p.dt in-place on st.
    Returns true iff the cell converged to p.dt with finite, positive thermal and species state. */
 template <int kNsp, bool kHasEnergy, int kSpecCloudyRank = 0>
-ENZO_NOINLINE inline bool rc_rosenbrock_solve_cell(
-    const RateCoolTableView &tv, const RateCoolParams &p, StiffCellWorkItem &st, Real ke_spec,
-    Real kphHI_v, Real kphHeI_v, Real kphHeII_v, Real kdissH2I_v, Real photogamma_v,
-    double edot_rt_he_v, Real divrho_sobolev, Real tgas_fixed, const CloudyGridCache *gc = nullptr,
-    Real dust_g0_cell = Real(0.0)) noexcept {
+ENZO_NOINLINE
+#if defined(ENZO_OMP_OFFLOAD)
+    inline
+#endif
+    bool rc_rosenbrock_solve_cell(const RateCoolTableView &tv, const RateCoolParams &p,
+                                  StiffCellWorkItem &st, Real ke_spec, Real kphHI_v, Real kphHeI_v,
+                                  Real kphHeII_v, Real kdissH2I_v, Real photogamma_v,
+                                  double edot_rt_he_v, Real divrho_sobolev, Real tgas_fixed,
+                                  const CloudyGridCache *gc = nullptr,
+                                  Real dust_g0_cell = Real(0.0)) noexcept {
   static_assert(kNsp == 6 || kNsp == 9 || kNsp == 12, "kNsp must be 6, 9, or 12");
   constexpr int kM = kNsp + (kHasEnergy ? 1 : 0);
 
@@ -824,6 +829,54 @@ inline bool rc_dispatch_rosenbrock_solve_rate(const RateCoolTableView &tv, const
 }
 
 ENZO_END_DECLARE_TARGET
+
+#if !defined(ENZO_OMP_OFFLOAD)
+extern template bool rc_rosenbrock_solve_cell<6, true, 0>(const RateCoolTableView &,
+                                                          const RateCoolParams &,
+                                                          StiffCellWorkItem &, Real, Real, Real,
+                                                          Real, Real, Real, double, Real, Real,
+                                                          const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<9, true, 0>(const RateCoolTableView &,
+                                                          const RateCoolParams &,
+                                                          StiffCellWorkItem &, Real, Real, Real,
+                                                          Real, Real, Real, double, Real, Real,
+                                                          const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<12, true, 0>(const RateCoolTableView &,
+                                                           const RateCoolParams &,
+                                                           StiffCellWorkItem &, Real, Real, Real,
+                                                           Real, Real, Real, double, Real, Real,
+                                                           const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<9, true, 3>(const RateCoolTableView &,
+                                                          const RateCoolParams &,
+                                                          StiffCellWorkItem &, Real, Real, Real,
+                                                          Real, Real, Real, double, Real, Real,
+                                                          const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<9, true, 4>(const RateCoolTableView &,
+                                                          const RateCoolParams &,
+                                                          StiffCellWorkItem &, Real, Real, Real,
+                                                          Real, Real, Real, double, Real, Real,
+                                                          const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<9, true, 5>(const RateCoolTableView &,
+                                                          const RateCoolParams &,
+                                                          StiffCellWorkItem &, Real, Real, Real,
+                                                          Real, Real, Real, double, Real, Real,
+                                                          const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<6, false, 0>(const RateCoolTableView &,
+                                                           const RateCoolParams &,
+                                                           StiffCellWorkItem &, Real, Real, Real,
+                                                           Real, Real, Real, double, Real, Real,
+                                                           const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<9, false, 0>(const RateCoolTableView &,
+                                                           const RateCoolParams &,
+                                                           StiffCellWorkItem &, Real, Real, Real,
+                                                           Real, Real, Real, double, Real, Real,
+                                                           const CloudyGridCache *, Real) noexcept;
+extern template bool rc_rosenbrock_solve_cell<12, false, 0>(const RateCoolTableView &,
+                                                            const RateCoolParams &,
+                                                            StiffCellWorkItem &, Real, Real, Real,
+                                                            Real, Real, Real, double, Real, Real,
+                                                            const CloudyGridCache *, Real) noexcept;
+#endif
 
 }  // namespace enzo::cooling
 
