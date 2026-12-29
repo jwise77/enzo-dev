@@ -160,6 +160,15 @@ class MorayWavefrontGraph {
                           double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
                           const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
                           std::int32_t ss_count, bool advance_parent_sid, bool do_sync = true);
+  // Fused stream-ordered hash accumulation + indirect compaction + single D2H(8B) sync.
+  bool try_hash_and_compact_paused(
+      PhotonSoAConstView paused_cv, std::int32_t chunk_beg, std::int32_t chunk_len,
+      std::int32_t hash_mask, std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
+      double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
+      std::int32_t *h_counts_pinned, std::uint8_t *d_ready_mask, const std::uint8_t *h_mask_upload,
+      std::size_t mask_upload_bytes, std::int32_t ss_count, PhotonSoAView unready_v,
+      std::int32_t unready_cap, PhotonSoAView out_v, std::int32_t out_offset,
+      const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid, bool advance_parent_sid);
   bool try_ss_hist(PhotonSoAConstView q_v, std::int32_t n_rays, std::int32_t n_ss,
                    std::int32_t *d_hist, std::int32_t *h_hist_pinned);
   bool try_ss_hist_pair(PhotonSoAConstView act_v, std::int32_t n_act, PhotonSoAConstView pau_v,
@@ -201,6 +210,7 @@ class MorayWavefrontGraph {
   KernelHandle k_regrid_paused_{};
   KernelHandle k_hash_accum_paused_{};
   KernelHandle k_compact_merged_{};
+  KernelHandle k_compact_merged_ind_{};
   KernelHandle k_ss_hist_{};
   KernelHandle k_ss_hist_pair_{};
   KernelHandle k_copy_slots_{};

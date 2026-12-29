@@ -66,6 +66,7 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_regrid_paused", k_regrid_paused_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_hash_accum_paused", k_hash_accum_paused_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compact_merged", k_compact_merged_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compact_merged_ind", k_compact_merged_ind_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist", k_ss_hist_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist_pair", k_ss_hist_pair_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
@@ -131,6 +132,7 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_regrid_paused_);
     dk(k_hash_accum_paused_);
     dk(k_compact_merged_);
+    dk(k_compact_merged_ind_);
     dk(k_ss_hist_);
     dk(k_ss_hist_pair_);
     dk(k_copy_slots_);
@@ -577,6 +579,98 @@ bool MorayWavefrontGraph::try_compact_merged(
 #endif
 }
 
+bool MorayWavefrontGraph::try_hash_and_compact_paused(
+    [[maybe_unused]] PhotonSoAConstView paused_cv, [[maybe_unused]] std::int32_t chunk_beg,
+    [[maybe_unused]] std::int32_t chunk_len, [[maybe_unused]] std::int32_t hash_mask,
+    [[maybe_unused]] std::int32_t *d_head_ray, [[maybe_unused]] std::int32_t *d_touched_slots,
+    [[maybe_unused]] double *d_sum_photons, [[maybe_unused]] double *d_sum_w_edti,
+    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] std::int32_t *d_counts,
+    [[maybe_unused]] std::int32_t *h_counts_pinned, [[maybe_unused]] std::uint8_t *d_ready_mask,
+    [[maybe_unused]] const std::uint8_t *h_mask_upload,
+    [[maybe_unused]] std::size_t mask_upload_bytes, [[maybe_unused]] std::int32_t ss_count,
+    [[maybe_unused]] PhotonSoAView unready_v, [[maybe_unused]] std::int32_t unready_cap,
+    [[maybe_unused]] PhotonSoAView out_v, [[maybe_unused]] std::int32_t out_offset,
+    [[maybe_unused]] const std::int32_t *d_ss_parent,
+    [[maybe_unused]] const std::uint8_t *d_ss_valid, [[maybe_unused]] bool advance_parent_sid) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (chunk_len <= 0 || !graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  if (!k_hash_accum_paused_ || !k_compact_merged_ind_) {
+    return false;
+  }
+  const bool discrete = !enzo::target::unified_memory_compiled();
+  if (discrete && mask_upload_bytes > 0 && d_ready_mask != nullptr && h_mask_upload != nullptr) {
+    if (!backend_->memcpy_h2d_async(d_ready_mask, h_mask_upload, mask_upload_bytes)) {
+      return false;
+    }
+  }
+  if (discrete && d_counts != nullptr && h_counts_pinned != nullptr) {
+    if (!backend_->memcpy_h2d_async(d_counts, h_counts_pinned, 2u * sizeof(std::int32_t))) {
+      return false;
+    }
+  }
+  const std::uint32_t gx_hash = static_cast<std::uint32_t>((chunk_len + 255) / 256);
+  const std::uint8_t *d_mask_cptr = d_ready_mask;
+  const KernelArg hash_args[] = {
+      KernelArg::from(paused_cv),     KernelArg::from(chunk_beg),
+      KernelArg::from(chunk_len),     KernelArg::from(hash_mask),
+      KernelArg::from(d_head_ray),    KernelArg::from(d_touched_slots),
+      KernelArg::from(d_sum_photons), KernelArg::from(d_sum_w_edti),
+      KernelArg::from(d_sum_w_col),   KernelArg::from(d_counts),
+      KernelArg::from(d_mask_cptr),   KernelArg::from(ss_count),
+      KernelArg::from(unready_v),     KernelArg::from(unready_cap),
+  };
+  if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx_hash, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               hash_args, 14u)) {
+    backend_->sync();
+    return false;
+  }
+  const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+  const std::uint32_t max_cmp_blocks = static_cast<std::uint32_t>(num_sms) * 4u;
+  const std::uint32_t gx_cmp = std::min<std::uint32_t>(gx_hash, max_cmp_blocks);
+  const std::int32_t adv_flag = advance_parent_sid ? 1 : 0;
+  const std::int32_t *d_counts_cptr = d_counts;
+  const KernelArg cmp_args[] = {
+      KernelArg::from(paused_cv),       KernelArg::from(out_v),
+      KernelArg::from(out_offset),      KernelArg::from(d_counts_cptr),
+      KernelArg::from(d_touched_slots), KernelArg::from(d_head_ray),
+      KernelArg::from(d_sum_photons),   KernelArg::from(d_sum_w_edti),
+      KernelArg::from(d_sum_w_col),     KernelArg::from(d_ss_parent),
+      KernelArg::from(d_ss_valid),      KernelArg::from(ss_count),
+      KernelArg::from(adv_flag),
+  };
+  if (!backend_->launch_kernel(k_compact_merged_ind_, Dim3{gx_cmp, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               cmp_args, 13u)) {
+    backend_->sync();
+    return false;
+  }
+  if (discrete && d_counts != nullptr && h_counts_pinned != nullptr) {
+    if (!backend_->memcpy_d2h_async(h_counts_pinned, d_counts, 2u * sizeof(std::int32_t))) {
+      backend_->sync();
+      return false;
+    }
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_hash;
+    ++moray_stats().aux_compact;
+  }
+  return true;
+#endif
+}
+
 bool MorayWavefrontGraph::try_ss_hist([[maybe_unused]] PhotonSoAConstView q_v,
                                       [[maybe_unused]] std::int32_t n_rays,
                                       [[maybe_unused]] std::int32_t n_ss,
@@ -597,8 +691,10 @@ bool MorayWavefrontGraph::try_ss_hist([[maybe_unused]] PhotonSoAConstView q_v,
   }
   const std::size_t hbytes = static_cast<std::size_t>(n_ss) * sizeof(std::int32_t);
   const bool discrete = !enzo::target::unified_memory_compiled();
-  if (discrete && !backend_->memcpy_h2d_async(d_hist, h_hist_pinned, hbytes)) {
-    return false;
+  if (discrete && !backend_->memset_d8_async(d_hist, 0u, hbytes)) {
+    if (!backend_->memcpy_h2d_async(d_hist, h_hist_pinned, hbytes)) {
+      return false;
+    }
   }
   const std::int32_t *d_ssid = q_v.SuperSourceID;
   const std::uint32_t gx = static_cast<std::uint32_t>((n_rays + 255) / 256);
@@ -650,8 +746,10 @@ bool MorayWavefrontGraph::try_ss_hist_pair([[maybe_unused]] PhotonSoAConstView a
   }
   const std::size_t hbytes = static_cast<std::size_t>(2 * n_ss) * sizeof(std::int32_t);
   const bool discrete = !enzo::target::unified_memory_compiled();
-  if (discrete && !backend_->memcpy_h2d_async(d_hist, h_hist_pinned, hbytes)) {
-    return false;
+  if (discrete && !backend_->memset_d8_async(d_hist, 0u, hbytes)) {
+    if (!backend_->memcpy_h2d_async(d_hist, h_hist_pinned, hbytes)) {
+      return false;
+    }
   }
   const std::int32_t *d_act_sid = act_v.SuperSourceID;
   const std::int32_t *d_pau_sid = pau_v.SuperSourceID;

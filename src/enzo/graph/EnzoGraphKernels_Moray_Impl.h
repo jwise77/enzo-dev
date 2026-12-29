@@ -405,6 +405,31 @@ ENZO_GRAPH_GLOBAL void enzo_moray_compact_merged(
   }
 }
 
+// Device-indirect grid-stride compaction reading `n_unique = d_counts[0]` directly on GPU
+// so `enzo_moray_hash_accum_paused` and `enzo_moray_compact_merged_ind` execute back-to-back
+// on one stream with zero intervening host D2H(8) synchronization stall.
+ENZO_MORAY_LAUNCH_BOUNDS(256, 2)
+ENZO_GRAPH_GLOBAL void enzo_moray_compact_merged_ind(
+    PhotonSoAConstView paused_cv, PhotonSoAView out_v, std::int32_t out_offset,
+    ENZO_GRAPH_CPTR(std::int32_t) d_counts, ENZO_GRAPH_CPTR(std::int32_t) d_touched_slots,
+    ENZO_GRAPH_PTR(std::int32_t) d_head_ray, ENZO_GRAPH_PTR(double) d_sum_photons,
+    ENZO_GRAPH_PTR(double) d_sum_w_edti, ENZO_GRAPH_PTR(double) d_sum_w_col,
+    ENZO_GRAPH_CPTR(std::int32_t) d_ss_parent, ENZO_GRAPH_CPTR(std::uint8_t) d_ss_valid,
+    std::int32_t ss_count, std::int32_t adv_flag) {
+  const std::int32_t n_unique = d_counts[0];
+  if (n_unique <= 0) {
+    return;
+  }
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X()) *
+      static_cast<std::int32_t>(ENZO_GRAPH_BDIM_X());
+  for (std::int32_t u = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); u < n_unique; u += stride) {
+    enzo::rt::detail::compact_merged_item(paused_cv, out_v, out_offset, u, d_touched_slots,
+                                          d_head_ray, d_sum_photons, d_sum_w_edti, d_sum_w_col,
+                                          d_ss_parent, d_ss_valid, ss_count, adv_flag);
+  }
+}
+
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist(ENZO_GRAPH_CPTR(std::int32_t) d_ssid,
                                           std::int32_t n_rays, std::int32_t n_ss,

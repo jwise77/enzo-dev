@@ -1049,6 +1049,28 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     const std::int32_t unready_cap =
         (d_mask_ptr != nullptr) ? static_cast<std::int32_t>(ws.unready_tmp_q.capacity) : 0;
 
+    bool ran_fused_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
+      ran_fused_direct = enzo::graph::global_moray_wavefront_graph().try_hash_and_compact_paused(
+          paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned, d_mask_ptr,
+          (pending_mask_bytes > 0) ? ws.h_mask_pinned : nullptr, pending_mask_bytes, ss_cnt,
+          unready_v, unready_cap, d_active_out_q.d_view, cur_out_off, d_ss_view.ParentID,
+          d_ss_view.Valid, /*advance_parent_sid=*/!multi_chunk);
+      if (ran_fused_direct) {
+        pending_mask_bytes = 0;
+      }
+    }
+#endif
+    if (ran_fused_direct) {
+      const std::int32_t n_unique = ws.h_counts_pinned[0];
+      total_unready = ws.h_counts_pinned[1];
+      cur_out_off += n_unique;
+      total_merged += n_unique;
+      continue;
+    }
+
     bool ran_hash_direct = false;
 #if defined(ENZO_GPU_GRAPHS)
     if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
