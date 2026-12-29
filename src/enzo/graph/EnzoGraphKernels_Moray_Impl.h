@@ -479,23 +479,48 @@ ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
     ENZO_GRAPH_CPTR(enzo::rt::detail::RTZeroGridJob) d_jobs,
     ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t n_jobs, std::int32_t total_tiles) {
-  const std::int32_t tile = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
-  if (tile >= total_tiles) {
+  const std::int32_t tile0 = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()) * 4;
+  if (tile0 >= total_tiles) {
     return;
   }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   std::int32_t lo = 0;
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  if ((lid & 31) == 0) {
+    std::int32_t hi = n_jobs;
+    while (lo + 1 < hi) {
+      const std::int32_t mid = lo + ((hi - lo) >> 1);
+      if (d_toffs[mid] <= tile0) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+  }
+  lo = __shfl_sync(0xffffffffu, lo, 0);
+#else
   std::int32_t hi = n_jobs;
   while (lo + 1 < hi) {
     const std::int32_t mid = lo + ((hi - lo) >> 1);
-    if (d_toffs[mid] <= tile) {
+    if (d_toffs[mid] <= tile0) {
       lo = mid;
     } else {
       hi = mid;
     }
   }
-  const std::int32_t local_tile = tile - d_toffs[lo];
-  const std::int32_t v = local_tile * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
-  enzo::rt::detail::rt_zero_vec16_item(d_jobs, lo, v);
+#endif
+  std::int32_t cur_base = d_toffs[lo];
+  std::int32_t next_base = (lo + 1 < n_jobs) ? d_toffs[lo + 1] : total_tiles;
+  const std::int32_t t_end = (tile0 + 4 < total_tiles) ? (tile0 + 4) : total_tiles;
+  for (std::int32_t tile = tile0; tile < t_end; ++tile) {
+    while (tile >= next_base && lo + 1 < n_jobs) {
+      ++lo;
+      cur_base = next_base;
+      next_base = (lo + 1 < n_jobs) ? d_toffs[lo + 1] : total_tiles;
+    }
+    const std::int32_t v = (tile - cur_base) * 256 + lid;
+    enzo::rt::detail::rt_zero_vec16_item(d_jobs, lo, v);
+  }
 }
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
@@ -503,22 +528,48 @@ ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
     ENZO_GRAPH_CPTR(enzo::rt::detail::RTFinalizeSlimDesc) d_descs,
     ENZO_GRAPH_CPTR(std::int32_t) d_toffs, ENZO_GRAPH_PTR(enzo::Real) d_hi_max,
     std::int32_t n_grids, std::int32_t total_tiles) {
-  const std::int32_t tile = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
-  if (tile >= total_tiles) {
+  const std::int32_t tile0 = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()) * 4;
+  if (tile0 >= total_tiles) {
     return;
   }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   std::int32_t lo = 0;
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  if ((lid & 31) == 0) {
+    std::int32_t hi = n_grids;
+    while (lo + 1 < hi) {
+      const std::int32_t mid = lo + ((hi - lo) >> 1);
+      if (d_toffs[mid] <= tile0) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+  }
+  lo = __shfl_sync(0xffffffffu, lo, 0);
+#else
   std::int32_t hi = n_grids;
   while (lo + 1 < hi) {
     const std::int32_t mid = lo + ((hi - lo) >> 1);
-    if (d_toffs[mid] <= tile) {
+    if (d_toffs[mid] <= tile0) {
       lo = mid;
     } else {
       hi = mid;
     }
   }
-  const std::int32_t rem = (tile - d_toffs[lo]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
-  enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+#endif
+  std::int32_t cur_base = d_toffs[lo];
+  std::int32_t next_base = (lo + 1 < n_grids) ? d_toffs[lo + 1] : total_tiles;
+  const std::int32_t t_end = (tile0 + 4 < total_tiles) ? (tile0 + 4) : total_tiles;
+  for (std::int32_t tile = tile0; tile < t_end; ++tile) {
+    while (tile >= next_base && lo + 1 < n_grids) {
+      ++lo;
+      cur_base = next_base;
+      next_base = (lo + 1 < n_grids) ? d_toffs[lo + 1] : total_tiles;
+    }
+    const std::int32_t rem = (tile - cur_base) * 256 + lid;
+    enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+  }
 }
 
 #if defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \

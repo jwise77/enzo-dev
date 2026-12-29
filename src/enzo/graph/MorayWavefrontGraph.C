@@ -847,9 +847,9 @@ bool MorayWavefrontGraph::try_zero_rt_vec16(
       KernelArg::from(n_jobs),
       KernelArg::from(total_tiles),
   };
-  if (!backend_->launch_kernel(k_rt_zero_vec16_,
-                               Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
-                               Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+  const std::uint32_t nblks_zero = static_cast<std::uint32_t>((total_tiles + 3) / 4);
+  if (!backend_->launch_kernel(k_rt_zero_vec16_, Dim3{nblks_zero, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               args, 4u)) {
     return false;
   }
   if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
@@ -897,9 +897,9 @@ bool MorayWavefrontGraph::try_finalize_rt_slim(
       KernelArg::from(n_grids),
       KernelArg::from(total_tiles),
   };
-  if (!backend_->launch_kernel(k_rt_finalize_slim_,
-                               Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
-                               Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+  const std::uint32_t nblks_fin = static_cast<std::uint32_t>((total_tiles + 3) / 4);
+  if (!backend_->launch_kernel(k_rt_finalize_slim_, Dim3{nblks_fin, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               args, 5u)) {
     backend_->sync();
     return false;
   }

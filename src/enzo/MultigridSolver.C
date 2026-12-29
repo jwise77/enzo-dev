@@ -1440,6 +1440,19 @@ int MultigridSolverPersistentDevice(
        heavy threshold so medium-large patches avoid per-depth host launch/sync overhead. */
   const int heavy_cell_threshold =
       (nt > 0 && num_patches >= nt) ? 8388608 : ((num_patches >= 80) ? 2097152 : 524288);
+  bool any_giant_heavy = false;
+  for (int p = 0; p < num_patches; ++p) {
+    const MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
+    if (pd.size[0] > heavy_cell_threshold && pd.fine_bottom > 0) {
+      any_giant_heavy = true;
+      break;
+    }
+  }
+  // When a level already enters the hybrid heavy+light path (e.g. L1 with >8M-cell grids),
+  // promote medium-large stragglers (>512K cells) into the same all-SM tiled heavy batch at
+  // zero extra host launch cost so 1-SM light patches never stall the GPU behind 2-8M-cell grids.
+  const int eff_heavy_threshold =
+      any_giant_heavy ? std::min(heavy_cell_threshold, 524288) : heavy_cell_threshold;
   constexpr int kWorkTile = 256;
 
   thread_local std::vector<int> h_light_patches;
@@ -1451,7 +1464,7 @@ int MultigridSolverPersistentDevice(
   int max_heavy_fine_bottom = 0;
   for (int p = 0; p < num_patches; ++p) {
     MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-    if (pd.size[0] > heavy_cell_threshold && pd.fine_bottom > 0) {
+    if (pd.size[0] > eff_heavy_threshold && pd.fine_bottom > 0) {
       h_heavy_patches.push_back(static_cast<int>(p));
       if (pd.fine_bottom > max_heavy_fine_bottom) {
         max_heavy_fine_bottom = pd.fine_bottom;
