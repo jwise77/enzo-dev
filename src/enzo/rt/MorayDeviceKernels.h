@@ -1512,7 +1512,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
                                   static_cast<enzo::Coord>(rd.dir_vec[2]) * d2;
       const enzo::Coord disc = u_dot_d * u_dot_d - d2_ss + r_merge * r_merge;
       if (disc >= enzo::Coord(0.0)) {
-        const enzo::Coord sqrt_term = enzo::sqrt(disc);
+        const enzo::Coord sqrt_term = RtSqrt(disc);
         PauseRadius = (sqrt_term > u_dot_d) ? (-u_dot_d + sqrt_term) : (-u_dot_d - sqrt_term);
         if (PauseRadius < enzo::Coord(0.0))
           PauseRadius = HugeRayDist();
@@ -1522,25 +1522,26 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
 
   enzo::Real sig0 = enzo::Real(0), sig1 = enzo::Real(0), sig2 = enzo::Real(0);
   enzo::Real min_tau_if = enzo::Real(1.0e30), tau_del = enzo::Real(1.0e30);
+  const RtMathT inv_xsec_init = RtRcp(r_xsec_init);
   if (type == kPhotonHI) {
     sig0 = static_cast<enzo::Real>(static_cast<enzo::Coord>(r_xsec_init) * prm.LengthUnits);
-    min_tau_if = static_cast<enzo::Real>(static_cast<RtMathT>(kMinTauIfront) / r_xsec_init);
-    tau_del = static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) / r_xsec_init);
+    min_tau_if = static_cast<enzo::Real>(static_cast<RtMathT>(kMinTauIfront) * inv_xsec_init);
+    tau_del = static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) * inv_xsec_init);
   } else if (type == kPhotonHeI) {
     sig0 = static_cast<enzo::Real>(FindCrossSectionInline(0, r_energy_init) * prm.LengthUnits);
     sig1 = static_cast<enzo::Real>(static_cast<enzo::Coord>(r_xsec_init) * prm.LengthUnits);
-    tau_del = static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) / r_xsec_init);
+    tau_del = static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) * inv_xsec_init);
   } else if (type == kPhotonHeII) {
     sig0 = static_cast<enzo::Real>(FindCrossSectionInline(0, r_energy_init) * prm.LengthUnits);
     sig1 = static_cast<enzo::Real>(FindCrossSectionInline(1, r_energy_init) * prm.LengthUnits);
     sig2 = static_cast<enzo::Real>(static_cast<enzo::Coord>(r_xsec_init) * prm.LengthUnits);
-    tau_del = static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) / r_xsec_init);
+    tau_del = static_cast<enzo::Real>(static_cast<RtMathT>(kTauDeletePhoton) * inv_xsec_init);
   } else {
     DeviceAtomicWriteInt(&d_counters[kCntErr], 1);
     return;
   }
 
-  const enzo::Coord f1_c = enzo::Coord(1.0) / r_edti_init;
+  const enzo::Coord f1_c = RtRcp(r_edti_init);
   const enzo::Real f1 = static_cast<enzo::Real>(f1_c);
   const enzo::Real ex0 = static_cast<enzo::Real>(f1_c * (r_energy_init - kEnergyThresholds[0]));
 
@@ -1563,7 +1564,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
       flux_floor =
           static_cast<enzo::Real>(static_cast<RtMathT>(prm.dtPhoton) *
                                   static_cast<RtMathT>(prm.RadiativeTransferFluxBackgroundLimit) *
-                                  static_cast<RtMathT>(bg) / static_cast<RtMathT>(sig_type));
+                                  RtDiv(static_cast<RtMathT>(bg), static_cast<RtMathT>(sig_type)));
     }
   }
 
@@ -1655,9 +1656,9 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
         p_iuy = ce.inv_u[1];
         p_iuz = ce.inv_u[2];
       } else {
-        p_iux = (dx_dir != 0) ? (enzo::Coord(1.0) / ux) : enzo::Coord(0.0);
-        p_iuy = (dy_dir != 0) ? (enzo::Coord(1.0) / uy) : enzo::Coord(0.0);
-        p_iuz = (dz_dir != 0) ? (enzo::Coord(1.0) / uz) : enzo::Coord(0.0);
+        p_iux = (dx_dir != 0) ? RtRcp(ux) : enzo::Coord(0.0);
+        p_iuy = (dy_dir != 0) ? RtRcp(uy) : enzo::Coord(0.0);
+        p_iuz = (dz_dir != 0) ? RtRcp(uz) : enzo::Coord(0.0);
       }
       const enzo::Coord p_aux = (dx_dir > 0) ? p_iux : -p_iux;
       const enzo::Coord p_auy = (dy_dir > 0) ? p_iuy : -p_iuy;
@@ -1690,8 +1691,8 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
                     static_cast<RtMathT>(erg_eV) * static_cast<RtMathT>(f1) *
                     static_cast<RtMathT>(ctx.Volume_inv) *
                     static_cast<RtMathT>(prm.RadiationPressureScale) *
-                    static_cast<RtMathT>(cur_v.Energy[ridx]) /
-                    static_cast<RtMathT>(RtSlotToMath(prm.rp_unit_denom)))
+                    static_cast<RtMathT>(cur_v.Energy[ridx]) *
+                    RtRcp(static_cast<RtMathT>(RtSlotToMath(prm.rp_unit_denom))))
               : enzo::Real(0.0);
 
       enzo::Real *const slab = ctx.d_baryon_slab;

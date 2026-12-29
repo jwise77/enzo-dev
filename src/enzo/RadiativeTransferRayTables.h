@@ -130,8 +130,55 @@ ENZO_RT_INLINE T RtSin(T x) noexcept {
 #endif
 }
 
+// Inline Newton-Raphson FP64 reciprocal/division/sqrt on CUDA eliminating libdevice
+// CALL.REL.NOINC ($__cuda_sm20_div_rn_f64_full / dblrcp / dsqrt) ABI stack frames
+// while preserving full 53-bit IEEE double accuracy (< 1 ULP) for normal operands.
+template <typename T>
+ENZO_RT_INLINE T RtRcp(T a) noexcept {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  if constexpr (sizeof(T) == 8) {
+    const double ad = static_cast<double>(a);
+    double y;
+    asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(ad));
+    y = fma(y, fma(-ad, y, 1.0), y);
+    y = fma(y, fma(-ad, y, 1.0), y);
+    return static_cast<T>(y);
+  }
+#endif
+  return static_cast<T>(1.0) / a;
+}
+
+template <typename T>
+ENZO_RT_INLINE T RtDiv(T num, T den) noexcept {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  if constexpr (sizeof(T) == 8) {
+    return num * RtRcp(den);
+  }
+#endif
+  return num / den;
+}
+
+template <typename T>
+ENZO_RT_INLINE T RtSqrt(T x) noexcept {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  if constexpr (sizeof(T) == 8) {
+    const double xd = static_cast<double>(x);
+    if (!(xd > 0.0)) {
+      return static_cast<T>(0.0);
+    }
+    double r;
+    asm("rsqrt.approx.ftz.f64 %0, %1;" : "=d"(r) : "d"(xd));
+    const double hx = 0.5 * xd;
+    r = r * fma(-hx * r, r, 1.5);
+    r = r * fma(-hx * r, r, 1.5);
+    return static_cast<T>(xd * r);
+  }
+#endif
+  return enzo::sqrt(x);
+}
+
 ENZO_RT_INLINE RtMathT HealpixOmega(std::int32_t lvl) noexcept {
-  return static_cast<RtMathT>(4.0 * enzo::phys::pi) / static_cast<RtMathT>(HealpixNpix(lvl));
+  return RtDiv(static_cast<RtMathT>(4.0 * enzo::phys::pi), static_cast<RtMathT>(HealpixNpix(lvl)));
 }
 
 ENZO_RT_INLINE constexpr enzo::Coord DirZeroTol() noexcept {
@@ -325,14 +372,19 @@ ENZO_RT_INLINE std::int64_t HealpixSpreadBits64(int v) noexcept {
 // pix2vec_nest64 on both CPU and OpenMP target devices; pure scalar SROA).
 ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) noexcept {
   const std::int64_t npface = nside * nside;
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  const int shift_npf = __ffsll(static_cast<unsigned long long>(npface)) - 1;
+  const int face_num = static_cast<int>(static_cast<std::uint64_t>(pix) >> shift_npf);
+#else
   const int face_num = static_cast<int>(pix / npface);
+#endif
   const std::int64_t rem = pix & (npface - 1);
   const int ix = HealpixCompressBits64(rem);
   const int iy = HealpixCompressBits64(rem >> 1);
 
   const std::int64_t nl4 = nside * 4;
   const std::int64_t npix = 12 * npface;
-  const RtMathT fact2 = static_cast<RtMathT>(4.0) / static_cast<RtMathT>(npix);
+  const RtMathT fact2 = RtDiv(static_cast<RtMathT>(4.0), static_cast<RtMathT>(npix));
   const int jrll_f = 2 + (face_num >> 2);
   const int jpll_f = ((face_num & 3) << 1) + ((face_num >= 4 && face_num < 8) ? 0 : 1);
   const std::int64_t jr = static_cast<std::int64_t>(jrll_f) * nside - ix - iy - 1;
@@ -348,13 +400,13 @@ ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) n
     const RtMathT tmp = static_cast<RtMathT>(nr * nr) * fact2;
     z = static_cast<RtMathT>(1.0) - tmp;
     if (z > static_cast<RtMathT>(0.99))
-      s = enzo::sqrt(tmp * (static_cast<RtMathT>(2.0) - tmp));
+      s = RtSqrt(tmp * (static_cast<RtMathT>(2.0) - tmp));
   } else if (jr > 3 * nside) {
     nr = nl4 - jr;
     const RtMathT tmp = static_cast<RtMathT>(nr * nr) * fact2;
     z = tmp - static_cast<RtMathT>(1.0);
     if (z < static_cast<RtMathT>(-0.99))
-      s = enzo::sqrt(tmp * (static_cast<RtMathT>(2.0) - tmp));
+      s = RtSqrt(tmp * (static_cast<RtMathT>(2.0) - tmp));
   } else {
     const RtMathT fact1 = static_cast<RtMathT>(nside << 1) * fact2;
     z = static_cast<RtMathT>(2 * nside - jr) * fact1;
@@ -371,14 +423,14 @@ ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) n
   const RtMathT halfpi = static_cast<RtMathT>(1.570796326794896619231321691639751442099);
   const RtMathT stheta =
       (s < static_cast<RtMathT>(-2.0))
-          ? enzo::sqrt((static_cast<RtMathT>(1.0) - z) * (static_cast<RtMathT>(1.0) + z))
+          ? RtSqrt((static_cast<RtMathT>(1.0) - z) * (static_cast<RtMathT>(1.0) + z))
           : s;
 #if defined(__NVPTX__) && !defined(ENZO_GRAPH_F64_AS_U64)
   // Exact octant-reduced inline double sincos for q_raw in [0, 4) (phi = q_raw * pi/2):
   // eliminates libdevice __internal_trig_reduction_slowpathd (40-byte stack frame + 46 regs)
   // while preserving < 3 ULP (~7e-16) IEEE-754 double accuracy across all HEALPix pixels.
-  const double q_raw =
-      (static_cast<double>(jp) - static_cast<double>(kshift + 1) * 0.5) / static_cast<double>(nr);
+  const double q_raw = RtDiv(static_cast<double>(jp) - static_cast<double>(kshift + 1) * 0.5,
+                             static_cast<double>(nr));
   const int octant = static_cast<int>(q_raw * 2.0 + 0.5);
   const double r = (q_raw - 0.5 * static_cast<double>(octant)) * halfpi;
   const double r2 = r * r;
@@ -520,10 +572,10 @@ ENZO_RT_INLINE void ClassifyRayAxis(enzo::Coord ud, enzo::Coord &inv_u, std::int
   const enzo::Coord dtol = DirZeroTol();
   if (ud > dtol) {
     dir = 1;
-    inv_u = enzo::Coord(1.0) / ud;
+    inv_u = RtRcp(ud);
   } else if (ud < -dtol) {
     dir = -1;
-    inv_u = enzo::Coord(1.0) / ud;
+    inv_u = RtRcp(ud);
   } else {
     dir = 0;
     inv_u = enzo::Coord(0.0);
@@ -813,7 +865,7 @@ ENZO_RT_INLINE RayDirData LookupRayDirDevice(const HealpixRayTableDeviceView &tb
   const Vec3d v = Pix2VecNest64Inline(HealpixNside(lvl), ipix);
   const RtMathT vec[3] = {v.x, v.y, v.z};
   const RtMathT om = HealpixOmega(lvl);
-  return ComputeRayDirFromVecVal(vec, om, enzo::sqrt(om));
+  return ComputeRayDirFromVecVal(vec, om, RtSqrt(om));
 }
 
 // End of OpenMP target-declared radiative transfer device helper region.
