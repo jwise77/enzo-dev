@@ -2781,6 +2781,17 @@ iveParticles;
   }
 
   void RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode);
+  // O(1) inline fast-path check: true when kBaryons is strictly device-resident with no
+  // host-valid mirror and no pending lazy-zero masks (so GPU-only read/write passes need
+  // neither legacy pointer adoption nor residency state transitions).
+  bool IsBaryonsStrictlyDeviceResident() const noexcept {
+    return ProcessorNumber == MyProcessorNumber && NumberOfBaryonFields > 0 &&
+           BaryonSlab_ != NULL && BaryonFieldStride_ > 0 && ZeroBaryonFieldMask_ == 0 &&
+           ZeroBaryonFieldHostPendingMask_ == 0 &&
+           DeviceState_.residency(enzo::target::FieldGroupIndex::kBaryons) ==
+               enzo::target::Residency::kDeviceValid &&
+           DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons) != nullptr;
+  }
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
   std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);

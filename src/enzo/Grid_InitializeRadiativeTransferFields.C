@@ -314,12 +314,13 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
       continue;
     }
 
-    if (!g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
-      sl.kind = 2;
-      continue;
+    if (!g->IsBaryonsStrictlyDeviceResident()) {
+      if (!g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+        sl.kind = 2;
+        continue;
+      }
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     }
-
-    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     Real *const d_slab = g->GetDeviceBaryonSlab();
     const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
 

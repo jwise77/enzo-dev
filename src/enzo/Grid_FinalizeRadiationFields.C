@@ -301,7 +301,9 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     if (!rad_present && !want_fuv_bg_only)
       continue;
 
-    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    if (!g->IsBaryonsStrictlyDeviceResident()) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
 
     const bool use_ref = (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
                           std::memcmp(g->FieldType, ref_fl.ft,

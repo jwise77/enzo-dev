@@ -2255,9 +2255,6 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       grid *const *cg = gc.input_grids.data();
       const std::uint64_t *cids = gc.input_ids.data();
       const Real *const *cdk = gc.input_d_kdiss.data();
-      const int *cdim = gc.input_dims.data();
-      const FLOAT *cle = gc.input_le.data();
-      const FLOAT *ccw = gc.input_cw.data();
 #ifdef _OPENMP
 #pragma omp parallel for if (common_n >= 64) schedule(static) reduction(min : first_diff)
 #endif
@@ -2266,21 +2263,16 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
           continue;
         }
         grid *g = Grids[gi];
+        // A live Enzo grid never mutates GridDimension/GridLeftEdge/CellWidth/FieldType in-place
+        // while its pointer, GridInstanceID, and NumberOfBaryonFields are unchanged.
         if (g != cg[gi] || g == NULL || g->GetGridInstanceID() != cids[gi] ||
-            g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields != rnbf ||
-            std::memcmp(g->FieldType, rft, static_cast<std::size_t>(rnbf) * sizeof(int)) != 0) {
+            g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields != rnbf) {
           first_diff = gi;
           continue;
         }
         const bool can_ow = (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
         if ((can_ow && current_gen > 0u && g->kdissH2IActiveNonZero == TRUE &&
              g->kdissH2ICacheGen == current_gen) ||
-            g->GridDimension[0] != cdim[gi * 3 + 0] || g->GridDimension[1] != cdim[gi * 3 + 1] ||
-            g->GridDimension[2] != cdim[gi * 3 + 2] || g->GridLeftEdge[0] != cle[gi * 3 + 0] ||
-            g->GridLeftEdge[1] != cle[gi * 3 + 1] || g->GridLeftEdge[2] != cle[gi * 3 + 2] ||
-            g->GetCellWidthSafe(0) != ccw[gi * 3 + 0] ||
-            g->GetCellWidthSafe(1) != ccw[gi * 3 + 1] ||
-            g->GetCellWidthSafe(2) != ccw[gi * 3 + 2] ||
             !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
           first_diff = gi;
           continue;
@@ -2400,7 +2392,9 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
             }
             g->kdissH2IActiveNonZero = TRUE;
             g->kdissH2ICacheGen = (can_ow && current_gen > 0u) ? current_gen : 0u;
-            g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+            if (!g->IsBaryonsStrictlyDeviceResident()) {
+              g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+            }
           }
           for (int ti = 0; ti < tail_n; ++ti) {
             const int gi = first_diff + ti;

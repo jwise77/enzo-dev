@@ -925,6 +925,15 @@ struct SubgridMarkerDeviceCache {
       }
     }
 
+    struct StagedSmLevel {
+      int level = 0;
+      void *h_slab = nullptr;
+      void *d_slab = nullptr;
+      std::size_t total_bytes = 0;
+    };
+    StagedSmLevel staged[MAX_DEPTH_OF_HIERARCHY];
+    int n_staged = 0;
+
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       const auto &items = by_level[l];
       if (items.empty()) {
@@ -940,14 +949,19 @@ struct SubgridMarkerDeviceCache {
         const PendingSmUpload &it = items[static_cast<std::size_t>(ii)];
         grid *const *const sm = grid_ctx[it.fid].subgrid_marker;
         auto *dst = reinterpret_cast<std::int32_t *>(h_slab + it.byte_off);
+        grid *prev_g = nullptr;
+        std::int32_t prev_fid = -1;
         for (int c = 0; c < it.size; ++c) {
-          dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
+          grid *cur_g = sm[c];
+          if (cur_g != prev_g) {
+            prev_g = cur_g;
+            prev_fid = (cur_g != nullptr) ? static_cast<std::int32_t>(cur_g->GetRTGridFlatID()) : -1;
+          }
+          dst[c] = prev_fid;
         }
       }
       void *d_slab = enzo::device_pool::alloc_device_slab(total_bytes);
-      enzo::device_pool::memcpy_h2d(d_slab, h_slab, total_bytes, l,
-                                    enzo::target::FieldGroupIndex::kRtFields);
-      enzo::device_pool::free_host_slab(h_slab, total_bytes);
+      staged[n_staged++] = StagedSmLevel{l, h_slab, d_slab, total_bytes};
       LevelCache &lc = levels[l];
       lc.slabs.emplace_back(d_slab, total_bytes);
       auto *d_base = static_cast<char *>(d_slab);
@@ -959,6 +973,19 @@ struct SubgridMarkerDeviceCache {
           h_dctx_arr[it.fid].all_self_marker = enzo_rt::kSubgridMarkerHasSlab;
           h_dctx_arr[it.fid].d_subgrid_marker = d_typed;
         }
+      }
+    }
+    if (n_staged > 0) {
+      {
+        enzo::device_pool::ScopedBatchH2D batch_sm;
+        for (int si = 0; si < n_staged; ++si) {
+          enzo::device_pool::memcpy_h2d(staged[si].d_slab, staged[si].h_slab,
+                                        staged[si].total_bytes, staged[si].level,
+                                        enzo::target::FieldGroupIndex::kRtFields);
+        }
+      }
+      for (int si = 0; si < n_staged; ++si) {
+        enzo::device_pool::free_host_slab(staged[si].h_slab, staged[si].total_bytes);
       }
     }
   }
@@ -2224,8 +2251,10 @@ struct MorayTransportPhaseAccess {
         grid_dev_ready[fid] = 1;
         continue;
       }
-      if (!lazy_baryons || grid_ctx[fid].g->GetDeviceState().is_device_valid(
-                               enzo::target::FieldGroupIndex::kBaryons)) {
+      if (grid_ctx[fid].g->IsBaryonsStrictlyDeviceResident()) {
+        grid_dev_ready[fid] = 1;
+      } else if (!lazy_baryons || grid_ctx[fid].g->GetDeviceState().is_device_valid(
+                                      enzo::target::FieldGroupIndex::kBaryons)) {
         grid_ctx[fid].g->RequireOnDevice(enzo::target::kBaryons,
                                          enzo::target::AccessMode::kReadWrite);
         grid_dev_ready[fid] = 1;
