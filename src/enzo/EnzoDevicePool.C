@@ -3115,14 +3115,15 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
   ScopedStagingBuffer stage(pack_bytes);
   std::memcpy(stage.host(), h_descs.data(), descs_bytes);
   std::memcpy(stage.host() + offs_off, h_offs.data(), offs_bytes);
-  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_descs = reinterpret_cast<const ZeroSlabDesc *>(stage.device());
   const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
   if (auto fn = g_batch_zero_launcher.load(std::memory_order_acquire);
-      fn != nullptr && fn(d_descs, d_offs, n_slabs, total_items)) {
+      fn != nullptr &&
+      fn(stage.device(), stage.host(), pack_bytes, d_descs, d_offs, n_slabs, total_items)) {
     return;
   }
+  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
   const int dev = enzo::target::target_device();
   // Binary-search d_offs per global work item to locate its target slab.
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \

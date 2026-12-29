@@ -743,8 +743,27 @@ void launch_pgm1_kernel(const std::vector<Pgm1Desc> &descs,
     return;
   }
   enzo::staging::StagingPack pack;
-  const auto [s_descs, s_toffs] =
-      pack.upload_all(0, enzo::target::FieldGroupIndex::kCount, descs, toffs);
+  const auto s_descs = pack.reserve(descs);
+  const auto s_toffs = pack.reserve(toffs);
+  pack.allocate();
+  pack.copy_in(s_descs, descs);
+  pack.copy_in(s_toffs, toffs);
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_upload_staging_async(pack.device_base(), pack.host_base(),
+                                                   pack.total_bytes())) {
+    if (enzo::sbc::runtime::try_launch_pdf_pgm1_direct(pack.device_ptr(s_descs),
+                                                       pack.device_ptr(s_toffs),
+                                                       static_cast<std::int32_t>(descs.size()),
+                                                       toffs.back())) {
+      return;
+    }
+    enzo::sbc::runtime::sync_direct_stream();
+  } else {
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  }
+#else
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+#endif
   launch_pgm1_kernel_dev(pack.device_ptr(s_descs), pack.device_ptr(s_toffs),
                          static_cast<std::int32_t>(descs.size()), toffs.back());
 }
@@ -777,8 +796,26 @@ void launch_pot_prolong_kernel(const std::vector<PotProlongDesc> &descs,
     return;
   }
   enzo::staging::StagingPack pack;
-  const auto [s_descs, s_toffs] =
-      pack.upload_all(0, enzo::target::FieldGroupIndex::kCount, descs, toffs);
+  const auto s_descs = pack.reserve(descs);
+  const auto s_toffs = pack.reserve(toffs);
+  pack.allocate();
+  pack.copy_in(s_descs, descs);
+  pack.copy_in(s_toffs, toffs);
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_upload_staging_async(pack.device_base(), pack.host_base(),
+                                                   pack.total_bytes())) {
+    if (enzo::sbc::runtime::try_launch_pdf_pot_prolong_direct(
+            pack.device_ptr(s_descs), pack.device_ptr(s_toffs),
+            static_cast<std::int32_t>(descs.size()), toffs.back())) {
+      return;
+    }
+    enzo::sbc::runtime::sync_direct_stream();
+  } else {
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  }
+#else
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+#endif
   launch_pot_prolong_kernel_dev(pack.device_ptr(s_descs), pack.device_ptr(s_toffs),
                                 static_cast<std::int32_t>(descs.size()), toffs.back());
 }
@@ -1979,11 +2016,68 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   static const std::vector<GravOverlapBoxDesc> kEmptyOvl;
   static const std::vector<ComovSubDesc> kEmptyComov;
   enzo::staging::StagingPack main_pack;
-  const auto [s_bd, s_bt, s_bx, s_ov, s_ot, s_cm, s_ct] = main_pack.upload_all(
-      0, enzo::target::FieldGroupIndex::kCount, run_bary ? h_bdeps : kEmptyBary,
-      run_bary ? h_btoffs : kEmptyToffs, run_bary ? non_empty_cover_boxes(h_boxes) : kEmptyBoxes,
-      run_ovl ? h_ovl : kEmptyOvl, run_ovl ? h_otoffs : kEmptyToffs,
-      run_comov ? h_comov : kEmptyComov, run_comov ? h_ctoffs : kEmptyToffs);
+  const auto &v_bd = run_bary ? h_bdeps : kEmptyBary;
+  const auto &v_bt = run_bary ? h_btoffs : kEmptyToffs;
+  const auto &v_bx = run_bary ? non_empty_cover_boxes(h_boxes) : kEmptyBoxes;
+  const auto &v_ov = run_ovl ? h_ovl : kEmptyOvl;
+  const auto &v_ot = run_ovl ? h_otoffs : kEmptyToffs;
+  const auto &v_cm = run_comov ? h_comov : kEmptyComov;
+  const auto &v_ct = run_comov ? h_ctoffs : kEmptyToffs;
+
+  const auto s_bd = main_pack.reserve(v_bd);
+  const auto s_bt = main_pack.reserve(v_bt);
+  const auto s_bx = main_pack.reserve(v_bx);
+  const auto s_ov = main_pack.reserve(v_ov);
+  const auto s_ot = main_pack.reserve(v_ot);
+  const auto s_cm = main_pack.reserve(v_cm);
+  const auto s_ct = main_pack.reserve(v_ct);
+  main_pack.allocate();
+  main_pack.copy_in(s_bd, v_bd);
+  main_pack.copy_in(s_bt, v_bt);
+  main_pack.copy_in(s_bx, v_bx);
+  main_pack.copy_in(s_ov, v_ov);
+  main_pack.copy_in(s_ot, v_ot);
+  main_pack.copy_in(s_cm, v_cm);
+  main_pack.copy_in(s_ct, v_ct);
+
+#if defined(ENZO_GPU_GRAPHS)
+  {
+    const bool no_mpi_pending =
+#ifdef USE_MPI
+        requests.empty() && bary_ex.total_recv == 0 && sib_ex.total_recv == 0;
+#else
+        true;
+#endif
+    if (h_drifts.empty() && no_mpi_pending && (run_bary || run_ovl || run_comov) &&
+        enzo::sbc::runtime::try_upload_staging_async(main_pack.device_base(), main_pack.host_base(),
+                                                     main_pack.total_bytes())) {
+      bool ok = true;
+      if (ok && run_bary) {
+        ok = enzo::sbc::runtime::try_launch_pdf_baryon_dep_direct(
+            main_pack.device_ptr(s_bd), main_pack.device_ptr(s_bt), main_pack.device_ptr(s_bx),
+            static_cast<std::int32_t>(h_bdeps.size()), h_btoffs.back(), /*do_sync=*/false);
+      }
+      if (ok && run_ovl) {
+        ok = enzo::sbc::runtime::try_launch_pdf_overlap_direct(
+            main_pack.device_ptr(s_ov), main_pack.device_ptr(s_ot),
+            static_cast<std::int32_t>(h_ovl.size()), h_otoffs.back(), /*overwrite=*/false,
+            /*do_sync=*/false);
+      }
+      if (ok && run_comov) {
+        ok = enzo::sbc::runtime::try_launch_pdf_comov_sub_direct(
+            main_pack.device_ptr(s_cm), main_pack.device_ptr(s_ct),
+            static_cast<std::int32_t>(h_comov.size()), h_ctoffs.back(), avg_dens,
+            /*do_sync=*/false);
+      }
+      if (ok && enzo::sbc::runtime::sync_direct_stream()) {
+        return true;
+      }
+      enzo::sbc::runtime::sync_direct_stream();
+    }
+  }
+#endif
+
+  main_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   if (run_bary) {
     run_baryon_dep_kernel_device(main_pack.device_ptr(s_bd), main_pack.device_ptr(s_bt),

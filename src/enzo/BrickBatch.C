@@ -611,13 +611,27 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
     blk_pack.allocate();
     blk_pack.copy_in(s_blocks, h_blocks, nblk);
     blk_pack.copy_in(s_toffs, h_toffs);
-    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
     const std::int32_t *d_toffs = blk_pack.device_ptr(s_toffs);
     // Dispatch tiled GPU kernel over flattened `(field, k, j, i)` elements per block.
     if constexpr (Mode == HaloTransferMode::kLocalD2D) {
+#if defined(ENZO_GPU_GRAPHS)
+      if (enzo::sbc::runtime::try_upload_staging_async(blk_pack.device_base(), blk_pack.host_base(),
+                                                       blk_pack.total_bytes())) {
+        if (enzo::sbc::runtime::try_launch_sib_d2d_direct(d_blocks, d_toffs, nblk,
+                                                          h_toffs.back())) {
+          return;
+        }
+        enzo::sbc::runtime::sync_direct_stream();
+      } else {
+        blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      }
+#else
+      blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+#endif
       launch_local_d2d_device(d_blocks, d_toffs, nblk, h_toffs.back());
     } else {
+      blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       // Pack source slabs into `super_buf_ptr` or unpack `super_buf_ptr` into destination slabs.
       Real *sbuf = super_buf_ptr;
       enzo::batch::for_each_tile_offsets_batch<256>(

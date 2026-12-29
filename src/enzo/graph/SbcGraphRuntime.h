@@ -36,6 +36,14 @@ void register_slot_graph_invalidator(void (*fn)() noexcept);
 // Returns the active backend owning `enzo_sbc_blob` (or nullptr if unavailable).
 enzo::graph::GpuGraphBackend *backend_if_ready() noexcept;
 
+// Enqueues an asynchronous H2D staging upload on the direct-launch driver stream.
+// Returns true iff the upload was enqueued asynchronously (caller must either execute
+// a synchronizing direct launch or call `sync_direct_stream()` before using OpenMP/host).
+bool try_upload_staging_async(void *d_dst, const void *h_src, std::size_t bytes);
+
+// Synchronizes the direct-launch driver stream (no-op if backend is inactive).
+bool sync_direct_stream();
+
 // Direct stream-ordered launch of r=2 non-conservative prolongation (+ optional DualEnergy
 // restore) via `GpuGraphBackend::launch_kernel` + `sync()`. Passes `(ov_c1, ov_c2)` directly
 // by value with zero H2D transfer and zero graph instantiation overhead.
@@ -75,8 +83,9 @@ bool try_launch_grav_rad_pres_direct(const enzo::accel::GravRadPresGridDesc *d_r
                                      const std::int32_t *d_rt, std::size_t n_rg,
                                      std::int32_t rt_tiles, bool do_sync = true);
 
-// Direct stream-ordered launch of batched device slab zeroing (+ `sync()`).
-bool try_launch_zero_slabs_batch_direct(const enzo::pdf::ZeroSlabDesc *d_descs,
+// Direct stream-ordered launch of batched device slab zeroing (optional async H2D + `sync()`).
+bool try_launch_zero_slabs_batch_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                        const enzo::pdf::ZeroSlabDesc *d_descs,
                                         const std::size_t *d_offs, std::size_t n_slabs,
                                         std::size_t total_items);
 
@@ -89,20 +98,21 @@ bool try_launch_pdf_pot_prolong_direct(const enzo::pdf::PotProlongDesc *d_descs,
                                        const std::int32_t *d_toffs, std::int32_t n_descs,
                                        std::int32_t total_tiles);
 
-// Direct stream-ordered launch of local GMF overlap copy/accumulate (+ `sync()`).
+// Direct stream-ordered launch of local GMF overlap copy/accumulate (optional `sync()`).
 bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
                                    const std::int32_t *d_ot, std::int32_t n_descs,
-                                   std::int32_t total_tiles, bool overwrite);
+                                   std::int32_t total_tiles, bool overwrite, bool do_sync = true);
 
-// Direct stream-ordered launch of masked baryon density deposition (+ `sync()`).
+// Direct stream-ordered launch of masked baryon density deposition (optional `sync()`).
 bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
                                       const std::int32_t *d_toffs,
                                       const enzo::pdf::SubCoverBox *d_bx, std::int32_t n_descs,
-                                      std::int32_t total_tiles);
+                                      std::int32_t total_tiles, bool do_sync = true);
 
-// Direct stream-ordered launch of comoving mean-density subtraction (+ `sync()`).
+// Direct stream-ordered launch of comoving mean-density subtraction (optional `sync()`).
 bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const std::int32_t *d_ct,
-                                     std::int32_t n_descs, std::int32_t total_tiles, Real avg_dens);
+                                     std::int32_t n_descs, std::int32_t total_tiles, Real avg_dens,
+                                     bool do_sync = true);
 
 // Direct stream-ordered chained launch of UFG restriction + DualEnergy restore (single `sync()`).
 bool try_launch_ufg_proj_direct(const enzo::ufg::ProjPairDesc *d_pairs,
@@ -138,10 +148,20 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
                                       std::int32_t total_tiles, bool override_do_avg,
                                       bool do_avg_override);
 
-// Direct stream-ordered launch of fast-path comoving Hubble expansion (+ `sync()`).
-bool try_launch_comoving_fast_direct(const enzo::pdf::ComovingFastGridDesc *d_descs,
+// Direct stream-ordered launch of fast-path comoving Hubble expansion (optional async H2D + sync).
+bool try_launch_comoving_fast_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                     const enzo::pdf::ComovingFastGridDesc *d_descs,
                                      const std::int32_t *d_toffs, std::size_t ng,
                                      std::int32_t total_tiles, int idual_l, int icr_l);
+
+// Direct stream-ordered launch of full comoving Hubble expansion (with EOS pressure work &
+// optional dense-output slopes; optional async H2D + single `sync()`).
+bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                     const enzo::pdf::ComovingGridDesc *d_descs,
+                                     const std::int32_t *d_toffs, std::size_t ng,
+                                     std::int32_t total_tiles, const enzo::eos::EOSParams &ep,
+                                     Real gterm, bool need_p, int idual_l, int imethod_l,
+                                     int icr_l);
 
 // Direct stream-ordered min-reduction for batched mesh CFL timestep (single `sync()`).
 bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,

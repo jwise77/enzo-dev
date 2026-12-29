@@ -73,6 +73,7 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_d2d_copy_batch{};
   enzo::graph::KernelHandle k_pot_copy_shell{};
   enzo::graph::KernelHandle k_comoving_fast{};
+  enzo::graph::KernelHandle k_comoving_full{};
   enzo::graph::KernelHandle k_cfl_mesh_min{};
   enzo::graph::KernelHandle k_cfl_part_uniform_min{};
   void *d_reduce_buf = nullptr;
@@ -115,6 +116,7 @@ struct SbcRuntimeModule {
       destroy_k(k_d2d_copy_batch);
       destroy_k(k_pot_copy_shell);
       destroy_k(k_comoving_fast);
+      destroy_k(k_comoving_full);
       destroy_k(k_cfl_mesh_min);
       destroy_k(k_cfl_part_uniform_min);
       if (d_reduce_buf != nullptr) {
@@ -225,6 +227,7 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_d2d_copy_batch", k_d2d_copy_batch);
   ok &= backend->get_kernel(mod, "enzo_pot_copy_shell", k_pot_copy_shell);
   ok &= backend->get_kernel(mod, "enzo_comoving_fast", k_comoving_fast);
+  ok &= backend->get_kernel(mod, "enzo_comoving_full", k_comoving_full);
   // Optional CUDA-only atomic-min CFL reduction kernels (fallback cleanly if absent).
   (void)backend->get_kernel(mod, "enzo_cfl_mesh_min", k_cfl_mesh_min);
   (void)backend->get_kernel(mod, "enzo_cfl_part_uniform_min", k_cfl_part_uniform_min);
@@ -263,6 +266,42 @@ enzo::graph::GpuGraphBackend *backend_if_ready() noexcept {
   return m.ready ? m.backend : nullptr;
 #else
   return nullptr;
+#endif
+}
+
+bool try_upload_staging_async(void *d_dst, const void *h_src, std::size_t bytes) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  if (bytes == 0 || d_dst == nullptr || h_src == nullptr || d_dst == h_src) {
+    return true;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  return m.backend->memcpy_h2d_async(d_dst, h_src, bytes);
+#else
+  (void)d_dst;
+  (void)h_src;
+  (void)bytes;
+  return false;
+#endif
+}
+
+bool sync_direct_stream() {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ready || m.backend == nullptr) {
+    return false;
+  }
+  return m.backend->sync();
+#else
+  return false;
 #endif
 }
 
@@ -548,7 +587,8 @@ bool try_launch_grav_rad_pres_direct(const enzo::accel::GravRadPresGridDesc *d_r
 #endif
 }
 
-bool try_launch_zero_slabs_batch_direct(const enzo::pdf::ZeroSlabDesc *d_descs,
+bool try_launch_zero_slabs_batch_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                        const enzo::pdf::ZeroSlabDesc *d_descs,
                                         const std::size_t *d_offs, std::size_t n_slabs,
                                         std::size_t total_items) {
 #if defined(ENZO_GPU_GRAPHS)
@@ -558,6 +598,11 @@ bool try_launch_zero_slabs_batch_direct(const enzo::pdf::ZeroSlabDesc *d_descs,
   auto &m = runtime_mod();
   if (!m.ensure_init() || m.backend == nullptr) {
     return false;
+  }
+  if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
   }
   const std::size_t blocks_64 = (total_items + 255u) / 256u;
   const std::uint32_t gx =
@@ -578,6 +623,9 @@ bool try_launch_zero_slabs_batch_direct(const enzo::pdf::ZeroSlabDesc *d_descs,
   ++g_stats.zero_slabs_direct;
   return true;
 #else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
   (void)d_descs;
   (void)d_offs;
   (void)n_slabs;
@@ -659,7 +707,7 @@ bool try_launch_pdf_pot_prolong_direct(const enzo::pdf::PotProlongDesc *d_descs,
 
 bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
                                    const std::int32_t *d_ot, std::int32_t n_descs,
-                                   std::int32_t total_tiles, bool overwrite) {
+                                   std::int32_t total_tiles, bool overwrite, bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
     return false;
@@ -680,7 +728,7 @@ bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (do_sync && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -691,6 +739,7 @@ bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
   (void)n_descs;
   (void)total_tiles;
   (void)overwrite;
+  (void)do_sync;
   return false;
 #endif
 }
@@ -698,7 +747,7 @@ bool try_launch_pdf_overlap_direct(const enzo::pdf::GravOverlapBoxDesc *d_ov,
 bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
                                       const std::int32_t *d_toffs,
                                       const enzo::pdf::SubCoverBox *d_bx, std::int32_t n_descs,
-                                      std::int32_t total_tiles) {
+                                      std::int32_t total_tiles, bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
     return false;
@@ -719,7 +768,7 @@ bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (do_sync && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -730,13 +779,14 @@ bool try_launch_pdf_baryon_dep_direct(const enzo::pdf::BaryDepDesc *d_bd,
   (void)d_bx;
   (void)n_descs;
   (void)total_tiles;
+  (void)do_sync;
   return false;
 #endif
 }
 
 bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const std::int32_t *d_ct,
                                      std::int32_t n_descs, std::int32_t total_tiles,
-                                     Real avg_dens) {
+                                     Real avg_dens, bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || n_descs <= 0 || total_tiles <= 0) {
     return false;
@@ -757,7 +807,7 @@ bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const 
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
     return false;
   }
-  if (!m.backend->sync()) {
+  if (do_sync && !m.backend->sync()) {
     return false;
   }
   ++g_stats.pdf_direct;
@@ -768,6 +818,7 @@ bool try_launch_pdf_comov_sub_direct(const enzo::pdf::ComovSubDesc *d_cm, const 
   (void)n_descs;
   (void)total_tiles;
   (void)avg_dens;
+  (void)do_sync;
   return false;
 #endif
 }
@@ -1050,7 +1101,8 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
 #endif
 }
 
-bool try_launch_comoving_fast_direct(const enzo::pdf::ComovingFastGridDesc *d_descs,
+bool try_launch_comoving_fast_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                     const enzo::pdf::ComovingFastGridDesc *d_descs,
                                      const std::int32_t *d_toffs, std::size_t ng,
                                      std::int32_t total_tiles, int idual_l, int icr_l) {
 #if defined(ENZO_GPU_GRAPHS)
@@ -1060,6 +1112,11 @@ bool try_launch_comoving_fast_direct(const enzo::pdf::ComovingFastGridDesc *d_de
   auto &m = runtime_mod();
   if (!m.ensure_init() || m.backend == nullptr) {
     return false;
+  }
+  if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
   }
   const std::int32_t ng_i32 = static_cast<std::int32_t>(ng);
   const std::int32_t idual_i32 = static_cast<std::int32_t>(idual_l);
@@ -1083,11 +1140,78 @@ bool try_launch_comoving_fast_direct(const enzo::pdf::ComovingFastGridDesc *d_de
   ++g_stats.comoving_direct;
   return true;
 #else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
   (void)d_descs;
   (void)d_toffs;
   (void)ng;
   (void)total_tiles;
   (void)idual_l;
+  (void)icr_l;
+  return false;
+#endif
+}
+
+bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                     const enzo::pdf::ComovingGridDesc *d_descs,
+                                     const std::int32_t *d_toffs, std::size_t ng,
+                                     std::int32_t total_tiles, const enzo::eos::EOSParams &ep,
+                                     Real gterm, bool need_p, int idual_l, int imethod_l,
+                                     int icr_l) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || ng == 0 || total_tiles <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  if (h2d_bytes > 0 && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t ng_i32 = static_cast<std::int32_t>(ng);
+  const std::int32_t need_p_i32 = need_p ? 1 : 0;
+  const std::int32_t idual_i32 = static_cast<std::int32_t>(idual_l);
+  const std::int32_t imethod_i32 = static_cast<std::int32_t>(imethod_l);
+  const std::int32_t icr_i32 = static_cast<std::int32_t>(icr_l);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(ng_i32),
+      enzo::graph::KernelArg::from(total_tiles),
+      enzo::graph::KernelArg::from(ep),
+      enzo::graph::KernelArg::from(gterm),
+      enzo::graph::KernelArg::from(need_p_i32),
+      enzo::graph::KernelArg::from(idual_i32),
+      enzo::graph::KernelArg::from(imethod_i32),
+      enzo::graph::KernelArg::from(icr_i32),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_comoving_full, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 10u)) {
+    return false;
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.comoving_direct;
+  return true;
+#else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
+  (void)d_descs;
+  (void)d_toffs;
+  (void)ng;
+  (void)total_tiles;
+  (void)ep;
+  (void)gterm;
+  (void)need_p;
+  (void)idual_l;
+  (void)imethod_l;
   (void)icr_l;
   return false;
 #endif
@@ -1246,10 +1370,12 @@ bool try_launch_cfl_part_uniform_min_direct(const Real *vx, const Real *vy, cons
 #if defined(ENZO_GPU_GRAPHS)
 namespace {
 
-bool launch_zero_slabs_erased(const void *d_descs, const std::size_t *d_offs, std::size_t n_slabs,
+bool launch_zero_slabs_erased(void *d_stage, const void *h_stage, std::size_t pack_bytes,
+                              const void *d_descs, const std::size_t *d_offs, std::size_t n_slabs,
                               std::size_t total_items) {
   return try_launch_zero_slabs_batch_direct(
-      static_cast<const enzo::pdf::ZeroSlabDesc *>(d_descs), d_offs, n_slabs, total_items);
+      d_stage, h_stage, pack_bytes, static_cast<const enzo::pdf::ZeroSlabDesc *>(d_descs), d_offs,
+      n_slabs, total_items);
 }
 
 struct RegisterBatchZeroHook {

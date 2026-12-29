@@ -50,222 +50,9 @@ extern "C" void FORTRAN_NAME(expand_terms)(int *rank, int *isize, int *idual, Re
 
 namespace {
 
-struct ComovingGridDesc {
-  Real *d_b;
-  const Real *d_ob;
-  Real *d_s0;
-  Real *d_s1;
-  std::size_t fs;
-  std::size_t ofs;
-  std::size_t ds_str;
-  int ncells;
-  Real coef;
-  Real coef0;
-  Real coef1;
-  Real efac;
-  Real vfac;
-  Real crfac;
-  int rank;
-  int dens, te, ge, v1, v2, v3, cr;
-  int b1, b2, b3;
-  int de, hi, hii, hei, heii, heiii, h2i, h2ii;
-};
-
-// OpenMP target-offloadable host/device kernels for per-cell comoving expansion updates.
-ENZO_BEGIN_DECLARE_TARGET
-
-// Evaluates time-centered SoA field c_new * q(t^{n+1}) + c_old * q(t^n) in code units
-// at cell idx across field strides fs/ofs; returns c_new * v_new when d_ob is null.
-inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size_t fs,
-                                    std::size_t ofs, std::size_t idx, int field, Real c_new,
-                                    Real c_old) noexcept {
-  const Real v_new = d_b[static_cast<std::size_t>(field) * fs + idx];
-  return c_new * v_new + ((d_ob != nullptr)
-                              ? c_old * d_ob[static_cast<std::size_t>(field) * ofs + idx]
-                              : Real(0.0));
-}
-
-// Evaluates EOS pressure in code units from linear combination c_new * d_b + c_old * d_ob.
-inline Real eval_comoving_cell_pressure(const ComovingGridDesc &gd, std::size_t idx,
-                                        const enzo::eos::EOSParams &ep, int idual_l, int icr_l,
-                                        Real c_new, Real c_old) noexcept {
-  const Real *d_b = gd.d_b;
-  const Real *d_ob = gd.d_ob;
-  const std::size_t fs = gd.fs;
-  const std::size_t ofs = gd.ofs;
-  const Real rho_m = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.dens, c_new, c_old);
-  const Real te_m = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.te, c_new, c_old);
-  const Real ge_m = (idual_l == 1)
-                        ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.ge, c_new, c_old)
-                        : Real(0.0);
-  const Real vx_m = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.v1, c_new, c_old);
-  const Real vy_m = (gd.rank > 1)
-                        ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.v2, c_new, c_old)
-                        : Real(0.0);
-  const Real vz_m = (gd.rank > 2)
-                        ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.v3, c_new, c_old)
-                        : Real(0.0);
-  const Real cr_m = (icr_l > 0)
-                        ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.cr, c_new, c_old)
-                        : Real(0.0);
-  Real nd = Real(0.0);
-  Real nh2 = Real(0.0);
-  // Accumulate MultiSpecies > 1 baryon/electron and H2 number densities for variable gamma.
-  if (ep.multi_species > 1 && gd.de >= 0 && gd.hi >= 0 && gd.hii >= 0 && gd.hei >= 0 &&
-      gd.heii >= 0 && gd.heiii >= 0 && gd.h2i >= 0 && gd.h2ii >= 0) {
-    const Real hei = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hei, c_new, c_old);
-    const Real heii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heii, c_new, c_old);
-    const Real heiii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heiii, c_new, c_old);
-    const Real hi = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hi, c_new, c_old);
-    const Real hii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hii, c_new, c_old);
-    const Real de = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.de, c_new, c_old);
-    const Real h2i = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.h2i, c_new, c_old);
-    const Real h2ii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.h2ii, c_new, c_old);
-    nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
-    nh2 = Real(0.5) * (h2i + h2ii);
-  }
-  const bool use_mhd_e =
-      (ep.use_mhd != 0 || ep.hydro_method == static_cast<int>(MHD_RK) || ep.use_mhd_ct != 0);
-  const Real bx_m = (use_mhd_e && gd.b1 >= 0)
-                        ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.b1, c_new, c_old)
-                        : Real(0.0);
-  const Real by_m = (use_mhd_e && gd.b2 >= 0)
-                        ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.b2, c_new, c_old)
-                        : Real(0.0);
-  const Real bz_m = (use_mhd_e && gd.b3 >= 0)
-                        ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.b3, c_new, c_old)
-                        : Real(0.0);
-  enzo::eos::EOSParams ep_g = ep;
-  ep_g.rank = gd.rank;
-  if (ep_g.use_mhd == 0 && ep_g.hydro_method != static_cast<int>(MHD_RK) &&
-      ep_g.hydro_method != static_cast<int>(HD_RK) && ep_g.use_mhd_ct == 0) {
-    ep_g.max_vel_index = (gd.rank > 1) ? gd.rank : 1;
-  }
-  return enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, bx_m, by_m, bz_m,
-                                          cr_m, nd, nh2, ep_g);
-}
-
-// Applies semi-implicit comoving Hubble expansion updates (matching expand_terms METHOD3) to
-// cell idx in code units using coef = dt * adot / a and Pade factors efac, vfac, crfac.
-// Adds non-adiabatic (gamma != 5/3) or Zeus_Hydro pressure work when need_p is true and
-// floors updated total energy at 0.5 * e_cur. Pure scalar kernel (maxLOCAL = 0 friendly).
-inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr, Real *u_arr,
-                                            Real *v_arr, Real *w_arr, std::size_t idx, Real d_now,
-                                            Real d_old, Real p_mid, Real coef, Real efac, Real vfac,
-                                            Real crfac, Real gterm, bool need_p, int idual_l,
-                                            int imethod_l, int icr_l) noexcept {
-  if (idual_l == 1) {
-    ge_arr[idx] *= efac;
-  }
-  if (icr_l > 0) {
-    cr_arr[idx] *= crfac;
-  }
-  if (imethod_l == static_cast<int>(Zeus_Hydro)) {
-    if (icr_l > 0) {
-      e_arr[idx] *= efac;
-    } else {
-      const Real e_cur = e_arr[idx];
-      e_arr[idx] = enzo::max(e_cur - coef * Real(6.0) * p_mid / (d_now + d_old), Real(0.5) * e_cur);
-    }
-  } else {
-    Real e_cur = e_arr[idx] * efac;
-    if (need_p) {
-      e_cur = enzo::max(e_cur - coef * gterm * p_mid / d_now, Real(0.5) * e_cur);
-    }
-    e_arr[idx] = e_cur;
-  }
-  u_arr[idx] *= vfac;
-  if (v_arr != nullptr) {
-    v_arr[idx] *= vfac;
-  }
-  if (w_arr != nullptr) {
-    w_arr[idx] *= vfac;
-  }
-}
-
-// Evaluates midpoint EOS pressure p_mid (when need_p holds) from current and old SoA baryon
-// slabs in ComovingGridDesc gd and applies the comoving expansion update to cell idx.
-// Mutates d_b in place in code units and reads d_ob read-only; safe for GPU offload.
-inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_t idx,
-                                          const enzo::eos::EOSParams &ep, Real gterm, bool need_p,
-                                          int idual_l, int imethod_l, int icr_l) noexcept {
-  // Resolve SoA field base pointers for density, energies, velocities, and optional GE/CR.
-  Real *d_b = gd.d_b;
-  const Real *d_ob = gd.d_ob;
-  const std::size_t fs = gd.fs;
-  const std::size_t ofs = gd.ofs;
-
-  Real *d_arr = d_b + static_cast<std::size_t>(gd.dens) * fs;
-  Real *e_arr = d_b + static_cast<std::size_t>(gd.te) * fs;
-  Real *u_arr = d_b + static_cast<std::size_t>(gd.v1) * fs;
-  Real *v_arr = (gd.rank > 1) ? (d_b + static_cast<std::size_t>(gd.v2) * fs) : nullptr;
-  Real *w_arr = (gd.rank > 2) ? (d_b + static_cast<std::size_t>(gd.v3) * fs) : nullptr;
-  Real *ge_arr = (idual_l == 1) ? (d_b + static_cast<std::size_t>(gd.ge) * fs) : nullptr;
-  Real *cr_arr = (icr_l > 0) ? (d_b + static_cast<std::size_t>(gd.cr) * fs) : nullptr;
-
-  const Real d_now = d_arr[idx];
-  const Real d_old =
-      (d_ob != nullptr) ? d_ob[static_cast<std::size_t>(gd.dens) * ofs + idx] : d_now;
-  const bool update_dense = (gd.d_s0 != nullptr && gd.d_s1 != nullptr && gd.ds_str > 0 &&
-                             d_ob != nullptr && imethod_l != static_cast<int>(Zeus_Hydro));
-  Real p_mid = Real(0.0);
-  Real p_old = Real(0.0);
-  if (need_p) {
-    // Form time-centered primitives (0.5/0.5 weights if old slab exists, else 1.0/0.0).
-    const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
-    const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
-    p_mid = eval_comoving_cell_pressure(gd, idx, ep, idual_l, icr_l, c_new, c_old);
-    if (update_dense) {
-      p_old = eval_comoving_cell_pressure(gd, idx, ep, idual_l, icr_l, Real(0.0), Real(1.0));
-    }
-  }
-
-  apply_comoving_expansion_update(e_arr, ge_arr, cr_arr, u_arr, v_arr, w_arr, idx, d_now, d_old,
-                                  p_mid, gd.coef, gd.efac, gd.vfac, gd.crfac, gterm, need_p,
-                                  idual_l, imethod_l, icr_l);
-
-  // Add endpoint continuous Hubble-drag time derivatives to RK dense-output slopes (S0, S1).
-  if (update_dense) {
-    const std::size_t ds = gd.ds_str;
-    const Real c0 = gd.coef0;
-    const Real c1 = gd.coef1;
-    const Real p_new =
-        need_p ? eval_comoving_cell_pressure(gd, idx, ep, idual_l, icr_l, Real(1.0), Real(0.0))
-               : Real(0.0);
-    const Real e_old = d_ob[static_cast<std::size_t>(gd.te) * ofs + idx];
-    const Real e_new = e_arr[idx];
-    const Real pwork0 = (need_p && d_old > Real(0.0)) ? (c0 * gterm * p_old / d_old) : Real(0.0);
-    const Real pwork1 = (need_p && d_now > Real(0.0)) ? (c1 * gterm * p_new / d_now) : Real(0.0);
-    gd.d_s0[static_cast<std::size_t>(gd.te) * ds + idx] += -Real(2.0) * c0 * e_old - pwork0;
-    gd.d_s1[static_cast<std::size_t>(gd.te) * ds + idx] += -Real(2.0) * c1 * e_new - pwork1;
-    if (idual_l == 1 && gd.ge >= 0) {
-      gd.d_s0[static_cast<std::size_t>(gd.ge) * ds + idx] +=
-          -Real(2.0) * c0 * d_ob[static_cast<std::size_t>(gd.ge) * ofs + idx];
-      gd.d_s1[static_cast<std::size_t>(gd.ge) * ds + idx] += -Real(2.0) * c1 * ge_arr[idx];
-    }
-    if (icr_l > 0 && gd.cr >= 0) {
-      gd.d_s0[static_cast<std::size_t>(gd.cr) * ds + idx] +=
-          -c0 * d_ob[static_cast<std::size_t>(gd.cr) * ofs + idx];
-      gd.d_s1[static_cast<std::size_t>(gd.cr) * ds + idx] += -c1 * cr_arr[idx];
-    }
-    gd.d_s0[static_cast<std::size_t>(gd.v1) * ds + idx] +=
-        -c0 * d_ob[static_cast<std::size_t>(gd.v1) * ofs + idx];
-    gd.d_s1[static_cast<std::size_t>(gd.v1) * ds + idx] += -c1 * u_arr[idx];
-    if (gd.rank > 1 && gd.v2 >= 0) {
-      gd.d_s0[static_cast<std::size_t>(gd.v2) * ds + idx] +=
-          -c0 * d_ob[static_cast<std::size_t>(gd.v2) * ofs + idx];
-      gd.d_s1[static_cast<std::size_t>(gd.v2) * ds + idx] += -c1 * v_arr[idx];
-    }
-    if (gd.rank > 2 && gd.v3 >= 0) {
-      gd.d_s0[static_cast<std::size_t>(gd.v3) * ds + idx] +=
-          -c0 * d_ob[static_cast<std::size_t>(gd.v3) * ofs + idx];
-      gd.d_s1[static_cast<std::size_t>(gd.v3) * ds + idx] += -c1 * w_arr[idx];
-    }
-  }
-}
-
-// End OpenMP target-offloadable comoving expansion kernels.
-ENZO_END_DECLARE_TARGET
+using enzo::pdf::apply_comoving_expansion_cell;
+using enzo::pdf::apply_comoving_expansion_update;
+using enzo::pdf::ComovingGridDesc;
 
 }  // namespace
 
@@ -788,8 +575,8 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     fpack.allocate();
     fpack.copy_in(sf_descs, h_fast);
     fpack.copy_in(sf_toffs, h_toffs);
-    fpack.upload(0, enzo::target::FieldGroupIndex::kCount);
     if (enzo::sbc::runtime::try_launch_comoving_fast_direct(
+            fpack.device_base(), fpack.host_base(), fpack.total_bytes(),
             fpack.device_ptr(sf_descs), fpack.device_ptr(sf_toffs), ng, total_tiles, idual_l,
             icr_l)) {
       return true;
@@ -803,10 +590,22 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   pack.allocate();
   pack.copy_in(s_descs, h_descs);
   pack.copy_in(s_toffs, h_toffs);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_toffs = pack.device_ptr(s_toffs);
+
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_comoving_full_direct(
+          pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, ng,
+          total_tiles, ep, gterm, need_p, idual_l, imethod_l, icr_l)) {
+    for (grid *dg : dense_grids) {
+      dg->MarkDenseOutputSlopesDeviceModified();
+    }
+    return true;
+  }
+#endif
+
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_toffs, ng, total_tiles, [=](std::int32_t seg, std::int32_t local_i32) {

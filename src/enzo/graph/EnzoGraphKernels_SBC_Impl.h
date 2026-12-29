@@ -419,6 +419,30 @@ ENZO_GRAPH_GLOBAL void enzo_comoving_fast(ENZO_GRAPH_CPTR(enzo::pdf::ComovingFas
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_comoving_full(ENZO_GRAPH_CPTR(enzo::pdf::ComovingGridDesc) d_descs,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t ng,
+                                          std::int32_t total_tiles, enzo::eos::EOSParams ep,
+                                          enzo::Real gterm, std::int32_t need_p,
+                                          std::int32_t idual_l, std::int32_t imethod_l,
+                                          std::int32_t icr_l) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t seg = enzo::sbc::graph_detail::find_sub_idx(d_toffs, ng, tile_id);
+  const std::int32_t local =
+      (tile_id - d_toffs[seg]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const enzo::pdf::ComovingGridDesc &gd = d_descs[seg];
+  if (local >= gd.ncells) {
+    return;
+  }
+  enzo::pdf::apply_comoving_expansion_cell(gd, static_cast<std::size_t>(local), ep, gterm,
+                                           need_p != 0, idual_l, imethod_l, icr_l);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
 namespace enzo::cfl::graph_detail {
 
 __device__ inline void atomic_min_positive_real(enzo::Real *d_out, enzo::Real val) noexcept {

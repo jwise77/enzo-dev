@@ -224,7 +224,8 @@ void zero_device_slab(void *d_ptr, std::size_t bytes);
 // Registers an optional direct-driver launcher for `zero_device_slabs_batch`
 // (used by GPU graph runtimes without creating a hard link dependency from
 // `EnzoDevicePool.C` onto offline device blobs in standalone unit tests).
-using BatchZeroLauncherFn = bool (*)(const void *d_descs, const std::size_t *d_offs,
+using BatchZeroLauncherFn = bool (*)(void *d_stage, const void *h_stage, std::size_t pack_bytes,
+                                     const void *d_descs, const std::size_t *d_offs,
                                      std::size_t n_slabs, std::size_t total_items);
 void register_batch_zero_launcher(BatchZeroLauncherFn fn) noexcept;
 
