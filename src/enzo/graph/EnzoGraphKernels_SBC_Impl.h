@@ -33,6 +33,20 @@ namespace enzo::sbc::graph_detail {
 ENZO_HD inline std::int32_t find_sub_idx(const std::int32_t *d_toffs, std::int32_t nb,
                                          std::int32_t tile_id) noexcept {
   std::int32_t lo = 0;
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  if ((static_cast<std::int32_t>(ENZO_GRAPH_LID_X()) & 31) == 0) {
+    std::int32_t hi = nb;
+    while (lo + 1 < hi) {
+      const std::int32_t mid = lo + ((hi - lo) >> 1);
+      if (d_toffs[mid] <= tile_id) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+  }
+  lo = __shfl_sync(0xffffffffu, lo, 0);
+#else
   std::int32_t hi = nb;
   while (lo + 1 < hi) {
     const std::int32_t mid = lo + ((hi - lo) >> 1);
@@ -42,6 +56,7 @@ ENZO_HD inline std::int32_t find_sub_idx(const std::int32_t *d_toffs, std::int32
       hi = mid;
     }
   }
+#endif
   return lo;
 }
 

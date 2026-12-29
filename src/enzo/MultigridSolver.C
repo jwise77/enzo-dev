@@ -1563,7 +1563,10 @@ int MultigridSolverPersistentDevice(
     }
   }
   // Precompute Q15 (2^15 = 32768) slice boundaries splitting heavy norm reductions.
-  const int norm_tpp = (num_heavy <= 4) ? kNormTeams : ((num_heavy <= 16) ? 16 : 8);
+  // Scale norm teams per heavy patch to SM count (up to 64/patch; team_frac[129] holds <=128)
+  // so giant (>33M-cell) patches never starve on 8 teams when medium stragglers join heavy.
+  const int norm_tpp = (num_heavy <= 32) ? std::min(64, std::max(kNormTeams, nt / 2))
+                                         : ((num_heavy <= 64) ? 16 : 8);
   h_ctrl.num_light = num_light;
   h_ctrl.num_light_shell = num_light_shell;
   h_ctrl.num_heavy = num_heavy;

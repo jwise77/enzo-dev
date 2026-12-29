@@ -28,6 +28,10 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "cooling/PhotoelectricHeating.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#include "graph/SbcGraphRuntime.h"
+#endif
 #endif
 
 #include "EnzoGraphDeviceStd.h"
@@ -1936,6 +1940,7 @@ struct DevicePhotonQueue {
   bool host_backed_slab = false;
   void *h_stage_pinned = nullptr;
   std::size_t h_stage_bytes = 0;
+  std::uint64_t h_stage_busy_epoch = 0;
   PhotonSoAView d_view;
 
   struct FieldLayout {
@@ -1990,6 +1995,12 @@ struct DevicePhotonQueue {
   // Grow-only persistent pinned host staging buffer (zero unused device slab
   // allocation and zero per-step cuMemHostRegister/Unregister overhead).
   void *ensure_pinned_host_stage(std::size_t need_bytes) {
+#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
+    if (h_stage_busy_epoch != 0u && h_stage_busy_epoch == enzo::graph::current_sync_epoch()) {
+      enzo::graph::sync_active_backend_if_dirty();
+      h_stage_busy_epoch = 0u;
+    }
+#endif
     if (need_bytes <= h_stage_bytes && h_stage_pinned != nullptr) {
       return h_stage_pinned;
     }
@@ -2042,6 +2053,12 @@ struct DevicePhotonQueue {
 
   // Return the owned host/device slabs to enzo::device_pool and reset queue metadata/views.
   void release() noexcept {
+#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
+    if (h_stage_busy_epoch != 0u && h_stage_busy_epoch == enzo::graph::current_sync_epoch()) {
+      enzo::graph::sync_active_backend_if_dirty();
+      h_stage_busy_epoch = 0u;
+    }
+#endif
     release_device_slab();
     if (h_stage_pinned != nullptr) {
       enzo::device_pool::free_host_slab(h_stage_pinned, h_stage_bytes);
@@ -2091,6 +2108,23 @@ struct DevicePhotonQueue {
     void *h_buf = ensure_pinned_host_stage(pack_l.total_bytes);
     PhotonSoAView hv = BindView(h_buf, pack_l);
     copy_soa_to_view(hv, src, offset, count);
+#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
+    if (enzo::graph::graphs_enabled()) {
+      bool all_async = true;
+#define ENZO_MORAY_ASYNC_H2D_FIELD(Type, Name)                                                    \
+  if (all_async) {                                                                                \
+    all_async =                                                                                   \
+        enzo::sbc::runtime::try_upload_staging_async(d_view.Name, hv.Name, count * sizeof(Type)); \
+  }
+      ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_ASYNC_H2D_FIELD)
+#undef ENZO_MORAY_ASYNC_H2D_FIELD
+      if (all_async) {
+        h_stage_busy_epoch = enzo::graph::current_sync_epoch();
+        return;
+      }
+      enzo::sbc::runtime::sync_direct_stream();
+    }
+#endif
     enzo::device_pool::ScopedBatchH2D batch_h2d;
 #define ENZO_MORAY_H2D_FIELD(Type, Name)                                                 \
   enzo::device_pool::memcpy_h2d(d_view.Name, hv.Name, count * sizeof(Type), 0,           \
