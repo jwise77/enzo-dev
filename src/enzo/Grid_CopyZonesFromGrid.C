@@ -1046,8 +1046,12 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
 
       // Require device kBaryons slabs (flushing to host copy if unavailable) and
       // record a flat CopyZoneBoxDesc plus its cumulative 256-cell tile offset.
-      src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-      dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      if (!src->IsBaryonsStrictlyDeviceResident()) {
+        src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      }
+      if (!dst->IsBaryonsStrictlyDeviceResident()) {
+        dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
       const Real *src_slab = src->GetDeviceBaryonSlab();
       Real *dst_slab = dst->GetDeviceBaryonSlab();
       if (src_slab == nullptr || dst_slab == nullptr) {

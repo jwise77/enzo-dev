@@ -37,11 +37,7 @@ inline constexpr int kMaxGpuSubtreeAxisDim = 64;
 inline constexpr int kMaxGpuSubtreeNodes = 16;
 ENZO_END_DECLARE_TARGET
 
-struct StaticBoxDesc {
-  int lo[3] = {0, 0, 0};
-  int hi[3] = {0, 0, 0};
-};
-
+using StaticBoxDesc = enzo::rh_dev::StaticBoxDesc;
 using FlagGridDesc = enzo::rh_dev::FlagGridDesc;
 
 struct GpuProtoBoxDesc {
@@ -89,10 +85,7 @@ struct HostSplitNode {
   int num_children = 0;
 };
 
-struct GpuFlagForbBoxDesc {
-  int lo[3] = {0, 0, 0};
-  int hi[3] = {0, 0, 0};
-};
+using GpuFlagForbBoxDesc = enzo::rh_dev::GpuFlagForbBoxDesc;
 
 struct GpuFlagHaloCopyDesc {
   std::size_t src_off = 0;

@@ -44,6 +44,59 @@ struct DepSourceGridDescPOD {
   enzo::cic::DepositParams dp;
 };
 
+struct PmffRankGridDescPOD {
+  Real *d_pmff;
+  std::uint32_t *d_bits;
+  enzo::cic::DepositParams dp;
+  int gsize;
+  int nwords;
+  int orig_loc_idx;
+  int valid;
+};
+
+ENZO_HD inline void pmff_dep_rank_item(int i, int lvl_begin, int g_first, int num_store_lvl_grids,
+                                       int deleted_type, const Coord *px, const Coord *py,
+                                       const Coord *pz, const Real *pm, const int *ptype,
+                                       const int *pgidx,
+                                       const PmffRankGridDescPOD *d_descs) noexcept {
+  const int p = lvl_begin + i;
+  if (ptype[p] == deleted_type) {
+    return;
+  }
+  const int rel = pgidx[p] - g_first;
+  if (rel < 0 || rel >= num_store_lvl_grids) {
+    return;
+  }
+  const PmffRankGridDescPOD gd = d_descs[rel];
+  if (!gd.valid || gd.d_pmff == nullptr) {
+    return;
+  }
+  enzo::cic::deposit_particle_nd<true>(px[p], py[p], pz[p], Real(0.0), Real(0.0), Real(0.0), pm[p],
+                                       gd.dp, gd.d_pmff);
+}
+
+ENZO_HD inline void pmff_thresh_bits_item(const PmffRankGridDescPOD *d_descs, std::int32_t *d_any,
+                                          Real thresh4, std::int32_t rel_idx,
+                                          std::int32_t widx_i32) noexcept {
+  const PmffRankGridDescPOD gd = d_descs[rel_idx];
+  const int widx = static_cast<int>(widx_i32);
+  if (gd.valid && widx < gd.nwords) {
+    const int c0 = widx << 5;
+    const int rem = gd.gsize - c0;
+    const int cnt = (rem < 32) ? rem : 32;
+    std::uint32_t mask = 0u;
+    for (int b = 0; b < cnt; ++b) {
+      if (gd.d_pmff[c0 + b] > thresh4) {
+        mask |= (1u << b);
+      }
+    }
+    gd.d_bits[widx] = mask;
+    if (mask != 0u) {
+      d_any[rel_idx] = 1;
+    }
+  }
+}
+
 struct ZeroGmfpDescPOD {
   Real *ptr;
   int n_elems;

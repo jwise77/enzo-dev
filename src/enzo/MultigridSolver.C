@@ -2204,6 +2204,13 @@ int MultigridSolverPersistentDevice(
 
   // Step 6: Run either one persistent cooperative-barrier Schwarz launch or the
   // concurrent multi-launch light + heavy outer Schwarz loop.
+#if defined(ENZO_GPU_GRAPHS)
+  if (!use_persistent_schwarz) {
+    // Drain async direct CUDA stream (including meta_pack.upload and prior PDF kernels)
+    // before launching raw `#pragma omp target ... nowait` heavy/light kernels on stream 0.
+    enzo::graph::sync_active_backend_if_dirty();
+  }
+#endif
   if (num_heavy > 0) {
     launch_heavy_rhs_scale();
   }
@@ -2225,7 +2232,7 @@ int MultigridSolverPersistentDevice(
     launch_mg_persistent_schwarz<kLightTPB>(d_ctrl, n_persist, persist_outer, skip_last_shell,
                                             kLightTPB, dev, Real(1.0), any_wf_patch,
                                             /*do_sync=*/!defer_persist_miss_unconv);
-  } else
+  } else {
     for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
       /* 1) Light patches: 1 team (512 threads) per patch, runs CONCURRENTLY with heavy patches! */
       if (num_light > 0) {
@@ -2283,6 +2290,7 @@ int MultigridSolverPersistentDevice(
         }
       }
     }
+  }
 
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
@@ -2472,6 +2480,10 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     enzo::device_pool::memcpy_h2d(d_descs, h_descs.data(), desc_bytes, 0,
                                   enzo::target::FieldGroupIndex::kCount);
   }
+#if defined(ENZO_GPU_GRAPHS)
+  // Drain async direct CUDA stream before launching raw `#pragma omp target` MG kernels.
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 
   /* Per-depth max interior / full cell count across patches for uniform 2D launch. */
   int max_cells_at_depth[kMaxGpuMGDepth] = {};
