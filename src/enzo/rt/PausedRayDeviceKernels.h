@@ -100,7 +100,10 @@ ENZO_HD inline std::int32_t paused_atomic_load_i32(const std::int32_t *ptr) noex
 }
 
 ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
+    (__CUDA_ARCH__ >= 700)
+  asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(ptr), "d"(val) : "memory");
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicAdd(ptr, val);
 #elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
     (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))

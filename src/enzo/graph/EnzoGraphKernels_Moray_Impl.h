@@ -136,7 +136,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_hi_only_hop(
     if (!direct) {
       std::int32_t base = 0;
       if (lane == 0u) {
-        base = atomicAdd(&d_state->ray_cursor, 32);
+        base = enzo_rt::DeviceAtomicFetchAddInt(&d_state->ray_cursor, 32);
       }
       base = __shfl_sync(0xffffffffu, base, 0);
       if (base >= n_active) {
@@ -183,7 +183,7 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
     if (!direct) {
       std::int32_t base = 0;
       if (lane == 0u) {
-        base = atomicAdd(&d_state->ray_cursor, 32);
+        base = enzo_rt::DeviceAtomicFetchAddInt(&d_state->ray_cursor, 32);
       }
       base = __shfl_sync(0xffffffffu, base, 0);
       if (base >= n_active) {

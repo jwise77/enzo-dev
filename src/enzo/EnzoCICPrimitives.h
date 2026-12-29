@@ -113,7 +113,26 @@ ENZO_HD inline Real scaled_particle_mass(Real raw_mass, const DepositParams &p) 
 template <bool UseAtomic>
 ENZO_HD inline void add_to_mesh(Real *field, int idx, Real val) noexcept {
   if constexpr (UseAtomic) {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+    Real *dst = &field[idx];
+    if constexpr (sizeof(Real) == 4) {
+      const float fv = static_cast<float>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#else
+      asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#endif
+    } else {
+      const double dv = static_cast<double>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
+      asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#else
+      atomicAdd(dst, val);
+#endif
+    }
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
     atomicAdd(&field[idx], val);
 #elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
     (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))

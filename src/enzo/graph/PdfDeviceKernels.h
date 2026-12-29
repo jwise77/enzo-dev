@@ -171,6 +171,24 @@ ENZO_HD inline void pdf_atomic_add(Real *dst, Real val) noexcept {
       }
     }
   }
+#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  if constexpr (sizeof(Real) == 4) {
+    const float fv = static_cast<float>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+    asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#else
+    asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#endif
+  } else {
+    const double dv = static_cast<double>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+    asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
+    asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#else
+    atomicAdd(dst, val);
+#endif
+  }
 #elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicAdd(dst, val);
 #else

@@ -322,6 +322,24 @@ ENZO_MORAY_INLINE void DeviceAtomicAdd(enzo::Real *dst, enzo::Real val) noexcept
       }
     }
   }
+#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  if constexpr (sizeof(enzo::Real) == 4) {
+    const float fv = static_cast<float>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+    asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#else
+    asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#endif
+  } else {
+    const double dv = static_cast<double>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+    asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
+    asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#else
+    atomicAdd(dst, val);
+#endif
+  }
 #elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicAdd(dst, val);
 #else
@@ -336,6 +354,14 @@ ENZO_MORAY_INLINE std::int32_t DeviceAtomicFetchAddInt(std::int32_t *dst,
                                                        std::int32_t delta) noexcept {
 #if defined(ENZO_GRAPH_OPENCL_CPP)
   return atomic_add(reinterpret_cast<volatile global int *>(to_global(dst)), delta);
+#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
+    (__CUDA_ARCH__ >= 700)
+  std::int32_t prev = 0;
+  asm volatile("atom.relaxed.gpu.global.add.s32 %0, [%1], %2;"
+               : "=r"(prev)
+               : "l"(dst), "r"(delta)
+               : "memory");
+  return prev;
 #elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   return atomicAdd(dst, delta);
 #else
@@ -354,6 +380,9 @@ ENZO_MORAY_INLINE std::int32_t DeviceAtomicFetchAddInt(std::int32_t *dst,
 ENZO_MORAY_INLINE void DeviceAtomicWriteInt(std::int32_t *dst, std::int32_t val) noexcept {
 #if defined(ENZO_GRAPH_OPENCL_CPP)
   atomic_xchg(reinterpret_cast<volatile global int *>(to_global(dst)), val);
+#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
+    (__CUDA_ARCH__ >= 700)
+  asm volatile("st.relaxed.gpu.global.s32 [%0], %1;" : : "l"(dst), "r"(val) : "memory");
 #elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   atomicExch(dst, val);
 #else
