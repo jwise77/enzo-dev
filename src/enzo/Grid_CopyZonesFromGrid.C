@@ -1431,7 +1431,9 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
   if (!isShearing) {
     const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod)) &&
+    if (enzo::target::gpu_active() &&
+        (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod) ||
+         OtherGrid->ProcessorNumber == MyProcessorNumber) &&
         (OtherGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL)) {
       const auto xfer_grp = accel_mode ? enzo::target::FieldGroupIndex::kAccel
                                        : enzo::target::FieldGroupIndex::kBaryons;
@@ -1672,34 +1674,103 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
         MHDOtherDim[field][dim] = OtherDim[dim] + ((field == dim) ? 1 : 0);
       }
 
-    if (enzo::target::gpu_active()) {
-      if (OtherGrid->ProcessorNumber == MyProcessorNumber) {
-        OtherGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    bool copied_mhd_gpu = false;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (enzo::target::gpu_active() && OtherGrid->ProcessorNumber == MyProcessorNumber) {
+      OtherGrid->EnsureMHDSlabAdopted();
+      this->EnsureMHDSlabAdopted();
+      OtherGrid->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+      this->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      const Real *d_src_mhd = OtherGrid->GetDeviceMHDSlab();
+      Real *d_dst_mhd = this->GetDeviceMHDSlab();
+      if (d_src_mhd != nullptr && d_dst_mhd != nullptr) {
+        const Real *d_s0 = d_src_mhd + OtherGrid->GetMHDFieldOffset(0);
+        const Real *d_s1 = d_src_mhd + OtherGrid->GetMHDFieldOffset(1);
+        const Real *d_s2 = d_src_mhd + OtherGrid->GetMHDFieldOffset(2);
+        Real *d_d0 = d_dst_mhd + this->GetMHDFieldOffset(0);
+        Real *d_d1 = d_dst_mhd + this->GetMHDFieldOffset(1);
+        Real *d_d2 = d_dst_mhd + this->GetMHDFieldOffset(2);
+        const int n0 = MHDDim[0][0] * MHDDim[0][1] * MHDDim[0][2];
+        const int n1 = MHDDim[1][0] * MHDDim[1][1] * MHDDim[1][2];
+        const int n2 = MHDDim[2][0] * MHDDim[2][1] * MHDDim[2][2];
+        const int ntot = n0 + n1 + n2;
+        if (ntot > 0) {
+          const int md00 = MHDDim[0][0], md01 = MHDDim[0][1];
+          const int md10 = MHDDim[1][0], md11 = MHDDim[1][1];
+          const int md20 = MHDDim[2][0], md21 = MHDDim[2][1];
+          const int dd00 = MagneticDims[0][0], dd01 = MagneticDims[0][1];
+          const int dd10 = MagneticDims[1][0], dd11 = MagneticDims[1][1];
+          const int dd20 = MagneticDims[2][0], dd21 = MagneticDims[2][1];
+          const int sd00 = MHDOtherDim[0][0], sd01 = MHDOtherDim[0][1];
+          const int sd10 = MHDOtherDim[1][0], sd11 = MHDOtherDim[1][1];
+          const int sd20 = MHDOtherDim[2][0], sd21 = MHDOtherDim[2][1];
+          const int st0 = Start[0], st1 = Start[1], st2 = Start[2];
+          const int so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
+          const int dev = enzo::target::target_device();
+          enzo::exec::detail::invoke_pre_omp_offload_hook();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_s0, d_s1, d_s2, d_d0, d_d1, d_d2)
+          for (int idx = 0; idx < ntot; ++idx) {
+            if (idx < n0) {
+              const int k = idx / (md00 * md01);
+              const int rem = idx - k * md00 * md01;
+              const int j = rem / md00;
+              const int i = rem - j * md00;
+              d_d0[(i + st0) + dd00 * ((j + st1) + dd01 * (k + st2))] =
+                  d_s0[(i + so0) + sd00 * ((j + so1) + sd01 * (k + so2))];
+            } else if (idx < n0 + n1) {
+              const int l = idx - n0;
+              const int k = l / (md10 * md11);
+              const int rem = l - k * md10 * md11;
+              const int j = rem / md10;
+              const int i = rem - j * md10;
+              d_d1[(i + st0) + dd10 * ((j + st1) + dd11 * (k + st2))] =
+                  d_s1[(i + so0) + sd10 * ((j + so1) + sd11 * (k + so2))];
+            } else {
+              const int l = idx - n0 - n1;
+              const int k = l / (md20 * md21);
+              const int rem = l - k * md20 * md21;
+              const int j = rem / md20;
+              const int i = rem - j * md20;
+              d_d2[(i + st0) + dd20 * ((j + st1) + dd21 * (k + st2))] =
+                  d_s2[(i + so0) + sd20 * ((j + so1) + sd21 * (k + so2))];
+            }
+          }
+        }
+        copied_mhd_gpu = true;
       }
-      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
     }
+#endif
 
-    for (field = 0; field < 3; field++) {
-      if (MagneticField[field] == NULL)
-        ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
+    if (!copied_mhd_gpu) {
+      if (enzo::target::gpu_active()) {
+        if (OtherGrid->ProcessorNumber == MyProcessorNumber) {
+          OtherGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      }
 
-      for (k = 0; k < MHDDim[field][2]; k++)
-        for (j = 0; j < MHDDim[field][1]; j++)
-          for (i = 0; i < MHDDim[field][0]; i++) {
-            thisindex = ((i + Start[0] + MHDShift[field][0]) +
-                         (j + Start[1] + MHDShift[field][1]) * MagneticDims[field][0] +
-                         (k + Start[2] + MHDShift[field][2]) * MagneticDims[field][1] *
-                             MagneticDims[field][0]);
+      for (field = 0; field < 3; field++) {
+        if (MagneticField[field] == NULL)
+          ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
 
-            otherindex = ((i + StartOther[0] + MHDShift[field][0]) +
-                          (j + StartOther[1] + MHDShift[field][1]) * (MHDOtherDim[field][0]) +
-                          (k + StartOther[2] + MHDShift[field][2]) *
-                              (MHDOtherDim[field][0] * MHDOtherDim[field][1]));
+        for (k = 0; k < MHDDim[field][2]; k++)
+          for (j = 0; j < MHDDim[field][1]; j++)
+            for (i = 0; i < MHDDim[field][0]; i++) {
+              thisindex = ((i + Start[0] + MHDShift[field][0]) +
+                           (j + Start[1] + MHDShift[field][1]) * MagneticDims[field][0] +
+                           (k + Start[2] + MHDShift[field][2]) * MagneticDims[field][1] *
+                               MagneticDims[field][0]);
 
-            //MagneticField[field][thisindex] = ((dccCounter < 0 )? 0 : OtherGrid->MagneticField[field][otherindex]);
-            MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
-          }  //i
-    }  //field
+              otherindex = ((i + StartOther[0] + MHDShift[field][0]) +
+                            (j + StartOther[1] + MHDShift[field][1]) * (MHDOtherDim[field][0]) +
+                            (k + StartOther[2] + MHDShift[field][2]) *
+                                (MHDOtherDim[field][0] * MHDOtherDim[field][1]));
+
+              MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
+            }  //i
+      }  //field
+    }
 
     /* Clean up if we have transfered data. */
   }  //UseMHDCT

@@ -1120,6 +1120,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     FindSubgridsSubtreeDevice.C
     Grid_AddOverlappingParticleMassField.C
     Grid_AddToBoundaryFluxes.C
+    Grid_CenterMagneticField.C
     Grid_CheckForExternalReflections.C
     Grid_ComovingExpansionTerms.C
     Grid_ComovingGravitySourceTerm.C
