@@ -2793,6 +2793,13 @@ iveParticles;
                enzo::target::Residency::kDeviceValid &&
            DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons) != nullptr;
   }
+  // True when field group `idx` currently holds a valid mirror on the GPU device.
+  bool IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex idx) const noexcept {
+    const auto r = DeviceState_.residency(idx);
+    return (r == enzo::target::Residency::kDeviceValid ||
+            r == enzo::target::Residency::kBothValid) &&
+           DeviceState_.device_ptr(idx) != nullptr;
+  }
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
   std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);

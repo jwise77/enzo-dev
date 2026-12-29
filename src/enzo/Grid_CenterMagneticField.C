@@ -105,7 +105,12 @@ int center_magnetic_field_impl(grid *g, int *Start, int *End, bool ghost_only,
   }
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (enzo::target::gpu_active() && B1Num >= 0 && B2Num >= 0 && B3Num >= 0) {
+  // Stay on host during host-only grid initialization (e.g., *InitializeGrid or unit tests
+  // that call CenterMagneticField before writing remaining host BaryonFields); run on GPU
+  // whenever either kMhdCt or kBaryons already has a valid device mirror.
+  const bool gpu_res = g->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+                       g->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons);
+  if (enzo::target::gpu_active() && gpu_res && B1Num >= 0 && B2Num >= 0 && B3Num >= 0) {
     g->EnsureMHDSlabAdopted();
     g->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);

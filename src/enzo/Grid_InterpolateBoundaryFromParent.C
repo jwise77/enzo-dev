@@ -4046,10 +4046,17 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       return SUCCESS;
     }
 
-    /* Fast Path 1: GPU direct parent-boundary prolongation (non-MHD_CT or local 3D MHD_CT). */
+    /* Fast Path 1: GPU direct parent-boundary prolongation (non-MHD_CT or local 3D MHD_CT
+     * once either parent or child already resides on device). */
+    const bool mhd_ct_gpu_res =
+        ParentGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        ParentGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
     const bool mhd_ct_gpu_ok =
         !accel_mode && enzo::hydro::is_mhd_ct(HydroMethod) && GridRank == 3 &&
-        ParentGrid->ProcessorNumber == MyProcessorNumber && direct_recv_buf == NULL;
+        ParentGrid->ProcessorNumber == MyProcessorNumber && direct_recv_buf == NULL &&
+        mhd_ct_gpu_res;
     if ((ParentGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL) &&
         check_subgrid_gpu_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag,
                                    mhd_ct_gpu_ok)) {

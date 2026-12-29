@@ -1431,9 +1431,14 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
   if (!isShearing) {
     const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
+    const bool mhd_ct_gpu_res =
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
     if (enzo::target::gpu_active() &&
         (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod) ||
-         OtherGrid->ProcessorNumber == MyProcessorNumber) &&
+         (OtherGrid->ProcessorNumber == MyProcessorNumber && mhd_ct_gpu_res)) &&
         (OtherGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL)) {
       const auto xfer_grp = accel_mode ? enzo::target::FieldGroupIndex::kAccel
                                        : enzo::target::FieldGroupIndex::kBaryons;
@@ -1676,7 +1681,13 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
     bool copied_mhd_gpu = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-    if (enzo::target::gpu_active() && OtherGrid->ProcessorNumber == MyProcessorNumber) {
+    const bool mhd_ct_copy_gpu_res =
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
+    if (enzo::target::gpu_active() && OtherGrid->ProcessorNumber == MyProcessorNumber &&
+        mhd_ct_copy_gpu_res) {
       OtherGrid->EnsureMHDSlabAdopted();
       this->EnsureMHDSlabAdopted();
       OtherGrid->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
