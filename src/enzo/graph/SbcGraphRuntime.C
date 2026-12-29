@@ -1927,7 +1927,7 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
                                          const enzo::part_dev::StarCandidateBatchGridPOD *d_grids,
                                          const enzo::part_dev::SubgridBoxPOD *d_subs,
                                          std::uint8_t *d_flags, std::uint8_t *h_flags_out,
-                                         std::size_t n_flags) {
+                                         std::size_t n_flags, bool zero_flags_async) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || d_tiles == nullptr || ntiles == 0 || d_grids == nullptr ||
       d_subs == nullptr || d_flags == nullptr || h_flags_out == nullptr || n_flags == 0) {
@@ -1939,6 +1939,12 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
   }
   if (h2d_bytes > 0 && d_pack != nullptr && h_pack != nullptr && d_pack != h_pack) {
     if (!m.backend->memcpy_h2d_async(d_pack, h_pack, h2d_bytes)) {
+      return false;
+    }
+  }
+  if (zero_flags_async) {
+    if (!m.backend->memset_d8_async(d_flags, 0u, n_flags)) {
+      m.backend->sync();
       return false;
     }
   }
@@ -1977,6 +1983,7 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
   (void)d_flags;
   (void)h_flags_out;
   (void)n_flags;
+  (void)zero_flags_async;
   return false;
 #endif
 }
