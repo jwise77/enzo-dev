@@ -209,6 +209,59 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
   }
 }
 
+bool LaunchGatherSpecialStarStatesAsync(const int *h_slots, int num_slots, int ndim, int nattr,
+                                        const Coord *d_px, const Coord *d_py, const Coord *d_pz,
+                                        const Real *d_vx, const Real *d_vy, const Real *d_vz,
+                                        const Real *d_mass, const Real *d_a0, const Real *d_a1,
+                                        const Real *d_a2, void *d_stage, void *h_stage,
+                                        std::size_t idx_aligned) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(ENZO_GPU_GRAPHS)
+  if (h_slots == nullptr || d_stage == nullptr || h_stage == nullptr || num_slots <= 0 ||
+      !enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
+    return false;
+  }
+  const int na = (nattr < 3) ? nattr : 3;
+  const std::size_t idx_bytes = static_cast<std::size_t>(num_slots) * sizeof(int);
+  const std::size_t out_bytes = static_cast<std::size_t>(num_slots) * sizeof(SpecialStarStatePOD);
+  auto *h_s = reinterpret_cast<int *>(h_stage);
+  auto *d_s = reinterpret_cast<int *>(d_stage);
+  auto *h_o = reinterpret_cast<SpecialStarStatePOD *>(static_cast<char *>(h_stage) + idx_aligned);
+  auto *d_o = reinterpret_cast<SpecialStarStatePOD *>(static_cast<char *>(d_stage) + idx_aligned);
+  std::memcpy(h_s, h_slots, idx_bytes);
+  const Coord *px = (ndim > 0) ? d_px : nullptr;
+  const Coord *py = (ndim > 1) ? d_py : nullptr;
+  const Coord *pz = (ndim > 2) ? d_pz : nullptr;
+  const Real *vx = (ndim > 0) ? d_vx : nullptr;
+  const Real *vy = (ndim > 1) ? d_vy : nullptr;
+  const Real *vz = (ndim > 2) ? d_vz : nullptr;
+  const Real *a0 = (na > 0) ? d_a0 : nullptr;
+  const Real *a1 = (na > 1) ? d_a1 : nullptr;
+  const Real *a2 = (na > 2) ? d_a2 : nullptr;
+  return enzo::sbc::runtime::try_launch_star_gather_states_direct(
+      d_s, h_s, idx_bytes, num_slots, nattr, px, py, pz, vx, vy, vz, d_mass, a0, a1, a2, d_o, h_o,
+      out_bytes, /*do_sync=*/false);
+#else
+  (void)h_slots;
+  (void)num_slots;
+  (void)ndim;
+  (void)nattr;
+  (void)d_px;
+  (void)d_py;
+  (void)d_pz;
+  (void)d_vx;
+  (void)d_vy;
+  (void)d_vz;
+  (void)d_mass;
+  (void)d_a0;
+  (void)d_a1;
+  (void)d_a2;
+  (void)d_stage;
+  (void)h_stage;
+  (void)idx_aligned;
+  return false;
+#endif
+}
+
 namespace {
 
 // Copies retained post-prefix slices from d_src into scratch buffer d_tmp using range offsets

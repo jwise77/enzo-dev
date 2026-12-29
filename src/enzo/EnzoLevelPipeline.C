@@ -46,6 +46,7 @@
 #include "cooling/RateCoolTypes.h"
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarTable.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/PpmLevelGraphCache.h"
 
@@ -1475,6 +1476,13 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
 
   if (!enzo::target::gpu_active()) {
     return SUCCESS;
+  }
+
+  // Enqueue async special-star SoA gather BEFORE EnzoBatchPreFilterPop3Cluster's
+  // stream sync so StarParticleFinalize consumes the updated star kinematics with
+  // zero extra stream synchronization whenever no new stars are formed.
+  if (StarParticleCreation || StarParticleFeedback) {
+    enzo::particles::RankStarTable::instance().prefetch_local_kinematics_async(level);
   }
 
   EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, state_out.skip_star_handler);

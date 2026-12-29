@@ -140,6 +140,13 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
                                    const Real *d_vz, const Real *d_mass, const Real *d_a0,
                                    const Real *d_a1, const Real *d_a2, SpecialStarStatePOD *h_out);
 
+bool LaunchGatherSpecialStarStatesAsync(const int *h_slots, int num_slots, int ndim, int nattr,
+                                        const Coord *d_px, const Coord *d_py, const Coord *d_pz,
+                                        const Real *d_vx, const Real *d_vy, const Real *d_vz,
+                                        const Real *d_mass, const Real *d_a0, const Real *d_a1,
+                                        const Real *d_a2, void *d_stage, void *h_stage,
+                                        std::size_t idx_aligned);
+
 void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, int new_suffix_count,
                                   int ndim, int nattr, const DeviceSpliceGridRangePOD *h_ranges,
                                   int num_ranges, const DeviceAppendRecordPOD *h_ordered_appends,
@@ -264,6 +271,7 @@ class RankParticleStore {
   bool read_special_star_state(int slot, Coord pos_out[3], Real vel_out[3], Real &mass_out,
                                Real attrs_out[3], int &num_attrs_out);
   void read_special_star_states_batch(const int *slots, int count, SpecialStarStatePOD *out);
+  void prefetch_special_star_states_async(const int *slots, int count);
   bool mirror_update_special(PINT identifier, grid *hint_grid, const Coord pos[3],
                              const Real vel[3], Real code_mass, int ptype, const Real attrs[3]);
   void flush_pending_device_mirrors();

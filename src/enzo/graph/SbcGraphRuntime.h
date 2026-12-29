@@ -238,7 +238,7 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
                                          std::uint8_t *d_flags, std::uint8_t *h_flags_out,
                                          std::size_t n_flags);
 
-// Direct stream-ordered special star SoA gather (async H2D + launch + async D2H + single sync).
+// Direct stream-ordered special star SoA gather (async H2D + launch + async D2H, optional sync).
 bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots_src,
                                           std::size_t idx_bytes, int num_slots, int nattr,
                                           const Coord *px, const Coord *py, const Coord *pz,
@@ -246,7 +246,7 @@ bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots
                                           const Real *d_mass, const Real *a0, const Real *a1,
                                           const Real *a2, enzo::part_dev::SpecialStarStatePOD *d_out,
                                           enzo::part_dev::SpecialStarStatePOD *h_out_stage,
-                                          std::size_t out_bytes);
+                                          std::size_t out_bytes, bool do_sync = true);
 
 // Direct stream-ordered RH old-to-new baryon zone copy (async H2D + launch + single sync).
 bool try_launch_rh_copy_zones_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,

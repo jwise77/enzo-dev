@@ -1120,6 +1120,49 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
 //           clear NewStarScanDirty, and rebuild CSR offsets only if record count changed.
 //
 // Rank-local (no MPI collectives). Returns FAIL only if restart or enrollment fails.
+void RankStarTable::prefetch_local_kinematics_async(int min_level) {
+  if (!initial_discovery_done_ || records_.empty() || !enzo::target::gpu_active() ||
+      enzo::target::unified_memory_compiled()) {
+    return;
+  }
+  auto &store = RankParticleStore::instance();
+  if (!store.is_initialized() || store.grid_layout_epoch() != last_grid_layout_epoch_) {
+    return;
+  }
+  const int ml = std::max(0, min_level);
+  std::uint64_t cur_lvl_epoch[MAX_DEPTH_OF_HIERARCHY] = {};
+  for (int l = ml; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    cur_lvl_epoch[l] = store.level_kinematics_epoch(l);
+  }
+  static thread_local std::vector<int> batch_slots;
+  batch_slots.clear();
+  for (int ri = 0; ri < static_cast<int>(records_.size()); ++ri) {
+    const StarRecordPOD &rec = records_[static_cast<std::size_t>(ri)];
+    if (rec.level < ml) {
+      continue;
+    }
+    grid *cg = local_grid(rec.local_grid_idx);
+    if (cg == nullptr || rec.type == 0 || rec.type == kDeletedParticleType) {
+      continue;
+    }
+    const bool need_sync = (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
+                           (cur_lvl_epoch[rec.level] == 0u) ||
+                           (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+                           (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+    if (!need_sync) {
+      continue;
+    }
+    const int slot = store.find_special_slot(rec.id);
+    if (slot >= 0) {
+      batch_slots.push_back(slot);
+    }
+  }
+  if (!batch_slots.empty()) {
+    store.prefetch_special_star_states_async(batch_slots.data(),
+                                             static_cast<int>(batch_slots.size()));
+  }
+}
+
 int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level) {
   if (!initial_discovery_done_) {
     initial_discovery_done_ = true;

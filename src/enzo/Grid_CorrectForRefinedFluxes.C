@@ -416,7 +416,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     int hit_slot = -1;
     for (int k = 0; k < active_slots; ++k) {
       const UfgFluxLevelCache &cand = g_ufg_cache[k];
-      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+      if (cand.valid && cand.dev == dev && cand.level == level && cand.cache_gen == cur_cache_gen &&
           cand.pair_parents.size() == npairs && cand.parents.size() == nparents &&
           cand.ref_rank == ref_rank && cand.ref_nbf == ref_nbf &&
           cand.hydro_method == HydroMethod && cand.rad_cool == RadiativeCooling &&
@@ -2446,9 +2446,11 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     return true;
   }
 
-  std::vector<UfgPairEntry> pairs;
+  static thread_local std::vector<UfgPairEntry> pairs;
+  static thread_local std::vector<grid *> touched_parents;
+  pairs.clear();
+  touched_parents.clear();
   pairs.reserve(static_cast<std::size_t>(nloc_flux) * 4u);
-  std::vector<grid *> touched_parents;
   touched_parents.reserve(static_cast<std::size_t>(nloc_flux));
 
   int ref_rank = -1;
@@ -2479,13 +2481,10 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
         return false;
       }
     } else {
-      if (parent->GridRank != ref_rank || parent->NumberOfBaryonFields != ref_nbf) {
+      if (parent->GridRank != ref_rank || parent->NumberOfBaryonFields != ref_nbf ||
+          std::memcmp(parent->FieldType, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int)) !=
+              0) {
         return false;
-      }
-      for (int f = 0; f < ref_nbf; ++f) {
-        if (parent->FieldType[f] != ref_ft[f]) {
-          return false;
-        }
       }
     }
 
@@ -2573,9 +2572,10 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   }
 
   // Step 3: Execute batched GPU boundary-flux replacement and wave-ordered cell refluxing.
+  const int ufg_level = touched_parents.empty() ? 0 : touched_parents[0]->GetLevel();
   return execute_ufg_flux_pairs_device(pairs, touched_parents, ref_rank, ref_nbf, ref_ft, DensNum,
                                        GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num,
-                                       MetaData, 0);
+                                       MetaData, ufg_level);
 }
 
 // Purpose & pipeline role:

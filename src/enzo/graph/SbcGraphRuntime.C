@@ -1914,7 +1914,7 @@ bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots
                                           const Real *d_mass, const Real *a0, const Real *a1,
                                           const Real *a2, enzo::part_dev::SpecialStarStatePOD *d_out,
                                           enzo::part_dev::SpecialStarStatePOD *h_out_stage,
-                                          std::size_t out_bytes) {
+                                          std::size_t out_bytes, bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || d_slots_dst == nullptr || h_slots_src == nullptr ||
       d_out == nullptr || h_out_stage == nullptr || num_slots <= 0) {
@@ -1952,8 +1952,10 @@ bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots
       return false;
     }
   }
-  if (!m.backend->sync()) {
-    return false;
+  if (do_sync) {
+    if (!m.backend->sync()) {
+      return false;
+    }
   }
   ++g_stats.star_gth_direct;
   return true;
@@ -1963,6 +1965,7 @@ bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots
   (void)idx_bytes;
   (void)num_slots;
   (void)nattr;
+  (void)do_sync;
   (void)px;
   (void)py;
   (void)pz;
