@@ -1617,13 +1617,22 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
         d_grid_touched[cur_fid] = 1;
       }
 
-      const RayDirData rd_inv = LookupRayDirDevice(prm.ray_table, r_lvl_u, cur_v.ipix[ridx]);
-      const enzo::Coord p_iux = rd_inv.inv_u[0];
-      const enzo::Coord p_iuy = rd_inv.inv_u[1];
-      const enzo::Coord p_iuz = rd_inv.inv_u[2];
-      const enzo::Coord p_aux = rd_inv.abs_inv_u[0];
-      const enzo::Coord p_auy = rd_inv.abs_inv_u[1];
-      const enzo::Coord p_auz = rd_inv.abs_inv_u[2];
+      enzo::Coord p_iux, p_iuy, p_iuz;
+      if (r_lvl_u >= 0 && r_lvl_u <= kMaxCachedHealpixLevel && prm.ray_table.entries != nullptr) {
+        const CachedRayDir &ce =
+            prm.ray_table.entries[prm.ray_table.level_offset[r_lvl_u] +
+                                  static_cast<std::size_t>(cur_v.ipix[ridx])];
+        p_iux = ce.inv_u[0];
+        p_iuy = ce.inv_u[1];
+        p_iuz = ce.inv_u[2];
+      } else {
+        p_iux = (dx_dir != 0) ? (enzo::Coord(1.0) / ux) : enzo::Coord(0.0);
+        p_iuy = (dy_dir != 0) ? (enzo::Coord(1.0) / uy) : enzo::Coord(0.0);
+        p_iuz = (dz_dir != 0) ? (enzo::Coord(1.0) / uz) : enzo::Coord(0.0);
+      }
+      const enzo::Coord p_aux = (dx_dir > 0) ? p_iux : -p_iux;
+      const enzo::Coord p_auy = (dy_dir > 0) ? p_iuy : -p_iuy;
+      const enzo::Coord p_auz = (dz_dir > 0) ? p_iuz : -p_iuz;
       DeviceDDAState dda = DeviceInitDDAStateVal(ctx, loc, dx_dir, dy_dir, dz_dir, p_iux, p_iuy,
                                                  p_iuz, p_aux, p_auy, p_auz, s0, s1, s2, r_rad);
       dda.g0 -= ctx.GridStartIndex[0];
