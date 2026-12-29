@@ -3092,6 +3092,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
       c.release();
       c.d_slab = enzo::device_pool::alloc_device_slab(tot_bytes);
       c.h_flags_pinned = enzo::device_pool::alloc_host_slab(h_fl_bytes);
+      if (c.h_flags_pinned != nullptr) {
+        enzo::device_pool::pin_host_slab(c.h_flags_pinned);
+      }
       if (c.d_slab != nullptr && c.h_flags_pinned != nullptr) {
         c.slab_bytes = tot_bytes;
         c.h_flags_bytes = h_fl_bytes;

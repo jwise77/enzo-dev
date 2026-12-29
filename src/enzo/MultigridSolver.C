@@ -1364,10 +1364,13 @@ int MultigridSolverPersistentDevice(
      and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
   constexpr int kShellTile = 256;
   thread_local std::vector<enzo::grav::PotShellTile> h_shell_tiles;
+  thread_local std::vector<int> h_dest_to_patch;
   h_shell_tiles.clear();
+  h_dest_to_patch.clear();
   bool all_pot_dests_matched = true;
   if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
       h_pot_overlaps != nullptr && max_pot_shell > 0) {
+    h_dest_to_patch.assign(static_cast<std::size_t>(num_pot_dests), -1);
     thread_local std::vector<std::pair<const Real *, int>> sol_to_patch;
     const bool use_linear_match = (num_patches <= 32);
     if (!use_linear_match) {
@@ -1404,6 +1407,7 @@ int MultigridSolverPersistentDevice(
           }
         }
         if (matched_p >= 0) {
+          h_dest_to_patch[static_cast<std::size_t>(d)] = matched_p;
           MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(matched_p)];
           pd.has_shell_overlap = 1;
           if (pd.pot_dest_idx >= 0) {
@@ -1651,6 +1655,11 @@ int MultigridSolverPersistentDevice(
     h_shell_tiles.clear();
   }
   const auto sl_psht = meta_pack.reserve(h_shell_tiles);
+  const bool need_dest_to_patch =
+      (num_heavy > 0 && has_pot_shell_pre && between_iters_cb == nullptr &&
+       h_patch_has_overlap == nullptr && all_pot_dests_matched && !h_dest_to_patch.empty());
+  const auto sl_d2p = meta_pack.reserve<int>(
+      need_dest_to_patch ? h_dest_to_patch.size() : static_cast<std::size_t>(0));
   const auto sl_hrhs_tiles = meta_pack.reserve(h_heavy_rhs_tiles);
   std::vector<enzo::staging::Slice<MGWorkTile>> sl_relax_tiles(
       static_cast<std::size_t>(max_heavy_fine_bottom));
@@ -1719,6 +1728,7 @@ int MultigridSolverPersistentDevice(
   PotDestDesc *d_pot_dests = meta_dev_ptr(sl_pdest);
   PotOverlapDesc *d_pot_overlaps = meta_dev_ptr(sl_pov);
   PotShellTile *d_shell_tiles = meta_dev_ptr(sl_psht);
+  int *d_dest_to_patch = meta_dev_ptr(sl_d2p);
   MGWorkTile *d_heavy_rhs_tiles = meta_dev_ptr(sl_hrhs_tiles);
 
   meta_pack.copy_in(sl_light, h_light_patches);
@@ -1735,6 +1745,9 @@ int MultigridSolverPersistentDevice(
   meta_pack.copy_in(sl_pdest, h_pot_dests, sl_pdest.count);
   meta_pack.copy_in(sl_pov, h_pot_overlaps, sl_pov.count);
   meta_pack.copy_in(sl_psht, h_shell_tiles);
+  if (need_dest_to_patch) {
+    meta_pack.copy_in(sl_d2p, h_dest_to_patch);
+  }
   meta_pack.copy_in(sl_hrhs_tiles, h_heavy_rhs_tiles);
 
   // Populate per-depth heavy tile pointers and patch device pointers into h_ctrl.
@@ -1806,32 +1819,71 @@ int MultigridSolverPersistentDevice(
 #endif
 
   // Step 5: Define target kernel lambdas for shell exchange, light teams, heavy
-  // tiled phases, and GPU-side norm reduction. sync_mode resets heavy d_active.
-  auto launch_copy_pot_shell = [&](int pot_it, bool sync_mode) {
+  // tiled phases, and GPU-side norm reduction. When `track_shell_active` is true
+  // (hybrid L1 heavy+light Schwarz), tracks per-patch boundary changes and returns
+  // `(any_changed, any_heavy_changed)` via OpenMP target reduction for early exit.
+  const bool track_shell_active =
+      (need_dest_to_patch && d_dest_to_patch != nullptr && num_pot_iters > 1);
+  auto launch_copy_pot_shell = [&](int pot_it, bool sync_mode, int &out_any_ch,
+                                   int &out_any_heavy_ch) {
+    out_any_ch = 1;
+    out_any_heavy_ch = 1;
     if (d_pot_dests == nullptr || d_pot_overlaps == nullptr || d_shell_tiles == nullptr ||
         h_shell_tiles.empty()) {
       return;
     }
     const int do_avg_i = (pot_it > 0) ? 1 : 0;
     const std::size_t total_shell = h_shell_tiles.size() * static_cast<std::size_t>(kShellTile);
-    const int reset_heavy = (sync_mode && num_heavy > 0) ? num_heavy : 0;
+    const int reset_heavy = (sync_mode && num_heavy > 0 && !track_shell_active) ? num_heavy : 0;
     if (sync_mode) {
+      if (track_shell_active) {
+        int any_ch = 0;
+        int any_h_ch = 0;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles, d_dest_to_patch, d_ctrl, d_active) \
+    firstprivate(do_avg_i, total_shell, heavy_cell_threshold) reduction(| : any_ch, any_h_ch)
+        for (std::size_t w = 0; w < total_shell; ++w) {
+          const std::size_t bid = w >> 8;
+          const int tid = static_cast<int>(w & 255u);
+          const PotShellTile tile = d_shell_tiles[bid];
+          const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
+          const int sh = tile.start_sh + tid;
+          if (sh < dd.n_shell) {
+            if (apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0)) {
+              any_ch = 1;
+              const int p = d_dest_to_patch[tile.dest_idx];
+              if (p >= 0) {
+                d_ctrl->descs[p].active = 1;
+                if (d_ctrl->descs[p].size[0] > heavy_cell_threshold &&
+                    d_ctrl->descs[p].fine_bottom > 0) {
+                  d_active[p] = 1;
+                  any_h_ch = 1;
+                }
+              }
+            }
+          }
+        }
+        out_any_ch = any_ch;
+        out_any_heavy_ch = any_h_ch;
+      } else {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)  \
     is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles, d_ctrl, d_active) \
     firstprivate(do_avg_i, total_shell, reset_heavy)
-      for (std::size_t w = 0; w < total_shell; ++w) {
-        const std::size_t bid = w >> 8;
-        const int tid = static_cast<int>(w & 255u);
-        const PotShellTile tile = d_shell_tiles[bid];
-        const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
-        const int sh = tile.start_sh + tid;
-        if (sh < dd.n_shell) {
-          apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0);
-        }
-        if (reset_heavy > 0) {
-          for (std::size_t hp = w; hp < static_cast<std::size_t>(reset_heavy); hp += total_shell) {
-            const int p = d_ctrl->heavy_patches[hp];
-            d_active[p] = (d_ctrl->descs[p].has_shell_overlap != 0) ? 1 : 0;
+        for (std::size_t w = 0; w < total_shell; ++w) {
+          const std::size_t bid = w >> 8;
+          const int tid = static_cast<int>(w & 255u);
+          const PotShellTile tile = d_shell_tiles[bid];
+          const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
+          const int sh = tile.start_sh + tid;
+          if (sh < dd.n_shell) {
+            apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0);
+          }
+          if (reset_heavy > 0) {
+            for (std::size_t hp = w; hp < static_cast<std::size_t>(reset_heavy);
+                 hp += total_shell) {
+              const int p = d_ctrl->heavy_patches[hp];
+              d_active[p] = (d_ctrl->descs[p].has_shell_overlap != 0) ? 1 : 0;
+            }
           }
         }
       }
@@ -1916,13 +1968,14 @@ int MultigridSolverPersistentDevice(
       return;
     }
     const int pit_base = outer_it;
+    const int track_act_i = track_shell_active ? 1 : 0;
     const int total_threads = active_light * kLightTPB;
     ENZO_MG_TARGET_DEP(
         light_dep_tok,
         teams distribute parallel for num_teams(active_light) num_threads(kLightTPB)
             thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1)
                 device(dev) is_device_ptr(d_ctrl)
-                    firstprivate(total_threads, pit_base, active_light))
+                    firstprivate(total_threads, pit_base, active_light, track_act_i))
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -1932,7 +1985,16 @@ int MultigridSolverPersistentDevice(
       }
       const int p =
           (pit_base == 0) ? d_ctrl->light_patches[team_id] : d_ctrl->light_shell_patches[team_id];
+      if (track_act_i != 0 && pit_base >= 1 && d_ctrl->descs[p].active == 0) {
+        continue;
+      }
       mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
+      if (track_act_i != 0) {
+        mg_team_sync();
+        if (tid == 0) {
+          d_ctrl->descs[p].active = 0;
+        }
+      }
     }
   };
 
@@ -2233,14 +2295,15 @@ int MultigridSolverPersistentDevice(
                                             kLightTPB, dev, Real(1.0), any_wf_patch,
                                             /*do_sync=*/!defer_persist_miss_unconv);
   } else {
+    bool run_heavy_this_iter = (num_heavy > 0);
     for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
-      /* 1) Light patches: 1 team (512 threads) per patch, runs CONCURRENTLY with heavy patches! */
+      /* 1) Light patches: 1 team (1024 threads) per patch, runs CONCURRENTLY with heavy patches! */
       if (num_light > 0) {
         launch_light_patches(outer_it);
       }
 
-      /* 2) Heavy patches: compact tiled all-SM fine + 512-thread coarse sub-V-cycle. */
-      if (num_heavy > 0 && (outer_it == 0 || any_heavy_has_shell)) {
+      /* 2) Heavy patches: compact tiled all-SM fine + coarse sub-V-cycle. */
+      if (run_heavy_this_iter && (outer_it == 0 || any_heavy_has_shell)) {
         bool any_act = true;
         for (int iter = 0; iter < static_cast<int>(max_iter) && any_act; ++iter) {
           for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
@@ -2277,15 +2340,23 @@ int MultigridSolverPersistentDevice(
             return FAIL;
           }
         } else if (has_pot_shell) {
+          int any_shell_ch = 1;
+          int any_heavy_ch = 1;
           if (num_heavy > 0) {
           /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif
-            launch_copy_pot_shell(outer_it, true);
+            launch_copy_pot_shell(outer_it, true, any_shell_ch, any_heavy_ch);
+            if (track_shell_active) {
+              run_heavy_this_iter = (any_heavy_ch != 0);
+              if (outer_it >= 1 && any_shell_ch == 0) {
+                break;
+              }
+            }
           } else {
             /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
-            launch_copy_pot_shell(outer_it, false);
+            launch_copy_pot_shell(outer_it, false, any_shell_ch, any_heavy_ch);
           }
         }
       }
