@@ -811,6 +811,21 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+add_executable(test_coupled_dust unit/test_coupled_dust.C)
+target_link_libraries(test_coupled_dust PRIVATE enzo_lib)
+add_test(NAME test_coupled_dust COMMAND test_coupled_dust)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_coupled_dust_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_coupled_dust>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_coupled_dust_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
+
 if (ENZO_OMP_OFFLOAD)
     set(_enzo_direct_offload_tests
         test_omp_target_pool_residency
@@ -846,6 +861,7 @@ if (ENZO_OMP_OFFLOAD)
         test_chemical_registry
         test_individual_stars
         test_fuv_pe_heating
+        test_coupled_dust
         test_pop3_nsm
         test_hp_quantile_and_hot_shock
         test_molecular_cloud_init
@@ -891,5 +907,6 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_rk_accuracy_and_convergence.C
         unit/test_hp_quantile_and_hot_shock.C
         unit/test_molecular_cloud_init.C
+        unit/test_coupled_dust.C
     )
 endif()

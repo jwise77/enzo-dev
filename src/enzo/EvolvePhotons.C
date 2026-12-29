@@ -81,7 +81,9 @@ void fpcol(double *x, int n, int m, FILE *log_fptr);
 double ReturnWallTime();
 void EnzoSetGrackleRTIntermediateStep(int step);
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
-                                       int RTCoupledSolverIntermediateStep);
+                                       int RTCoupledSolverIntermediateStep,
+                                       Real dt_factor = Real(1.0),
+                                       Real time_offset_frac = Real(0.5));
 extern bool MorayCanComputeTempOnDevice() noexcept;
 
 #define REPORT_PERF

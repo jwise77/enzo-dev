@@ -61,6 +61,7 @@
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "EnzoTypes.h"
+#include "cooling/CoupledDust.h"
 #include "phys_constants.h"
 
 namespace enzo::pe {
@@ -109,6 +110,17 @@ inline double ComputeRaySegmentFUVOpticalDepth(double n_h_cm3, double ddr_code,
   }
   const double d_norm = NormalizedDustToGasRatio(metallicity);
   return (n_h_cm3 * ddr_code * length_units_cm) * kSigmaDustFUV_cm2 * d_norm;
+}
+
+// Dimensionless Moray ray-segment FUV dust optical depth using live two-size dust
+// cross-section per unit volume n_d * sigma_d [cm^-1]:
+//   tau_FUV = Q_abs,FUV * (n_d * sigma_d) * (ddr_code * length_units_cm)
+inline double ComputeRaySegmentFUVOpticalDepthLiveDust(double n_d_sigma_d_cm_inv, double ddr_code,
+                                                       double length_units_cm) noexcept {
+  if (!(n_d_sigma_d_cm_inv > 0.0) || !(ddr_code > 0.0) || !(length_units_cm > 0.0)) {
+    return 0.0;
+  }
+  return enzo::dust::kQAbsFUV * n_d_sigma_d_cm_inv * (ddr_code * length_units_cm);
 }
 
 // Path-averaged survival factor (1 - exp(-tau)) / tau along a ray segment of optical depth tau.
@@ -286,6 +298,8 @@ struct PEUnitContext {
   std::uint8_t dual_energy = 0;
   std::uint8_t is_mhd = 0;
   std::uint8_t is_zeus = 0;
+  std::uint8_t use_live_dust = 0;
+  enzo::dust::CoupledDustDerived dust_derived{};
 };
 
 // Builds a device-copyable PEUnitContext pairing Enzo CGS unit factors (dens [g cm^-3],
@@ -351,6 +365,52 @@ inline enzo::Real EvaluateCellPEHeatingCode(
   return static_cast<enzo::Real>(q_pe_cgs * u.inv_pe_conv);
 }
 
+// Live two-size dust photoelectric heating evaluator (Bakes & Tielens 1994) for diagnostic
+// PeHeatingRate output when CoupledDust and CoupledDustCouplePEHeat are active.
+inline enzo::Real EvaluateCellPEHeatingCodeLiveDust(
+    const PEUnitContext &u, double fuv_flux_cgs, double dx_shield_cm, enzo::Real rho, enzo::Real te,
+    enzo::Real ge, enzo::Real vx, enzo::Real vy, enzo::Real vz, enzo::Real bx, enzo::Real by,
+    enzo::Real bz, enzo::Real hi, enzo::Real hii, enzo::Real hei, enzo::Real heii, enzo::Real heiii,
+    enzo::Real hm, enzo::Real h2i, enzo::Real h2ii, enzo::Real de, enzo::Real met, enzo::Real d_c_s,
+    enzo::Real d_c_l, enzo::Real d_mg_s, enzo::Real d_mg_l, enzo::Real d_fe_s,
+    enzo::Real d_fe_l) noexcept {
+  if (!(fuv_flux_cgs > 0.0) || !(rho > enzo::Real(0.0))) {
+    return enzo::Real(0.0);
+  }
+  const enzo::Real z_tot = (met > enzo::Real(0.0)) ? (met / rho) : enzo::Real(0.0);
+  const enzo::dust::DustDiagnostics diag =
+      enzo::dust::ComputeDustDiagnostics(d_c_s, d_c_l, d_mg_s, d_mg_l, d_fe_s, d_fe_l, z_tot, rho,
+                                         static_cast<enzo::Real>(u.dens_units), u.dust_derived);
+  if (!(diag.n_d_sigma_d > enzo::Real(0.0))) {
+    return enzo::Real(0.0);
+  }
+  const enzo::Real met_gas = (u.dust_derived.couple_depletion != 0)
+                                 ? enzo::max(enzo::Real(0.0), met - rho * diag.d_to_g)
+                                 : met;
+  const double t_cell = ComputeCellTemperatureK(
+      rho, te, ge, vx, vy, vz, bx, by, bz, hi, hii, hei, heii, heiii, hm, h2i, h2ii, de, met_gas,
+      static_cast<int>(u.multi_species), u.dual_energy != 0, u.is_mhd != 0, u.is_zeus != 0,
+      u.gamma_gas, u.mu_const, u.temp_units);
+  if (u.fuv_temp_cutoff > 0.0 && !(t_cell < u.fuv_temp_cutoff)) {
+    return enzo::Real(0.0);
+  }
+  const double n_h_cgs = ComputeCellHNumberDensityCgs(
+      rho, hi, hii, hm, h2i, h2ii, static_cast<int>(u.multi_species), u.h_mass_frac, u.dens_units);
+  const double n_e_cgs = (u.multi_species >= 1 && de > enzo::Real(0.0))
+                             ? (static_cast<double>(de) * u.dens_units / static_cast<double>(mh))
+                             : 0.0;
+  double g0 = fuv_flux_cgs / kHabingFluxCgs;
+  if (dx_shield_cm > 0.0) {
+    const double tau_cell =
+        enzo::dust::kQAbsFUV * static_cast<double>(diag.n_d_sigma_d) * dx_shield_cm;
+    g0 *= std::exp(-tau_cell);
+  }
+  const enzo::Real q_pe_cgs = enzo::dust::DustPhotoelectricHeatingCgs(
+      static_cast<enzo::Real>(t_cell), static_cast<enzo::Real>(n_h_cgs),
+      static_cast<enzo::Real>(n_e_cgs), diag.n_d_sigma_d, static_cast<enzo::Real>(g0));
+  return static_cast<enzo::Real>(static_cast<double>(q_pe_cgs) * u.inv_pe_conv);
+}
+
 struct RaySegmentFUVResult {
   double tau_fuv = 0.0;
   enzo::Real dfuv_rate = enzo::Real(0.0);
@@ -389,6 +449,25 @@ inline RaySegmentFUVResult EvaluateRaySegmentFUV(
       (rho > enzo::Real(0.0)) ? (static_cast<double>(met) / static_cast<double>(rho)) : 0.0;
   res.tau_fuv =
       ComputeRaySegmentFUVOpticalDepth(n_h_cgs, static_cast<double>(ddr), len_units_cm, z_gas);
+  const double p_avg = static_cast<double>(ray_photons) * PathAverageAttenuationFactor(res.tau_fuv);
+  res.dfuv_rate = EvaluatePathSegmentFUVRateIncrement(p_avg, ddr, volume_inv, factor1,
+                                                      ray_energy_ev, fuv_code_factor);
+  return res;
+}
+
+// Single-source Moray ray-segment FUV evaluator using live two-size dust cross-sections.
+inline RaySegmentFUVResult EvaluateRaySegmentFUVLiveDust(
+    enzo::Real rho, enzo::Real d_c_s, enzo::Real d_c_l, enzo::Real d_mg_s, enzo::Real d_mg_l,
+    enzo::Real d_fe_s, enzo::Real d_fe_l, double dens_units_cgs, double len_units_cm,
+    const enzo::dust::CoupledDustDerived &dust_derived, enzo::Coord ddr, enzo::Real volume_inv,
+    enzo::Real factor1, enzo::Real ray_photons, enzo::Real ray_energy_ev,
+    double fuv_code_factor) noexcept {
+  RaySegmentFUVResult res{};
+  const enzo::dust::DustDiagnostics diag = enzo::dust::ComputeDustDiagnostics(
+      d_c_s, d_c_l, d_mg_s, d_mg_l, d_fe_s, d_fe_l, enzo::Real(0.0), rho,
+      static_cast<enzo::Real>(dens_units_cgs), dust_derived);
+  res.tau_fuv = ComputeRaySegmentFUVOpticalDepthLiveDust(static_cast<double>(diag.n_d_sigma_d),
+                                                         static_cast<double>(ddr), len_units_cm);
   const double p_avg = static_cast<double>(ray_photons) * PathAverageAttenuationFactor(res.tau_fuv);
   res.dfuv_rate = EvaluatePathSegmentFUVRateIncrement(p_avg, ddr, volume_inv, factor1,
                                                       ray_energy_ev, fuv_code_factor);

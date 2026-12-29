@@ -761,7 +761,8 @@ ENZO_BEGIN_DECLARE_TARGET
 // Returns true for non-negative density/energy/species/color baryon field types that require
 // strict positivity protection during cubic Hermite AMR subcycle temporal interpolation.
 inline constexpr bool is_positive_baryon_field_type(int ft) noexcept {
-  if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
+  if ((ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) || enzo::chem::is_element_density(ft) ||
+      enzo::chem::is_coupled_dust_density(ft)) {
     return true;
   }
   switch (ft) {
