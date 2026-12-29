@@ -730,6 +730,40 @@ ENZO_GRAPH_GLOBAL void enzo_rh_copy_zones(ENZO_GRAPH_CPTR(enzo::rh_dev::CopyZone
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pmff_dep_rank(
+    ENZO_GRAPH_CPTR(enzo::Coord) px, ENZO_GRAPH_CPTR(enzo::Coord) py,
+    ENZO_GRAPH_CPTR(enzo::Coord) pz, ENZO_GRAPH_CPTR(enzo::Real) pm, ENZO_GRAPH_CPTR(int) ptype,
+    ENZO_GRAPH_CPTR(int) pgidx, ENZO_GRAPH_CPTR(enzo::part_dev::PmffRankGridDescPOD) d_descs,
+    std::int32_t lvl_begin, std::int32_t n_lvl, std::int32_t g_first,
+    std::int32_t num_store_lvl_grids, std::int32_t deleted_type) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (i >= n_lvl) {
+    return;
+  }
+  enzo::part_dev::pmff_dep_rank_item(i, lvl_begin, g_first, num_store_lvl_grids, deleted_type, px,
+                                     py, pz, pm, ptype, pgidx, d_descs);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pmff_thresh_bits(
+    ENZO_GRAPH_CPTR(enzo::part_dev::StarFilterTilePOD) d_wt, std::int32_t ntiles,
+    ENZO_GRAPH_CPTR(enzo::part_dev::PmffRankGridDescPOD) d_descs, ENZO_GRAPH_PTR(std::int32_t) d_any,
+    enzo::Real thresh4) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= ntiles) {
+    return;
+  }
+  const enzo::part_dev::StarFilterTilePOD t = d_wt[tile_id];
+  const std::int32_t widx =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::part_dev::pmff_thresh_bits_item(d_descs, d_any, thresh4, t.item_idx, widx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(64, 8)
 #endif
 ENZO_GRAPH_GLOBAL void enzo_rh_dilate_x(ENZO_GRAPH_CPTR(enzo::rh_dev::FlagGridDesc) d_gp,

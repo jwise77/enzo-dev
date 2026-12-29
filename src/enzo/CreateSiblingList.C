@@ -222,31 +222,19 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
       // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, and BC match.
       // Alias flat_sibs directly with zero per-grid allocations when no other borrow is live.
       if (hit) {
-        if (ce.active_borrows == 0) {
-          grid **flat_base = ce.flat_sibs.data();
-          for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-            const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
-            const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
-            const int nsib = end - beg;
-            SiblingList[grid1].NumberOfSiblings = nsib;
-            SiblingList[grid1].GridList = (nsib > 0) ? (flat_base + beg) : nullptr;
-          }
-          ce.active_borrows += 1;
-          g_borrowed_sib_lists.emplace_back(SiblingList, level);
-        } else {
-          for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-            const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
-            const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
-            const int nsib = end - beg;
-            SiblingList[grid1].NumberOfSiblings = nsib;
-            SiblingList[grid1].GridList = new grid *[nsib];
-            if (nsib > 0) {
-              memcpy(SiblingList[grid1].GridList,
-                     ce.flat_sibs.data() + static_cast<std::size_t>(beg),
-                     static_cast<std::size_t>(nsib) * sizeof(grid *));
-            }
-          }
+        // `ce.flat_sibs` is immutable while `ce.valid` is true and cache replacement
+        // requires `ce.active_borrows == 0`, so multiple concurrent read-only borrows
+        // can safely alias `ce.flat_sibs` with zero per-grid heap allocations.
+        grid **flat_base = ce.flat_sibs.data();
+        for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+          const int beg = ce.offsets[static_cast<std::size_t>(grid1)];
+          const int end = ce.offsets[static_cast<std::size_t>(grid1) + 1u];
+          const int nsib = end - beg;
+          SiblingList[grid1].NumberOfSiblings = nsib;
+          SiblingList[grid1].GridList = (nsib > 0) ? (flat_base + beg) : nullptr;
         }
+        ce.active_borrows += 1;
+        g_borrowed_sib_lists.emplace_back(SiblingList, level);
         return SUCCESS;
       }
     }

@@ -1108,8 +1108,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COPYOLD, i + 1);
 #ifdef TRANSFER
-        enzo::rt::InheritRTRaySegmentsOnRebuild(TempLevelArray[i + 1], SubgridHierarchyPointer,
-                                                subgrids, MetaData, ChainingMesh);
+        if (RadiativeTransferLoadBalance != 0) {
+          enzo::rt::InheritRTRaySegmentsOnRebuild(TempLevelArray[i + 1], SubgridHierarchyPointer,
+                                                  subgrids, MetaData, ChainingMesh);
+        }
 #endif
         CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
         // Re-center cell-centered B1..B3 (preserving thermal energy in low-beta zones when

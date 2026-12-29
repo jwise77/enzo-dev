@@ -95,15 +95,7 @@ using AccGatherGridDescPOD = enzo::part_dev::AccGatherGridDescPOD;
 using enzo::part_dev::advance_particle_kdk_nd;
 using enzo::part_dev::gather_cic_nd_vec;
 
-struct PmffRankGridDescPOD {
-  Real *d_pmff;
-  std::uint32_t *d_bits;
-  enzo::cic::DepositParams dp;
-  int gsize;
-  int nwords;
-  int orig_loc_idx;
-  int valid;
-};
+using PmffRankGridDescPOD = enzo::part_dev::PmffRankGridDescPOD;
 
 struct CflGridWidthPOD {
   Real dc0;
@@ -2052,8 +2044,8 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     return false;
   }
 
-  std::vector<grid *> all_level_grids;
-  std::unordered_map<const grid *, int> grid_to_level_ord;
+  static thread_local std::vector<grid *> all_level_grids;
+  all_level_grids.clear();
   bool any_local_standalone = false;
 
   for (LevelHierarchyEntry *le = LevelArray[level]; le != nullptr; le = le->NextGridThisLevel) {
@@ -2073,9 +2065,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
         !g->IsStoreBackedParticleSlice()) {
       any_local_standalone = true;
     }
-    const int ord = static_cast<int>(all_level_grids.size());
     all_level_grids.push_back(g);
-    grid_to_level_ord.emplace(g, ord);
   }
 
   // Ensure RankParticleStore covers this level before inspecting slice offsets.
@@ -2125,7 +2115,8 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
   // Check per-grid 3D cubic geometry, baryon fields, and ghost padding across ALL level
   // grids (replicated metadata) so Path A eligibility is globally rank-symmetric without
   // an MPI collective (safe when AllLocal=true is invoked standalone on a single rank).
-  std::vector<grid *> owned_grids;
+  static thread_local std::vector<grid *> owned_grids;
+  owned_grids.clear();
   if (try_gpu_bitmask) {
     owned_grids.reserve(all_level_grids.size());
     for (grid *g : all_level_grids) {
@@ -2162,10 +2153,14 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       return true;
     }
 
-    std::vector<PmffRankGridDescPOD> h_descs(static_cast<std::size_t>(num_store_lvl_grids));
-    std::vector<std::size_t> pmff_off_elems(static_cast<std::size_t>(num_store_lvl_grids), 0);
-    std::vector<std::size_t> bit_off_words(static_cast<std::size_t>(num_store_lvl_grids), 0);
-    std::vector<enzo::batch::BatchTile> h_wtiles;
+    static thread_local std::vector<PmffRankGridDescPOD> h_descs;
+    static thread_local std::vector<std::size_t> pmff_off_elems;
+    static thread_local std::vector<std::size_t> bit_off_words;
+    static thread_local std::vector<enzo::batch::BatchTile> h_wtiles;
+    h_descs.assign(static_cast<std::size_t>(num_store_lvl_grids), PmffRankGridDescPOD{});
+    pmff_off_elems.assign(static_cast<std::size_t>(num_store_lvl_grids), 0);
+    bit_off_words.assign(static_cast<std::size_t>(num_store_lvl_grids), 0);
+    h_wtiles.clear();
     std::size_t total_pmff_elems = 0;
     std::size_t total_bit_words = 0;
 
@@ -2224,7 +2219,6 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     const std::size_t bits_bytes = total_bit_words * sizeof(std::uint32_t);
     auto *d_pmff_base = static_cast<Real *>(enzo::device_pool::alloc_device_slab(pmff_bytes));
     auto *d_bits_base = static_cast<std::uint32_t *>(cache.bits_buf.ensure_bytes(bits_bytes));
-    enzo::device_pool::zero_device_slab(d_pmff_base, pmff_bytes);
 
     for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
       PmffRankGridDescPOD &gd = h_descs[static_cast<std::size_t>(rel)];
@@ -2243,60 +2237,51 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     pack.copy_in(s_descs, h_descs);
     pack.copy_in(s_wt, h_wtiles);
     pack.zero_in(s_any);
-    pack.upload(level, enzo::target::FieldGroupIndex::kCount);
 
     const PmffRankGridDescPOD *d_descs = pack.device_ptr(s_descs);
     const enzo::batch::BatchTile *d_wt = pack.device_ptr(s_wt);
     std::int32_t *d_any = pack.device_ptr(s_any);
 
-    // Kernel 1: 1 flat rank-slice CIC deposit over [lvl_begin, lvl_end).
-    enzo::exec::ExecPolicy pol;
-    pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(n_lvl, pol, [=](int i) {
-      const int p = lvl_begin + i;
-      if (ptype[p] == kDeletedParticleType) {
-        return;
-      }
-      const int rel = pgidx[p] - g_first;
-      if (rel < 0 || rel >= num_store_lvl_grids) {
-        return;
-      }
-      const PmffRankGridDescPOD gd = d_descs[rel];
-      if (!gd.valid || gd.d_pmff == nullptr) {
-        return;
-      }
-      enzo::cic::deposit_particle_nd<true>(px[p], py[p], pz[p], Real(0.0), Real(0.0), Real(0.0),
-                                           pm[p], gd.dp, gd.d_pmff);
-    });
-
-    // Kernel 2: Threshold d_pmff_base > thresh4 into 1-bit-per-cell words.
-    enzo::batch::for_each_tiled_batch<256>(
-        d_wt, h_wtiles.size(),
-        [d_descs, d_any, thresh4](std::int32_t rel_idx, std::int32_t widx_i32) noexcept {
-          const PmffRankGridDescPOD gd = d_descs[rel_idx];
-          const int widx = static_cast<int>(widx_i32);
-          if (gd.valid && widx < gd.nwords) {
-            const int c0 = widx << 5;
-            const int rem = gd.gsize - c0;
-            const int cnt = (rem < 32) ? rem : 32;
-            std::uint32_t mask = 0u;
-            for (int b = 0; b < cnt; ++b) {
-              if (gd.d_pmff[c0 + b] > thresh4) {
-                mask |= (1u << b);
-              }
-            }
-            gd.d_bits[widx] = mask;
-            if (mask != 0u) {
-#ifdef _OPENMP
-#pragma omp atomic write
+    bool launched_direct_pmff = false;
+#if defined(ENZO_GPU_GRAPHS)
+    static_assert(sizeof(enzo::part_dev::StarFilterTilePOD) == sizeof(enzo::batch::BatchTile),
+                  "StarFilterTilePOD size mismatch with BatchTile");
+    static_assert(offsetof(enzo::part_dev::StarFilterTilePOD, item_idx) ==
+                      offsetof(enzo::batch::BatchTile, item_idx) &&
+                  offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
+                      offsetof(enzo::batch::BatchTile, elem_start),
+                  "StarFilterTilePOD layout mismatch with BatchTile");
+    launched_direct_pmff = enzo::sbc::runtime::try_launch_rh_pmff_flag_direct(
+        d_pmff_base, pmff_bytes, pack.device_base(), pack.host_base(), pack.total_bytes(), px, py,
+        pz, pm, ptype, pgidx, d_descs,
+        reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(d_wt), h_wtiles.size(), d_any,
+        pack.host_ptr(s_any), h_descs.size(), lvl_begin, n_lvl, g_first, num_store_lvl_grids,
+        kDeletedParticleType, thresh4);
 #endif
-              d_any[rel_idx] = 1;
-            }
-          }
-        });
 
-    // Download per-grid hit flags, free transient PMFF slab, and publish valid offsets.
-    pack.download_slice(s_any, level, enzo::target::FieldGroupIndex::kCount);
+    if (!launched_direct_pmff) {
+      enzo::device_pool::zero_device_slab(d_pmff_base, pmff_bytes);
+      pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+
+      // Kernel 1: 1 flat rank-slice CIC deposit over [lvl_begin, lvl_end).
+      enzo::exec::ExecPolicy pol;
+      pol.allow_gpu = true;
+      enzo::exec::parallel_for_1d(n_lvl, pol, [=](int i) {
+        enzo::part_dev::pmff_dep_rank_item(i, lvl_begin, g_first, num_store_lvl_grids,
+                                           kDeletedParticleType, px, py, pz, pm, ptype, pgidx,
+                                           d_descs);
+      });
+
+      // Kernel 2: Threshold d_pmff_base > thresh4 into 1-bit-per-cell words.
+      enzo::batch::for_each_tiled_batch<256>(
+          d_wt, h_wtiles.size(),
+          [d_descs, d_any, thresh4](std::int32_t rel_idx, std::int32_t widx_i32) noexcept {
+            enzo::part_dev::pmff_thresh_bits_item(d_descs, d_any, thresh4, rel_idx, widx_i32);
+          });
+
+      // Download per-grid hit flags.
+      pack.download_slice(s_any, level, enzo::target::FieldGroupIndex::kCount);
+    }
     const std::int32_t *h_any = pack.host_ptr(s_any);
     enzo::device_pool::free_device_slab(d_pmff_base, pmff_bytes);
 
@@ -2320,6 +2305,11 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
   }
 
   // ---- Path B: Full Rank-Slice Method 8 + Method 4 + !AllLocal SparseExchangeNBX ----
+  std::unordered_map<const grid *, int> grid_to_level_ord;
+  grid_to_level_ord.reserve(all_level_grids.size());
+  for (int ord = 0; ord < static_cast<int>(all_level_grids.size()); ++ord) {
+    grid_to_level_ord.emplace(all_level_grids[static_cast<std::size_t>(ord)], ord);
+  }
   for (grid *g : all_level_grids) {
     if (g->ReturnProcessorNumber() == MyProcessorNumber) {
       g->ClearParticleMassFlaggingField();
