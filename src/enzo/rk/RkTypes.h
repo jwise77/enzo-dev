@@ -558,6 +558,16 @@ struct RkOverlapSession {
   std::size_t off_subfaces[3] = {0, 0, 0};
   std::size_t off_flags = 0;
   std::size_t off_grid_fail = 0;
+  std::size_t total_ct_emf = 0;
+  std::size_t total_ct_ept = 0;
+  std::size_t total_ct_est = 0;
+  std::size_t total_ct_mag = 0;
+  std::size_t total_ct_halo[3] = {0, 0, 0};
+  std::size_t off_ct_halo_offs[3] = {0, 0, 0};
+  std::size_t off_ct_ept_offs = 0;
+  std::size_t off_ct_est_offs = 0;
+  std::size_t off_ct_mag_offs = 0;
+  int ct_pt_pad_long = 0;
   std::vector<RkGridDesc> h_descs;
   std::uint8_t *async_dep_tok = nullptr;
   bool async_pending = false;

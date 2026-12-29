@@ -3159,6 +3159,62 @@ inline void revert_grid_for_rk_fallback(grid *g, bool is_mhd_ct, bool on_device,
 }
 
 ENZO_BEGIN_DECLARE_TARGET
+// Decodes 2D halo-strip linear index `h2d` in `[0, nt1_p*nt2_p - a1*a2)` into padded
+// transverse coordinates `(o1, o2)` across the 4 disjoint strips around `[pad1, pad1+a1) x [pad2, pad2+a2)`.
+inline void decode_ct_halo_strip_coord(int a1, int a2, int pad1, int pad2, int h2d, int &o1,
+                                       int &o2) noexcept {
+  const int nt1_p = a1 + 2 * pad1;
+  const int bot = pad2 * nt1_p;
+  if (h2d < bot) {
+    o2 = h2d / nt1_p;
+    o1 = h2d - o2 * nt1_p;
+  } else if (h2d < 2 * bot) {
+    const int r = h2d - bot;
+    o2 = pad2 + a2 + r / nt1_p;
+    o1 = r - (o2 - pad2 - a2) * nt1_p;
+  } else {
+    const int r = h2d - 2 * bot;
+    const int left = a2 * pad1;
+    if (r < left) {
+      const int row = r / pad1;
+      o2 = pad2 + row;
+      o1 = r - row * pad1;
+    } else {
+      const int r2 = r - left;
+      const int row = r2 / pad1;
+      o2 = pad2 + row;
+      o1 = pad1 + a1 + (r2 - row * pad1);
+    }
+  }
+}
+
+// Evaluates one thin transverse halo-strip face EMF along `axis` via specialized fast-path
+// `eval_interface_core_flux_fast` and stores `(F_D, E_t1, E_t2)` into `ct_emf_buf`.
+template <int ReconMode, int RiemannMode>
+inline void eval_ct_halo_face_emf_fast(const RkGridDesc &gd, const RkStageParams &sp, int axis,
+                                       int f_a, int p_t1, int p_t2, Real *ct_emf_buf,
+                                       std::int32_t *d_grid_fail_slot) noexcept {
+  const auto &eq = sp.eq;
+  const int t1_a = (axis + 1) % 3;
+  const int t2_a = (axis + 2) % 3;
+  const int b_idx[3] = {eq.iBx, eq.iBy, eq.iBz};
+  int base[3] = {0, 0, 0};
+  base[t1_a] = p_t1;
+  base[t2_a] = p_t2;
+  Real core_flux[kMaxRkCoreEq] = {};
+  bool force_plm = false;
+  const int err = eval_interface_core_flux_fast<true, ReconMode, RiemannMode, false, true>(
+      gd, base[0], base[1], base[2], axis, f_a, sp, core_flux, &force_plm);
+  if (err != 0 && d_grid_fail_slot != nullptr) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+    *d_grid_fail_slot = 1;
+  }
+  ct::store_ct_face_emf(gd, axis, f_a, p_t1, p_t2, core_flux[eq.iD], core_flux[b_idx[t1_a]],
+                        core_flux[b_idx[t2_a]], ct_emf_buf);
+}
+
 // Populates one padded CT face-EMF entry (f_a, p_t1, p_t2) along `axis` by reading active
 // faces straight from `d_flux` or evaluating the thin transverse halo strip directly via
 // eval_interface_core_flux[_transverse]. Zero redundant solves on interior active faces.
@@ -3894,6 +3950,167 @@ void launch_gpu_rk_faces_mhd_ct_spec(int dev, int ng, int axis, std::size_t tota
   }
 }
 
+// Launches a single batched GPU kernel over the thin transverse halo strip of all `ng` CT grids
+// along `axis` using specialized `eval_interface_core_flux_fast` (no generic 3KB stack spills).
+template <int ReconMode, int RiemannMode>
+void launch_gpu_ct_halo_emf_spec(int dev, int ng, int axis, std::size_t total_halo,
+                                 const RkStageParams *d_sp, const RkGridDesc *d_descs,
+                                 const std::size_t *d_halo_offs, Real *d_ct_emf,
+                                 std::int32_t *d_grid_fail) noexcept {
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_sp, d_descs, d_halo_offs, d_ct_emf, d_grid_fail)
+  for (std::size_t idx = 0; idx < total_halo; ++idx) {
+    const int g = find_segment_rk(d_halo_offs, ng, idx);
+    const RkGridDesc &gd = d_descs[g];
+    if (axis >= gd.rank) {
+      continue;
+    }
+    const int t1_a = (axis + 1) % 3;
+    const int t2_a = (axis + 2) % 3;
+    const int pad1 = (t1_a < gd.rank) ? gd.ct_emf_pad : 0;
+    const int pad2 = (t2_a < gd.rank) ? gd.ct_emf_pad : 0;
+    const int n_faces = gd.active[axis] + 1;
+    const std::size_t local = idx - d_halo_offs[g];
+    const int f_a = static_cast<int>(local % static_cast<std::size_t>(n_faces));
+    const int h2d = static_cast<int>(local / static_cast<std::size_t>(n_faces));
+    int o1 = 0, o2 = 0;
+    decode_ct_halo_strip_coord(gd.active[t1_a], gd.active[t2_a], pad1, pad2, h2d, o1, o2);
+    eval_ct_halo_face_emf_fast<ReconMode, RiemannMode>(gd, *d_sp, axis, f_a,
+                                                       gd.start[t1_a] - pad1 + o1,
+                                                       gd.start[t2_a] - pad2 + o2, d_ct_emf,
+                                                       &d_grid_fail[g]);
+  }
+}
+
+// Dispatches batched GPU CT face-EMF capture for one axis across all `ng` grids:
+// Pass A copies active faces directly from `d_flux` (zero stack, full occupancy);
+// Pass B evaluates only the thin transverse halo strip via specialized fast-path or fallback.
+void launch_gpu_ct_face_emf_axis(const RkOverlapSession &sess, int dev, int axis,
+                                 const RkStageParams *d_sp, const RkGridDesc *d_descs,
+                                 const std::size_t *d_flux_offs, const Real *d_flux,
+                                 Real *d_ct_emf, std::int32_t *d_grid_fail) noexcept {
+  const int ng = sess.num_grids;
+  const std::size_t total_fc = sess.total_flux_cells;
+  if (total_fc > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_sp, d_descs, d_flux_offs, d_flux, d_ct_emf)
+    for (std::size_t idx = 0; idx < total_fc; ++idx) {
+      const int g = find_segment_rk(d_flux_offs, ng, idx);
+      const RkGridDesc &gd = d_descs[g];
+      if (axis >= gd.rank) {
+        continue;
+      }
+      const std::size_t local = idx - gd.flux_cell_offset;
+      const int fx0 = gd.flux_dims[0];
+      const int fx1 = gd.flux_dims[1];
+      const int fc2 = static_cast<int>(local / static_cast<std::size_t>(fx0 * fx1));
+      const int rem = static_cast<int>(local - static_cast<std::size_t>(fc2) * fx0 * fx1);
+      const int fc1 = rem / fx0;
+      const int fc0 = rem - fc1 * fx0;
+      const int fcoords[3] = {fc0, fc1, fc2};
+      const int t1_a = (axis + 1) % 3;
+      const int t2_a = (axis + 2) % 3;
+      if (fcoords[t1_a] >= gd.active[t1_a] || fcoords[t2_a] >= gd.active[t2_a]) {
+        continue;
+      }
+      const auto &eq = d_sp->eq;
+      const int b_idx[3] = {eq.iBx, eq.iBy, eq.iBz};
+      const std::size_t fstride = static_cast<std::size_t>(gd.flux_size);
+      const Real *src = d_flux + gd.flux_offset + local;
+      ct::store_ct_face_emf(gd, axis, fcoords[axis], gd.start[t1_a] + fcoords[t1_a],
+                            gd.start[t2_a] + fcoords[t2_a],
+                            src[static_cast<std::size_t>(eq.iD) * fstride],
+                            src[static_cast<std::size_t>(b_idx[t1_a]) * fstride],
+                            src[static_cast<std::size_t>(b_idx[t2_a]) * fstride], d_ct_emf);
+    }
+  }
+
+  const std::size_t total_halo = sess.total_ct_halo[axis];
+  if (total_halo == 0) {
+    return;
+  }
+  const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
+  const std::size_t *d_halo_offs =
+      reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_ct_halo_offs[axis]);
+  const auto &sp = sess.stage_params;
+  const bool use_trans =
+      (sp.use_transverse_lap != 0) && (sp.recon == WENO5 || sp.recon == PPM5 || sp.recon == MP5);
+  bool fast_done = false;
+  if (sp.fallback == 0 && sp.cons_plm == 0 && sp.eos_p.eos_type == 0 && (sp.gamma > Real(1.0)) &&
+      sp.eq.cr_model == 0 && !use_trans && sp.use_char_proj == 0) {
+    if (sp.riemann == HLL) {
+      if (sp.recon == PLM) {
+        launch_gpu_ct_halo_emf_spec<PLM, HLL>(dev, ng, axis, total_halo, d_sp, d_descs, d_halo_offs,
+                                              d_ct_emf, d_grid_fail);
+        fast_done = true;
+      } else if (sp.recon == PPM || sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5 ||
+                 sp.recon == MP5) {
+        launch_gpu_ct_halo_emf_spec<-1, HLL>(dev, ng, axis, total_halo, d_sp, d_descs, d_halo_offs,
+                                             d_ct_emf, d_grid_fail);
+        fast_done = true;
+      }
+    } else if (sp.riemann == HLLD) {
+      switch (sp.recon) {
+        case PLM:
+          launch_gpu_ct_halo_emf_spec<PLM, HLLD>(dev, ng, axis, total_halo, d_sp, d_descs,
+                                                 d_halo_offs, d_ct_emf, d_grid_fail);
+          fast_done = true;
+          break;
+        case PPM:
+          launch_gpu_ct_halo_emf_spec<PPM, HLLD>(dev, ng, axis, total_halo, d_sp, d_descs,
+                                                 d_halo_offs, d_ct_emf, d_grid_fail);
+          fast_done = true;
+          break;
+        case WENO3:
+          launch_gpu_ct_halo_emf_spec<WENO3, HLLD>(dev, ng, axis, total_halo, d_sp, d_descs,
+                                                   d_halo_offs, d_ct_emf, d_grid_fail);
+          fast_done = true;
+          break;
+        case WENO5:
+          launch_gpu_ct_halo_emf_spec<WENO5, HLLD>(dev, ng, axis, total_halo, d_sp, d_descs,
+                                                   d_halo_offs, d_ct_emf, d_grid_fail);
+          fast_done = true;
+          break;
+        case PPM5:
+          launch_gpu_ct_halo_emf_spec<PPM5, HLLD>(dev, ng, axis, total_halo, d_sp, d_descs,
+                                                  d_halo_offs, d_ct_emf, d_grid_fail);
+          fast_done = true;
+          break;
+        case MP5:
+          launch_gpu_ct_halo_emf_spec<MP5, HLLD>(dev, ng, axis, total_halo, d_sp, d_descs,
+                                                 d_halo_offs, d_ct_emf, d_grid_fail);
+          fast_done = true;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+  if (!fast_done) {
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_sp, d_descs, d_halo_offs, d_flux, d_ct_emf, d_grid_fail)
+    for (std::size_t idx = 0; idx < total_halo; ++idx) {
+      const int g = find_segment_rk(d_halo_offs, ng, idx);
+      const RkGridDesc &gd = d_descs[g];
+      if (axis >= gd.rank) {
+        continue;
+      }
+      const int t1_a = (axis + 1) % 3;
+      const int t2_a = (axis + 2) % 3;
+      const int pad1 = (t1_a < gd.rank) ? gd.ct_emf_pad : 0;
+      const int pad2 = (t2_a < gd.rank) ? gd.ct_emf_pad : 0;
+      const int n_faces = gd.active[axis] + 1;
+      const std::size_t local = idx - d_halo_offs[g];
+      const int f_a = static_cast<int>(local % static_cast<std::size_t>(n_faces));
+      const int h2d = static_cast<int>(local / static_cast<std::size_t>(n_faces));
+      int o1 = 0, o2 = 0;
+      decode_ct_halo_strip_coord(gd.active[t1_a], gd.active[t2_a], pad1, pad2, h2d, o1, o2);
+      populate_one_ct_face_emf(gd, *d_sp, axis, f_a, gd.start[t1_a] - pad1 + o1,
+                               gd.start[t2_a] - pad2 + o2, d_flux, d_ct_emf, &d_grid_fail[g]);
+    }
+  }
+}
+
 /* Dispatches specialized lean GPU face-flux kernels for common ideal-gas paths
    (both async kInteriorOnly and sync kFull/kBoundaryAndUpdate); returns false to
    fall back to the general compute_one_rk_face kernel. */
@@ -4416,6 +4633,27 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
 
   std::size_t tot_ac = 0;
   std::size_t tot_fc = 0;
+  const bool is_mhd_ct_sess = (sp.is_mhd_ct != 0);
+  const int ct_pt_pad_long_sess =
+      (is_mhd_ct_sess && sp.ct_method == CT_FourthOrder && fallback == 0 &&
+       sp.use_transverse_lap == 0)
+          ? 1
+          : 0;
+  sess.ct_pt_pad_long = ct_pt_pad_long_sess;
+  std::vector<std::size_t> ct_halo_offs[3];
+  std::vector<std::size_t> ct_ept_offs;
+  std::vector<std::size_t> ct_est_offs;
+  std::vector<std::size_t> ct_mag_offs;
+  std::size_t emf_tot = 0, ept_tot = 0, est_tot = 0, mag_tot = 0;
+  std::size_t halo_tot[3] = {0, 0, 0};
+  if (is_mhd_ct_sess) {
+    for (int ax = 0; ax < 3; ++ax) {
+      ct_halo_offs[ax].assign(static_cast<std::size_t>(ngrids) + 1, 0);
+    }
+    ct_ept_offs.assign(static_cast<std::size_t>(ngrids) * 3 + 1, 0);
+    ct_est_offs.assign(static_cast<std::size_t>(ngrids) * 3 + 1, 0);
+    ct_mag_offs.assign(static_cast<std::size_t>(ngrids) * 3 + 1, 0);
+  }
   for (int gi = 0; gi < ngrids; ++gi) {
     const int nsub = (nsub_arr != nullptr) ? nsub_arr[gi] : 0;
     fluxes *const *sf = (sflux_arr != nullptr) ? sflux_arr[gi] : nullptr;
@@ -4423,19 +4661,72 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
                             gi, nsub, sf)) {
       return false;
     }
-    sess.h_descs[gi].active_cell_offset = tot_ac;
-    sess.h_descs[gi].flux_cell_offset = tot_fc;
-    sess.h_descs[gi].du_offset = tot_ac * static_cast<std::size_t>(sp.eq.ntotal);
-    sess.h_descs[gi].flux_offset = tot_fc * static_cast<std::size_t>(sp.eq.ntotal);
+    auto &gd_h = sess.h_descs[gi];
+    gd_h.active_cell_offset = tot_ac;
+    gd_h.flux_cell_offset = tot_fc;
+    gd_h.du_offset = tot_ac * static_cast<std::size_t>(sp.eq.ntotal);
+    gd_h.flux_offset = tot_fc * static_cast<std::size_t>(sp.eq.ntotal);
     active_cell_offs[gi] = tot_ac;
     flux_cell_offs[gi] = tot_fc;
-    tot_ac += static_cast<std::size_t>(sess.h_descs[gi].active_size);
-    tot_fc += static_cast<std::size_t>(sess.h_descs[gi].flux_size);
+    tot_ac += static_cast<std::size_t>(gd_h.active_size);
+    tot_fc += static_cast<std::size_t>(gd_h.flux_size);
+    if (is_mhd_ct_sess) {
+      for (int ax = 0; ax < 3; ++ax) {
+        ct_halo_offs[ax][gi] = halo_tot[ax];
+        if (ax < gd_h.rank) {
+          gd_h.ct_emf_offset[ax] = emf_tot;
+          emf_tot += std::size_t(3) * static_cast<std::size_t>(gd_h.ct_emf_size[ax]);
+          const int t1_a = (ax + 1) % 3;
+          const int t2_a = (ax + 2) % 3;
+          const int pad1 = (t1_a < gd_h.rank) ? gd_h.ct_emf_pad : 0;
+          const int pad2 = (t2_a < gd_h.rank) ? gd_h.ct_emf_pad : 0;
+          const std::size_t nt1_p = static_cast<std::size_t>(gd_h.active[t1_a] + 2 * pad1);
+          const std::size_t nt2_p = static_cast<std::size_t>(gd_h.active[t2_a] + 2 * pad2);
+          const std::size_t n_act_2d =
+              static_cast<std::size_t>(gd_h.active[t1_a]) * static_cast<std::size_t>(gd_h.active[t2_a]);
+          const std::size_t n_halo_2d = nt1_p * nt2_p - n_act_2d;
+          halo_tot[ax] += static_cast<std::size_t>(gd_h.active[ax] + 1) * n_halo_2d;
+        }
+      }
+      for (int edim = 0; edim < 3; ++edim) {
+        const std::size_t seg = static_cast<std::size_t>(gi) * 3 + static_cast<std::size_t>(edim);
+        gd_h.ct_estage_offset[edim] = ept_tot;
+        ct_ept_offs[seg] = ept_tot;
+        ept_tot += ct_edge_buf_count(gd_h, edim, ct_pt_pad_long_sess);
+        ct_est_offs[seg] = est_tot;
+        est_tot += ct_edge_buf_count(gd_h, edim, 0);
+        ct_mag_offs[seg] = mag_tot;
+        if (!(gd_h.rank == 1 && edim == 0)) {
+          const std::size_t nx = static_cast<std::size_t>(
+              gd_h.active[0] + ((edim == 0 && gd_h.rank >= 1) ? 1 : 0));
+          const std::size_t ny = static_cast<std::size_t>(
+              gd_h.active[1] + ((edim == 1 && gd_h.rank >= 2) ? 1 : 0));
+          const std::size_t nz = static_cast<std::size_t>(
+              gd_h.active[2] + ((edim == 2 && gd_h.rank >= 3) ? 1 : 0));
+          mag_tot += nx * ny * nz;
+        }
+      }
+    }
   }
   active_cell_offs[ngrids] = tot_ac;
   flux_cell_offs[ngrids] = tot_fc;
   sess.total_active_cells = tot_ac;
   sess.total_flux_cells = tot_fc;
+  sess.total_ct_emf = emf_tot;
+  sess.total_ct_ept = ept_tot;
+  sess.total_ct_est = est_tot;
+  sess.total_ct_mag = mag_tot;
+  for (int ax = 0; ax < 3; ++ax) {
+    sess.total_ct_halo[ax] = halo_tot[ax];
+    if (is_mhd_ct_sess) {
+      ct_halo_offs[ax][ngrids] = halo_tot[ax];
+    }
+  }
+  if (is_mhd_ct_sess) {
+    ct_ept_offs[static_cast<std::size_t>(ngrids) * 3] = ept_tot;
+    ct_est_offs[static_cast<std::size_t>(ngrids) * 3] = est_tot;
+    ct_mag_offs[static_cast<std::size_t>(ngrids) * 3] = mag_tot;
+  }
   sess.du_bytes = tot_ac * static_cast<std::size_t>(sp.eq.ntotal) * sizeof(Real);
   sess.flux_bytes = tot_fc * static_cast<std::size_t>(sp.eq.ntotal) * sizeof(Real);
 
@@ -4464,6 +4755,18 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
   cursor += align_up_64(sizeof(Real));
   sess.off_grid_fail = cursor;
   cursor += align_up_64(static_cast<std::size_t>(ngrids) * sizeof(std::int32_t));
+  if (is_mhd_ct_sess) {
+    for (int ax = 0; ax < 3; ++ax) {
+      sess.off_ct_halo_offs[ax] = cursor;
+      cursor += align_up_64(ct_halo_offs[ax].size() * sizeof(std::size_t));
+    }
+    sess.off_ct_ept_offs = cursor;
+    cursor += align_up_64(ct_ept_offs.size() * sizeof(std::size_t));
+    sess.off_ct_est_offs = cursor;
+    cursor += align_up_64(ct_est_offs.size() * sizeof(std::size_t));
+    sess.off_ct_mag_offs = cursor;
+    cursor += align_up_64(ct_mag_offs.size() * sizeof(std::size_t));
+  }
   sess.meta_bytes = cursor;
 
   sess.d_du = static_cast<Real *>(enzo::device_pool::alloc_device_slab(sess.du_bytes));
@@ -4491,6 +4794,18 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
       std::memcpy(hm + sess.off_subfaces[axis], subfaces[axis].data(),
                   subfaces[axis].size() * sizeof(RkSubgridFaceDesc));
     }
+  }
+  if (is_mhd_ct_sess) {
+    for (int ax = 0; ax < 3; ++ax) {
+      std::memcpy(hm + sess.off_ct_halo_offs[ax], ct_halo_offs[ax].data(),
+                  ct_halo_offs[ax].size() * sizeof(std::size_t));
+    }
+    std::memcpy(hm + sess.off_ct_ept_offs, ct_ept_offs.data(),
+                ct_ept_offs.size() * sizeof(std::size_t));
+    std::memcpy(hm + sess.off_ct_est_offs, ct_est_offs.data(),
+                ct_est_offs.size() * sizeof(std::size_t));
+    std::memcpy(hm + sess.off_ct_mag_offs, ct_mag_offs.data(),
+                ct_mag_offs.size() * sizeof(std::size_t));
   }
   enzo::device_pool::memcpy_h2d(sess.d_meta, sess.h_meta, sess.meta_bytes, level,
                                 enzo::target::FieldGroupIndex::kCount);
@@ -4586,25 +4901,9 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
         }
       }
     }
-    // Pack per-grid face-EMF and edge-EMF scratch offsets into metadata slab.
-    std::size_t emf_tot = 0, e_tot = 0;
-    for (int gi = 0; gi < ng_ct; ++gi) {
-      auto &gd_h = sess.h_descs[gi];
-      for (int ax = 0; ax < gd_h.rank; ++ax) {
-        gd_h.ct_emf_offset[ax] = emf_tot;
-        emf_tot += std::size_t(3) * static_cast<std::size_t>(gd_h.ct_emf_size[ax]);
-      }
-      for (int edim = 0; edim < 3; ++edim) {
-        gd_h.ct_estage_offset[edim] = e_tot;
-        e_tot += ct_edge_buf_count(gd_h, edim, ct_pt_pad_long);
-      }
-    }
-    std::memcpy(static_cast<std::uint8_t *>(sess.h_meta) + sess.off_descs, sess.h_descs.data(),
-                static_cast<std::size_t>(ng_ct) * sizeof(RkGridDesc));
-    enzo::device_pool::memcpy_h2d(static_cast<std::uint8_t *>(sess.d_meta) + sess.off_descs,
-                                  static_cast<std::uint8_t *>(sess.h_meta) + sess.off_descs,
-                                  static_cast<std::size_t>(ng_ct) * sizeof(RkGridDesc), sess.level,
-                                  enzo::target::FieldGroupIndex::kCount);
+    // Allocate pooled CT face-EMF and edge-EMF scratch slabs (offsets already packed in d_meta).
+    const std::size_t emf_tot = sess.total_ct_emf;
+    const std::size_t e_tot = sess.total_ct_ept;
     ct_emf_bytes = (emf_tot > 0 ? emf_tot : std::size_t(1)) * sizeof(Real);
     ct_e_bytes = (e_tot > 0 ? e_tot : std::size_t(1)) * sizeof(Real);
     d_ct_emf = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ct_emf_bytes));
@@ -4636,6 +4935,8 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
     const RkStageParams *d_sp = reinterpret_cast<const RkStageParams *>(d_meta_b + sess.off_params);
     const RkGridDesc *d_descs = reinterpret_cast<const RkGridDesc *>(d_meta_b + sess.off_descs);
+    const std::size_t *d_flux_offs =
+        reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_flux_offs);
     const Real *d_flux = sess.d_flux;
     std::int32_t *d_grid_fail = reinterpret_cast<std::int32_t *>(
         static_cast<std::uint8_t *>(sess.d_meta) + sess.off_grid_fail);
@@ -4643,97 +4944,68 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
       launch_gpu_rk_axis(sess, axis, /*mode_filter=*/0, nullptr);
       // Capture this axis's face EMFs immediately while `sess.d_flux` holds `axis` fluxes.
       if (is_mhd_ct) {
-        for (int gi = 0; gi < ng_ct; ++gi) {
-          const auto &gd_h = sess.h_descs[gi];
-          if (axis >= gd_h.rank) {
-            continue;
-          }
-          const int t1_a = (axis + 1) % 3;
-          const int t2_a = (axis + 2) % 3;
-          const int pad1 = (t1_a < gd_h.rank) ? gd_h.ct_emf_pad : 0;
-          const int pad2 = (t2_a < gd_h.rank) ? gd_h.ct_emf_pad : 0;
-          const int n_faces = gd_h.active[axis] + 1;
-          const int nt1_p = gd_h.active[t1_a] + 2 * pad1;
-          const int nt2_p = gd_h.active[t2_a] + 2 * pad2;
-          const std::size_t n_tot = static_cast<std::size_t>(n_faces) *
-                                    static_cast<std::size_t>(nt1_p) *
-                                    static_cast<std::size_t>(nt2_p);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_flux, d_ct_emf, d_grid_fail)                   \
-    firstprivate(gi, axis, t1_a, t2_a, pad1, pad2, n_faces, nt1_p, n_tot)
-          for (std::size_t idx = 0; idx < n_tot; ++idx) {
-            const RkGridDesc &gd = d_descs[gi];
-            const int f_a = static_cast<int>(idx % static_cast<std::size_t>(n_faces));
-            const std::size_t r1 = idx / static_cast<std::size_t>(n_faces);
-            const int o1 = static_cast<int>(r1 % static_cast<std::size_t>(nt1_p));
-            const int o2 = static_cast<int>(r1 / static_cast<std::size_t>(nt1_p));
-            const int p1 = gd.start[t1_a] - pad1 + o1;
-            const int p2 = gd.start[t2_a] - pad2 + o2;
-            populate_one_ct_face_emf(gd, *d_sp, axis, f_a, p1, p2, d_flux, d_ct_emf,
-                                     &d_grid_fail[gi]);
-          }
-        }
+        launch_gpu_ct_face_emf_axis(sess, dev_ct, axis, d_sp, d_descs, d_flux_offs, d_flux,
+                                    d_ct_emf, d_grid_fail);
       }
     }
     launch_gpu_rk_sources(sess, /*mode_filter=*/0, nullptr);
   }
 
-  // Step 3a: Compute CT stage edge EMFs while baryon_slab and mag_slab still hold untouched
-  // stage-input (v^(s), B^(s)); free d_ct_emf and d_ct_ept before FOFC and defer ElectricField,
-  // MagneticField, and B1..B3 writes until Step 3c (after FOFC).
+  // Step 3a: Compute CT stage edge EMFs across all grids and 3 edge orientations in 2 batched
+  // launches while baryon_slab and mag_slab still hold untouched stage-input (v^(s), B^(s)).
   if (is_mhd_ct) {
     const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
     const RkStageParams *d_sp = reinterpret_cast<const RkStageParams *>(d_meta_b + sess.off_params);
     const RkGridDesc *d_descs = reinterpret_cast<const RkGridDesc *>(d_meta_b + sess.off_descs);
-    for (int gi = 0; gi < ng_ct; ++gi) {
-      const auto &gd_h = sess.h_descs[gi];
-      // Pointwise/line-averaged edge EMFs (padded longitudinally only when use_transverse_lap == 0).
-      for (int edim = 0; edim < 3; ++edim) {
-        int lo[3] = {}, hi[3] = {};
-        ct::ct_active_edge_bounds(gd_h, edim, ct_pt_pad_long, lo, hi);
-        const int nx = hi[0] - lo[0] + 1;
-        const int ny = hi[1] - lo[1] + 1;
-        const std::size_t n_e = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
-                                static_cast<std::size_t>(hi[2] - lo[2] + 1);
+    const std::size_t *d_ept_offs =
+        reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_ct_ept_offs);
+    const std::size_t *d_est_offs =
+        reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_ct_est_offs);
+    const int nseg3 = ng_ct * 3;
+    const std::size_t total_ept = sess.total_ct_ept;
+    if (total_ept > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_ct_emf, d_ct_ept) firstprivate(gi, edim, ct_pt_pad_long, n_e)
-        for (std::size_t idx = 0; idx < n_e; ++idx) {
-          const RkGridDesc &gd = d_descs[gi];
-          int elo[3] = {}, ehi[3] = {};
-          ct::ct_active_edge_bounds(gd, edim, ct_pt_pad_long, elo, ehi);
-          const int enx = ehi[0] - elo[0] + 1;
-          const int eny = ehi[1] - elo[1] + 1;
-          const int ek = elo[2] + static_cast<int>(idx / static_cast<std::size_t>(enx * eny));
-          const int rem = static_cast<int>(idx % static_cast<std::size_t>(enx * eny));
-          const int ej = elo[1] + rem / enx;
-          const int ei = elo[0] + rem % enx;
-          d_ct_ept[gd.ct_estage_offset[edim] + idx] =
-              ct::compute_ct_edge_emf_pt(gd, *d_sp, edim, ei, ej, ek, d_ct_emf);
-        }
+    is_device_ptr(d_sp, d_descs, d_ept_offs, d_ct_emf, d_ct_ept)                   \
+    firstprivate(nseg3, ct_pt_pad_long, total_ept)
+      for (std::size_t idx = 0; idx < total_ept; ++idx) {
+        const int seg = find_segment_rk(d_ept_offs, nseg3, idx);
+        const int gi = seg / 3;
+        const int edim = seg - gi * 3;
+        const std::size_t local = idx - d_ept_offs[seg];
+        const RkGridDesc &gd = d_descs[gi];
+        int elo[3] = {}, ehi[3] = {};
+        ct::ct_active_edge_bounds(gd, edim, ct_pt_pad_long, elo, ehi);
+        const int enx = ehi[0] - elo[0] + 1;
+        const int eny = ehi[1] - elo[1] + 1;
+        const int ek = elo[2] + static_cast<int>(local / static_cast<std::size_t>(enx * eny));
+        const int rem = static_cast<int>(local % static_cast<std::size_t>(enx * eny));
+        const int ej = elo[1] + rem / enx;
+        const int ei = elo[0] + rem % enx;
+        d_ct_ept[gd.ct_estage_offset[edim] + local] =
+            ct::compute_ct_edge_emf_pt(gd, *d_sp, edim, ei, ej, ek, d_ct_emf);
       }
-      // Finalize stage edge EMFs into d_ct_estage without mutating ElectricField yet.
-      for (int edim = 0; edim < 3; ++edim) {
-        int lo[3] = {}, hi[3] = {};
-        ct::ct_active_edge_bounds(gd_h, edim, 0, lo, hi);
-        const int nx = hi[0] - lo[0] + 1;
-        const int ny = hi[1] - lo[1] + 1;
-        const std::size_t n_e = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
-                                static_cast<std::size_t>(hi[2] - lo[2] + 1);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) is_device_ptr( \
-        d_sp, d_descs, d_ct_ept, d_ct_estage) firstprivate(gi, edim, ct_pt_pad_long, n_e)
-        for (std::size_t idx = 0; idx < n_e; ++idx) {
-          const RkGridDesc &gd = d_descs[gi];
-          int elo[3] = {}, ehi[3] = {};
-          ct::ct_active_edge_bounds(gd, edim, 0, elo, ehi);
-          const int enx = ehi[0] - elo[0] + 1;
-          const int eny = ehi[1] - elo[1] + 1;
-          const int ek = elo[2] + static_cast<int>(idx / static_cast<std::size_t>(enx * eny));
-          const int rem = static_cast<int>(idx % static_cast<std::size_t>(enx * eny));
-          const int ej = elo[1] + rem / enx;
-          const int ei = elo[0] + rem % enx;
-          ct::finalize_ct_edge_emf(gd, *d_sp, edim, ei, ej, ek, ct_pt_pad_long, d_ct_ept,
-                                   d_ct_estage);
-        }
+    }
+    const std::size_t total_est = sess.total_ct_est;
+    if (total_est > 0) {
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
+    is_device_ptr(d_sp, d_descs, d_est_offs, d_ct_ept, d_ct_estage)                \
+    firstprivate(nseg3, ct_pt_pad_long, total_est)
+      for (std::size_t idx = 0; idx < total_est; ++idx) {
+        const int seg = find_segment_rk(d_est_offs, nseg3, idx);
+        const int gi = seg / 3;
+        const int edim = seg - gi * 3;
+        const std::size_t local = idx - d_est_offs[seg];
+        const RkGridDesc &gd = d_descs[gi];
+        int elo[3] = {}, ehi[3] = {};
+        ct::ct_active_edge_bounds(gd, edim, 0, elo, ehi);
+        const int enx = ehi[0] - elo[0] + 1;
+        const int eny = ehi[1] - elo[1] + 1;
+        const int ek = elo[2] + static_cast<int>(local / static_cast<std::size_t>(enx * eny));
+        const int rem = static_cast<int>(local % static_cast<std::size_t>(enx * eny));
+        const int ej = elo[1] + rem / enx;
+        const int ei = elo[0] + rem % enx;
+        ct::finalize_ct_edge_emf(gd, *d_sp, edim, ei, ej, ek, ct_pt_pad_long, d_ct_ept,
+                                 d_ct_estage);
       }
     }
     enzo::device_pool::free_device_slab(d_ct_emf, ct_emf_bytes);
@@ -4894,74 +5166,79 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     }
   }
   // Step 3c: Commit CT ElectricField accumulation, staggered MagneticField curl update, and
-  // B1..B3 re-centering on GPU after FOFC finishes and before primitive update.
+  // B1..B3 re-centering across all grids in 3 batched launches after FOFC finishes.
   if (is_mhd_ct) {
     const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
     const RkStageParams *d_sp = reinterpret_cast<const RkStageParams *>(d_meta_b + sess.off_params);
     const RkGridDesc *d_descs = reinterpret_cast<const RkGridDesc *>(d_meta_b + sess.off_descs);
+    const std::size_t *d_est_offs =
+        reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_ct_est_offs);
+    const std::size_t *d_mag_offs =
+        reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_ct_mag_offs);
+    const std::size_t *d_du_offs =
+        reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_du_offs);
     std::int32_t *d_grid_fail = reinterpret_cast<std::int32_t *>(
         static_cast<std::uint8_t *>(sess.d_meta) + sess.off_grid_fail);
-    for (int gi = 0; gi < ng_ct; ++gi) {
-      const auto &gd_h = sess.h_descs[gi];
-      for (int edim = 0; edim < 3; ++edim) {
-        int lo[3] = {}, hi[3] = {};
-        ct::ct_active_edge_bounds(gd_h, edim, 0, lo, hi);
-        const int nx = hi[0] - lo[0] + 1;
-        const int ny = hi[1] - lo[1] + 1;
-        const std::size_t n_e = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
-                                static_cast<std::size_t>(hi[2] - lo[2] + 1);
+    const int nseg3 = ng_ct * 3;
+    const std::size_t total_est = sess.total_ct_est;
+    if (total_est > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_ct_estage) firstprivate(gi, edim, n_e)
-        for (std::size_t idx = 0; idx < n_e; ++idx) {
-          const RkGridDesc &gd = d_descs[gi];
-          int elo[3] = {}, ehi[3] = {};
-          ct::ct_active_edge_bounds(gd, edim, 0, elo, ehi);
-          const int enx = ehi[0] - elo[0] + 1;
-          const int eny = ehi[1] - elo[1] + 1;
-          const int ek = elo[2] + static_cast<int>(idx / static_cast<std::size_t>(enx * eny));
-          const int rem = static_cast<int>(idx % static_cast<std::size_t>(enx * eny));
-          const int ej = elo[1] + rem / enx;
-          const int ei = elo[0] + rem % enx;
-          ct::accum_ct_edge_emf_to_elec(gd, *d_sp, edim, ei, ej, ek, d_ct_estage);
-        }
+    is_device_ptr(d_sp, d_descs, d_est_offs, d_ct_estage) firstprivate(nseg3, total_est)
+      for (std::size_t idx = 0; idx < total_est; ++idx) {
+        const int seg = find_segment_rk(d_est_offs, nseg3, idx);
+        const int gi = seg / 3;
+        const int edim = seg - gi * 3;
+        const std::size_t local = idx - d_est_offs[seg];
+        const RkGridDesc &gd = d_descs[gi];
+        int elo[3] = {}, ehi[3] = {};
+        ct::ct_active_edge_bounds(gd, edim, 0, elo, ehi);
+        const int enx = ehi[0] - elo[0] + 1;
+        const int eny = ehi[1] - elo[1] + 1;
+        const int ek = elo[2] + static_cast<int>(local / static_cast<std::size_t>(enx * eny));
+        const int rem = static_cast<int>(local % static_cast<std::size_t>(enx * eny));
+        const int ej = elo[1] + rem / enx;
+        const int ei = elo[0] + rem % enx;
+        ct::accum_ct_edge_emf_to_elec(gd, *d_sp, edim, ei, ej, ek, d_ct_estage);
       }
-      // Advance staggered CT magnetic faces on GPU using half-comoving SSP-RK curl update.
-      for (int dimX = 0; dimX < 3; ++dimX) {
-        if (gd_h.rank == 1 && dimX == 0) {
-          continue;
-        }
-        const int nx = gd_h.active[0] + ((dimX == 0 && gd_h.rank >= 1) ? 1 : 0);
-        const int ny = gd_h.active[1] + ((dimX == 1 && gd_h.rank >= 2) ? 1 : 0);
-        const int nz = gd_h.active[2] + ((dimX == 2 && gd_h.rank >= 3) ? 1 : 0);
-        const std::size_t n_b = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
-                                static_cast<std::size_t>(nz);
+    }
+    const std::size_t total_mag = sess.total_ct_mag;
+    if (total_mag > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_ct_estage, d_grid_fail) firstprivate(gi, dimX, nx, ny, n_b)
-        for (std::size_t idx = 0; idx < n_b; ++idx) {
-          const RkGridDesc &gd = d_descs[gi];
-          const int bk = gd.start[2] + static_cast<int>(idx / static_cast<std::size_t>(nx * ny));
-          const int rem = static_cast<int>(idx % static_cast<std::size_t>(nx * ny));
-          const int bj = gd.start[1] + rem / nx;
-          const int bi = gd.start[0] + rem % nx;
-          if (ct::update_staggered_mag_field_ct_cell(gd, *d_sp, dimX, bi, bj, bk, d_ct_estage) !=
-              0) {
+    is_device_ptr(d_sp, d_descs, d_mag_offs, d_ct_estage, d_grid_fail)             \
+    firstprivate(nseg3, total_mag)
+      for (std::size_t idx = 0; idx < total_mag; ++idx) {
+        const int seg = find_segment_rk(d_mag_offs, nseg3, idx);
+        const int gi = seg / 3;
+        const int dimX = seg - gi * 3;
+        const std::size_t local = idx - d_mag_offs[seg];
+        const RkGridDesc &gd = d_descs[gi];
+        const int nx = gd.active[0] + ((dimX == 0 && gd.rank >= 1) ? 1 : 0);
+        const int ny = gd.active[1] + ((dimX == 1 && gd.rank >= 2) ? 1 : 0);
+        const int bk = gd.start[2] + static_cast<int>(local / static_cast<std::size_t>(nx * ny));
+        const int rem = static_cast<int>(local % static_cast<std::size_t>(nx * ny));
+        const int bj = gd.start[1] + rem / nx;
+        const int bi = gd.start[0] + rem % nx;
+        if (ct::update_staggered_mag_field_ct_cell(gd, *d_sp, dimX, bi, bj, bk, d_ct_estage) !=
+            0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            d_grid_fail[gi] = 1;
-          }
+          d_grid_fail[gi] = 1;
         }
       }
-      // Re-center updated face-centered magnetic fields into cell-centered B1..B3 on GPU.
-      const std::size_t n_ac = static_cast<std::size_t>(gd_h.active_size);
+    }
+    const std::size_t total_ac = sess.total_active_cells;
+    if (total_ac > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs) firstprivate(gi, use_4th_ct, n_ac)
-      for (std::size_t idx = 0; idx < n_ac; ++idx) {
+    is_device_ptr(d_sp, d_descs, d_du_offs) firstprivate(ng_ct, use_4th_ct, total_ac)
+      for (std::size_t idx = 0; idx < total_ac; ++idx) {
+        const int gi = find_segment_rk(d_du_offs, ng_ct, idx);
         const RkGridDesc &gd = d_descs[gi];
+        const std::size_t local = idx - gd.active_cell_offset;
         const int ax = gd.active[0];
         const int ay = gd.active[1];
-        const int ck = gd.start[2] + static_cast<int>(idx / static_cast<std::size_t>(ax * ay));
-        const int rem = static_cast<int>(idx % static_cast<std::size_t>(ax * ay));
+        const int ck = gd.start[2] + static_cast<int>(local / static_cast<std::size_t>(ax * ay));
+        const int rem = static_cast<int>(local % static_cast<std::size_t>(ax * ay));
         const int cj = gd.start[1] + rem / ax;
         const int ci = gd.start[0] + rem % ax;
         Real bx = Real(0.0), by = Real(0.0), bz = Real(0.0);
