@@ -251,6 +251,20 @@ struct RateCoolBatchItem {
   RateCoolParams params{};
 };
 
+// Fixed-address device binding for topology-independent host-free cooling graph replay.
+struct CloudyGridCache;
+struct StiffBatchWorkItem;
+struct HfCoolBind {
+  const RateCoolTableView *d_tv = nullptr;
+  const RateCoolBatchItem *d_items = nullptr;
+  const CloudyGridCache *d_gc = nullptr;
+  const std::int32_t *d_toffs = nullptr;
+  StiffBatchWorkItem *d_queue = nullptr;
+  std::int32_t *d_stiff_cnt = nullptr;
+  std::int32_t n_items = 0;
+  std::int32_t ntiles = 0;
+};
+
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
 /* Host-side API implemented in src/enzo/cooling/RateCoolDeviceTables.C */
 bool ForceLegacyFortranCooling() noexcept;

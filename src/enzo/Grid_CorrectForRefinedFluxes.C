@@ -1142,7 +1142,9 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   if (store_cache) {
     int slot = -1;
     for (int k = 0; k < active_slots; ++k) {
-      if (!g_ufg_cache[k].valid || g_ufg_cache[k].cache_gen != cur_cache_gen) {
+      if (!g_ufg_cache[k].valid ||
+          g_ufg_cache[k].cache_gen !=
+              enzo::device_pool::level_epoch_cache_generation(g_ufg_cache[k].level)) {
         slot = k;
         break;
       }

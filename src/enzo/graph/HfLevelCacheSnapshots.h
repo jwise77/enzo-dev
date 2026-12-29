@@ -138,6 +138,149 @@ struct HfLeafLiveState {
   std::int32_t *d_sab_err = nullptr;
 };
 
+// Fixed-address device binding struct for topology-independent `SharedHfGraph` replay
+// across rebuilds and across AMR levels (zero `cuGraphInstantiate` rebuilds per epoch!).
+struct HfStepBind {
+  HfLeafLiveState *d_live = nullptr;
+
+  // CFL mesh + particle
+  const enzo::cfl::CflGridDesc *cfl_descs = nullptr;
+  const std::int32_t *cfl_toffs = nullptr;
+  std::int32_t cfl_n_descs = 0;
+  std::int32_t cfl_total_tiles = 0;
+  enzo::cfl::CflScalarParams cfl_sp{};
+
+  // RankParticleStore SoA pointers & level slice
+  Coord *p_pos[3] = {nullptr, nullptr, nullptr};
+  Real *p_vel[3] = {nullptr, nullptr, nullptr};
+  Real *p_acc[3] = {nullptr, nullptr, nullptr};
+  const Real *p_mass = nullptr;
+  const int *p_type = nullptr;
+  const int *p_gidx = nullptr;
+  std::int32_t part_lvl_beg = 0;
+  std::int32_t part_lvl_cnt = 0;
+  std::int32_t part_g_first = 0;
+  std::int32_t part_num_lvl_grids = 0;
+  std::int32_t part_deleted_type = 0;
+  std::int32_t part_has_acc = 0;
+  std::int32_t part_comov = 0;
+
+  // PDF: DepPart zero/dep + PGMF1 + PGMF2a + PGMF2b + COMF
+  const enzo::part_dev::ZeroGmfpDescPOD *dep_zd = nullptr;
+  const std::int32_t *dep_ztoffs = nullptr;
+  std::int32_t dep_n_zero = 0;
+  std::int32_t dep_zero_tiles = 0;
+  const enzo::part_dev::DepSourceGridDescPOD *dep_sd = nullptr;
+  std::int32_t dep_p_begin = 0;
+  std::int32_t dep_n_particles = 0;
+  std::int32_t dep_g_first = 0;
+  std::int32_t dep_num_src_grids = 0;
+
+  const enzo::pdf::Pgm1Desc *pgm1_descs = nullptr;
+  const std::int32_t *pgm1_toffs = nullptr;
+  std::int32_t n_pgm1 = 0;
+  std::int32_t pgm1_tiles = 0;
+
+  const enzo::pdf::BaryDepDesc *bary_bd = nullptr;
+  const std::int32_t *bary_bt = nullptr;
+  const enzo::pdf::SubCoverBox *bary_bx = nullptr;
+  std::int32_t n_bary = 0;
+  std::int32_t bary_tiles = 0;
+
+  const enzo::pdf::GravOverlapBoxDesc *ovl_ov = nullptr;
+  const std::int32_t *ovl_ot = nullptr;
+  std::int32_t n_ovl = 0;
+  std::int32_t ovl_tiles = 0;
+
+  const enzo::pdf::ComovSubDesc *comov_cm = nullptr;
+  const std::int32_t *comov_ct = nullptr;
+  std::int32_t n_comov_sub = 0;
+  std::int32_t comov_sub_tiles = 0;
+  Real pdf_avg_dens = Real(0.0);
+
+  const enzo::pdf::PotProlongDesc *pgm2b_descs = nullptr;
+  const std::int32_t *pgm2b_toffs = nullptr;
+  std::int32_t n_pgm2b = 0;
+  std::int32_t pgm2b_tiles = 0;
+
+  const enzo::pdf::GravOverlapBoxDesc *comf_boxes = nullptr;
+  const std::int32_t *comf_toffs = nullptr;
+  std::int32_t n_comf = 0;
+  std::int32_t comf_tiles = 0;
+
+  // GravAccel + PartAccGather + RadPres
+  const enzo::accel::GravPotAccelGridDesc *grav_pg = nullptr;
+  const std::int32_t *grav_pt = nullptr;
+  std::int32_t n_grav_pg = 0;
+  std::int32_t grav_pt_tiles = 0;
+  const enzo::part_dev::AccGatherGridDescPOD *acc_gather = nullptr;
+  const enzo::accel::GravRadPresGridDesc *grav_rg = nullptr;
+  const std::int32_t *grav_rt = nullptr;
+  std::int32_t n_grav_rg = 0;
+  std::int32_t grav_rt_tiles = 0;
+
+  // SAB parent + sibling
+  const enzo::sbc::InterpSubDesc *sab_subs = nullptr;
+  const enzo::sbc::InterpFieldMeta *sab_metas = nullptr;
+  const std::int32_t *sab_toffs_f = nullptr;
+  std::int32_t *sab_err = nullptr;
+  const Real *sab_ov_coefs = nullptr;
+  std::int32_t sab_count = 0;
+  std::int32_t sab_ntiles_f = 0;
+  const enzo::amr::HaloCopyBlock *sab_sib_blocks = nullptr;
+  const std::int32_t *sab_sib_toffs = nullptr;
+  std::int32_t sab_sib_nblk = 0;
+  std::int32_t sab_sib_tiles = 0;
+
+  // Subflux zero
+  const enzo::pdf::ZeroSlabDesc *sf_zero_descs = nullptr;
+  const std::size_t *sf_zero_offs = nullptr;
+  std::size_t sf_zero_nslabs = 0;
+  std::size_t sf_zero_total = 0;
+
+  // StarCandidateFilter
+  const enzo::part_dev::StarFilterTilePOD *sf_tiles = nullptr;
+  const enzo::part_dev::StarCandidateBatchGridPOD *sf_grids = nullptr;
+  const enzo::part_dev::SubgridBoxPOD *sf_subs = nullptr;
+  std::uint8_t *sf_flags = nullptr;
+  std::int32_t sf_ntiles = 0;
+
+  // ComovingExpansionTerms (ideal DE + H2)
+  const enzo::pdf::ComovingGridDesc *comov_descs = nullptr;
+  const std::int32_t *comov_toffs = nullptr;
+  std::int32_t n_comov_descs = 0;
+  std::int32_t comov_tiles = 0;
+  Real comov_gamma = Real(5.0 / 3.0);
+  Real comov_tiny = Real(1.0e-20);
+  Real comov_msup = Real(0.0);
+  Real comov_temp_units = Real(1.0);
+  Real comov_gterm = Real(0.0);
+
+  // SBC parent + RestoreDE + sibling
+  const enzo::sbc::InterpSubDesc *sbc_subs = nullptr;
+  const enzo::sbc::InterpFieldMeta *sbc_metas = nullptr;
+  const std::int32_t *sbc_toffs = nullptr;
+  const std::int32_t *sbc_toffs_f = nullptr;
+  std::int32_t *sbc_err = nullptr;
+  const Real *sbc_ov_coefs = nullptr;
+  std::int32_t sbc_count = 0;
+  std::int32_t sbc_ntiles_f = 0;
+  std::int32_t sbc_ntiles_de = 0;
+  const enzo::amr::HaloCopyBlock *sbc_sib_blocks = nullptr;
+  const std::int32_t *sbc_sib_toffs = nullptr;
+  std::int32_t sbc_sib_nblk = 0;
+  std::int32_t sbc_sib_tiles = 0;
+
+  // BoundaryFluxes accumulation (`flux_add`)
+  const enzo::pdf::FluxAddDesc *flux_add_descs = nullptr;
+  const std::int32_t *flux_add_toffs = nullptr;
+  std::int32_t n_flux_add = 0;
+  std::int32_t flux_add_tiles = 0;
+
+  Real sbc_tiny = Real(1.0e-20);
+  Real sbc_eps = Real(1.0e-35);
+};
+
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
 // ---------------------------------------------------------------------------
 // Read-only cache snapshot PODs (populated by existing cache translation units)

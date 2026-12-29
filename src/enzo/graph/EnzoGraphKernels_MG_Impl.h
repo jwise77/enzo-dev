@@ -186,21 +186,22 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
       d_ctrl->any_shell_changed[1] + 1 >= d_ctrl->num_pot_iters) {
     return;
   }
-  const std::int32_t bid = ENZO_GRAPH_BID_X();
-  if (bid >= d_bind->num_shell_tiles) {
-    return;
-  }
-  const enzo::grav::PotShellTile tile = d_bind->d_shell_tiles[bid];
-  const enzo::grav::PotDestDesc dd = d_bind->d_pot_dests[tile.dest_idx];
-  const int sh = tile.start_sh + ENZO_GRAPH_LID_X();
-  if (sh < dd.n_shell) {
-    if (enzo::grav::apply_pot_boundary_shell_cell<false>(dd, d_bind->d_pot_overlaps, sh, true,
-                                                         is_while_pass != 0)) {
-      if (d_ctrl != nullptr && d_bind->d_dest_to_patch != nullptr) {
-        const int p = d_bind->d_dest_to_patch[tile.dest_idx];
-        if (p >= 0) {
-          d_ctrl->descs[p].active = 1;
-          d_ctrl->any_shell_changed[0] = 1;
+  const std::int32_t n_tiles = d_bind->num_shell_tiles;
+  const std::int32_t gdim = ENZO_GRAPH_GDIM_X();
+  const std::int32_t lid = ENZO_GRAPH_LID_X();
+  for (std::int32_t bid = ENZO_GRAPH_BID_X(); bid < n_tiles; bid += gdim) {
+    const enzo::grav::PotShellTile tile = d_bind->d_shell_tiles[bid];
+    const enzo::grav::PotDestDesc dd = d_bind->d_pot_dests[tile.dest_idx];
+    const int sh = tile.start_sh + lid;
+    if (sh < dd.n_shell) {
+      if (enzo::grav::apply_pot_boundary_shell_cell<false>(dd, d_bind->d_pot_overlaps, sh, true,
+                                                           is_while_pass != 0)) {
+        if (d_ctrl != nullptr && d_bind->d_dest_to_patch != nullptr) {
+          const int p = d_bind->d_dest_to_patch[tile.dest_idx];
+          if (p >= 0) {
+            d_ctrl->descs[p].active = 1;
+            d_ctrl->any_shell_changed[0] = 1;
+          }
         }
       }
     }

@@ -1371,6 +1371,426 @@ ENZO_GRAPH_GLOBAL void enzo_star_filter_batch_ind(
   enzo::part_dev::sf_eval_batch_filter_cell(d_grids, d_subs, d_flags, t.item_idx, c,
                                             d_st->star_rho_thresh, d_st->star_check_div);
 }
+
+// ---------------------------------------------------------------------------
+// Topology-independent SharedHfGraph indirect wrappers reading live pointers
+// and tile counts from fixed-address `HfStepBind` (zero cuGraphInstantiate
+// rebuilds across RebuildHierarchy epochs and across AMR levels L7..L12).
+// ---------------------------------------------------------------------------
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_cfl_mesh_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->cfl_total_tiles <= 0 || b->cfl_descs == nullptr) {
+    return;
+  }
+  __shared__ enzo::Real smem[256];
+  enzo::cfl::CflScalarParams sp = b->cfl_sp;
+  sp.afloat = b->d_live->a_cur;
+  enzo::Real best = sp.huge_v;
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->cfl_total_tiles; tile_id += gdim) {
+    const std::int32_t d =
+        enzo::sbc::graph_detail::find_sub_idx(b->cfl_toffs, b->cfl_n_descs, tile_id);
+    const std::int32_t lin = (tile_id - b->cfl_toffs[d]) * 256 + lid;
+    const enzo::Real v = enzo::cfl::eval_cfl_grid_item(b->cfl_descs[d], lin, sp);
+    if (v < best) {
+      best = v;
+    }
+  }
+  const enzo::Real blk_min = enzo::cfl::graph_detail::block_reduce_min_256(best, smem);
+  if (lid == 0 && blk_min < sp.huge_v) {
+    enzo::cfl::graph_detail::atomic_min_positive_real(&b->d_live->dt_min_scratch, blk_min);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_cfl_part_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->part_lvl_cnt <= 0 || b->p_vel[0] == nullptr || b->p_type == nullptr) {
+    return;
+  }
+  __shared__ enzo::Real smem[256];
+  const enzo::graph::HfLeafLiveState *st = b->d_live;
+  const enzo::Real huge_v = st->huge_val;
+  const enzo::Real tiny_v = st->tiny_val;
+  const enzo::Real a_c = st->a_cur;
+  const enzo::Real dc0 = st->dx_part[0] * a_c;
+  const enzo::Real dc1 = st->dx_part[1] * a_c;
+  const enzo::Real dc2 = st->dx_part[2] * a_c;
+  enzo::Real best = huge_v;
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
+  for (std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); i < b->part_lvl_cnt;
+       i += stride) {
+    const std::int32_t p = b->part_lvl_beg + i;
+    if (b->p_type[p] == b->part_deleted_type) {
+      continue;
+    }
+    const enzo::Real v = enzo::cfl::eval_particle_cfl_dt(b->p_vel[0][p], b->p_vel[1][p],
+                                                         b->p_vel[2][p], 3, dc0, dc1, dc2, tiny_v);
+    if (v < best) {
+      best = v;
+    }
+  }
+  const enzo::Real blk_min = enzo::cfl::graph_detail::block_reduce_min_256(best, smem);
+  if (ENZO_GRAPH_LID_X() == 0 && blk_min < huge_v) {
+    enzo::cfl::graph_detail::atomic_min_positive_real(&b->d_live->dt_min_scratch,
+                                                      blk_min * st->part_cfl_safety);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_zero_gmfp_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->dep_zero_tiles <= 0 || b->dep_zd == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->dep_zero_tiles; tile_id += gdim) {
+    const std::int32_t di =
+        enzo::sbc::graph_detail::find_sub_idx(b->dep_ztoffs, b->dep_n_zero, tile_id);
+    const std::int32_t idx = (tile_id - b->dep_ztoffs[di]) * 256 + lid;
+    const enzo::part_dev::ZeroGmfpDescPOD zd = b->dep_zd[di];
+    if (idx < zd.n_elems) {
+      zd.ptr[idx] = enzo::Real(0.0);
+    }
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_dep_part_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->dep_n_particles <= 0 || b->dep_sd == nullptr || b->dep_num_src_grids <= 0) {
+    return;
+  }
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
+  for (std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); i < b->dep_n_particles;
+       i += stride) {
+    const int p = static_cast<int>(b->dep_p_begin + i);
+    if (b->p_type[p] == b->part_deleted_type) {
+      continue;
+    }
+    const int rel = b->p_gidx[p] - b->dep_g_first;
+    if (rel < 0 || rel >= b->dep_num_src_grids) {
+      continue;
+    }
+    const enzo::part_dev::DepSourceGridDescPOD sd = b->dep_sd[rel];
+    if (sd.d_field == nullptr) {
+      continue;
+    }
+    enzo::cic::deposit_particle_nd<true>(b->p_pos[0][p], b->p_pos[1][p], b->p_pos[2][p],
+                                         b->p_vel[0][p], b->p_vel[1][p], b->p_vel[2][p],
+                                         b->p_mass[p], sd.dp, sd.d_field);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_pgm1_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->pgm1_tiles <= 0 || b->pgm1_descs == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->pgm1_tiles; tile_id += gdim) {
+    const std::int32_t d =
+        enzo::sbc::graph_detail::find_sub_idx(b->pgm1_toffs, b->n_pgm1, tile_id);
+    const std::int32_t idx = (tile_id - b->pgm1_toffs[d]) * 256 + lid;
+    enzo::pdf::pgm1_item(b->pgm1_descs, d, idx);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_bary_dep_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->bary_tiles <= 0 || b->bary_bd == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->bary_tiles; tile_id += gdim) {
+    const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(b->bary_bt, b->n_bary, tile_id);
+    const std::int32_t idx = (tile_id - b->bary_bt[d]) * 256 + lid;
+    enzo::pdf::baryon_dep_item(b->bary_bd, b->bary_bx, d, idx);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_ovl_add_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->ovl_tiles <= 0 || b->ovl_ov == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()); tile_id < b->ovl_tiles;
+       tile_id += gdim) {
+    const std::int32_t d = enzo::sbc::graph_detail::find_sub_idx(b->ovl_ot, b->n_ovl, tile_id);
+    const std::int32_t idx = (tile_id - b->ovl_ot[d]) * 256 + lid;
+    enzo::pdf::overlap_box_item<false>(b->ovl_ov, d, idx);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_comov_sub_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->comov_sub_tiles <= 0 || b->comov_cm == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->comov_sub_tiles; tile_id += gdim) {
+    const std::int32_t d =
+        enzo::sbc::graph_detail::find_sub_idx(b->comov_ct, b->n_comov_sub, tile_id);
+    const std::int32_t idx = (tile_id - b->comov_ct[d]) * 256 + lid;
+    enzo::pdf::comov_sub_item(b->comov_cm, d, idx, b->pdf_avg_dens);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_pot_prolong_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->pgm2b_tiles <= 0 || b->pgm2b_descs == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->pgm2b_tiles; tile_id += gdim) {
+    const std::int32_t d =
+        enzo::sbc::graph_detail::find_sub_idx(b->pgm2b_toffs, b->n_pgm2b, tile_id);
+    const std::int32_t idx = (tile_id - b->pgm2b_toffs[d]) * 256 + lid;
+    enzo::pdf::pot_prolong_item(b->pgm2b_descs, d, idx);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_comf_copy_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->comf_tiles <= 0 || b->comf_boxes == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->comf_tiles; tile_id += gdim) {
+    const std::int32_t d =
+        enzo::sbc::graph_detail::find_sub_idx(b->comf_toffs, b->n_comf, tile_id);
+    const std::int32_t idx = (tile_id - b->comf_toffs[d]) * 256 + lid;
+    enzo::pdf::overlap_box_item<true>(b->comf_boxes, d, idx);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_grav_pot_grad_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->grav_pt_tiles <= 0 || b->grav_pg == nullptr) {
+    return;
+  }
+  const enzo::Real a_half = b->d_live->a_half;
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->grav_pt_tiles; tile_id += gdim) {
+    const std::int32_t gidx =
+        enzo::sbc::graph_detail::find_sub_idx(b->grav_pt, b->n_grav_pg, tile_id);
+    const std::int32_t idx = (tile_id - b->grav_pt[gidx]) * 256 + lid;
+    enzo::accel::grav_pot_grad_item(b->grav_pg, gidx, idx, a_half);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_part_acc_gather_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->part_lvl_cnt <= 0 || b->acc_gather == nullptr || b->part_num_lvl_grids <= 0) {
+    return;
+  }
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
+  for (std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); i < b->part_lvl_cnt;
+       i += stride) {
+    const int p = static_cast<int>(b->part_lvl_beg + i);
+    if (b->p_type[p] == b->part_deleted_type) {
+      continue;
+    }
+    const int rel = b->p_gidx[p] - b->part_g_first;
+    if (rel < 0 || rel >= b->part_num_lvl_grids) {
+      continue;
+    }
+    const enzo::part_dev::AccGatherGridDescPOD gd = b->acc_gather[rel];
+    if (!gd.valid) {
+      continue;
+    }
+    enzo::part_dev::gather_cic_nd_vec(b->p_pos[0][p], b->p_pos[1][p], b->p_pos[2][p],
+                                      b->p_vel[0][p], b->p_vel[1][p], b->p_vel[2][p], gd,
+                                      b->p_acc[0], b->p_acc[1], b->p_acc[2], p);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_grav_rad_pres_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->grav_rt_tiles <= 0 || b->grav_rg == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->grav_rt_tiles; tile_id += gdim) {
+    const std::int32_t gidx =
+        enzo::sbc::graph_detail::find_sub_idx(b->grav_rt, b->n_grav_rg, tile_id);
+    const std::int32_t idx = (tile_id - b->grav_rt[gidx]) * 256 + lid;
+    enzo::accel::grav_rad_pres_item(b->grav_rg, gidx, idx);
+  }
+}
+
+__launch_bounds__(128, 8)
+ENZO_GRAPH_GLOBAL void enzo_sbc_prolong_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b,
+                                           std::int32_t is_sab) {
+  const std::int32_t ntiles_f = (is_sab != 0) ? b->sab_ntiles_f : b->sbc_ntiles_f;
+  const auto *d_subs = (is_sab != 0) ? b->sab_subs : b->sbc_subs;
+  if (ntiles_f <= 0 || d_subs == nullptr) {
+    return;
+  }
+  const auto *d_metas = (is_sab != 0) ? b->sab_metas : b->sbc_metas;
+  const auto *d_toffs_f = (is_sab != 0) ? b->sab_toffs_f : b->sbc_toffs_f;
+  auto *d_err = (is_sab != 0) ? b->sab_err : b->sbc_err;
+  const auto *d_ov = (is_sab != 0) ? b->sab_ov_coefs : b->sbc_ov_coefs;
+  const std::int32_t nb = (is_sab != 0) ? b->sab_count : b->sbc_count;
+  const enzo::Real ov_c1 = d_ov[0];
+  const enzo::Real ov_c2 = d_ov[1];
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()); tile_id < ntiles_f;
+       tile_id += gdim) {
+    const std::int32_t sub_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs_f, nb, tile_id);
+    const std::int32_t lin = (tile_id - d_toffs_f[sub_idx]) * 128 + lid;
+    enzo::sbc::prolong_r2_soa_field_shell_item<false, false>(
+        d_subs, d_metas, d_err, b->sbc_tiny, b->sbc_eps, sub_idx, lin, true, ov_c1, ov_c2);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_sbc_restore_de_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->sbc_ntiles_de <= 0 || b->sbc_subs == nullptr || b->sbc_toffs == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->sbc_ntiles_de; tile_id += gdim) {
+    const std::int32_t sub_idx =
+        enzo::sbc::graph_detail::find_sub_idx(b->sbc_toffs, b->sbc_count, tile_id);
+    const std::int32_t sh = (tile_id - b->sbc_toffs[sub_idx]) * 256 + lid;
+    enzo::sbc::sbc_restore_de_shell_item(b->sbc_subs, sub_idx, sh);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_sbc_sib_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b,
+                                       std::int32_t is_sab) {
+  const std::int32_t total_tiles = (is_sab != 0) ? b->sab_sib_tiles : b->sbc_sib_tiles;
+  const auto *d_blocks = (is_sab != 0) ? b->sab_sib_blocks : b->sbc_sib_blocks;
+  if (total_tiles <= 0 || d_blocks == nullptr) {
+    return;
+  }
+  const auto *d_toffs = (is_sab != 0) ? b->sab_sib_toffs : b->sbc_sib_toffs;
+  const std::int32_t nblk = (is_sab != 0) ? b->sab_sib_nblk : b->sbc_sib_nblk;
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()); tile_id < total_tiles;
+       tile_id += gdim) {
+    const std::int32_t bi = enzo::sbc::graph_detail::find_sub_idx(d_toffs, nblk, tile_id);
+    const std::int32_t elem = (tile_id - d_toffs[bi]) * 256 + lid;
+    enzo::amr::sib_halo_d2d_item(d_blocks, bi, elem);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_zero_slabs_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->sf_zero_total == 0 || b->sf_zero_descs == nullptr) {
+    return;
+  }
+  const std::size_t stride =
+      static_cast<std::size_t>(ENZO_GRAPH_GDIM_X()) * static_cast<std::size_t>(ENZO_GRAPH_BDIM_X());
+  for (std::size_t w = static_cast<std::size_t>(ENZO_GRAPH_GID_X()); w < b->sf_zero_total;
+       w += stride) {
+    enzo::pdf::zero_slabs_batch_item(b->sf_zero_descs, b->sf_zero_offs, b->sf_zero_nslabs, w);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_part_adv_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->part_lvl_cnt <= 0 || b->p_pos[0] == nullptr) {
+    return;
+  }
+  const enzo::graph::HfLeafLiveState *st = b->d_live;
+  const bool has_acc = (b->part_has_acc != 0);
+  const bool comov = (b->part_comov != 0);
+  const std::int32_t stride =
+      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
+  for (std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); i < b->part_lvl_cnt;
+       i += stride) {
+    const int p = static_cast<int>(b->part_lvl_beg + i);
+    if (b->p_type[p] == b->part_deleted_type) {
+      continue;
+    }
+    enzo::part_dev::advance_particle_kdk_nd(b->p_pos[0], b->p_pos[1], b->p_pos[2], b->p_vel[0],
+                                            b->p_vel[1], b->p_vel[2], b->p_acc[0], b->p_acc[1],
+                                            b->p_acc[2], p, 3, has_acc, comov, st->part_half_dt,
+                                            st->part_pos_coef, st->part_c1, st->part_c2);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_star_filter_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->sf_ntiles <= 0 || b->sf_tiles == nullptr) {
+    return;
+  }
+  const enzo::graph::HfLeafLiveState *st = b->d_live;
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()); tile_id < b->sf_ntiles;
+       tile_id += gdim) {
+    const enzo::part_dev::StarFilterTilePOD t = b->sf_tiles[tile_id];
+    const std::int32_t c = static_cast<std::int32_t>(t.elem_start) + lid;
+    enzo::part_dev::sf_eval_batch_filter_cell(b->sf_grids, b->sf_subs, b->sf_flags, t.item_idx, c,
+                                              st->star_rho_thresh, st->star_check_div);
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_comoving_h2_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->comov_tiles <= 0 || b->comov_descs == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->comov_tiles; tile_id += gdim) {
+    const std::int32_t seg =
+        enzo::sbc::graph_detail::find_sub_idx(b->comov_toffs, b->n_comov_descs, tile_id);
+    const std::int32_t local = (tile_id - b->comov_toffs[seg]) * 256 + lid;
+    const enzo::pdf::ComovingGridDesc &gd = b->comov_descs[seg];
+    if (local < gd.ncells) {
+      enzo::pdf::apply_comoving_ideal_de_cell<true>(gd, static_cast<std::size_t>(local),
+                                                    b->comov_gamma, b->comov_tiny, b->comov_msup,
+                                                    b->comov_temp_units, b->comov_gterm);
+    }
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_flux_add_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->flux_add_tiles <= 0 || b->flux_add_descs == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->flux_add_tiles; tile_id += gdim) {
+    const std::int32_t seg =
+        enzo::sbc::graph_detail::find_sub_idx(b->flux_add_toffs, b->n_flux_add, tile_id);
+    const std::int32_t local = (tile_id - b->flux_add_toffs[seg]) * 256 + lid;
+    enzo::pdf::flux_add_item(b->flux_add_descs, seg, local);
+  }
+}
 #endif
 
 #endif  // ENZO_GRAPH_KERNELS_SBC_IMPL_H_

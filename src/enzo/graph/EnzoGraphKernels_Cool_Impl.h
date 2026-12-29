@@ -154,6 +154,47 @@ ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
   }
 }
 
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void run_r1_tile_grid_stride(const HfCoolBind *b) noexcept {
+  if (b == nullptr || b->ntiles <= 0 || b->n_items <= 0 || b->d_tv == nullptr ||
+      b->d_items == nullptr || b->d_toffs == nullptr) {
+    return;
+  }
+  constexpr int kBatchFastMaxIters = 4;
+  const RateCoolTableView *d_tv = b->d_tv;
+  const RateCoolBatchItem *d_items = b->d_items;
+  const CloudyGridCache *d_gc = b->d_gc;
+  const std::int32_t *d_toffs = b->d_toffs;
+  const std::int32_t chunk_n = b->n_items;
+  const std::int32_t ntiles = b->ntiles;
+  StiffBatchWorkItem *d_queue = b->d_queue;
+  std::int32_t *d_stiff_cnt = b->d_stiff_cnt;
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()); tile_id < ntiles;
+       tile_id += gdim) {
+    const std::int32_t li = find_tile_item(d_toffs, chunk_n, tile_id);
+    const std::int32_t aidx_i32 = (tile_id - d_toffs[li]) * 128 + lid;
+    const RateCoolBatchItem &it = d_items[li];
+    const RateCoolParams &dp = it.params;
+    const CloudyGridCache *gc_ptr = (d_gc != nullptr) ? &d_gc[0] : nullptr;
+    int ax = 0, ay = 0, az = 0;
+    const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
+    if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
+      StiffCellWorkItem st{};
+      st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix, st.iy,
+                                      st.iz);
+      const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
+          *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kBatchFastMaxIters, gc_ptr);
+      if (!conv) {
+        const std::int32_t slot = enzo::device::atomic_fetch_add_i32(d_stiff_cnt, 1);
+        d_queue[slot].item_idx = li;
+        d_queue[slot].st = st;
+      }
+    }
+  }
+}
+
 }  // namespace enzo::cooling::graph_detail
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
@@ -196,6 +237,21 @@ ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
       ENZO_GRAPH_PTR(std::uint32_t) d_wsub, ENZO_GRAPH_CPTR(std::int32_t) d_stiff_cnt) {          \
     enzo::cooling::graph_detail::run_r2_stiff_indirect<RANK>(d_tv, d_items, d_gc, gc_uniform,     \
                                                              d_queue, d_wsub, d_stiff_cnt);       \
+  }                                                                                               \
+  ENZO_COOL_LAUNCH_BOUNDS                                                                         \
+  ENZO_GRAPH_GLOBAL void enzo_rc_r1_hf_rank##RANK(                                                \
+      ENZO_GRAPH_CPTR(enzo::cooling::HfCoolBind) d_bind) {                                        \
+    enzo::cooling::graph_detail::run_r1_tile_grid_stride<RANK>(d_bind);                           \
+  }                                                                                               \
+  ENZO_COOL_R2_LAUNCH_BOUNDS                                                                      \
+  ENZO_GRAPH_GLOBAL void enzo_rc_r2_hf_rank##RANK(                                                \
+      ENZO_GRAPH_CPTR(enzo::cooling::HfCoolBind) d_bind) {                                        \
+    if (d_bind == nullptr || d_bind->ntiles <= 0 || d_bind->d_stiff_cnt == nullptr) {             \
+      return;                                                                                     \
+    }                                                                                             \
+    enzo::cooling::graph_detail::run_r2_stiff_indirect<RANK>(                                     \
+        d_bind->d_tv, d_bind->d_items, d_bind->d_gc, 1, d_bind->d_queue, nullptr,                 \
+        d_bind->d_stiff_cnt);                                                                     \
   }
 
 ENZO_DEFINE_COOL_KERNELS(0)

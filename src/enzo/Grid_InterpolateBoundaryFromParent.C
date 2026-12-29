@@ -1271,8 +1271,15 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
   }
 
   // Step 3: Resolve local parent baryon slabs with memoized device residency transitions.
+  // Always bind true OldBaryonSlab when present on parent (even at same_time) so cached
+  // SbcParentLevelCache descriptors remain valid for temporal-blend replays on subsequent
+  // substeps (prolong_r2_new ignores d_pold when coef1 == 0).
+  const bool have_parent_old =
+      (parent->GetBoundaryTargetOldFieldHost(in.target, 0) != NULL ||
+       parent->GetDeviceOldBaryonSlab() != nullptr);
   const std::uint32_t pmask =
-      same_time ? enzo::target::kBaryons : (enzo::target::kBaryons | enzo::target::kOldBaryons);
+      (!same_time || have_parent_old) ? (enzo::target::kBaryons | enzo::target::kOldBaryons)
+                                      : enzo::target::kBaryons;
   if (parent != pmemo.prev_parent || pmask != pmemo.prev_pmask || pmemo.prev_parent_accel) {
     parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
     pmemo.prev_parent = parent;
@@ -1281,8 +1288,9 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
   }
   sd.d_pnew = parent->GetDeviceBaryonSlab();
   sd.pnew_stride = parent->GetBaryonFieldStride();
-  sd.d_pold = same_time ? sd.d_pnew : parent->GetDeviceOldBaryonSlab();
-  sd.pold_stride = same_time ? sd.pnew_stride : parent->GetOldBaryonFieldStride();
+  sd.d_pold = (!same_time || have_parent_old) ? parent->GetDeviceOldBaryonSlab() : sd.d_pnew;
+  sd.pold_stride =
+      (!same_time || have_parent_old) ? parent->GetOldBaryonFieldStride() : sd.pnew_stride;
   if (sd.d_pold == nullptr) {
     sd.d_pold = sd.d_pnew;
     sd.pold_stride = sd.pnew_stride;
@@ -4872,6 +4880,36 @@ bool get_cached_sbc_parent_level(int level, int num_grids, const grid *first_chi
     if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.parent_cache_gen == par_gen &&
         c.target == tgt && c.count == num_grids && !c.children.empty() &&
         c.children[0] == first_child && c.child_ids[0] == fc_id && c.d_meta != nullptr) {
+      bool slabs_ok = (static_cast<int>(c.parents.size()) == num_grids &&
+                       static_cast<int>(c.d_pold.size()) == num_grids &&
+                       static_cast<int>(c.d_pnew.size()) == num_grids &&
+                       static_cast<int>(c.d_child.size()) == num_grids);
+      for (int s = 0; slabs_ok && s < num_grids; ++s) {
+        grid *ch = c.children[static_cast<std::size_t>(s)];
+        grid *pa = c.parents[static_cast<std::size_t>(s)];
+        if (ch == nullptr || pa == nullptr) {
+          slabs_ok = false;
+          break;
+        }
+        const Real *exp_ch = ch->GetDeviceBoundaryTargetSlab(tgt);
+        const Real *exp_pn = pa->GetDeviceBoundaryTargetSlab(tgt);
+        const Real *exp_po = accel_target
+                                 ? ((pa->GetOldAccelerationFieldHost(0) != NULL &&
+                                     pa->GetDeviceOldAccelSlab() != nullptr)
+                                        ? pa->GetDeviceOldAccelSlab()
+                                        : exp_pn)
+                                 : pa->GetDeviceOldBaryonSlab();
+        if (exp_ch == nullptr || exp_pn == nullptr || exp_po == nullptr ||
+            c.d_child[static_cast<std::size_t>(s)] != exp_ch ||
+            c.d_pnew[static_cast<std::size_t>(s)] != exp_pn ||
+            c.d_pold[static_cast<std::size_t>(s)] != exp_po) {
+          slabs_ok = false;
+          break;
+        }
+      }
+      if (!slabs_ok) {
+        continue;
+      }
       out.valid = true;
       out.d_subs = c.d_subs;
       out.d_metas = c.d_metas;

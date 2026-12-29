@@ -211,27 +211,28 @@ struct HfLeafKernelTable {
   KernelHandle star_gate{};
   KernelHandle advance_clock{};
 
-  // SBC / CFL / PDF / Grav / Part / Star / Comov / Flux kernels
-  KernelHandle cfl_mesh_ind{};
-  KernelHandle cfl_part_ind{};
-  KernelHandle part_zero_gmfp{};
-  KernelHandle part_dep_rank{};
-  KernelHandle pdf_pgm1{};
-  KernelHandle pdf_bary_dep{};
-  KernelHandle pdf_ovl_add{};
-  KernelHandle pdf_ovl_copy{};
-  KernelHandle pdf_comov_sub{};
-  KernelHandle pdf_pot_prolong{};
-  KernelHandle grav_pot_grad_ind{};
-  KernelHandle part_acc_gather{};
-  KernelHandle grav_rad_pres{};
-  KernelHandle sbc_prolong_interp{};
-  KernelHandle sbc_restore_de{};
-  KernelHandle sbc_sib_d2d{};
-  KernelHandle zero_slabs{};
-  KernelHandle part_adv_ind{};
-  KernelHandle star_filter_ind{};
-  KernelHandle comoving_ideal_de_h2{};
+  // Topology-independent SharedHfGraph indirect wrappers (zero cuGraphInstantiate rebuilds)
+  KernelHandle cfl_mesh_hf{};
+  KernelHandle cfl_part_hf{};
+  KernelHandle pdf_zero_gmfp_hf{};
+  KernelHandle pdf_dep_part_hf{};
+  KernelHandle pdf_pgm1_hf{};
+  KernelHandle pdf_bary_dep_hf{};
+  KernelHandle pdf_ovl_add_hf{};
+  KernelHandle pdf_comov_sub_hf{};
+  KernelHandle pdf_pot_prolong_hf{};
+  KernelHandle pdf_comf_copy_hf{};
+  KernelHandle grav_pot_grad_hf{};
+  KernelHandle part_acc_gather_hf{};
+  KernelHandle grav_rad_pres_hf{};
+  KernelHandle sbc_prolong_hf{};
+  KernelHandle sbc_restore_de_hf{};
+  KernelHandle sbc_sib_hf{};
+  KernelHandle zero_slabs_hf{};
+  KernelHandle part_adv_hf{};
+  KernelHandle star_filter_hf{};
+  KernelHandle comoving_h2_hf{};
+  KernelHandle flux_add_hf{};
   KernelHandle flux_add{};
 
   // MG kernels (non-RDC)
@@ -255,9 +256,9 @@ struct HfLeafKernelTable {
   KernelHandle ppm_s6_ind{};
   KernelHandle ppm_s7_sf_ind{};
 
-  // Cool kernels (rank slots: 0->rank0, 1->rank3, 2->rank4, 3->rank5)
-  KernelHandle cool_r1[4]{};
-  KernelHandle cool_r2_ind[4]{};
+  // Cool HF indirect kernels (rank slots: 0->rank0, 1->rank3, 2->rank4, 3->rank5)
+  KernelHandle cool_r1_hf[4]{};
+  KernelHandle cool_r2_hf[4]{};
   bool loaded = false;
 
   void release() noexcept {
@@ -274,26 +275,27 @@ struct HfLeafKernelTable {
     dk(clock_and_patch);
     dk(star_gate);
     dk(advance_clock);
-    dk(cfl_mesh_ind);
-    dk(cfl_part_ind);
-    dk(part_zero_gmfp);
-    dk(part_dep_rank);
-    dk(pdf_pgm1);
-    dk(pdf_bary_dep);
-    dk(pdf_ovl_add);
-    dk(pdf_ovl_copy);
-    dk(pdf_comov_sub);
-    dk(pdf_pot_prolong);
-    dk(grav_pot_grad_ind);
-    dk(part_acc_gather);
-    dk(grav_rad_pres);
-    dk(sbc_prolong_interp);
-    dk(sbc_restore_de);
-    dk(sbc_sib_d2d);
-    dk(zero_slabs);
-    dk(part_adv_ind);
-    dk(star_filter_ind);
-    dk(comoving_ideal_de_h2);
+    dk(cfl_mesh_hf);
+    dk(cfl_part_hf);
+    dk(pdf_zero_gmfp_hf);
+    dk(pdf_dep_part_hf);
+    dk(pdf_pgm1_hf);
+    dk(pdf_bary_dep_hf);
+    dk(pdf_ovl_add_hf);
+    dk(pdf_comov_sub_hf);
+    dk(pdf_pot_prolong_hf);
+    dk(pdf_comf_copy_hf);
+    dk(grav_pot_grad_hf);
+    dk(part_acc_gather_hf);
+    dk(grav_rad_pres_hf);
+    dk(sbc_prolong_hf);
+    dk(sbc_restore_de_hf);
+    dk(sbc_sib_hf);
+    dk(zero_slabs_hf);
+    dk(part_adv_hf);
+    dk(star_filter_hf);
+    dk(comoving_h2_hf);
+    dk(flux_add_hf);
     dk(flux_add);
     dk(mg_zero_flags_ind);
     dk(mg_light_1024_nowf);
@@ -313,8 +315,8 @@ struct HfLeafKernelTable {
     dk(ppm_s6_ind);
     dk(ppm_s7_sf_ind);
     for (int i = 0; i < 4; ++i) {
-      dk(cool_r1[i]);
-      dk(cool_r2_ind[i]);
+      dk(cool_r1_hf[i]);
+      dk(cool_r2_hf[i]);
     }
     auto um = [&](ModuleHandle &m) noexcept {
       if (m) {
@@ -358,26 +360,27 @@ struct HfLeafKernelTable {
     ok &= be->get_kernel(mod_sched, "enzo_hf_leaf_star_gate", star_gate);
     ok &= be->get_kernel(mod_sched, "enzo_hf_leaf_advance_clock", advance_clock);
 
-    ok &= be->get_kernel(mod_sbc, "enzo_cfl_mesh_min_ind", cfl_mesh_ind);
-    ok &= be->get_kernel(mod_sbc, "enzo_cfl_part_uniform_min_ind", cfl_part_ind);
-    ok &= be->get_kernel(mod_sbc, "enzo_part_zero_gmfp", part_zero_gmfp);
-    ok &= be->get_kernel(mod_sbc, "enzo_part_dep_rank", part_dep_rank);
-    ok &= be->get_kernel(mod_sbc, "enzo_pdf_pgm1", pdf_pgm1);
-    ok &= be->get_kernel(mod_sbc, "enzo_pdf_baryon_dep", pdf_bary_dep);
-    ok &= be->get_kernel(mod_sbc, "enzo_pdf_overlap_add", pdf_ovl_add);
-    ok &= be->get_kernel(mod_sbc, "enzo_pdf_overlap_copy", pdf_ovl_copy);
-    ok &= be->get_kernel(mod_sbc, "enzo_pdf_comov_sub", pdf_comov_sub);
-    ok &= be->get_kernel(mod_sbc, "enzo_pdf_pot_prolong", pdf_pot_prolong);
-    ok &= be->get_kernel(mod_sbc, "enzo_grav_pot_grad_ind", grav_pot_grad_ind);
-    ok &= be->get_kernel(mod_sbc, "enzo_part_acc_gather", part_acc_gather);
-    ok &= be->get_kernel(mod_sbc, "enzo_grav_rad_pres", grav_rad_pres);
-    ok &= be->get_kernel(mod_sbc, "enzo_sbc_prolong_r2_interp", sbc_prolong_interp);
-    ok &= be->get_kernel(mod_sbc, "enzo_sbc_restore_de", sbc_restore_de);
-    ok &= be->get_kernel(mod_sbc, "enzo_sbc_sib_d2d", sbc_sib_d2d);
-    ok &= be->get_kernel(mod_sbc, "enzo_zero_slabs_batch", zero_slabs);
-    ok &= be->get_kernel(mod_sbc, "enzo_part_adv_uniform_ind", part_adv_ind);
-    ok &= be->get_kernel(mod_sbc, "enzo_star_filter_batch_ind", star_filter_ind);
-    ok &= be->get_kernel(mod_sbc, "enzo_comoving_ideal_de_h2", comoving_ideal_de_h2);
+    ok &= be->get_kernel(mod_sbc, "enzo_cfl_mesh_hf", cfl_mesh_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_cfl_part_hf", cfl_part_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_zero_gmfp_hf", pdf_zero_gmfp_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_dep_part_hf", pdf_dep_part_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_pgm1_hf", pdf_pgm1_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_bary_dep_hf", pdf_bary_dep_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_ovl_add_hf", pdf_ovl_add_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_comov_sub_hf", pdf_comov_sub_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_pot_prolong_hf", pdf_pot_prolong_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_pdf_comf_copy_hf", pdf_comf_copy_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_grav_pot_grad_hf", grav_pot_grad_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_part_acc_gather_hf", part_acc_gather_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_grav_rad_pres_hf", grav_rad_pres_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_sbc_prolong_hf", sbc_prolong_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_sbc_restore_de_hf", sbc_restore_de_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_sbc_sib_hf", sbc_sib_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_zero_slabs_hf", zero_slabs_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_part_adv_hf", part_adv_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_star_filter_hf", star_filter_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_comoving_h2_hf", comoving_h2_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_flux_add_hf", flux_add_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_flux_add", flux_add);
 
     ok &= be->get_kernel(mod_mg, "enzo_mg_zero_flags_ind", mg_zero_flags_ind);
@@ -399,13 +402,13 @@ struct HfLeafKernelTable {
     ok &= be->get_kernel(mod_ppm, "enzo_ppm_stage6_ind", ppm_s6_ind);
     ok &= be->get_kernel(mod_ppm, "enzo_ppm_stage7_subface_ind", ppm_s7_sf_ind);
 
-    const char *r1_names[4] = {"enzo_rc_r1_rank0", "enzo_rc_r1_rank3", "enzo_rc_r1_rank4",
-                               "enzo_rc_r1_rank5"};
-    const char *r2_names[4] = {"enzo_rc_r2_ind_rank0", "enzo_rc_r2_ind_rank3",
-                               "enzo_rc_r2_ind_rank4", "enzo_rc_r2_ind_rank5"};
+    const char *r1_names[4] = {"enzo_rc_r1_hf_rank0", "enzo_rc_r1_hf_rank3", "enzo_rc_r1_hf_rank4",
+                               "enzo_rc_r1_hf_rank5"};
+    const char *r2_names[4] = {"enzo_rc_r2_hf_rank0", "enzo_rc_r2_hf_rank3", "enzo_rc_r2_hf_rank4",
+                               "enzo_rc_r2_hf_rank5"};
     for (int i = 0; i < 4; ++i) {
-      ok &= be->get_kernel(mod_cool, r1_names[i], cool_r1[i]);
-      ok &= be->get_kernel(mod_cool, r2_names[i], cool_r2_ind[i]);
+      ok &= be->get_kernel(mod_cool, r1_names[i], cool_r1_hf[i]);
+      ok &= be->get_kernel(mod_cool, r2_names[i], cool_r2_hf[i]);
     }
     if (!ok) {
       release();
@@ -414,6 +417,67 @@ struct HfLeafKernelTable {
     loaded = true;
     return true;
   }
+};
+
+struct SharedHfGraphKey {
+  int cool_rslot = 0;
+  int riemann_solver = 0;
+  int mg_outer_launches = 0;
+  int mg_bucket_patches = 32;
+  bool mg_use_nowf = true;
+  bool self_grav = false;
+  bool use_cool = false;
+  bool use_star_filt = false;
+  bool use_comov = false;
+  bool ppm_colors = false;
+  bool ppm_de = false;
+  bool ppm_fb = false;
+
+  bool operator==(const SharedHfGraphKey &o) const noexcept {
+    return cool_rslot == o.cool_rslot && riemann_solver == o.riemann_solver &&
+           mg_outer_launches == o.mg_outer_launches && mg_bucket_patches == o.mg_bucket_patches &&
+           mg_use_nowf == o.mg_use_nowf && self_grav == o.self_grav && use_cool == o.use_cool &&
+           use_star_filt == o.use_star_filt && use_comov == o.use_comov &&
+           ppm_colors == o.ppm_colors && ppm_de == o.ppm_de && ppm_fb == o.ppm_fb;
+  }
+};
+
+// Topology-independent Tier A CUDA WHILE + IF(step) + IF(tail) executable graph
+// instantiated ONCE per physics configuration and reused across all RebuildHierarchy
+// epochs and AMR levels by updating the compact ~3 KiB fixed-address binding pack.
+struct SharedHfGraph {
+  bool valid = false;
+  SharedHfGraphKey key{};
+  GpuGraphBackend *be = nullptr;
+  GraphExecHandle exec{};
+  std::optional<enzo::staging::StagingPack> bind_pack;
+  enzo::staging::Slice<HfLeafLiveState> sl_live{};
+  enzo::staging::Slice<HfStepBind> sl_bind{};
+  enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_mg_bind{};
+  enzo::staging::Slice<enzo::ppm::PpmGraphLiveBind> sl_ppm_bind{};
+  enzo::staging::Slice<enzo::cooling::HfCoolBind> sl_cool_bind{};
+  HfLeafLiveState *d_live = nullptr;
+  HfStepBind *d_bind = nullptr;
+  enzo::grav::MgGraphLiveBind *d_mg_bind = nullptr;
+  enzo::ppm::PpmGraphLiveBind *d_ppm_bind = nullptr;
+  enzo::cooling::HfCoolBind *d_cool_bind = nullptr;
+
+  void release() noexcept {
+    if (be != nullptr && exec) {
+      be->destroy_exec(exec);
+      exec = GraphExecHandle{};
+    }
+    bind_pack.reset();
+    d_live = nullptr;
+    d_bind = nullptr;
+    d_mg_bind = nullptr;
+    d_ppm_bind = nullptr;
+    d_cool_bind = nullptr;
+    be = nullptr;
+    valid = false;
+  }
+
+  ~SharedHfGraph() { release(); }
 };
 
 struct HfLeafEpoch {
@@ -439,12 +503,13 @@ struct HfLeafEpoch {
   const enzo::sbc::InterpSubDesc *sbc_d_subs = nullptr;
   const enzo::sbc::InterpSubDesc *sab_d_subs = nullptr;
 
-  GpuGraphBackend *be = nullptr;
-  GraphExecHandle exec{};
   std::optional<enzo::staging::StagingPack> pack;
-  enzo::staging::Slice<HfLeafLiveState> sl_live{};
   HfLeafLiveState h_live_template{};
-  HfLeafLiveState *d_live = nullptr;
+  HfStepBind h_bind_template{};
+  enzo::grav::MgGraphLiveBind h_mg_bind_template{};
+  enzo::ppm::PpmGraphLiveBind h_ppm_bind_template{};
+  enzo::cooling::HfCoolBind h_cool_bind_template{};
+  SharedHfGraphKey graph_key{};
 
   // Persistent flux-add descriptors (reused by mid-step star bailout handler too).
   const enzo::pdf::FluxAddDesc *d_flux_add_descs = nullptr;
@@ -454,28 +519,15 @@ struct HfLeafEpoch {
   std::uint8_t *d_star_flags = nullptr;
   std::int32_t n_star_grids = 0;
 
+  // Grow-only pooled device scratch reused across RebuildHierarchy epochs (zero churn).
   void *d_subflux_arena = nullptr;
   std::size_t subflux_arena_bytes = 0;
   void *d_cool_queue = nullptr;
   std::size_t cool_queue_bytes = 0;
 
-  void release() noexcept {
-    if (be != nullptr && exec) {
-      be->destroy_exec(exec);
-      exec = GraphExecHandle{};
-    }
-    if (d_subflux_arena != nullptr) {
-      enzo::device_pool::free_device_slab(d_subflux_arena, subflux_arena_bytes);
-      d_subflux_arena = nullptr;
-      subflux_arena_bytes = 0;
-    }
-    if (d_cool_queue != nullptr) {
-      enzo::device_pool::free_device_slab(d_cool_queue, cool_queue_bytes);
-      d_cool_queue = nullptr;
-      cool_queue_bytes = 0;
-    }
+  void invalidate_meta() noexcept {
+    valid = false;
     pack.reset();
-    d_live = nullptr;
     d_flux_add_descs = nullptr;
     d_flux_add_toffs = nullptr;
     n_flux_add = 0;
@@ -488,7 +540,20 @@ struct HfLeafEpoch {
     bound_parent_old.clear();
     bound_parent_acc_new.clear();
     bound_parent_acc_old.clear();
-    valid = false;
+  }
+
+  void release() noexcept {
+    invalidate_meta();
+    if (d_subflux_arena != nullptr) {
+      enzo::device_pool::free_device_slab(d_subflux_arena, subflux_arena_bytes);
+      d_subflux_arena = nullptr;
+      subflux_arena_bytes = 0;
+    }
+    if (d_cool_queue != nullptr) {
+      enzo::device_pool::free_device_slab(d_cool_queue, cool_queue_bytes);
+      d_cool_queue = nullptr;
+      cool_queue_bytes = 0;
+    }
   }
 
   ~HfLeafEpoch() { release(); }
@@ -517,14 +582,31 @@ struct HostFreeRuntimeState {
 #if defined(ENZO_GPU_GRAPHS)
   HfLeafKernelTable leaf_kt;
   HfLeafEpoch leaf_epoch;
+  std::vector<std::unique_ptr<SharedHfGraph>> shared_graphs;
 #endif
 
   HostFreeRuntimeState() noexcept { g_hf_state_alive.store(true, std::memory_order_release); }
+
+  void invalidate_levels(int min_level) noexcept {
+    engine.invalidate_epoch();
+#if defined(ENZO_GPU_GRAPHS)
+    if (leaf_epoch.level >= min_level || min_level <= 0) {
+      leaf_epoch.invalidate_meta();
+    }
+#endif
+    for (auto &ls : level_stages) {
+      if (ls) {
+        ls->release();
+      }
+    }
+    level_stages.clear();
+  }
 
   void release_epoch() noexcept {
     engine.invalidate_epoch();
 #if defined(ENZO_GPU_GRAPHS)
     leaf_epoch.release();
+    shared_graphs.clear();
 #endif
     for (auto &ls : level_stages) {
       if (ls) {
@@ -624,7 +706,7 @@ void invalidate_hf_from_level(int min_level) noexcept {
   ++st.topology_epoch;
   const int cur_lc = global_host_free_controller().current_l_crit();
   if (cur_lc < 0 || min_level <= st.summary.l_max) {
-    st.release_epoch();
+    st.invalidate_levels(min_level);
   }
 }
 
@@ -812,8 +894,8 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
     }
     // Full-physics Tier A leaf burst clears SelfGravity, Cooling, Particles, Stars,
     // RT (via pre-step bailout), and SBC_Parent/Sib on single-rank leaf level L_max
-    // (opt-in via ENZO_HOST_FREE_FULL_PHYSICS=1 while 1-subcycle parity is finalized).
-    const bool fp_leaf_opt_in = (parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS", 0) != 0);
+    // (enabled by default; override with ENZO_HOST_FREE_FULL_PHYSICS=0).
+    const bool fp_leaf_opt_in = (parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS", 1) != 0);
     const bool fp_leaf_ok =
         (fp_leaf_opt_in && l == l_max && l > 0 && st.cfg.mode != 0 && NumberOfProcessors <= 1 &&
          rank_local && all_device_valid && be != nullptr && be->supports_conditional_nodes() &&
@@ -1368,19 +1450,17 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, HierarchyEntry *Grids[],
   return true;
 }
 
-bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable &kt,
-                                   HfLeafEpoch &ep, TopGridData *MetaData, HierarchyEntry *Grids[],
-                                   const std::vector<int> &hydro_order, int ng, int level,
-                                   const CflCacheSnap &cfl, const DepPartCacheSnap &dep,
-                                   const PdfCachesSnap &pdf, const MgCacheSnap &mg,
-                                   const GravAccelCacheSnap &grav,
+bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, TopGridData *MetaData,
+                                   HierarchyEntry *Grids[], const std::vector<int> &hydro_order,
+                                   int ng, int level, const CflCacheSnap &cfl,
+                                   const DepPartCacheSnap &dep, const PdfCachesSnap &pdf,
+                                   const MgCacheSnap &mg, const GravAccelCacheSnap &grav,
                                    const SbcParentCacheSnap &sab_par,
                                    const SibHaloCacheSnap &sab_sib, const PpmCacheSnap &ppm,
                                    const StarFilterCacheSnap &star_filt,
                                    const SbcParentCacheSnap &sbc_par,
                                    const SibHaloCacheSnap &sbc_sib) {
-  ep.release();
-  ep.be = be;
+  ep.invalidate_meta();
 
   grid *fg = Grids[0]->GridData;
   grid *fg_par = (Grids[0]->ParentGrid != nullptr) ? Grids[0]->ParentGrid->GridData : nullptr;
@@ -1505,19 +1585,20 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
   cfl_sp.tiny_v = static_cast<Real>(tiny_number);
   cfl_sp.huge_v = static_cast<Real>(huge_number);
 
-  // 2. Build MG unscaled RHS constants (GravitationalConstant * inv_vol * gmf_cs^2) in HydroOrder.
+  // 2. Build MG unscaled RHS constants (GravitationalConstant * inv_vol * gmf_cs^2)
+  // in Grids[0..ng-1] order (matching PrepareDensityField's unsorted GPU local_pot_grids).
   std::vector<Real> h_mg_rhs_base;
   if (SelfGravity && mg.has_rhs_scales && mg.num_patches == ng) {
     h_mg_rhs_base.resize(static_cast<std::size_t>(ng), Real(0.0));
-    for (int li = 0; li < ng; ++li) {
-      grid *g = Grids[hydro_order[static_cast<std::size_t>(li)]]->GridData;
+    for (int g1 = 0; g1 < ng; ++g1) {
+      grid *g = Grids[g1]->GridData;
       const FLOAT gcs = g->ReturnGravitatingMassFieldCellSize();
       const int rank = g->GetGridRank();
       double inv_vol = 1.0;
       for (int d = 0; d < rank; ++d) {
         inv_vol *= static_cast<double>(g->ReturnGravitatingMassFieldDimension(d) - 1);
       }
-      h_mg_rhs_base[static_cast<std::size_t>(li)] =
+      h_mg_rhs_base[static_cast<std::size_t>(g1)] =
           static_cast<Real>(static_cast<double>(GravitationalConstant) * inv_vol *
                             static_cast<double>(gcs) * static_cast<double>(gcs));
     }
@@ -1604,11 +1685,19 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
   }
 
   if (total_sf_elems > 0) {
-    ep.subflux_arena_bytes = enzo::target::align_up_bytes(total_sf_elems * sizeof(Real));
-    ep.d_subflux_arena = enzo::device_pool::alloc_device_slab(ep.subflux_arena_bytes);
-    if (ep.d_subflux_arena == nullptr) {
-      ep.release();
-      return false;
+    const std::size_t need_sf = enzo::target::align_up_bytes(total_sf_elems * sizeof(Real));
+    if (ep.d_subflux_arena == nullptr || ep.subflux_arena_bytes < need_sf) {
+      if (ep.d_subflux_arena != nullptr) {
+        enzo::device_pool::free_device_slab(ep.d_subflux_arena, ep.subflux_arena_bytes);
+        ep.d_subflux_arena = nullptr;
+        ep.subflux_arena_bytes = 0;
+      }
+      ep.d_subflux_arena = enzo::device_pool::alloc_device_slab(need_sf);
+      if (ep.d_subflux_arena == nullptr) {
+        ep.invalidate_meta();
+        return false;
+      }
+      ep.subflux_arena_bytes = need_sf;
     }
   }
   auto *d_sf_base = static_cast<Real *>(ep.d_subflux_arena);
@@ -1745,12 +1834,20 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
     if (!h_cool_items.empty()) {
       h_cool_gc = enzo::cooling::rc_init_cloudy_grid_cache(tv_host, h_cool_items[0].params);
     }
-    ep.cool_queue_bytes = enzo::target::align_up_bytes(
+    const std::size_t need_cq = enzo::target::align_up_bytes(
         std::max<std::size_t>(cool_tot_act, 1u) * sizeof(enzo::cooling::StiffBatchWorkItem));
-    ep.d_cool_queue = enzo::device_pool::alloc_device_slab(ep.cool_queue_bytes);
-    if (ep.d_cool_queue == nullptr) {
-      ep.release();
-      return false;
+    if (ep.d_cool_queue == nullptr || ep.cool_queue_bytes < need_cq) {
+      if (ep.d_cool_queue != nullptr) {
+        enzo::device_pool::free_device_slab(ep.d_cool_queue, ep.cool_queue_bytes);
+        ep.d_cool_queue = nullptr;
+        ep.cool_queue_bytes = 0;
+      }
+      ep.d_cool_queue = enzo::device_pool::alloc_device_slab(need_cq);
+      if (ep.d_cool_queue == nullptr) {
+        ep.invalidate_meta();
+        return false;
+      }
+      ep.cool_queue_bytes = need_cq;
     }
   }
 
@@ -1789,27 +1886,21 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
     }
   }
 
-  // 7. Pack all metadata into ONE persistent StagingPack.
+  // 7. Pack all per-level epoch metadata into ONE StagingPack (zero cuGraphInstantiate!).
   auto &pk = ep.pack.emplace();
-  ep.sl_live = pk.reserve<HfLeafLiveState>(1);
   enzo::staging::Slice<Coord> sl_loga{}, sl_logt{};
   if (ComovingCoordinates) {
     sl_loga = pk.reserve<Coord>(static_cast<std::size_t>(CosmologyTableNumberOfBins));
     sl_logt = pk.reserve<Coord>(static_cast<std::size_t>(CosmologyTableNumberOfBins));
   }
-  enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_mg_bind{};
   enzo::staging::Slice<Real> sl_mg_rhs_base{};
-  if (SelfGravity && mg.valid) {
-    sl_mg_bind = pk.reserve<enzo::grav::MgGraphLiveBind>(1);
-    if (!h_mg_rhs_base.empty()) {
-      sl_mg_rhs_base = pk.reserve(h_mg_rhs_base);
-    }
+  if (SelfGravity && mg.valid && !h_mg_rhs_base.empty()) {
+    sl_mg_rhs_base = pk.reserve(h_mg_rhs_base);
   }
   enzo::staging::Slice<enzo::part_dev::AccGatherGridDescPOD> sl_acc_g{};
   if (!h_acc_gather.empty()) {
     sl_acc_g = pk.reserve(h_acc_gather);
   }
-  const auto sl_ppm_bind = pk.reserve<enzo::ppm::PpmGraphLiveBind>(1);
   const auto sl_ppm_perms = pk.reserve<enzo::ppm::PpmGraphLiveBind>(3);
   const auto sl_cw_base = pk.reserve(h_cw_base);
   enzo::staging::Slice<enzo::ppm::PpmSubgridFaceDesc> sl_sf[3]{};
@@ -1847,8 +1938,12 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
 
   pk.allocate();
 
-  // Populate slices and build HfLeafLiveState template.
+  // Populate slices and build templates for SharedHfGraph's fixed-address binding pack.
   HfLeafLiveState h_live{};
+  HfStepBind h_bind{};
+  enzo::grav::MgGraphLiveBind h_mb{};
+  enzo::cooling::HfCoolBind h_cb{};
+
   if (ComovingCoordinates) {
     pk.copy_in(sl_loga, CosmologyTableLoga, static_cast<std::size_t>(CosmologyTableNumberOfBins));
     pk.copy_in(sl_logt, CosmologyTableLogt, static_cast<std::size_t>(CosmologyTableNumberOfBins));
@@ -1893,36 +1988,132 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
   h_live.huge_val = static_cast<Real>(huge_number);
   h_live.tiny_val = static_cast<Real>(tiny_number);
 
-  if (SelfGravity && dep.valid && dep.d_sd != nullptr && dep.num_src_grids > 0) {
-    h_live.d_dep_sd = dep.d_sd;
-    h_live.n_dep_sd = dep.num_src_grids;
+  // CFL & Particle SoA bindings
+  h_bind.cfl_descs = cfl.d_descs;
+  h_bind.cfl_toffs = cfl.d_toffs;
+  h_bind.cfl_n_descs = cfl.n_descs;
+  h_bind.cfl_total_tiles = cfl.total_tiles;
+  h_bind.cfl_sp = cfl_sp;
+
+  for (int d = 0; d < 3; ++d) {
+    h_bind.p_pos[d] = pview.pos[d];
+    h_bind.p_vel[d] = pview.vel[d];
+    h_bind.p_acc[d] = pview.acc[d];
   }
-  enzo::grav::MgGraphLiveBind *d_mg_bind = nullptr;
-  if (SelfGravity && mg.valid) {
-    enzo::grav::MgGraphLiveBind h_mb{};
-    h_mb.d_ctrl = mg.d_ctrl;
-    h_mb.d_pot_dests = mg.d_pot_dests;
-    h_mb.d_pot_overlaps = mg.d_pot_overlaps;
-    h_mb.d_shell_tiles = mg.d_shell_tiles;
-    h_mb.d_dest_to_patch = mg.d_dest_to_patch;
-    h_mb.num_light = mg.num_light;
-    h_mb.num_light_shell = mg.num_light_shell;
-    h_mb.num_shell_tiles = mg.num_shell_tiles;
-    h_mb.skip_final_shell_copy = mg.skip_final_shell_copy ? 1 : 0;
-    pk.copy_in_scalar(sl_mg_bind, h_mb);
-    d_mg_bind = pk.device_ptr(sl_mg_bind);
-    h_live.d_mg_ctrl = mg.d_ctrl;
-    if (!sl_mg_rhs_base.empty() && mg.d_rhs_c != nullptr) {
-      pk.copy_in(sl_mg_rhs_base, h_mg_rhs_base);
-      h_live.d_mg_rhs_c = mg.d_rhs_c;
-      h_live.d_mg_rhs_c_base = pk.device_ptr(sl_mg_rhs_base);
-      h_live.n_mg_patches = mg.num_patches;
+  h_bind.p_mass = pview.mass;
+  h_bind.p_type = pview.type;
+  h_bind.p_gidx = pview.local_grid_idx;
+  h_bind.part_lvl_beg = static_cast<std::int32_t>(part_lvl_beg);
+  h_bind.part_lvl_cnt = static_cast<std::int32_t>(part_lvl_cnt);
+  h_bind.part_g_first = static_cast<std::int32_t>(part_g_first);
+  h_bind.part_num_lvl_grids = static_cast<std::int32_t>(part_num_lvl_grids);
+  h_bind.part_deleted_type = static_cast<std::int32_t>(enzo::particles::kDeletedParticleType);
+  h_bind.part_has_acc = SelfGravity ? 1 : 0;
+  h_bind.part_comov = ComovingCoordinates ? 1 : 0;
+
+  if (SelfGravity) {
+    if (dep.valid) {
+      h_bind.dep_zd = dep.d_zd;
+      h_bind.dep_ztoffs = dep.d_ztoffs;
+      h_bind.dep_n_zero = dep.n_zero_descs;
+      h_bind.dep_zero_tiles = dep.zero_total_tiles;
+      h_bind.dep_sd = dep.d_sd;
+      h_bind.dep_p_begin = dep.p_begin;
+      h_bind.dep_n_particles = dep.n_dep_particles;
+      h_bind.dep_g_first = dep.g_first;
+      h_bind.dep_num_src_grids = dep.num_src_grids;
+      if (dep.d_sd != nullptr && dep.num_src_grids > 0) {
+        h_live.d_dep_sd = dep.d_sd;
+        h_live.n_dep_sd = dep.num_src_grids;
+      }
     }
-  }
-  if (!sl_acc_g.empty()) {
-    pk.copy_in(sl_acc_g, h_acc_gather);
-    h_live.d_acc_gather = pk.device_ptr(sl_acc_g);
-    h_live.n_acc_gather = static_cast<std::int32_t>(h_acc_gather.size());
+    if (pdf.valid) {
+      h_bind.pgm1_descs = pdf.d_pgm1_descs;
+      h_bind.pgm1_toffs = pdf.d_pgm1_toffs;
+      h_bind.n_pgm1 = pdf.n_pgm1;
+      h_bind.pgm1_tiles = pdf.pgm1_tiles;
+      if (pdf.run_bary) {
+        h_bind.bary_bd = pdf.d_bd;
+        h_bind.bary_bt = pdf.d_bt;
+        h_bind.bary_bx = pdf.d_bx;
+        h_bind.n_bary = pdf.n_bd;
+        h_bind.bary_tiles = pdf.bt_tiles;
+      }
+      if (pdf.run_ovl) {
+        h_bind.ovl_ov = pdf.d_ov;
+        h_bind.ovl_ot = pdf.d_ot;
+        h_bind.n_ovl = pdf.n_ov;
+        h_bind.ovl_tiles = pdf.ot_tiles;
+      }
+      if (pdf.run_comov) {
+        h_bind.comov_cm = pdf.d_cm;
+        h_bind.comov_ct = pdf.d_ct;
+        h_bind.n_comov_sub = pdf.n_cm;
+        h_bind.comov_sub_tiles = pdf.ct_tiles;
+        h_bind.pdf_avg_dens = pdf.avg_dens;
+      }
+      h_bind.pgm2b_descs = pdf.d_pgm2b_descs;
+      h_bind.pgm2b_toffs = pdf.d_pgm2b_toffs;
+      h_bind.n_pgm2b = pdf.n_pgm2b;
+      h_bind.pgm2b_tiles = pdf.pgm2b_tiles;
+      h_bind.comf_boxes = pdf.d_comf_boxes;
+      h_bind.comf_toffs = pdf.d_comf_toffs;
+      h_bind.n_comf = pdf.n_comf;
+      h_bind.comf_tiles = pdf.comf_tiles;
+    }
+    if (mg.valid) {
+      h_mb.d_ctrl = mg.d_ctrl;
+      h_mb.d_pot_dests = mg.d_pot_dests;
+      h_mb.d_pot_overlaps = mg.d_pot_overlaps;
+      h_mb.d_shell_tiles = mg.d_shell_tiles;
+      h_mb.d_dest_to_patch = mg.d_dest_to_patch;
+      h_mb.num_light = mg.num_light;
+      h_mb.num_light_shell = mg.num_light_shell;
+      h_mb.num_shell_tiles = mg.has_pot_shell ? mg.num_shell_tiles : 0;
+      h_mb.skip_final_shell_copy = mg.skip_final_shell_copy ? 1 : 0;
+      h_live.d_mg_ctrl = mg.d_ctrl;
+      if (!sl_mg_rhs_base.empty() && mg.d_rhs_c != nullptr) {
+        pk.copy_in(sl_mg_rhs_base, h_mg_rhs_base);
+        h_live.d_mg_rhs_c = mg.d_rhs_c;
+        h_live.d_mg_rhs_c_base = pk.device_ptr(sl_mg_rhs_base);
+        h_live.n_mg_patches = mg.num_patches;
+      }
+    }
+    if (grav.valid) {
+      h_bind.grav_pg = grav.d_pg;
+      h_bind.grav_pt = grav.d_pt;
+      h_bind.n_grav_pg = grav.n_pg;
+      h_bind.grav_pt_tiles = grav.pt_tiles;
+      if (grav.do_rpres) {
+        h_bind.grav_rg = grav.d_rg;
+        h_bind.grav_rt = grav.d_rt;
+        h_bind.n_grav_rg = grav.n_rg;
+        h_bind.grav_rt_tiles = grav.rt_tiles;
+      }
+    }
+    if (!sl_acc_g.empty()) {
+      pk.copy_in(sl_acc_g, h_acc_gather);
+      h_live.d_acc_gather = pk.device_ptr(sl_acc_g);
+      h_live.n_acc_gather = static_cast<std::int32_t>(h_acc_gather.size());
+      h_bind.acc_gather = h_live.d_acc_gather;
+    }
+    if (sab_par.valid) {
+      h_live.d_sab_ov_coefs = sab_par.d_ov_coefs;
+      h_live.d_sab_err = sab_par.d_err;
+      h_bind.sab_subs = sab_par.d_subs;
+      h_bind.sab_metas = sab_par.d_metas;
+      h_bind.sab_toffs_f = sab_par.d_toffs_f;
+      h_bind.sab_err = sab_par.d_err;
+      h_bind.sab_ov_coefs = sab_par.d_ov_coefs;
+      h_bind.sab_count = sab_par.count;
+      h_bind.sab_ntiles_f = sab_par.ntiles_f;
+    }
+    if (sab_sib.valid) {
+      h_bind.sab_sib_blocks = sab_sib.d_blocks;
+      h_bind.sab_sib_toffs = sab_sib.d_toffs;
+      h_bind.sab_sib_nblk = sab_sib.nblk;
+      h_bind.sab_sib_tiles = sab_sib.total_tiles;
+    }
   }
 
   // Redirect PPM perm_binds subfaces to our private d_sf[dir].
@@ -1938,13 +2129,14 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
       const int dir = h_perms[ixyz].step_dir[step];
       if (dir >= 0 && dir < 3 && !sl_sf[dir].empty()) {
         h_perms[ixyz].d_subfaces[step] = pk.device_ptr(sl_sf[dir]);
+      } else if (!has_subfaces) {
+        h_perms[ixyz].subface_counts[step] = 0;
+        h_perms[ixyz].total_face_elems[step] = 0;
       }
     }
   }
-  pk.copy_in_scalar(sl_ppm_bind, h_perms[0]);
   pk.copy_in(sl_ppm_perms, h_perms, 3);
   pk.copy_in(sl_cw_base, h_cw_base);
-  h_live.d_ppm_bind = pk.device_ptr(sl_ppm_bind);
   h_live.d_ppm_perm_binds = pk.device_ptr(sl_ppm_perms);
   h_live.d_ppm_ctrl = ppm.d_ctrl;
   h_live.d_ppm_cw = ppm.d_cw;
@@ -1956,10 +2148,18 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
     pk.copy_in(sl_sf_zo, h_sf_zero_offs);
     pk.copy_in(sl_fa, h_flux_add);
     pk.copy_in(sl_fat, h_flux_add_toffs);
+    h_bind.sf_zero_descs = pk.device_ptr(sl_sf_z);
+    h_bind.sf_zero_offs = pk.device_ptr(sl_sf_zo);
+    h_bind.sf_zero_nslabs = h_sf_zero.size();
+    h_bind.sf_zero_total = h_sf_zero_offs.back();
     ep.d_flux_add_descs = pk.device_ptr(sl_fa);
     ep.d_flux_add_toffs = pk.device_ptr(sl_fat);
     ep.n_flux_add = static_cast<std::int32_t>(h_flux_add.size());
     ep.flux_add_tiles = h_flux_add_toffs.back();
+    h_bind.flux_add_descs = ep.d_flux_add_descs;
+    h_bind.flux_add_toffs = ep.d_flux_add_toffs;
+    h_bind.n_flux_add = ep.n_flux_add;
+    h_bind.flux_add_tiles = ep.flux_add_tiles;
   }
   if (use_cool) {
     pk.copy_in(sl_ci, h_cool_items);
@@ -1971,37 +2171,147 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
     h_live.d_cool_gc = pk.device_ptr(sl_cgc);
     h_live.d_cool_stiff_cnt = pk.device_ptr(sl_scnt);
     h_live.n_cool_items = static_cast<std::int32_t>(h_cool_items.size());
+    h_cb.d_tv = d_cool_tv;
+    h_cb.d_items = h_live.d_cool_items;
+    h_cb.d_gc = h_live.d_cool_gc;
+    h_cb.d_toffs = pk.device_ptr(sl_ct);
+    h_cb.d_queue = static_cast<enzo::cooling::StiffBatchWorkItem *>(ep.d_cool_queue);
+    h_cb.d_stiff_cnt = h_live.d_cool_stiff_cnt;
+    h_cb.n_items = h_live.n_cool_items;
+    h_cb.ntiles = h_cool_toffs.back();
   }
   if (star_filt.valid && star_filt.ntiles > 0) {
     h_live.d_star_flags = star_filt.d_flags;
     h_live.n_star_grids = star_filt.nb;
     ep.d_star_flags = star_filt.d_flags;
     ep.n_star_grids = star_filt.nb;
+    h_bind.sf_tiles = star_filt.d_tiles;
+    h_bind.sf_grids = star_filt.d_grids;
+    h_bind.sf_subs = star_filt.d_subs;
+    h_bind.sf_flags = star_filt.d_flags;
+    h_bind.sf_ntiles = star_filt.ntiles;
   }
   if (!sl_cm.empty()) {
     pk.copy_in(sl_cm, h_comov);
     pk.copy_in(sl_cmt, h_comov_toffs);
     h_live.d_comov_descs = pk.device_ptr(sl_cm);
     h_live.n_comov_descs = static_cast<std::int32_t>(h_comov.size());
-  }
-  if (sab_par.valid) {
-    h_live.d_sab_ov_coefs = sab_par.d_ov_coefs;
-    h_live.d_sab_err = sab_par.d_err;
+    const Real gm1 = Gamma - Real(1.0);
+    h_bind.comov_descs = h_live.d_comov_descs;
+    h_bind.comov_toffs = pk.device_ptr(sl_cmt);
+    h_bind.n_comov_descs = h_live.n_comov_descs;
+    h_bind.comov_tiles = h_comov_toffs.back();
+    h_bind.comov_gamma = Gamma;
+    h_bind.comov_tiny = static_cast<Real>(tiny_number);
+    h_bind.comov_msup = Real(0.0);
+    h_bind.comov_temp_units = tu0;
+    h_bind.comov_gterm = (enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon)
+                             ? (Real(3.0) - Real(2.0) / gm1)
+                             : Real(0.0);
   }
   if (sbc_par.valid) {
     h_live.d_sbc_ov_coefs = sbc_par.d_ov_coefs;
     h_live.d_sbc_err = sbc_par.d_err;
+    h_bind.sbc_subs = sbc_par.d_subs;
+    h_bind.sbc_metas = sbc_par.d_metas;
+    h_bind.sbc_toffs = sbc_par.d_toffs;
+    h_bind.sbc_toffs_f = sbc_par.d_toffs_f;
+    h_bind.sbc_err = sbc_par.d_err;
+    h_bind.sbc_ov_coefs = sbc_par.d_ov_coefs;
+    h_bind.sbc_count = sbc_par.count;
+    h_bind.sbc_ntiles_f = sbc_par.ntiles_f;
+    h_bind.sbc_ntiles_de = sbc_par.any_de ? sbc_par.ntiles_de : 0;
   }
-  pk.copy_in_scalar(ep.sl_live, h_live);
-  pk.upload(0, enzo::target::FieldGroupIndex::kCount);
-  ep.h_live_template = h_live;
-  ep.d_live = pk.device_ptr(ep.sl_live);
+  if (sbc_sib.valid) {
+    h_bind.sbc_sib_blocks = sbc_sib.d_blocks;
+    h_bind.sbc_sib_toffs = sbc_sib.d_toffs;
+    h_bind.sbc_sib_nblk = sbc_sib.nblk;
+    h_bind.sbc_sib_tiles = sbc_sib.total_tiles;
+  }
+  h_bind.sbc_tiny = static_cast<Real>(tiny_number);
+  h_bind.sbc_eps = static_cast<Real>(1.0e-35);
 
-  // 8. Build ONE Tier A CUDA WHILE + sibling IF(step) + IF(tail) command graph.
+  // Async upload of per-level metadata pack on the graph stream (zero stream sync!).
+  if (!be->memcpy_h2d_async(pk.device_base(), pk.host_base(), pk.total_bytes())) {
+    pk.upload(0, enzo::target::FieldGroupIndex::kCount);
+  }
+
+  // Compute SharedHfGraph bucket key (instantiated ONCE per physics config!).
+  SharedHfGraphKey gkey{};
+  gkey.cool_rslot = cool_rslot;
+  gkey.riemann_solver = ppm.riemann_solver;
+  gkey.mg_outer_launches = (SelfGravity && mg.valid) ? mg.outer_launches : 0;
+  int mg_bkt = 32;
+  if (SelfGravity && mg.valid) {
+    while (mg_bkt < mg.num_light && mg_bkt < 1024) {
+      mg_bkt <<= 1;
+    }
+    if (mg_bkt < mg.num_light) {
+      mg_bkt = mg.num_light;
+    }
+  }
+  gkey.mg_bucket_patches = mg_bkt;
+  gkey.mg_use_nowf = (!SelfGravity || !mg.valid || mg.max_patch_size < 131072);
+  gkey.self_grav = (SelfGravity != 0 && mg.valid);
+  gkey.use_cool = use_cool;
+  gkey.use_star_filt = (StarParticleCreation != 0);
+  gkey.use_comov = (ComovingCoordinates != 0);
+  gkey.ppm_colors = (ppm.max_ncolors > 0);
+  gkey.ppm_de = ppm.dual_energy;
+  gkey.ppm_fb = ppm.do_fb;
+
+  ep.h_live_template = h_live;
+  ep.h_bind_template = h_bind;
+  ep.h_mg_bind_template = h_mb;
+  ep.h_ppm_bind_template = h_perms[0];
+  ep.h_cool_bind_template = h_cb;
+  ep.graph_key = gkey;
+  ep.valid = true;
+  ep.level = level;
+  ep.ng = ng;
+  ep.lvl_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  ep.par_gen = enzo::device_pool::level_epoch_cache_generation(level - 1);
+  ep.sib_ep = GetLevelSiblingEpoch(level);
+  ep.part_hier_ep = GetHierarchySiblingEpoch();
+  ep.part_layout_ep = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
+  ep.first_grid = fg;
+  ep.first_grid_id = fg->GetGridInstanceID();
+  ep.cfl_d_descs = cfl.d_descs;
+  ep.mg_d_ctrl = mg.d_ctrl;
+  ep.ppm_d_descs = ppm.d_descs;
+  ep.sbc_d_subs = sbc_par.d_subs;
+  ep.sab_d_subs = sab_par.d_subs;
+  return true;
+}
+
+SharedHfGraph *ensure_shared_hf_graph(GpuGraphBackend *be, const HfLeafKernelTable &kt,
+                                      std::vector<std::unique_ptr<SharedHfGraph>> &cache,
+                                      const SharedHfGraphKey &key,
+                                      std::uint64_t &epochs_built_out) {
+  for (auto &up : cache) {
+    if (up && up->valid && up->be == be && up->key == key) {
+      return up.get();
+    }
+  }
+  auto sg = std::make_unique<SharedHfGraph>();
+  sg->be = be;
+  sg->key = key;
+  auto &bp = sg->bind_pack.emplace();
+  sg->sl_live = bp.reserve<HfLeafLiveState>(1);
+  sg->sl_bind = bp.reserve<HfStepBind>(1);
+  sg->sl_mg_bind = bp.reserve<enzo::grav::MgGraphLiveBind>(1);
+  sg->sl_ppm_bind = bp.reserve<enzo::ppm::PpmGraphLiveBind>(1);
+  sg->sl_cool_bind = bp.reserve<enzo::cooling::HfCoolBind>(1);
+  bp.allocate();
+  sg->d_live = bp.device_ptr(sg->sl_live);
+  sg->d_bind = bp.device_ptr(sg->sl_bind);
+  sg->d_mg_bind = bp.device_ptr(sg->sl_mg_bind);
+  sg->d_ppm_bind = bp.device_ptr(sg->sl_ppm_bind);
+  sg->d_cool_bind = bp.device_ptr(sg->sl_cool_bind);
+
   GraphHandle root{};
   if (!be->create_graph(root)) {
-    ep.release();
-    return false;
+    return nullptr;
   }
   CondHandle wh{}, sh{}, th{};
   bool ok = true;
@@ -2026,47 +2336,31 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
     return r;
   };
 
+  const std::uint32_t kGrid256 = 256u;
+  const std::uint32_t kGrid128 = 256u;
+  const KernelArg abind[] = {KernelArg::from(sg->d_bind)};
+  const std::int32_t is_sab_1 = 1;
+  const std::int32_t is_sab_0 = 0;
+  const KernelArg asab_arg[] = {KernelArg::from(sg->d_bind), KernelArg::from(is_sab_1)};
+  const KernelArg asbc_arg[] = {KernelArg::from(sg->d_bind), KernelArg::from(is_sab_0)};
+
   NodeHandle w_tail{};
-  // 8a. Pre-step CFL + clock_and_patch inside WHILE body.
   if (ok) {
-    const KernelArg a0[] = {KernelArg::from(ep.d_live)};
+    const KernelArg a0[] = {KernelArg::from(sg->d_live)};
     ok &= add_node(wbody, kt.init_cfl, 1u, 1u, a0, 1u, w_tail);
   }
-  if (ok && cfl.total_tiles > 0) {
-    const std::uint32_t gx = static_cast<std::uint32_t>(std::min<std::int32_t>(cfl.total_tiles, 512));
-    const KernelArg a1[] = {
-        KernelArg::from(cfl.d_descs),     KernelArg::from(cfl.d_toffs),
-        KernelArg::from(ep.d_live),       KernelArg::from(cfl.n_descs),
-        KernelArg::from(cfl.total_tiles), KernelArg::from(cfl_sp),
-    };
-    ok &= add_node(wbody, kt.cfl_mesh_ind, gx, 256u, a1, 6u, w_tail);
-  }
-  if (ok && part_lvl_cnt > 0) {
-    const std::uint32_t gx = static_cast<std::uint32_t>(
-        std::min<int>((part_lvl_cnt + 255) / 256, 256));
-    const std::int32_t lb32 = static_cast<std::int32_t>(part_lvl_beg);
-    const std::int32_t nl32 = static_cast<std::int32_t>(part_lvl_cnt);
-    const std::int32_t nd32 = 3;
-    const std::int32_t del32 = static_cast<std::int32_t>(enzo::particles::kDeletedParticleType);
-    const KernelArg a2[] = {
-        KernelArg::from(pview.vel[0]), KernelArg::from(pview.vel[1]),
-        KernelArg::from(pview.vel[2]), KernelArg::from(pview.type),
-        KernelArg::from(ep.d_live),    KernelArg::from(lb32),
-        KernelArg::from(nl32),         KernelArg::from(nd32),
-        KernelArg::from(del32),
-    };
-    ok &= add_node(wbody, kt.cfl_part_ind, gx, 256u, a2, 9u, w_tail);
-  }
   if (ok) {
+    ok &= add_node(wbody, kt.cfl_mesh_hf, kGrid256, 256u, abind, 1u, w_tail);
+    ok &= add_node(wbody, kt.cfl_part_hf, kGrid256, 256u, abind, 1u, w_tail);
     const std::uint64_t wh_v = wh.value;
     const std::uint64_t sh_v = sh.value;
     const std::uint64_t th_v = th.value;
-    const KernelArg a3[] = {KernelArg::from(ep.d_live), KernelArg::from(wh_v),
+    const KernelArg a3[] = {KernelArg::from(sg->d_live), KernelArg::from(wh_v),
                             KernelArg::from(sh_v), KernelArg::from(th_v)};
     ok &= add_node(wbody, kt.clock_and_patch, 1u, 1u, a3, 4u, w_tail);
   }
 
-  // 8b. Sibling IF(step_handle): PDF -> MG -> Grav/SAB -> PPM -> PartAdv -> Cool -> StarFilter -> Gate.
+  // Sibling IF(step_handle): PDF -> MG -> Grav/SAB -> PPM -> PartAdv -> Cool -> StarFilter -> Gate.
   NodeHandle n_step_if{};
   GraphHandle sbody{};
   if (ok) {
@@ -2075,304 +2369,107 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
   }
   NodeHandle s_tail{};
 
-  // PDF + MG + Gravity + SAB
-  if (ok && SelfGravity) {
-    if (dep.zero_total_tiles > 0 && dep.d_zd != nullptr) {
-      const KernelArg az[] = {KernelArg::from(dep.d_zd), KernelArg::from(dep.d_ztoffs),
-                              KernelArg::from(dep.n_zero_descs),
-                              KernelArg::from(dep.zero_total_tiles)};
-      ok &= add_node(sbody, kt.part_zero_gmfp, static_cast<std::uint32_t>(dep.zero_total_tiles),
-                     256u, az, 4u, s_tail);
-    }
-    if (ok && dep.n_dep_particles > 0 && dep.d_sd != nullptr && dep.num_src_grids > 0) {
-      const std::uint32_t gx = static_cast<std::uint32_t>((dep.n_dep_particles + 255) / 256);
-      const std::int32_t del32 = static_cast<std::int32_t>(enzo::particles::kDeletedParticleType);
-      const KernelArg ad[] = {
-          KernelArg::from(pview.pos[0]),       KernelArg::from(pview.pos[1]),
-          KernelArg::from(pview.pos[2]),       KernelArg::from(pview.vel[0]),
-          KernelArg::from(pview.vel[1]),       KernelArg::from(pview.vel[2]),
-          KernelArg::from(pview.mass),         KernelArg::from(pview.type),
-          KernelArg::from(pview.local_grid_idx), KernelArg::from(dep.d_sd),
-          KernelArg::from(dep.p_begin),        KernelArg::from(dep.n_dep_particles),
-          KernelArg::from(dep.g_first),        KernelArg::from(dep.num_src_grids),
-          KernelArg::from(del32),
-      };
-      ok &= add_node(sbody, kt.part_dep_rank, gx, 256u, ad, 15u, s_tail);
-    }
-    if (ok && pdf.pgm1_tiles > 0) {
-      const KernelArg ap1[] = {KernelArg::from(pdf.d_pgm1_descs), KernelArg::from(pdf.d_pgm1_toffs),
-                               KernelArg::from(pdf.n_pgm1), KernelArg::from(pdf.pgm1_tiles)};
-      ok &= add_node(sbody, kt.pdf_pgm1, static_cast<std::uint32_t>(pdf.pgm1_tiles), 256u, ap1, 4u,
-                     s_tail);
-    }
-    if (ok && pdf.run_bary && pdf.bt_tiles > 0) {
-      const KernelArg ab[] = {KernelArg::from(pdf.d_bd), KernelArg::from(pdf.d_bt),
-                              KernelArg::from(pdf.d_bx), KernelArg::from(pdf.n_bd),
-                              KernelArg::from(pdf.bt_tiles)};
-      ok &= add_node(sbody, kt.pdf_bary_dep, static_cast<std::uint32_t>(pdf.bt_tiles), 256u, ab, 5u,
-                     s_tail);
-    }
-    if (ok && pdf.run_ovl && pdf.ot_tiles > 0) {
-      const KernelArg ao[] = {KernelArg::from(pdf.d_ov), KernelArg::from(pdf.d_ot),
-                              KernelArg::from(pdf.n_ov), KernelArg::from(pdf.ot_tiles)};
-      ok &= add_node(sbody, kt.pdf_ovl_add, static_cast<std::uint32_t>(pdf.ot_tiles), 256u, ao, 4u,
-                     s_tail);
-    }
-    if (ok && pdf.run_comov && pdf.ct_tiles > 0) {
-      const KernelArg ac[] = {KernelArg::from(pdf.d_cm), KernelArg::from(pdf.d_ct),
-                              KernelArg::from(pdf.n_cm), KernelArg::from(pdf.ct_tiles),
-                              KernelArg::from(pdf.avg_dens)};
-      ok &= add_node(sbody, kt.pdf_comov_sub, static_cast<std::uint32_t>(pdf.ct_tiles), 256u, ac,
-                     5u, s_tail);
-    }
-    if (ok && pdf.pgm2b_tiles > 0) {
-      const KernelArg ap2[] = {
-          KernelArg::from(pdf.d_pgm2b_descs), KernelArg::from(pdf.d_pgm2b_toffs),
-          KernelArg::from(pdf.n_pgm2b), KernelArg::from(pdf.pgm2b_tiles)};
-      ok &= add_node(sbody, kt.pdf_pot_prolong, static_cast<std::uint32_t>(pdf.pgm2b_tiles), 256u,
-                     ap2, 4u, s_tail);
-    }
-    if (ok && pdf.comf_tiles > 0) {
-      const KernelArg acf[] = {KernelArg::from(pdf.d_comf_boxes), KernelArg::from(pdf.d_comf_toffs),
-                               KernelArg::from(pdf.n_comf), KernelArg::from(pdf.comf_tiles)};
-      ok &= add_node(sbody, kt.pdf_ovl_copy, static_cast<std::uint32_t>(pdf.comf_tiles), 256u, acf,
-                     4u, s_tail);
-    }
+  if (ok && key.self_grav) {
+    ok &= add_node(sbody, kt.pdf_zero_gmfp_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_dep_part_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_pgm1_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_bary_dep_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_ovl_add_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_comov_sub_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_pot_prolong_hf, kGrid256, 256u, abind, 1u, s_tail);
+    ok &= add_node(sbody, kt.pdf_comf_copy_hf, kGrid256, 256u, abind, 1u, s_tail);
 
-    // Unrolled MG Schwarz with 1-check early-exit on converged iterations (depth-2 safe!).
-    if (ok && d_mg_bind != nullptr && mg.num_light > 0) {
-      const KernelArg amz[] = {KernelArg::from(d_mg_bind)};
+    if (ok && key.mg_outer_launches > 0) {
+      const KernelArg amz[] = {KernelArg::from(sg->d_mg_bind)};
       ok &= add_node(sbody, kt.mg_zero_flags_ind, 1u, 1u, amz, 1u, s_tail);
-      const KernelHandle &mg_lp_k =
-          (mg.max_patch_size < 131072) ? kt.mg_light_1024_nowf : kt.mg_light_ind;
+      const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
       const std::int32_t scr_st = 1024;
-      for (int it = 0; ok && it < mg.outer_launches; ++it) {
+      const std::uint32_t mg_gx = static_cast<std::uint32_t>(key.mg_bucket_patches);
+      for (int it = 0; ok && it < key.mg_outer_launches; ++it) {
         const std::int32_t it_arg = (it == 0) ? 0 : -1;
         const std::int32_t use_sh = (it == 0) ? 0 : 1;
-        const std::uint32_t gx_lp = static_cast<std::uint32_t>(
-            (it == 0) ? mg.num_light : std::max(1, mg.num_light_shell));
-        if (it == 0 || mg.num_light_shell > 0) {
-          const KernelArg alp[] = {KernelArg::from(d_mg_bind), KernelArg::from(it_arg),
-                                   KernelArg::from(use_sh), KernelArg::from(scr_st)};
-          ok &= add_node(sbody, mg_lp_k, gx_lp, 1024u, alp, 4u, s_tail);
-        }
-        if (ok && mg.has_pot_shell && mg.num_shell_tiles > 0 &&
-            !(it == mg.outer_launches - 1 && mg.skip_final_shell_copy)) {
+        const KernelArg alp[] = {KernelArg::from(sg->d_mg_bind), KernelArg::from(it_arg),
+                                 KernelArg::from(use_sh), KernelArg::from(scr_st)};
+        ok &= add_node(sbody, mg_lp_k, mg_gx, 1024u, alp, 4u, s_tail);
+        if (ok) {
           const std::int32_t wp = (it == 0) ? 0 : 1;
-          const KernelArg ash[] = {KernelArg::from(d_mg_bind), KernelArg::from(wp)};
-          ok &= add_node(sbody, kt.mg_pot_shell_ind,
-                         static_cast<std::uint32_t>(mg.num_shell_tiles), 256u, ash, 2u, s_tail);
+          const KernelArg ash[] = {KernelArg::from(sg->d_mg_bind), KernelArg::from(wp)};
+          ok &= add_node(sbody, kt.mg_pot_shell_ind, kGrid256, 256u, ash, 2u, s_tail);
         }
-        if (ok && mg.has_pot_shell && it + 1 < mg.outer_launches) {
-          const KernelArg ast[] = {KernelArg::from(d_mg_bind)};
+        if (ok && it + 1 < key.mg_outer_launches) {
+          const KernelArg ast[] = {KernelArg::from(sg->d_mg_bind)};
           ok &= add_node(sbody, kt.mg_step_iter_ind, 1u, 1u, ast, 1u, s_tail);
         }
       }
     }
 
-    // Gravity potential gradient + particle accel gather + rad pressure + SAB
-    if (ok && grav.pt_tiles > 0) {
-      const KernelArg ag[] = {KernelArg::from(grav.d_pg), KernelArg::from(grav.d_pt),
-                              KernelArg::from(ep.d_live), KernelArg::from(grav.n_pg),
-                              KernelArg::from(grav.pt_tiles)};
-      ok &= add_node(sbody, kt.grav_pot_grad_ind, static_cast<std::uint32_t>(grav.pt_tiles), 256u,
-                     ag, 5u, s_tail);
-    }
-    if (ok && part_lvl_cnt > 0 && h_live.d_acc_gather != nullptr) {
-      const std::uint32_t gx = static_cast<std::uint32_t>((part_lvl_cnt + 255) / 256);
-      const std::int32_t lb32 = static_cast<std::int32_t>(part_lvl_beg);
-      const std::int32_t nl32 = static_cast<std::int32_t>(part_lvl_cnt);
-      const std::int32_t gf32 = static_cast<std::int32_t>(part_g_first);
-      const std::int32_t ng32 = static_cast<std::int32_t>(part_num_lvl_grids);
-      const std::int32_t del32 = static_cast<std::int32_t>(enzo::particles::kDeletedParticleType);
-      const KernelArg aag[] = {
-          KernelArg::from(pview.pos[0]), KernelArg::from(pview.pos[1]),
-          KernelArg::from(pview.pos[2]), KernelArg::from(pview.vel[0]),
-          KernelArg::from(pview.vel[1]), KernelArg::from(pview.vel[2]),
-          KernelArg::from(pview.acc[0]), KernelArg::from(pview.acc[1]),
-          KernelArg::from(pview.acc[2]), KernelArg::from(pview.type),
-          KernelArg::from(pview.local_grid_idx), KernelArg::from(h_live.d_acc_gather),
-          KernelArg::from(lb32),         KernelArg::from(nl32),
-          KernelArg::from(gf32),         KernelArg::from(ng32),
-          KernelArg::from(del32),
-      };
-      ok &= add_node(sbody, kt.part_acc_gather, gx, 256u, aag, 17u, s_tail);
-    }
-    if (ok && grav.do_rpres && grav.rt_tiles > 0) {
-      const KernelArg arp[] = {KernelArg::from(grav.d_rg), KernelArg::from(grav.d_rt),
-                               KernelArg::from(grav.n_rg), KernelArg::from(grav.rt_tiles)};
-      ok &= add_node(sbody, kt.grav_rad_pres, static_cast<std::uint32_t>(grav.rt_tiles), 256u, arp,
-                     4u, s_tail);
-    }
-    if (ok && sab_par.valid && sab_par.ntiles_f > 0) {
-      const Real tiny_v = static_cast<Real>(tiny_number);
-      const Real eps_v = static_cast<Real>(1.0e-35);
-      const KernelArg asab[] = {
-          KernelArg::from(sab_par.d_subs),     KernelArg::from(sab_par.d_metas),
-          KernelArg::from(sab_par.d_toffs_f),  KernelArg::from(sab_par.d_err),
-          KernelArg::from(sab_par.d_ov_coefs), KernelArg::from(sab_par.count),
-          KernelArg::from(sab_par.ntiles_f),   KernelArg::from(tiny_v),
-          KernelArg::from(eps_v),
-      };
-      ok &= add_node(sbody, kt.sbc_prolong_interp, static_cast<std::uint32_t>(sab_par.ntiles_f),
-                     128u, asab, 9u, s_tail);
-    }
-    if (ok && sab_sib.valid && sab_sib.total_tiles > 0) {
-      const KernelArg ass[] = {KernelArg::from(sab_sib.d_blocks), KernelArg::from(sab_sib.d_toffs),
-                               KernelArg::from(sab_sib.nblk), KernelArg::from(sab_sib.total_tiles)};
-      ok &= add_node(sbody, kt.sbc_sib_d2d, static_cast<std::uint32_t>(sab_sib.total_tiles), 256u,
-                     ass, 4u, s_tail);
-    }
-  }
-
-  // Zero persistent exterior subflux arena before PPM.
-  if (ok && !sl_sf_z.empty() && h_sf_zero_offs.back() > 0) {
-    const std::size_t n_sl = h_sf_zero.size();
-    const std::size_t tot_it = h_sf_zero_offs.back();
-    const std::uint32_t gx = static_cast<std::uint32_t>(
-        std::min<std::size_t>((tot_it + 255u) / 256u, 512u));
-    const auto *d_sf_z = pk.device_ptr(sl_sf_z);
-    const auto *d_sf_zo = pk.device_ptr(sl_sf_zo);
-    const KernelArg azf[] = {KernelArg::from(d_sf_z), KernelArg::from(d_sf_zo),
-                             KernelArg::from(n_sl), KernelArg::from(tot_it)};
-    ok &= add_node(sbody, kt.zero_slabs, gx, 256u, azf, 4u, s_tail);
-  }
-
-  // PPM_DE full 3-axis sweep using indirect PpmGraphLiveBind (handles all 3 Strang permutations!).
-  if (ok) {
-    std::uint32_t g_256 = static_cast<std::uint32_t>((ppm.total_cells + 255u) / 256u);
-    if (ppm.n_copy_old_tiles > 0 && static_cast<std::uint32_t>(ppm.n_copy_old_tiles) > g_256) {
-      g_256 = static_cast<std::uint32_t>(ppm.n_copy_old_tiles);
-    }
-    std::uint32_t g_128 = 1u;
-    for (int ixyz = 0; ixyz < 3; ++ixyz) {
-      const auto &b = h_perms[ixyz];
-      for (int step = 0; step < 3; ++step) {
-        g_256 = std::max<std::uint32_t>(g_256, static_cast<std::uint32_t>(b.n_pad1_256[step]));
-        g_256 = std::max<std::uint32_t>(g_256, static_cast<std::uint32_t>(b.n_iface_256[step]));
-        g_256 = std::max<std::uint32_t>(g_256, static_cast<std::uint32_t>(b.n_s6_256[step]));
-        g_128 = std::max<std::uint32_t>(g_128, static_cast<std::uint32_t>(b.n_iface_128[step]));
-        g_128 = std::max<std::uint32_t>(g_128, static_cast<std::uint32_t>(b.n_s5_128[step]));
-        if (b.total_face_elems[step] > 0) {
-          g_256 = std::max<std::uint32_t>(
-              g_256, static_cast<std::uint32_t>((b.total_face_elems[step] + 255u) / 256u));
-        }
-      }
-    }
-    g_256 = std::max<std::uint32_t>(1u, g_256);
-    g_128 = std::max<std::uint32_t>(1u, g_128);
-    const KernelArg apb[] = {KernelArg::from(h_live.d_ppm_bind)};
-    if (ppm.n_copy_old > 0 && ppm.n_copy_old_tiles > 0) {
-      ok &= add_node(sbody, kt.ppm_copy_old_ind, g_256, 256u, apb, 1u, s_tail);
-    }
     if (ok) {
-      ok &= add_node(sbody, kt.ppm_init_p_ind, g_256, 256u, apb, 1u, s_tail);
+      ok &= add_node(sbody, kt.grav_pot_grad_hf, kGrid256, 256u, abind, 1u, s_tail);
+      ok &= add_node(sbody, kt.part_acc_gather_hf, kGrid256, 256u, abind, 1u, s_tail);
+      ok &= add_node(sbody, kt.grav_rad_pres_hf, kGrid256, 256u, abind, 1u, s_tail);
+      ok &= add_node(sbody, kt.sbc_prolong_hf, kGrid128, 128u, asab_arg, 2u, s_tail);
+      ok &= add_node(sbody, kt.sbc_sib_hf, kGrid256, 256u, asab_arg, 2u, s_tail);
     }
-    const KernelHandle &k_s3 = (ppm.riemann_solver == enzo::ppm::kPpmRiemannHLLC)
+  }
+
+  // Zero subflux arena + PPM_DE full 3-axis sweep
+  if (ok) {
+    ok &= add_node(sbody, kt.zero_slabs_hf, kGrid256, 256u, abind, 1u, s_tail);
+    const KernelArg apb[] = {KernelArg::from(sg->d_ppm_bind)};
+    ok &= add_node(sbody, kt.ppm_copy_old_ind, kGrid256, 256u, apb, 1u, s_tail);
+    ok &= add_node(sbody, kt.ppm_init_p_ind, kGrid256, 256u, apb, 1u, s_tail);
+    const KernelHandle &k_s3 = (key.riemann_solver == enzo::ppm::kPpmRiemannHLLC)
                                    ? kt.ppm_s3_hllc_ind
                                    : kt.ppm_s3_ts_ind;
     for (std::int32_t step = 0; ok && step < 3; ++step) {
-      const KernelArg ast[] = {KernelArg::from(h_live.d_ppm_bind), KernelArg::from(step)};
-      ok &= add_node(sbody, kt.ppm_s2_unif_ind, g_256, 256u, ast, 2u, s_tail);
-      if (ok) {
-        ok &= add_node(sbody, k_s3, g_128, 128u, ast, 2u, s_tail);
+      const KernelArg ast[] = {KernelArg::from(sg->d_ppm_bind), KernelArg::from(step)};
+      ok &= add_node(sbody, kt.ppm_s2_unif_ind, kGrid256, 256u, ast, 2u, s_tail);
+      ok &= add_node(sbody, k_s3, kGrid128, 128u, ast, 2u, s_tail);
+      if (ok && key.ppm_colors) {
+        ok &= add_node(sbody, kt.ppm_s4_upwind_ind, kGrid256, 256u, ast, 2u, s_tail);
       }
-      if (ok && ppm.max_ncolors > 0) {
-        ok &= add_node(sbody, kt.ppm_s4_upwind_ind, g_256, 256u, ast, 2u, s_tail);
-      }
-      if (ok && ppm.do_fb) {
-        ok &= add_node(sbody, kt.ppm_s3b_fb_pred_ind, g_128, 128u, ast, 2u, s_tail);
-        if (ok && ppm.max_ncolors > 0) {
-          ok &= add_node(sbody, kt.ppm_s4_fb_pred_ind, g_256, 256u, ast, 2u, s_tail);
+      if (ok && key.ppm_fb) {
+        ok &= add_node(sbody, kt.ppm_s3b_fb_pred_ind, kGrid128, 128u, ast, 2u, s_tail);
+        if (ok && key.ppm_colors) {
+          ok &= add_node(sbody, kt.ppm_s4_fb_pred_ind, kGrid256, 256u, ast, 2u, s_tail);
         }
         if (ok) {
           ok &= add_node(sbody, kt.ppm_clear_fb_ind, 1u, 1u, apb, 1u, s_tail);
         }
       }
       if (ok) {
-        ok &= add_node(sbody, kt.ppm_s5_ind, g_128, 128u, ast, 2u, s_tail);
+        ok &= add_node(sbody, kt.ppm_s5_ind, kGrid128, 128u, ast, 2u, s_tail);
       }
-      if (ok && ppm.dual_energy) {
-        ok &= add_node(sbody, kt.ppm_s6_ind, g_256, 256u, ast, 2u, s_tail);
+      if (ok && key.ppm_de) {
+        ok &= add_node(sbody, kt.ppm_s6_ind, kGrid256, 256u, ast, 2u, s_tail);
       }
-      if (ok && has_subfaces) {
-        ok &= add_node(sbody, kt.ppm_s7_sf_ind, g_256, 256u, ast, 2u, s_tail);
+      if (ok) {
+        ok &= add_node(sbody, kt.ppm_s7_sf_ind, kGrid256, 256u, ast, 2u, s_tail);
       }
     }
   }
 
-  // Particle KDK advance
-  if (ok && part_lvl_cnt > 0) {
-    const std::uint32_t gx = static_cast<std::uint32_t>((part_lvl_cnt + 255) / 256);
-    const std::int32_t lb32 = static_cast<std::int32_t>(part_lvl_beg);
-    const std::int32_t nl32 = static_cast<std::int32_t>(part_lvl_cnt);
-    const std::int32_t nd32 = 3;
-    const std::int32_t del32 = static_cast<std::int32_t>(enzo::particles::kDeletedParticleType);
-    const std::int32_t ha32 = SelfGravity ? 1 : 0;
-    const std::int32_t cm32 = ComovingCoordinates ? 1 : 0;
-    const KernelArg apa[] = {
-        KernelArg::from(pview.pos[0]), KernelArg::from(pview.pos[1]),
-        KernelArg::from(pview.pos[2]), KernelArg::from(pview.vel[0]),
-        KernelArg::from(pview.vel[1]), KernelArg::from(pview.vel[2]),
-        KernelArg::from(pview.acc[0]), KernelArg::from(pview.acc[1]),
-        KernelArg::from(pview.acc[2]), KernelArg::from(pview.type),
-        KernelArg::from(ep.d_live),    KernelArg::from(lb32),
-        KernelArg::from(nl32),         KernelArg::from(nd32),
-        KernelArg::from(del32),        KernelArg::from(ha32),
-        KernelArg::from(cm32),
-    };
-    ok &= add_node(sbody, kt.part_adv_ind, gx, 256u, apa, 17u, s_tail);
+  // Particle KDK advance + RateCool + StarFilter + StarGate
+  if (ok) {
+    ok &= add_node(sbody, kt.part_adv_hf, kGrid256, 256u, abind, 1u, s_tail);
   }
-
-  // RateCool (Regime 1 + indirect Regime 2, zero host sync)
-  if (ok && use_cool && h_cool_toffs.back() > 0) {
-    const std::int32_t ntiles = h_cool_toffs.back();
-    const std::int32_t gc_u = 1;
-    std::uint32_t *null_wsub = nullptr;
-    auto *d_q = static_cast<enzo::cooling::StiffBatchWorkItem *>(ep.d_cool_queue);
-    const auto *d_ct = pk.device_ptr(sl_ct);
-    const KernelArg ar1[] = {
-        KernelArg::from(d_cool_tv),        KernelArg::from(h_live.d_cool_items),
-        KernelArg::from(h_live.d_cool_gc), KernelArg::from(gc_u),
-        KernelArg::from(d_ct),             KernelArg::from(h_live.n_cool_items),
-        KernelArg::from(ntiles),           KernelArg::from(d_q),
-        KernelArg::from(h_live.d_cool_stiff_cnt), KernelArg::from(null_wsub),
-    };
-    ok &= add_node(sbody, kt.cool_r1[cool_rslot], static_cast<std::uint32_t>(ntiles), 128u, ar1,
-                   10u, s_tail);
-    if (ok) {
-      const std::uint32_t r2_gx = static_cast<std::uint32_t>(std::min<std::int32_t>(ntiles, 512));
-      const KernelArg ar2[] = {
-          KernelArg::from(d_cool_tv),        KernelArg::from(h_live.d_cool_items),
-          KernelArg::from(h_live.d_cool_gc), KernelArg::from(gc_u),
-          KernelArg::from(d_q),              KernelArg::from(null_wsub),
-          KernelArg::from(h_live.d_cool_stiff_cnt),
-      };
-      ok &= add_node(sbody, kt.cool_r2_ind[cool_rslot], r2_gx, 128u, ar2, 7u, s_tail);
-    }
+  if (ok && key.use_cool) {
+    const KernelArg acb[] = {KernelArg::from(sg->d_cool_bind)};
+    ok &= add_node(sbody, kt.cool_r1_hf[key.cool_rslot], kGrid128, 128u, acb, 1u, s_tail);
+    ok &= add_node(sbody, kt.cool_r2_hf[key.cool_rslot], kGrid128, 128u, acb, 1u, s_tail);
   }
-
-  // StarCandidateFilter
-  if (ok && star_filt.valid && star_filt.ntiles > 0) {
-    const KernelArg asf[] = {
-        KernelArg::from(star_filt.d_tiles), KernelArg::from(star_filt.ntiles),
-        KernelArg::from(star_filt.d_grids), KernelArg::from(star_filt.d_subs),
-        KernelArg::from(star_filt.d_flags), KernelArg::from(ep.d_live),
-    };
-    ok &= add_node(sbody, kt.star_filter_ind, static_cast<std::uint32_t>(star_filt.ntiles), 256u,
-                   asf, 6u, s_tail);
+  if (ok && key.use_star_filt) {
+    ok &= add_node(sbody, kt.star_filter_hf, kGrid256, 256u, abind, 1u, s_tail);
   }
-
-  // Star & error gate -> enables sibling IF(tail_handle) or bails out cleanly.
   if (ok) {
     const std::uint64_t wh_v = wh.value;
     const std::uint64_t th_v = th.value;
-    const KernelArg asg[] = {KernelArg::from(ep.d_live), KernelArg::from(wh_v),
+    const KernelArg asg[] = {KernelArg::from(sg->d_live), KernelArg::from(wh_v),
                              KernelArg::from(th_v)};
     ok &= add_node(sbody, kt.star_gate, 1u, 1u, asg, 3u, s_tail);
   }
 
-  // 8c. Sibling IF(tail_handle): Comoving -> SBC_Parent -> SBC_RestoreDE -> SBC_Sib -> FluxAdd -> AdvanceClock.
+  // Sibling IF(tail_handle): Comoving -> SBC_Parent -> RestoreDE -> SBC_Sib -> FluxAdd -> AdvanceClock.
   NodeHandle n_tail_if{};
   GraphHandle tbody{};
   if (ok) {
@@ -2380,96 +2477,31 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, const HfLeafKernelTable 
     w_tail = n_tail_if;
   }
   NodeHandle t_tail{};
-
-  if (ok && !sl_cm.empty() && h_comov_toffs.back() > 0) {
-    const Real gm1 = Gamma - Real(1.0);
-    const Real gterm = (enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon)
-                           ? (Real(3.0) - Real(2.0) / gm1)
-                           : Real(0.0);
-    const Real tiny_v = static_cast<Real>(tiny_number);
-    const Real msup_v = Real(0.0);
-    const std::int32_t c_tiles = h_comov_toffs.back();
-    const auto *d_cmt = pk.device_ptr(sl_cmt);
-    const KernelArg acm[] = {
-        KernelArg::from(h_live.d_comov_descs), KernelArg::from(d_cmt),
-        KernelArg::from(h_live.n_comov_descs), KernelArg::from(c_tiles),
-        KernelArg::from(Gamma),                KernelArg::from(tiny_v),
-        KernelArg::from(msup_v),               KernelArg::from(tu0),
-        KernelArg::from(gterm),
-    };
-    ok &= add_node(tbody, kt.comoving_ideal_de_h2, static_cast<std::uint32_t>(c_tiles), 256u, acm,
-                   9u, t_tail);
-  }
-  if (ok && sbc_par.valid && sbc_par.ntiles_f > 0) {
-    const Real tiny_v = static_cast<Real>(tiny_number);
-    const Real eps_v = static_cast<Real>(1.0e-35);
-    const KernelArg asbc[] = {
-        KernelArg::from(sbc_par.d_subs),     KernelArg::from(sbc_par.d_metas),
-        KernelArg::from(sbc_par.d_toffs_f),  KernelArg::from(sbc_par.d_err),
-        KernelArg::from(sbc_par.d_ov_coefs), KernelArg::from(sbc_par.count),
-        KernelArg::from(sbc_par.ntiles_f),   KernelArg::from(tiny_v),
-        KernelArg::from(eps_v),
-    };
-    ok &= add_node(tbody, kt.sbc_prolong_interp, static_cast<std::uint32_t>(sbc_par.ntiles_f), 128u,
-                   asbc, 9u, t_tail);
-    if (ok && sbc_par.any_de && sbc_par.ntiles_de > 0) {
-      const KernelArg ade[] = {
-          KernelArg::from(sbc_par.d_subs),
-          KernelArg::from(sbc_par.d_toffs),
-          KernelArg::from(sbc_par.count),
-          KernelArg::from(sbc_par.ntiles_de),
-      };
-      ok &= add_node(tbody, kt.sbc_restore_de, static_cast<std::uint32_t>(sbc_par.ntiles_de), 256u,
-                     ade, 4u, t_tail);
-    }
-  }
-  if (ok && sbc_sib.valid && sbc_sib.total_tiles > 0) {
-    const KernelArg asb[] = {KernelArg::from(sbc_sib.d_blocks), KernelArg::from(sbc_sib.d_toffs),
-                             KernelArg::from(sbc_sib.nblk), KernelArg::from(sbc_sib.total_tiles)};
-    ok &= add_node(tbody, kt.sbc_sib_d2d, static_cast<std::uint32_t>(sbc_sib.total_tiles), 256u,
-                   asb, 4u, t_tail);
-  }
-  if (ok && ep.flux_add_tiles > 0 && ep.d_flux_add_descs != nullptr) {
-    const KernelArg afa[] = {
-        KernelArg::from(ep.d_flux_add_descs),
-        KernelArg::from(ep.d_flux_add_toffs),
-        KernelArg::from(ep.n_flux_add),
-        KernelArg::from(ep.flux_add_tiles),
-    };
-    ok &= add_node(tbody, kt.flux_add, static_cast<std::uint32_t>(ep.flux_add_tiles), 256u, afa, 4u,
-                   t_tail);
+  if (ok && key.use_comov) {
+    ok &= add_node(tbody, kt.comoving_h2_hf, kGrid256, 256u, abind, 1u, t_tail);
   }
   if (ok) {
+    ok &= add_node(tbody, kt.sbc_prolong_hf, kGrid128, 128u, asbc_arg, 2u, t_tail);
+    ok &= add_node(tbody, kt.sbc_restore_de_hf, kGrid256, 256u, abind, 1u, t_tail);
+    ok &= add_node(tbody, kt.sbc_sib_hf, kGrid256, 256u, asbc_arg, 2u, t_tail);
+    ok &= add_node(tbody, kt.flux_add_hf, kGrid256, 256u, abind, 1u, t_tail);
     const std::uint64_t wh_v = wh.value;
-    const KernelArg aac[] = {KernelArg::from(ep.d_live), KernelArg::from(wh_v)};
+    const KernelArg aac[] = {KernelArg::from(sg->d_live), KernelArg::from(wh_v)};
     ok &= add_node(tbody, kt.advance_clock, 1u, 1u, aac, 2u, t_tail);
   }
 
   if (ok) {
-    ok = be->instantiate(root, ep.exec);
+    ok = be->instantiate(root, sg->exec);
   }
   be->destroy_graph(root);
   if (!ok) {
-    ep.release();
-    return false;
+    return nullptr;
   }
-
-  ep.valid = true;
-  ep.level = level;
-  ep.ng = ng;
-  ep.lvl_gen = enzo::device_pool::level_epoch_cache_generation(level);
-  ep.par_gen = enzo::device_pool::level_epoch_cache_generation(level - 1);
-  ep.sib_ep = GetLevelSiblingEpoch(level);
-  ep.part_hier_ep = GetHierarchySiblingEpoch();
-  ep.part_layout_ep = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
-  ep.first_grid = fg;
-  ep.first_grid_id = fg->GetGridInstanceID();
-  ep.cfl_d_descs = cfl.d_descs;
-  ep.mg_d_ctrl = mg.d_ctrl;
-  ep.ppm_d_descs = ppm.d_descs;
-  ep.sbc_d_subs = sbc_par.d_subs;
-  ep.sab_d_subs = sab_par.d_subs;
-  return true;
+  sg->valid = true;
+  ++epochs_built_out;
+  SharedHfGraph *raw = sg.get();
+  cache.push_back(std::move(sg));
+  return raw;
 }
 
 }  // namespace
@@ -2525,6 +2557,13 @@ HfLeafBurstOutcome try_evolve_leaf_level_full_physics_host_free(
   if (dt_rem <= Coord(0.0)) {
     return HfLeafBurstOutcome::kCompleted;
   }
+#ifdef TRANSFER
+  // Fast O(1) RT pre-check: if PhotonTime is already reached at t_start, skip launching a
+  // doomed 0-subcycle GPU burst that would immediately return kBailoutRT.
+  if (RadiativeTransfer != 0 && t_start >= PhotonTime) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+#endif
   const Coord t_window_end = t_start + dt_rem;
 
   // Verify uniform parent time window across all leaf grids and zero star feedback events.
@@ -2637,17 +2676,24 @@ HfLeafBurstOutcome try_evolve_leaf_level_full_physics_host_free(
 
   if (!leaf_epoch_pointers_match(st.leaf_epoch, Grids, hydro_order, NumberOfGrids, level, cfl, mg,
                                  ppm, sbc_par, sab_par)) {
-    if (!build_full_physics_leaf_epoch(be, st.leaf_kt, st.leaf_epoch, MetaData, Grids, hydro_order,
+    if (!build_full_physics_leaf_epoch(be, st.leaf_epoch, MetaData, Grids, hydro_order,
                                        NumberOfGrids, level, cfl, dep, pdf, mg, grav, sab_par,
                                        sab_sib, ppm, star_filt, sbc_par, sbc_sib)) {
       ++st.summary.leaf_rej[11];
       return HfLeafBurstOutcome::kNotEligible;
     }
-    ++st.summary.epochs_built;
   }
 
   auto &ep = st.leaf_epoch;
+  SharedHfGraph *sg = ensure_shared_hf_graph(be, st.leaf_kt, st.shared_graphs, ep.graph_key,
+                                             st.summary.epochs_built);
+  if (sg == nullptr) {
+    ++st.summary.leaf_rej[11];
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
   HfLeafLiveState h_live = ep.h_live_template;
+  h_live.d_ppm_bind = sg->d_ppm_bind;
   h_live.t_cur = t_start;
   h_live.old_time = fg->ReturnOldTime();
   h_live.dt_so_far = static_cast<Coord>(*dtThisLevelSoFar);
@@ -2669,12 +2715,20 @@ HfLeafBurstOutcome try_evolve_leaf_level_full_physics_host_free(
   h_live.max_burst_steps = std::max(1, parse_env_int("ENZO_HOST_FREE_BURST_TICKS", 64));
   h_live.bailout_mask = kBailoutNone;
 
-  // Upload compact HfLeafLiveState (~600B) async on graph stream, launch WHILE burst, sync ONCE!
-  *ep.pack->host_ptr(ep.sl_live) = h_live;
-  const bool ok_h2d =
-      be->memcpy_h2d_async(ep.d_live, ep.pack->host_ptr(ep.sl_live), sizeof(HfLeafLiveState));
-  const bool ok_lch = ok_h2d && be->launch(ep.exec);
-  const bool ok_d2h = ok_lch && be->memcpy_d2h_async(ep.pack->host_ptr(ep.sl_live), ep.d_live,
+  HfStepBind h_bind = ep.h_bind_template;
+  h_bind.d_live = sg->d_live;
+
+  // Upload compact fixed-address binding pack (~3 KiB) async on graph stream, launch SharedHfGraph,
+  // and sync ONCE for the entire multi-subcycle burst!
+  auto &bp = *sg->bind_pack;
+  *bp.host_ptr(sg->sl_live) = h_live;
+  *bp.host_ptr(sg->sl_bind) = h_bind;
+  *bp.host_ptr(sg->sl_mg_bind) = ep.h_mg_bind_template;
+  *bp.host_ptr(sg->sl_ppm_bind) = ep.h_ppm_bind_template;
+  *bp.host_ptr(sg->sl_cool_bind) = ep.h_cool_bind_template;
+  const bool ok_h2d = be->memcpy_h2d_async(bp.device_base(), bp.host_base(), bp.total_bytes());
+  const bool ok_lch = ok_h2d && be->launch(sg->exec);
+  const bool ok_d2h = ok_lch && be->memcpy_d2h_async(bp.host_ptr(sg->sl_live), sg->d_live,
                                                      sizeof(HfLeafLiveState));
   const bool ok_syn = ok_d2h && be->sync();
   if (!ok_syn) {
@@ -2683,7 +2737,7 @@ HfLeafBurstOutcome try_evolve_leaf_level_full_physics_host_free(
                  NumberOfGrids, ok_h2d ? 1 : 0, ok_lch ? 1 : 0, ok_d2h ? 1 : 0, ok_syn ? 1 : 0);
     return HfLeafBurstOutcome::kNotEligible;
   }
-  const HfLeafLiveState out = *ep.pack->host_ptr(ep.sl_live);
+  const HfLeafLiveState out = *bp.host_ptr(sg->sl_live);
   ++st.summary.leaf_burst_launches;
   st.summary.last_bailout_mask = out.bailout_mask;
 

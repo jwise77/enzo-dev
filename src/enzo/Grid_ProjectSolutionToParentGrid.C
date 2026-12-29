@@ -242,7 +242,9 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
     }
     if (slot < 0) {
       for (int k = 0; k < active_slots; ++k) {
-        if (!g_proj_parent_cache[k].valid || g_proj_parent_cache[k].cache_gen != cur_cache_gen) {
+        if (!g_proj_parent_cache[k].valid ||
+            g_proj_parent_cache[k].cache_gen !=
+                enzo::device_pool::level_epoch_cache_generation(g_proj_parent_cache[k].level)) {
           slot = k;
           break;
         }
