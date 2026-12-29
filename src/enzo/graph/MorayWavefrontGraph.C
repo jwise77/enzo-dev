@@ -40,6 +40,8 @@ MorayGraphStats &moray_stats() noexcept {
 namespace blobs {
 extern const unsigned char enzo_moray_blob[];
 extern const std::size_t enzo_moray_blob_size;
+extern const unsigned char enzo_sched_blob[];
+extern const std::size_t enzo_sched_blob_size;
 }  // namespace blobs
 #endif
 
@@ -75,7 +77,12 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_lw_octree_walk", k_lw_octree_walk_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_lw_eval_rel_x4", k_lw_eval_rel_x4_);
   if (backend_->supports_conditional_nodes()) {
-    backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
+    if (!backend_->get_kernel(mod_moray_, "enzo_moray_hop_control_cond", k_ctrl_cond_) &&
+        blobs::enzo_sched_blob_size > 0) {
+      if (backend_->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_cond_)) {
+        backend_->get_kernel(mod_cond_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
+      }
+    }
   }
   if (!ok) {
     shutdown();
@@ -140,6 +147,10 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_rt_finalize_slim_);
     dk(k_lw_octree_walk_);
     dk(k_lw_eval_rel_x4_);
+    if (mod_cond_) {
+      backend_->unload_module(mod_cond_);
+      mod_cond_ = ModuleHandle{};
+    }
     if (mod_moray_) {
       backend_->unload_module(mod_moray_);
       mod_moray_ = ModuleHandle{};

@@ -300,7 +300,7 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_indirect(
   d_gc->gz = 1u;
 }
 
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && !defined(ENZO_GPU_GRAPH_NO_RDC)
 #if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040)
 // Stage 3b gating (Tier A CUDA 12.4+ hardware IF conditional node).
 ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_ctrl,

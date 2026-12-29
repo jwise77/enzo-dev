@@ -43,25 +43,17 @@ inline std::size_t next_pow2_at_least(std::size_t min_val) noexcept {
   return p;
 }
 
-// Maximum paused rays hashed per GPU kernel launch: scales with free VRAM from
-// 256k on <= 2 GiB GPUs (~14.7 MiB) up to 4M rays (8M slots, ~230 MiB) on
-// large-VRAM GPUs to eliminate multi-chunk cross-dedup passes & extra syncs.
+// Maximum paused rays hashed per GPU kernel launch: 256k on <= 2 GiB GPUs (~14.7 MiB),
+// up to 1M rays (2M slots, ~58 MiB) on high-VRAM GPUs to eliminate multi-chunk dedup passes.
 inline constexpr std::int32_t kMinGpuMergeChunkRays = 262144;
-inline constexpr std::int32_t kMaxGpuMergeChunkRaysCap = 4194304;
-inline constexpr std::int32_t kMaxGpuHashSlotsCap = 8388608;
+inline constexpr std::int32_t kMaxGpuMergeChunkRaysCap = 1048576;
+inline constexpr std::int32_t kMaxGpuHashSlotsCap = 2097152;
 
 inline std::int32_t resolve_gpu_merge_chunk_rays() noexcept {
   std::size_t free_vram = 0, total_vram = 0;
-  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram)) {
-    if (free_vram >= 8ull * 1024ull * 1024ull * 1024ull) {
-      return kMaxGpuMergeChunkRaysCap;
-    }
-    if (free_vram >= 4ull * 1024ull * 1024ull * 1024ull) {
-      return 2097152;
-    }
-    if (free_vram >= 2ull * 1024ull * 1024ull * 1024ull) {
-      return 1048576;
-    }
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) &&
+      free_vram >= 2ull * 1024ull * 1024ull * 1024ull) {
+    return kMaxGpuMergeChunkRaysCap;
   }
   return kMinGpuMergeChunkRays;
 }

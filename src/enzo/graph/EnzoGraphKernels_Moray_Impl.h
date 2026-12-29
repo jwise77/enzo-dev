@@ -42,106 +42,16 @@ static_assert(sizeof(IndirectGroupCountDev) == 12,
 
 inline constexpr std::uint32_t kMorayBlockSize = 64u;
 
+static_assert(kMorayCntNext == enzo_rt::kCntNext && kMorayCntRemote == enzo_rt::kCntRemote &&
+                  kMorayCntFinished == enzo_rt::kCntFinished &&
+                  kMorayCntPaused == enzo_rt::kCntPaused && kMorayCntErr == enzo_rt::kCntErr &&
+                  kMorayCntNeedGrid == enzo_rt::kCntNeedGrid,
+              "Moray counter indices must match enzo_rt::kCnt*");
+
 // Pure-value single-source ping-pong wavefront hop control transition.
 // Returns `true` iff the next wavefront hop should execute with `st.n_active` rays.
 ENZO_HD inline bool moray_hop_control_tick(DeviceMorayState &st) noexcept {
-  if (st.bailout_mask != kMorayBailoutNone) {
-    return false;
-  }
-
-  if (st.started != 0) {
-    // Process completion of the hop that just finished.
-    const std::int32_t nxt = st.counters[enzo_rt::kCntNext];
-    const std::int32_t rem = st.counters[enzo_rt::kCntRemote];
-    const std::int32_t fin = st.counters[enzo_rt::kCntFinished];
-    const std::int32_t pau = st.counters[enzo_rt::kCntPaused];
-    const std::int32_t err = st.counters[enzo_rt::kCntErr];
-    const std::int32_t need = st.counters[enzo_rt::kCntNeedGrid];
-
-    st.hop_count += 1;
-
-    if (err != 0) {
-      st.bailout_mask |= kMorayBailoutErr;
-      return false;
-    }
-    if (need > 0) {
-      // Preserve `nxt` rays in the written queue and swap parity so host services missing grids
-      // and resumes from the swapped active queue cleanly.
-      st.parity ^= 1;
-      st.n_active = nxt;
-      st.bailout_mask |= kMorayBailoutNeedGrid;
-      return false;
-    }
-
-    // Swap ping-pong queues and adopt newly generated active ray count.
-    st.parity ^= 1;
-    st.n_active = nxt;
-
-    if (nxt <= 0) {
-      st.bailout_mask |= kMorayBailoutDone;
-      return false;
-    }
-    if (st.source_clustering != 0 && pau > 0) {
-      const bool thresh_hit =
-          (st.paused_flush_threshold <= 0 || pau >= st.paused_flush_threshold);
-      const bool hop_probe_hit =
-          (st.eager_hop_limit > 0 && (st.hop_count % st.eager_hop_limit) == 0);
-      if (thresh_hit || hop_probe_hit) {
-        st.bailout_mask |= kMorayBailoutPausedFlush;
-        return false;
-      }
-    }
-    if (st.hop_count >= st.max_hops) {
-      st.bailout_mask |= kMorayBailoutMaxHops;
-      return false;
-    }
-
-    // Verify worst-case 1->4 split & aux queue headroom before launching next hop.
-    const bool next_short = (4 * static_cast<std::int64_t>(nxt) > st.q_cap);
-    const bool rem_short =
-        (st.remote_cap > 0 && static_cast<std::int64_t>(rem) + nxt > st.remote_cap);
-    const bool fin_short =
-        (st.finished_cap > 0 && static_cast<std::int64_t>(fin) + nxt > st.finished_cap);
-    const bool pau_short =
-        (st.paused_cap > 0 && static_cast<std::int64_t>(pau) + nxt > st.paused_cap);
-    if (next_short || rem_short || fin_short || pau_short) {
-      st.bailout_mask |= kMorayBailoutCapacity;
-      return false;
-    }
-  } else {
-    // First hop of this graph launch: check active count, hop budget, and split/aux headroom
-    // before running hop 0.
-    if (st.n_active <= 0) {
-      st.bailout_mask |= kMorayBailoutDone;
-      return false;
-    }
-    if (st.hop_count >= st.max_hops) {
-      st.bailout_mask |= kMorayBailoutMaxHops;
-      return false;
-    }
-    const std::int32_t rem = st.counters[enzo_rt::kCntRemote];
-    const std::int32_t fin = st.counters[enzo_rt::kCntFinished];
-    const std::int32_t pau = st.counters[enzo_rt::kCntPaused];
-    const bool next_short = (4 * static_cast<std::int64_t>(st.n_active) > st.q_cap);
-    const bool rem_short =
-        (st.remote_cap > 0 && static_cast<std::int64_t>(rem) + st.n_active > st.remote_cap);
-    const bool fin_short =
-        (st.finished_cap > 0 && static_cast<std::int64_t>(fin) + st.n_active > st.finished_cap);
-    const bool pau_short =
-        (st.paused_cap > 0 && static_cast<std::int64_t>(pau) + st.n_active > st.paused_cap);
-    if (next_short || rem_short || fin_short || pau_short) {
-      st.bailout_mask |= kMorayBailoutCapacity;
-      return false;
-    }
-    st.started = 1;
-  }
-
-  // Clear per-hop next-queue, lazy-need, and dynamic ray work-stealing counters in VRAM!
-  st.counters[enzo_rt::kCntNext] = 0;
-  st.counters[enzo_rt::kCntErr] = 0;
-  st.counters[enzo_rt::kCntNeedGrid] = 0;
-  st.ray_cursor = 0;
-  return true;
+  return moray_hop_control_tick_shared(st);
 }
 
 }  // namespace enzo::graph::moray_detail
@@ -346,7 +256,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_hop(
                                                                             d_views);
 }
 
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && !defined(ENZO_GPU_GRAPH_NO_RDC)
 #if defined(CUDART_VERSION) && (CUDART_VERSION >= 12040)
 // Tier A (NVIDIA CUDA 12.4+) 1-thread hop controller driving `CU_GRAPH_COND_TYPE_WHILE`.
 ENZO_GRAPH_GLOBAL void enzo_moray_hop_control_cond(enzo::graph::DeviceMorayState *d_state,

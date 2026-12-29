@@ -772,23 +772,15 @@ struct SubgridMarkerDeviceCache {
     // rebuilt between RT substeps) in one parallel scan + 1 coalesced H2D per level, eliminating
     // hundreds of mid-wavefront CUDA-graph `need_grid` bailouts and host round-trips.
     if (total_grids > 1) {
-      int eager_max_grids = 4096;
-      std::int64_t eager_max_cells = 16000000;
-      {
-        std::size_t vf_sm = 0, vt_sm = 0;
-        if (enzo::device_pool::query_vram_info_cached(dev, &vf_sm, &vt_sm) &&
-            vf_sm >= 8ull * 1024ull * 1024ull * 1024ull) {
-          eager_max_grids = 16384;
-          eager_max_cells = 64000000;
-        }
-      }
+      constexpr int kEagerMaxGridsPerLevel = 4096;
+      constexpr std::int64_t kEagerMaxCellsPerLevel = 16000000;
       std::vector<int> eager_fids;
       for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
         if (!invalidated_level[l]) {
           continue;
         }
         const int ng = nGrids[l];
-        if (ng <= 0 || ng > eager_max_grids) {
+        if (ng <= 0 || ng > kEagerMaxGridsPerLevel) {
           continue;
         }
         std::int64_t lvl_cells = 0;
@@ -800,7 +792,7 @@ struct SubgridMarkerDeviceCache {
             lvl_cells += static_cast<std::int64_t>(ctx.size);
           }
         }
-        if (lvl_cells > 0 && lvl_cells <= eager_max_cells) {
+        if (lvl_cells > 0 && lvl_cells <= kEagerMaxCellsPerLevel) {
           for (int k = 0; k < ng; ++k) {
             const RTGridCtx &ctx = grid_ctx[base + k];
             if (ctx.is_local && !ctx.is_secondary_replica && ctx.valid &&
@@ -2329,6 +2321,7 @@ struct MorayTransportPhaseAccess {
 #else
     prm.geo_correction = 0;
 #endif
+    prm.has_source_radius = (RadiativeTransferSourceRadius != Real(0.0)) ? 1 : 0;
     prm.ray_table =
         enzo_rt::HealpixRayTableDeviceCache::Instance().EnsureOnDevice(ray_table, RaysPerCell);
     for (int lvl = 0;
@@ -3804,17 +3797,9 @@ struct MorayTransportPhaseAccess {
                 mst.finished_cap = accum_fin_cap;
                 mst.paused_cap = accum_pau_cap;
                 mst.source_clustering = RadiativeTransferSourceClustering ? 1 : 0;
-                std::int32_t single_rank_pau_step = 2097152;
-                {
-                  std::size_t vf_rt = 0, vt_rt = 0;
-                  if (enzo::device_pool::query_vram_info_cached(0, &vf_rt, &vt_rt) &&
-                      vf_rt >= 8ull * 1024ull * 1024ull * 1024ull) {
-                    single_rank_pau_step = 4194304;
-                  }
-                }
                 mst.paused_flush_threshold = (NumberOfProcessors > 1)
                                                  ? (last_eager_paused + 131072)
-                                                 : (last_eager_paused + single_rank_pau_step);
+                                                 : (last_eager_paused + 2097152);
                 mst.eager_hop_limit = (NumberOfProcessors > 1) ? 8 : 0;
                 mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
                 mst.counters[enzo_rt::kCntFinished] = accum_fin_cnt;
@@ -3908,18 +3893,10 @@ struct MorayTransportPhaseAccess {
             // and the natural wavefront frontier (n_active == 0) already merges all ready
             // SuperSource nodes in one coalesced VRAM pass, so only trigger an eager flush as
             // a 2M-ray VRAM safety valve (eliminates ~4.7k hist probes & ~6k tiny merges/cyc).
-            std::int32_t eager_pau_step = 2097152;
-            {
-              std::size_t vf_rt = 0, vt_rt = 0;
-              if (enzo::device_pool::query_vram_info_cached(0, &vf_rt, &vt_rt) &&
-                  vf_rt >= 8ull * 1024ull * 1024ull * 1024ull) {
-                eager_pau_step = 4194304;
-              }
-            }
             const bool eager_due =
                 (NumberOfProcessors > 1)
                     ? ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)
-                    : (gpu_paused_cnt >= last_eager_paused + eager_pau_step);
+                    : (gpu_paused_cnt >= last_eager_paused + 2097152);
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
                 ss_count > 0 && eager_due) {
               last_eager_paused = gpu_paused_cnt;

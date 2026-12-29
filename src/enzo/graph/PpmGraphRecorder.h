@@ -30,6 +30,8 @@ namespace enzo::graph {
 namespace blobs {
 extern const unsigned char enzo_ppm_blob[];
 extern const std::size_t enzo_ppm_blob_size;
+extern const unsigned char enzo_sched_blob[];
+extern const std::size_t enzo_sched_blob_size;
 }  // namespace blobs
 #endif
 
@@ -37,6 +39,7 @@ extern const std::size_t enzo_ppm_blob_size;
 struct PpmGraphKernelTable {
   GpuGraphBackend *backend = nullptr;
   ModuleHandle mod{};
+  ModuleHandle mod_cond{};
   KernelHandle copy_old{};
   KernelHandle init_pressure{};
   KernelHandle stage1a{};
@@ -99,6 +102,10 @@ struct PpmGraphKernelTable {
     dk(stage5);
     dk(stage6);
     dk(stage7_subface);
+    if (mod_cond) {
+      backend->unload_module(mod_cond);
+      mod_cond = ModuleHandle{};
+    }
     if (mod) {
       backend->unload_module(mod);
       mod = ModuleHandle{};
@@ -149,7 +156,12 @@ struct PpmGraphKernelTable {
     ok &= be->get_kernel(mod, "enzo_ppm_stage6", stage6);
     ok &= be->get_kernel(mod, "enzo_ppm_stage7_subface", stage7_subface);
     if (be->supports_conditional_nodes()) {
-      be->get_kernel(mod, "enzo_ppm_gate_fallback_cond", gate_fb_cond);
+      if (!be->get_kernel(mod, "enzo_ppm_gate_fallback_cond", gate_fb_cond) &&
+          blobs::enzo_sched_blob_size > 0) {
+        if (be->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_cond)) {
+          be->get_kernel(mod_cond, "enzo_ppm_gate_fallback_cond", gate_fb_cond);
+        }
+      }
     }
     if (!ok) {
       release();

@@ -266,6 +266,7 @@ struct MorayStepParams {
   std::int32_t RadiationXRayComptonHeating = 0;
   std::int32_t RadiationFieldType = 0;
   std::int32_t geo_correction = 1;
+  std::int32_t has_source_radius = 0;
 
   static constexpr int kMaxMorayLevels = 64;
   enzo::Real level_min_flux[kMaxMorayLevels] = {};
@@ -1616,12 +1617,13 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
         d_grid_touched[cur_fid] = 1;
       }
 
-      const enzo::Coord p_iux = (dx_dir != 0) ? (enzo::Coord(1.0) / ux) : enzo::Coord(0.0);
-      const enzo::Coord p_iuy = (dy_dir != 0) ? (enzo::Coord(1.0) / uy) : enzo::Coord(0.0);
-      const enzo::Coord p_iuz = (dz_dir != 0) ? (enzo::Coord(1.0) / uz) : enzo::Coord(0.0);
-      const enzo::Coord p_aux = (dx_dir > 0) ? p_iux : -p_iux;
-      const enzo::Coord p_auy = (dy_dir > 0) ? p_iuy : -p_iuy;
-      const enzo::Coord p_auz = (dz_dir > 0) ? p_iuz : -p_iuz;
+      const RayDirData rd_inv = LookupRayDirDevice(prm.ray_table, r_lvl_u, cur_v.ipix[ridx]);
+      const enzo::Coord p_iux = rd_inv.inv_u[0];
+      const enzo::Coord p_iuy = rd_inv.inv_u[1];
+      const enzo::Coord p_iuz = rd_inv.inv_u[2];
+      const enzo::Coord p_aux = rd_inv.abs_inv_u[0];
+      const enzo::Coord p_auy = rd_inv.abs_inv_u[1];
+      const enzo::Coord p_auz = rd_inv.abs_inv_u[2];
       DeviceDDAState dda = DeviceInitDDAStateVal(ctx, loc, dx_dir, dy_dir, dz_dir, p_iux, p_iuy,
                                                  p_iuz, p_aux, p_auy, p_auz, s0, s1, s2, r_rad);
       dda.g0 -= ctx.GridStartIndex[0];
@@ -1691,10 +1693,8 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
           bool PauseMe = false;
 
           if (oldr + ddr > PauseRadius) {
-            enzo::Real frac = static_cast<enzo::Real>((PauseRadius - oldr) / ddr);
-            frac = enzo::max(frac, static_cast<enzo::Real>(CoordEps()));
-            ddr *= frac;
-            cdt *= frac;
+            ddr = enzo::max(PauseRadius - oldr, ddr * static_cast<enzo::Coord>(CoordEps()));
+            cdt = ddr * prm.c_inv;
             PauseMe = true;
           }
 
@@ -1768,7 +1768,8 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
           }
 
           if (prm.RadiationPressure && dP > enzo::Real(0.0) &&
-              oldr >= cur_v.SourcePositionDiff[ridx] && ctx.f_rpres0 >= 0) {
+              (!prm.has_source_radius || oldr >= cur_v.SourcePositionDiff[ridx]) &&
+              ctx.f_rpres0 >= 0) {
             const enzo::Real rpb =
                 FastDivReal(dP * rp_scale_f,
                             slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx]);

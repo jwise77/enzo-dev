@@ -15,6 +15,7 @@ set(ENZO_AUTOGEN_SOURCES
 set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES} ${ENZO_AUTOGEN_SOURCES})
 if (ENZO_GPU_GRAPHS_ENABLED)
     enzo_add_gpu_graph_blob(
+        NO_RDC
         OUT_SRC _enzo_ppm_graph_blob_src
         SYMBOL enzo_ppm_blob
         INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.clcpp"
@@ -45,6 +46,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_mg_graph_blob_src}")
     enzo_add_gpu_graph_blob(
+        NO_RDC
         OUT_SRC _enzo_clock_graph_blob_src
         SYMBOL enzo_clock_blob
         INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock.clcpp"
@@ -70,10 +72,13 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_sched_graph_blob_src}")
     enzo_add_gpu_graph_blob(
+        NO_RDC
         OUT_SRC _enzo_moray_graph_blob_src
         SYMBOL enzo_moray_blob
         INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.clcpp"
@@ -92,6 +97,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_moray_graph_blob_src}")
     enzo_add_gpu_graph_blob(
+        NO_RDC
         OUT_SRC _enzo_sbc_graph_blob_src
         SYMBOL enzo_sbc_blob
         INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.clcpp"
@@ -120,6 +126,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_sbc_graph_blob_src}")
     enzo_add_gpu_graph_blob(
+        NO_RDC
         OUT_SRC _enzo_cool_graph_blob_src
         SYMBOL enzo_cool_blob
         INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.clcpp"

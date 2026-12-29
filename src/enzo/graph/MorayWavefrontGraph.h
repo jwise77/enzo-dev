@@ -201,6 +201,7 @@ class MorayWavefrontGraph {
 
   GpuGraphBackend *backend_ = nullptr;
   ModuleHandle mod_moray_{};
+  ModuleHandle mod_cond_{};
   KernelHandle k_hop_hi_only_{};
   KernelHandle k_hop_ion_sra_{};
   KernelHandle k_hop_ion_sra_noseg_{};

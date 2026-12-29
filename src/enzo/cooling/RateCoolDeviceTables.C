@@ -1948,42 +1948,6 @@ template <int kSpecCloudyRank>
 
 }  // namespace
 
-// Persistent stream-ordered device queue workspace for RateCool Regime 1->2
-// compaction (avoids ~4,000 per-call alloc/free_device_slab round-trips/cycle).
-// Bounded dynamically to min(free_vram / 16, 600 MiB) and evicted under VRAM pressure.
-struct PersistentCoolQueue {
-  StiffBatchWorkItem *d_ptr = nullptr;
-  std::size_t cap_bytes = 0;
-
-  void release() noexcept {
-    if (d_ptr != nullptr) {
-      enzo::device_pool::free_device_slab(d_ptr, cap_bytes);
-      d_ptr = nullptr;
-      cap_bytes = 0;
-    }
-  }
-  ~PersistentCoolQueue() = default;
-};
-
-PersistentCoolQueue &persistent_cool_queue() noexcept {
-  static PersistentCoolQueue q;
-  return q;
-}
-
-void evict_persistent_cool_queue() noexcept {
-  persistent_cool_queue().release();
-}
-
-void ensure_cool_queue_evictor_registered() noexcept {
-  [[maybe_unused]] static const bool s_reg = []() {
-    enzo::device_pool::register_vram_cache_evictor(&evict_persistent_cool_queue);
-#if defined(ENZO_GPU_GRAPHS)
-    enzo::graph::register_cache_invalidator(&evict_persistent_cool_queue);
-#endif
-    return true;
-  }();
-}
-
 // Batches solve_rate_cool across n_items grids for CPU or GPU execution.
 // On CPU, loops sequentially over run_solve_rate_cool(on_device = false); on
 // GPU, processes grids in VRAM-bounded chunks so each chunk's pooled
@@ -2181,31 +2145,8 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
         (warp_substeps_out != nullptr) ? meta_pack.device_ptr(sl_wsub) : nullptr;
 
     const std::size_t q_bytes = chunk_active * sizeof(StiffBatchWorkItem);
-    StiffBatchWorkItem *d_queue = nullptr;
-    bool q_is_persistent = false;
-    {
-      ensure_cool_queue_evictor_registered();
-      const std::size_t persist_cap =
-          (free_vram > 0) ? enzo::min<std::size_t>(free_vram / 16u, 600ull * 1024ull * 1024ull)
-                          : (128ull * 1024ull * 1024ull);
-      auto &pq = persistent_cool_queue();
-      if (q_bytes <= persist_cap) {
-        if (pq.cap_bytes < q_bytes) {
-          pq.release();
-          const std::size_t alloc_b =
-              enzo::min<std::size_t>(persist_cap, enzo::max<std::size_t>(q_bytes, 64ull << 20));
-          pq.d_ptr = static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(alloc_b));
-          pq.cap_bytes = (pq.d_ptr != nullptr) ? alloc_b : 0;
-        }
-        if (pq.d_ptr != nullptr && pq.cap_bytes >= q_bytes) {
-          d_queue = pq.d_ptr;
-          q_is_persistent = true;
-        }
-      }
-      if (d_queue == nullptr) {
-        d_queue = static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
-      }
-    }
+    StiffBatchWorkItem *d_queue =
+        static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
 
     // Step 4: Specialize Cloudy 9-species rank only when all chunk items match.
     const int cloudy_9species_rank =
@@ -2250,9 +2191,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
       }
     }
 
-    if (!q_is_persistent) {
-      enzo::device_pool::free_device_slab(d_queue, q_bytes);
-    }
+    enzo::device_pool::free_device_slab(d_queue, q_bytes);
     start_item = end_item;
   }
 

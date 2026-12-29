@@ -19,8 +19,10 @@
 #ifndef ENZO_GRAPH_KERNELS_SCHEDULER_IMPL_H_
 #define ENZO_GRAPH_KERNELS_SCHEDULER_IMPL_H_
 
+#include "graph/DeviceMorayState.h"
 #include "graph/DeviceSubtreeState.h"
 #include "graph/EnzoGraphKernelCompat.h"
+#include "ppm/PpmStageHelpers.h"
 
 namespace enzo::graph::sched_detail {
 
@@ -285,6 +287,34 @@ ENZO_GRAPH_GLOBAL void enzo_subtree_scheduler_cond(enzo::graph::DeviceSubtreeSta
       cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(d_if_ufg_handles[s]), do_ufg);
     }
   }
+}
+// Tier A CUDA 12.4+ 1-thread Moray WHILE controller hosted in the RDC scheduler
+// blob so `enzo_moray_blob` compiles whole-program without `-fgpu-rdc`.
+ENZO_GRAPH_GLOBAL void enzo_moray_hop_control_cond(enzo::graph::DeviceMorayState *d_state,
+                                                   unsigned long long while_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const bool run = enzo::graph::moray_hop_control_tick_shared(*d_state);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), run ? 1u : 0u);
+}
+
+// Tier A CUDA 12.4+ 1-thread PPM Stage 3b IF controller hosted in the RDC scheduler
+// blob so `enzo_ppm_blob` compiles whole-program without `-fgpu-rdc`.
+ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_ctrl,
+                                                   unsigned long long cond_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const unsigned int active = (d_ctrl->fb_flag != 0) ? 1u : 0u;
+  if (active != 0u) {
+    d_ctrl->fb_used = 1;
+    if (d_ctrl->d_fb_used_ext != nullptr) {
+      *d_ctrl->d_fb_used_ext = 1;
+    }
+  }
+  d_ctrl->fb_flag = 0;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cond_handle), active);
 }
 #endif
 #endif
