@@ -46,6 +46,7 @@
 #include "RadiativeTransferParameters.h"
 #include "StarParticleData.h"
 #include "TopGridData.h"
+#include "cooling/CoupledDust.h"
 #include "graph/AdaptiveHostFreeController.h"
 #include "graph/DeviceSubtreeState.h"
 #include "graph/EvolveLevelHostFree.h"
@@ -673,6 +674,7 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
          !StarFormationOncePerRootGridTimeStep && !GadgetEquilibriumCooling &&
          !IsotropicConduction && !AnisotropicConduction && EnabledActiveParticlesCount == 0 &&
          !UsePoissonDivergenceCleaning && !UseGasDrag && (MetalCooling != CEN_METAL_COOLING) &&
+         !ChemistryStrangSplit && (ChemistrySolver == 0) && !enzo::dust::IsCoupledDustEnabled() &&
          (ProblemType != 62) && (RadiationFieldType == 0 || RadiationFieldType == 14));
     if (fp_lvl_ok) {
       lblk = kHfBlockNone;

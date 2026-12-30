@@ -578,7 +578,10 @@ void test_device_intrinsics_host_and_gpu() {
   CHECK(std::abs(enzo::geo::signed_min_image(-0.7, 1.0, true) - 0.3) < 1e-14);
   CHECK(std::abs(enzo::geo::signed_min_image(0.8, 1.0, false) - 0.8) < 1e-14);
 
-  // 2. Host fast math & batch reciprocals.
+  // 2. Host fast math, relaxed atomic load, & batch reciprocals.
+  int relaxed_val = 73;
+  CHECK(enzo::device::atomic_load_relaxed_i32(&relaxed_val) == 73);
+  CHECK(std::abs(enzo::device::rcp_approx_f32(4.0f) - 0.25f) < 1e-6f);
   CHECK(std::abs(enzo::device::fast_rcp_f64(3.0) - (1.0 / 3.0)) < 1e-14);
   CHECK(std::abs(enzo::device::fast_div_f64(7.0, 3.0) - (7.0 / 3.0)) < 1e-14);
   CHECK(std::abs(enzo::device::fast_sqrt_f64(2.0) - std::sqrt(2.0)) < 1e-14);

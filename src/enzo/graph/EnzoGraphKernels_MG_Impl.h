@@ -381,32 +381,31 @@ ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf(
 
 // Indirect persistent cooperative Schwarz wrappers for SharedHfGraph / SharedHfWCycleGraph
 // (unlocking L5 ~2881-grid host-free execution with zero duplicate pyramid VRAM).
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_ind(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t light_tpb_stride) {
+__launch_bounds__(1024, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_persistent_schwarz_1024_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind,
+                                             std::int32_t light_tpb_stride) {
   if (d_bind->use_persistent == 0 || d_bind->d_ctrl == nullptr || d_bind->n_persist <= 0) {
     return;
   }
   __shared__ enzo::Real sh_red[64];
   __shared__ int sh_cur_k;
   mg_persistent_schwarz_body<true>(d_bind->d_ctrl, d_bind->n_persist,
-                                   d_bind->persist_outer_launches,
-                                   d_bind->persist_skip_last_shell, light_tpb_stride,
-                                   d_bind->rhs_scale_mult, sh_red, sh_cur_k);
+                                   d_bind->persist_outer_launches, d_bind->persist_skip_last_shell,
+                                   light_tpb_stride, d_bind->rhs_scale_mult, sh_red, sh_cur_k);
 }
 
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf_ind(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t light_tpb_stride) {
+__launch_bounds__(1024, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_persistent_schwarz_1024_nowf_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind)
+                                                      d_bind,
+                                                  std::int32_t light_tpb_stride) {
   if (d_bind->use_persistent == 0 || d_bind->d_ctrl == nullptr || d_bind->n_persist <= 0) {
     return;
   }
   __shared__ enzo::Real sh_red[64];
   __shared__ int sh_cur_k;
   mg_persistent_schwarz_body<false>(d_bind->d_ctrl, d_bind->n_persist,
-                                    d_bind->persist_outer_launches,
-                                    d_bind->persist_skip_last_shell, light_tpb_stride,
-                                    d_bind->rhs_scale_mult, sh_red, sh_cur_k);
+                                    d_bind->persist_outer_launches, d_bind->persist_skip_last_shell,
+                                    light_tpb_stride, d_bind->rhs_scale_mult, sh_red, sh_cur_k);
 }
 
 // ---------------------------------------------------------------------------
@@ -415,10 +414,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf_ind(
 // Eliminates OpenMP target offload launches, cross-stream syncs, and global
 // team_scr reduction traffic for giant L1 grids (>512K cells) on CudaGraphBackend::stream_.
 
-__launch_bounds__(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_rhs_scale(
-    ENZO_GRAPH_CPTR(enzo::grav::MGRhsScaleDesc) d_rhs_scales,
-    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles) {
+__launch_bounds__(256, 4) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_rhs_scale(ENZO_GRAPH_CPTR(enzo::grav::MGRhsScaleDesc) d_rhs_scales,
+                                 ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles,
+                                 std::int32_t n_tiles) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_tiles) {
     return;
@@ -431,11 +430,12 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_rhs_scale(
   }
 }
 
-__launch_bounds__(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_relax(
-    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
-    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep,
-    std::int32_t ipass, enzo::Real coef3) {
+__launch_bounds__(256, 4) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_fine_relax(ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs,
+                                  ENZO_GRAPH_CPTR(int) d_active,
+                                  ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles,
+                                  std::int32_t n_tiles, std::int32_t dep, std::int32_t ipass,
+                                  enzo::Real coef3) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_tiles) {
     return;
@@ -453,10 +453,11 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_relax(
                                                c, coef3);
 }
 
-__launch_bounds__(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_defect(
-    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
-    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep) {
+__launch_bounds__(256, 4) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_fine_defect(ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs,
+                                   ENZO_GRAPH_CPTR(int) d_active,
+                                   ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles,
+                                   std::int32_t n_tiles, std::int32_t dep) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_tiles) {
     return;
@@ -473,10 +474,11 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_defect(
   enzo::grav::mg_defect_cell_fdiv_3d<false>(pd, static_cast<int>(dep), idx);
 }
 
-__launch_bounds__(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_restrict(
-    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
-    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep) {
+__launch_bounds__(256, 4) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_fine_restrict(ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs,
+                                     ENZO_GRAPH_CPTR(int) d_active,
+                                     ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles,
+                                     std::int32_t n_tiles, std::int32_t dep) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_tiles) {
     return;
@@ -493,10 +495,11 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_restrict(
   enzo::grav::mg_restrict_cell_fdiv_3d<false>(pd, static_cast<int>(dep), c);
 }
 
-__launch_bounds__(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_prolong_add(
-    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
-    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep) {
+__launch_bounds__(256, 4) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_fine_prolong_add(ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs,
+                                        ENZO_GRAPH_CPTR(int) d_active,
+                                        ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles,
+                                        std::int32_t n_tiles, std::int32_t dep) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_tiles) {
     return;
@@ -513,10 +516,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_prolong_add(
   enzo::grav::mg_prolong_add_cell_fdiv_3d<false>(pd, static_cast<int>(dep), c);
 }
 
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_coarse_vcycle(
-    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
-    ENZO_GRAPH_CPTR(int) d_heavy_patches, std::int32_t num_heavy) {
+__launch_bounds__(1024, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_coarse_vcycle(ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs,
+                                     ENZO_GRAPH_CPTR(int) d_active,
+                                     ENZO_GRAPH_CPTR(int) d_heavy_patches, std::int32_t num_heavy) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= num_heavy) {
     return;
@@ -529,14 +532,14 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_coarse_vcycle(
   enzo::Real dummy_sq = enzo::Real(0.0);
   enzo::Real dummy_mn = enzo::Real(0.0);
   (void)enzo::grav::mg_team_sub_vcycle<false, false, false>(
-      pd, static_cast<int>(pd.fine_bottom), true, ENZO_GRAPH_LID_X(), ENZO_GRAPH_BDIM_X(),
-      dummy_sq, dummy_mn);
+      pd, static_cast<int>(pd.fine_bottom), true, ENZO_GRAPH_LID_X(), ENZO_GRAPH_BDIM_X(), dummy_sq,
+      dummy_mn);
 }
 
-__launch_bounds__(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_norm_part(
-    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, ENZO_GRAPH_CPTR(int) d_active,
-    std::int32_t num_heavy, std::int32_t norm_tpp) {
+__launch_bounds__(256, 4) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_norm_part(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
+                                 ENZO_GRAPH_CPTR(int) d_active, std::int32_t num_heavy,
+                                 std::int32_t norm_tpp) {
   const std::int32_t team_id = ENZO_GRAPH_BID_X();
   const std::int32_t nteams = num_heavy * norm_tpp;
   if (team_id >= nteams) {
@@ -567,10 +570,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_norm_part(
   }
 }
 
-__launch_bounds__(256, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_norm_finalize(
-    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, ENZO_GRAPH_PTR(int) d_active,
-    std::int32_t num_heavy, std::int32_t norm_tpp, ENZO_GRAPH_PTR(int) d_any_active_zc) {
+__launch_bounds__(256, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_heavy_norm_finalize(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
+                                     ENZO_GRAPH_PTR(int) d_active, std::int32_t num_heavy,
+                                     std::int32_t norm_tpp, ENZO_GRAPH_PTR(int) d_any_active_zc) {
   const int tid = ENZO_GRAPH_LID_X();
   const int bdim = ENZO_GRAPH_BDIM_X();
   __shared__ int sh_any;
@@ -614,15 +617,13 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_norm_finalize(
   }
 }
 
-__launch_bounds__(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_mg_heavy_pot_shell_track(
+__launch_bounds__(256, 4) ENZO_GRAPH_GLOBAL void enzo_mg_heavy_pot_shell_track(
     ENZO_GRAPH_CPTR(enzo::grav::PotDestDesc) d_pot_dests,
     ENZO_GRAPH_CPTR(enzo::grav::PotOverlapDesc) d_pot_overlaps,
-    ENZO_GRAPH_CPTR(enzo::grav::PotShellTile) d_shell_tiles,
-    ENZO_GRAPH_CPTR(int) d_dest_to_patch, ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
-    ENZO_GRAPH_PTR(int) d_active, std::int32_t n_tiles, std::int32_t do_avg,
-    std::int32_t track_active, std::int32_t heavy_thresh, std::int32_t reset_heavy,
-    ENZO_GRAPH_PTR(int) d_shell_flags_zc) {
+    ENZO_GRAPH_CPTR(enzo::grav::PotShellTile) d_shell_tiles, ENZO_GRAPH_CPTR(int) d_dest_to_patch,
+    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, ENZO_GRAPH_PTR(int) d_active,
+    std::int32_t n_tiles, std::int32_t do_avg, std::int32_t track_active, std::int32_t heavy_thresh,
+    std::int32_t reset_heavy, ENZO_GRAPH_PTR(int) d_shell_flags_zc) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_tiles) {
     return;

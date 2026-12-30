@@ -222,10 +222,12 @@ ENZO_BEGIN_DECLARE_TARGET
 #endif
 
 // Symplectic kick-drift-kick update across `rank` axes (1..3) in place.
-ENZO_PART_ALWAYS_INLINE void advance_particle_kdk_nd(
-    Coord *px, Coord *py, Coord *pz, Real *vx, Real *vy, Real *vz, const Real *ax, const Real *ay,
-    const Real *az, int p, int rank, bool has_accel, bool comoving, Real half_dt, Real pos_coef,
-    Coord coef1, Coord coef2) noexcept {
+ENZO_PART_ALWAYS_INLINE void advance_particle_kdk_nd(Coord *px, Coord *py, Coord *pz, Real *vx,
+                                                     Real *vy, Real *vz, const Real *ax,
+                                                     const Real *ay, const Real *az, int p,
+                                                     int rank, bool has_accel, bool comoving,
+                                                     Real half_dt, Real pos_coef, Coord coef1,
+                                                     Coord coef2) noexcept {
   auto step_axis = [&](Coord &pos, Real &vel, Real acc) noexcept {
     if (!has_accel) {
       pos += vel * pos_coef;
@@ -371,9 +373,9 @@ ENZO_PART_ALWAYS_INLINE void sf_eval_batch_filter_cell(
   const std::int32_t eff_check_div = (check_div_override >= 0) ? check_div_override : gd.check_div;
   if (rho >= eff_rho_thresh &&
       !sf_cell_in_subgrids(i, j, k, d_subs, gd.sub_start, gd.sub_start + gd.sub_count)) {
-    const bool pass = !eff_check_div || sf_cell_converging(gd.bslab, fs, idx, gd.dim0, gd.dim1,
-                                                           gd.f_vx, gd.f_vy, gd.f_vz,
-                                                           gd.is_zeus != 0);
+    const bool pass =
+        !eff_check_div || sf_cell_converging(gd.bslab, fs, idx, gd.dim0, gd.dim1, gd.f_vx, gd.f_vy,
+                                             gd.f_vz, gd.is_zeus != 0);
     if (pass) {
       d_flags[gi] = 1;
     }

@@ -313,8 +313,8 @@ ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
           } else if constexpr (!AllowSlopes) {
             val = eff_c1 * pold_f[pidx] + eff_c2 * pnew_f[pidx];
           } else {
-            val = interp_load_parent_3d(pold_f, pnew_f, ps0_f, ps1_f, eff_c1, eff_c2, is_pos,
-                                        pd0_s, pplane_s, ip, jp, kp);
+            val = interp_load_parent_3d(pold_f, pnew_f, ps0_f, ps1_f, eff_c1, eff_c2, is_pos, pd0_s,
+                                        pplane_s, ip, jp, kp);
           }
           dst_f[row + static_cast<std::size_t>(ci)] = val;
         }
@@ -429,9 +429,8 @@ struct ParentPackDesc {
   std::size_t buf_offset = 0;
 };
 
-ENZO_SBC_ALWAYS_INLINE void pack_parent_box_item(const ParentPackDesc *d_descs,
-                                                 Real *d_send, std::int32_t item_idx,
-                                                 std::int32_t lin) noexcept {
+ENZO_SBC_ALWAYS_INLINE void pack_parent_box_item(const ParentPackDesc *d_descs, Real *d_send,
+                                                 std::int32_t item_idx, std::int32_t lin) noexcept {
   const ParentPackDesc pd = d_descs[item_idx];
   const int ptsz = pd.ptsz;
   if (lin >= pd.nbf * ptsz) {
@@ -464,10 +463,9 @@ ENZO_SBC_ALWAYS_INLINE void pack_parent_box_item(const ParentPackDesc *d_descs,
                             p_idx]
                  : Real(0.0);
       const bool is_pos =
-          (f < 64)
-              ? (((pd.pos_field_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) != 0u)
-              : ((f < 128) && (((pd.pos_field_mask1 >> static_cast<unsigned>(f - 64)) &
-                                std::uint64_t(1)) != 0u));
+          (f < 64) ? (((pd.pos_field_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) != 0u)
+                   : ((f < 128) && (((pd.pos_field_mask1 >> static_cast<unsigned>(f - 64)) &
+                                     std::uint64_t(1)) != 0u));
       val = enzo::prolong::eval_temporal_parent_cell(vold, vnew, s0, s1, has_sl, pd.coef1, pd.coef2,
                                                      is_pos);
     }

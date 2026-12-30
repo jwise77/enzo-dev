@@ -213,6 +213,7 @@ using enzo::accel::GravRadPresGridDesc;
 
 struct GravAccelLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int num_grids = 0;
@@ -394,6 +395,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     enzo::device_pool::register_vram_cache_evictor([]() noexcept {
       for (int si = 0; si < kGravAccelCacheSlots; ++si) {
         GravAccelLevelCache &c = s_grav_cache[si];
+        if (c.in_use) {
+          continue;
+        }
         if (c.d_slab != nullptr) {
           enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
           c.d_slab = nullptr;
@@ -405,6 +409,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
       for (int si = 0; si < kGravAccelCacheSlots; ++si) {
         GravAccelLevelCache &c = s_grav_cache[si];
+        if (c.in_use) {
+          continue;
+        }
         if (c.level >= min_level || c.level < 0) {
           if (c.d_slab != nullptr) {
             enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -517,6 +524,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
         }
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin grav_pin(c.in_use);
         c.last_use = ++s_grav_lru;
         FLOAT a_full_cur = 1.0, dadt_cur = 0.0;
         if (ComovingCoordinates) {

@@ -90,9 +90,8 @@ ENZO_RC_ALWAYS_INLINE void run_r1_tile_grid_stride(const HfCoolBind *b) noexcept
 template <int kSpecCloudyRank>
 ENZO_RC_ALWAYS_INLINE void run_r1_compact(
     const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items, const CloudyGridCache *d_gc,
-    std::int32_t gc_uniform, const RcActiveCell *d_active_cells,
-    const std::int32_t *d_active_cnt, StiffBatchWorkItem *d_queue,
-    std::int32_t *d_stiff_cnt) noexcept {
+    std::int32_t gc_uniform, const RcActiveCell *d_active_cells, const std::int32_t *d_active_cnt,
+    StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt) noexcept {
   if (d_active_cnt == nullptr) {
     return;
   }
@@ -101,8 +100,8 @@ ENZO_RC_ALWAYS_INLINE void run_r1_compact(
     return;
   }
   constexpr int kBatchFastMaxIters = 4;
-  const std::int32_t stride =
-      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X()) * static_cast<std::int32_t>(ENZO_GRAPH_BDIM_X());
+  const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X()) *
+                              static_cast<std::int32_t>(ENZO_GRAPH_BDIM_X());
   for (std::int32_t idx = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); idx < n_act_kph;
        idx += stride) {
     const RcActiveCell ac = d_active_cells[idx];
@@ -114,8 +113,8 @@ ENZO_RC_ALWAYS_INLINE void run_r1_compact(
     int ax = 0, ay = 0, az = 0;
     rc_active_dims(dp, ax, ay, az);
     StiffCellWorkItem st{};
-    st.cell = rc_active_cell_coords(static_cast<std::size_t>(ac.aidx), dp, ax, ay, st.ix, st.iy,
-                                    st.iz);
+    st.cell =
+        rc_active_cell_coords(static_cast<std::size_t>(ac.aidx), dp, ax, ay, st.ix, st.iy, st.iz);
     const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
         *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kBatchFastMaxIters, gc_ptr);
     if (!conv) {
@@ -135,11 +134,13 @@ ENZO_RC_ALWAYS_INLINE void run_r1_compact(
 // in shared memory (eliminating 4x redundant binary searches, 128x d_items loads, and
 // 2x integer divisions per cell).
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
-    ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,
-    ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t chunk_n, std::int32_t ntiles,
-    ENZO_GRAPH_PTR(enzo::cooling::RcActiveCell) d_active_cells,
-    ENZO_GRAPH_PTR(std::int32_t) d_active_cnt) {
+ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem)
+                                                   d_items,
+                                               ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                               std::int32_t chunk_n, std::int32_t ntiles,
+                                               ENZO_GRAPH_PTR(enzo::cooling::RcActiveCell)
+                                                   d_active_cells,
+                                               ENZO_GRAPH_PTR(std::int32_t) d_active_cnt) {
   const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   const std::int32_t half = lid >> 7;
   const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()) * 2 + half;
@@ -251,8 +252,7 @@ ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
     int ix = 0, iy = 0, iz = 0;
     const std::size_t cell = enzo::cooling::rc_active_cell_coords(
         static_cast<std::size_t>(aidx_i32), dp, ax, ay, ix, iy, iz);
-    const enzo::Real kph =
-        it.bslab[static_cast<std::size_t>(it.fidx.kphHI) * it.fstride + cell];
+    const enzo::Real kph = it.bslab[static_cast<std::size_t>(it.fidx.kphHI) * it.fstride + cell];
     hit = (kph > enzo::Real(0.0));
   }
   if (hit) {
@@ -262,8 +262,8 @@ ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
 #endif
 }
 
-#define ENZO_DEFINE_COOL_KERNELS(RANK)                                                             \
-  ENZO_GRAPH_LAUNCH_BOUNDS(128, 3)                                                                 \
+#define ENZO_DEFINE_COOL_KERNELS(RANK, MIN_BLOCKS)                                                 \
+  ENZO_GRAPH_LAUNCH_BOUNDS(128, MIN_BLOCKS)                                                        \
   ENZO_GRAPH_GLOBAL void enzo_rc_r1_rank##RANK(                                                    \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolTableView) d_tv,                                      \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,                                   \
@@ -294,7 +294,7 @@ ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
     enzo::cooling::graph_detail::run_r2_stiff_indirect<RANK>(d_tv, d_items, d_gc, gc_uniform,      \
                                                              d_queue, d_wsub, d_stiff_cnt);        \
   }                                                                                                \
-  ENZO_GRAPH_LAUNCH_BOUNDS(128, 3)                                                                 \
+  ENZO_GRAPH_LAUNCH_BOUNDS(128, MIN_BLOCKS)                                                        \
   ENZO_GRAPH_GLOBAL void enzo_rc_r1_compact_rank##RANK(                                            \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolTableView) d_tv,                                      \
       ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,                                   \
@@ -303,11 +303,10 @@ ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
       ENZO_GRAPH_CPTR(std::int32_t) d_active_cnt,                                                  \
       ENZO_GRAPH_PTR(enzo::cooling::StiffBatchWorkItem) d_queue,                                   \
       ENZO_GRAPH_PTR(std::int32_t) d_stiff_cnt) {                                                  \
-    enzo::cooling::graph_detail::run_r1_compact<RANK>(d_tv, d_items, d_gc, gc_uniform,             \
-                                                      d_active_cells, d_active_cnt, d_queue,       \
-                                                      d_stiff_cnt);                                \
+    enzo::cooling::graph_detail::run_r1_compact<RANK>(                                             \
+        d_tv, d_items, d_gc, gc_uniform, d_active_cells, d_active_cnt, d_queue, d_stiff_cnt);      \
   }                                                                                                \
-  ENZO_GRAPH_LAUNCH_BOUNDS(128, 3)                                                                 \
+  ENZO_GRAPH_LAUNCH_BOUNDS(128, MIN_BLOCKS)                                                        \
   ENZO_GRAPH_GLOBAL void enzo_rc_r1_hf_rank##RANK(ENZO_GRAPH_CPTR(enzo::cooling::HfCoolBind)       \
                                                       d_bind) {                                    \
     enzo::cooling::graph_detail::run_r1_tile_grid_stride<RANK>(d_bind);                            \
@@ -323,10 +322,13 @@ ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
                                                              nullptr, d_bind->d_stiff_cnt);        \
   }
 
-ENZO_DEFINE_COOL_KERNELS(0)
-ENZO_DEFINE_COOL_KERNELS(3)
-ENZO_DEFINE_COOL_KERNELS(4)
-ENZO_DEFINE_COOL_KERNELS(5)
+// Rank 0 invokes out-of-line `rc_cloudy_edot` (>168 regs on sm_61), so cap at 2 blocks/SM;
+// specialized Cloudy 9-species ranks 3/4/5 inline `rc_cloudy_edot_ranked<kRank>` and keep
+// 3 blocks/SM (<=168 regs) for peak Hopper occupancy.
+ENZO_DEFINE_COOL_KERNELS(0, 2)
+ENZO_DEFINE_COOL_KERNELS(3, 3)
+ENZO_DEFINE_COOL_KERNELS(4, 3)
+ENZO_DEFINE_COOL_KERNELS(5, 3)
 
 #undef ENZO_DEFINE_COOL_KERNELS
 

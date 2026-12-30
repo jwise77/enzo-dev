@@ -222,9 +222,8 @@ StarQuietMode classify_star_feedback_on_level(LevelHierarchyEntry *LevelArray[],
     return rec.feedback_flag;
   };
 
-  bool need_host_star_tail =
-      (fs.any_accrete_any_level || (!has_child_lvl && fs.any_accrete_finest) ||
-       fs.any_finalize_step6);
+  bool need_host_star_tail = (fs.any_accrete_any_level ||
+                              (!has_child_lvl && fs.any_accrete_finest) || fs.any_finalize_step6);
   for (const auto &rec : table.records()) {
     const int abs_t = enzo::abs(static_cast<int>(rec.type));
     if (rec.indiv_sidecar_idx >= 0 || !(abs_t == PopII || abs_t == PopIII || abs_t == BlackHole ||
@@ -389,6 +388,7 @@ void ensure_level_particles_on_device(int level, const DepPartCacheSnap &dep) {
 }
 
 bool prepare_nonleaf_subgrid_fluxes(HierarchyEntry *Grids[], const std::vector<int> &hydro_order,
+                                    int ng, int NumberOfSubgrids[],
                                     fluxes **SubgridFluxesEstimate[], grid *fg_hydro,
                                     PpmCacheSnap &ppm, std::vector<Real *> &flat_sf_slabs,
                                     std::vector<int> &flat_sf_grid_idx,
@@ -467,15 +467,12 @@ bool prepare_nonleaf_subgrid_fluxes(HierarchyEntry *Grids[], const std::vector<i
   return true;
 }
 
-HfLeafLiveState prepare_hf_live_state_for_entry(const FullPhysicsLevelEpoch &ep,
-                                                enzo::ppm::PpmGraphLiveBind *d_ppm_bind,
-                                                enzo::grav::MgGraphLiveBind *d_mg_bind,
-                                                Coord t_start, Coord old_time, Real dt_so_far,
-                                                Real dt_this_level, Real dt_level_above,
-                                                Coord p_time, Coord p_old_time,
-                                                const TopGridData *MetaData, int level,
-                                                bool is_leaf, bool need_host_star_tail,
-                                                bool post_rt_step) noexcept {
+HfLeafLiveState prepare_hf_live_state_for_entry(
+    const FullPhysicsLevelEpoch &ep, enzo::ppm::PpmGraphLiveBind *d_ppm_bind,
+    enzo::grav::MgGraphLiveBind *d_mg_bind, Coord t_start, Coord old_time, Real dt_so_far,
+    Real dt_this_level, Real dt_level_above, Coord p_time, Coord p_old_time,
+    const TopGridData *MetaData, int level, bool is_leaf, bool need_host_star_tail,
+    bool post_rt_step) noexcept {
   HfLeafLiveState h_live = ep.h_live_template;
   h_live.d_ppm_bind = d_ppm_bind;
   h_live.d_mg_bind = d_mg_bind;
@@ -902,9 +899,9 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free_impl(
   }
 
   const Coord t_start = fg->ReturnTime();
-  const Coord dt_rem = post_rt_step
-                           ? static_cast<Coord>(*dtThisLevel)
-                           : (static_cast<Coord>(dtLevelAbove) - static_cast<Coord>(*dtThisLevelSoFar));
+  const Coord dt_rem =
+      post_rt_step ? static_cast<Coord>(*dtThisLevel)
+                   : (static_cast<Coord>(dtLevelAbove) - static_cast<Coord>(*dtThisLevelSoFar));
   if (dt_rem <= Coord(0.0)) {
     return (is_leaf && !post_rt_step) ? HfLeafBurstOutcome::kCompleted
                                       : HfLeafBurstOutcome::kNotEligible;
@@ -1452,9 +1449,8 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       NumberOfGrids <= 0 || NumberOfGrids > kHfLeafMaxGrids || level <= 0 ||
       level >= kMaxGraphHierarchyDepth || dtLevelAbove <= Real(0.0) ||
       (!post_rt_step && *dtThisLevelSoFar >= dtLevelAbove) ||
-      (post_rt_step &&
-       (*dtThisLevel <= Real(0.0) ||
-        level > parse_env_int("ENZO_HOST_FREE_POST_RT_MAX_LEVEL", 6))) ||
+      (post_rt_step && (*dtThisLevel <= Real(0.0) ||
+                        level > parse_env_int("ENZO_HOST_FREE_POST_RT_MAX_LEVEL", 6))) ||
       OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
       StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
       MetaData->FirstTimestepAfterRestart != FALSE) {
@@ -1471,8 +1467,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
   }
 #ifdef USE_MPI
   const bool is_leaf = (LevelArray[level + 1] == nullptr);
-  if (!is_leaf || post_rt_step ||
-      parse_env_int("ENZO_HOST_FREE_MULTIRANK_SINGLE_OWNER", 1) == 0) {
+  if (!is_leaf || post_rt_step || parse_env_int("ENZO_HOST_FREE_MULTIRANK_SINGLE_OWNER", 1) == 0) {
     return HfLeafBurstOutcome::kNotEligible;
   }
   const int owner = find_single_owner_for_level(Grids, NumberOfGrids);
@@ -1580,10 +1575,10 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
       LevelArray == nullptr || Grids == nullptr || NumberOfGrids <= 0 ||
       NumberOfGrids > kHfLeafMaxGrids || level <= 0 || level + 1 >= kHfWCycleMaxLevels ||
       LevelArray[level + 1] == nullptr || ProperNestingBufferZones != 0 ||
-      dtLevelAbove <= Real(0.0) || *dtThisLevelSoFar >= dtLevelAbove ||
-      OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
-      StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
-      MetaData->FirstTimestepAfterRestart != FALSE || STARMAKE_METHOD(MBH_PARTICLE)) {
+      dtLevelAbove <= Real(0.0) || *dtThisLevelSoFar >= dtLevelAbove || OutputOnDensity != 0 ||
+      StopFirstTimeAtDensity > 0.0 || StopFirstTimeAtMetalEnrichedDensity > 0.0 ||
+      DrivenFlowProfile != 0 || MetaData->FirstTimestepAfterRestart != FALSE ||
+      STARMAKE_METHOD(MBH_PARTICLE)) {
     return HfLeafBurstOutcome::kNotEligible;
   }
   int l_max = level;
@@ -1628,9 +1623,8 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
   }
   MPI_Bcast(&msg, static_cast<int>(sizeof(msg)), MPI_BYTE, owner, MPI_COMM_WORLD);
   const auto ret_rc = static_cast<HfLeafBurstOutcome>(msg.outcome);
-  if (MyProcessorNumber != owner &&
-      (ret_rc == HfLeafBurstOutcome::kCompleted ||
-       ret_rc == HfLeafBurstOutcome::kWCycleSubtreeStepDone)) {
+  if (MyProcessorNumber != owner && (ret_rc == HfLeafBurstOutcome::kCompleted ||
+                                     ret_rc == HfLeafBurstOutcome::kWCycleSubtreeStepDone)) {
     const HfWCycleState &out_w = msg.out_w;
     for (int l = level; l <= msg.l_max; ++l) {
       const int k_l = out_w.subcycles_done[l];

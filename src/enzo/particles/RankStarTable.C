@@ -1659,8 +1659,7 @@ void RankStarTable::migrate_with_particles(
           const StarRecordPOD &r = records_[static_cast<std::size_t>(i)];
           const int slot = store.find_special_slot(r.id);
           if (slot < 0 || r.level >= min_l || r.local_grid_idx < 0 ||
-              r.local_grid_idx >= prefix_grids ||
-              static_cast<int>(hv.level[slot]) != r.level ||
+              r.local_grid_idx >= prefix_grids || static_cast<int>(hv.level[slot]) != r.level ||
               hv.local_grid_idx[slot] != r.local_grid_idx ||
               local_grids_[static_cast<std::size_t>(r.local_grid_idx)] !=
                   store_grids[static_cast<std::size_t>(r.local_grid_idx)]) {
@@ -1736,8 +1735,7 @@ void RankStarTable::migrate_with_particles(
                 if (!st.valid) {
                   continue;
                 }
-                StarRecordPOD &rec =
-                    records_[static_cast<std::size_t>(prefix_stars + batch_k[bi])];
+                StarRecordPOD &rec = records_[static_cast<std::size_t>(prefix_stars + batch_k[bi])];
                 for (int d = 0; d < 3; ++d) {
                   rec.pos[d] = st.pos[d];
                   rec.vel[d] = st.vel[d];

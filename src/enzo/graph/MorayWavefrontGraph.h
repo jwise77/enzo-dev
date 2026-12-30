@@ -124,6 +124,9 @@ struct MorayGraphLaunchConfig {
   double *d_sum_photons = nullptr;
   double *d_sum_w_edti = nullptr;
   double *d_sum_w_col = nullptr;
+  double *d_sum_w_rad = nullptr;
+  double *d_sum_w_ct = nullptr;
+  double *d_sum_w_et = nullptr;
   std::int32_t *d_merge_counts = nullptr;
 };
 
@@ -176,6 +179,7 @@ class MorayWavefrontGraph {
                              std::int32_t chunk_len, std::int32_t hash_mask,
                              std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
                              double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
+                             double *d_sum_w_rad, double *d_sum_w_ct, double *d_sum_w_et,
                              std::int32_t *d_counts, std::int32_t *h_counts_pinned,
                              std::uint8_t *d_ready_mask, const std::uint8_t *h_mask_upload,
                              std::size_t mask_upload_bytes, std::int32_t ss_count,
@@ -184,23 +188,26 @@ class MorayWavefrontGraph {
                           std::int32_t out_offset, std::int32_t n_unique,
                           const std::int32_t *d_touched_slots, std::int32_t *d_head_ray,
                           double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
+                          double *d_sum_w_rad, double *d_sum_w_ct, double *d_sum_w_et,
                           const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
                           std::int32_t ss_count, bool advance_parent_sid, bool do_sync = true);
   // Fused stream-ordered hash accumulation + indirect compaction + single D2H(8B) sync.
   bool try_hash_and_compact_paused(
       PhotonSoAConstView paused_cv, std::int32_t chunk_beg, std::int32_t chunk_len,
       std::int32_t hash_mask, std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
-      double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
-      std::int32_t *h_counts_pinned, std::uint8_t *d_ready_mask, const std::uint8_t *h_mask_upload,
-      std::size_t mask_upload_bytes, std::int32_t ss_count, PhotonSoAView unready_v,
-      std::int32_t unready_cap, PhotonSoAView out_v, std::int32_t out_offset,
-      const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid, bool advance_parent_sid);
+      double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
+      double *d_sum_w_ct, double *d_sum_w_et, std::int32_t *d_counts, std::int32_t *h_counts_pinned,
+      std::uint8_t *d_ready_mask, const std::uint8_t *h_mask_upload, std::size_t mask_upload_bytes,
+      std::int32_t ss_count, PhotonSoAView unready_v, std::int32_t unready_cap, PhotonSoAView out_v,
+      std::int32_t out_offset, const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
+      bool advance_parent_sid);
   // Single-sync on-device frontier merge: ss_hist -> compute_frontier_ready -> hash_accum ->
   // compact_merged_ind -> D2H(8B d_counts), eliminating per-frontier ss_hist D2H & ready_mask H2D.
   bool try_frontier_merge_paused(PhotonSoAConstView paused_cv, std::int32_t n_paused,
                                  std::int32_t hash_mask, std::int32_t *d_head_ray,
                                  std::int32_t *d_touched_slots, double *d_sum_photons,
-                                 double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
+                                 double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
+                                 double *d_sum_w_ct, double *d_sum_w_et, std::int32_t *d_counts,
                                  std::int32_t *h_counts_pinned, std::int32_t *d_ss_hist,
                                  std::uint8_t *d_ready_mask, std::int32_t ss_count,
                                  PhotonSoAView unready_v, std::int32_t unready_cap,
@@ -219,8 +226,8 @@ class MorayWavefrontGraph {
   bool try_unpack_ipc_rays(PhotonSoAConstView src_v, std::int32_t count, PhotonSoAView cur_v,
                            std::int32_t cur_off, PhotonSoAView pau_v, std::int32_t pau_off,
                            const void *d_grid_ctx, std::uint8_t *d_need_grid,
-                           std::int32_t total_grids, std::int32_t hi_type,
-                           std::int32_t heii_type, std::int32_t out_cnts[5]);
+                           std::int32_t total_grids, std::int32_t hi_type, std::int32_t heii_type,
+                           std::int32_t out_cnts[5]);
   bool try_zero_rt_vec16(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                          const enzo::rt::detail::RTZeroGridJob *d_jobs, const std::int32_t *d_toffs,
                          std::int32_t n_jobs, std::int32_t total_tiles, bool do_sync = true);

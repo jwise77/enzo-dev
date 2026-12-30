@@ -106,12 +106,21 @@ inline constexpr field_type
     MetalSNIaSChDensity = 299, MetalSNIaSDSDensity = 300, MetalSNIaHeRSDensity = 301,
     MetalRProcessDensity = 302, ChemicalTracerMax = 309,
 
-    FieldUndefined = 310;
+    /* Gas-coupled two-size ISM dust mass densities (small 0.01 um, large 0.10 um) */
+    CoupledDustBase = 310, DustCarbonSmall = 310, DustCarbonLarge = 311, DustMgSilSmall = 312,
+    DustMgSilLarge = 313, DustFeSilSmall = 314, DustFeSilLarge = 315, CoupledDustMax = 315,
+
+    FieldUndefined = 316;
 
 namespace enzo {
 namespace chem {
 
 inline constexpr int kMaxAtomicNumber = 92;
+inline constexpr int kNumCoupledDustSpecies = 6;
+
+inline constexpr bool is_coupled_dust_density(field_type ft) noexcept {
+  return ft >= CoupledDustBase && ft <= CoupledDustMax;
+}
 
 inline constexpr field_type primary_element_field(int atomic_number) noexcept {
   return (atomic_number >= 1 && atomic_number <= kMaxAtomicNumber)
@@ -160,7 +169,7 @@ inline constexpr bool is_glover_species_density(field_type ft) noexcept {
 
 inline constexpr bool is_passive_mass_scalar(field_type ft) noexcept {
   return is_primordial_species_density(ft) || is_glover_species_density(ft) ||
-         is_element_density(ft) || is_channel_tracer_density(ft);
+         is_element_density(ft) || is_channel_tracer_density(ft) || is_coupled_dust_density(ft);
 }
 
 inline constexpr Real kPassiveScalarFloorScale = static_cast<Real>(1.0e-5);

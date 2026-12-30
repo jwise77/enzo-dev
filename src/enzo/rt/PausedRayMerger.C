@@ -16,6 +16,7 @@
 
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "PhotonSort.h"
 #if defined(ENZO_GPU_GRAPHS)
@@ -77,6 +78,9 @@ struct PersistentDeviceMergeWorkspace {
   double *d_sum_photons = nullptr;
   double *d_sum_w_edti = nullptr;
   double *d_sum_w_col = nullptr;
+  double *d_sum_w_rad = nullptr;
+  double *d_sum_w_ct = nullptr;
+  double *d_sum_w_et = nullptr;
   std::int32_t *d_counts = nullptr;  // [0] = n_unique, [1] = n_unready
   std::uint8_t *d_ready_mask = nullptr;
   std::size_t ready_mask_cap = 0;
@@ -120,6 +124,9 @@ struct PersistentDeviceMergeWorkspace {
     d_sum_photons = nullptr;
     d_sum_w_edti = nullptr;
     d_sum_w_col = nullptr;
+    d_sum_w_rad = nullptr;
+    d_sum_w_ct = nullptr;
+    d_sum_w_et = nullptr;
     d_counts = nullptr;
     d_ready_mask = nullptr;
     ready_mask_cap = 0;
@@ -148,7 +155,10 @@ struct PersistentDeviceMergeWorkspace {
     const std::size_t o_phot = enzo::staging::align128(o_touch + hc * sizeof(std::int32_t));
     const std::size_t o_edti = enzo::staging::align128(o_phot + hc * sizeof(double));
     const std::size_t o_col = enzo::staging::align128(o_edti + hc * sizeof(double));
-    const std::size_t o_cnt = enzo::staging::align128(o_col + hc * sizeof(double));
+    const std::size_t o_rad = enzo::staging::align128(o_col + hc * sizeof(double));
+    const std::size_t o_ct = enzo::staging::align128(o_rad + hc * sizeof(double));
+    const std::size_t o_et = enzo::staging::align128(o_ct + hc * sizeof(double));
+    const std::size_t o_cnt = enzo::staging::align128(o_et + hc * sizeof(double));
     const std::size_t o_mask = enzo::staging::align128(o_cnt + 4 * sizeof(std::int32_t));
     slab_bytes = enzo::staging::align128(o_mask + mcap * sizeof(std::uint8_t));
 
@@ -169,6 +179,9 @@ struct PersistentDeviceMergeWorkspace {
     d_sum_photons = reinterpret_cast<double *>(base + o_phot);
     d_sum_w_edti = reinterpret_cast<double *>(base + o_edti);
     d_sum_w_col = reinterpret_cast<double *>(base + o_col);
+    d_sum_w_rad = reinterpret_cast<double *>(base + o_rad);
+    d_sum_w_ct = reinterpret_cast<double *>(base + o_ct);
+    d_sum_w_et = reinterpret_cast<double *>(base + o_et);
     d_counts = reinterpret_cast<std::int32_t *>(base + o_cnt);
     d_ready_mask = reinterpret_cast<std::uint8_t *>(base + o_mask);
     hash_cap = hcap;
@@ -191,6 +204,7 @@ struct PersistentDeviceMergeWorkspace {
     const std::int32_t n_slots = hcap;
     [[maybe_unused]] const std::int32_t n_teams = (n_slots + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
     is_device_ptr(dh)
 #elif defined(_OPENMP)
@@ -233,7 +247,8 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
                                       std::int32_t chunk_len, std::int32_t hash_mask,
                                       std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
                                       double *d_sum_photons, double *d_sum_w_edti,
-                                      double *d_sum_w_col, std::int32_t *d_counts,
+                                      double *d_sum_w_col, double *d_sum_w_rad, double *d_sum_w_ct,
+                                      double *d_sum_w_et, std::int32_t *d_counts,
                                       const std::uint8_t *d_ready_mask, std::int32_t ss_count,
                                       PhotonSoAView unready_v, std::int32_t unready_cap) {
   if (chunk_len <= 0) {
@@ -241,9 +256,10 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
   }
   [[maybe_unused]] const std::int32_t n_teams = (chunk_len + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)              \
-    is_device_ptr(d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti, d_sum_w_col, d_counts, \
-                      d_ready_mask)                                                                \
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
+#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)    \
+    is_device_ptr(d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti, d_sum_w_col, \
+                      d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_ready_mask)       \
     firstprivate(paused_cv, unready_v, chunk_beg, chunk_len, hash_mask, ss_count, unready_cap)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
@@ -314,6 +330,9 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
         const double w = static_cast<double>(paused_cv.Photons[ri]);
         const double wedti = w * static_cast<double>(paused_cv.EmissionTimeInterval[ri]);
         const double wcol = w * static_cast<double>(paused_cv.ColumnDensity[ri]);
+        const double wrad = w * static_cast<double>(paused_cv.Radius[ri]);
+        const double wct = w * static_cast<double>(paused_cv.CurrentTime[ri]);
+        const double wet = w * static_cast<double>(paused_cv.EmissionTime[ri]);
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
@@ -326,6 +345,18 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
 #pragma omp atomic update
 #endif
         d_sum_w_col[slot] += wcol;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_sum_w_rad[slot] += wrad;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_sum_w_ct[slot] += wct;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_sum_w_et[slot] += wet;
         break;
       }
 
@@ -335,23 +366,22 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
 }
 
 // Kernel 2: O(n_unique) compaction into `out_v[out_offset + u]` + sparse slot reset (zero memset!).
-void LaunchCompactAndClearMergedKernel(PhotonSoAConstView paused_cv, PhotonSoAView out_v,
-                                       std::int32_t out_offset, std::int32_t n_unique,
-                                       const std::int32_t *d_touched_slots,
-                                       std::int32_t *d_head_ray, double *d_sum_photons,
-                                       double *d_sum_w_edti, double *d_sum_w_col,
-                                       const std::int32_t *d_ss_parent,
-                                       const std::uint8_t *d_ss_valid, std::int32_t ss_count,
-                                       bool advance_parent_sid) {
+void LaunchCompactAndClearMergedKernel(
+    PhotonSoAConstView paused_cv, PhotonSoAView out_v, std::int32_t out_offset,
+    std::int32_t n_unique, const std::int32_t *d_touched_slots, std::int32_t *d_head_ray,
+    double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
+    double *d_sum_w_ct, double *d_sum_w_et, const std::int32_t *d_ss_parent,
+    const std::uint8_t *d_ss_valid, std::int32_t ss_count, bool advance_parent_sid) {
   if (n_unique <= 0) {
     return;
   }
   [[maybe_unused]] const std::int32_t n_teams = (n_unique + 255) / 256;
   const int adv_flag = advance_parent_sid ? 1 : 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)    \
     is_device_ptr(d_touched_slots, d_head_ray, d_sum_photons, d_sum_w_edti, d_sum_w_col, \
-                      d_ss_parent, d_ss_valid)                                           \
+                      d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_ss_parent, d_ss_valid)      \
     firstprivate(paused_cv, out_v, out_offset, n_unique, ss_count, adv_flag)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
@@ -362,18 +392,30 @@ void LaunchCompactAndClearMergedKernel(PhotonSoAConstView paused_cv, PhotonSoAVi
     const double sum_p = d_sum_photons[slot];
     const double sum_dt = d_sum_w_edti[slot];
     const double sum_c = d_sum_w_col[slot];
+    const double sum_r = d_sum_w_rad[slot];
+    const double sum_ct = d_sum_w_ct[slot];
+    const double sum_et = d_sum_w_et[slot];
 
     // Sparse clear of only touched slots!
     d_head_ray[slot] = -1;
     d_sum_photons[slot] = 0.0;
     d_sum_w_edti[slot] = 0.0;
     d_sum_w_col[slot] = 0.0;
+    d_sum_w_rad[slot] = 0.0;
+    d_sum_w_ct[slot] = 0.0;
+    d_sum_w_et[slot] = 0.0;
 
     const double inv_p = (sum_p > 0.0) ? (1.0 / sum_p) : 0.0;
     const enzo::Coord merged_edti = (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_dt * inv_p)
                                                   : paused_cv.EmissionTimeInterval[rep];
     const enzo::Real merged_col =
         (sum_p > 0.0) ? static_cast<enzo::Real>(sum_c * inv_p) : paused_cv.ColumnDensity[rep];
+    const enzo::Coord merged_rad =
+        (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_r * inv_p) : paused_cv.Radius[rep];
+    const enzo::Coord merged_ct =
+        (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_ct * inv_p) : paused_cv.CurrentTime[rep];
+    const enzo::Coord merged_et =
+        (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_et * inv_p) : paused_cv.EmissionTime[rep];
     const std::int32_t sid = paused_cv.SuperSourceID[rep];
     const std::int32_t next_sid = (adv_flag == 0)
                                       ? sid
@@ -383,12 +425,11 @@ void LaunchCompactAndClearMergedKernel(PhotonSoAConstView paused_cv, PhotonSoAVi
                                              : -1);
 
     enzo_rt::write_photon_slot(
-        out_v, static_cast<std::size_t>(out_offset + u), static_cast<enzo::Real>(sum_p),
-        paused_cv.Radius[rep], paused_cv.SourcePositionX[rep], paused_cv.SourcePositionY[rep],
+        out_v, static_cast<std::size_t>(out_offset + u), static_cast<enzo::Real>(sum_p), merged_rad,
+        paused_cv.SourcePositionX[rep], paused_cv.SourcePositionY[rep],
         paused_cv.SourcePositionZ[rep], paused_cv.ipix[rep], paused_cv.level[rep],
         paused_cv.Type[rep], paused_cv.Energy[rep], paused_cv.CrossSection[rep], merged_col,
-        enzo::Real(0.0), merged_edti, paused_cv.EmissionTime[rep], paused_cv.CurrentTime[rep],
-        next_sid, paused_cv.GridFlatID[rep]);
+        enzo::Real(0.0), merged_edti, merged_et, merged_ct, next_sid, paused_cv.GridFlatID[rep]);
   }
 }
 
@@ -408,6 +449,7 @@ void CopyDevicePhotonSlotsKernel(PhotonSoAView dst_v, PhotonSoAConstView src_v,
 #endif
   [[maybe_unused]] const std::int32_t n_teams = (count + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
     firstprivate(dst_v, src_v, count)
 #elif defined(_OPENMP)
@@ -584,6 +626,9 @@ void FlatMergeHashTable::EnsureCapacity(std::size_t num_rays) {
     sum_photons_.assign(hcap, 0.0);
     sum_w_edti_.assign(hcap, 0.0);
     sum_w_col_.assign(hcap, 0.0);
+    sum_w_rad_.assign(hcap, 0.0);
+    sum_w_ct_.assign(hcap, 0.0);
+    sum_w_et_.assign(hcap, 0.0);
   }
   if (touched_slots_.capacity() < num_rays) {
     touched_slots_.reserve(num_rays);
@@ -664,6 +709,9 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
     double sum_p = static_cast<double>(cur.Photons);
     double sum_dt = sum_p * static_cast<double>(cur.EmissionTimeInterval);
     double sum_c = sum_p * static_cast<double>(cur.ColumnDensity);
+    double sum_r = sum_p * static_cast<double>(cur.Radius);
+    double sum_ct = sum_p * static_cast<double>(cur.CurrentTime);
+    double sum_et = sum_p * static_cast<double>(cur.EmissionTime);
     ++pos;
     while (pos < ready_indices.size()) {
       const std::int32_t nxt = ready_indices[pos];
@@ -676,6 +724,9 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
       sum_p += w;
       sum_dt += w * static_cast<double>(pv_init.EmissionTimeInterval[nxt]);
       sum_c += w * static_cast<double>(pv_init.ColumnDensity[nxt]);
+      sum_r += w * static_cast<double>(pv_init.Radius[nxt]);
+      sum_ct += w * static_cast<double>(pv_init.CurrentTime[nxt]);
+      sum_et += w * static_cast<double>(pv_init.EmissionTime[nxt]);
       ++pos;
     }
     cur.Photons = static_cast<enzo::Real>(sum_p);
@@ -683,6 +734,9 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
       const double inv_p = 1.0 / sum_p;
       cur.EmissionTimeInterval = static_cast<enzo::Coord>(sum_dt * inv_p);
       cur.ColumnDensity = static_cast<enzo::Real>(sum_c * inv_p);
+      cur.Radius = static_cast<enzo::Coord>(sum_r * inv_p);
+      cur.CurrentTime = static_cast<enzo::Coord>(sum_ct * inv_p);
+      cur.EmissionTime = static_cast<enzo::Coord>(sum_et * inv_p);
     }
     cur.SourcePositionDiff = enzo::Real(0.0);
     cur.SuperSourceID = ss_tbl.Valid(cur.SuperSourceID) ? ss_tbl.ParentID[cur.SuperSourceID] : -1;
@@ -736,6 +790,9 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
         sum_photons_[slot] = w;
         sum_w_edti_[slot] = w * static_cast<double>(pv.EmissionTimeInterval[i]);
         sum_w_col_[slot] = w * static_cast<double>(pv.ColumnDensity[i]);
+        sum_w_rad_[slot] = w * static_cast<double>(pv.Radius[i]);
+        sum_w_ct_[slot] = w * static_cast<double>(pv.CurrentTime[i]);
+        sum_w_et_[slot] = w * static_cast<double>(pv.EmissionTime[i]);
         break;
       }
       if (paused_ray_keys_match(pv, cur, ipix, sid, lvl, typ, fid, energy)) {
@@ -743,6 +800,9 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
         sum_photons_[slot] += w;
         sum_w_edti_[slot] += w * static_cast<double>(pv.EmissionTimeInterval[i]);
         sum_w_col_[slot] += w * static_cast<double>(pv.ColumnDensity[i]);
+        sum_w_rad_[slot] += w * static_cast<double>(pv.Radius[i]);
+        sum_w_ct_[slot] += w * static_cast<double>(pv.CurrentTime[i]);
+        sum_w_et_[slot] += w * static_cast<double>(pv.EmissionTime[i]);
         break;
       }
       slot = (slot + 1u) & mask;
@@ -762,12 +822,18 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
       const double sum_p = sum_photons_[slot];
       const double sum_dt = sum_w_edti_[slot];
       const double sum_c = sum_w_col_[slot];
+      const double sum_r = sum_w_rad_[slot];
+      const double sum_ct = sum_w_ct_[slot];
+      const double sum_et = sum_w_et_[slot];
 
       // O(n_unique) sparse slot clear!
       head_ray_[slot] = -1;
       sum_photons_[slot] = 0.0;
       sum_w_edti_[slot] = 0.0;
       sum_w_col_[slot] = 0.0;
+      sum_w_rad_[slot] = 0.0;
+      sum_w_ct_[slot] = 0.0;
+      sum_w_et_[slot] = 0.0;
 
       PhotonRaySlot ray;
       ray.load(pv, rep);
@@ -776,6 +842,9 @@ int FlatMergeHashTable::MergeReadyPausedSoA(PhotonPackageSoA &paused_io,
         const double inv_p = 1.0 / sum_p;
         ray.EmissionTimeInterval = static_cast<enzo::Coord>(sum_dt * inv_p);
         ray.ColumnDensity = static_cast<enzo::Real>(sum_c * inv_p);
+        ray.Radius = static_cast<enzo::Coord>(sum_r * inv_p);
+        ray.CurrentTime = static_cast<enzo::Coord>(sum_ct * inv_p);
+        ray.EmissionTime = static_cast<enzo::Coord>(sum_et * inv_p);
       }
       ray.SourcePositionDiff = enzo::Real(0.0);
       ray.SuperSourceID = ss_tbl.Valid(ray.SuperSourceID) ? ss_tbl.ParentID[ray.SuperSourceID] : -1;
@@ -846,12 +915,18 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
   thread_local std::vector<double> sum_p;
   thread_local std::vector<double> sum_dt;
   thread_local std::vector<double> sum_col;
+  thread_local std::vector<double> sum_rad;
+  thread_local std::vector<double> sum_ct;
+  thread_local std::vector<double> sum_et;
   thread_local std::vector<std::size_t> touched;
   if (head_out_idx.size() < hcap) {
     head_out_idx.assign(hcap, -1);
     sum_p.resize(hcap);
     sum_dt.resize(hcap);
     sum_col.resize(hcap);
+    sum_rad.resize(hcap);
+    sum_ct.resize(hcap);
+    sum_et.resize(hcap);
   }
   touched.clear();
   if (touched.capacity() < n_paused) {
@@ -891,6 +966,9 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
         sum_p[slot] = w;
         sum_dt[slot] = w * static_cast<double>(b.EmissionTimeInterval);
         sum_col[slot] = w * static_cast<double>(b.ColumnDensity);
+        sum_rad[slot] = w * static_cast<double>(b.Radius);
+        sum_ct[slot] = w * static_cast<double>(b.CurrentTime);
+        sum_et[slot] = w * static_cast<double>(b.EmissionTime);
         if (write_idx != i) {
           outgoing[write_idx] = rp;
         }
@@ -907,6 +985,9 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
         sum_p[slot] += w;
         sum_dt[slot] += w * static_cast<double>(b.EmissionTimeInterval);
         sum_col[slot] += w * static_cast<double>(b.ColumnDensity);
+        sum_rad[slot] += w * static_cast<double>(b.Radius);
+        sum_ct[slot] += w * static_cast<double>(b.CurrentTime);
+        sum_et[slot] += w * static_cast<double>(b.EmissionTime);
         break;
       }
       slot = (slot + 1u) & mask;
@@ -923,6 +1004,9 @@ std::size_t PrecombineOutgoingPausedPackets(std::vector<RemotePhotonPacket> &out
       const double inv_p = 1.0 / sp;
       dst.pkt.buffer.EmissionTimeInterval = static_cast<enzo::Coord>(sum_dt[slot] * inv_p);
       dst.pkt.buffer.ColumnDensity = static_cast<enzo::Real>(sum_col[slot] * inv_p);
+      dst.pkt.buffer.Radius = static_cast<enzo::Coord>(sum_rad[slot] * inv_p);
+      dst.pkt.buffer.CurrentTime = static_cast<enzo::Coord>(sum_ct[slot] * inv_p);
+      dst.pkt.buffer.EmissionTime = static_cast<enzo::Coord>(sum_et[slot] * inv_p);
     }
   }
 
@@ -1061,7 +1145,8 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
       ran_fused_direct = enzo::graph::global_moray_wavefront_graph().try_hash_and_compact_paused(
           paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
-          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned, d_mask_ptr,
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+          ws.d_counts, ws.h_counts_pinned, d_mask_ptr,
           (pending_mask_bytes > 0) ? ws.h_mask_pinned : nullptr, pending_mask_bytes, ss_cnt,
           unready_v, unready_cap, d_active_out_q.d_view, cur_out_off, d_ss_view.ParentID,
           d_ss_view.Valid, /*advance_parent_sid=*/!multi_chunk);
@@ -1083,7 +1168,8 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
       ran_hash_direct = enzo::graph::global_moray_wavefront_graph().try_hash_accum_paused(
           paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
-          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned, d_mask_ptr,
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+          ws.d_counts, ws.h_counts_pinned, d_mask_ptr,
           (pending_mask_bytes > 0) ? ws.h_mask_pinned : nullptr, pending_mask_bytes, ss_cnt,
           unready_v, unready_cap);
       if (ran_hash_direct) {
@@ -1099,8 +1185,8 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
       ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
       LaunchHashAccumulatePausedKernel(paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray,
                                        ws.d_touched_slots, ws.d_sum_photons, ws.d_sum_w_edti,
-                                       ws.d_sum_w_col, ws.d_counts, d_mask_ptr, ss_cnt, unready_v,
-                                       unready_cap);
+                                       ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+                                       ws.d_counts, d_mask_ptr, ss_cnt, unready_v, unready_cap);
       ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
     }
     const std::int32_t n_unique = ws.h_counts_pinned[0];
@@ -1113,16 +1199,17 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
         const bool is_last_chunk = (off + chunk_cap >= n_paused);
         ran_cmp_direct = enzo::graph::global_moray_wavefront_graph().try_compact_merged(
             paused_cv, d_active_out_q.d_view, cur_out_off, n_unique, ws.d_touched_slots,
-            ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, d_ss_view.ParentID,
-            d_ss_view.Valid, ss_cnt, /*advance_parent_sid=*/!multi_chunk,
-            /*do_sync=*/is_last_chunk);
+            ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad,
+            ws.d_sum_w_ct, ws.d_sum_w_et, d_ss_view.ParentID, d_ss_view.Valid, ss_cnt,
+            /*advance_parent_sid=*/!multi_chunk, /*do_sync=*/is_last_chunk);
       }
 #endif
       if (!ran_cmp_direct) {
         LaunchCompactAndClearMergedKernel(
             paused_cv, d_active_out_q.d_view, cur_out_off, n_unique, ws.d_touched_slots,
-            ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, d_ss_view.ParentID,
-            d_ss_view.Valid, ss_cnt, /*advance_parent_sid=*/!multi_chunk);
+            ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad,
+            ws.d_sum_w_ct, ws.d_sum_w_et, d_ss_view.ParentID, d_ss_view.Valid, ss_cnt,
+            /*advance_parent_sid=*/!multi_chunk);
       }
       cur_out_off += n_unique;
       total_merged += n_unique;
@@ -1142,16 +1229,17 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
       if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
         ran_dedup_hash = enzo::graph::global_moray_wavefront_graph().try_hash_accum_paused(
             act_cv, active_out_offset, total_merged, hcap - 1, ws.d_head_ray, ws.d_touched_slots,
-            ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned,
-            nullptr, nullptr, 0, 0, PhotonSoAView{}, 0);
+            ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
+            ws.d_sum_w_et, ws.d_counts, ws.h_counts_pinned, nullptr, nullptr, 0, 0, PhotonSoAView{},
+            0);
       }
 #endif
       if (!ran_dedup_hash) {
         ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
-        LaunchHashAccumulatePausedKernel(act_cv, active_out_offset, total_merged, hcap - 1,
-                                         ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
-                                         ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, nullptr, 0,
-                                         PhotonSoAView{}, 0);
+        LaunchHashAccumulatePausedKernel(
+            act_cv, active_out_offset, total_merged, hcap - 1, ws.d_head_ray, ws.d_touched_slots,
+            ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
+            ws.d_sum_w_et, ws.d_counts, nullptr, 0, PhotonSoAView{}, 0);
         ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
       }
       const std::int32_t dedup_u = ws.h_counts_pinned[0];
@@ -1163,15 +1251,16 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
       if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
         ran_dedup_cmp = enzo::graph::global_moray_wavefront_graph().try_compact_merged(
             act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots, ws.d_head_ray, ws.d_sum_photons,
-            ws.d_sum_w_edti, ws.d_sum_w_col, d_ss_view.ParentID, d_ss_view.Valid, ss_cnt,
-            /*advance_parent_sid=*/true, /*do_sync=*/false);
+            ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+            d_ss_view.ParentID, d_ss_view.Valid, ss_cnt, /*advance_parent_sid=*/true,
+            /*do_sync=*/false);
       }
 #endif
       if (!ran_dedup_cmp) {
-        LaunchCompactAndClearMergedKernel(act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots,
-                                          ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti,
-                                          ws.d_sum_w_col, d_ss_view.ParentID, d_ss_view.Valid,
-                                          ss_cnt, /*advance_parent_sid=*/true);
+        LaunchCompactAndClearMergedKernel(
+            act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots, ws.d_head_ray, ws.d_sum_photons,
+            ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+            d_ss_view.ParentID, d_ss_view.Valid, ss_cnt, /*advance_parent_sid=*/true);
       }
       total_merged = dedup_u;
       cur_out_off = active_out_offset + dedup_u;
@@ -1189,6 +1278,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
         [[maybe_unused]] const std::int32_t n_teams_cp = (dedup_u + 255) / 256;
         const std::int32_t out_off = active_out_offset;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+        enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams_cp) thread_limit(256) \
     firstprivate(dst_av, src_dv, dedup_u, out_off)
 #elif defined(_OPENMP)
@@ -1289,10 +1379,10 @@ bool TryMergeFrontierPausedPhotonsDevice(
   const PhotonSoAConstView paused_cv = enzo_rt::make_const_view(d_paused_q.d_view);
   if (!enzo::graph::global_moray_wavefront_graph().try_frontier_merge_paused(
           paused_cv, n_paused, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
-          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned, d_ss_hist,
-          ws.d_ready_mask, ss_cnt, ws.unready_tmp_q.d_view,
-          static_cast<std::int32_t>(ws.unready_tmp_q.capacity), d_active_out_q.d_view,
-          active_out_offset, d_ss_view.ParentID, d_ss_view.Valid)) {
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+          ws.d_counts, ws.h_counts_pinned, d_ss_hist, ws.d_ready_mask, ss_cnt,
+          ws.unready_tmp_q.d_view, static_cast<std::int32_t>(ws.unready_tmp_q.capacity),
+          d_active_out_q.d_view, active_out_offset, d_ss_view.ParentID, d_ss_view.Valid)) {
     return false;
   }
   const std::int32_t n_unique = ws.h_counts_pinned[0];
@@ -1311,9 +1401,9 @@ bool TryMergeFrontierPausedPhotonsDevice(
 #endif
 }
 
-bool PrepareInGraphSuperSourceMergeWorkspace(
-    [[maybe_unused]] std::int32_t min_paused_cap, [[maybe_unused]] std::int32_t ss_count,
-    InGraphMergeWorkspaceView &out) {
+bool PrepareInGraphSuperSourceMergeWorkspace([[maybe_unused]] std::int32_t min_paused_cap,
+                                             [[maybe_unused]] std::int32_t ss_count,
+                                             InGraphMergeWorkspaceView &out) {
   out = InGraphMergeWorkspaceView{};
 #if defined(BITWISE_IDENTICALITY) || !defined(ENZO_GPU_GRAPHS)
   return false;
@@ -1323,8 +1413,8 @@ bool PrepareInGraphSuperSourceMergeWorkspace(
   }
   const std::int32_t chunk_cap = resolve_gpu_merge_chunk_rays();
   PersistentDeviceMergeWorkspace &ws = device_merge_ws();
-  const std::int32_t want_rays = std::min<std::int32_t>(
-      chunk_cap, std::max<std::int32_t>(min_paused_cap, ws.hash_cap / 2));
+  const std::int32_t want_rays =
+      std::min<std::int32_t>(chunk_cap, std::max<std::int32_t>(min_paused_cap, ws.hash_cap / 2));
   const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
       static_cast<std::size_t>(kMaxGpuHashSlotsCap),
       next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(want_rays)))));
@@ -1339,6 +1429,9 @@ bool PrepareInGraphSuperSourceMergeWorkspace(
   out.d_sum_photons = ws.d_sum_photons;
   out.d_sum_w_edti = ws.d_sum_w_edti;
   out.d_sum_w_col = ws.d_sum_w_col;
+  out.d_sum_w_rad = ws.d_sum_w_rad;
+  out.d_sum_w_ct = ws.d_sum_w_ct;
+  out.d_sum_w_et = ws.d_sum_w_et;
   out.d_counts = ws.d_counts;
   out.d_ready_mask = ws.d_ready_mask;
   out.unready_view = ws.unready_tmp_q.d_view;

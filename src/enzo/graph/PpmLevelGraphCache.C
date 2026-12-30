@@ -1250,7 +1250,6 @@ GraphExecHandle get_or_build_shared_ppm_graph(PpmCacheState &st, GpuGraphBackend
   ++ppm_cache_stats().graph_builds;
   return exec;
 }
-
 // Computes runtime SM-scaled launch-bound active-cell threshold for PPM GPU
 // command graphs. Levels exceeding this threshold are bandwidth-bound and run
 // faster on OpenMP target offload without persistent graph workspace VRAM.
@@ -1358,7 +1357,6 @@ void evict_ppm_graph_cache_entries() noexcept {
   }
   ++ppm_cache_stats().vram_evictions;
 }
-
 #endif  // defined(ENZO_GPU_GRAPHS)
 
 }  // namespace

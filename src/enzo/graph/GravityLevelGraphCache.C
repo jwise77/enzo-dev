@@ -1089,9 +1089,9 @@ GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCache
   const std::uint32_t g_shell = run_shell ? mg_bucket_blocks_exact(num_shell_tiles, 32u) : 0u;
   const bool allow_wf = (max_patch_size >= 131072);
   const int tpb = kGraphMgTpb;
-  KernelHandle k_lp =
-      (!allow_wf && st.kernels.light_patches_ind_1024_nowf) ? st.kernels.light_patches_ind_1024_nowf
-                                                            : st.kernels.light_patches_ind;
+  KernelHandle k_lp = (!allow_wf && st.kernels.light_patches_ind_1024_nowf)
+                          ? st.kernels.light_patches_ind_1024_nowf
+                          : st.kernels.light_patches_ind;
 
   for (const auto &sg : st.shared_single_graphs) {
     if (sg.g_light == g_light && sg.g_shell == g_shell && sg.tpb == tpb &&
@@ -1127,8 +1127,8 @@ GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCache
     };
     NodeHandle n_lp0{};
     ok &= be->add_kernel_node(graph, k_lp, Dim3{g_light, 1, 1},
-                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4,
-                              &prev, 1, n_lp0);
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4, &prev, 1,
+                              n_lp0);
     prev = n_lp0;
   }
   if (ok && run_shell) {
@@ -1317,7 +1317,6 @@ void evict_mg_graph_cache_entries() noexcept {
   st.release_shared_slab();
   ++mg_cache_stats().vram_evictions;
 }
-
 #endif  // defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 
 }  // namespace
@@ -1737,14 +1736,9 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
   enzo::device_pool::MappedDeviceErrorFlag *p_shell_flag = nullptr;
   {
     std::lock_guard<std::mutex> lock(mg_cache_mutex());
+    mg_lifecycle().register_once(&invalidate_mg_graph_cache, &invalidate_mg_graph_cache_from_level,
+                                 &evict_mg_graph_cache_entries, &print_mg_graph_profile);
     auto &st = mg_cache_state();
-    if (!st.registered_invalidator) {
-      st.registered_invalidator = true;
-      register_cache_invalidator(&invalidate_mg_graph_cache);
-      register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
-      enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
-      enzo_omp::register_profile_reporter(&print_mg_graph_profile);
-    }
     if (!st.kernels.ensure_loaded(be) ||
         (desc.num_heavy > 0 && !st.kernels.supports_hybrid_heavy()) ||
         (desc.num_light > 0 && !st.kernels.light_patches)) {
@@ -1901,10 +1895,9 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
         {
           const KernelArg ac[] = {KernelArg::from(desc.d_descs), KernelArg::from(desc.d_active),
                                   KernelArg::from(desc.d_heavy_patches), KernelArg::from(nh32)};
-          if (!be->launch_kernel(kt.heavy_coarse_vcycle,
-                                 Dim3{static_cast<std::uint32_t>(nh32), 1u, 1u},
-                                 Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, ac,
-                                 4u)) {
+          if (!be->launch_kernel(
+                  kt.heavy_coarse_vcycle, Dim3{static_cast<std::uint32_t>(nh32), 1u, 1u},
+                  Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, ac, 4u)) {
             return false;
           }
         }
@@ -1943,9 +1936,8 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
           }
           return false;
         }
-        if (desc.num_heavy > 0 && desc.any_heavy_has_shell &&
-            outer_it + 1 < desc.outer_launches && desc.h_active_shell != nullptr &&
-            desc.num_patches > 0) {
+        if (desc.num_heavy > 0 && desc.any_heavy_has_shell && outer_it + 1 < desc.outer_launches &&
+            desc.h_active_shell != nullptr && desc.num_patches > 0) {
           if (!be->memcpy_h2d_async(desc.d_active, desc.h_active_shell,
                                     static_cast<std::size_t>(desc.num_patches) * sizeof(int))) {
             return false;
@@ -1961,12 +1953,18 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
         const std::int32_t hth = static_cast<std::int32_t>(desc.heavy_thresh);
         const std::int32_t rst_h = (!desc.track_shell_active && desc.num_heavy > 0) ? nh32 : 0;
         const KernelArg ash[] = {
-            KernelArg::from(desc.d_pot_dests),    KernelArg::from(desc.d_pot_overlaps),
-            KernelArg::from(desc.d_shell_tiles),  KernelArg::from(desc.d_dest_to_patch),
-            KernelArg::from(desc.d_ctrl),         KernelArg::from(desc.d_active),
-            KernelArg::from(nst),                 KernelArg::from(do_avg),
-            KernelArg::from(track_i),             KernelArg::from(hth),
-            KernelArg::from(rst_h),               KernelArg::from(d_zc_shell),
+            KernelArg::from(desc.d_pot_dests),
+            KernelArg::from(desc.d_pot_overlaps),
+            KernelArg::from(desc.d_shell_tiles),
+            KernelArg::from(desc.d_dest_to_patch),
+            KernelArg::from(desc.d_ctrl),
+            KernelArg::from(desc.d_active),
+            KernelArg::from(nst),
+            KernelArg::from(do_avg),
+            KernelArg::from(track_i),
+            KernelArg::from(hth),
+            KernelArg::from(rst_h),
+            KernelArg::from(d_zc_shell),
         };
         if (!be->launch_kernel(kt.heavy_pot_shell_track,
                                Dim3{static_cast<std::uint32_t>(nst), 1u, 1u}, Dim3{256u, 1u, 1u},

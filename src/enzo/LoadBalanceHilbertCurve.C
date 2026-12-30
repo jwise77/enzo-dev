@@ -215,8 +215,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
             }
             if (GridHierarchyPointer[i]->ParentGrid != nullptr &&
                 GridHierarchyPointer[i]->ParentGrid->GridData != nullptr) {
-              const int pp =
-                  GridHierarchyPointer[i]->ParentGrid->GridData->ReturnProcessorNumber();
+              const int pp = GridHierarchyPointer[i]->ParentGrid->GridData->ReturnProcessorNumber();
               if (pp >= 0 && pp < NumberOfProcessors) {
                 par_weight[static_cast<std::size_t>(pp)] += w;
               }
@@ -240,184 +239,185 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     }
 
     if (!consolidated_small_gpu_level) {
-    int *BlockDivisions = new int[NumberOfProcessors];
-    Real *ProcessorWork = new Real[NumberOfProcessors];
+      int *BlockDivisions = new int[NumberOfProcessors];
+      Real *ProcessorWork = new Real[NumberOfProcessors];
 
-    TotalWork = 0;
-    for (i = 0; i < NumberOfGrids; i++)
-      TotalWork += GridWork[i];
+      TotalWork = 0;
+      for (i = 0; i < NumberOfGrids; i++)
+        TotalWork += GridWork[i];
 
-    // Step 3: Greedily partition sorted grids into equal-work rank spans.
+      // Step 3: Greedily partition sorted grids into equal-work rank spans.
 
-    grid_num = 0;
-    WorkLeft = TotalWork;
-    for (i = 0; i < NumberOfProcessors - 1; i++) {
-      WorkThisProcessor = 0;
-      WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
-      int start_grid_num = grid_num;
-      while (WorkThisProcessor < WorkPerProcessor && grid_num < NumberOfGrids - 1) {
-        WorkThisProcessor += GridWork[grid_num];
-        grid_num++;
-      }  // ENDWHILE
-
-      // Determine if removing the last grid results in a closer match
-      if (grid_num > start_grid_num + 1)
-        if (enzo::abs(WorkThisProcessor - GridWork[grid_num - 1] - WorkPerProcessor) <
-            enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
-          WorkThisProcessor -= GridWork[grid_num - 1];
-          grid_num--;
-        }
-
-      // -1 because we advanced grid_num before checking the workload
-      BlockDivisions[i] = grid_num - 1;
-      ProcessorWork[i] = WorkThisProcessor;
-      WorkLeft -= WorkThisProcessor;
-
-    }  // ENDFOR processors
-
-    /* Fill in the last entry */
-
-    BlockDivisions[i] = NumberOfGrids - 1;
-    ProcessorWork[i] = WorkLeft;
-
-    /* Mark the new processor numbers with the above divisions. */
-
-    block_num = 0;
-    for (i = 0; i < NumberOfGrids; i++) {
-      while (block_num < NumberOfProcessors - 1 && i > BlockDivisions[block_num])
-        block_num++;
-      NewProcessorNumber[HilbertData[i].grid_num] = block_num;
-    }
-
-    // Step 4: Refine boundaries by moving grids within FUZZY_BOUNDARY on the
-    // Hilbert curve to smooth imbalances from large grids straddling cuts.
-
-    const double CriticalBalance = 0.1 / NumberOfProcessors;
-    double div_hkey, min_hkey, max_hkey;
-    double hkey_boundary;
-    char direction;
-    int LoadedBlock, UnloadedBlock;
-    Real WorkDifference, MinWork, MaxWork, WorkImbalance;
-
-    for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
-      MinWork = 1e20;
-      MaxWork = -1;
+      grid_num = 0;
+      WorkLeft = TotalWork;
       for (i = 0; i < NumberOfProcessors - 1; i++) {
-        MinWork = enzo::min(MinWork, ProcessorWork[i]);
-        MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
-        if (BlockDivisions[i] <= 0 || BlockDivisions[i] >= NumberOfGrids - 1)
-          continue;
+        WorkThisProcessor = 0;
+        WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
+        int start_grid_num = grid_num;
+        while (WorkThisProcessor < WorkPerProcessor && grid_num < NumberOfGrids - 1) {
+          WorkThisProcessor += GridWork[grid_num];
+          grid_num++;
+        }  // ENDWHILE
 
-        /* Hilbert key for the division and boundaries of the curve
-           segment that we will move grids */
-        div_hkey = HilbertData[BlockDivisions[i]].hkey;
-        int prev_div = (i == 0 || BlockDivisions[i - 1] < 0) ? 0 : BlockDivisions[i - 1];
-        int next_div = enzo::min(enzo::max<int>(BlockDivisions[i + 1], 0), NumberOfGrids - 1);
-        min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[prev_div].hkey);
-        max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[next_div].hkey - div_hkey);
-
-        // Which processor has more work?
-        if (ProcessorWork[i] > ProcessorWork[i + 1]) {
-          LoadedBlock = i;
-          UnloadedBlock = i + 1;
-          hkey_boundary = min_hkey;
-          direction = -1;
-        } else {
-          LoadedBlock = i + 1;
-          UnloadedBlock = i;
-          hkey_boundary = max_hkey;
-          direction = +1;
-        }
-
-        /* Move grids from the loaded to unloaded processor until we
-           reach the Hilbert key boundary */
-
-        grid_num = BlockDivisions[i] + direction;
-        while (grid_num >= 0 && grid_num < NumberOfGrids &&
-               direction * (hkey_boundary - HilbertData[grid_num].hkey) > 0) {
-          WorkDifference = ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
-          if (2 * GridWork[grid_num] < WorkDifference &&
-              NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
-            ProcessorWork[LoadedBlock] -= GridWork[grid_num];
-            ProcessorWork[UnloadedBlock] += GridWork[grid_num];
-            NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
+        // Determine if removing the last grid results in a closer match
+        if (grid_num > start_grid_num + 1)
+          if (enzo::abs(WorkThisProcessor - GridWork[grid_num - 1] - WorkPerProcessor) <
+              enzo::abs(WorkThisProcessor - WorkPerProcessor)) {
+            WorkThisProcessor -= GridWork[grid_num - 1];
+            grid_num--;
           }
-          grid_num += direction;
-        }  // ENDWHILE move grids
-        MinWork = enzo::min(MinWork, ProcessorWork[i]);
-        MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
+
+        // -1 because we advanced grid_num before checking the workload
+        BlockDivisions[i] = grid_num - 1;
+        ProcessorWork[i] = WorkThisProcessor;
+        WorkLeft -= WorkThisProcessor;
+
       }  // ENDFOR processors
 
-      MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors - 1]);
-      MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors - 1]);
-      if (MinWork <= 0)
-        break;
-      WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
-      if (WorkImbalance < CriticalBalance)
-        break;
+      /* Fill in the last entry */
 
-    }  // ENDFOR iterations
+      BlockDivisions[i] = NumberOfGrids - 1;
+      ProcessorWork[i] = WorkLeft;
 
-    // Step 4b: Permute Hilbert partition rank labels to maximize overlap with current
-    // grid ownership (weighted by cell count), preserving identical balanced partitions
-    // while avoiding arbitrary rank-flip migrations (e.g., 0 <-> 1) and preserving
-    // parent-child locality across AMR levels.
-    if (NumberOfProcessors > 1 && NumberOfProcessors <= 64) {
-      const int P = NumberOfProcessors;
-      std::vector<double> affinity(static_cast<std::size_t>(P) * static_cast<std::size_t>(P), 0.0);
-      for (i = 0; i < NumberOfGrids; ++i) {
-        const int blk = NewProcessorNumber[i];
-        const int cur_p = GridHierarchyPointer[i]->GridData->ReturnProcessorNumber();
-        if (blk >= 0 && blk < P && cur_p >= 0 && cur_p < P) {
-          const double w = static_cast<double>(
-              std::max(1, GridHierarchyPointer[i]->GridData->GetGridSize()));
-          affinity[static_cast<std::size_t>(blk) * static_cast<std::size_t>(P) +
-                   static_cast<std::size_t>(cur_p)] += w;
-        }
+      /* Mark the new processor numbers with the above divisions. */
+
+      block_num = 0;
+      for (i = 0; i < NumberOfGrids; i++) {
+        while (block_num < NumberOfProcessors - 1 && i > BlockDivisions[block_num])
+          block_num++;
+        NewProcessorNumber[HilbertData[i].grid_num] = block_num;
       }
-      std::vector<int> perm(static_cast<std::size_t>(P));
-      for (int p = 0; p < P; ++p) {
-        perm[static_cast<std::size_t>(p)] = p;
-      }
-      for (int pass = 0; pass < 16; ++pass) {
-        bool improved = false;
-        for (int a = 0; a < P; ++a) {
-          for (int b = a + 1; b < P; ++b) {
-            const int pa = perm[static_cast<std::size_t>(a)];
-            const int pb = perm[static_cast<std::size_t>(b)];
-            const double cur_score =
-                affinity[static_cast<std::size_t>(a) * static_cast<std::size_t>(P) +
-                         static_cast<std::size_t>(pa)] +
-                affinity[static_cast<std::size_t>(b) * static_cast<std::size_t>(P) +
-                         static_cast<std::size_t>(pb)];
-            const double swap_score =
-                affinity[static_cast<std::size_t>(a) * static_cast<std::size_t>(P) +
-                         static_cast<std::size_t>(pb)] +
-                affinity[static_cast<std::size_t>(b) * static_cast<std::size_t>(P) +
-                         static_cast<std::size_t>(pa)];
-            if (swap_score > cur_score) {
-              perm[static_cast<std::size_t>(a)] = pb;
-              perm[static_cast<std::size_t>(b)] = pa;
-              improved = true;
+
+      // Step 4: Refine boundaries by moving grids within FUZZY_BOUNDARY on the
+      // Hilbert curve to smooth imbalances from large grids straddling cuts.
+
+      const double CriticalBalance = 0.1 / NumberOfProcessors;
+      double div_hkey, min_hkey, max_hkey;
+      double hkey_boundary;
+      char direction;
+      int LoadedBlock, UnloadedBlock;
+      Real WorkDifference, MinWork, MaxWork, WorkImbalance;
+
+      for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
+        MinWork = 1e20;
+        MaxWork = -1;
+        for (i = 0; i < NumberOfProcessors - 1; i++) {
+          MinWork = enzo::min(MinWork, ProcessorWork[i]);
+          MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
+          if (BlockDivisions[i] <= 0 || BlockDivisions[i] >= NumberOfGrids - 1)
+            continue;
+
+          /* Hilbert key for the division and boundaries of the curve
+           segment that we will move grids */
+          div_hkey = HilbertData[BlockDivisions[i]].hkey;
+          int prev_div = (i == 0 || BlockDivisions[i - 1] < 0) ? 0 : BlockDivisions[i - 1];
+          int next_div = enzo::min(enzo::max<int>(BlockDivisions[i + 1], 0), NumberOfGrids - 1);
+          min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[prev_div].hkey);
+          max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[next_div].hkey - div_hkey);
+
+          // Which processor has more work?
+          if (ProcessorWork[i] > ProcessorWork[i + 1]) {
+            LoadedBlock = i;
+            UnloadedBlock = i + 1;
+            hkey_boundary = min_hkey;
+            direction = -1;
+          } else {
+            LoadedBlock = i + 1;
+            UnloadedBlock = i;
+            hkey_boundary = max_hkey;
+            direction = +1;
+          }
+
+          /* Move grids from the loaded to unloaded processor until we
+           reach the Hilbert key boundary */
+
+          grid_num = BlockDivisions[i] + direction;
+          while (grid_num >= 0 && grid_num < NumberOfGrids &&
+                 direction * (hkey_boundary - HilbertData[grid_num].hkey) > 0) {
+            WorkDifference = ProcessorWork[LoadedBlock] - ProcessorWork[UnloadedBlock];
+            if (2 * GridWork[grid_num] < WorkDifference &&
+                NewProcessorNumber[HilbertData[grid_num].grid_num] == LoadedBlock) {
+              ProcessorWork[LoadedBlock] -= GridWork[grid_num];
+              ProcessorWork[UnloadedBlock] += GridWork[grid_num];
+              NewProcessorNumber[HilbertData[grid_num].grid_num] = UnloadedBlock;
             }
+            grid_num += direction;
+          }  // ENDWHILE move grids
+          MinWork = enzo::min(MinWork, ProcessorWork[i]);
+          MaxWork = enzo::max(MaxWork, ProcessorWork[i]);
+        }  // ENDFOR processors
+
+        MinWork = enzo::min(MinWork, ProcessorWork[NumberOfProcessors - 1]);
+        MaxWork = enzo::max(MaxWork, ProcessorWork[NumberOfProcessors - 1]);
+        if (MinWork <= 0)
+          break;
+        WorkImbalance = Real(MaxWork - MinWork) / Real(MinWork);
+        if (WorkImbalance < CriticalBalance)
+          break;
+
+      }  // ENDFOR iterations
+
+      // Step 4b: Permute Hilbert partition rank labels to maximize overlap with current
+      // grid ownership (weighted by cell count), preserving identical balanced partitions
+      // while avoiding arbitrary rank-flip migrations (e.g., 0 <-> 1) and preserving
+      // parent-child locality across AMR levels.
+      if (NumberOfProcessors > 1 && NumberOfProcessors <= 64) {
+        const int P = NumberOfProcessors;
+        std::vector<double> affinity(static_cast<std::size_t>(P) * static_cast<std::size_t>(P),
+                                     0.0);
+        for (i = 0; i < NumberOfGrids; ++i) {
+          const int blk = NewProcessorNumber[i];
+          const int cur_p = GridHierarchyPointer[i]->GridData->ReturnProcessorNumber();
+          if (blk >= 0 && blk < P && cur_p >= 0 && cur_p < P) {
+            const double w =
+                static_cast<double>(std::max(1, GridHierarchyPointer[i]->GridData->GetGridSize()));
+            affinity[static_cast<std::size_t>(blk) * static_cast<std::size_t>(P) +
+                     static_cast<std::size_t>(cur_p)] += w;
           }
         }
-        if (!improved) {
-          break;
+        std::vector<int> perm(static_cast<std::size_t>(P));
+        for (int p = 0; p < P; ++p) {
+          perm[static_cast<std::size_t>(p)] = p;
+        }
+        for (int pass = 0; pass < 16; ++pass) {
+          bool improved = false;
+          for (int a = 0; a < P; ++a) {
+            for (int b = a + 1; b < P; ++b) {
+              const int pa = perm[static_cast<std::size_t>(a)];
+              const int pb = perm[static_cast<std::size_t>(b)];
+              const double cur_score =
+                  affinity[static_cast<std::size_t>(a) * static_cast<std::size_t>(P) +
+                           static_cast<std::size_t>(pa)] +
+                  affinity[static_cast<std::size_t>(b) * static_cast<std::size_t>(P) +
+                           static_cast<std::size_t>(pb)];
+              const double swap_score =
+                  affinity[static_cast<std::size_t>(a) * static_cast<std::size_t>(P) +
+                           static_cast<std::size_t>(pb)] +
+                  affinity[static_cast<std::size_t>(b) * static_cast<std::size_t>(P) +
+                           static_cast<std::size_t>(pa)];
+              if (swap_score > cur_score) {
+                perm[static_cast<std::size_t>(a)] = pb;
+                perm[static_cast<std::size_t>(b)] = pa;
+                improved = true;
+              }
+            }
+          }
+          if (!improved) {
+            break;
+          }
+        }
+        for (i = 0; i < NumberOfGrids; ++i) {
+          const int blk = NewProcessorNumber[i];
+          if (blk >= 0 && blk < P) {
+            NewProcessorNumber[i] = perm[static_cast<std::size_t>(blk)];
+          }
         }
       }
-      for (i = 0; i < NumberOfGrids; ++i) {
-        const int blk = NewProcessorNumber[i];
-        if (blk >= 0 && blk < P) {
-          NewProcessorNumber[i] = perm[static_cast<std::size_t>(blk)];
-        }
-      }
-    }
 
-    /* Intermediate cleanup */
+      /* Intermediate cleanup */
 
-    delete[] ProcessorWork;
-    delete[] BlockDivisions;
+      delete[] ProcessorWork;
+      delete[] BlockDivisions;
     }  // ENDIF !consolidated_small_gpu_level
   }  // ENDIF ROOT processor
 
@@ -482,7 +482,8 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
           }
           const int gsize = g->GetGridSize();
           const int stride = grid::ComputePaddedFieldStride(gsize);
-          const std::size_t elems = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(stride);
+          const std::size_t elems =
+              static_cast<std::size_t>(nbf) * static_cast<std::size_t>(stride);
           if (old_p == MyProcessorNumber) {
             if (!gipc.is_intra_node_peer(new_p)) {
               all_intra = false;
@@ -536,8 +537,8 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
                                                       /*device_only=*/true);
           enzo::mpi::GpuPeerSpanExchange<Real> xfer(enzo::mpi::GpuIpcChannelId::kDefault);
           const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-          xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real,
-                       enzo::mpi::Tag::kCoalescedHalo, MPI_COMM_WORLD);
+          xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, enzo::mpi::Tag::kCoalescedHalo,
+                       MPI_COMM_WORLD);
 
           // Pack outbound grids' device baryon slabs and cost timers.
           constexpr int kCostPerGrid = 2 * MAX_COMPUTE_TIMERS;
@@ -549,10 +550,9 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
             for (int p = 0; p < NumberOfProcessors; ++p) {
               const std::size_t cnt = recv_by_peer[static_cast<std::size_t>(p)].size();
               if (cnt > 0) {
-                enzo::mpi::irecv_large(h_recv_costs.data() + r_off * kCostPerGrid,
-                                       cnt * kCostPerGrid, mpi_real, p,
-                                       enzo::mpi::Tag::kCoalescedHalo + 1, MPI_COMM_WORLD,
-                                       cost_reqs);
+                enzo::mpi::irecv_large(
+                    h_recv_costs.data() + r_off * kCostPerGrid, cnt * kCostPerGrid, mpi_real, p,
+                    enzo::mpi::Tag::kCoalescedHalo + 1, MPI_COMM_WORLD, cost_reqs);
                 r_off += cnt;
               }
             }
@@ -590,10 +590,9 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
             for (int p = 0; p < NumberOfProcessors; ++p) {
               const std::size_t cnt = send_by_peer[static_cast<std::size_t>(p)].size();
               if (cnt > 0) {
-                enzo::mpi::isend_large(h_send_costs.data() + s_off * kCostPerGrid,
-                                       cnt * kCostPerGrid, mpi_real, p,
-                                       enzo::mpi::Tag::kCoalescedHalo + 1, MPI_COMM_WORLD,
-                                       cost_reqs);
+                enzo::mpi::isend_large(
+                    h_send_costs.data() + s_off * kCostPerGrid, cnt * kCostPerGrid, mpi_real, p,
+                    enzo::mpi::Tag::kCoalescedHalo + 1, MPI_COMM_WORLD, cost_reqs);
                 s_off += cnt;
               }
             }

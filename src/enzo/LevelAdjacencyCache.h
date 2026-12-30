@@ -31,12 +31,8 @@ void BeginDeferredGridDestructorInvalidation() noexcept;
 void EndDeferredGridDestructorInvalidation() noexcept;
 
 struct ScopedDeferredGridDestructorInvalidation {
-  ScopedDeferredGridDestructorInvalidation() noexcept {
-    BeginDeferredGridDestructorInvalidation();
-  }
-  ~ScopedDeferredGridDestructorInvalidation() noexcept {
-    EndDeferredGridDestructorInvalidation();
-  }
+  ScopedDeferredGridDestructorInvalidation() noexcept { BeginDeferredGridDestructorInvalidation(); }
+  ~ScopedDeferredGridDestructorInvalidation() noexcept { EndDeferredGridDestructorInvalidation(); }
   ScopedDeferredGridDestructorInvalidation(const ScopedDeferredGridDestructorInvalidation &) =
       delete;
   ScopedDeferredGridDestructorInvalidation &operator=(

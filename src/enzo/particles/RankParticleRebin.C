@@ -830,8 +830,7 @@ class RankParticleRebinAccess {
           }
         }
         for (int l = min_level; all_same && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-          for (LevelHierarchyEntry *le = LevelArray[l]; le != nullptr;
-               le = le->NextGridThisLevel) {
+          for (LevelHierarchyEntry *le = LevelArray[l]; le != nullptr; le = le->NextGridThisLevel) {
             if (le->GridData == nullptr || le->GridData->ReturnProcessorNumber() != cand) {
               all_same = false;
               break;
@@ -1318,8 +1317,7 @@ class RankParticleRebinAccess {
       const int num_base_grids = static_cast<int>(state.grids.size());
       const bool do_async_fuse_hist =
           (state.async_fuse_hist && keep_all_on_device && !do_inplace_collapse &&
-           NumberOfProcessors == 1 && !enzo::target::unified_memory_compiled() &&
-           num_base_grids > 0
+           NumberOfProcessors == 1 && !enzo::target::unified_memory_compiled() && num_base_grids > 0
 #if defined(ENZO_GPU_GRAPHS)
            && enzo::graph::graphs_enabled() && enzo::graph::async_pipeline_enabled()
 #else
@@ -1488,15 +1486,15 @@ class RankParticleRebinAccess {
       const int stayed_off_dev = tally_grid_slots;
       const int n_cls_blocks = std::clamp((n_suf + 255) / 256, 1, 1024);
       const std::size_t keep_dl_elems =
-          keep_all_on_device
-              ? static_cast<std::size_t>(tally_grid_slots +
-                                         (do_dev_stayed != 0 ? kStayedStripes : 0))
-              : 0u;
+          keep_all_on_device ? static_cast<std::size_t>(tally_grid_slots +
+                                                        (do_dev_stayed != 0 ? kStayedStripes : 0))
+                             : 0u;
       bool did_direct_cls = false;
 #if defined(ENZO_GPU_GRAPHS)
       if (!enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled()) {
         void *const h_dl_ptr = (keep_dl_elems > 0u) ? static_cast<void *>(h_in + off_sgc) : nullptr;
-        const void *const d_dl_ptr = (keep_dl_elems > 0u) ? static_cast<const void *>(d_sgc) : nullptr;
+        const void *const d_dl_ptr =
+            (keep_dl_elems > 0u) ? static_cast<const void *>(d_sgc) : nullptr;
         const std::size_t dl_b = keep_dl_elems * sizeof(int);
         if (do_inplace_collapse) {
           enzo::rebin_dev::RebinInplaceCollapseArgs cargs{};
@@ -1572,14 +1570,12 @@ class RankParticleRebinAccess {
               ah.chunk_len = n_suf;
               ah.active = true;
             } else {
-              const int max_warps_cap =
-                  std::clamp(static_cast<int>((4ull * 1024ull * 1024ull) /
-                                              (static_cast<std::size_t>(num_base_grids) *
-                                               sizeof(int))),
-                             16, 512);
+              const int max_warps_cap = std::clamp(
+                  static_cast<int>((4ull * 1024ull * 1024ull) /
+                                   (static_cast<std::size_t>(num_base_grids) * sizeof(int))),
+                  16, 512);
               const int max_warps = std::clamp((n_suf + 255) / 256, 1, max_warps_cap);
-              ah.chunk_len =
-                  std::max(32, (((n_suf + max_warps - 1) / max_warps) + 31) & ~31);
+              ah.chunk_len = std::max(32, (((n_suf + max_warps - 1) / max_warps) + 31) & ~31);
               ah.b_eff = (n_suf + ah.chunk_len - 1) / ah.chunk_len;
               const std::size_t bhist_bytes = static_cast<std::size_t>(ah.b_eff) *
                                               static_cast<std::size_t>(num_base_grids) *
@@ -1594,9 +1590,9 @@ class RankParticleRebinAccess {
               ah.d_saved_gprocs = hpack.device_ptr(s_gprocs);
               const bool hist_ok = enzo::sbc::runtime::try_launch_rebin_histogram_direct(
                   hpack.device_ptr(s_gprocs), nullptr, 0u, ah.b_eff, n_suf, ah.chunk_len,
-                  num_base_grids, /*check_remote=*/0, MyProcessorNumber, d_dst,
-                  ah.d_saved_gprocs, ah.bhist_slab->as<int>(), hpack.device_ptr(ah.s_gcnts),
-                  hpack.device_ptr(s_brem), hpack.host_ptr(ah.s_gcnts), nullptr,
+                  num_base_grids, /*check_remote=*/0, MyProcessorNumber, d_dst, ah.d_saved_gprocs,
+                  ah.bhist_slab->as<int>(), hpack.device_ptr(ah.s_gcnts), hpack.device_ptr(s_brem),
+                  hpack.host_ptr(ah.s_gcnts), nullptr,
                   /*do_sync=*/false);
               if (hist_ok) {
                 ah.active = true;
@@ -1996,10 +1992,10 @@ class RankParticleRebinAccess {
         hpack.zero_in(s_gcnts);
         hpack.zero_in(s_brem);
         hpack.upload(ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
-        rebin_detail::launch_gpu_rebin_histogram(
-            ctx.gpu_b_eff, n_old, ctx.gpu_chunk_len, G, check_remote, MyProcessorNumber,
-            ctx.min_lvl, static_cast<const int *>(state.d_dst_owned), d_gprocs, d_bhist, d_gcnts,
-            d_brem);
+        rebin_detail::launch_gpu_rebin_histogram(ctx.gpu_b_eff, n_old, ctx.gpu_chunk_len, G,
+                                                 check_remote, MyProcessorNumber, ctx.min_lvl,
+                                                 static_cast<const int *>(state.d_dst_owned),
+                                                 d_gprocs, d_bhist, d_gcnts, d_brem);
         hpack.download_into(s_gcnts, ctx.loc_grid_counts.data(), static_cast<std::size_t>(G),
                             ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
       }
@@ -2396,9 +2392,8 @@ class RankParticleRebinAccess {
     }
 
     // Step 1: Build compact suffix-relative destination offsets and recv-slot placement tables.
-    const bool single_grid_no_recv =
-        (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
-         ctx.single_owner_commit);
+    const bool single_grid_no_recv = (suffix_store_grids == 1 && n_recv == 0 &&
+                                      n_new_suffix == n_old && ctx.single_owner_commit);
     const int G = ctx.num_loc_grids_table;
     std::vector<int> h_dl_base_off;
     if (!single_grid_no_recv && n_old > 0 && G > 0 && ctx.gpu_bhist_slab.has_value()) {
@@ -4138,8 +4133,7 @@ int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridDa
                               int parent_level, SubgridClassifyState &state,
                               bool keep_local_on_static, RebinStats *stats_out,
                               bool sync_remote_counts, bool hold_deep_transit,
-                              bool defer_star_migrate,
-                              bool *host_special_kinematics_synced_out) {
+                              bool defer_star_migrate, bool *host_special_kinematics_synced_out) {
   if (!state.valid || state.min_level != parent_level) {
     return FAIL;
   }
@@ -4148,9 +4142,8 @@ int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridDa
       (!keep_local_on_static && state.static_flush_min_level >= 0 &&
        state.static_flush_min_level < parent_level && NumberOfProcessors > 1);
   if (RankParticleRebinAccess::commit_classified(
-          store, LevelArray, state, keep_local_on_static,
-          sync_remote_counts && !need_static_flush, stats_out, hold_deep_transit,
-          defer_star_migrate && !need_static_flush,
+          store, LevelArray, state, keep_local_on_static, sync_remote_counts && !need_static_flush,
+          stats_out, hold_deep_transit, defer_star_migrate && !need_static_flush,
           host_special_kinematics_synced_out) == FAIL) {
     return FAIL;
   }

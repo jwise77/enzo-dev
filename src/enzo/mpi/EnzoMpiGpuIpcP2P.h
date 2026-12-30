@@ -151,13 +151,12 @@ class NodeGpuIpcP2P {
       (void)fn_mem_get_info_(&free_vram, &total_vram);
     }
     const std::size_t peer_cnt = static_cast<std::size_t>(N - 1);
-    std::size_t budget = (total_vram >= (std::size_t(40) << 30))
-                             ? ((channel_id_ == 0) ? (std::size_t(256) << 20)
-                                                   : (std::size_t(64) << 20))
-                             : ((total_vram >= (std::size_t(12) << 30))
-                                    ? ((channel_id_ == 0) ? (std::size_t(64) << 20)
-                                                          : (std::size_t(16) << 20))
-                                    : (std::size_t(8) << 20));
+    std::size_t budget =
+        (total_vram >= (std::size_t(40) << 30))
+            ? ((channel_id_ == 0) ? (std::size_t(256) << 20) : (std::size_t(64) << 20))
+            : ((total_vram >= (std::size_t(12) << 30))
+                   ? ((channel_id_ == 0) ? (std::size_t(64) << 20) : (std::size_t(16) << 20))
+                   : (std::size_t(8) << 20));
     if (channel_id_ == 0) {
       if (const char *env_mb = std::getenv("ENZO_GPU_IPC_SLOT_MB")) {
         const long long mb = std::atoll(env_mb);
@@ -174,9 +173,9 @@ class NodeGpuIpcP2P {
       local_sb >>= 1;
     }
     const bool shm_ok = (access("/dev/shm", R_OK | W_OK | X_OK) == 0);
-    const std::uint64_t local_sb_u64 =
-        (shm_ok && peer_cnt * kNumSlots * local_sb <= budget) ? static_cast<std::uint64_t>(local_sb)
-                                                              : 0u;
+    const std::uint64_t local_sb_u64 = (shm_ok && peer_cnt * kNumSlots * local_sb <= budget)
+                                           ? static_cast<std::uint64_t>(local_sb)
+                                           : 0u;
     std::uint64_t node_sb_u64 = 0u;
     MPI_Allreduce(&local_sb_u64, &node_sb_u64, 1, MPI_UINT64_T, MPI_MIN, topo.node_comm());
     if (node_sb_u64 == 0u) {
@@ -221,9 +220,8 @@ class NodeGpuIpcP2P {
         continue;
       }
       CUdeviceptr opened = 0;
-      const CUresult rc =
-          fn_ipc_open_mem_handle_(&opened, all_handles[static_cast<std::size_t>(p)],
-                                  kCuIpcMemLazyEnablePeerAccess);
+      const CUresult rc = fn_ipc_open_mem_handle_(&opened, all_handles[static_cast<std::size_t>(p)],
+                                                  kCuIpcMemLazyEnablePeerAccess);
       if (rc != kCudaSuccess || opened == 0) {
         local_open_ok = 0;
         break;
@@ -435,8 +433,7 @@ class NodeGpuIpcP2P {
       }
       (void)fn_stream_sync_(ipc_stream_);
       for (std::size_t i = 0; i < n_queued; ++i) {
-        ctrl_at(my_node_rank_, dst_nrs[i])
-            .ready_seq.store(next_seqs[i], std::memory_order_release);
+        ctrl_at(my_node_rank_, dst_nrs[i]).ready_seq.store(next_seqs[i], std::memory_order_release);
       }
       total_calls += n_queued;
       n_queued = 0;
@@ -470,7 +467,8 @@ class NodeGpuIpcP2P {
     }
     flush_queued();
     if (total_calls > 0) {
-      const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      const double dt =
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
       send_bytes_ += batch_bytes;
       send_calls_ += total_calls;
       send_time_s_ += dt;
@@ -560,7 +558,8 @@ class NodeGpuIpcP2P {
       }
     }
     if (total_calls > 0) {
-      const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      const double dt =
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
       recv_bytes_ += total_bytes;
       recv_calls_ += total_calls;
       recv_time_s_ += dt;
@@ -697,8 +696,8 @@ class NodeGpuIpcP2P {
   }
 
   GpuIpcStats stats() const noexcept {
-    return {send_bytes_, recv_bytes_, send_calls_, recv_calls_,
-            send_time_s_, recv_time_s_, slot_bytes_, node_size_, enabled_};
+    return {send_bytes_,  recv_bytes_, send_calls_, recv_calls_, send_time_s_,
+            recv_time_s_, slot_bytes_, node_size_,  enabled_};
   }
 
  private:
@@ -782,8 +781,7 @@ class NodeGpuIpcP2P {
     fn_mem_get_info_ = reinterpret_cast<FnMemGetInfo>(dlsym(h, "cuMemGetInfo_v2"));
     fn_mem_alloc_ = reinterpret_cast<FnMemAlloc>(dlsym(h, "cuMemAlloc_v2"));
     fn_mem_free_ = reinterpret_cast<FnMemFree>(dlsym(h, "cuMemFree_v2"));
-    fn_ipc_get_mem_handle_ =
-        reinterpret_cast<FnIpcGetMemHandle>(dlsym(h, "cuIpcGetMemHandle"));
+    fn_ipc_get_mem_handle_ = reinterpret_cast<FnIpcGetMemHandle>(dlsym(h, "cuIpcGetMemHandle"));
     fn_ipc_open_mem_handle_ =
         reinterpret_cast<FnIpcOpenMemHandle>(dlsym(h, "cuIpcOpenMemHandle_v2"));
     fn_ipc_close_mem_handle_ =
@@ -791,8 +789,7 @@ class NodeGpuIpcP2P {
     fn_stream_create_ = reinterpret_cast<FnStreamCreate>(dlsym(h, "cuStreamCreate"));
     fn_stream_destroy_ = reinterpret_cast<FnStreamDestroy>(dlsym(h, "cuStreamDestroy_v2"));
     fn_stream_sync_ = reinterpret_cast<FnStreamSync>(dlsym(h, "cuStreamSynchronize"));
-    fn_memcpy_d2d_async_ =
-        reinterpret_cast<FnMemcpyD2DAsync>(dlsym(h, "cuMemcpyDtoDAsync_v2"));
+    fn_memcpy_d2d_async_ = reinterpret_cast<FnMemcpyD2DAsync>(dlsym(h, "cuMemcpyDtoDAsync_v2"));
     return fn_ctx_get_current_ != nullptr && fn_ctx_set_current_ != nullptr &&
            fn_primary_ctx_retain_ != nullptr && fn_mem_alloc_ != nullptr &&
            fn_mem_free_ != nullptr && fn_ipc_get_mem_handle_ != nullptr &&
@@ -976,11 +973,10 @@ class GpuPeerSpanExchange {
 
   // Dispatches single-shot NVLink IPC sends directly from device memory (zero D2H!)
   // and falls back to D2H + MPI_Isend ONLY when inter-node/fallback MPI spans exist.
-  void send(const SendRecvSlabPair<T> &send_slab, int level,
-            enzo::target::FieldGroupIndex group) {
+  void send(const SendRecvSlabPair<T> &send_slab, int level, enzo::target::FieldGroupIndex group) {
     if (!ipc_single_sends_.empty()) {
-      NodeGpuIpcP2P::get(ch_id_).send_device_spans_single(ipc_single_sends_,
-                                                          send_slab.device_ptr(), sizeof(T));
+      NodeGpuIpcP2P::get(ch_id_).send_device_spans_single(ipc_single_sends_, send_slab.device_ptr(),
+                                                          sizeof(T));
       ipc_single_sends_.clear();
     }
     if (!mpi_sends_.empty()) {
@@ -1003,9 +999,9 @@ class GpuPeerSpanExchange {
       ipc_single_recvs_.clear();
     }
     if (!ipc_bulk_sends_.empty() || !ipc_bulk_recvs_.empty()) {
-      NodeGpuIpcP2P::get(ch_id_).exchange_device_spans_bulk(
-          ipc_bulk_sends_, send_slab.device_ptr(), ipc_bulk_recvs_, recv_slab.device_ptr(),
-          sizeof(T));
+      NodeGpuIpcP2P::get(ch_id_).exchange_device_spans_bulk(ipc_bulk_sends_, send_slab.device_ptr(),
+                                                            ipc_bulk_recvs_, recv_slab.device_ptr(),
+                                                            sizeof(T));
       ipc_bulk_sends_.clear();
       ipc_bulk_recvs_.clear();
     }
@@ -1075,6 +1071,7 @@ class GpuPeerSpanExchange {
   std::vector<MPI_Request> send_reqs_;
 #else
   void cancel_pending() noexcept {}
+
  private:
   GpuIpcChannelId ch_id_ = GpuIpcChannelId::kDefault;
 #endif

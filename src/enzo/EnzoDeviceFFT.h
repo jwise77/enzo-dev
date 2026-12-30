@@ -24,6 +24,7 @@
 #include <omp.h>
 #endif
 
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
 #include "phys_constants.h"
@@ -98,6 +99,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
     Real *data = d_in;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (enzo::target::gpu_active()) {
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute num_teams(n_lines) thread_limit(req_nth) device(dev)       \
     is_device_ptr(data) firstprivate(n_lines, axis_n, half_n, req_nth, log2_n, sh_o0, mask_o0, \
                                          stride_axis, stride_o0, stride_o1, sign_val, pi_val)
@@ -258,6 +260,7 @@ inline void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, 
     Real *dst = d_out;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (enzo::target::gpu_active()) {
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)            \
     is_device_ptr(src, dst) firstprivate(n_bf, sh_bf, mask_bf, sh_o0, mask_o0, half_n, m, \
                                              ang_step, stride_axis, stride_o0, stride_o1)

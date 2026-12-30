@@ -59,8 +59,7 @@ ENZO_HD inline int ResolveStarMetalField(int metal_num, int sn_colour_num, int s
 ENZO_HD inline double FeedbackSphereRampDouble(double r_over_r0) noexcept {
   const double two_x = 20.0 * (r_over_r0 - 1.0);
 #if defined(ENZO_GPU_GRAPH_DEVICE)
-  const double sig =
-      (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + exp(two_x))));
+  const double sig = (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + exp(two_x))));
 #else
   const double sig =
       (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + std::exp(two_x))));

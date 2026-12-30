@@ -42,7 +42,7 @@ ENZO_HD inline std::uint32_t dilate_10_to_30(std::uint32_t x) noexcept {
 // LSB-first Morton code: x at bit 0, y at bit 1, z at bit 2 of each triplet.
 // Used for intra-grid particle Z-order sorting in RankParticleRebin.
 ENZO_HD inline std::uint32_t encode_morton30_xyz_lsb(std::uint32_t ix, std::uint32_t iy,
-                                             std::uint32_t iz) noexcept {
+                                                     std::uint32_t iz) noexcept {
   return dilate_10_to_30(ix) | (dilate_10_to_30(iy) << 1u) | (dilate_10_to_30(iz) << 2u);
 }
 
@@ -50,7 +50,7 @@ ENZO_HD inline std::uint32_t encode_morton30_xyz_lsb(std::uint32_t ix, std::uint
 // Used for hierarchy LBVH leaf sorting in HierarchyAABBIndex (matches standard
 // Karras LBVH spatial splits along X, then Y, then Z at each octree level).
 ENZO_HD inline std::uint32_t encode_morton30_xyz_msb(std::uint32_t ix, std::uint32_t iy,
-                                             std::uint32_t iz) noexcept {
+                                                     std::uint32_t iz) noexcept {
   return (dilate_10_to_30(ix) << 2u) | (dilate_10_to_30(iy) << 1u) | dilate_10_to_30(iz);
 }
 

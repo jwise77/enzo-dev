@@ -54,6 +54,7 @@
 #include "PhotonPackage.h"
 #include "GroupPhotonList.h"
 #include "RadiativeTransferRayTables.h"
+#include "cooling/CoupledDust.h"
 #include "rt/MorayDeviceKernels.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -209,6 +210,7 @@ struct RTGridCtx {
   const Real *de_field = nullptr;
   const Real *metal = nullptr;
   const Real *sn_colour = nullptr;
+  const Real *dust[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   const Real *temp_h2_shield = nullptr;
   const Real *temp_compton = nullptr;
 #if USE_H2II_LOOKUP
@@ -235,6 +237,7 @@ struct RTGridCtx {
   std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
   std::int16_t f_rpres0 = -1, f_rpres1 = -1, f_rpres2 = -1;
   std::int16_t f_ray_seg = -1, f_metal = -1, f_sn_colour = -1, f_fuv_rate = -1;
+  std::int16_t f_dust[6] = {-1, -1, -1, -1, -1, -1};
 };
 
 // 64-byte aligned uninitialized grow-only buffer for per-thread AoS RT tile arenas.
@@ -976,12 +979,13 @@ struct SubgridMarkerDeviceCache {
     std::size_t sum_stage_bytes = 0;
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       if (!by_level[l].empty()) {
-        sum_stage_bytes = enzo::staging::align128(sum_stage_bytes) +
-                          enzo::staging::align128(level_bytes[l]);
+        sum_stage_bytes =
+            enzo::staging::align128(sum_stage_bytes) + enzo::staging::align128(level_bytes[l]);
       }
     }
-    char *const h_stage_base =
-        (sum_stage_bytes > 0u) ? static_cast<char *>(ensure_stage_pinned(sum_stage_bytes)) : nullptr;
+    char *const h_stage_base = (sum_stage_bytes > 0u)
+                                   ? static_cast<char *>(ensure_stage_pinned(sum_stage_bytes))
+                                   : nullptr;
     std::size_t stage_cursor = 0;
 
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -992,9 +996,10 @@ struct SubgridMarkerDeviceCache {
       const std::size_t total_bytes = enzo::staging::align128(level_bytes[l]);
       const std::size_t cur_off = enzo::staging::align128(stage_cursor);
       stage_cursor = cur_off + total_bytes;
-      char *const h_slab = (h_stage_base != nullptr)
-                               ? (h_stage_base + cur_off)
-                               : static_cast<char *>(enzo::device_pool::alloc_host_slab(total_bytes));
+      char *const h_slab =
+          (h_stage_base != nullptr)
+              ? (h_stage_base + cur_off)
+              : static_cast<char *>(enzo::device_pool::alloc_host_slab(total_bytes));
       const int ni = static_cast<int>(items.size());
 #ifdef _OPENMP
 #pragma omp parallel for if (ni >= 8) schedule(dynamic, 4)
@@ -1038,8 +1043,8 @@ struct SubgridMarkerDeviceCache {
         if (be != nullptr && be->is_available()) {
           bool ok_all = true;
           for (int si = 0; si < n_staged && ok_all; ++si) {
-            ok_all = be->memcpy_h2d_async(staged[si].d_slab, staged[si].h_ptr,
-                                          staged[si].total_bytes);
+            ok_all =
+                be->memcpy_h2d_async(staged[si].d_slab, staged[si].h_ptr, staged[si].total_bytes);
           }
           if (ok_all) {
             h_stage_busy_epoch = enzo::graph::current_sync_epoch();
@@ -1244,7 +1249,7 @@ struct MorayTransportStepCtx {
   FLOAT WalkEndTime = FLOAT(0.0);
   Real RaysPerCell = Real(1.0);
   Real ConvertToProperNumberDensity = Real(1.0);
-  FLOAT SplitWithinRadius = FLOAT(2.0);
+  FLOAT SplitWithinRadius = enzo_rt::HugeRayDist();
   Real DomainWidth[MAX_DIMENSION] = {};
   double rp_unit_denom = 1.0;
   Real level_min_flux[MAX_DEPTH_OF_HIERARCHY] = {};
@@ -1252,6 +1257,8 @@ struct MorayTransportStepCtx {
   // Feature flags and sparse tile accumulator slot layout.
   bool track_ifront = false;
   bool fuv_ray_active = false;
+  bool use_live_dust = false;
+  enzo::dust::CoupledDustDerived dust_derived{};
   double fuv_code_factor = 0.0;
   Real h_mass_frac = Real(0.76);
   int n_acc = 4;
@@ -1491,9 +1498,13 @@ struct MorayTransportPhaseAccess {
     const double len_u3 = len_u * len_u * len_u;
     const double MassUnits = static_cast<double>(DensityUnits) * len_u3;
     const double RT_Units = static_cast<double>(TimeUnits) / len_u3;
+    for (int dim = 0; dim < MAX_DIMENSION; dim++)
+      step.DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     const Real LightSpeed = RadiativeTransferPropagationSpeedFraction * (clight / VelocityUnits);
     const Real c_inv = Real(1.0) / LightSpeed;
-    const Real LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
+    const FLOAT MaxRayLengthCode =
+        enzo_rt::ComputeMaxRayLengthCode(RadiativeTransferRayMaximumLength, step.DomainWidth);
+    const Real LightCrossingTime = static_cast<Real>(MaxRayLengthCode) * (VelocityUnits) /
                                    (clight * RadiativeTransferPropagationSpeedFraction);
     const FLOAT TransportEndTime = RadiativeTransferAdaptiveTimestep
                                        ? (PhotonTime + LightCrossingTime)
@@ -1505,9 +1516,7 @@ struct MorayTransportPhaseAccess {
     const FLOAT SplitWithinRadius =
         (RadiativeTransferSplitPhotonRadius > 0)
             ? RadiativeTransferSplitPhotonRadius * (kpc_cm / LengthUnits)
-            : FLOAT(2.0);
-    for (int dim = 0; dim < MAX_DIMENSION; dim++)
-      step.DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
+            : enzo_rt::HugeRayDist();
 
     step.DensityUnits = DensityUnits;
     step.LengthUnits = LengthUnits;
@@ -1621,6 +1630,10 @@ struct MorayTransportPhaseAccess {
     step.rt_max_t = rt_max_t;
     step.track_ifront = track_ifront;
     step.fuv_ray_active = fuv_ray_active;
+    step.use_live_dust = (fuv_ray_active && enzo::dust::IsCoupledDustEnabled());
+    if (step.use_live_dust) {
+      step.dust_derived = enzo::dust::MakeCoupledDustDerived(enzo::dust::GlobalCoupledDustParams());
+    }
     step.fuv_code_factor = fuv_code_factor;
     step.h_mass_frac = h_mass_frac;
     step.n_acc = n_acc;
@@ -1792,6 +1805,7 @@ struct MorayTransportPhaseAccess {
         int kdissH2INum = -1, kphHMNum = -1, kdissH2IINum = -1;
         int RPresNum1 = -1, RPresNum2 = -1, RPresNum3 = -1;
         int f_met = -1, f_snc = -1, f_fuv = -1, rs_num = -1;
+        int f_dust[6] = {-1, -1, -1, -1, -1, -1};
       };
       RefRTFieldLayout ref_fl;
       if (MultiSpecies >= 1) {
@@ -1819,6 +1833,12 @@ struct MorayTransportPhaseAccess {
             ref_fl.f_met = FindField(Metallicity, g0->FieldType, g0->NumberOfBaryonFields);
             ref_fl.f_snc = FindField(SNColour, g0->FieldType, g0->NumberOfBaryonFields);
             ref_fl.f_fuv = FindField(FUVRate, g0->FieldType, g0->NumberOfBaryonFields);
+            if (step.use_live_dust) {
+              for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+                ref_fl.f_dust[di] =
+                    FindField(CoupledDustBase + di, g0->FieldType, g0->NumberOfBaryonFields);
+              }
+            }
           }
           if (RadiationPressure) {
             g0->IdentifyRadiationPressureFields(ref_fl.RPresNum1, ref_fl.RPresNum2,
@@ -1884,6 +1904,10 @@ struct MorayTransportPhaseAccess {
         ctx.de_field = nullptr;
         ctx.metal = nullptr;
         ctx.sn_colour = nullptr;
+        for (int di = 0; di < 6; ++di) {
+          ctx.dust[di] = nullptr;
+          ctx.f_dust[di] = -1;
+        }
         ctx.temp_h2_shield = nullptr;
         ctx.temp_compton = nullptr;
 #if USE_H2II_LOOKUP
@@ -1933,6 +1957,9 @@ struct MorayTransportPhaseAccess {
               ctx.fuv_rate = t2v.fuv_rate;
               ctx.metal = t2v.metal;
               ctx.sn_colour = t2v.sn_colour;
+              for (int di = 0; di < 6; ++di) {
+                ctx.dust[di] = t2v.dust[di];
+              }
               ctx.ray_segments = t2v.ray_segments;
               ctx.subgrid_marker = t2v.subgrid_marker;
               ctx.valid = true;
@@ -2042,6 +2069,15 @@ struct MorayTransportPhaseAccess {
           ctx.metal = (f_met >= 0) ? g->BaryonField[f_met] : NULL;
           ctx.sn_colour = (f_snc >= 0) ? g->BaryonField[f_snc] : NULL;
           ctx.fuv_rate = (f_fuv >= 0) ? g->BaryonField[f_fuv] : NULL;
+          if (step.use_live_dust) {
+            for (int di = 0; di < enzo::chem::kNumCoupledDustSpecies; ++di) {
+              const int f_d =
+                  use_ref ? ref_fl.f_dust[di]
+                          : FindField(CoupledDustBase + di, g->FieldType, g->NumberOfBaryonFields);
+              ctx.f_dust[di] = (f_d >= 0) ? static_cast<std::int16_t>(f_d) : -1;
+              ctx.dust[di] = (f_d >= 0) ? g->BaryonField[f_d] : NULL;
+            }
+          }
         }
 
         if (RadiationPressure) {
@@ -2090,8 +2126,8 @@ struct MorayTransportPhaseAccess {
       // or local/replica grids only on CPU.
       std::atomic<int> ctx_err(0);
       if (need_all_geom) {
-        [[maybe_unused]] const int tail_n = total_grids - stable_end;
 #ifdef _OPENMP
+        const int tail_n = total_grids - stable_end;
 #pragma omp parallel for if (rt_max_t > 1 && tail_n >= 32) schedule(static)
 #endif
         for (int fid = stable_end; fid < total_grids; fid++) {
@@ -2364,6 +2400,13 @@ struct MorayTransportPhaseAccess {
     }
     prm.rp_unit_denom = rp_unit_denom;
     prm.fuv_code_factor = fuv_code_factor;
+    prm.use_live_dust = step.use_live_dust ? 1 : 0;
+    prm.dust_area[0] = step.dust_derived.area_c_s;
+    prm.dust_area[1] = step.dust_derived.area_c_l;
+    prm.dust_area[2] = step.dust_derived.area_mg_s;
+    prm.dust_area[3] = step.dust_derived.area_mg_l;
+    prm.dust_area[4] = step.dust_derived.area_fe_s;
+    prm.dust_area[5] = step.dust_derived.area_fe_l;
     prm.h_mass_frac = h_mass_frac;
     prm.RadiationPressureScale = RadiationPressureScale;
     prm.RadiativeTransferPhotonMergeRadius = RadiativeTransferPhotonMergeRadius;
@@ -2917,6 +2960,9 @@ struct MorayTransportPhaseAccess {
       dc.f_metal = ctx.f_metal;
       dc.f_sn_colour = ctx.f_sn_colour;
       dc.f_fuv_rate = ctx.f_fuv_rate;
+      for (int di = 0; di < 6; ++di) {
+        dc.f_dust[di] = ctx.f_dust[di];
+      }
     };
 
     int stable_end_cached = 0;
@@ -3675,6 +3721,7 @@ struct MorayTransportPhaseAccess {
               const PhotonSoAView new_v = grown.d_view;
               const std::uint32_t live = static_cast<std::uint32_t>(gpu_paused_cnt);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+              enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) firstprivate(old_cv, new_v, live)
 #endif
               for (std::uint32_t i = 0; i < live; ++i) {
@@ -3841,9 +3888,9 @@ struct MorayTransportPhaseAccess {
 #if defined(ENZO_GPU_GRAPHS)
                   enzo::graph::sync_active_backend_if_dirty();
 #endif
-                  const std::size_t grow_cap =
-                      std::max<std::size_t>(static_cast<std::size_t>(accum_rem_cnt) + n_active,
-                                            std::max<std::size_t>(d_remote_q.capacity * 2u, 262144u));
+                  const std::size_t grow_cap = std::max<std::size_t>(
+                      static_cast<std::size_t>(accum_rem_cnt) + n_active,
+                      std::max<std::size_t>(d_remote_q.capacity * 2u, 262144u));
                   d_remote_q.grow_and_repack_full_capacity(grow_cap,
                                                            static_cast<std::size_t>(accum_rem_cnt));
                   accum_rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
@@ -3929,9 +3976,11 @@ struct MorayTransportPhaseAccess {
                 // regrid/hist/frontier/hash/compact loop inside the WHILE graph so all
                 // frontier merges execute with zero host sync round-trips!
 #if !defined(BITWISE_IDENTICALITY)
+                const auto *gbe = enzo::graph::active_backend();
                 if (NumberOfProcessors == 1 && RadiativeTransferSourceClustering && sra &&
                     ss_count > 0 && d_ss_hist != nullptr && prm.ss_table.ParentID != nullptr &&
-                    prm.ss_table.Valid != nullptr && gbe->supports_conditional_nodes()) {
+                    prm.ss_table.Valid != nullptr && gbe != nullptr &&
+                    gbe->supports_conditional_nodes()) {
                   enzo::rt::InGraphMergeWorkspaceView ig_ws{};
                   if (enzo::rt::PrepareInGraphSuperSourceMergeWorkspace(accum_pau_cap, ss_count,
                                                                         ig_ws)) {
@@ -3946,6 +3995,9 @@ struct MorayTransportPhaseAccess {
                     gcfg.d_sum_photons = ig_ws.d_sum_photons;
                     gcfg.d_sum_w_edti = ig_ws.d_sum_w_edti;
                     gcfg.d_sum_w_col = ig_ws.d_sum_w_col;
+                    gcfg.d_sum_w_rad = ig_ws.d_sum_w_rad;
+                    gcfg.d_sum_w_ct = ig_ws.d_sum_w_ct;
+                    gcfg.d_sum_w_et = ig_ws.d_sum_w_et;
                     gcfg.d_merge_counts = ig_ws.d_counts;
                     mst.in_graph_merge_enabled = 1;
                     mst.max_hops = 1024;
@@ -4179,7 +4231,9 @@ struct MorayTransportPhaseAccess {
       if (use_gpu_ipc_rt) {
 #if defined(ENZO_GPU_GRAPHS)
         if (!outgoing_remote.empty()) {
-          ENZO_FAIL("ExecuteMorayGpuWavefrontTransport: unexpected host outgoing_remote in GPU IPC mode.\n");
+          ENZO_FAIL(
+              "ExecuteMorayGpuWavefrontTransport: unexpected host outgoing_remote in GPU IPC "
+              "mode.\n");
         }
         g_queue_a.clear();
         const int peer_r = 1 - MyProcessorNumber;
@@ -4199,20 +4253,19 @@ struct MorayTransportPhaseAccess {
           auto &mgraph = enzo::graph::global_moray_wavefront_graph();
           auto *gbe = enzo::graph::active_backend();
           const enzo_rt::DevicePhotonQueue::FieldLayout send_l =
-              (ipc_rem_cnt > 0) ? enzo_rt::DevicePhotonQueue::ComputeLayout(
-                                      static_cast<std::size_t>(ipc_rem_cnt))
-                                : enzo_rt::DevicePhotonQueue::FieldLayout{};
+              (ipc_rem_cnt > 0)
+                  ? enzo_rt::DevicePhotonQueue::ComputeLayout(static_cast<std::size_t>(ipc_rem_cnt))
+                  : enzo_rt::DevicePhotonQueue::FieldLayout{};
           const enzo_rt::DevicePhotonQueue::FieldLayout recv_l =
               (peer_rem_cnt > 0) ? enzo_rt::DevicePhotonQueue::ComputeLayout(
                                        static_cast<std::size_t>(peer_rem_cnt))
                                  : enzo_rt::DevicePhotonQueue::FieldLayout{};
-          void *d_send_buf = (send_l.total_bytes > 0) ? s_moray_q.ensure_ipc_send(send_l.total_bytes)
-                                                      : nullptr;
-          void *d_recv_buf = (recv_l.total_bytes > 0) ? s_moray_q.ensure_ipc_recv(recv_l.total_bytes)
-                                                      : nullptr;
+          void *d_send_buf =
+              (send_l.total_bytes > 0) ? s_moray_q.ensure_ipc_send(send_l.total_bytes) : nullptr;
+          void *d_recv_buf =
+              (recv_l.total_bytes > 0) ? s_moray_q.ensure_ipc_recv(recv_l.total_bytes) : nullptr;
           if (ipc_rem_cnt > 0) {
-            const PhotonSoAView dst_v =
-                enzo_rt::DevicePhotonQueue::BindView(d_send_buf, send_l);
+            const PhotonSoAView dst_v = enzo_rt::DevicePhotonQueue::BindView(d_send_buf, send_l);
             if (!mgraph.try_copy_slots(dst_v, 0, enzo_rt::make_const_view(d_remote_q.d_view),
                                        ipc_rem_cnt, /*do_sync=*/false)) {
               ENZO_FAIL("Moray GPU IPC: try_copy_slots failed for outgoing remote rays.\n");
@@ -4654,6 +4707,8 @@ struct MorayTransportPhaseAccess {
     const Real *DomainWidth = step.DomainWidth;
     const double rp_unit_denom = step.rp_unit_denom;
     const bool track_ifront = step.track_ifront;
+    const bool use_live_dust = step.use_live_dust;
+    const enzo::dust::CoupledDustDerived dust_derived = step.dust_derived;
     const double fuv_code_factor = step.fuv_code_factor;
     const Real h_mass_frac = step.h_mass_frac;
     const int tile_stride = step.tile_stride;
@@ -4807,23 +4862,20 @@ struct MorayTransportPhaseAccess {
                       phys_cache.MinTauIfront =
                           (ms_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kMinTauIfront / ms_cm2)
                                          : Real(1.0e30);
-                      phys_cache.tau_delete =
-                          (ms_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kTauDeletePhoton / ms_cm2)
-                                         : Real(1.0e30);
+                      phys_cache.tau_delete = enzo_rt::ComputeTauDeleteColumn(type, ms_cm2, false);
                     } else if (type == FUVPEHEATING) {
                       phys_cache.MinTauIfront = Real(1.0e30);
-                      phys_cache.tau_delete = Real(2.0) * enzo_rt::kTauDeletePhoton;
+                      phys_cache.tau_delete = enzo_rt::ComputeTauDeleteColumn(type, 0.0, false);
                     } else {
+                      const double sig_cm2 =
+                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
+                              ? static_cast<double>(phys_cache.sigma[type] / LengthUnits)
+                              : 0.0;
                       phys_cache.MinTauIfront =
-                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                              ? static_cast<Real>(enzo_rt::kMinTauIfront /
-                                                  (phys_cache.sigma[type] / LengthUnits))
-                              : Real(1.0e30);
-                      phys_cache.tau_delete =
-                          (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
-                              ? static_cast<Real>(enzo_rt::kTauDeletePhoton /
-                                                  (phys_cache.sigma[type] / LengthUnits))
-                              : Real(1.0e30);
+                          (sig_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kMinTauIfront / sig_cm2)
+                                          : Real(1.0e30);
+                      phys_cache.tau_delete = enzo_rt::ComputeTauDeleteColumn(
+                          type, sig_cm2, RadiativeTransferUseH2Shielding != FALSE);
                     }
                     // Compute emission_dt_inv, excess-energy factors, and background flux floor.
                     phys_cache.emission_dt_inv = FLOAT(1.0) / cur_ray.EmissionTimeInterval;
@@ -5035,7 +5087,9 @@ struct MorayTransportPhaseAccess {
                     const Real rp_v1_r = static_cast<Real>(rp_v1);
                     const Real rp_v2_r = static_cast<Real>(rp_v2);
                     const Real stop_flux_k = enzo::max(
-                        static_cast<Real>(ctx.MinimumPhotonFlux * (ctx.Area_inv * rd.omega)),
+                        enzo_rt::UsesMinimumPhotonFluxFloor(type)
+                            ? static_cast<Real>(ctx.MinimumPhotonFlux * (ctx.Area_inv * rd.omega))
+                            : Real(0.0),
                         bg_flux_k);
 
                     const int gs0 = ctx.GridStartIndex[0];
@@ -5160,6 +5214,7 @@ struct MorayTransportPhaseAccess {
 
                       // Attenuate HI/HeI/HeII ionizing rays; stop early past kTauThickLimit.
                       FLOAT dP = FLOAT(0.0);
+                      bool lw_shield_dead = false;
                       if (type == iHI || type == iHeI || type == iHeII) {
                         if (use_buf) {
                           // Single-cache-line AoS fast path (0 atomics, hoisted scales, unrolled).
@@ -5275,6 +5330,9 @@ struct MorayTransportPhaseAccess {
                             dP_raw = h2_thin ? FLOAT(0.0)
                                              : (cur_ray.Photons * (Real(1.0) - shield2 / shield1));
                             dP = dP_raw;
+                            if (!h2_thin && shield2 < enzo_rt::kMinH2ShieldDelete) {
+                              lw_shield_dead = true;
+                            }
                             const Real dkdiss = enzo::max<Real>(
                                 static_cast<Real>(slice_factor2 * cur_ray.Photons * dissrate),
                                 tiny_number);
@@ -5317,7 +5375,9 @@ struct MorayTransportPhaseAccess {
                             static_cast<std::int32_t>(index), MultiSpecies,
                             static_cast<double>(h_mass_frac), static_cast<double>(DensityUnits),
                             static_cast<double>(LengthUnits), ddr, ctx.Volume_inv, factor1,
-                            cur_ray.Photons, cur_ray.Energy, fuv_code_factor);
+                            cur_ray.Photons, cur_ray.Energy, fuv_code_factor, ctx.dust[0],
+                            ctx.dust[1], ctx.dust[2], ctx.dust[3], ctx.dust[4], ctx.dust[5],
+                            use_live_dust, &dust_derived);
                         dP = fuv_dep.dP;
                         if (ctx.fuv_rate != NULL) {
                           AddTileOrField(tile_base, tile_stride_u, fuv_slot, ctx.fuv_rate, act_idx,
@@ -5338,6 +5398,8 @@ struct MorayTransportPhaseAccess {
                           AddScalarField(ctx.kphHM, index, dkph_hm, (nthr == 1));
                           AddTileOrField(tile_base, tile_stride_u, 3, ctx.gamma, act_idx, index,
                                          dgamma_ir, use_buf, no_atomic);
+                          cur_ray.ColumnDensity +=
+                              static_cast<Real>(thisDensity * ddr * LengthUnits);
 
                           AccumulateH2IIDissociation(
                               ctx, cur_ray, index, ddr, ConvertToProperNumberDensity, sigma[H2II],
@@ -5500,7 +5562,7 @@ struct MorayTransportPhaseAccess {
                       }
 
                       if (cur_ray.Photons < stop_flux_k * static_cast<Real>(s_face * s_face) ||
-                          cur_ray.ColumnDensity > tau_delete) {
+                          cur_ray.ColumnDensity > tau_delete || lw_shield_dead) {
                         ray_alive = false;
                         break;
                       }

@@ -97,6 +97,9 @@ class FlatMergeHashTable {
   std::vector<double> sum_photons_;
   std::vector<double> sum_w_edti_;
   std::vector<double> sum_w_col_;
+  std::vector<double> sum_w_rad_;
+  std::vector<double> sum_w_ct_;
+  std::vector<double> sum_w_et_;
 };
 
 // Pre-combines outbound remote paused rays (`PausedPhoton != FALSE`) sharing
@@ -127,8 +130,7 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
 bool TryMergeFrontierPausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q,
                                          std::int32_t &n_paused_io,
                                          enzo_rt::DevicePhotonQueue &d_active_out_q,
-                                         std::int32_t active_out_offset,
-                                         std::int32_t &n_active_out,
+                                         std::int32_t active_out_offset, std::int32_t &n_active_out,
                                          const enzo_rt::SuperSourceDeviceView &d_ss_view,
                                          std::int32_t *d_ss_hist, int &out_merged);
 
@@ -141,6 +143,9 @@ struct InGraphMergeWorkspaceView {
   double *d_sum_photons = nullptr;
   double *d_sum_w_edti = nullptr;
   double *d_sum_w_col = nullptr;
+  double *d_sum_w_rad = nullptr;
+  double *d_sum_w_ct = nullptr;
+  double *d_sum_w_et = nullptr;
   std::int32_t *d_counts = nullptr;
   std::uint8_t *d_ready_mask = nullptr;
   PhotonSoAView unready_view{};

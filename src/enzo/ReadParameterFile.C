@@ -28,6 +28,7 @@
 #include "EnzoParamIO.h"
 #include "graph/GpuGraphBackend.h"
 #include "EnzoChemicalRegistry.h"
+#include "cooling/CoupledDust.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
 #include "typedefs.h"
@@ -869,6 +870,12 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "CIECooling", CIECooling);
   ret += enzo::read_param(line, "H2OpticalDepthApproximation", H2OpticalDepthApproximation);
   ret += enzo::read_param(line, "H2ChemistryTimestepLimiter", H2ChemistryTimestepLimiter);
+  ret += enzo::read_param(line, "ChemistrySolver", ChemistrySolver);
+  ret += enzo::read_param(line, "ChemistryRosenbrockSwitchIters", ChemistryRosenbrockSwitchIters);
+  ret += enzo::read_param(line, "ChemistryRosenbrockMaxSubcycles", ChemistryRosenbrockMaxSubcycles);
+  ret += enzo::read_param(line, "ChemistryRosenbrockRTol", ChemistryRosenbrockRTol);
+  ret += enzo::read_param(line, "ChemistryRosenbrockATol", ChemistryRosenbrockATol);
+  ret += enzo::read_param(line, "ChemistryStrangSplit", ChemistryStrangSplit);
   ret += enzo::read_param(line, "ThreeBodyRate", ThreeBodyRate);
   ret += enzo::read_param(line, "H2FormationOnDust", H2FormationOnDust);
   if (enzo::read_param_str(line, "CloudyCoolingGridFile", dummy, MAX_LINE_LENGTH) == 1) {
@@ -944,6 +951,7 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   // Metal/chemistry registry extensions, Spitzer thermal conduction, and c-limit timestep.
   ret += enzo::read_param(line, "MultiMetals", MultiMetals);
   ret += enzo::chem::ReadChemicalRegistryParam(line);
+  ret += enzo::dust::ReadCoupledDustParam(line);
   ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
   ret += enzo::read_param(line, "AnisotropicConduction", AnisotropicConduction);
   ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction",
@@ -2196,7 +2204,38 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
   }
   rewind(fptr);
 
+  if (ChemistrySolver < 0 || ChemistrySolver > 2) {
+    ENZO_VFAIL("ChemistrySolver must be 0, 1, or 2; got {}.\n", ChemistrySolver);
+  }
+  if (ChemistryRosenbrockSwitchIters < 1) {
+    ENZO_VFAIL("ChemistryRosenbrockSwitchIters must be >= 1; got {}.\n",
+               ChemistryRosenbrockSwitchIters);
+  }
+  if (ChemistryRosenbrockMaxSubcycles < 1) {
+    ENZO_VFAIL("ChemistryRosenbrockMaxSubcycles must be >= 1; got {}.\n",
+               ChemistryRosenbrockMaxSubcycles);
+  }
+  if (!(ChemistryRosenbrockRTol > Real(0.0) && ChemistryRosenbrockRTol < Real(1.0))) {
+    ENZO_VFAIL("ChemistryRosenbrockRTol must be in (0, 1); got {}.\n", ChemistryRosenbrockRTol);
+  }
+  if (!(ChemistryRosenbrockATol > Real(0.0))) {
+    ENZO_VFAIL("ChemistryRosenbrockATol must be > 0; got {}.\n", ChemistryRosenbrockATol);
+  }
+  if (ChemistrySolver > 0 && use_grackle != FALSE && MyProcessorNumber == ROOT_PROCESSOR) {
+    enzo::print(stderr,
+                "WARNING: ChemistrySolver = {} applies to Enzo's native chemistry solver "
+                "and is ignored when use_grackle = 1.\n",
+                ChemistrySolver);
+  }
+
   if (use_grackle == FALSE) {
+    if (ChemistrySolver > 0 && MetalCooling == CEN_METAL_COOLING &&
+        MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr,
+                  "WARNING: ChemistrySolver = {} is not supported with MetalCooling = 2 "
+                  "(Cen); falling back to legacy Fortran solver.\n",
+                  ChemistrySolver);
+    }
     /* If Grackle is not being used, handle other possible cooling / chemistry settings */
     if (GadgetEquilibriumCooling == TRUE) {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -2217,6 +2256,9 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
     if (H2ChemistryTimestepLimiter != 0 && H2ChemistryTimestepLimiter != 1) {
       ENZO_VFAIL("H2ChemistryTimestepLimiter must be 0 or 1; got {}.\n",
                  H2ChemistryTimestepLimiter);
+    }
+    if (ChemistryStrangSplit != 0 && ChemistryStrangSplit != 1) {
+      ENZO_VFAIL("ChemistryStrangSplit must be 0 or 1; got {}.\n", ChemistryStrangSplit);
     }
 
     /* If set, initialize the RadiativeCooling and RateEquations data. */
@@ -2287,6 +2329,7 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
   }
 
   enzo::star::FinalizePopIIINSMParams();
+  enzo::dust::FinalizeCoupledDustConfig(enzo::chem::GlobalConfig());
   enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals);
   enzo::star::FinalizeIndividualStarParams();
 

@@ -397,6 +397,7 @@ struct DepActiveSrcEntry {
 
 struct DepPartLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int start_grid = 0;
@@ -436,6 +437,9 @@ static bool g_dep_part_evictor_registered = false;
 void evict_dep_part_vram_cache_from_level(int min_level) noexcept {
   for (int si = 0; si < kDepPartCacheSlots; ++si) {
     DepPartLevelCache &c = g_dep_part_cache[si];
+    if (c.in_use) {
+      continue;
+    }
     if (c.level >= min_level || c.level < 0) {
       if (c.d_zero_slab != nullptr) {
         enzo::device_pool::free_device_slab(c.d_zero_slab, c.zero_slab_bytes);
@@ -794,8 +798,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   const int n_targets = EndGrid - StartGrid;
 
   int single_owner = -1;
-  if (NumberOfProcessors > 1 && n_targets > 0 && n_targets <= 256 &&
-      Grids[StartGrid] != nullptr && Grids[StartGrid]->GridData != nullptr) {
+  if (NumberOfProcessors > 1 && n_targets > 0 && n_targets <= 256 && Grids[StartGrid] != nullptr &&
+      Grids[StartGrid]->GridData != nullptr) {
     const int cand = Grids[StartGrid]->GridData->ReturnProcessorNumber();
     if (cand >= 0 && cand < NumberOfProcessors) {
       bool all_same = true;
@@ -836,9 +840,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
 
   auto &store_fast = RankParticleStore::instance();
   const bool use_gpu_fast = enzo::target::gpu_active();
-  const bool can_cache =
-      ((NumberOfProcessors == 1 || single_owner == MyProcessorNumber) && use_gpu_fast &&
-       store_fast.is_initialized() && n_targets > 0);
+  const bool can_cache = ((NumberOfProcessors == 1 || single_owner == MyProcessorNumber) &&
+                          use_gpu_fast && store_fast.is_initialized() && n_targets > 0);
   const int cache_dev = use_gpu_fast ? enzo::target::target_device() : -1;
   const std::uint64_t cur_hier_epoch = GetHierarchySiblingEpoch();
   const std::uint64_t cur_layout_epoch = store_fast.grid_topology_epoch();
@@ -899,6 +902,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
         }
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin dep_part_pin(c.in_use);
         c.last_use = ++g_dep_part_lru;
         for (int i = 0; i < n_targets; ++i) {
           Grids[StartGrid + i]->GridData->RequireOnDevice(
@@ -1377,6 +1381,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
        store.grid_topology_epoch() == cur_layout_epoch);
   if (store_in_cache) {
     DepPartLevelCache &c = g_dep_part_cache[cache_slot];
+    enzo::device_pool::ScopedCacheSlotPin dep_part_pin(c.in_use);
     if (c.d_zero_slab != nullptr) {
       enzo::device_pool::free_device_slab(c.d_zero_slab, c.zero_slab_bytes);
       c.d_zero_slab = nullptr;

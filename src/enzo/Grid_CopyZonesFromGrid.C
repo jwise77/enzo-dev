@@ -43,6 +43,7 @@
 #include "EnzoGravXrank.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "MhdCtDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
@@ -1556,7 +1557,14 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
   if (!isShearing) {
     const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod)) &&
+    const bool mhd_ct_gpu_res =
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
+    if (enzo::target::gpu_active() &&
+        (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod) ||
+         (OtherGrid->ProcessorNumber == MyProcessorNumber && mhd_ct_gpu_res)) &&
         (OtherGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL)) {
       const auto xfer_grp = accel_mode ? enzo::target::FieldGroupIndex::kAccel
                                        : enzo::target::FieldGroupIndex::kBaryons;
@@ -1797,34 +1805,74 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
         MHDOtherDim[field][dim] = OtherDim[dim] + ((field == dim) ? 1 : 0);
       }
 
-    if (enzo::target::gpu_active()) {
-      if (OtherGrid->ProcessorNumber == MyProcessorNumber) {
-        OtherGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    bool copied_mhd_gpu = false;
+    const bool mhd_ct_copy_gpu_res =
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
+    if (enzo::target::gpu_active() && OtherGrid->ProcessorNumber == MyProcessorNumber &&
+        mhd_ct_copy_gpu_res) {
+      OtherGrid->EnsureMHDSlabAdopted();
+      this->EnsureMHDSlabAdopted();
+      OtherGrid->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+      this->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      const Real *d_src_mhd = OtherGrid->GetDeviceMHDSlab();
+      Real *d_dst_mhd = this->GetDeviceMHDSlab();
+      if (d_src_mhd != nullptr && d_dst_mhd != nullptr) {
+        enzo::mhd_ct::CopyMagDesc c{};
+        c.src_mhd = d_src_mhd;
+        c.dst_mhd = d_dst_mhd;
+        int ntot = 0;
+        for (int f = 0; f < 3; ++f) {
+          c.soff[f] = OtherGrid->GetMHDFieldOffset(f);
+          c.doff[f] = this->GetMHDFieldOffset(f);
+          c.n[f] = MHDDim[f][0] * MHDDim[f][1] * MHDDim[f][2];
+          c.md0[f] = MHDDim[f][0];
+          c.md1[f] = MHDDim[f][1];
+          c.dd0[f] = MagneticDims[f][0];
+          c.dd1[f] = MagneticDims[f][1];
+          c.sd0[f] = MHDOtherDim[f][0];
+          c.sd1[f] = MHDOtherDim[f][1];
+          c.st[f] = Start[f];
+          c.so[f] = StartOther[f];
+          ntot += c.n[f];
+        }
+        c.ntot = ntot;
+        enzo::mhd_ct::launch_copy_magnetic_field(c, /*run_on_gpu=*/true);
+        copied_mhd_gpu = true;
       }
-      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
     }
 
-    for (field = 0; field < 3; field++) {
-      if (MagneticField[field] == NULL)
-        ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
+    if (!copied_mhd_gpu) {
+      if (enzo::target::gpu_active()) {
+        if (OtherGrid->ProcessorNumber == MyProcessorNumber) {
+          OtherGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      }
 
-      for (k = 0; k < MHDDim[field][2]; k++)
-        for (j = 0; j < MHDDim[field][1]; j++)
-          for (i = 0; i < MHDDim[field][0]; i++) {
-            thisindex = ((i + Start[0] + MHDShift[field][0]) +
-                         (j + Start[1] + MHDShift[field][1]) * MagneticDims[field][0] +
-                         (k + Start[2] + MHDShift[field][2]) * MagneticDims[field][1] *
-                             MagneticDims[field][0]);
+      for (field = 0; field < 3; field++) {
+        if (MagneticField[field] == NULL)
+          ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
 
-            otherindex = ((i + StartOther[0] + MHDShift[field][0]) +
-                          (j + StartOther[1] + MHDShift[field][1]) * (MHDOtherDim[field][0]) +
-                          (k + StartOther[2] + MHDShift[field][2]) *
-                              (MHDOtherDim[field][0] * MHDOtherDim[field][1]));
+        for (k = 0; k < MHDDim[field][2]; k++)
+          for (j = 0; j < MHDDim[field][1]; j++)
+            for (i = 0; i < MHDDim[field][0]; i++) {
+              thisindex = ((i + Start[0] + MHDShift[field][0]) +
+                           (j + Start[1] + MHDShift[field][1]) * MagneticDims[field][0] +
+                           (k + Start[2] + MHDShift[field][2]) * MagneticDims[field][1] *
+                               MagneticDims[field][0]);
 
-            //MagneticField[field][thisindex] = ((dccCounter < 0 )? 0 : OtherGrid->MagneticField[field][otherindex]);
-            MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
-          }  //i
-    }  //field
+              otherindex = ((i + StartOther[0] + MHDShift[field][0]) +
+                            (j + StartOther[1] + MHDShift[field][1]) * (MHDOtherDim[field][0]) +
+                            (k + StartOther[2] + MHDShift[field][2]) *
+                                (MHDOtherDim[field][0] * MHDOtherDim[field][1]));
+
+              MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
+            }  //i
+      }  //field
+    }
 
     /* Clean up if we have transfered data. */
   }  //UseMHDCT

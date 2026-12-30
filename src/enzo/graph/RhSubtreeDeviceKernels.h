@@ -61,6 +61,7 @@ struct GpuSubtreeParams {
   int half_max_dir = 1024;
   int max_subgrid_size = 2000;
   int num_procs = 1;
+  int enforce_max_size = 0;
   int min_subgrid_edge = 4;
 };
 
@@ -232,7 +233,7 @@ ENZO_HD inline int shrink_and_check_acceptable(NodeT &u, const int *sig_ptr[3],
   if (static_cast<Real>(size) <= prm.min_edge_cubed) {
     return 1;
   }
-  if (size > prm.max_subgrid_size && prm.num_procs > 1) {
+  if (size > prm.max_subgrid_size && prm.enforce_max_size != 0) {
     return 0;
   }
   return (efficiency > prm.min_efficiency) ? 1 : 0;

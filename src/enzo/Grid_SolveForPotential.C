@@ -28,6 +28,9 @@
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "PotentialBatchTypes.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/GpuGraphBackend.h"
@@ -386,6 +389,7 @@ struct LevelRhsSlabCache {
   void *d_slab = nullptr;
   std::size_t bytes = 0;
   int dev = -1;
+  bool in_use = false;
 };
 
 LevelRhsSlabCache g_level_rhs_cache[MAX_DEPTH_OF_HIERARCHY];
@@ -394,6 +398,9 @@ bool g_level_rhs_evictor_registered = false;
 void evict_level_rhs_slab_cache_from_level(int min_level) noexcept {
   const int start_l = std::max(0, min_level);
   for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (g_level_rhs_cache[l].in_use) {
+      continue;
+    }
     if (g_level_rhs_cache[l].d_slab != nullptr) {
       enzo::device_pool::free_device_slab(g_level_rhs_cache[l].d_slab, g_level_rhs_cache[l].bytes);
       g_level_rhs_cache[l].d_slab = nullptr;
@@ -497,6 +504,17 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
     if (nb == 0)
       return SUCCESS;
 
+    // Ensure all grid kGravMass and kPotential slabs are resident BEFORE acquiring
+    // or pinning g_level_rhs_cache[level].d_slab so VRAM-pressure eviction inside
+    // RequireOnDevice cannot invalidate or alias the active RHS device slab.
+    for (int b = 0; b < nb; ++b) {
+      grid *cur = active_grids[static_cast<std::size_t>(b)];
+      const int sz = sizes[static_cast<std::size_t>(b)];
+      cur->EnsurePotentialSlab(sz, false);
+      cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+      cur->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+    }
+
     const bool use_persistent = (enzo::grav::QueryPersistentMultigridTeams() > 0);
     const std::size_t rhs_data_bytes = enzo::target::align_up_bytes(total_rhs_elems * sizeof(Real));
     const std::size_t slot_raw_bytes =
@@ -510,11 +528,16 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
         (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
          total_slab_bytes <= rhs_cache_budget);
     std::uint8_t *d_slab_raw = nullptr;
+    enzo::device_pool::ScopedCacheSlotPin rhs_cache_pin;
     if (use_cached_rhs_slab) {
       ensure_level_rhs_evictor_registered();
       const int dev = enzo::target::target_device();
       LevelRhsSlabCache &rc = g_level_rhs_cache[level];
+      rhs_cache_pin.pin(rc.in_use);
       if (rc.d_slab != nullptr && (rc.bytes != total_slab_bytes || rc.dev != dev)) {
+#if defined(ENZO_GPU_GRAPHS)
+        enzo::graph::sync_active_backend_if_dirty();
+#endif
         enzo::device_pool::free_device_slab(rc.d_slab, rc.bytes);
         rc.d_slab = nullptr;
         rc.bytes = 0;
@@ -543,15 +566,12 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
     std::size_t off = 0;
     int max_sz = 0;
 
-    // Ensure device slabs and populate per-grid RHS/solution pointers and descriptors.
+    // Populate per-grid RHS/solution pointers and descriptors.
     for (int b = 0; b < nb; ++b) {
       grid *cur = active_grids[static_cast<std::size_t>(b)];
       const int sz = sizes[static_cast<std::size_t>(b)];
       if (sz > max_sz)
         max_sz = sz;
-      cur->EnsurePotentialSlab(sz, false);
-      cur->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
-      cur->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
       Real *d_rhs = d_rhs_all + off;
       scale_slots[static_cast<std::size_t>(b)] = {cur->GetDeviceGravitatingMassField(), d_rhs,
                                                   constants[static_cast<std::size_t>(b)], sz};
@@ -797,9 +817,8 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
     const std::size_t rhs_data_bytes = enzo::target::align_up_bytes(total_rhs_elems * sizeof(Real));
     const std::size_t rhs_cache_budget =
         enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(1024) * 1024u * 1024u);
-    const bool use_cached_rhs_slab =
-        (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
-         rhs_data_bytes <= rhs_cache_budget);
+    const bool use_cached_rhs_slab = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY &&
+                                      rhs_cache_budget > 0u && rhs_data_bytes <= rhs_cache_budget);
     std::uint8_t *d_slab_raw = nullptr;
     if (use_cached_rhs_slab) {
       ensure_level_rhs_evictor_registered();

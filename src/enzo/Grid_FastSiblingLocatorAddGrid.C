@@ -150,13 +150,12 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   // levels so small-grid levels (e.g., 5-720 grids on L6-L12) avoid allocating,
   // zeroing, and prefix-summing a 1 MiB 64^3 table hundreds of times per cycle.
   if (Mesh->HeadOfChain == NULL && Mesh->ChainOffsets == NULL && Mesh->Rank == 3) {
-    const int dim_cap = (NumberOfGrids <= 128)
-                            ? 4
-                            : ((NumberOfGrids <= 1024)
-                                   ? 8
-                                   : ((NumberOfGrids <= 4096)
-                                          ? 16
-                                          : ((NumberOfGrids <= 16384) ? 32 : 128)));
+    const int dim_cap =
+        (NumberOfGrids <= 128)
+            ? 4
+            : ((NumberOfGrids <= 1024)
+                   ? 8
+                   : ((NumberOfGrids <= 4096) ? 16 : ((NumberOfGrids <= 16384) ? 32 : 128)));
     int new_size = 1;
     for (int d = 0; d < 3; ++d) {
       if (Mesh->Dimension[d] > dim_cap) {

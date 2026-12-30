@@ -212,6 +212,9 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
       enzo::device_pool::memcpy_d2d(d_umk_mut, d_morton_local,
                                     static_cast<std::size_t>(prm.n_old) * sizeof(std::uint32_t));
     }
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int nr_in = prm.n_recv;
     const int n_old_in = prm.n_old;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
@@ -1890,6 +1893,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
         }
       }
       enzo::device_pool::memcpy_d2d(ch.pos[d] + sb, d_tmp, n_new_sz * sizeof(Coord));
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
     }
     {
       auto *d_tmp = static_cast<Real *>(d_tmp_raw);
@@ -1905,6 +1911,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
         }
       }
       enzo::device_pool::memcpy_d2d(ch.vel[d] + sb, d_tmp, n_new_sz * sizeof(Real));
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
     }
   }
   // Permute mass (with level-crossing scaling), particle ID, type, and auxiliary attributes.
@@ -1922,6 +1931,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.mass + sb, d_tmp, n_new_sz * sizeof(Real));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
   {
     auto *d_tmp = static_cast<PINT *>(d_tmp_raw);
@@ -1937,6 +1949,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.id + sb, d_tmp, n_new_sz * sizeof(PINT));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
   // Permute particle type and optional per-particle floating-point attribute channels.
   {
@@ -1953,6 +1968,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.type + sb, d_tmp, n_new_sz * sizeof(int));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
   for (int a = 0; a < nattr; ++a) {
     auto *d_tmp = static_cast<Real *>(d_tmp_raw);
@@ -1968,6 +1986,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
       }
     }
     enzo::device_pool::memcpy_d2d(ch.attr[a] + sb, d_tmp, n_new_sz * sizeof(Real));
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
 }
 

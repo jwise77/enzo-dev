@@ -422,10 +422,10 @@ struct CrossRankSubBoxExchange {
     recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv, /*on_dev=*/true, all_ipc_recv);
   }
 
-  void post_mpi_async(int tag, std::vector<MPI_Request> &requests,
-                      const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr,
-                      enzo::target::FieldGroupIndex send_group =
-                          enzo::target::FieldGroupIndex::kGravMass) {
+  void post_mpi_async(
+      int tag, std::vector<MPI_Request> &requests,
+      const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr,
+      enzo::target::FieldGroupIndex send_group = enzo::target::FieldGroupIndex::kGravMass) {
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
     if (use_gpu_ipc) {
       gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, tag, MPI_COMM_WORLD);
@@ -870,6 +870,7 @@ void launch_pot_prolong_kernel(const std::vector<PotProlongDesc> &descs,
 // 32-slot LRU persistent VRAM epoch caches for single-rank GMF1, GMF2b, and COMF stages.
 struct Pgm1LevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int ng = 0;
@@ -894,6 +895,7 @@ struct Pgm1LevelCache {
 
 struct Pgm2bLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int ng = 0;
@@ -917,6 +919,7 @@ struct Pgm2bLevelCache {
 
 struct ComfLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int ng = 0;
@@ -939,6 +942,7 @@ struct ComfLevelCache {
 
 struct Pgm2aLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int gen_lvl = -1;
@@ -995,7 +999,8 @@ void ensure_pdf_cache_evictor_registered() {
     g_pdf_evictor_registered = true;
     auto evict_from = [](int min_level) noexcept {
       for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
-        if (g_pgm1_cache[si].level >= min_level || g_pgm1_cache[si].level < 0) {
+        if (!g_pgm1_cache[si].in_use &&
+            (g_pgm1_cache[si].level >= min_level || g_pgm1_cache[si].level < 0)) {
           if (g_pgm1_cache[si].d_slab != nullptr) {
             enzo::device_pool::free_device_slab(g_pgm1_cache[si].d_slab,
                                                 g_pgm1_cache[si].slab_bytes);
@@ -1004,8 +1009,9 @@ void ensure_pdf_cache_evictor_registered() {
           }
           g_pgm1_cache[si].valid = false;
         }
-        if (g_pgm2a_cache[si].gen_lvl >= min_level || g_pgm2a_cache[si].level >= min_level ||
-            g_pgm2a_cache[si].level < 0) {
+        if (!g_pgm2a_cache[si].in_use &&
+            (g_pgm2a_cache[si].gen_lvl >= min_level || g_pgm2a_cache[si].level >= min_level ||
+             g_pgm2a_cache[si].level < 0)) {
           if (g_pgm2a_cache[si].d_slab != nullptr) {
             enzo::device_pool::free_device_slab(g_pgm2a_cache[si].d_slab,
                                                 g_pgm2a_cache[si].slab_bytes);
@@ -1014,7 +1020,8 @@ void ensure_pdf_cache_evictor_registered() {
           }
           g_pgm2a_cache[si].valid = false;
         }
-        if (g_pgm2b_cache[si].level >= min_level || g_pgm2b_cache[si].level < 0) {
+        if (!g_pgm2b_cache[si].in_use &&
+            (g_pgm2b_cache[si].level >= min_level || g_pgm2b_cache[si].level < 0)) {
           if (g_pgm2b_cache[si].d_slab != nullptr) {
             enzo::device_pool::free_device_slab(g_pgm2b_cache[si].d_slab,
                                                 g_pgm2b_cache[si].slab_bytes);
@@ -1023,7 +1030,8 @@ void ensure_pdf_cache_evictor_registered() {
           }
           g_pgm2b_cache[si].valid = false;
         }
-        if (g_comf_cache[si].level >= min_level || g_comf_cache[si].level < 0) {
+        if (!g_comf_cache[si].in_use &&
+            (g_comf_cache[si].level >= min_level || g_comf_cache[si].level < 0)) {
           if (g_comf_cache[si].d_slab != nullptr) {
             enzo::device_pool::free_device_slab(g_comf_cache[si].d_slab,
                                                 g_comf_cache[si].slab_bytes);
@@ -1036,32 +1044,42 @@ void ensure_pdf_cache_evictor_registered() {
     };
     enzo::device_pool::register_vram_cache_evictor([]() noexcept {
       for (int si = 0; si < kPdfLevelCacheSlots; ++si) {
-        if (g_pgm1_cache[si].d_slab != nullptr) {
-          enzo::device_pool::free_device_slab(g_pgm1_cache[si].d_slab, g_pgm1_cache[si].slab_bytes);
-          g_pgm1_cache[si].d_slab = nullptr;
-          g_pgm1_cache[si].slab_bytes = 0;
+        if (!g_pgm1_cache[si].in_use) {
+          if (g_pgm1_cache[si].d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(g_pgm1_cache[si].d_slab,
+                                                g_pgm1_cache[si].slab_bytes);
+            g_pgm1_cache[si].d_slab = nullptr;
+            g_pgm1_cache[si].slab_bytes = 0;
+          }
+          g_pgm1_cache[si].valid = false;
         }
-        g_pgm1_cache[si].valid = false;
-        if (g_pgm2a_cache[si].d_slab != nullptr) {
-          enzo::device_pool::free_device_slab(g_pgm2a_cache[si].d_slab,
-                                              g_pgm2a_cache[si].slab_bytes);
-          g_pgm2a_cache[si].d_slab = nullptr;
-          g_pgm2a_cache[si].slab_bytes = 0;
+        if (!g_pgm2a_cache[si].in_use) {
+          if (g_pgm2a_cache[si].d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(g_pgm2a_cache[si].d_slab,
+                                                g_pgm2a_cache[si].slab_bytes);
+            g_pgm2a_cache[si].d_slab = nullptr;
+            g_pgm2a_cache[si].slab_bytes = 0;
+          }
+          g_pgm2a_cache[si].valid = false;
         }
-        g_pgm2a_cache[si].valid = false;
-        if (g_pgm2b_cache[si].d_slab != nullptr) {
-          enzo::device_pool::free_device_slab(g_pgm2b_cache[si].d_slab,
-                                              g_pgm2b_cache[si].slab_bytes);
-          g_pgm2b_cache[si].d_slab = nullptr;
-          g_pgm2b_cache[si].slab_bytes = 0;
+        if (!g_pgm2b_cache[si].in_use) {
+          if (g_pgm2b_cache[si].d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(g_pgm2b_cache[si].d_slab,
+                                                g_pgm2b_cache[si].slab_bytes);
+            g_pgm2b_cache[si].d_slab = nullptr;
+            g_pgm2b_cache[si].slab_bytes = 0;
+          }
+          g_pgm2b_cache[si].valid = false;
         }
-        g_pgm2b_cache[si].valid = false;
-        if (g_comf_cache[si].d_slab != nullptr) {
-          enzo::device_pool::free_device_slab(g_comf_cache[si].d_slab, g_comf_cache[si].slab_bytes);
-          g_comf_cache[si].d_slab = nullptr;
-          g_comf_cache[si].slab_bytes = 0;
+        if (!g_comf_cache[si].in_use) {
+          if (g_comf_cache[si].d_slab != nullptr) {
+            enzo::device_pool::free_device_slab(g_comf_cache[si].d_slab,
+                                                g_comf_cache[si].slab_bytes);
+            g_comf_cache[si].d_slab = nullptr;
+            g_comf_cache[si].slab_bytes = 0;
+          }
+          g_comf_cache[si].valid = false;
         }
-        g_comf_cache[si].valid = false;
       }
     });
     enzo::device_pool::register_vram_cache_level_evictor(evict_from);
@@ -1221,8 +1239,7 @@ static int find_single_owner_pdf_level(HierarchyEntry *Grids[], int StartGrid, i
     }
     if (check_descendants && he->NextGridNextLevel != nullptr) {
       std::vector<HierarchyEntry *> stk;
-      for (HierarchyEntry *ch = he->NextGridNextLevel; ch != nullptr;
-           ch = ch->NextGridThisLevel) {
+      for (HierarchyEntry *ch = he->NextGridNextLevel; ch != nullptr; ch = ch->NextGridThisLevel) {
         stk.push_back(ch);
       }
       while (!stk.empty()) {
@@ -1318,6 +1335,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
         hit = (hit_i != 0);
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin pgm1_pin(c.in_use);
         c.last_use = ++g_pgm1_lru;
         bool ptr_dirty = false;
         for (int i = 0; i < ng; ++i) {
@@ -1653,7 +1671,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
 // != 1, or any processed grid or descendant is non-3D.
 //
 // Physics & discretization: Direct and descendant deposits use NGP coarsening weighted by
-// inverse refinement volume (averaging rho and rho_old when RK2SecondStepBaryonDeposit == 1)
+// inverse refinement volume (averaging self rho and rho_old when RK2SecondStepBaryonDeposit == 1)
 // while skipping cells covered by child sub-boxes. Self deposits with active advection
 // (HydroMethod >= 3, non-RK2 second pass) or non-unit alignment run two-pass CIC drift via
 // run_self_drift_kernel using dt = (TimeMidStep - src->Time) / a. Comoving runs subtract
@@ -2082,7 +2100,10 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
 
-    const bool use_old = (RK2SecondStepBaryonDeposit == 1 && src->OldBaryonField[DensNum] != NULL);
+    // Only self grids on the active RK2 stage-1 level hold a live predictor/old pair;
+    // descendant grids remain at t_n and may have discarded dead kOldBaryons slabs.
+    const bool use_old =
+        (is_self && RK2SecondStepBaryonDeposit == 1 && src->OldBaryonField[DensNum] != NULL);
     src->RequireOnDevice(
         enzo::target::kBaryons | (use_old ? enzo::target::kOldBaryons : enzo::target::kNone),
         enzo::target::AccessMode::kReadOnly);
@@ -2755,6 +2776,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
         hit = (hit_i != 0);
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin pgm2b_pin(c.in_use);
         c.last_use = ++g_pgm2b_lru;
         bool ptr_dirty = false;
         for (int i = 0; i < ng; ++i) {
@@ -3145,6 +3167,7 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
         }
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin comf_pin(c.in_use);
         c.last_use = ++g_comf_lru;
         for (int i = 0; i < ng; ++i) {
           Grids[i]->GridData->RequireOnDevice(enzo::target::kGravMass,

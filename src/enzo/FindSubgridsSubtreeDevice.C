@@ -425,6 +425,7 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
   prm.half_max_dir = static_cast<int>(0.5 * MAX_ANY_SINGLE_DIRECTION);
   prm.max_subgrid_size = MaximumSubgridSize;
   prm.num_procs = NumberOfProcessors;
+  prm.enforce_max_size = (NumberOfProcessors > 1 || enzo::target::gpu_active()) ? 1 : 0;
   prm.min_subgrid_edge = MinimumSubgridEdge;
 
   static thread_local std::vector<GpuProtoBoxDesc> h_boxes;

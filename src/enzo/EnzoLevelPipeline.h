@@ -36,7 +36,14 @@ class ProtoSubgrid;
 
 namespace enzo::amr {
 struct LevelFlaggingAndNestingPlan;
+
+bool GridBoxesTouchOrOverlap(grid *a, grid *b, int rank, const TopGridData *meta) noexcept;
+void ExpandTouchingGridMask(grid *const *grids, int num_grids, const TopGridData *meta, int *mask);
 }  // namespace enzo::amr
+
+int ComputeHPOrderAndCTConsensusForLevel(grid *const *grids, int num_grids,
+                                         const TopGridData *MetaData,
+                                         LevelHierarchyEntry *fine_level = nullptr);
 
 namespace enzo::level {
 
@@ -93,6 +100,25 @@ struct PhysicsBatchState {
   std::vector<std::uint8_t> skip_star_handler;
 };
 
+struct PreStrangBaryonSnapshot {
+  struct Entry {
+    grid *g = nullptr;
+    Real *d_buf = nullptr;
+    std::size_t d_bytes = 0;
+    std::vector<Real> h_buf;
+    int nbf = 0;
+    int size = 0;
+    int stride = 0;
+  };
+  std::vector<Entry> entries;
+
+  PreStrangBaryonSnapshot() = default;
+  PreStrangBaryonSnapshot(const PreStrangBaryonSnapshot &) = delete;
+  PreStrangBaryonSnapshot &operator=(const PreStrangBaryonSnapshot &) = delete;
+  ~PreStrangBaryonSnapshot() noexcept;
+  void clear() noexcept;
+};
+
 struct LevelPipeline {
   // ---- General residency & level execution queries ----
   static bool DeviceOffloadActive() noexcept { return enzo::target::gpu_active(); }
@@ -137,7 +163,17 @@ struct LevelPipeline {
                                   Real top_grid_dt, bool allow_halo_overlap = true);
 
   static int RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                                     PhysicsBatchState &state_out);
+                                     PhysicsBatchState &state_out, Real dt_factor = Real(1.0),
+                                     Real time_offset_frac = Real(0.5));
+
+  static void SavePreStrangBaryonSnapshot(HierarchyEntry *Grids[], int NumberOfGrids,
+                                          PreStrangBaryonSnapshot &out);
+
+  static void RestorePreStrangOldBaryons(PreStrangBaryonSnapshot &snap);
+
+  static int RunLevelChemistryHalfStep(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                                       Real dt_level, Real dt_factor, Real time_offset_frac,
+                                       double &t_cool_sec_out);
 
   static void FlushLevelParticleMutations(int level);
 

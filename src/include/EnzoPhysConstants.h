@@ -80,6 +80,7 @@ inline constexpr double sigma_dust_pe_cell_cm2 = 1.33e-21;
 #else
 inline constexpr float pi = 3.14159265358979323846f;
 inline constexpr float Mpc_cm = 3.0857e24f;
+inline constexpr float Myr_s = 3.1556952e13f;
 inline constexpr float sigmaH2I_LW = 3.71e-18f;
 #endif  // !(defined(ENZO_GRAPH_OPENCL_CPP) && defined(CONFIG_BFLOAT_4))
 

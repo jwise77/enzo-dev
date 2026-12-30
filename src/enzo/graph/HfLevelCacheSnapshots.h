@@ -578,8 +578,8 @@ bool get_cached_grav_accel_level(int level, int num_grids, const grid *first_gri
                                  GravAccelCacheSnap &out) noexcept;
 bool get_cached_sbc_parent_level(int level, int num_grids, const grid *first_child,
                                  bool accel_target, SbcParentCacheSnap &out) noexcept;
-bool get_cached_sib_halo_level(int level, int num_grids, const grid *first_grid,
-                               bool accel_target, SibHaloCacheSnap &out) noexcept;
+bool get_cached_sib_halo_level(int level, int num_grids, const grid *first_grid, bool accel_target,
+                               SibHaloCacheSnap &out) noexcept;
 bool get_cached_ppm_level(int level, int num_grids, std::uint64_t level_epoch,
                           std::uint64_t child_epoch, PpmCacheSnap &out,
                           bool allow_stale_subfaces = false);

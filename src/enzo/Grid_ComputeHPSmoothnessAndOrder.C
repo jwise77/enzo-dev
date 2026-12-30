@@ -42,6 +42,7 @@ extern "C" {
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "EnzoLevelPipeline.h"
 #include "Hierarchy.h"
 #include "HPRefinementParameters.h"
 #include "LevelHierarchy.h"
@@ -49,15 +50,29 @@ extern "C" {
 #include "rk/HPSmoothnessDevice.h"
 #include "rk/RkReconstructHP.h"
 
-namespace {
+namespace enzo::amr {
 
 /* Test whether grids a and b touch or overlap within 0.5 * min(dx_a, dx_b),
    accounting for periodic wrapping across DomainLeftEdge..DomainRightEdge
    when MetaData specifies periodic boundary conditions along an axis. */
-inline bool grid_boxes_touch_or_overlap(grid *a, grid *b, int rank,
-                                        const TopGridData *meta) noexcept {
-  for (int d = 0; d < rank; ++d) {
-    const FLOAT dx = enzo::min(a->GetCellWidth(d, 0), b->GetCellWidth(d, 0));
+bool GridBoxesTouchOrOverlap(grid *a, grid *b, int rank, const TopGridData *meta) noexcept {
+  if (a == nullptr || b == nullptr) {
+    return false;
+  }
+  auto fallback_dx = [](grid *g, int d) noexcept -> FLOAT {
+    const FLOAT dx = g->GetCellWidthSafe(d);
+    if (dx > FLOAT(0.0)) {
+      return dx;
+    }
+    const int ncells = g->GetGridEndIndex(d) - g->GetGridStartIndex(d) + 1;
+    if (ncells > 0) {
+      return (g->GetGridRightEdge(d) - g->GetGridLeftEdge(d)) / static_cast<FLOAT>(ncells);
+    }
+    return FLOAT(0.0);
+  };
+  const int ndim = (rank < MAX_DIMENSION) ? rank : MAX_DIMENSION;
+  for (int d = 0; d < ndim; ++d) {
+    const FLOAT dx = enzo::min(fallback_dx(a, d), fallback_dx(b, d));
     const FLOAT tol = FLOAT(0.5) * dx;
     const FLOAT al = a->GetGridLeftEdge(d);
     const FLOAT ar = a->GetGridRightEdge(d);
@@ -74,6 +89,156 @@ inline bool grid_boxes_touch_or_overlap(grid *a, grid *b, int rank,
     }
   }
   return true;
+}
+
+/* Expand a per-grid binary flag array `mask[0..num_grids-1]` across all
+   same-level touching connected components (BFS), including periodic seams
+   when `meta` is non-null. */
+void ExpandTouchingGridMask(grid *const *grids, int num_grids, const TopGridData *meta, int *mask) {
+  if (grids == nullptr || mask == nullptr || num_grids < 2) {
+    return;
+  }
+  std::vector<int> queue;
+  queue.reserve(static_cast<std::size_t>(num_grids));
+  for (int i = 0; i < num_grids; ++i) {
+    if (mask[i] != 0 && grids[i] != nullptr) {
+      queue.push_back(i);
+    }
+  }
+  for (std::size_t head = 0; head < queue.size(); ++head) {
+    grid *ga = grids[queue[head]];
+    const int rank = ga->GetGridRank();
+    for (int j = 0; j < num_grids; ++j) {
+      if (mask[j] == 0 && grids[j] != nullptr &&
+          GridBoxesTouchOrOverlap(ga, grids[j], rank, meta)) {
+        mask[j] = 1;
+        queue.push_back(j);
+      }
+    }
+  }
+}
+
+}  // namespace enzo::amr
+
+namespace {
+
+/* Visit each same-level connected component of >= 2 touching grids (identical across MPI ranks). */
+template <typename Fn>
+void for_each_touching_component(grid *const *lv_grids, std::size_t n, const TopGridData *meta,
+                                 Fn &&fn) {
+  if (n < 2) {
+    return;
+  }
+  std::vector<char> visited(n, 0);
+  std::vector<std::size_t> comp;
+  comp.reserve(n);
+  for (std::size_t seed = 0; seed < n; ++seed) {
+    if (visited[seed] || lv_grids[seed] == nullptr) {
+      continue;
+    }
+    comp.clear();
+    comp.push_back(seed);
+    visited[seed] = 1;
+    for (std::size_t head = 0; head < comp.size(); ++head) {
+      grid *ga = lv_grids[comp[head]];
+      const int rank = ga->GetGridRank();
+      for (std::size_t j = 0; j < n; ++j) {
+        if (!visited[j] && lv_grids[j] != nullptr &&
+            enzo::amr::GridBoxesTouchOrOverlap(ga, lv_grids[j], rank, meta)) {
+          visited[j] = 1;
+          comp.push_back(j);
+        }
+      }
+    }
+    if (comp.size() >= 2) {
+      fn(comp);
+    }
+  }
+}
+
+/* Enforce same-level CT connected-component min(LocalReconstructionOrder) consensus.
+   When `preserve_eff_ghosts` is true, preserve any larger pre-existing EffectiveGhostZones
+   rather than resetting it to `req_g`. */
+void enforce_ct_order_consensus_level(grid *const *lv_grids, std::size_t n, const TopGridData *meta,
+                                      bool preserve_eff_ghosts = false) {
+  const int active_ct =
+      enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ? MHD_CT_Method : CT_None;
+  for_each_touching_component(lv_grids, n, meta, [&](const std::vector<std::size_t> &comp) {
+    int p_comp = -1;
+    for (std::size_t idx : comp) {
+      const int o = lv_grids[idx]->GetLocalReconstructionOrder();
+      if (o >= 0 && (p_comp < 0 || o < p_comp)) {
+        p_comp = o;
+      }
+    }
+    if (p_comp < 0) {
+      return;
+    }
+    const int req_g = enzo::hp::required_active_ghosts(p_comp, HPParams, active_ct);
+    for (std::size_t idx : comp) {
+      lv_grids[idx]->SetLocalReconstructionOrder(p_comp);
+      lv_grids[idx]->SetActiveGhostZones(req_g);
+      const int eff_g =
+          preserve_eff_ghosts ? enzo::max(req_g, lv_grids[idx]->GetEffectiveGhostZones()) : req_g;
+      lv_grids[idx]->SetEffectiveGhostZones(eff_g);
+    }
+  });
+}
+
+/* Enforce the bottom-up parent-stencil lemma on `coarse_grids` against `fine_grids` so
+   every coarse grid touching a fine child keeps enough EffectiveGhostZones for
+   InterpolateBoundaryFromParent. */
+void enforce_parent_stencil_ghosts_level(grid *const *coarse_grids, std::size_t n_coarse,
+                                         grid *const *fine_grids, std::size_t n_fine,
+                                         const TopGridData *meta, bool ct_active,
+                                         bool preserve_existing) {
+  if (coarse_grids == nullptr || n_coarse == 0 || fine_grids == nullptr || n_fine == 0) {
+    return;
+  }
+  const bool global_hp_prolong = !ct_active && (InterpolationMethod == FourthOrderPPM5 ||
+                                                InterpolationMethod == FifthOrderWENOZ);
+  const int r = (RefineBy >= 1) ? RefineBy : 2;
+  for (std::size_t ci = 0; ci < n_coarse; ++ci) {
+    grid *cg = coarse_grids[ci];
+    if (cg == nullptr) {
+      continue;
+    }
+    int max_eff = preserve_existing
+                      ? enzo::max(cg->GetActiveGhostZones(), cg->GetEffectiveGhostZones())
+                      : cg->GetActiveGhostZones();
+    const int rank = cg->GetGridRank();
+    for (std::size_t fi = 0; fi < n_fine; ++fi) {
+      grid *fg = fine_grids[fi];
+      if (fg != nullptr && enzo::amr::GridBoxesTouchOrOverlap(cg, fg, rank, meta)) {
+        /* InterpolateBoundaryFromParent fills all NumberOfGhostZones of child fg. */
+        const int c_eff = NumberOfGhostZones;
+        const int fg_ord = fg->GetLocalReconstructionOrder();
+        const bool fine_needs_high_prolong = !ct_active && HPParams.use_high_order_prolong != 0 &&
+                                             (fg_ord >= enzo::hp::kOrderHigh || fg_ord < 0);
+        const int s_p = (global_hp_prolong || fine_needs_high_prolong) ? 2 : 1;
+        const int eff_pair = enzo::hp::compute_effective_ghosts(
+            NumberOfGhostZones, cg->GetActiveGhostZones(), c_eff, r, s_p);
+        if (eff_pair > max_eff) {
+          max_eff = eff_pair;
+        }
+      }
+    }
+    cg->SetEffectiveGhostZones(max_eff);
+  }
+}
+
+/* Enforce same-level CT connected-component max(EffectiveGhostZones) consensus. */
+void enforce_ct_ghost_consensus_level(grid *const *lv_grids, std::size_t n,
+                                      const TopGridData *meta) {
+  for_each_touching_component(lv_grids, n, meta, [&](const std::vector<std::size_t> &comp) {
+    int eff_comp = 0;
+    for (std::size_t idx : comp) {
+      eff_comp = enzo::max(eff_comp, lv_grids[idx]->GetEffectiveGhostZones());
+    }
+    for (std::size_t idx : comp) {
+      lv_grids[idx]->SetEffectiveGhostZones(eff_comp);
+    }
+  });
 }
 
 /* Promote an adjacent coarse patch's reconstruction order one tier above the
@@ -380,7 +545,7 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
         int p_cur = cg->GetLocalReconstructionOrder();
         const int rank = cg->GetGridRank();
         for (grid *fg : fine_vec) {
-          if (grid_boxes_touch_or_overlap(cg, fg, rank, MetaData)) {
+          if (enzo::amr::GridBoxesTouchOrOverlap(cg, fg, rank, MetaData)) {
             const int p_req =
                 promote_impedance_order(fg->GetLocalReconstructionOrder(), HPParams.max_order);
             if (p_req > p_cur) {
@@ -399,99 +564,27 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
     }
   }
 
-  /* Helper: build same-level connected components of touching grids (identical across MPI ranks).
-     Invokes callback(component_indices) for each component containing >= 2 grids. */
-  const bool ct_active = enzo::hydro::is_mhd_ct(HydroMethod);
-  auto for_each_ct_component = [&](const std::vector<grid *> &lv_grids, auto &&fn) {
-    const std::size_t n = lv_grids.size();
-    if (n < 2) {
-      return;
-    }
-    std::vector<char> visited(n, 0);
-    std::vector<std::size_t> comp;
-    comp.reserve(n);
-    for (std::size_t seed = 0; seed < n; ++seed) {
-      if (visited[seed]) {
-        continue;
-      }
-      comp.clear();
-      comp.push_back(seed);
-      visited[seed] = 1;
-      for (std::size_t head = 0; head < comp.size(); ++head) {
-        grid *ga = lv_grids[comp[head]];
-        const int rank = ga->GetGridRank();
-        for (std::size_t j = 0; j < n; ++j) {
-          if (!visited[j] && grid_boxes_touch_or_overlap(ga, lv_grids[j], rank, MetaData)) {
-            visited[j] = 1;
-            comp.push_back(j);
-          }
-        }
-      }
-      if (comp.size() >= 2) {
-        fn(comp);
-      }
-    }
-  };
-
   /* Step 3b: Enforce same-level connected-component LocalReconstructionOrder consensus (min)
      for staggered Constrained Transport so abutting sibling patches compute identical shared-edge
      EMFs across MPI/subgrid seams. */
+  const bool ct_active = enzo::hydro::is_mhd_ct(HydroMethod);
   if (ct_active) {
-    const int active_ct =
-        enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ? MHD_CT_Method : CT_None;
     for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
       auto &lv_grids = levels[static_cast<std::size_t>(lv)];
-      for_each_ct_component(lv_grids, [&](const std::vector<std::size_t> &comp) {
-        int p_comp = -1;
-        for (std::size_t idx : comp) {
-          const int o = lv_grids[idx]->GetLocalReconstructionOrder();
-          if (o >= 0 && (p_comp < 0 || o < p_comp)) {
-            p_comp = o;
-          }
-        }
-        if (p_comp < 0) {
-          return;
-        }
-        const int req_g = enzo::hp::required_active_ghosts(p_comp, HPParams, active_ct);
-        for (std::size_t idx : comp) {
-          lv_grids[idx]->SetLocalReconstructionOrder(p_comp);
-          lv_grids[idx]->SetActiveGhostZones(req_g);
-          lv_grids[idx]->SetEffectiveGhostZones(req_g);
-        }
-      });
+      enforce_ct_order_consensus_level(lv_grids.data(), lv_grids.size(), MetaData);
     }
   }
 
   /* Step 4: Bottom-up EffectiveGhostZones enforcing parent-stencil lemma (G = 4). */
   for (int lv = MaximumRefinementLevel - 1; lv >= 0; --lv) {
+    auto &coarse_vec = levels[static_cast<std::size_t>(lv)];
     const auto &fine_vec = levels[static_cast<std::size_t>(lv + 1)];
     if (fine_vec.empty()) {
       continue;
     }
-    for (grid *cg : levels[static_cast<std::size_t>(lv)]) {
-      int max_eff = cg->GetActiveGhostZones();
-      const int rank = cg->GetGridRank();
-      const bool global_hp_prolong = !ct_active && (InterpolationMethod == FourthOrderPPM5 ||
-                                                    InterpolationMethod == FifthOrderWENOZ);
-      for (grid *fg : fine_vec) {
-        if (grid_boxes_touch_or_overlap(cg, fg, rank, MetaData)) {
-          /* InterpolateBoundaryFromParent fills all NumberOfGhostZones of child fg. */
-          const int c_eff = NumberOfGhostZones;
-          const int s_p =
-              (global_hp_prolong || (!ct_active && HPParams.use_high_order_prolong != 0 &&
-                                     fg->GetLocalReconstructionOrder() >= enzo::hp::kOrderHigh))
-                  ? 2
-                  : 1;
-          const int r = (RefineBy >= 1) ? RefineBy : 2;
-          const int eff_pair = enzo::hp::compute_effective_ghosts(
-              NumberOfGhostZones, cg->GetActiveGhostZones(), c_eff, r, s_p);
-          if (eff_pair > max_eff) {
-            max_eff = eff_pair;
-          }
-        }
-      }
-      cg->SetEffectiveGhostZones(max_eff);
-    }
+    enforce_parent_stencil_ghosts_level(coarse_vec.data(), coarse_vec.size(), fine_vec.data(),
+                                        fine_vec.size(), MetaData, ct_active,
+                                        /*preserve_existing=*/false);
   }
 
   /* Step 4b: Propagate max EffectiveGhostZones across touching same-level CT components so
@@ -499,17 +592,98 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
   if (ct_active) {
     for (int lv = 0; lv <= MaximumRefinementLevel; ++lv) {
       auto &lv_grids = levels[static_cast<std::size_t>(lv)];
-      for_each_ct_component(lv_grids, [&](const std::vector<std::size_t> &comp) {
-        int eff_comp = 0;
-        for (std::size_t idx : comp) {
-          eff_comp = enzo::max(eff_comp, lv_grids[idx]->GetEffectiveGhostZones());
-        }
-        for (std::size_t idx : comp) {
-          lv_grids[idx]->SetEffectiveGhostZones(eff_comp);
-        }
-      });
+      enforce_ct_ghost_consensus_level(lv_grids.data(), lv_grids.size(), MetaData);
     }
   }
 
+  return SUCCESS;
+}
+
+/*
+ * Purpose:
+ *   Lazily initializes unset LocalReconstructionOrder (< 0) across all grids on
+ *   a single AMR level (e.g., after an ASCII hierarchy restart or CheckpointRestart
+ *   when RebuildHierarchy did not run first), synchronizes orders across MPI ranks,
+ *   and enforces same-level CT connected-component order and EffectiveGhostZones
+ *   consensus so abutting sibling patches compute identical shared-edge EMFs.
+ *
+ * Preconditions:
+ *   Collective across MPI ranks; halos on `grids[0..num_grids-1]` must already be
+ *   populated (e.g., via SetBoundaryConditions at EvolveLevel entry).
+ */
+int ComputeHPOrderAndCTConsensusForLevel(grid *const *grids, int num_grids,
+                                         const TopGridData *MetaData,
+                                         LevelHierarchyEntry *fine_level) {
+  if (!HPParams.enabled || grids == nullptr || num_grids <= 0) {
+    return SUCCESS;
+  }
+  int local_fail = 0;
+  for (int i = 0; i < num_grids; ++i) {
+    grid *g = grids[i];
+    if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber &&
+        g->GetLocalReconstructionOrder() < 0) {
+      if (g->ComputeHPSmoothnessAndOrder() == FAIL) {
+        local_fail = 1;
+      }
+    }
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int global_fail = local_fail;
+    MPI_Allreduce(&local_fail, &global_fail, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    local_fail = global_fail;
+  }
+#endif
+  if (local_fail != 0) {
+    return FAIL;
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    std::vector<int> ord_buf(static_cast<std::size_t>(num_grids), -1);
+    std::vector<int> eff_buf(static_cast<std::size_t>(num_grids), 0);
+    for (int i = 0; i < num_grids; ++i) {
+      grid *g = grids[i];
+      if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber) {
+        ord_buf[static_cast<std::size_t>(i)] = g->GetLocalReconstructionOrder();
+        eff_buf[static_cast<std::size_t>(i)] = g->GetEffectiveGhostZones();
+      }
+    }
+    MPI_Allreduce(MPI_IN_PLACE, ord_buf.data(), num_grids, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, eff_buf.data(), num_grids, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    const int active_ct =
+        enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method) ? MHD_CT_Method : CT_None;
+    for (int i = 0; i < num_grids; ++i) {
+      grid *g = grids[i];
+      if (g == nullptr) {
+        continue;
+      }
+      const int o = ord_buf[static_cast<std::size_t>(i)];
+      g->SetLocalReconstructionOrder(o);
+      if (o >= 0) {
+        const int req_g = enzo::hp::required_active_ghosts(o, HPParams, active_ct);
+        g->SetActiveGhostZones(req_g);
+        g->SetEffectiveGhostZones(enzo::max(req_g, eff_buf[static_cast<std::size_t>(i)]));
+      }
+    }
+  }
+#endif
+  const bool ct_active = enzo::hydro::is_mhd_ct(HydroMethod);
+  const std::size_t n = static_cast<std::size_t>(num_grids);
+  if (ct_active) {
+    enforce_ct_order_consensus_level(grids, n, MetaData, /*preserve_eff_ghosts=*/true);
+  }
+  if (fine_level != nullptr) {
+    std::vector<grid *> fine_grids;
+    for (LevelHierarchyEntry *t = fine_level; t != nullptr; t = t->NextGridThisLevel) {
+      if (t->GridData != nullptr) {
+        fine_grids.push_back(t->GridData);
+      }
+    }
+    enforce_parent_stencil_ghosts_level(grids, n, fine_grids.data(), fine_grids.size(), MetaData,
+                                        ct_active, /*preserve_existing=*/true);
+  }
+  if (ct_active) {
+    enforce_ct_ghost_consensus_level(grids, n, MetaData);
+  }
   return SUCCESS;
 }

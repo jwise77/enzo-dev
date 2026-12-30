@@ -652,6 +652,8 @@ class grid {
   int ProjectSolutionToParentGrid(grid &ParentGrid);
   static int ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
                                               int npairs);
+  static int ProjectBaryonSolutionToParentGridBatchGpu(grid *const *Parents, grid *const *Subgrids,
+                                                       int npairs);
   static bool ExchangeAndProjectSolutionToParentDevice(int level, HierarchyEntry *Grids[],
                                                        int NumberOfGrids);
 
@@ -891,11 +893,11 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Handle the selection of cooling and chemistry modules */
 
-  int MultiSpeciesHandler();
+  int MultiSpeciesHandler(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
 
   /* Wrap the grackle chemistry solver. */
 
-  int GrackleWrapper();
+  int GrackleWrapper(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
   static int GrackleWrapperCoupledBatch(grid *const *grids, int ngrids);
 
   /* Handle the selection of shock finding algorithm */
@@ -904,15 +906,16 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* Solve the radiative cooling/heating equations  */
 
-  int SolveRadiativeCooling();
+  int SolveRadiativeCooling(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
 
   /* Solve the rate equations. */
 
-  int SolveRateEquations();
+  int SolveRateEquations(Real dt_factor = Real(1.0), Real time_offset_frac = Real(0.5));
 
   /* Solve the joint rate and radiative cooling/heating equations  */
 
-  int SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep);
+  int SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep, Real dt_factor = Real(1.0),
+                                Real time_offset_frac = Real(0.5));
 
   /* Compute densities of various species for RadiationFieldUpdate. */
 
@@ -2795,6 +2798,13 @@ iveParticles;
                enzo::target::Residency::kDeviceValid &&
            DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons) != nullptr;
   }
+  // True when field group `idx` currently holds a valid mirror on the GPU device.
+  bool IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex idx) const noexcept {
+    const auto r = DeviceState_.residency(idx);
+    return (r == enzo::target::Residency::kDeviceValid ||
+            r == enzo::target::Residency::kBothValid) &&
+           DeviceState_.device_ptr(idx) != nullptr;
+  }
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
   std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);
@@ -3543,7 +3553,9 @@ iveParticles;
   static int SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                             const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
                             int region_mode = 0, std::uint8_t *dep_tok = nullptr,
-                            void *session_void = nullptr);
+                            void *session_void = nullptr, int fallback_mode = 0,
+                            int *failed_flags = nullptr, int fb_substeps = 1, int fb_sub_idx = 0);
+  static void FinalizeRK2_BatchStage(grid *const grids[], int num_grids, int stage);
   int TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
                                Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,
                                int SetTurbulence, int CloudType, int TurbulenceSeed, int PutSink,

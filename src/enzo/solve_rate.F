@@ -612,14 +612,33 @@ c              First, do HI/HII with molecular hydrogen terms
 c
                 do i = is+1, ie+1
 c
+c                 7) H2 formation and loss first (factor 2 converts rates to H2 mass density)
+c                    so stiff H2 dissociation feeds post-step H2Ip into HI.
+c
+                  scoef = 2._RKIND*(k8(i)  * HM(i,j,k)   * HI(i,j,k)
+     &                  +     k10(i) * H2II(i,j,k) * HI(i,j,k)/2._RKIND
+     &                  +     k19(i) * H2II(i,j,k) * HM(i,j,k)/2._RKIND
+     &                  +     k22(i) * HI(i,j,k)**3
+     &                 )
+                  acoef = ( k13(i)*HI(i,j,k) + k11(i)*HII(i,j,k)
+     &                  + k12(i)*de(i,j,k) )
+#ifdef RADIATION
+     &                  + k29 + k31
+                  if (iradtrans.eq.1)
+     &                 acoef = acoef + kdissH2I(i,j,k)
+#endif /* RADIATION */
+c
+                  H2Ip(i) = ( scoef*dtit(i) + H2I(i,j,k) )
+     &                    / ( 1._RKIND + acoef*dtit(i) )
+c
 c                 1) HI formation sources and destruction losses (H2 in mass units)
 c
                   scoef  =      k2(i) * HII(i,j,k) * de(i,j,k)
      &                   + 2._RKIND*k13(i)* HI(i,j,k)
-     &                     * H2I(i,j,k)/2._RKIND
-     &                   +      k11(i)* HII(i,j,k) * H2I(i,j,k)/2._RKIND
+     &                     * H2Ip(i)/2._RKIND
+     &                   +      k11(i)* HII(i,j,k) * H2Ip(i)/2._RKIND
      &                   + 2._RKIND*k12(i)* de(i,j,k)
-     &                     * H2I(i,j,k)/2._RKIND
+     &                     * H2Ip(i)/2._RKIND
      &                   +      k14(i)* HM(i,j,k)  * de(i,j,k)
      &                   +      k15(i)* HM(i,j,k)  * HI(i,j,k)
      &                   + 2._RKIND*k16(i)* HM(i,j,k)  * HII(i,j,k)
@@ -627,10 +646,10 @@ c
      &                     * de(i,j,k)/2._RKIND
      &                   +      k19(i)* H2II(i,j,k)* HM(i,j,k)/2._RKIND
 #ifdef RADIATION
-     &                   + 2._RKIND*k31   * H2I(i,j,k)/2._RKIND
+     &                   + 2._RKIND*k31   * H2Ip(i)/2._RKIND
                   if (iradtrans.eq.1)
      $                 scoef = scoef + 2._RKIND*kdissH2I(i,j,k)*
-     $                         H2I(i,j,k)/2._RKIND
+     $                         H2Ip(i)/2._RKIND
 #endif /* RADIATION */
 c                 Implicit HI loss rates including 3-body H2 (k22) and photoionization
                   acoef  =      k1(i) * de(i,j,k)
@@ -646,18 +665,18 @@ c                 Implicit HI loss rates including 3-body H2 (k22) and photoioni
                   HIp(i)  = ( scoef*dtit(i) + HI(i,j,k) ) /
      &                      ( 1._RKIND + acoef*dtit(i) )
 c
-c                 2) HII backward-Euler update using pre-sweep HI densities
+c                 2) HII backward-Euler update using updated HIp/H2Ip
 c
-                  scoef  =    k1(i)  * HI(i,j,k) * de(i,j,k)
-     &                   +    k10(i) * H2II(i,j,k)*HI(i,j,k)/2._RKIND
+                  scoef  =    k1(i)  * HIp(i) * de(i,j,k)
+     &                   +    k10(i) * H2II(i,j,k)*HIp(i)/2._RKIND
 #ifdef RADIATION
-     &                   + k24shield(i)*HI(i,j,k)
+     &                   + k24shield(i)*HIp(i)
                   if (iradtrans .eq. 1)
-     $                 scoef = scoef + kphHI(i,j,k)*HI(i,j,k)
+     $                 scoef = scoef + kphHI(i,j,k)*HIp(i)
 #endif /* RADIATION */
                   acoef  =    k2(i)  * de(i,j,k)
-     &                   +    k9(i)  * HI(i,j,k)
-     &                   +    k11(i) * H2I(i,j,k)/2._RKIND
+     &                   +    k9(i)  * HIp(i)
+     &                   +    k11(i) * H2Ip(i)/2._RKIND
      &                   +    k16(i) * HM(i,j,k)
      &                   +    k17(i) * HM(i,j,k)
                   HIIp(i)   = ( scoef*dtit(i) + HII(i,j,k) )
@@ -692,24 +711,6 @@ c                 Linearized electron loss/gain coefficient (sign negated for 1 
      &                   -  k18(i)*H2II(i,j,k)/2._RKIND
      &                 )
                   dep(i)  = ( scoef*dtit(i) + de(i,j,k) )
-     &                    / ( 1._RKIND + acoef*dtit(i) )
-c
-c                 7) H2 formation and loss (factor 2 converts rates to H2 mass density)
-c
-                  scoef = 2._RKIND*(k8(i)  * HM(i,j,k)   * HI(i,j,k)
-     &                  +     k10(i) * H2II(i,j,k) * HI(i,j,k)/2._RKIND
-     &                  +     k19(i) * H2II(i,j,k) * HM(i,j,k)/2._RKIND
-     &                  +     k22(i) * HI(i,j,k)**3
-     &                 )
-                  acoef = ( k13(i)*HI(i,j,k) + k11(i)*HII(i,j,k)
-     &                  + k12(i)*de(i,j,k) )
-#ifdef RADIATION
-     &                  + k29 + k31
-                  if (iradtrans.eq.1)
-     &                 acoef = acoef+2._RKIND*kdissH2I(i,j,k)
-#endif /* RADIATION */
-c
-                  H2Ip(i) = ( scoef*dtit(i) + H2I(i,j,k) )
      &                    / ( 1._RKIND + acoef*dtit(i) )
 c
 c                 8) H- and 9) H2+ trace intermediates in quasi-steady equilibrium
@@ -812,14 +813,6 @@ c
 c
 c               de(i,j,k)    = dep(i)
 c
-c              Use charge conservation to determine electron fraction
-c
-                de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
-     &               HeIII(i,j,k)/2._RKIND
-                if (ispecies .gt. 1) de(i,j,k) = de(i,j,k)
-     &                    - HM(i,j,k) + H2II(i,j,k)/2._RKIND
-c
-c
                 if (ispecies .gt. 1) then
                   HM(i,j,k)    = HMp(i)
                   H2I(i,j,k)   = H2Ip(i)
@@ -831,6 +824,13 @@ c
                   DII(i,j,k)   = DIIp(i)
                   HDI(i,j,k)   = HDIp(i)
                 endif
+c
+c              Use charge conservation to determine electron fraction
+c
+                de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
+     &               HeIII(i,j,k)/2._RKIND
+                if (ispecies .gt. 1) de(i,j,k) = de(i,j,k)
+     &                    - HM(i,j,k) + H2II(i,j,k)/2._RKIND
 c
 c              Add the timestep to the elapsed time for each cell
 c

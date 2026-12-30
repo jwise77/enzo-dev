@@ -572,8 +572,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
             break;
           }
           const FLOAT cw0 = bg->GetCellWidthSafe(0);
-          if (cw0 <= FLOAT(0) || bg->GetCellWidthSafe(1) != cw0 ||
-              bg->GetCellWidthSafe(2) != cw0 ||
+          if (cw0 <= FLOAT(0) || bg->GetCellWidthSafe(1) != cw0 || bg->GetCellWidthSafe(2) != cw0 ||
               DepositPositionsParticleSmoothRadius >= static_cast<Real>(cw0)) {
             base_level_pmff_path_a_ok = false;
             break;
@@ -859,10 +858,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         tt0 = ReturnWallTime();
         {
           enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, i);
-          if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, i,
-                                                        subgrid_classify_state, -1,
-                                                        static_flush_min,
-                                                        async_fuse_hist) == FAIL) {
+          if (enzo::particles::ClassifySubgridParticles(
+                  LevelArray, MetaData, i, subgrid_classify_state, -1, static_flush_min,
+                  async_fuse_hist) == FAIL) {
             clear_lb5_pre_rebuild();
             ENZO_FAIL("Error in ClassifySubgridParticles.\n");
           }

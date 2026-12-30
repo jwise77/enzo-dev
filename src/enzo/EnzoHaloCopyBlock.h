@@ -66,14 +66,12 @@ ENZO_HD inline void sib_halo_d2d_item(const HaloCopyBlock *d_blocks, std::int32_
   std::uint32_t j = 0;
   std::uint32_t k = 0;
   enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
-  const std::size_t scell =
-      enzo::geo::grid_offset_3d(static_cast<int>(i) + blk.src_start0,
-                                static_cast<int>(j) + blk.src_start1,
-                                static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
-  const std::size_t dcell =
-      enzo::geo::grid_offset_3d(static_cast<int>(i) + blk.dst_start0,
-                                static_cast<int>(j) + blk.dst_start1,
-                                static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+  const std::size_t scell = enzo::geo::grid_offset_3d(
+      static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
+      static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
+  const std::size_t dcell = enzo::geo::grid_offset_3d(
+      static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
+      static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
   const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
   const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
   blk.dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =

@@ -268,8 +268,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int burst = (cfg.burst_hops > 0) ? cfg.burst_hops : 16;
   const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
   const int default_blocks =
-      (cfg.mode == MorayKernelMode::kIonizingGeneral ||
-       cfg.mode == MorayKernelMode::kIonizingSra ||
+      (cfg.mode == MorayKernelMode::kIonizingGeneral || cfg.mode == MorayKernelMode::kIonizingSra ||
        cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
           ? (8 * num_sms)
           : (4 * num_sms);
@@ -475,6 +474,9 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   h_bind.d_sum_photons = cfg.d_sum_photons;
   h_bind.d_sum_w_edti = cfg.d_sum_w_edti;
   h_bind.d_sum_w_col = cfg.d_sum_w_col;
+  h_bind.d_sum_w_rad = cfg.d_sum_w_rad;
+  h_bind.d_sum_w_ct = cfg.d_sum_w_ct;
+  h_bind.d_sum_w_et = cfg.d_sum_w_et;
   h_bind.d_merge_counts = cfg.d_merge_counts;
   pk.copy_in_scalar(sl_bind_, h_bind);
   auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
@@ -603,9 +605,10 @@ bool MorayWavefrontGraph::try_hash_accum_paused(
     [[maybe_unused]] std::int32_t chunk_len, [[maybe_unused]] std::int32_t hash_mask,
     [[maybe_unused]] std::int32_t *d_head_ray, [[maybe_unused]] std::int32_t *d_touched_slots,
     [[maybe_unused]] double *d_sum_photons, [[maybe_unused]] double *d_sum_w_edti,
-    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] std::int32_t *d_counts,
-    [[maybe_unused]] std::int32_t *h_counts_pinned, [[maybe_unused]] std::uint8_t *d_ready_mask,
-    [[maybe_unused]] const std::uint8_t *h_mask_upload,
+    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] double *d_sum_w_rad,
+    [[maybe_unused]] double *d_sum_w_ct, [[maybe_unused]] double *d_sum_w_et,
+    [[maybe_unused]] std::int32_t *d_counts, [[maybe_unused]] std::int32_t *h_counts_pinned,
+    [[maybe_unused]] std::uint8_t *d_ready_mask, [[maybe_unused]] const std::uint8_t *h_mask_upload,
     [[maybe_unused]] std::size_t mask_upload_bytes, [[maybe_unused]] std::int32_t ss_count,
     [[maybe_unused]] PhotonSoAView unready_v, [[maybe_unused]] std::int32_t unready_cap) {
 #if !defined(ENZO_GPU_GRAPHS)
@@ -622,8 +625,8 @@ bool MorayWavefrontGraph::try_hash_accum_paused(
   if (!launch_typed(backend_, k_hash_accum_paused_,
                     make_grid_1d(static_cast<std::size_t>(chunk_len), 256u), Dim3{256u, 1u, 1u}, 0u,
                     paused_cv, chunk_beg, chunk_len, hash_mask, d_head_ray, d_touched_slots,
-                    d_sum_photons, d_sum_w_edti, d_sum_w_col, d_counts, d_mask_cptr, ss_count,
-                    unready_v, unready_cap)) {
+                    d_sum_photons, d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et,
+                    d_counts, d_mask_cptr, ss_count, unready_v, unready_cap)) {
     backend_->sync();
     return false;
   }
@@ -647,7 +650,9 @@ bool MorayWavefrontGraph::try_compact_merged(
     [[maybe_unused]] std::int32_t out_offset, [[maybe_unused]] std::int32_t n_unique,
     [[maybe_unused]] const std::int32_t *d_touched_slots, [[maybe_unused]] std::int32_t *d_head_ray,
     [[maybe_unused]] double *d_sum_photons, [[maybe_unused]] double *d_sum_w_edti,
-    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] const std::int32_t *d_ss_parent,
+    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] double *d_sum_w_rad,
+    [[maybe_unused]] double *d_sum_w_ct, [[maybe_unused]] double *d_sum_w_et,
+    [[maybe_unused]] const std::int32_t *d_ss_parent,
     [[maybe_unused]] const std::uint8_t *d_ss_valid, [[maybe_unused]] std::int32_t ss_count,
     [[maybe_unused]] bool advance_parent_sid, [[maybe_unused]] bool do_sync) {
 #if !defined(ENZO_GPU_GRAPHS)
@@ -663,8 +668,8 @@ bool MorayWavefrontGraph::try_compact_merged(
   if (!launch_typed(backend_, k_compact_merged_,
                     make_grid_1d(static_cast<std::size_t>(n_unique), 256u), Dim3{256u, 1u, 1u}, 0u,
                     paused_cv, out_v, out_offset, n_unique, d_touched_slots, d_head_ray,
-                    d_sum_photons, d_sum_w_edti, d_sum_w_col, d_ss_parent, d_ss_valid, ss_count,
-                    adv_flag)) {
+                    d_sum_photons, d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et,
+                    d_ss_parent, d_ss_valid, ss_count, adv_flag)) {
     return false;
   }
   if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
@@ -683,9 +688,10 @@ bool MorayWavefrontGraph::try_hash_and_compact_paused(
     [[maybe_unused]] std::int32_t chunk_len, [[maybe_unused]] std::int32_t hash_mask,
     [[maybe_unused]] std::int32_t *d_head_ray, [[maybe_unused]] std::int32_t *d_touched_slots,
     [[maybe_unused]] double *d_sum_photons, [[maybe_unused]] double *d_sum_w_edti,
-    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] std::int32_t *d_counts,
-    [[maybe_unused]] std::int32_t *h_counts_pinned, [[maybe_unused]] std::uint8_t *d_ready_mask,
-    [[maybe_unused]] const std::uint8_t *h_mask_upload,
+    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] double *d_sum_w_rad,
+    [[maybe_unused]] double *d_sum_w_ct, [[maybe_unused]] double *d_sum_w_et,
+    [[maybe_unused]] std::int32_t *d_counts, [[maybe_unused]] std::int32_t *h_counts_pinned,
+    [[maybe_unused]] std::uint8_t *d_ready_mask, [[maybe_unused]] const std::uint8_t *h_mask_upload,
     [[maybe_unused]] std::size_t mask_upload_bytes, [[maybe_unused]] std::int32_t ss_count,
     [[maybe_unused]] PhotonSoAView unready_v, [[maybe_unused]] std::int32_t unready_cap,
     [[maybe_unused]] PhotonSoAView out_v, [[maybe_unused]] std::int32_t out_offset,
@@ -705,8 +711,8 @@ bool MorayWavefrontGraph::try_hash_and_compact_paused(
   const std::uint8_t *d_mask_cptr = d_ready_mask;
   if (!launch_typed(backend_, k_hash_accum_paused_, grid_hash, Dim3{256u, 1u, 1u}, 0u, paused_cv,
                     chunk_beg, chunk_len, hash_mask, d_head_ray, d_touched_slots, d_sum_photons,
-                    d_sum_w_edti, d_sum_w_col, d_counts, d_mask_cptr, ss_count, unready_v,
-                    unready_cap)) {
+                    d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts,
+                    d_mask_cptr, ss_count, unready_v, unready_cap)) {
     backend_->sync();
     return false;
   }
@@ -717,8 +723,8 @@ bool MorayWavefrontGraph::try_hash_and_compact_paused(
   const std::int32_t *d_counts_cptr = d_counts;
   if (!launch_typed(backend_, k_compact_merged_ind_, Dim3{gx_cmp, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
                     paused_cv, out_v, out_offset, d_counts_cptr, d_touched_slots, d_head_ray,
-                    d_sum_photons, d_sum_w_edti, d_sum_w_col, d_ss_parent, d_ss_valid, ss_count,
-                    adv_flag)) {
+                    d_sum_photons, d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et,
+                    d_ss_parent, d_ss_valid, ss_count, adv_flag)) {
     backend_->sync();
     return false;
   }
@@ -743,11 +749,13 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
     [[maybe_unused]] std::int32_t hash_mask, [[maybe_unused]] std::int32_t *d_head_ray,
     [[maybe_unused]] std::int32_t *d_touched_slots, [[maybe_unused]] double *d_sum_photons,
     [[maybe_unused]] double *d_sum_w_edti, [[maybe_unused]] double *d_sum_w_col,
-    [[maybe_unused]] std::int32_t *d_counts, [[maybe_unused]] std::int32_t *h_counts_pinned,
-    [[maybe_unused]] std::int32_t *d_ss_hist, [[maybe_unused]] std::uint8_t *d_ready_mask,
-    [[maybe_unused]] std::int32_t ss_count, [[maybe_unused]] PhotonSoAView unready_v,
-    [[maybe_unused]] std::int32_t unready_cap, [[maybe_unused]] PhotonSoAView out_v,
-    [[maybe_unused]] std::int32_t out_offset, [[maybe_unused]] const std::int32_t *d_ss_parent,
+    [[maybe_unused]] double *d_sum_w_rad, [[maybe_unused]] double *d_sum_w_ct,
+    [[maybe_unused]] double *d_sum_w_et, [[maybe_unused]] std::int32_t *d_counts,
+    [[maybe_unused]] std::int32_t *h_counts_pinned, [[maybe_unused]] std::int32_t *d_ss_hist,
+    [[maybe_unused]] std::uint8_t *d_ready_mask, [[maybe_unused]] std::int32_t ss_count,
+    [[maybe_unused]] PhotonSoAView unready_v, [[maybe_unused]] std::int32_t unready_cap,
+    [[maybe_unused]] PhotonSoAView out_v, [[maybe_unused]] std::int32_t out_offset,
+    [[maybe_unused]] const std::int32_t *d_ss_parent,
     [[maybe_unused]] const std::uint8_t *d_ss_valid) {
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
@@ -791,7 +799,8 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
   const std::uint8_t *d_mask_cptr = d_ready_mask;
   if (!launch_typed(backend_, k_hash_accum_paused_, grid_rays, kBlk256, 0u, paused_cv, chunk_beg,
                     n_paused, hash_mask, d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti,
-                    d_sum_w_col, d_counts, d_mask_cptr, ss_count, unready_v, unready_cap)) {
+                    d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_mask_cptr,
+                    ss_count, unready_v, unready_cap)) {
     backend_->sync();
     return false;
   }
@@ -802,7 +811,8 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
   const std::int32_t *d_counts_cptr = d_counts;
   if (!launch_typed(backend_, k_compact_merged_ind_, Dim3{gx_cmp, 1u, 1u}, kBlk256, 0u, paused_cv,
                     out_v, out_offset, d_counts_cptr, d_touched_slots, d_head_ray, d_sum_photons,
-                    d_sum_w_edti, d_sum_w_col, d_ss_parent, d_ss_valid, ss_count, adv_flag)) {
+                    d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_ss_parent,
+                    d_ss_valid, ss_count, adv_flag)) {
     backend_->sync();
     return false;
   }
@@ -977,10 +987,10 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays(
   }
   const std::uint32_t gx = static_cast<std::uint32_t>((count + 255) / 256);
   const KernelArg args[] = {
-      KernelArg::from(src_v),       KernelArg::from(count),      KernelArg::from(cur_v),
-      KernelArg::from(cur_off),     KernelArg::from(pau_v),      KernelArg::from(pau_off),
-      KernelArg::from(d_grid_ctx),  KernelArg::from(d_need_grid), KernelArg::from(total_grids),
-      KernelArg::from(hi_type),     KernelArg::from(heii_type),  KernelArg::from(d_cnts),
+      KernelArg::from(src_v),      KernelArg::from(count),       KernelArg::from(cur_v),
+      KernelArg::from(cur_off),    KernelArg::from(pau_v),       KernelArg::from(pau_off),
+      KernelArg::from(d_grid_ctx), KernelArg::from(d_need_grid), KernelArg::from(total_grids),
+      KernelArg::from(hi_type),    KernelArg::from(heii_type),   KernelArg::from(d_cnts),
   };
   if (!backend_->launch_kernel(k_unpack_ipc_rays_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
                                12u)) {

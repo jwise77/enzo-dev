@@ -13,158 +13,6 @@ set(ENZO_AUTOGEN_SOURCES
 )
 
 set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES} ${ENZO_AUTOGEN_SOURCES})
-if (ENZO_GPU_GRAPHS_ENABLED)
-    enzo_add_gpu_graph_blob(
-        NO_RDC
-        OUT_SRC _enzo_ppm_graph_blob_src
-        SYMBOL enzo_ppm_blob
-        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.clcpp"
-        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.cu"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM_Impl.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-    )
-    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_ppm_graph_blob_src}")
-    enzo_add_gpu_graph_blob(
-        NO_RDC
-        OUT_SRC _enzo_mg_graph_blob_src
-        SYMBOL enzo_mg_blob
-        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.clcpp"
-        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.cu"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG_Impl.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-    )
-    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_mg_graph_blob_src}")
-    enzo_add_gpu_graph_blob(
-        NO_RDC
-        OUT_SRC _enzo_clock_graph_blob_src
-        SYMBOL enzo_clock_blob
-        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock.clcpp"
-        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock.cu"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock_Impl.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HostFreePhysicsMath.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/CosmologyDevice.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-    )
-    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_clock_graph_blob_src}")
-    enzo_add_gpu_graph_blob(
-        OUT_SRC _enzo_sched_graph_blob_src
-        SYMBOL enzo_sched_blob
-        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler.clcpp"
-        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler.cu"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler_Impl.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HostFreePhysicsMath.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-    )
-    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_sched_graph_blob_src}")
-    enzo_add_gpu_graph_blob(
-        NO_RDC
-        OUT_SRC _enzo_moray_graph_blob_src
-        SYMBOL enzo_moray_blob
-        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.clcpp"
-        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.cu"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray_Impl.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/rt/MorayDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/rt/PausedRayDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/RadiativeTransferRayTables.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackage.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackageFields.def"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-    )
-    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_moray_graph_blob_src}")
-    enzo_add_gpu_graph_blob(
-        NO_RDC
-        OUT_SRC _enzo_sbc_graph_blob_src
-        SYMBOL enzo_sbc_blob
-        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.clcpp"
-        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.cu"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC_Impl.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_SbcGrav.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_PdfUfg.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_ParticleStar.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_RhRebin.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_HostFree.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/CflDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/ParticleStarDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhSubtreeDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RebinDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/particles/DistributedSphereDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/particles/EnzoMorton3D.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoCICPrimitives.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHaloCopyBlock.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoProlongationKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-    )
-    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_sbc_graph_blob_src}")
-    enzo_add_gpu_graph_blob(
-        NO_RDC
-        OUT_SRC _enzo_cool_graph_blob_src
-        SYMBOL enzo_cool_blob
-        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.clcpp"
-        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.cu"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool_Impl.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolKernels.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolTypes.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
-            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoPhysConstants.h"
-            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
-    )
-    list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_cool_graph_blob_src}")
-endif()
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})
 endif()
@@ -257,26 +105,297 @@ endif()
 
 target_link_libraries(enzo_lib_deps INTERFACE m dl)
 
+# Shared standalone helper libraries compiled ONCE as OBJECT libraries and
+# embedded directly into enzo_lib (avoiding cross-archive link cycles under
+# single-pass linkers like GNU ld.bfd) while thin STATIC wrappers remain
+# available for standalone unit tests that do not link enzo_lib.
+set(_enzo_error_sources ErrorExceptions.C)
+set(_enzo_hp_params_sources HPRefinementParameters.C)
+set(_enzo_graph_host_runtime_sources
+    EnzoOpenMP.C
+    graph/GpuGraphBackend.C
+    graph/CudaGraphBackend.C
+    graph/HipGraphBackend.C
+)
+set(_enzo_graph_offload_sources
+    EnzoDevicePool.C
+    graph/LevelZeroGraphBackend.C
+)
+set(_enzo_graph_level_step_sources
+    graph/LevelStepGraphBuilder.C
+)
+list(REMOVE_ITEM ENZO_ALL_LIB_SOURCES
+    ${_enzo_error_sources}
+    ${_enzo_hp_params_sources}
+    ${_enzo_graph_host_runtime_sources}
+    ${_enzo_graph_offload_sources}
+    ${_enzo_graph_level_step_sources}
+)
+
+add_library(enzo_error_objs OBJECT ${_enzo_error_sources})
+target_link_libraries(enzo_error_objs PRIVATE enzo_lib_deps)
+add_library(enzo_error STATIC $<TARGET_OBJECTS:enzo_error_objs>)
+target_link_libraries(enzo_error PUBLIC enzo_lib_deps)
+
+add_library(enzo_hp_params_objs OBJECT ${_enzo_hp_params_sources})
+target_link_libraries(enzo_hp_params_objs PRIVATE enzo_lib_deps)
+add_library(enzo_hp_params STATIC $<TARGET_OBJECTS:enzo_hp_params_objs>)
+target_link_libraries(enzo_hp_params PUBLIC enzo_lib_deps enzo_error)
+
+add_library(enzo_graph_host_runtime_objs OBJECT ${_enzo_graph_host_runtime_sources})
+target_link_libraries(enzo_graph_host_runtime_objs PRIVATE enzo_lib_deps)
+
+add_library(enzo_graph_level_step_objs OBJECT ${_enzo_graph_level_step_sources})
+target_link_libraries(enzo_graph_level_step_objs PRIVATE enzo_lib_deps)
+
+if (ENZO_OMP_OFFLOAD)
+    add_library(enzo_graph_host_runtime STATIC $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>)
+    target_link_libraries(enzo_graph_host_runtime PUBLIC enzo_lib_deps enzo_error)
+
+    add_library(enzo_graph_offload_objs OBJECT ${_enzo_graph_offload_sources})
+    add_dependencies(enzo_graph_offload_objs enzo_version)
+    target_link_libraries(enzo_graph_offload_objs PRIVATE enzo_lib_deps)
+    enzo_mark_offload_sources(${_enzo_graph_offload_sources})
+
+    add_library(enzo_graph_runtime INTERFACE)
+    target_link_libraries(enzo_graph_runtime INTERFACE enzo_graph_host_runtime)
+    set(_enzo_shared_host_objs
+        $<TARGET_OBJECTS:enzo_error_objs>
+        $<TARGET_OBJECTS:enzo_hp_params_objs>
+        $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
+        $<TARGET_OBJECTS:enzo_graph_level_step_objs>
+    )
+else()
+    add_library(enzo_graph_nonoffload_objs OBJECT ${_enzo_graph_offload_sources})
+    target_link_libraries(enzo_graph_nonoffload_objs PRIVATE enzo_lib_deps)
+    add_library(enzo_graph_runtime STATIC
+        $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
+        $<TARGET_OBJECTS:enzo_graph_nonoffload_objs>
+    )
+    target_link_libraries(enzo_graph_runtime PUBLIC enzo_lib_deps enzo_error)
+    set(_enzo_shared_host_objs
+        $<TARGET_OBJECTS:enzo_error_objs>
+        $<TARGET_OBJECTS:enzo_hp_params_objs>
+        $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
+        $<TARGET_OBJECTS:enzo_graph_nonoffload_objs>
+        $<TARGET_OBJECTS:enzo_graph_level_step_objs>
+    )
+endif()
+
+add_library(enzo_graph_level_step STATIC $<TARGET_OBJECTS:enzo_graph_level_step_objs>)
+target_link_libraries(enzo_graph_level_step PUBLIC enzo_lib_deps enzo_graph_runtime)
+
+if (ENZO_GPU_GRAPHS_ENABLED)
+    enzo_add_gpu_graph_blob(
+        NO_RDC
+        OUT_SRC _enzo_ppm_graph_blob_src
+        SYMBOL enzo_ppm_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_ppm STATIC "${_enzo_ppm_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_ppm PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        NO_RDC
+        OUT_SRC _enzo_mg_graph_blob_src
+        SYMBOL enzo_mg_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_mg STATIC "${_enzo_mg_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_mg PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        NO_RDC
+        OUT_SRC _enzo_clock_graph_blob_src
+        SYMBOL enzo_clock_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HostFreePhysicsMath.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/CosmologyDevice.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_clock STATIC "${_enzo_clock_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_clock PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_sched_graph_blob_src
+        SYMBOL enzo_sched_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HostFreePhysicsMath.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_sched STATIC "${_enzo_sched_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_sched PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        NO_RDC
+        OUT_SRC _enzo_moray_graph_blob_src
+        SYMBOL enzo_moray_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/rt/LwDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/rt/MorayDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/rt/PausedRayDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/RadiativeTransferRayTables.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackage.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackageFields.def"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_moray STATIC "${_enzo_moray_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_moray PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        NO_RDC
+        OUT_SRC _enzo_sbc_graph_blob_src
+        SYMBOL enzo_sbc_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_SbcGrav.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_PdfUfg.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_ParticleStar.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_RhRebin.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_HostFree.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/CflDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/ParticleStarDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhSubtreeDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RebinDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/particles/DistributedSphereDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/particles/EnzoMorton3D.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoCICPrimitives.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHaloCopyBlock.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoProlongationKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_sbc STATIC "${_enzo_sbc_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_sbc PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        NO_RDC
+        OUT_SRC _enzo_cool_graph_blob_src
+        SYMBOL enzo_cool_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoPhysConstants.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_cool STATIC "${_enzo_cool_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_cool PRIVATE enzo_lib_deps)
+else()
+    add_library(enzo_graph_blob_ppm INTERFACE)
+    add_library(enzo_graph_blob_mg INTERFACE)
+    add_library(enzo_graph_blob_clock INTERFACE)
+    add_library(enzo_graph_blob_sched INTERFACE)
+    add_library(enzo_graph_blob_moray INTERFACE)
+    add_library(enzo_graph_blob_sbc INTERFACE)
+    add_library(enzo_graph_blob_cool INTERFACE)
+endif()
+
 if (ENZO_OMP_OFFLOAD)
     # Compile OpenMP target translation units once as an OBJECT library.
     # - Wrap in a static archive for enzo_lib so auxiliary tools (e.g., enzohop) only
     #   pull referenced members and do not inherit DEFINE_STORAGE globals.
-    # - Attach raw $<TARGET_OBJECTS:enzo_omp_offload_objs> directly to enzo (and GPU
+    # - Attach raw $<TARGET_OBJECTS:enzo_omp_offload_objs> and
+    #   $<TARGET_OBJECTS:enzo_graph_offload_objs> directly to enzo (and GPU
     #   unit tests) so clang-linker-wrapper always links .llvm.offloading device images
     #   and emits __tgt_register_lib rather than skipping static archive members.
-    list(REMOVE_ITEM ENZO_ALL_LIB_SOURCES ${ENZO_OMP_OFFLOAD_SOURCES})
-    add_library(enzo_omp_offload_objs OBJECT ${ENZO_OMP_OFFLOAD_SOURCES})
+    set(_enzo_remaining_offload_sources ${ENZO_OMP_OFFLOAD_SOURCES})
+    list(REMOVE_ITEM _enzo_remaining_offload_sources ${_enzo_graph_offload_sources})
+    list(REMOVE_ITEM ENZO_ALL_LIB_SOURCES ${_enzo_remaining_offload_sources})
+    add_library(enzo_omp_offload_objs OBJECT ${_enzo_remaining_offload_sources})
     add_dependencies(enzo_omp_offload_objs enzo_version)
     target_link_libraries(enzo_omp_offload_objs PRIVATE enzo_lib_deps)
-    enzo_mark_offload_sources(${ENZO_OMP_OFFLOAD_SOURCES})
-    add_library(enzo_omp_offload_lib STATIC $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    enzo_mark_offload_sources(${_enzo_remaining_offload_sources})
+    add_library(enzo_omp_offload_lib STATIC
+        $<TARGET_OBJECTS:enzo_omp_offload_objs>
+        $<TARGET_OBJECTS:enzo_graph_offload_objs>
+    )
     target_link_libraries(enzo_omp_offload_lib PUBLIC enzo_lib_deps)
 endif()
 
 # Build enzo core library for reuse by tools (enzohop, anyl, etc.)
-add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES})
+add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES} ${_enzo_shared_host_objs})
 add_dependencies(enzo_lib enzo_version)
-target_link_libraries(enzo_lib PUBLIC enzo_lib_deps)
+target_link_libraries(enzo_lib PUBLIC
+    enzo_lib_deps
+    enzo_graph_blob_ppm
+    enzo_graph_blob_mg
+    enzo_graph_blob_clock
+    enzo_graph_blob_sched
+    enzo_graph_blob_moray
+    enzo_graph_blob_sbc
+    enzo_graph_blob_cool
+)
 if (ENZO_OMP_OFFLOAD)
     # Auxiliary targets (e.g., enzohop) link enzo_lib and pull offload members lazily
     # from enzo_omp_offload_lib. Targets that attach raw $<TARGET_OBJECTS:enzo_omp_offload_objs>
@@ -322,6 +441,9 @@ if (ENZO_ENABLE_PCH
 #include <unistd.h>
 #include <execinfo.h>
 #include <exception>
+#include <array>
+#include <atomic>
+#include <mutex>
 #include <vector>
 #include \"EnzoTypes.h\"
 #include \"EnzoTarget.h\"
@@ -434,6 +556,13 @@ if (ENZO_UNITY_BUILD)
         rt/PausedRayMerger.C
         rt/EnzoRTLoadBalance.C
         rt/RTLoadBalanceOverlay.C
+        cooling/RateCoolCpu.C
+        cooling/RateCoolBatchDevice.C
+        cooling/RateCoolDeviceTables.C
+        particles/DistributedSphereEngine.C
+        ppm/Grid_SolvePPM_DE_Tiled.C
+        rk/Grid_SolveRK2_Batch.C
+        rk/Grid_SolveRK2_CpuRecon.C
         ${ENZO_AUTOGEN_SOURCES}
         ${ENZO_CXX_COMPAT_C_SOURCES}
     )
@@ -450,6 +579,9 @@ endif()
 add_executable(enzo enzo.C)
 target_link_libraries(enzo PRIVATE enzo_lib)
 if (ENZO_OMP_OFFLOAD)
-    target_sources(enzo PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(enzo PRIVATE
+        $<TARGET_OBJECTS:enzo_omp_offload_objs>
+        $<TARGET_OBJECTS:enzo_graph_offload_objs>
+    )
     set_target_properties(enzo PROPERTIES ENZO_HAS_DIRECT_OFFLOAD_OBJS TRUE)
 endif()

@@ -385,8 +385,8 @@ ENZO_RH_ALWAYS_INLINE int rh_flag_k2_eval_cell(const FlagGridDesc *d_grids,
   if (out_f != 0 && gd.n_forb > 0) {
     const GpuFlagForbBoxDesc *fb = d_forb + gd.forb_off;
     for (int fi = 0; fi < gd.n_forb; ++fi) {
-      if (ii >= fb[fi].lo[0] && ii <= fb[fi].hi[0] && jj >= fb[fi].lo[1] &&
-          jj <= fb[fi].hi[1] && kk >= fb[fi].lo[2] && kk <= fb[fi].hi[2]) {
+      if (ii >= fb[fi].lo[0] && ii <= fb[fi].hi[0] && jj >= fb[fi].lo[1] && jj <= fb[fi].hi[1] &&
+          kk >= fb[fi].lo[2] && kk <= fb[fi].hi[2]) {
         out_f = 0;
         break;
       }
@@ -441,10 +441,9 @@ struct IfvBatchTilePOD {
 };
 
 ENZO_RH_ALWAYS_INLINE void ifv_prolong_k1_item(const IfvSubDesc *subs_ptr,
-                                               const IfvFieldMeta *metas_ptr,
-                                               std::int32_t *err_ptr, std::int32_t sub_idx,
-                                               std::int64_t local_i64, Real tiny_val,
-                                               Real eps_denom) noexcept {
+                                               const IfvFieldMeta *metas_ptr, std::int32_t *err_ptr,
+                                               std::int32_t sub_idx, std::int64_t local_i64,
+                                               Real tiny_val, Real eps_denom) noexcept {
   const IfvSubDesc sd = subs_ptr[sub_idx];
   const std::int64_t max_local =
       static_cast<std::int64_t>(sd.nbf) * static_cast<std::int64_t>(sd.ncoarse);
@@ -543,9 +542,8 @@ ENZO_RH_ALWAYS_INLINE void ifv_prolong_k1_item(const IfvSubDesc *subs_ptr,
         const int cj = cj_lo + j1;
         if (cj < 0 || cj >= sd.gd1)
           continue;
-        const Real wy =
-            (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r1)) * inv_r1 *
-            fy;
+        const Real wy = (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r1)) *
+                        inv_r1 * fy;
         const std::size_t row =
             static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
         for (int i1 = 0; i1 < sd.r0; ++i1) {

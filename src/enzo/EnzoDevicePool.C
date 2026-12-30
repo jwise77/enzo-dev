@@ -1960,6 +1960,9 @@ std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
 std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,
                                            long long env_low_water_mb) noexcept {
   const std::size_t low = compute_evict_low_water_bytes(total_bytes, env_low_water_mb);
+  if (env_low_water_mb >= 0) {
+    return std::min(total_bytes, low * 2u);
+  }
   const std::size_t forty_pct = (total_bytes * 2u) / 5u;
   return std::max(low + (low / 2u), std::min(total_bytes, forty_pct));
 }
@@ -3044,7 +3047,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     d_ptr = omp_target_alloc(bin, dev);
   }
   if (d_ptr == nullptr) {
+    sync_async_stream_if_dirty();
     evict_registered_vram_caches();
+    sync_async_stream_if_dirty();
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);
@@ -3389,6 +3394,7 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
     return;
   }
   stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+  sync_async_stream_if_dirty();
   const int dev = enzo::target::target_device();
   // Binary-search d_offs per global work item to locate its target slab.
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \
@@ -3697,12 +3703,7 @@ void ScopedBatchSlabFree::flush() noexcept {
     std::vector<std::pair<void *, std::size_t>> pinned_to_free;
     std::uint64_t live_sub = 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-    const std::uint64_t dirty_ep =
-#if defined(ENZO_GPU_GRAPHS)
-        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
-#else
-        0u;
-#endif
+    const std::uint64_t dirty_ep = stream_current_busy_epoch();
     {
       std::unique_lock<std::mutex> lock(pool.mtx);
       for (const auto &it_item : host_items_) {
@@ -3734,9 +3735,7 @@ void ScopedBatchSlabFree::flush() noexcept {
     }
     atomic_stats().host_live_bytes.fetch_sub(live_sub, std::memory_order_relaxed);
     if (!pinned_to_free.empty()) {
-#if defined(ENZO_GPU_GRAPHS)
-      enzo::graph::sync_active_backend_if_dirty();
-#endif
+      sync_async_stream_if_dirty();
       for (const auto &pf : pinned_to_free) {
         unregister_pinned_ptr(pf.first, pf.second);
         std::free(pf.first);
@@ -3809,12 +3808,7 @@ void ScopedBatchSlabFree::flush() noexcept {
       }
     }
     atomic_stats().dev_live_bytes.fetch_sub(dev_live_sub, std::memory_order_relaxed);
-    const std::uint64_t bep =
-#if defined(ENZO_GPU_GRAPHS)
-        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
-#else
-        0u;
-#endif
+    const std::uint64_t bep = stream_current_busy_epoch();
     std::vector<void *> native_to_free;
     if (!native_recs.empty()) {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
@@ -3867,9 +3861,7 @@ void ScopedBatchSlabFree::flush() noexcept {
       }
     }
     if (!native_to_free.empty() || !managed_to_free.empty()) {
-#if defined(ENZO_GPU_GRAPHS)
-      enzo::graph::sync_active_backend_if_dirty();
-#endif
+      sync_async_stream_if_dirty();
       for (void *p : native_to_free) {
         omp_target_free(p, dev);
       }
@@ -4415,6 +4407,7 @@ void evict_registered_vram_caches() noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+  sync_async_stream_if_dirty();
   std::vector<void (*)() noexcept> cbs;
   {
     std::lock_guard<std::mutex> lock(reg.mtx);
@@ -4448,6 +4441,7 @@ void evict_registered_vram_caches_from_level(int min_level) noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+  sync_async_stream_if_dirty();
   std::vector<void (*)(int) noexcept> cbs;
   {
     std::lock_guard<std::mutex> lock(reg.mtx);
@@ -4595,6 +4589,9 @@ void MappedDeviceErrorFlag::ensure(int cur_dev) {
 }
 
 void MappedDeviceErrorFlag::release() noexcept {
+  if (pin_count > 0) {
+    return;
+  }
   if (d_ptr == nullptr && h_ptr == nullptr) {
     dev = -1;
     zero_copy = false;

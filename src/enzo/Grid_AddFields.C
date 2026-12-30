@@ -104,7 +104,8 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
       // Initialize element/tracer densities to tiny_number and zero other
       // fields, deferring host memset on discrete GPUs via ZeroBaryonField*Mask_.
       value = (enzo::chem::is_element_density(TypesToAdd[i]) ||
-               enzo::chem::is_channel_tracer_density(TypesToAdd[i]))
+               enzo::chem::is_channel_tracer_density(TypesToAdd[i]) ||
+               enzo::chem::is_coupled_dust_density(TypesToAdd[i]))
                   ? tiny_number
                   : 0.0;
       if (value == Real(0.0)) {

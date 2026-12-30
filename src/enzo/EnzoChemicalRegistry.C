@@ -32,6 +32,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
+#include "cooling/CoupledDust.h"
 #include "phys_constants.h"
 #include "star/PopIIINSMPhysics.h"
 
@@ -200,6 +201,10 @@ bool IsPopIIINSMRegistryActive() noexcept {
   return enzo::star::GlobalPopIIINSMParams().enabled != 0;
 }
 
+bool IsCoupledDustRegistryActive() noexcept {
+  return enzo::dust::IsCoupledDustEnabled();
+}
+
 ChemicalRegistryConfig &GlobalConfig() noexcept {
   static ChemicalRegistryConfig cfg;
   return cfg;
@@ -267,6 +272,18 @@ const char *BaryonFieldLabel(field_type ft) noexcept {
       return "FUV_FluxDensity";
     case PeHeatingRate:
       return "Pe_heating_rate";
+    case DustCarbonSmall:
+      return "Dust_Carbon_Small_Density";
+    case DustCarbonLarge:
+      return "Dust_Carbon_Large_Density";
+    case DustMgSilSmall:
+      return "Dust_MgSil_Small_Density";
+    case DustMgSilLarge:
+      return "Dust_MgSil_Large_Density";
+    case DustFeSilSmall:
+      return "Dust_FeSil_Small_Density";
+    case DustFeSilLarge:
+      return "Dust_FeSil_Large_Density";
     default:
       // Map reserved ChemicalTracerBase..ChemicalTracerMax slots above MetalRProcessDensity.
       if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
@@ -506,7 +523,7 @@ double SNIaW7YieldMsun(int atomic_number) noexcept {
 // Returns true when any baryon-grid chemical element or source-channel tracer field is
 // active given multi_metals_flag (MultiMetals == 2 always enables registry tracers).
 bool ChemicalRegistryConfig::has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept {
-  if (multi_metals_flag == 2) {
+  if (multi_metals_flag == 2 || enzo::dust::IsCoupledDustEnabled()) {
     return true;
   }
   bool any = false;
@@ -726,18 +743,21 @@ void AppendChemicalTracersToSchema(enzo::init::FieldSchema &schema, int multi_me
   schema.add_unique(Metallicity, "Metal_Density");
   ForEachChemicalTracerField(cfg, multi_metals_flag, /*for_particles=*/false,
                              [&](field_type ft) { schema.add_unique(ft, BaryonFieldLabel(ft)); });
+  enzo::dust::AppendCoupledDustToSchema(schema);
 }
 
-// Initializes chemical element and channel tracer fields on host-resident grid g in code
-// mass-density units. Primary elements (Z >= 3) use explicit_z_fractions if provided, else
-// scaled-solar fractions from Metallicity / Density, else tiny_number * Density; Pop III and
-// channel tracers start at the tiny_number * Density floor.
-void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *explicit_z_fractions,
+namespace {
+
+// Seeds primary element, Pop III element, and channel tracer densities on host-resident grid g
+// in code mass-density units without running coupled-dust depletion, so galaxy disk/halo
+// overrides can complete before InitializeGridCoupledDustFields runs once.
+void SeedGridChemicalTracerFieldsNoDust(grid &g, const std::vector<double> *explicit_z_fractions,
                                         const ChemicalRegistryConfig &cfg) {
   const int nbf = g.ReturnNumberOfBaryonFields();
   if (nbf <= 0) {
     return;
   }
+  g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   int ft_arr[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   g.ReturnFieldType(ft_arr);
   const int dens_num = FindField(Density, ft_arr, nbf);
@@ -816,9 +836,9 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
           dst[i] = dens[i] * Real(tiny_number);
         }
       }
-    } else if (is_pop3_element_density(ft) ||
+    } else if (is_pop3_element_density(ft) || is_coupled_dust_density(ft) ||
                (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax)) {
-      // Initialize Pop III element and channel tracers to the tiny_number density floor.
+      // Initialize Pop III element, coupled dust, and channel tracers to the tiny_number floor.
       for (int i = 0; i < size; ++i) {
         dst[i] = dens[i] * Real(tiny_number);
       }
@@ -826,9 +846,23 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
   }
 }
 
+}  // namespace
+
+// Initializes chemical element and channel tracer fields on host-resident grid g in code
+// mass-density units. Primary elements (Z >= 3) use explicit_z_fractions if provided, else
+// scaled-solar fractions from Metallicity / Density, else tiny_number * Density; Pop III and
+// channel tracers start at the tiny_number * Density floor. Runs coupled-dust initial depletion
+// once after gas elements are seeded.
+void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *explicit_z_fractions,
+                                        const ChemicalRegistryConfig &cfg) {
+  SeedGridChemicalTracerFieldsNoDust(g, explicit_z_fractions, cfg);
+  enzo::dust::InitializeGridCoupledDustFields(g);
+}
+
 // Initializes chemical tracer fields on a galaxy disk/halo grid g using is_disk_cell
-// (1 = disk, 0 = halo). Seeds baseline scaled-solar or floor abundances first, then applies
-// galaxy_disk_fractions and galaxy_halo_fractions overrides (floored at tiny_number * rho).
+// (1 = disk, 0 = halo). Seeds baseline scaled-solar or floor abundances first, applies
+// galaxy_disk_fractions and galaxy_halo_fractions overrides (floored at tiny_number * rho),
+// and runs coupled-dust initial depletion once on the final gas-element state.
 void InitializeGalaxyGridChemicalTracerFields(grid &g,
                                               const std::vector<std::uint8_t> &is_disk_cell,
                                               const ChemicalRegistryConfig &cfg) {
@@ -836,12 +870,13 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
     InitializeGridChemicalTracerFields(g, nullptr, cfg);
     return;
   }
-  // Initialize baseline (scaled-solar or tiny_number) first, then apply disk/halo overrides.
-  InitializeGridChemicalTracerFields(g, nullptr, cfg);
+  // Seed baseline gas elements (without dust depletion), apply disk/halo overrides, then deplete.
+  SeedGridChemicalTracerFieldsNoDust(g, nullptr, cfg);
 
   const int nbf = g.ReturnNumberOfBaryonFields();
   const int size = g.GetGridSize();
   if (nbf <= 0 || static_cast<int>(is_disk_cell.size()) != size) {
+    enzo::dust::InitializeGridCoupledDustFields(g);
     return;
   }
   int ft_arr[MAX_NUMBER_OF_BARYON_FIELDS] = {};
@@ -915,6 +950,7 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
       }
     }
   }
+  enzo::dust::InitializeGridCoupledDustFields(g);
 }
 
 // Resets configured metallicity/element fields (cfg.reset_atomic_numbers) to
@@ -988,6 +1024,7 @@ std::string FormatBaryonFieldCapacityError(int total_requested, const int *field
   int n_radiation = 0;
   int n_elements = 0;
   int n_tracers = 0;
+  int n_dust = 0;
   const int n_inspect =
       (field_types != nullptr) ? std::min(total_requested, std::max(stored_count, 0)) : 0;
   for (int i = 0; i < n_inspect; ++i) {
@@ -996,6 +1033,8 @@ std::string FormatBaryonFieldCapacityError(int total_requested, const int *field
       ++n_primordial;
     } else if (is_element_density(ft)) {
       ++n_elements;
+    } else if (is_coupled_dust_density(ft)) {
+      ++n_dust;
     } else if (is_channel_tracer_density(ft)) {
       ++n_tracers;
     } else if (FieldTypeIsRadiation(ft) == TRUE) {
@@ -1011,13 +1050,14 @@ std::string FormatBaryonFieldCapacityError(int total_requested, const int *field
   return enzo::format(
       "{}: Simulation requests {} active baryon fields (+ 1 reserved internal under-subgrid "
       "scratch slot = {} total slots; inspected breakdown: hydro/MHD/other={}, species={}, "
-      "radiation={}, chemical_elements={}, metal_tracers={}, overflow_unrecorded={}), which "
+      "radiation={}, chemical_elements={}, coupled_dust={}, metal_tracers={}, "
+      "overflow_unrecorded={}), which "
       "exceeds the compiled ENZO_MAX_BARYONS limit of {} (max {} active baryon fields). "
       "Reduce the number of tracked chemical elements/tracers or reconfigure and rebuild Enzo "
       "with -DENZO_MAX_BARYONS={} (or higher).\n",
       (context != nullptr) ? context : "ValidateBaryonFieldCapacity", total_requested,
-      total_requested + 1, n_core, n_primordial, n_radiation, n_elements, n_tracers, uninspected,
-      compiled_max_baryons, max_active, recommended);
+      total_requested + 1, n_core, n_primordial, n_radiation, n_elements, n_dust, n_tracers,
+      uninspected, compiled_max_baryons, max_active, recommended);
 }
 
 // Enforces total_requested < MAX_NUMBER_OF_BARYON_FIELDS (reserving 1 slot for

@@ -19,6 +19,7 @@
 #include <string.h>
 #include "ErrorExceptions.h"
 #include "EnzoLevelPipeline.h"
+#include "EnzoOpenMP.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -47,7 +48,10 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
                      int UpdateReplicatedGridsOnly);
 
 namespace {
-int g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+// Start dirty at level 0 so the first EnsureSubgridMarkerValid call always
+// materializes SubgridMarker across the full hierarchy even when initial
+// RebuildHierarchy(0) is skipped (e.g., CheckpointRestart == TRUE).
+int g_subgrid_marker_dirty_level = 0;
 }  // namespace
 
 void MarkSubgridMarkerDirtyFromLevel(int level) noexcept {
@@ -111,10 +115,6 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   if (!RadiativeTransfer)
     return SUCCESS;
 
-  if (!UpdateReplicatedGridsOnly && enzo::max(level, 0) <= g_subgrid_marker_dirty_level) {
-    g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
-  }
-
   int i, grid1, grid2, StartLevel;
   HierarchyEntry *Subgrid;
 
@@ -129,6 +129,14 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   // SubgridMarkerPostParallelGZ never runs and coarser levels (< StartLevel) are never read.
 
   StartLevel = enzo::max(level, 0);
+  if (!UpdateReplicatedGridsOnly) {
+    // Expand down to the dirty watermark so coarser parent levels are guaranteed
+    // allocated before child ghost zones copy Parent->SubgridMarker.
+    if (g_subgrid_marker_dirty_level < StartLevel) {
+      StartLevel = g_subgrid_marker_dirty_level;
+    }
+    g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+  }
   const int gen_start = (NumberOfProcessors == 1) ? StartLevel : 0;
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
@@ -141,7 +149,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   }
 
   // Initialize SubgridMarker only on root grid
-  if (level == 0 && NumberOfGrids[0] > 0) {
+  if (StartLevel == 0 && NumberOfGrids[0] > 0) {
     const int n0 = NumberOfGrids[0];
 #ifdef _OPENMP
 #pragma omp parallel for if (n0 > 1) schedule(dynamic, 1)
@@ -347,15 +355,22 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 
       if (!any_remote_parent) {
         CommunicationDirection = COMMUNICATION_SEND;
+        enzo_omp::ParallelExceptionGuard parent_exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk)
 #endif
         for (grid1 = 0; grid1 < nlev; grid1++) {
-          if (UpdateMask[i][grid1] &&
-              Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-            Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
-                Grids[i][grid1]->ParentGrid->GridData, i);
-          }
+          parent_exc_guard.run([&]() -> int {
+            if (UpdateMask[i][grid1] &&
+                Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+              return Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                  Grids[i][grid1]->ParentGrid->GridData, i);
+            }
+            return SUCCESS;
+          });
+        }
+        if (parent_exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
       } else if (!enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
                      Grids, NumberOfGrids, UpdateMask[i], i)) {
@@ -381,17 +396,25 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
                   Grids[i][grid1]->ParentGrid->GridData, i);
           }
         }
+        enzo_omp::ParallelExceptionGuard local_parent_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (nlev > 1) schedule(dynamic, 1)
 #endif
         for (grid1 = 0; grid1 < nlev; grid1++) {
-          if (UpdateMask[i][grid1]) {
-            const int gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
-            const int pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
-            if (gp == pp && gp == MyProcessorNumber)
-              Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
-                  Grids[i][grid1]->ParentGrid->GridData, i);
-          }
+          local_parent_exc.run([&]() -> int {
+            if (UpdateMask[i][grid1]) {
+              const int gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
+              const int pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+              if (gp == pp && gp == MyProcessorNumber) {
+                return Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                    Grids[i][grid1]->ParentGrid->GridData, i);
+              }
+            }
+            return SUCCESS;
+          });
+        }
+        if (local_parent_exc.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
 
         /* Third stage: Receive and process data */

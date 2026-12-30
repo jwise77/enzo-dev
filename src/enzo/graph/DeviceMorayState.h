@@ -92,6 +92,9 @@ struct DeviceMorayBindings {
   double *d_sum_photons = nullptr;
   double *d_sum_w_edti = nullptr;
   double *d_sum_w_col = nullptr;
+  double *d_sum_w_rad = nullptr;
+  double *d_sum_w_ct = nullptr;
+  double *d_sum_w_et = nullptr;
   std::int32_t *d_merge_counts = nullptr;
 };
 
@@ -122,7 +125,7 @@ inline constexpr int kMorayCntNeedGrid = 5;
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-inline bool moray_hop_control_tick_shared(DeviceMorayState &st) noexcept {
+    inline bool moray_hop_control_tick_shared(DeviceMorayState &st) noexcept {
   if (st.bailout_mask != kMorayBailoutNone) {
     return false;
   }
@@ -155,8 +158,7 @@ inline bool moray_hop_control_tick_shared(DeviceMorayState &st) noexcept {
       return false;
     }
     if (st.source_clustering != 0 && pau > 0) {
-      const bool thresh_hit =
-          (st.paused_flush_threshold <= 0 || pau >= st.paused_flush_threshold);
+      const bool thresh_hit = (st.paused_flush_threshold <= 0 || pau >= st.paused_flush_threshold);
       const bool hop_probe_hit =
           (st.eager_hop_limit > 0 && (st.hop_count % st.eager_hop_limit) == 0);
       if (thresh_hit || hop_probe_hit) {
@@ -219,8 +221,8 @@ inline bool moray_hop_control_tick_shared(DeviceMorayState &st) noexcept {
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-inline std::int32_t moray_super_control_tick_shared(
-    DeviceMorayState &st, const std::int32_t *d_merge_counts) noexcept {
+    inline std::int32_t moray_super_control_tick_shared(
+        DeviceMorayState &st, const std::int32_t *d_merge_counts) noexcept {
   if (st.bailout_mask != kMorayBailoutNone) {
     return kMorayActionStop;
   }
@@ -308,8 +310,8 @@ inline std::int32_t moray_super_control_tick_shared(
   st.n_active = nxt;
 
   if (nxt <= 0) {
-    if (st.in_graph_merge_enabled != 0 && pau > 0 && st.ss_count > 0 &&
-        d_merge_counts != nullptr && pau <= st.merge_chunk_cap &&
+    if (st.in_graph_merge_enabled != 0 && pau > 0 && st.ss_count > 0 && d_merge_counts != nullptr &&
+        pau <= st.merge_chunk_cap &&
         2 * static_cast<std::int64_t>(pau) <= static_cast<std::int64_t>(st.hash_cap) &&
         pau <= st.q_cap && pau <= st.unready_cap && st.hop_count < st.max_hops) {
       std::int32_t hcap = 4096;
@@ -333,10 +335,8 @@ inline std::int32_t moray_super_control_tick_shared(
   }
 
   if (st.source_clustering != 0 && pau > 0) {
-    const bool thresh_hit =
-        (st.paused_flush_threshold <= 0 || pau >= st.paused_flush_threshold);
-    const bool hop_probe_hit =
-        (st.eager_hop_limit > 0 && (st.hop_count % st.eager_hop_limit) == 0);
+    const bool thresh_hit = (st.paused_flush_threshold <= 0 || pau >= st.paused_flush_threshold);
+    const bool hop_probe_hit = (st.eager_hop_limit > 0 && (st.hop_count % st.eager_hop_limit) == 0);
     if (thresh_hit || hop_probe_hit) {
       st.bailout_mask |= kMorayBailoutPausedFlush;
       return kMorayActionStop;
@@ -372,7 +372,7 @@ inline std::int32_t moray_super_control_tick_shared(
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-inline bool moray_super_init_tick_shared(DeviceMorayState &st) noexcept {
+    inline bool moray_super_init_tick_shared(DeviceMorayState &st) noexcept {
   st.merge_pending = 0;
   st.started = 0;
   return moray_super_control_tick_shared(st, nullptr) == kMorayActionHop;
@@ -384,8 +384,8 @@ inline bool moray_super_init_tick_shared(DeviceMorayState &st) noexcept {
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-inline std::int32_t moray_super_hop_tick_shared(
-    DeviceMorayState &st, const std::int32_t *d_merge_counts) noexcept {
+    inline std::int32_t moray_super_hop_tick_shared(DeviceMorayState &st,
+                                                    const std::int32_t *d_merge_counts) noexcept {
   return moray_super_control_tick_shared(st, d_merge_counts);
 }
 
@@ -395,8 +395,8 @@ inline std::int32_t moray_super_hop_tick_shared(
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
-inline bool moray_super_post_merge_tick_shared(
-    DeviceMorayState &st, const std::int32_t *d_merge_counts) noexcept {
+    inline bool moray_super_post_merge_tick_shared(DeviceMorayState &st,
+                                                   const std::int32_t *d_merge_counts) noexcept {
   return moray_super_control_tick_shared(st, d_merge_counts) == kMorayActionHop;
 }
 

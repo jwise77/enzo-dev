@@ -2837,6 +2837,7 @@ struct PpmDynamicMetaBuf {
 static PpmDynamicMetaBuf g_ppm_dyn_meta;
 static enzo::device_pool::MappedDeviceErrorFlag g_ppm_err_flag;
 static int g_ppm_err_calls = 0;
+static bool g_ppm_caches_in_use = false;
 static bool g_ppm_cache_hooks_registered = false;
 
 void flush_ppm_deferred_gpu_error() {
@@ -2851,6 +2852,9 @@ void flush_ppm_deferred_gpu_error() {
 }
 
 void evict_ppm_vram_caches_from_level(int min_level) noexcept {
+  if (g_ppm_caches_in_use) {
+    return;
+  }
   for (int si = 0; si < kPpmStaticCacheSlots; ++si) {
     PpmStaticMetaCache &c = g_ppm_static_cache[si];
     if (c.level >= min_level || c.level < 0) {
@@ -2865,6 +2869,9 @@ void evict_ppm_vram_caches_from_level(int min_level) noexcept {
 }
 
 void evict_ppm_vram_caches() noexcept {
+  if (g_ppm_caches_in_use) {
+    return;
+  }
   evict_ppm_vram_caches_from_level(0);
   const bool um = enzo::target::unified_memory_compiled();
   if (g_ppm_dyn_meta.d_buf != nullptr && !um && g_ppm_dyn_meta.d_buf != g_ppm_dyn_meta.h_buf) {
@@ -2986,9 +2993,8 @@ void query_ppm_runtime_ws_budgets(std::size_t &ws_budget_out,
   }();
   std::size_t ws_budget =
       (env_ws_mb > 0) ? (static_cast<std::size_t>(env_ws_mb) * kMiB) : (std::size_t(4096) * kMiB);
-  std::size_t col_budget =
-      (env_ws_mb > 0) ? std::max<std::size_t>(kMinBudget, ws_budget / 2u)
-                      : (std::size_t(2048) * kMiB);
+  std::size_t col_budget = (env_ws_mb > 0) ? std::max<std::size_t>(kMinBudget, ws_budget / 2u)
+                                           : (std::size_t(2048) * kMiB);
   std::size_t free_vram = 0;
   std::size_t total_vram = 0;
   if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && total_vram > 0) {
@@ -3421,6 +3427,7 @@ void launch_ppm_gpu_initial_pressure(const PpmBatchHostPlan &plan, PpmGpuDeviceC
   const int prob_type = plan.base_sp.problem_type;
   const int self_grav = plan.base_sp.self_gravity;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(d_descs, d_offs, d_ws)
 #endif
@@ -4407,6 +4414,7 @@ const Real *launch_ppm_gpu_stage4_passive_colours(const PpmBatchHostPlan &plan,
       }
     } else {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_colnum, d_ws, d_col_f, d_base_sp)
 #endif
@@ -5174,8 +5182,10 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
   enzo::graph::sync_active_backend_if_dirty();
 #endif
   PpmGpuDeviceContext ctx(s_tiles_cache);
+  enzo::device_pool::ScopedCacheSlotPin ppm_cache_pin(g_ppm_caches_in_use);
   prepare_ppm_gpu_device_context(plan, ixyz, ctx);
   ctx.d_err_flag = get_ppm_sticky_err_device();
+  enzo::device_pool::MappedDeviceErrorFlag::ScopedPin ppm_err_pin(g_ppm_err_flag);
   launch_ppm_gpu_initial_pressure(plan, ctx);
 
   const int max_rank = plan.max_rank;

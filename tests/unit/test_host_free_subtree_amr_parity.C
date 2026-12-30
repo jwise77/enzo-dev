@@ -586,8 +586,8 @@ void test_dd0124_shaped_9level_v100_controller() {
   // (80 SMs, ~4.0 GiB free VRAM headroom with PN=0) to verify runtime L_cut selection
   // both with and without physics blockers.
   constexpr std::size_t kMB = std::size_t(1) << 20;
-  constexpr std::size_t kActCells[9] = {
-      16777216, 40500000, 4800000, 3200000, 2100000, 1100000, 420000, 140000, 28000};
+  constexpr std::size_t kActCells[9] = {16777216, 40500000, 4800000, 3200000, 2100000,
+                                        1100000,  420000,   140000,  28000};
   constexpr std::size_t kVramMB[9] = {0, 0, 720, 480, 320, 170, 65, 22, 6};
 
   AdaptiveHostFreeController rec_ctrl;

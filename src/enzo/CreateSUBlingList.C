@@ -214,16 +214,16 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   // whenever neither level's topology epoch nor list head changed since the last build.
   const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
   const std::uint64_t cur_coarse_ep = use_cache ? enzo::mpi::level_topology_epoch(level) : 0u;
-  const std::uint64_t cur_child_ep =
-      (use_cache && level + 1 < MAX_DEPTH_OF_HIERARCHY) ? enzo::mpi::level_topology_epoch(level + 1)
-                                                        : 0u;
+  const std::uint64_t cur_child_ep = (use_cache && level + 1 < MAX_DEPTH_OF_HIERARCHY)
+                                         ? enzo::mpi::level_topology_epoch(level + 1)
+                                         : 0u;
   if (FluxCorrection != 0 && use_cache) {
     LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
-    bool fast_hit = ce.valid && ce.rank == MetaData->TopGridRank && cur_coarse_ep != 0u &&
-                    ce.coarse_topo_ep == cur_coarse_ep && ce.child_topo_ep == cur_child_ep &&
-                    ce.coarse_head == LevelArray[level] &&
-                    ce.child_head ==
-                        ((level + 1 < MAX_DEPTH_OF_HIERARCHY) ? LevelArray[level + 1] : nullptr);
+    bool fast_hit =
+        ce.valid && ce.rank == MetaData->TopGridRank && cur_coarse_ep != 0u &&
+        ce.coarse_topo_ep == cur_coarse_ep && ce.child_topo_ep == cur_child_ep &&
+        ce.coarse_head == LevelArray[level] &&
+        ce.child_head == ((level + 1 < MAX_DEPTH_OF_HIERARCHY) ? LevelArray[level + 1] : nullptr);
     if (fast_hit) {
       for (int d = 0; d < MetaData->TopGridRank; ++d) {
         if (ce.left_bc[d] != MetaData->LeftFaceBoundaryCondition[d] ||

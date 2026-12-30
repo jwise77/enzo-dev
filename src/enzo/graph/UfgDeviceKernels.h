@@ -196,8 +196,8 @@ ENZO_BEGIN_DECLARE_TARGET
 #endif
 
 ENZO_UFG_ALWAYS_INLINE void ufg_proj_restrict_item(const ProjPairDesc *d_pairs,
-                                           const ProjFieldMeta *d_metas, std::int32_t p,
-                                           std::int32_t idx) noexcept {
+                                                   const ProjFieldMeta *d_metas, std::int32_t p,
+                                                   std::int32_t idx) noexcept {
   const ProjPairDesc pd = d_pairs[p];
   if (idx >= pd.nbf * pd.pbox) {
     return;
@@ -235,10 +235,9 @@ ENZO_UFG_ALWAYS_INLINE void ufg_proj_restrict_item(const ProjPairDesc *d_pairs,
     const int ck = pd.gs2 + pk * pd.r2 + kk;
     for (int jj = 0; jj < pd.r1; jj += sy) {
       const int cj = pd.gs1 + pj * pd.r1 + jj;
-      const std::size_t crow =
-          (static_cast<std::size_t>(ck) * static_cast<std::size_t>(pd.gd1) +
-           static_cast<std::size_t>(cj)) *
-          static_cast<std::size_t>(pd.gd0);
+      const std::size_t crow = (static_cast<std::size_t>(ck) * static_cast<std::size_t>(pd.gd1) +
+                                static_cast<std::size_t>(cj)) *
+                               static_cast<std::size_t>(pd.gd0);
       for (int ii = 0; ii < pd.r0; ii += sx) {
         const std::size_t ci = crow + static_cast<std::size_t>(pd.gs0 + p_i * pd.r0 + ii);
         const Real val = pd.d_child[cbase + ci];
@@ -249,8 +248,9 @@ ENZO_UFG_ALWAYS_INLINE void ufg_proj_restrict_item(const ProjPairDesc *d_pairs,
   pd.d_parent[pidx] = acc;
 }
 
-ENZO_UFG_ALWAYS_INLINE void ufg_proj_post_item(const ProjPairDesc *d_pairs, const ProjFieldMeta *d_metas,
-                                       std::int32_t p, std::int32_t rem) noexcept {
+ENZO_UFG_ALWAYS_INLINE void ufg_proj_post_item(const ProjPairDesc *d_pairs,
+                                               const ProjFieldMeta *d_metas, std::int32_t p,
+                                               std::int32_t rem) noexcept {
   const ProjPairDesc pd = d_pairs[p];
   if (rem >= pd.pbox) {
     return;
@@ -275,12 +275,10 @@ ENZO_UFG_ALWAYS_INLINE void ufg_proj_post_item(const ProjPairDesc *d_pairs, cons
     const bool use_mhd = (pd.use_mhd != 0);
     const Real ge = pd.d_parent[static_cast<std::size_t>(pd.ge_f) * p_stride + cell];
     const Real vx = pd.d_parent[static_cast<std::size_t>(pd.v1_f) * p_stride + cell];
-    const Real vy =
-        (pd.rank > 1) ? pd.d_parent[static_cast<std::size_t>(pd.v2_f) * p_stride + cell]
-                      : Real(0.0);
-    const Real vz =
-        (pd.rank > 2) ? pd.d_parent[static_cast<std::size_t>(pd.v3_f) * p_stride + cell]
-                      : Real(0.0);
+    const Real vy = (pd.rank > 1) ? pd.d_parent[static_cast<std::size_t>(pd.v2_f) * p_stride + cell]
+                                  : Real(0.0);
+    const Real vz = (pd.rank > 2) ? pd.d_parent[static_cast<std::size_t>(pd.v3_f) * p_stride + cell]
+                                  : Real(0.0);
     const Real bx =
         use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b1_f) * p_stride + cell] : Real(0.0);
     const Real by =
@@ -293,9 +291,9 @@ ENZO_UFG_ALWAYS_INLINE void ufg_proj_post_item(const ProjPairDesc *d_pairs, cons
 }
 
 ENZO_UFG_ALWAYS_INLINE Real ufg_project_flux(const Real *d_src, std::size_t src_dim_off,
-                                     std::size_t src_face, int src_nf, int side, int fld, int pi,
-                                     int pj, int pk, int d0, int d1, int rx, int ry, int rz,
-                                     Real dArea) noexcept {
+                                             std::size_t src_face, int src_nf, int side, int fld,
+                                             int pi, int pj, int pk, int d0, int d1, int rx, int ry,
+                                             int rz, Real dArea) noexcept {
   const std::size_t sbase = src_dim_off + static_cast<std::size_t>(side * src_nf + fld) * src_face;
   Real sum = Real(0.0);
   for (int ok = 0; ok < rz; ++ok) {
@@ -312,9 +310,10 @@ ENZO_UFG_ALWAYS_INLINE Real ufg_project_flux(const Real *d_src, std::size_t src_
 }
 
 ENZO_UFG_ALWAYS_INLINE Real eval_ufg_potential_work_delta(const Real *d_pot, int pdim0, int pdim1,
-                                                  int pdim2, int poff0, int poff1, int poff2,
-                                                  int ci, int cj, int ck, int dim, int side,
-                                                  int is_subling, Real d_dens) noexcept {
+                                                          int pdim2, int poff0, int poff1,
+                                                          int poff2, int ci, int cj, int ck,
+                                                          int dim, int side, int is_subling,
+                                                          Real d_dens) noexcept {
   auto load_p = [&](int x, int y, int z) noexcept -> Real {
     const int xi = x + poff0;
     const int yi = y + poff1;
@@ -338,11 +337,11 @@ ENZO_UFG_ALWAYS_INLINE Real eval_ufg_potential_work_delta(const Real *d_pot, int
   return sgn * (phi_r - phi_l) * d_dens;
 }
 
-ENZO_UFG_ALWAYS_INLINE void sync_ufg_dual_energy_cell(Real &te_inout, Real &ge_inout, Real rho1, Real vx,
-                                              Real vy, Real vz, Real bx, Real by, Real bz, int rank,
-                                              bool use_mhd, bool has_grav_pot, Real tiny_v,
-                                              Real de_eta1,
-                                              const enzo::eos::Params &eos_p) noexcept {
+ENZO_UFG_ALWAYS_INLINE void sync_ufg_dual_energy_cell(Real &te_inout, Real &ge_inout, Real rho1,
+                                                      Real vx, Real vy, Real vz, Real bx, Real by,
+                                                      Real bz, int rank, bool use_mhd,
+                                                      bool has_grav_pot, Real tiny_v, Real de_eta1,
+                                                      const enzo::eos::Params &eos_p) noexcept {
   const Real ge = (ge_inout < tiny_v) ? tiny_v : ge_inout;
   if (has_grav_pot) {
     Real v2 = vx * vx;
@@ -374,7 +373,7 @@ ENZO_UFG_ALWAYS_INLINE void sync_ufg_dual_energy_cell(Real &te_inout, Real &ge_i
 }
 
 ENZO_UFG_ALWAYS_INLINE void ufg_bf_pass_item(const FluxCorrectMeta *d_meta, const UfgBfTask *d_bft,
-                                     std::int32_t ti, std::int32_t fpos) noexcept {
+                                             std::int32_t ti, std::int32_t fpos) noexcept {
   const UfgBfTask t = d_bft[ti];
   const int nplane = t.nx * t.ny;
   if (fpos >= nplane * t.nz) {
@@ -399,9 +398,10 @@ ENZO_UFG_ALWAYS_INLINE void ufg_bf_pass_item(const FluxCorrectMeta *d_meta, cons
   }
 }
 
-ENZO_UFG_ALWAYS_INLINE void ufg_cell_wave_item(const FluxCorrectMeta *d_meta, const UfgCellTask *d_ct_b,
-                                       std::int32_t ti, std::int32_t fpos,
-                                       const UfgWaveScalarParams &sp) noexcept {
+ENZO_UFG_ALWAYS_INLINE void ufg_cell_wave_item(const FluxCorrectMeta *d_meta,
+                                               const UfgCellTask *d_ct_b, std::int32_t ti,
+                                               std::int32_t fpos,
+                                               const UfgWaveScalarParams &sp) noexcept {
   const UfgCellTask t = d_ct_b[ti];
   const int nplane = t.nx * t.ny;
   if (fpos >= nplane * t.nz) {
@@ -412,11 +412,10 @@ ENZO_UFG_ALWAYS_INLINE void ufg_cell_wave_item(const FluxCorrectMeta *d_meta, co
   const int jj = rem / t.nx;
   const int ii = rem - jj * t.nx;
 
-  const std::size_t idx_l =
-      (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
-       static_cast<std::size_t>(t.s1 + jj)) *
-          static_cast<std::size_t>(t.gd0) +
-      static_cast<std::size_t>(t.s0 + ii);
+  const std::size_t idx_l = (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
+                             static_cast<std::size_t>(t.s1 + jj)) *
+                                static_cast<std::size_t>(t.gd0) +
+                            static_cast<std::size_t>(t.s0 + ii);
   const std::size_t cidx =
       (t.side == 0) ? idx_l : (idx_l + static_cast<std::size_t>(t.cell_offset));
 
@@ -474,9 +473,9 @@ ENZO_UFG_ALWAYS_INLINE void ufg_cell_wave_item(const FluxCorrectMeta *d_meta, co
     const Real init_v =
         t.d_init[t.init_dim_off +
                  static_cast<std::size_t>(init_side * t.init_nf + fld) * t.init_face + fidx];
-    const Real ref_v = ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf,
-                                        ref_side, fld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz,
-                                        t.dArea);
+    const Real ref_v =
+        ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, fld, pi, pj,
+                         pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
     fp[cidx] += sgn * (init_v - ref_v) + ((fld == sp.te_f) ? wgrav : Real(0.0));
     if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
       fp[cidx] = sp.min_col;
@@ -486,9 +485,9 @@ ENZO_UFG_ALWAYS_INLINE void ufg_cell_wave_item(const FluxCorrectMeta *d_meta, co
         const Real u_init =
             t.d_init[t.init_dim_off +
                      static_cast<std::size_t>(init_side * t.init_nf + ufld) * t.init_face + fidx];
-        const Real u_ref = ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf,
-                                            ref_side, ufld, pi, pj, pk, t.d0, t.d1, t.rx, t.ry,
-                                            t.rz, t.dArea);
+        const Real u_ref =
+            ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, ref_side, ufld,
+                             pi, pj, pk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
         d_slab[static_cast<std::size_t>(ufld) * fstride + cidx] -=
             sgn * (u_init - u_ref) + ((ufld == sp.te_f) ? wgrav : Real(0.0));
       }

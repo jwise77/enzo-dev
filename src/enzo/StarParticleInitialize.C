@@ -178,7 +178,8 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   bool local_flag_changed = false;
   const int nloc = table.num_local_stars();
   const bool first_restart = (MetaData->FirstTimestepAfterRestart != FALSE);
-  if (nloc > 0 && (first_restart || !table.can_skip_init_flag_scan(TimeNow, static_cast<Real>(0)))) {
+  if (nloc > 0 &&
+      (first_restart || !table.can_skip_init_flag_scan(TimeNow, static_cast<Real>(0)))) {
     Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
     GetUnits(&du, &lu, &tu, &time_u, &vu, TimeNow);
     const Real inv_myr_code = time_u / static_cast<Real>(Myr_s);

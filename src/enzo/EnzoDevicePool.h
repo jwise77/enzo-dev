@@ -344,12 +344,10 @@ void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level = 0
 void memcpy_d2d(void *d_dst, const void *d_src, std::size_t bytes);
 // Records H2D/D2H bytes performed directly through the active GPU graph backend stream
 // so device-pool transfer telemetry stays accurate across both pool and async-graph paths.
-void record_external_h2d(
-    std::size_t bytes,
-    enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) noexcept;
-void record_external_d2h(
-    std::size_t bytes,
-    enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) noexcept;
+void record_external_h2d(std::size_t bytes, enzo::target::FieldGroupIndex group =
+                                                enzo::target::FieldGroupIndex::kCount) noexcept;
+void record_external_d2h(std::size_t bytes, enzo::target::FieldGroupIndex group =
+                                                enzo::target::FieldGroupIndex::kCount) noexcept;
 
 // Reusable, monotonically-growing pinned-host + device staging buffer pair.
 // Thread-safe and reentrant: each live ScopedStagingBuffer checks out a distinct
@@ -401,6 +399,34 @@ void evict_registered_vram_caches() noexcept;
 void register_vram_cache_level_evictor(void (*cb)(int min_level) noexcept);
 void evict_registered_vram_caches_from_level(int min_level) noexcept;
 
+// RAII pin protecting an active static VRAM cache slot from re-entrant eviction
+// during nested RequireOnDevice() / alloc_device_slab() calls on the call stack.
+class ScopedCacheSlotPin {
+ public:
+  ScopedCacheSlotPin() noexcept = default;
+  explicit ScopedCacheSlotPin(bool &in_use_flag) noexcept : flag_(&in_use_flag) { *flag_ = true; }
+  ~ScopedCacheSlotPin() noexcept { release(); }
+
+  void pin(bool &in_use_flag) noexcept {
+    release();
+    flag_ = &in_use_flag;
+    *flag_ = true;
+  }
+
+  void release() noexcept {
+    if (flag_ != nullptr) {
+      *flag_ = false;
+      flag_ = nullptr;
+    }
+  }
+
+  ScopedCacheSlotPin(const ScopedCacheSlotPin &) = delete;
+  ScopedCacheSlotPin &operator=(const ScopedCacheSlotPin &) = delete;
+
+ private:
+  bool *flag_ = nullptr;
+};
+
 // Computes a VRAM-proportional byte ceiling for a subsystem's static cache:
 // returns 0 when free VRAM is below min_free_margin_bytes or < 10% of total
 // VRAM, and min(max_cap_bytes, fraction * total_vram) otherwise. Returns
@@ -430,8 +456,38 @@ struct MappedDeviceErrorFlag {
   std::int32_t *h_ptr = nullptr;
   std::int32_t *d_ptr = nullptr;
   int dev = -1;
+  int pin_count = 0;
   bool zero_copy = false;
   bool cuda_host_alloc = false;
+
+  // RAII pin preventing re-entrant VRAM cache evictors from releasing an active error flag.
+  class ScopedPin {
+   public:
+    ScopedPin() noexcept = default;
+    explicit ScopedPin(MappedDeviceErrorFlag &flag) noexcept : flag_(&flag) { ++flag_->pin_count; }
+    ~ScopedPin() noexcept { release(); }
+
+    void pin(MappedDeviceErrorFlag &flag) noexcept {
+      release();
+      flag_ = &flag;
+      ++flag_->pin_count;
+    }
+
+    void release() noexcept {
+      if (flag_ != nullptr) {
+        if (flag_->pin_count > 0) {
+          --flag_->pin_count;
+        }
+        flag_ = nullptr;
+      }
+    }
+
+    ScopedPin(const ScopedPin &) = delete;
+    ScopedPin &operator=(const ScopedPin &) = delete;
+
+   private:
+    MappedDeviceErrorFlag *flag_ = nullptr;
+  };
 
   void ensure(int cur_dev);
   void release() noexcept;

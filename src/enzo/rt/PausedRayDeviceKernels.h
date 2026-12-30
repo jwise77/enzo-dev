@@ -127,7 +127,8 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
 [[gnu::always_inline]] ENZO_HD inline void hash_accum_paused_item(
     const PhotonSoAConstView &paused_cv, std::int32_t chunk_beg, std::int32_t k,
     std::int32_t hash_mask, std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
-    double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
+    double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
+    double *d_sum_w_ct, double *d_sum_w_et, std::int32_t *d_counts,
     const std::uint8_t *d_ready_mask, std::int32_t ss_count, const PhotonSoAView &unready_v,
     std::int32_t unready_cap) noexcept {
   const std::int32_t ri = chunk_beg + k;
@@ -175,11 +176,17 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
       const double w = static_cast<double>(phot);
       const double wedti = w * static_cast<double>(paused_cv.EmissionTimeInterval[ri]);
       const double wcol = w * static_cast<double>(paused_cv.ColumnDensity[ri]);
+      const double wrad = w * static_cast<double>(paused_cv.Radius[ri]);
+      const double wct = w * static_cast<double>(paused_cv.CurrentTime[ri]);
+      const double wet = w * static_cast<double>(paused_cv.EmissionTime[ri]);
       paused_atomic_add_f64(&d_sum_photons[slot], w);
       paused_atomic_add_f64(&d_sum_w_edti[slot], wedti);
       if (wcol != 0.0) {
         paused_atomic_add_f64(&d_sum_w_col[slot], wcol);
       }
+      paused_atomic_add_f64(&d_sum_w_rad[slot], wrad);
+      paused_atomic_add_f64(&d_sum_w_ct[slot], wct);
+      paused_atomic_add_f64(&d_sum_w_et[slot], wet);
       break;
     }
     slot = (slot + 1) & hash_mask;
@@ -193,25 +200,37 @@ ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
 [[gnu::always_inline]] ENZO_HD inline void compact_merged_item(
     const PhotonSoAConstView &paused_cv, const PhotonSoAView &out_v, std::int32_t out_offset,
     std::int32_t u, const std::int32_t *d_touched_slots, std::int32_t *d_head_ray,
-    double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
-    const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid, std::int32_t ss_count,
-    std::int32_t adv_flag) noexcept {
+    double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
+    double *d_sum_w_ct, double *d_sum_w_et, const std::int32_t *d_ss_parent,
+    const std::uint8_t *d_ss_valid, std::int32_t ss_count, std::int32_t adv_flag) noexcept {
   const std::int32_t slot = d_touched_slots[u];
   const std::int32_t rep = d_head_ray[slot];
   const double sum_p = d_sum_photons[slot];
   const double sum_dt = d_sum_w_edti[slot];
   const double sum_c = d_sum_w_col[slot];
+  const double sum_r = d_sum_w_rad[slot];
+  const double sum_ct = d_sum_w_ct[slot];
+  const double sum_et = d_sum_w_et[slot];
 
   d_head_ray[slot] = -1;
   d_sum_photons[slot] = 0.0;
   d_sum_w_edti[slot] = 0.0;
   d_sum_w_col[slot] = 0.0;
+  d_sum_w_rad[slot] = 0.0;
+  d_sum_w_ct[slot] = 0.0;
+  d_sum_w_et[slot] = 0.0;
 
   const double inv_p = (sum_p > 0.0) ? rt_fast_div_f64(1.0, sum_p) : 0.0;
   const enzo::Coord merged_edti = (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_dt * inv_p)
                                                 : paused_cv.EmissionTimeInterval[rep];
   const enzo::Real merged_col =
       (sum_p > 0.0) ? static_cast<enzo::Real>(sum_c * inv_p) : paused_cv.ColumnDensity[rep];
+  const enzo::Coord merged_rad =
+      (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_r * inv_p) : paused_cv.Radius[rep];
+  const enzo::Coord merged_ct =
+      (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_ct * inv_p) : paused_cv.CurrentTime[rep];
+  const enzo::Coord merged_et =
+      (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_et * inv_p) : paused_cv.EmissionTime[rep];
   const std::int32_t sid = paused_cv.SuperSourceID[rep];
   const std::int32_t next_sid = (adv_flag == 0)
                                     ? sid
@@ -221,12 +240,11 @@ ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
                                            : -1);
 
   enzo_rt::write_photon_slot(
-      out_v, static_cast<std::size_t>(out_offset + u), static_cast<enzo::Real>(sum_p),
-      paused_cv.Radius[rep], paused_cv.SourcePositionX[rep], paused_cv.SourcePositionY[rep],
+      out_v, static_cast<std::size_t>(out_offset + u), static_cast<enzo::Real>(sum_p), merged_rad,
+      paused_cv.SourcePositionX[rep], paused_cv.SourcePositionY[rep],
       paused_cv.SourcePositionZ[rep], paused_cv.ipix[rep], paused_cv.level[rep],
       paused_cv.Type[rep], paused_cv.Energy[rep], paused_cv.CrossSection[rep], merged_col,
-      enzo::Real(0.0), merged_edti, paused_cv.EmissionTime[rep], paused_cv.CurrentTime[rep],
-      next_sid, paused_cv.GridFlatID[rep]);
+      enzo::Real(0.0), merged_edti, merged_et, merged_ct, next_sid, paused_cv.GridFlatID[rep]);
 }
 
 struct RTZeroGridJob {
@@ -435,9 +453,10 @@ ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double deno
   }
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item_desc(
-    const RTFinalizeSlimDesc &d, enzo::Real *d_hi_max, std::int32_t lo,
-    std::int32_t rem) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item_desc(const RTFinalizeSlimDesc &d,
+                                                                      enzo::Real *d_hi_max,
+                                                                      std::int32_t lo,
+                                                                      std::int32_t rem) noexcept {
   if (rem >= d.nact) {
     return;
   }

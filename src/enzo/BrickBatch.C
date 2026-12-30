@@ -505,6 +505,7 @@ void launch_local_d2d_device(const HaloCopyBlock *d_blocks, const std::int32_t *
 // caches HaloCopyBlock descriptors and tile offsets across substeps within the same hierarchy epoch.
 struct SiblingHaloLocalCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int ngrids = 0;
@@ -538,6 +539,9 @@ static bool g_sib_halo_evictor_registered = false;
 void evict_sib_halo_vram_cache_from_level(int min_level) noexcept {
   for (int si = 0; si < kSibHaloCacheSlots; ++si) {
     SiblingHaloLocalCache &c = g_sib_halo_cache[si];
+    if (c.in_use) {
+      continue;
+    }
     if (c.level >= min_level || c.level < 0) {
       if (c.d_slab != nullptr) {
         enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -786,6 +790,7 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
   if (num_blocks <= 0 || d_blocks == nullptr || dep_tok == nullptr) {
     return;
   }
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
   const int dev = enzo::target::target_device();
   constexpr int kHaloTPB = 256;
   const std::int64_t total_threads =
@@ -993,10 +998,9 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t cur_sib_epoch =
       (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level) : 0u;
-  const bool can_use_sib_cache =
-      (on_dev_fast && StartGrid == 0 &&
-       (nranks_fast == 1 || single_owner_sib == MyProcessorNumber) && !async_local_d2d &&
-       ngrids_fast > 0);
+  const bool can_use_sib_cache = (on_dev_fast && StartGrid == 0 &&
+                                  (nranks_fast == 1 || single_owner_sib == MyProcessorNumber) &&
+                                  !async_local_d2d && ngrids_fast > 0);
   if (can_use_sib_cache) {
     ensure_sib_halo_evictor_registered();
     const int dev = enzo::target::target_device();
@@ -1068,6 +1072,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
         }
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin sib_pin(c.in_use);
         c.last_use = ++g_sib_halo_lru;
 #ifdef TRANSFER
         if (!accel_mode_fast) {
@@ -1901,6 +1906,7 @@ void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(dst, a, b)
@@ -1923,7 +1929,8 @@ namespace {
 // Returns true if baryon field type `ft` is evolved directly by RK hydro/MHD kernels and
 // therefore has valid interior dense-output slopes recorded by `accumulate_dense_output_cell`.
 bool is_rk_dense_evolved_field(int ft) noexcept {
-  if (ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) {
+  if ((ft >= ChemicalTracerBase && ft <= ChemicalTracerMax) || enzo::chem::is_element_density(ft) ||
+      enzo::chem::is_coupled_dust_density(ft)) {
     return true;
   }
   switch (ft) {
@@ -2024,6 +2031,7 @@ void init_grid_dense_slope_boundaries(grid *g, bool fill_all_cells, bool on_dev)
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_dev && enzo::target::gpu_active()) {
     // GPU path: fill ghost zones, non-evolved fields, or fallback grids with `New - Old`.
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const std::size_t total = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(ncells);
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \

@@ -678,7 +678,8 @@ void test_phase4b_moray_gpu_wavefront_graph() {
 
   // --- 5. Multi-species ionizing (HI + HeI + HeII) GPU wavefront parity check ---
   {
-    constexpr int kNfIon = 8;  // [0]=HI, [1]=HeI, [2]=HeII, [3]=kph0, [4]=kph1, [5]=kph2, [6]=gam, [7]=rseg
+    constexpr int kNfIon =
+        8;  // [0]=HI, [1]=HeI, [2]=HeII, [3]=kph0, [4]=kph1, [5]=kph2, [6]=gam, [7]=rseg
     const std::size_t ion_bytes = static_cast<std::size_t>(kNfIon) * stride * sizeof(Real);
     std::vector<Real> h_ion_init(static_cast<std::size_t>(kNfIon) * stride, Real(0.0));
     for (int c = 0; c < kSz; ++c) {
@@ -819,9 +820,9 @@ void test_phase4b_moray_gpu_wavefront_graph() {
                "multi-species ionizing GPU ray-segment count matches CPU exactly");
     std::printf(
         "  [PASS] Live GPU Moray multi-species (HI/HeI/HeII) graph: launches=%d hops=%d rseg=%llu "
-        "max_rel=(%.2e,%.2e,%.2e,%.2e)\n",
-        igr.graph_launches, igr.hops_executed, ion_gpu_rseg, max_rel_k0, max_rel_k1, max_rel_k2,
-        max_rel_g);
+        "(ref=%llu) max_rel=(%.2e,%.2e,%.2e,%.2e)\n",
+        igr.graph_launches, igr.hops_executed, ion_gpu_rseg, ion_ref_rseg[0], max_rel_k0,
+        max_rel_k1, max_rel_k2, max_rel_g);
 
     dpau.release();
     enzo::device_pool::free_device_slab(d_ion, ion_bytes);

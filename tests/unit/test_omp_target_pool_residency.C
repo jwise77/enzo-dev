@@ -1466,6 +1466,65 @@ void TestRound2DevicePoolAndSeqlockSafety() {
     REQUIRE(slots >= 1 && slots <= 32);
   }
 
+  // 5. Re-entrant VRAM cache eviction safety under ScopedCacheSlotPin & MappedDeviceErrorFlag::ScopedPin.
+  {
+    struct TestPinnedCacheSlot {
+      bool valid = false;
+      bool in_use = false;
+      int evictions = 0;
+      void *d_slab = nullptr;
+      std::size_t bytes = 0;
+    };
+    static TestPinnedCacheSlot s_pinned_slot{};
+    s_pinned_slot = TestPinnedCacheSlot{};
+    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
+      if (s_pinned_slot.in_use) {
+        return;
+      }
+      if (s_pinned_slot.d_slab != nullptr) {
+        enzo::device_pool::free_device_slab(s_pinned_slot.d_slab, s_pinned_slot.bytes);
+        s_pinned_slot.d_slab = nullptr;
+        s_pinned_slot.bytes = 0;
+      }
+      if (s_pinned_slot.valid) {
+        s_pinned_slot.valid = false;
+        ++s_pinned_slot.evictions;
+      }
+    });
+
+    const std::size_t slot_bytes = 4096u;
+    s_pinned_slot.d_slab =
+        enzo::target::gpu_active() ? enzo::device_pool::alloc_device_slab(slot_bytes) : nullptr;
+    s_pinned_slot.bytes = (s_pinned_slot.d_slab != nullptr) ? slot_bytes : 0u;
+    s_pinned_slot.valid = true;
+
+    enzo::device_pool::MappedDeviceErrorFlag pinned_flag;
+    if (enzo::target::gpu_active()) {
+      pinned_flag.ensure(enzo::target::target_device());
+      REQUIRE(pinned_flag.device_ptr() != nullptr);
+    }
+
+    {
+      enzo::device_pool::ScopedCacheSlotPin slot_pin(s_pinned_slot.in_use);
+      enzo::device_pool::MappedDeviceErrorFlag::ScopedPin err_pin(pinned_flag);
+      REQUIRE(s_pinned_slot.in_use);
+      enzo::device_pool::evict_registered_vram_caches();
+      REQUIRE(s_pinned_slot.valid);
+      REQUIRE(s_pinned_slot.evictions == 0);
+      if (enzo::target::gpu_active()) {
+        REQUIRE(s_pinned_slot.d_slab != nullptr);
+        REQUIRE(pinned_flag.device_ptr() != nullptr);
+      }
+    }
+
+    REQUIRE(!s_pinned_slot.in_use);
+    enzo::device_pool::evict_registered_vram_caches();
+    REQUIRE(!s_pinned_slot.valid);
+    REQUIRE(s_pinned_slot.d_slab == nullptr);
+    REQUIRE(s_pinned_slot.evictions == 1);
+    pinned_flag.release();
+  }
+
   std::printf("[PASS] Round 2 seqlock, MappedDeviceErrorFlag, per-level epoch, & VRAM evictors\n");
 }
 

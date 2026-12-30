@@ -64,8 +64,7 @@ void record_hf_step_body(GraphRecorder &rec, const HfLeafKernelTable &kt,
                          const HfStepBind *d_bind, const enzo::grav::MgGraphLiveBind *d_mg_bind,
                          const enzo::ppm::PpmGraphLiveBind *d_ppm_bind,
                          const enzo::cooling::HfCoolBind *d_cool_bind, CondHandle wh, CondHandle th,
-                         std::uint32_t g256, std::uint32_t g128,
-                         bool wcycle_hybrid_mg) noexcept {
+                         std::uint32_t g256, std::uint32_t g128, bool wcycle_hybrid_mg) noexcept {
   const Dim3 grid256{g256, 1u, 1u};
   const Dim3 grid128{g128, 1u, 1u};
   constexpr Dim3 kBlk256{256u, 1u, 1u};

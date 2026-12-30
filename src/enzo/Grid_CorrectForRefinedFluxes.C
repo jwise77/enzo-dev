@@ -187,6 +187,7 @@ inline void compute_child_flux_global_indices(grid *child, int rank,
 // substeps (and skips H2D completely whenever pooled flux slab addresses repeat).
 struct UfgFluxLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int ref_rank = 0;
@@ -241,6 +242,9 @@ void ensure_ufg_cache_evictor_registered() {
     enzo::device_pool::register_vram_cache_evictor([]() noexcept {
       for (int k = 0; k < kUfgCacheSlots; ++k) {
         UfgFluxLevelCache &c = g_ufg_cache[k];
+        if (c.in_use) {
+          continue;
+        }
         if (c.d_slab != nullptr) {
           enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
           c.d_slab = nullptr;
@@ -252,6 +256,9 @@ void ensure_ufg_cache_evictor_registered() {
     enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
       for (int k = 0; k < kUfgCacheSlots; ++k) {
         UfgFluxLevelCache &c = g_ufg_cache[k];
+        if (c.in_use) {
+          continue;
+        }
         if (c.level >= min_level || c.level + 1 >= min_level || c.level < 0) {
           if (c.d_slab != nullptr) {
             enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -446,7 +453,9 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
     }
     if (hit_slot >= 0) {
       UfgFluxLevelCache &c = g_ufg_cache[hit_slot];
+      enzo::device_pool::ScopedCacheSlotPin ufg_pin(c.in_use);
       bool topo_hit =
+          c.valid && (c.d_slab != nullptr) &&
           (std::memcmp(c.ref_ft, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int)) == 0);
       if (topo_hit) {
         int topo_ok = 1;
@@ -1153,108 +1162,119 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   const std::size_t ufg_budget =
       enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
   const bool store_cache = cache_eligible && ufg_budget > 0u && (pack.total_bytes() <= ufg_budget);
+  bool launched_from_cache = false;
   if (store_cache) {
     int slot = -1;
     for (int k = 0; k < active_slots; ++k) {
-      if (!g_ufg_cache[k].valid ||
-          g_ufg_cache[k].cache_gen !=
-              enzo::device_pool::level_epoch_cache_generation(g_ufg_cache[k].level)) {
+      if (!g_ufg_cache[k].in_use &&
+          (!g_ufg_cache[k].valid ||
+           g_ufg_cache[k].cache_gen !=
+               enzo::device_pool::level_epoch_cache_generation(g_ufg_cache[k].level))) {
         slot = k;
         break;
       }
     }
     if (slot < 0) {
-      slot = 0;
-      for (int k = 1; k < active_slots; ++k) {
-        if (g_ufg_cache[k].lru_tick < g_ufg_cache[slot].lru_tick) {
+      for (int k = 0; k < active_slots; ++k) {
+        if (g_ufg_cache[k].in_use) {
+          continue;
+        }
+        if (slot < 0 || g_ufg_cache[k].lru_tick < g_ufg_cache[slot].lru_tick) {
           slot = k;
         }
       }
     }
-    UfgFluxLevelCache &c = g_ufg_cache[slot];
-    if (c.d_slab != nullptr) {
-      enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
-      c.d_slab = nullptr;
-      c.slab_bytes = 0;
-      c.valid = false;
-    }
-    const std::size_t total_b = pack.total_bytes();
-    void *d_mem = enzo::device_pool::alloc_device_slab(total_b);
-    pack.upload_to(d_mem, level, enzo::target::FieldGroupIndex::kCount);
-    c.valid = true;
-    c.dev = dev;
-    c.level = level;
-    c.ref_rank = ref_rank;
-    c.ref_nbf = ref_nbf;
-    c.hydro_method = HydroMethod;
-    c.rad_cool = RadiativeCooling;
-    c.flux_corr = FluxCorrection;
-    c.corr_pbf = CorrectParentBoundaryFlux;
-    std::memcpy(c.ref_ft, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int));
-    c.cache_gen = cur_cache_gen;
-    c.child_cache_gen = cur_child_gen;
-    c.child_sib_ep = cur_child_sib;
-    c.lru_tick = ++g_ufg_lru_clock;
-    c.d_slab = d_mem;
-    c.slab_bytes = total_b;
-    c.off_meta = s_meta.offset;
-    c.off_bft = s_bft.offset;
-    c.off_bfo = s_bfo.offset;
-    c.off_ct = s_ct.offset;
-    c.off_co = s_co.offset;
-    c.total_bf_tiles = total_bf_tiles;
-    c.total_cell_tiles = total_cell_tiles;
-    c.parents = touched_parents;
-    c.parent_ids.resize(touched_parents.size());
-    c.parent_dims.resize(touched_parents.size() * 3u);
-    c.parent_le.resize(touched_parents.size() * 3u);
-    for (std::size_t pi = 0; pi < touched_parents.size(); ++pi) {
-      c.parent_ids[pi] = touched_parents[pi]->GetGridInstanceID();
-      c.parent_dims[pi * 3u + 0u] = touched_parents[pi]->GetGridDimension(0);
-      c.parent_dims[pi * 3u + 1u] = touched_parents[pi]->GetGridDimension(1);
-      c.parent_dims[pi * 3u + 2u] = touched_parents[pi]->GetGridDimension(2);
-      c.parent_le[pi * 3u + 0u] = touched_parents[pi]->GetGridLeftEdge(0);
-      c.parent_le[pi * 3u + 1u] = touched_parents[pi]->GetGridLeftEdge(1);
-      c.parent_le[pi * 3u + 2u] = touched_parents[pi]->GetGridLeftEdge(2);
-    }
-    c.pair_parents.resize(pairs.size());
-    c.pair_children.resize(pairs.size());
-    c.pair_parent_ids.resize(pairs.size());
-    c.pair_child_ids.resize(pairs.size());
-    c.pair_child_dims.resize(pairs.size() * 3u);
-    c.pair_child_le.resize(pairs.size() * 3u);
-    c.pair_is_subling.resize(pairs.size());
-    for (std::size_t i = 0; i < pairs.size(); ++i) {
-      c.pair_parents[i] = pairs[i].parent;
-      c.pair_children[i] = pairs[i].child;
-      c.pair_parent_ids[i] = pairs[i].parent->GetGridInstanceID();
-      c.pair_child_ids[i] = pairs[i].child->GetGridInstanceID();
-      c.pair_child_dims[i * 3u + 0u] = pairs[i].child->GetGridDimension(0);
-      c.pair_child_dims[i * 3u + 1u] = pairs[i].child->GetGridDimension(1);
-      c.pair_child_dims[i * 3u + 2u] = pairs[i].child->GetGridDimension(2);
-      c.pair_child_le[i * 3u + 0u] = pairs[i].child->GetGridLeftEdge(0);
-      c.pair_child_le[i * 3u + 1u] = pairs[i].child->GetGridLeftEdge(1);
-      c.pair_child_le[i * 3u + 2u] = pairs[i].child->GetGridLeftEdge(2);
-      c.pair_is_subling[i] = pairs[i].is_subling ? 1u : 0u;
-    }
-    c.h_bf_tasks = std::move(h_bf_tasks);
-    c.bf_pair_idx = std::move(h_bf_pair_idx);
-    c.h_cell_tasks = std::move(h_cell_tasks);
-    c.cell_pair_idx = std::move(h_cell_pair_idx);
-    c.wave_t_beg = std::move(wave_t_beg);
-    c.wave_t_end = std::move(wave_t_end);
-    c.wave_off_beg = std::move(wave_off_beg);
-    c.wave_tiles = std::move(wave_tiles);
+    if (slot >= 0) {
+      UfgFluxLevelCache &c = g_ufg_cache[slot];
+      enzo::device_pool::ScopedCacheSlotPin ufg_pin(c.in_use);
+      if (c.d_slab != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+        c.d_slab = nullptr;
+        c.slab_bytes = 0;
+        c.valid = false;
+      }
+      const std::size_t total_b = pack.total_bytes();
+      void *d_mem = enzo::device_pool::alloc_device_slab(total_b);
+      if (d_mem != nullptr) {
+        pack.upload_to(d_mem, level, enzo::target::FieldGroupIndex::kCount);
+        c.valid = true;
+        c.dev = dev;
+        c.level = level;
+        c.ref_rank = ref_rank;
+        c.ref_nbf = ref_nbf;
+        c.hydro_method = HydroMethod;
+        c.rad_cool = RadiativeCooling;
+        c.flux_corr = FluxCorrection;
+        c.corr_pbf = CorrectParentBoundaryFlux;
+        std::memcpy(c.ref_ft, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int));
+        c.cache_gen = cur_cache_gen;
+        c.child_cache_gen = cur_child_gen;
+        c.child_sib_ep = cur_child_sib;
+        c.lru_tick = ++g_ufg_lru_clock;
+        c.d_slab = d_mem;
+        c.slab_bytes = total_b;
+        c.off_meta = s_meta.offset;
+        c.off_bft = s_bft.offset;
+        c.off_bfo = s_bfo.offset;
+        c.off_ct = s_ct.offset;
+        c.off_co = s_co.offset;
+        c.total_bf_tiles = total_bf_tiles;
+        c.total_cell_tiles = total_cell_tiles;
+        c.parents = touched_parents;
+        c.parent_ids.resize(touched_parents.size());
+        c.parent_dims.resize(touched_parents.size() * 3u);
+        c.parent_le.resize(touched_parents.size() * 3u);
+        for (std::size_t pi = 0; pi < touched_parents.size(); ++pi) {
+          c.parent_ids[pi] = touched_parents[pi]->GetGridInstanceID();
+          c.parent_dims[pi * 3u + 0u] = touched_parents[pi]->GetGridDimension(0);
+          c.parent_dims[pi * 3u + 1u] = touched_parents[pi]->GetGridDimension(1);
+          c.parent_dims[pi * 3u + 2u] = touched_parents[pi]->GetGridDimension(2);
+          c.parent_le[pi * 3u + 0u] = touched_parents[pi]->GetGridLeftEdge(0);
+          c.parent_le[pi * 3u + 1u] = touched_parents[pi]->GetGridLeftEdge(1);
+          c.parent_le[pi * 3u + 2u] = touched_parents[pi]->GetGridLeftEdge(2);
+        }
+        c.pair_parents.resize(pairs.size());
+        c.pair_children.resize(pairs.size());
+        c.pair_parent_ids.resize(pairs.size());
+        c.pair_child_ids.resize(pairs.size());
+        c.pair_child_dims.resize(pairs.size() * 3u);
+        c.pair_child_le.resize(pairs.size() * 3u);
+        c.pair_is_subling.resize(pairs.size());
+        for (std::size_t i = 0; i < pairs.size(); ++i) {
+          c.pair_parents[i] = pairs[i].parent;
+          c.pair_children[i] = pairs[i].child;
+          c.pair_parent_ids[i] = pairs[i].parent->GetGridInstanceID();
+          c.pair_child_ids[i] = pairs[i].child->GetGridInstanceID();
+          c.pair_child_dims[i * 3u + 0u] = pairs[i].child->GetGridDimension(0);
+          c.pair_child_dims[i * 3u + 1u] = pairs[i].child->GetGridDimension(1);
+          c.pair_child_dims[i * 3u + 2u] = pairs[i].child->GetGridDimension(2);
+          c.pair_child_le[i * 3u + 0u] = pairs[i].child->GetGridLeftEdge(0);
+          c.pair_child_le[i * 3u + 1u] = pairs[i].child->GetGridLeftEdge(1);
+          c.pair_child_le[i * 3u + 2u] = pairs[i].child->GetGridLeftEdge(2);
+          c.pair_is_subling[i] = pairs[i].is_subling ? 1u : 0u;
+        }
+        c.h_bf_tasks = std::move(h_bf_tasks);
+        c.bf_pair_idx = std::move(h_bf_pair_idx);
+        c.h_cell_tasks = std::move(h_cell_tasks);
+        c.cell_pair_idx = std::move(h_cell_pair_idx);
+        c.wave_t_beg = std::move(wave_t_beg);
+        c.wave_t_end = std::move(wave_t_end);
+        c.wave_off_beg = std::move(wave_off_beg);
+        c.wave_tiles = std::move(wave_tiles);
 
-    auto *base = static_cast<char *>(d_mem);
-    launch_ufg_gpu_passes(reinterpret_cast<const FluxCorrectMeta *>(base + c.off_meta),
-                          reinterpret_cast<const UfgBfTask *>(base + c.off_bft),
-                          reinterpret_cast<const std::int32_t *>(base + c.off_bfo),
-                          reinterpret_cast<const UfgCellTask *>(base + c.off_ct),
-                          reinterpret_cast<const std::int32_t *>(base + c.off_co),
-                          c.h_bf_tasks.size(), c.total_bf_tiles, c.wave_tiles.size(), c.wave_t_beg,
-                          c.wave_t_end, c.wave_off_beg, c.wave_tiles);
-  } else {
+        auto *base = static_cast<char *>(d_mem);
+        launch_ufg_gpu_passes(reinterpret_cast<const FluxCorrectMeta *>(base + c.off_meta),
+                              reinterpret_cast<const UfgBfTask *>(base + c.off_bft),
+                              reinterpret_cast<const std::int32_t *>(base + c.off_bfo),
+                              reinterpret_cast<const UfgCellTask *>(base + c.off_ct),
+                              reinterpret_cast<const std::int32_t *>(base + c.off_co),
+                              c.h_bf_tasks.size(), c.total_bf_tiles, c.wave_tiles.size(),
+                              c.wave_t_beg, c.wave_t_end, c.wave_off_beg, c.wave_tiles);
+        launched_from_cache = true;
+      }
+    }
+  }
+  if (!launched_from_cache) {
     pack.upload(level, enzo::target::FieldGroupIndex::kCount);
     launch_ufg_gpu_passes(pack.device_ptr(s_meta), pack.device_ptr(s_bft), pack.device_ptr(s_bfo),
                           pack.device_ptr(s_ct), pack.device_ptr(s_co), h_bf_tasks.size(),

@@ -1590,11 +1590,10 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &e
     }
   }
   gkey.mg_bucket_patches = mg_bkt;
-  gkey.mg_use_nowf =
-      (!SelfGravity || !snaps.mg.valid)
-          ? true
-          : (snaps.mg.is_persistent ? !snaps.mg.allow_wavefront
-                                    : (snaps.mg.max_patch_size < 131072));
+  gkey.mg_use_nowf = (!SelfGravity || !snaps.mg.valid)
+                         ? true
+                         : (snaps.mg.is_persistent ? !snaps.mg.allow_wavefront
+                                                   : (snaps.mg.max_patch_size < 131072));
   gkey.self_grav = (SelfGravity != 0 && snaps.mg.valid);
   gkey.use_cool = sc.use_cool;
   gkey.use_star_filt = (StarParticleCreation != 0);

@@ -2424,6 +2424,45 @@ Simple Cooling Options
     level-timestep divergence across the :math:`4000\text{--}8000\,\mathrm{K}`
     :math:`\mathrm{H}_2` cooling onset while keeping stiff-equilibrium
     subcycle counts bounded. Default: 0 (legacy behavior)
+``ChemistrySolver`` (external)
+    Selects the ODE integrator for Enzo's native single-source C++/GPU
+    multi-species chemistry and cooling solvers (6-, 9-, and 12-species
+    coupled ``SolveRateAndCoolEquations`` and fixed-temperature
+    ``SolveRateEquations``):
+
+    - ``0``: Legacy semi-implicit Gauss-Seidel BDF subcycling only.
+    - ``1``: Hybrid mode — runs a fast BDF pass up to
+      ``ChemistryRosenbrockSwitchIters`` subcycles per cell and rolls back
+      any unconverged (stiff) cell to integrate the full timestep with the
+      L-stable second-order Jacobian-based Rosenbrock-23 (ROS2; Verwer et al.
+      1999) solver.
+    - ``2``: Pure Rosenbrock-23 (ROS2) solver for all active cells across the
+      entire simulation.
+
+    Ignored when ``use_grackle = 1``, ``MetalCooling = 2`` (Cen), or
+    ``ENZO_COOL_LEGACY_FORTRAN=1``. Default: 0
+``ChemistryRosenbrockSwitchIters`` (external)
+    Maximum number of fast semi-implicit BDF subcycles attempted per cell in
+    hybrid mode (``ChemistrySolver = 1``) before rolling the cell back to its
+    initial state and switching to the Jacobian-based Rosenbrock-23 solver.
+    Must be :math:`\ge 1`. Default: 16
+``ChemistryRosenbrockMaxSubcycles`` (external)
+    Maximum number of adaptive Rosenbrock-23 substeps permitted per cell per
+    chemistry/cooling step (when ``ChemistrySolver`` is ``1`` or ``2``). Cells
+    that exhaust this budget automatically fall back to BDF for any remaining
+    time. Must be :math:`\ge 1`. Default: 1000
+``ChemistryRosenbrockRTol`` (external)
+    Relative local truncation error tolerance used by the embedded adaptive
+    error estimator in the Rosenbrock-23 solver. Must lie in :math:`(0, 1)`.
+    Default: 1.0e-3
+``ChemistryRosenbrockATol`` (external)
+    Normalized absolute local error tolerance for the Rosenbrock-23 solver,
+    scaled per component by cell density :math:`\rho` for H/He/electron/H2
+    species, by :math:`(\mathrm{D}/\mathrm{H})\,f_{\mathrm{H}}\,\rho` for
+    deuterium/HD species, and by the minimum specific internal energy at
+    ``TemperatureStart`` for thermal energy. In 32-bit precision builds
+    (``ENZO_PRECISION=32``), the effective internal floor is clamped to at
+    least ``1.0e-6``. Must be :math:`> 0`. Default: 1.0e-10
 ``H2FormationOnDust`` (external)
     Turns on H2 formation on dust grains and gas-grain heat transfer following `Omukai (2000) <http://adsabs.harvard.edu/abs/2000ApJ...534..809O>`. Default: 0 (OFF)
 ``NumberOfDustTemperatureBins`` (external)
@@ -2440,6 +2479,114 @@ Simple Cooling Options
 ``PhotoelectricHeatingRate`` (external)
     This is the parameter used as Gamma_pe for uniform photoelectric heating.
     Default: 8.5e-26 erg s^-1 cm^-3
+``ChemistryStrangSplit`` (external)
+    When set to ``1``, enables 2nd-order outer Strang operator splitting
+    between microphysics (chemistry, radiative cooling, and coupled dust
+    kinetics) and hydrodynamics in ``EvolveLevel``:
+    ``Micro(dt/2, t + 0.25*dt) -> SetBoundaryConditions -> Hydro(dt) -> Micro(dt/2, t + 0.75*dt)``,
+    restoring coarse-level ``OldBaryonField`` to the pre-step ``t_n`` state
+    so AMR fine-grid temporal interpolation remains exact. When Moray ray
+    tracing runs with ``RadiativeTransferCoupledRateSolver = 1``,
+    ``EvolvePhotons`` advances photoionized cells (``kphHI > 0``) over the
+    full level timestep ahead of hydrodynamics, and the leading and trailing
+    Strang half-steps apply only to un-illuminated (``kphHI == 0``) cells.
+    When set to ``0``, uses Enzo's legacy 1st-order Lie-Trotter ordering
+    (``Hydro(dt) -> Micro(dt)``). Default: 0
+
+.. _coupled_dust_pars:
+
+Coupled Two-Size ISM Dust Solver
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Enzo's native single-source C++/GPU chemistry and cooling backend
+(``MultiSpecies > 0``, ``RadiativeCooling = 1``, ``use_grackle = 0``,
+``MetalCooling != 1``) includes a 6-species two-size interstellar dust
+evolution solver (small and large carbonaceous grains, forsterite
+:math:`\mathrm{Mg_2SiO_4}`, and fayalite :math:`\mathrm{Fe_2SiO_4}`),
+fused per cell via internal Strang splitting
+``Dust(dt/2) -> RateCool(dt) -> Dust(dt/2)``. Enabling ``CoupledDust = 1``
+automatically registers C, O, Mg, Si, and Fe in the chemical registry for
+exact five-element mass conservation (falling back cleanly to an implicit-Si
+budget if ``Si_Density`` is absent on legacy restarts).
+
+``CoupledDust`` (external)
+    Master switch enabling the coupled two-size ISM dust solver and its six
+    advected baryon dust density fields (``Dust_Carbon_Small_Density`` through
+    ``Dust_FeSil_Large_Density``). Default: 0 (off)
+``CoupledDustSmallRadius`` (external)
+    Characteristic radius of the small grain size bin in cm.
+    Default: 1.0e-6 (0.01 :math:`\mu\mathrm{m}`)
+``CoupledDustLargeRadius`` (external)
+    Characteristic radius of the large grain size bin in cm. Must exceed
+    ``CoupledDustSmallRadius``. Default: 1.0e-5 (0.10 :math:`\mu\mathrm{m}`)
+``CoupledDustStickingProbability`` (external)
+    Dimensionless metal-atom sticking probability :math:`S \in (0, 1]` used
+    for gas-phase accretion growth in cold dense gas. Default: 0.30
+``CoupledDustAccretion`` (external)
+    Enable gas-phase metal accretion onto carbonaceous and silicate grains
+    in cold dense gas (:math:`T \le 100\,\mathrm{K}`,
+    :math:`n_{\mathrm{H,eff}} \ge 10\,\mathrm{cm}^{-3}`). Default: 1
+``CoupledDustSputtering`` (external)
+    Enable hot-gas thermal sputtering (Tsai & Mathews 1995) returning
+    stoichiometric C, O, Mg, Si, and Fe to the gas phase. Default: 1
+``CoupledDustShattering`` (external)
+    Enable diffuse-ISM grain-grain shattering transferring mass from large to
+    small grains. Default: 1
+``CoupledDustCoagulation`` (external)
+    Enable dense-cloud grain-grain coagulation transferring mass from small to
+    large grains. Default: 1
+``CoupledDustClumping`` (external)
+    Enable the subgrid ISM clumping factor :math:`C(n_{\mathrm{H}})` boosting
+    effective gas density during accretion and coagulation. Default: 1
+``CoupledDustCoupleDepletion`` (external)
+    When ``1``, depletes gas-phase metallicity by the live dust density
+    (:math:`\max(0, \rho_Z - \rho_{\mathrm{dust}})`) inside Cloudy/JHW metal
+    cooling and mean molecular weight calculations while keeping the advected
+    ``Metallicity`` field equal to total (gas + dust) metals. Default: 1
+``CoupledDustCoupleH2`` (external)
+    When ``1``, uses live grain cross-section :math:`n_d \sigma_d` to compute
+    grain-surface :math:`\mathrm{H}_2` formation (replacing static
+    :math:`Z/Z_\odot` dust-to-gas scaling) and includes grain-surface
+    :math:`\mathrm{H}_2` formation heating. Default: 1
+``CoupledDustCouplePEHeat`` (external)
+    When ``1``, computes live-dust Bakes & Tielens (1994) photoelectric
+    heating directly inside the native chemistry/cooling kernel (using local
+    ``FUVRate`` when present, or the fallback FUV field below) and suppresses
+    legacy ``PeHeatingRate`` / ``PhotoelectricHeating`` double-counting.
+    Default: 1
+``CoupledDustHabingG0`` (external)
+    Fallback interstellar FUV field in Habing units (:math:`G_0`) used when
+    ``CoupledDustCouplePEHeat = 1`` and no ``FUVRate`` field is present.
+    Negative values select the redshift-dependent Haardt & Madau (2012)
+    extragalactic FUV background. Default: 1.0
+``CoupledDustInitialDepletion`` (external)
+    Initial fraction :math:`\in [0, 1]` of stoichiometric C, O, Mg, Si, and Fe
+    condensed into dust grains during grid initialization (deducted from
+    gas-phase element densities while keeping ``Metallicity`` invariant).
+    Default: 0.0
+``CoupledDustInitialSmallFraction`` (external)
+    Initial mass fraction :math:`\in [0, 1]` of dust placed in the small grain
+    size bin during initialization. Default: 0.5
+``CoupledDustStellarCondensation`` (external)
+    When ``1``, condenses carbonaceous and silicate dust in individual-star
+    AGB winds (with CO-locking C/O gating) and core-collapse / Pop III / PISN
+    ejecta, deducting condensed elements from gas-phase ejecta yields.
+    Default: 1
+``CoupledDustAGBCondensationCarbon`` (external)
+    Carbon condensation efficiency :math:`\in [0, 1]` for carbon-rich
+    (:math:`\mathrm{C}/\mathrm{O} > 1`) AGB winds. Default: 0.20
+``CoupledDustAGBCondensationSilicate`` (external)
+    Silicate condensation efficiency :math:`\in [0, 1]` for oxygen-rich
+    (:math:`\mathrm{C}/\mathrm{O} \le 1`) AGB winds. Default: 0.20
+``CoupledDustSNCondensationCarbon`` (external)
+    Carbon condensation efficiency :math:`\in [0, 1]` for core-collapse,
+    Pop III Type II, and PISN ejecta. Default: 0.10
+``CoupledDustSNCondensationSilicate`` (external)
+    Silicate condensation efficiency :math:`\in [0, 1]` for core-collapse,
+    Pop III Type II, and PISN ejecta. Default: 0.10
+``CoupledDustStellarSmallFraction`` (external)
+    Mass fraction :math:`\in [0, 1]` of newly condensed stellar dust injected
+    into the small grain bin (remainder goes into large grains). Default: 0.0
 
 .. _cloudy_cooling:
 
@@ -3668,7 +3815,11 @@ Radiative Transfer (Ray Tracing) Parameters
 ``RadiativeTransferHydrogenOnly`` (external)
     When turned on, the photo-ionization fields are only created for hydrogen.  Default: 0
 ``RadiativeTransferRayMaximumLength`` (external)
-    The maximum length that a ray is allowed to travel in box units. The default value is 1.7320508 (i.e. sqrt(3.0)) so a ray covers the entire periodic region with some doubling up inevitably. Setting it to a smaller value will reduce the computational cost.
+    The maximum length that a ray is allowed to travel in domain-width box units
+    (multiplied internally by ``max(DomainRightEdge - DomainLeftEdge)`` so non-unit
+    domains traverse the full box consistently). The default value is 1.7320508
+    (i.e. sqrt(3.0)) so a ray covers the entire diagonal of a cubic domain. Setting
+    it to a smaller value will reduce the computational cost.
     Default: 1.7320508
 ``RadiativeTransferUseH2Shielding`` (external)
     Should H2 self-shielding be used.  Default: True

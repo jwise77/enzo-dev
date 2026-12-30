@@ -984,6 +984,12 @@ EXTERN char *MetalCoolingTable;
 EXTERN int CIECooling;
 EXTERN int H2OpticalDepthApproximation;
 EXTERN int H2ChemistryTimestepLimiter;
+EXTERN int ChemistrySolver;
+EXTERN int ChemistryRosenbrockSwitchIters;
+EXTERN int ChemistryRosenbrockMaxSubcycles;
+EXTERN Real ChemistryRosenbrockRTol;
+EXTERN Real ChemistryRosenbrockATol;
+EXTERN int ChemistryStrangSplit;
 
 //   1 - Adaptive ray tracing transfer
 //   0 - none

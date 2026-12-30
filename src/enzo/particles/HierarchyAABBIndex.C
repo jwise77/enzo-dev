@@ -309,22 +309,24 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
       const std::uint64_t head_inst_id =
           (head->GridData != nullptr) ? head->GridData->GetGridInstanceID() : 0u;
       bool level_in_store = false;
-      if (lvl_store_ep > 0u && tree.valid) {
+      const bool epochs_match =
+          (lvl_store_ep > 0u && tree.valid && tree.built_topology_epoch == topo_ep &&
+           tree.built_store_epoch == lvl_store_ep && tree.built_head == head &&
+           tree.built_head_grid == head->GridData && tree.built_head_instance_id == head_inst_id);
+      if (epochs_match) {
         if (tree.built_local_grid != nullptr) {
           level_in_store =
               (tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
                tree.built_local_grid->GetGridInstanceID() == tree.built_local_instance_id);
         } else if (tree.built_has_no_local_grids) {
-          level_in_store =
-              (!pstore.local_grids().empty() && levels_[0].built_local_grid != nullptr &&
-               levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
-               levels_[0].built_local_grid->GetGridInstanceID() ==
-                   levels_[0].built_local_instance_id);
+          level_in_store = (!pstore.local_grids().empty() && levels_[0].valid &&
+                            levels_[0].built_local_grid != nullptr &&
+                            levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+                            levels_[0].built_local_grid->GetGridInstanceID() ==
+                                levels_[0].built_local_instance_id);
         }
       }
-      if (level_in_store && tree.built_topology_epoch == topo_ep &&
-          tree.built_store_epoch == lvl_store_ep && tree.built_head == head &&
-          tree.built_head_grid == head->GridData && tree.built_head_instance_id == head_inst_id) {
+      if (level_in_store) {
         continue;
       }
       // Fast-path miss: compute full geometry fingerprint and rebuild LBVH if changed.
@@ -341,7 +343,7 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
           (lvl_store_ep > 0u &&
            ((tree.built_local_grid != nullptr &&
              tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0) ||
-            (tree.built_has_no_local_grids && !pstore.local_grids().empty() &&
+            (tree.built_has_no_local_grids && !pstore.local_grids().empty() && levels_[0].valid &&
              levels_[0].built_local_grid != nullptr &&
              levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0)));
       tree.built_store_epoch = built_store_ok ? lvl_store_ep : 0u;
