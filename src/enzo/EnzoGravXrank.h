@@ -16,10 +16,12 @@
 #ifndef ENZO_GRAV_XRANK_H_
 #define ENZO_GRAV_XRANK_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
+#endif
 
-#include "macros_and_parameters.h"
+#include "EnzoTypes.h"
 
 namespace enzo::grav_xrank {
 

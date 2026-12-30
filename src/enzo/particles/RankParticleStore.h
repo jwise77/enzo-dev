@@ -25,6 +25,7 @@
 
 #include "EnzoTarget.h"
 #include "graph/ParticleStarDeviceKernels.h"
+#include "graph/ParticleStarDeviceKernels.h"
 #include "macros_and_parameters.h"
 
 class grid;
@@ -67,14 +68,7 @@ struct DeletedParticleRecordPOD {
 };
 
 ENZO_BEGIN_DECLARE_TARGET
-struct PendingMirrorPatchPOD {
-  Coord pos[3];
-  Real vel[3];
-  Real mass;
-  Real attr[3];
-  int slot;
-  int type;
-};
+using enzo::part_dev::PendingMirrorPatchPOD;
 
 struct DeviceAppendRecordPOD {
   Coord pos[3];

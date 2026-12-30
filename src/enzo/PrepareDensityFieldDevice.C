@@ -286,22 +286,28 @@ void launch_pack_subboxes(const std::vector<enzo::grav_xrank::SubBoxPackDesc> &h
   if (h_tiles.empty() || d_out == nullptr) {
     return;
   }
+  static_assert(sizeof(enzo::batch::BatchTile) == sizeof(enzo::pdf::SubBoxBatchTilePOD),
+                "BatchTile and SubBoxBatchTilePOD layout mismatch");
   enzo::staging::StagingPack spack;
-  const auto [s_p, s_t] =
-      spack.upload_all(0, enzo::target::FieldGroupIndex::kCount, h_packs, h_tiles);
+  const auto s_p = spack.reserve(h_packs);
+  const auto s_t = spack.reserve(h_tiles);
+  spack.allocate();
+  spack.copy_in(s_p, h_packs);
+  spack.copy_in(s_t, h_tiles);
   const auto *d_p = spack.device_ptr(s_p);
   const auto *d_t = spack.device_ptr(s_t);
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_pdf_pack_subboxes_direct(
+          spack.device_base(), spack.host_base(), spack.total_bytes(), d_p,
+          reinterpret_cast<const enzo::pdf::SubBoxBatchTilePOD *>(d_t), d_out, h_tiles.size(),
+          /*do_sync=*/false)) {
+    return;
+  }
+#endif
+  spack.upload(0, enzo::target::FieldGroupIndex::kCount);
   enzo::batch::for_each_tiled_batch<256>(
       d_t, h_tiles.size(), [d_p, d_out](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-        const enzo::grav_xrank::SubBoxPackDesc pd = d_p[desc_idx];
-        const int idx = static_cast<int>(idx_i32);
-        if (idx >= pd.total || pd.d_src == nullptr)
-          return;
-        int i = 0, j = 0, k = 0;
-        enzo::geo::unflatten_3d_plane(idx, pd.d0, pd.plane, i, j, k);
-        const std::size_t sidx =
-            enzo::geo::grid_offset_3d(i + pd.so0, j + pd.so1, k + pd.so2, pd.odim0, pd.odim1);
-        d_out[pd.buf_off + static_cast<std::size_t>(idx)] = pd.d_src[sidx];
+        enzo::pdf::pdf_pack_subbox_item(d_p, d_out, desc_idx, idx_i32);
       });
 }
 
@@ -314,42 +320,34 @@ void launch_add_subboxes(const std::vector<enzo::grav_xrank::SubBoxAddDesc> &h_a
   if (h_tiles.empty() || d_in == nullptr) {
     return;
   }
+  static_assert(sizeof(enzo::batch::BatchTile) == sizeof(enzo::pdf::SubBoxBatchTilePOD),
+                "BatchTile and SubBoxBatchTilePOD layout mismatch");
   enzo::staging::StagingPack rpack;
-  const auto [s_a, s_t] =
-      rpack.upload_all(0, enzo::target::FieldGroupIndex::kCount, h_adds, h_tiles);
+  const auto s_a = rpack.reserve(h_adds);
+  const auto s_t = rpack.reserve(h_tiles);
+  rpack.allocate();
+  rpack.copy_in(s_a, h_adds);
+  rpack.copy_in(s_t, h_tiles);
   const auto *d_a = rpack.device_ptr(s_a);
   const auto *d_t = rpack.device_ptr(s_t);
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_pdf_add_subboxes_direct(
+          rpack.device_base(), rpack.host_base(), rpack.total_bytes(), d_a,
+          reinterpret_cast<const enzo::pdf::SubBoxBatchTilePOD *>(d_t), d_in, h_tiles.size(),
+          overwrite, /*do_sync=*/true)) {
+    return;
+  }
+#endif
+  rpack.upload(0, enzo::target::FieldGroupIndex::kCount);
   if (overwrite) {
     enzo::batch::for_each_tiled_batch<256>(
         d_t, h_tiles.size(), [d_a, d_in](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          const enzo::grav_xrank::SubBoxAddDesc ad = d_a[desc_idx];
-          const int idx = static_cast<int>(idx_i32);
-          if (idx >= ad.total || ad.d_dst == nullptr)
-            return;
-          int i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(idx, ad.d0, ad.plane, i, j, k);
-          const std::size_t tidx =
-              enzo::geo::grid_offset_3d(i + ad.s0, j + ad.s1, k + ad.s2, ad.td0, ad.td1);
-          ad.d_dst[tidx] = d_in[ad.buf_off + static_cast<std::size_t>(idx)];
+          enzo::pdf::pdf_add_subbox_item<true>(d_a, d_in, desc_idx, idx_i32);
         });
   } else {
     enzo::batch::for_each_tiled_batch<256>(
         d_t, h_tiles.size(), [d_a, d_in](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          const enzo::grav_xrank::SubBoxAddDesc ad = d_a[desc_idx];
-          const int idx = static_cast<int>(idx_i32);
-          if (idx >= ad.total || ad.d_dst == nullptr)
-            return;
-          const Real val = d_in[ad.buf_off + static_cast<std::size_t>(idx)];
-          if (val == Real(0.0))
-            return;
-          int i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(idx, ad.d0, ad.plane, i, j, k);
-          const std::size_t tidx =
-              enzo::geo::grid_offset_3d(i + ad.s0, j + ad.s1, k + ad.s2, ad.td0, ad.td1);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-          ad.d_dst[tidx] += val;
+          enzo::pdf::pdf_add_subbox_item<false>(d_a, d_in, desc_idx, idx_i32);
         });
   }
 }

@@ -80,6 +80,12 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_sib_unpack{};
   enzo::graph::KernelHandle k_ufg_pack_flux{};
   enzo::graph::KernelHandle k_dse_radial_shell{};
+  enzo::graph::KernelHandle k_pdf_pack_subboxes{};
+  enzo::graph::KernelHandle k_pdf_add_subboxes_copy{};
+  enzo::graph::KernelHandle k_pdf_add_subboxes_atomic{};
+  enzo::graph::KernelHandle k_part_sparse_scatter{};
+  enzo::graph::KernelHandle k_part_apply_mirror_patches{};
+  enzo::graph::KernelHandle k_rt_find_max_rad_level{};
   enzo::graph::KernelHandle k_grav_pot_grad{};
   enzo::graph::KernelHandle k_grav_rad_pres{};
   enzo::graph::KernelHandle k_zero_slabs_batch{};
@@ -170,6 +176,12 @@ struct SbcRuntimeModule {
       destroy_k(k_sib_unpack);
       destroy_k(k_ufg_pack_flux);
       destroy_k(k_dse_radial_shell);
+      destroy_k(k_pdf_pack_subboxes);
+      destroy_k(k_pdf_add_subboxes_copy);
+      destroy_k(k_pdf_add_subboxes_atomic);
+      destroy_k(k_part_sparse_scatter);
+      destroy_k(k_part_apply_mirror_patches);
+      destroy_k(k_rt_find_max_rad_level);
       destroy_k(k_grav_pot_grad);
       destroy_k(k_grav_rad_pres);
       destroy_k(k_zero_slabs_batch);
@@ -357,6 +369,12 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_sbc_sib_unpack", k_sib_unpack);
   ok &= backend->get_kernel(mod, "enzo_ufg_pack_flux", k_ufg_pack_flux);
   ok &= backend->get_kernel(mod, "enzo_dse_radial_shell", k_dse_radial_shell);
+  ok &= backend->get_kernel(mod, "enzo_pdf_pack_subboxes", k_pdf_pack_subboxes);
+  ok &= backend->get_kernel(mod, "enzo_pdf_add_subboxes_copy", k_pdf_add_subboxes_copy);
+  ok &= backend->get_kernel(mod, "enzo_pdf_add_subboxes_atomic", k_pdf_add_subboxes_atomic);
+  ok &= backend->get_kernel(mod, "enzo_part_sparse_scatter", k_part_sparse_scatter);
+  ok &= backend->get_kernel(mod, "enzo_part_apply_mirror_patches", k_part_apply_mirror_patches);
+  ok &= backend->get_kernel(mod, "enzo_rt_find_max_rad_level", k_rt_find_max_rad_level);
   ok &= backend->get_kernel(mod, "enzo_grav_pot_grad", k_grav_pot_grad);
   ok &= backend->get_kernel(mod, "enzo_grav_rad_pres", k_grav_rad_pres);
   ok &= backend->get_kernel(mod, "enzo_zero_slabs_batch", k_zero_slabs_batch);
@@ -925,6 +943,272 @@ bool try_launch_dse_radial_shell_direct(
   (void)p0;
   (void)p1;
   (void)p2;
+  return false;
+#endif
+}
+
+bool try_launch_pdf_pack_subboxes_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                         const enzo::grav_xrank::SubBoxPackDesc *d_p,
+                                         const enzo::pdf::SubBoxBatchTilePOD *d_t, Real *d_out,
+                                         std::size_t n_tiles, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_tiles == 0 || d_out == nullptr) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_pdf_pack_subboxes) {
+    return false;
+  }
+  if (h2d_bytes > 0u && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t nt_i32 = static_cast<std::int32_t>(n_tiles);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_p),
+      enzo::graph::KernelArg::from(d_t),
+      enzo::graph::KernelArg::from(d_out),
+      enzo::graph::KernelArg::from(nt_i32),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_pdf_pack_subboxes, enzo::graph::Dim3{static_cast<std::uint32_t>(n_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    m.backend->sync();
+    return false;
+  }
+  if ((do_sync || !enzo::graph::async_pipeline_enabled()) && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pdf_direct;
+  return true;
+#else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
+  (void)d_p;
+  (void)d_t;
+  (void)d_out;
+  (void)n_tiles;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_pdf_add_subboxes_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                        const enzo::grav_xrank::SubBoxAddDesc *d_a,
+                                        const enzo::pdf::SubBoxBatchTilePOD *d_t, const Real *d_in,
+                                        std::size_t n_tiles, bool overwrite, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_tiles == 0 || d_in == nullptr) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_pdf_add_subboxes_copy ||
+      !m.k_pdf_add_subboxes_atomic) {
+    return false;
+  }
+  if (h2d_bytes > 0u && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t nt_i32 = static_cast<std::int32_t>(n_tiles);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_a),
+      enzo::graph::KernelArg::from(d_t),
+      enzo::graph::KernelArg::from(d_in),
+      enzo::graph::KernelArg::from(nt_i32),
+  };
+  auto kern = overwrite ? m.k_pdf_add_subboxes_copy : m.k_pdf_add_subboxes_atomic;
+  if (!m.backend->launch_kernel(kern,
+                                enzo::graph::Dim3{static_cast<std::uint32_t>(n_tiles), 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    m.backend->sync();
+    return false;
+  }
+  if ((do_sync || !enzo::graph::async_pipeline_enabled()) && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.pdf_direct;
+  return true;
+#else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
+  (void)d_a;
+  (void)d_t;
+  (void)d_in;
+  (void)n_tiles;
+  (void)overwrite;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_part_sparse_scatter_direct(void *d_stage, const void *h_stage,
+                                           std::size_t h2d_bytes,
+                                           const enzo::part_dev::SparseScatterEntryPOD *d_entries,
+                                           int n_entries, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_entries <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_part_sparse_scatter) {
+    return false;
+  }
+  if (h2d_bytes > 0u && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t n_i32 = static_cast<std::int32_t>(n_entries);
+  const std::uint32_t n_blocks = static_cast<std::uint32_t>((n_entries + 255) / 256);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_entries),
+      enzo::graph::KernelArg::from(n_i32),
+  };
+  if (!m.backend->launch_kernel(m.k_part_sparse_scatter, enzo::graph::Dim3{n_blocks, 1u, 1u},
+                                enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 2u)) {
+    m.backend->sync();
+    return false;
+  }
+  if ((do_sync || !enzo::graph::async_pipeline_enabled()) && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.part_dep_direct;
+  return true;
+#else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
+  (void)d_entries;
+  (void)n_entries;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_part_apply_mirror_patches_direct(
+    void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+    const enzo::part_dev::PendingMirrorPatchPOD *d_patches, int num_patches, int ndim, int nattr,
+    Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass,
+    int *d_type, Real *d_a0, Real *d_a1, Real *d_a2, bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || num_patches <= 0) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_part_apply_mirror_patches) {
+    return false;
+  }
+  if (h2d_bytes > 0u && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t np_i32 = static_cast<std::int32_t>(num_patches);
+  const std::int32_t ndim_i32 = static_cast<std::int32_t>(ndim);
+  const std::int32_t nattr_i32 = static_cast<std::int32_t>(nattr);
+  const std::uint32_t n_blocks = static_cast<std::uint32_t>((num_patches + 127) / 128);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_patches), enzo::graph::KernelArg::from(np_i32),
+      enzo::graph::KernelArg::from(ndim_i32),  enzo::graph::KernelArg::from(nattr_i32),
+      enzo::graph::KernelArg::from(d_px),      enzo::graph::KernelArg::from(d_py),
+      enzo::graph::KernelArg::from(d_pz),      enzo::graph::KernelArg::from(d_vx),
+      enzo::graph::KernelArg::from(d_vy),      enzo::graph::KernelArg::from(d_vz),
+      enzo::graph::KernelArg::from(d_mass),    enzo::graph::KernelArg::from(d_type),
+      enzo::graph::KernelArg::from(d_a0),      enzo::graph::KernelArg::from(d_a1),
+      enzo::graph::KernelArg::from(d_a2),
+  };
+  if (!m.backend->launch_kernel(m.k_part_apply_mirror_patches, enzo::graph::Dim3{n_blocks, 1u, 1u},
+                                enzo::graph::Dim3{128u, 1u, 1u}, 0u, args, 15u)) {
+    m.backend->sync();
+    return false;
+  }
+  if ((do_sync || !enzo::graph::async_pipeline_enabled()) && !m.backend->sync()) {
+    return false;
+  }
+  ++g_stats.star_gth_direct;
+  return true;
+#else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
+  (void)d_patches;
+  (void)num_patches;
+  (void)ndim;
+  (void)nattr;
+  (void)d_px;
+  (void)d_py;
+  (void)d_pz;
+  (void)d_vx;
+  (void)d_vy;
+  (void)d_vz;
+  (void)d_mass;
+  (void)d_type;
+  (void)d_a0;
+  (void)d_a1;
+  (void)d_a2;
+  (void)do_sync;
+  return false;
+#endif
+}
+
+bool try_launch_rt_find_max_rad_level_direct(void *d_stage, const void *h_stage,
+                                             std::size_t h2d_bytes,
+                                             const enzo::pdf::RadCountDescPOD *d_descs,
+                                             const std::int32_t *d_toffs, std::int32_t *d_hit,
+                                             std::int32_t *h_hit_out, std::size_t n_descs,
+                                             std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_descs == 0 || total_tiles <= 0 || h_hit_out == nullptr) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr || !m.k_rt_find_max_rad_level) {
+    return false;
+  }
+  if (h2d_bytes > 0u && d_stage != nullptr && h_stage != nullptr && d_stage != h_stage) {
+    if (!m.backend->memcpy_h2d_async(d_stage, h_stage, h2d_bytes)) {
+      return false;
+    }
+  }
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(n_descs);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_descs),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(d_hit),
+      enzo::graph::KernelArg::from(nd_i32),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_rt_find_max_rad_level, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+    m.backend->sync();
+    return false;
+  }
+  if (d_hit != nullptr && h_hit_out != d_hit) {
+    if (!m.backend->memcpy_d2h_async(h_hit_out, d_hit, sizeof(std::int32_t))) {
+      m.backend->sync();
+      return false;
+    }
+  }
+  if (!m.backend->sync()) {
+    return false;
+  }
+  return true;
+#else
+  (void)d_stage;
+  (void)h_stage;
+  (void)h2d_bytes;
+  (void)d_descs;
+  (void)d_toffs;
+  (void)d_hit;
+  (void)h_hit_out;
+  (void)n_descs;
+  (void)total_tiles;
   return false;
 #endif
 }

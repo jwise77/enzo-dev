@@ -103,6 +103,37 @@ bool try_launch_dse_radial_shell_direct(
     std::size_t n_tasks, std::int32_t total_tiles, int ndim, Coord dw0, Coord dw1, Coord dw2,
     int p0, int p1, int p2);
 
+// Direct stream-ordered launch of cross-rank gravity sub-box pack/unpack (async H2D + launch).
+bool try_launch_pdf_pack_subboxes_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                         const enzo::grav_xrank::SubBoxPackDesc *d_p,
+                                         const enzo::pdf::SubBoxBatchTilePOD *d_t, Real *d_out,
+                                         std::size_t n_tiles, bool do_sync = false);
+bool try_launch_pdf_add_subboxes_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                        const enzo::grav_xrank::SubBoxAddDesc *d_a,
+                                        const enzo::pdf::SubBoxBatchTilePOD *d_t, const Real *d_in,
+                                        std::size_t n_tiles, bool overwrite, bool do_sync = true);
+
+// Direct stream-ordered launch of batched cross-rank sparse particle GMFP scatter.
+bool try_launch_part_sparse_scatter_direct(void *d_stage, const void *h_stage,
+                                           std::size_t h2d_bytes,
+                                           const enzo::part_dev::SparseScatterEntryPOD *d_entries,
+                                           int n_entries, bool do_sync = false);
+
+// Direct stream-ordered launch of PendingMirrorPatchPOD SoA updates.
+bool try_launch_part_apply_mirror_patches_direct(
+    void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+    const enzo::part_dev::PendingMirrorPatchPOD *d_patches, int num_patches, int ndim, int nattr,
+    Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass,
+    int *d_type, Real *d_a0, Real *d_a1, Real *d_a2, bool do_sync = false);
+
+// Direct stream-ordered launch of FindMaxRadiationLevelDevice (async H2D + launch + 4B D2H + sync).
+bool try_launch_rt_find_max_rad_level_direct(void *d_stage, const void *h_stage,
+                                             std::size_t h2d_bytes,
+                                             const enzo::pdf::RadCountDescPOD *d_descs,
+                                             const std::int32_t *d_toffs, std::int32_t *d_hit,
+                                             std::int32_t *h_hit_out, std::size_t n_descs,
+                                             std::int32_t total_tiles);
+
 // Direct stream-ordered launch of batched gravitational potential-gradient acceleration
 // (2nd-order stencil) with optional stream synchronization.
 bool try_launch_grav_pot_grad_direct(const enzo::accel::GravPotAccelGridDesc *d_pg,

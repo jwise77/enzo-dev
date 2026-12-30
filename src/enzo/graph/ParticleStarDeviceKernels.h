@@ -533,6 +533,77 @@ ENZO_PART_ALWAYS_INLINE void rebin_writeback_item(const RebinPermuteArgs &a, int
   a.d_lv_dst[i] = a.d_gl[lo];
 }
 
+struct PendingMirrorPatchPOD {
+  Coord pos[3];
+  Real vel[3];
+  Real mass;
+  Real attr[3];
+  int slot;
+  int type;
+};
+
+struct SparseScatterEntryPOD {
+  Real *d_dst;
+  Real val;
+  int idx;
+  int pad;
+};
+
+ENZO_PART_ALWAYS_INLINE void apply_single_mirror_patch(
+    const PendingMirrorPatchPOD &p, int ndim, int nattr, Coord *d_px, Coord *d_py, Coord *d_pz,
+    Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass, int *d_type, Real *d_a0, Real *d_a1,
+    Real *d_a2) noexcept {
+  const int s = p.slot;
+  if (s < 0) {
+    return;
+  }
+  if (d_px != nullptr && ndim > 0) {
+    d_px[s] = p.pos[0];
+  }
+  if (d_py != nullptr && ndim > 1) {
+    d_py[s] = p.pos[1];
+  }
+  if (d_pz != nullptr && ndim > 2) {
+    d_pz[s] = p.pos[2];
+  }
+  if (d_vx != nullptr && ndim > 0) {
+    d_vx[s] = p.vel[0];
+  }
+  if (d_vy != nullptr && ndim > 1) {
+    d_vy[s] = p.vel[1];
+  }
+  if (d_vz != nullptr && ndim > 2) {
+    d_vz[s] = p.vel[2];
+  }
+  if (d_mass != nullptr) {
+    d_mass[s] = p.mass;
+  }
+  if (d_type != nullptr) {
+    d_type[s] = p.type;
+  }
+  if (d_a0 != nullptr && nattr > 0) {
+    d_a0[s] = p.attr[0];
+  }
+  if (d_a1 != nullptr && nattr > 1) {
+    d_a1[s] = p.attr[1];
+  }
+  if (d_a2 != nullptr && nattr > 2) {
+    d_a2[s] = p.attr[2];
+  }
+}
+
+ENZO_PART_ALWAYS_INLINE void part_sparse_scatter_item(const SparseScatterEntryPOD *d_entries,
+                                                      int n_entries, int i) noexcept {
+  if (i < 0 || i >= n_entries) {
+    return;
+  }
+  const SparseScatterEntryPOD e = d_entries[i];
+  if (e.d_dst == nullptr) {
+    return;
+  }
+  enzo::cic::add_to_mesh<true>(e.d_dst, e.idx, e.val);
+}
+
 #undef ENZO_PART_ALWAYS_INLINE
 
 ENZO_END_DECLARE_TARGET

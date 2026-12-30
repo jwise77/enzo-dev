@@ -20,6 +20,7 @@
 
 #include "EnzoBoxGeometry.h"
 #include "EnzoEOS.h"
+#include "EnzoGravXrank.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
@@ -692,6 +693,64 @@ inline void apply_comoving_ideal_de_cell(const ComovingGridDesc &gd, std::size_t
   }
   if (gd.rank > 2) {
     d_b[static_cast<std::size_t>(gd.v3) * fs + idx] *= gd.vfac;
+  }
+}
+
+struct SubBoxBatchTilePOD {
+  std::int32_t item_idx = 0;
+  std::int64_t elem_start = 0;
+};
+
+struct RadCountDescPOD {
+  const Real *d_kph = nullptr;
+  int size = 0;
+};
+
+ENZO_HD inline void pdf_pack_subbox_item(const enzo::grav_xrank::SubBoxPackDesc *d_p, Real *d_out,
+                                         std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+  const enzo::grav_xrank::SubBoxPackDesc pd = d_p[desc_idx];
+  const int idx = static_cast<int>(idx_i32);
+  if (idx < 0 || idx >= pd.total || pd.d_src == nullptr) {
+    return;
+  }
+  int i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(idx, pd.d0, pd.plane, i, j, k);
+  const std::size_t sidx =
+      enzo::geo::grid_offset_3d(i + pd.so0, j + pd.so1, k + pd.so2, pd.odim0, pd.odim1);
+  d_out[pd.buf_off + static_cast<std::size_t>(idx)] = pd.d_src[sidx];
+}
+
+template <bool Overwrite>
+ENZO_HD inline void pdf_add_subbox_item(const enzo::grav_xrank::SubBoxAddDesc *d_a,
+                                        const Real *d_in, std::int32_t desc_idx,
+                                        std::int32_t idx_i32) noexcept {
+  const enzo::grav_xrank::SubBoxAddDesc ad = d_a[desc_idx];
+  const int idx = static_cast<int>(idx_i32);
+  if (idx < 0 || idx >= ad.total || ad.d_dst == nullptr) {
+    return;
+  }
+  const Real val = d_in[ad.buf_off + static_cast<std::size_t>(idx)];
+  if constexpr (!Overwrite) {
+    if (val == Real(0.0)) {
+      return;
+    }
+  }
+  int i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(idx, ad.d0, ad.plane, i, j, k);
+  const std::size_t tidx =
+      enzo::geo::grid_offset_3d(i + ad.s0, j + ad.s1, k + ad.s2, ad.td0, ad.td1);
+  if constexpr (Overwrite) {
+    ad.d_dst[tidx] = val;
+  } else {
+    pdf_atomic_add(&ad.d_dst[tidx], val);
+  }
+}
+
+ENZO_HD inline void rt_find_max_rad_item(const RadCountDescPOD *d_descs, std::int32_t *d_hit,
+                                         std::int32_t gidx, std::int32_t cidx) noexcept {
+  const RadCountDescPOD gd = d_descs[gidx];
+  if (cidx >= 0 && cidx < gd.size && gd.d_kph[cidx] > Real(1.0) && d_hit[0] == 0) {
+    d_hit[0] = 1;
   }
 }
 

@@ -42,6 +42,9 @@
 #include "LevelHierarchy.h"
 #include "rt/PausedRayDeviceKernels.h"
 #include "graph/MorayWavefrontGraph.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 
 #ifdef TRANSFER
 namespace enzo::rt {
@@ -1002,10 +1005,7 @@ int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
   if (!enzo::target::gpu_active() || LevelArray == nullptr) {
     return -1;
   }
-  struct RadCountDesc {
-    const Real *d_kph = nullptr;
-    int size = 0;
-  };
+  using RadCountDesc = enzo::pdf::RadCountDescPOD;
   thread_local std::vector<RadCountDesc> h_rdescs;
   thread_local std::vector<std::int32_t> h_rtoffs;
   int kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, gammaNum = 0;
@@ -1056,24 +1056,35 @@ int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
     pack.copy_in(s_descs, h_rdescs);
     pack.copy_in(s_toffs, h_rtoffs);
     pack.zero_in(s_hit);
-    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
     const auto *d_descs = pack.device_ptr(s_descs);
     const auto *d_toffs = pack.device_ptr(s_toffs);
     auto *d_hit = pack.device_ptr(s_hit);
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, h_rdescs.size(), h_rtoffs.back(),
-        [d_descs, d_hit](std::int32_t gidx, std::int32_t cidx) noexcept {
-          const RadCountDesc gd = d_descs[gidx];
-          if (cidx >= 0 && cidx < gd.size && gd.d_kph[cidx] > Real(1.0) && d_hit[0] == 0) {
+    std::int32_t hit = 0;
+    bool direct_ok = false;
+#if defined(ENZO_GPU_GRAPHS)
+    direct_ok = enzo::sbc::runtime::try_launch_rt_find_max_rad_level_direct(
+        pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_hit,
+        pack.host_ptr(s_hit), h_rdescs.size(), h_rtoffs.back());
+    if (direct_ok) {
+      hit = *pack.host_ptr(s_hit);
+    }
+#endif
+    if (!direct_ok) {
+      pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, h_rdescs.size(), h_rtoffs.back(),
+          [d_descs, d_hit](std::int32_t gidx, std::int32_t cidx) noexcept {
+            const RadCountDesc gd = d_descs[gidx];
+            if (cidx >= 0 && cidx < gd.size && gd.d_kph[cidx] > Real(1.0) && d_hit[0] == 0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            d_hit[0] = 1;
-          }
-        });
-
-    const std::int32_t hit = pack.download_scalar(s_hit, 0, enzo::target::FieldGroupIndex::kCount);
+              d_hit[0] = 1;
+            }
+          });
+      hit = pack.download_scalar(s_hit, 0, enzo::target::FieldGroupIndex::kCount);
+    }
     if (hit != 0) {
       return l;
     }

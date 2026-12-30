@@ -21,58 +21,7 @@
 
 namespace enzo::particles {
 
-// Begin declare-target region for device-callable mirror-patch helper.
-ENZO_BEGIN_DECLARE_TARGET
-namespace {
-
-// Writes one PendingMirrorPatchPOD into device- or host-resident SoA particle channels for active
-// dimensions (ndim) and attributes (nattr), ignoring negative slots and null channel pointers.
-inline void apply_single_mirror_patch(const PendingMirrorPatchPOD &p, int ndim, int nattr,
-                                      Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_vx, Real *d_vy,
-                                      Real *d_vz, Real *d_mass, int *d_type, Real *d_a0, Real *d_a1,
-                                      Real *d_a2) noexcept {
-  const int s = p.slot;
-  if (s < 0) {
-    return;
-  }
-  if (d_px != nullptr && ndim > 0) {
-    d_px[s] = p.pos[0];
-  }
-  if (d_py != nullptr && ndim > 1) {
-    d_py[s] = p.pos[1];
-  }
-  if (d_pz != nullptr && ndim > 2) {
-    d_pz[s] = p.pos[2];
-  }
-  if (d_vx != nullptr && ndim > 0) {
-    d_vx[s] = p.vel[0];
-  }
-  if (d_vy != nullptr && ndim > 1) {
-    d_vy[s] = p.vel[1];
-  }
-  if (d_vz != nullptr && ndim > 2) {
-    d_vz[s] = p.vel[2];
-  }
-  if (d_mass != nullptr) {
-    d_mass[s] = p.mass;
-  }
-  if (d_type != nullptr) {
-    d_type[s] = p.type;
-  }
-  if (d_a0 != nullptr && nattr > 0) {
-    d_a0[s] = p.attr[0];
-  }
-  if (d_a1 != nullptr && nattr > 1) {
-    d_a1[s] = p.attr[1];
-  }
-  if (d_a2 != nullptr && nattr > 2) {
-    d_a2[s] = p.attr[2];
-  }
-}
-
-}  // namespace
-// End declare-target region for device-callable mirror-patch helper.
-ENZO_END_DECLARE_TARGET
+using enzo::part_dev::apply_single_mirror_patch;
 
 // Applies h_patches[0..num_patches-1] to device-resident RankParticleStore SoA channels without
 // bouncing full particle slabs back to host memory. Uses direct target reads under unified memory,
@@ -92,6 +41,11 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
         static_cast<std::size_t>(num_patches) * sizeof(PendingMirrorPatchPOD);
     if (enzo::target::unified_memory_compiled()) {
 #if defined(ENZO_GPU_GRAPHS)
+      if (enzo::sbc::runtime::try_launch_part_apply_mirror_patches_direct(
+              nullptr, nullptr, 0u, h_patches, num_patches, ndim, nattr, d_px, d_py, d_pz, d_vx,
+              d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2, /*do_sync=*/false)) {
+        return;
+      }
       enzo::graph::sync_active_backend_if_dirty();
 #endif
 #pragma omp target teams distribute parallel for
@@ -104,11 +58,16 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
 
     enzo::device_pool::ScopedStagingBuffer stage(patch_bytes);
     std::memcpy(stage.host(), h_patches, patch_bytes);
-    stage.upload(patch_bytes, 0, enzo::target::FieldGroupIndex::kParticles);
     const auto *d_patches = reinterpret_cast<const PendingMirrorPatchPOD *>(stage.device());
 #if defined(ENZO_GPU_GRAPHS)
+    if (enzo::sbc::runtime::try_launch_part_apply_mirror_patches_direct(
+            stage.device(), stage.host(), patch_bytes, d_patches, num_patches, ndim, nattr, d_px,
+            d_py, d_pz, d_vx, d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2, /*do_sync=*/false)) {
+      return;
+    }
     enzo::graph::sync_active_backend_if_dirty();
 #endif
+    stage.upload(patch_bytes, 0, enzo::target::FieldGroupIndex::kParticles);
 
 #pragma omp target teams distribute parallel for is_device_ptr( \
         d_patches, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2)

@@ -1181,6 +1181,101 @@ ENZO_GRAPH_GLOBAL void enzo_dse_radial_shell(
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_pack_subboxes(
+    ENZO_GRAPH_CPTR(enzo::grav_xrank::SubBoxPackDesc) d_p,
+    ENZO_GRAPH_CPTR(enzo::pdf::SubBoxBatchTilePOD) d_t, ENZO_GRAPH_PTR(enzo::Real) d_out,
+    std::int32_t n_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::pdf::SubBoxBatchTilePOD t = d_t[tile_id];
+  const std::int32_t idx =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pdf_pack_subbox_item(d_p, d_out, t.item_idx, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_add_subboxes_copy(
+    ENZO_GRAPH_CPTR(enzo::grav_xrank::SubBoxAddDesc) d_a,
+    ENZO_GRAPH_CPTR(enzo::pdf::SubBoxBatchTilePOD) d_t, ENZO_GRAPH_CPTR(enzo::Real) d_in,
+    std::int32_t n_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::pdf::SubBoxBatchTilePOD t = d_t[tile_id];
+  const std::int32_t idx =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pdf_add_subbox_item<true>(d_a, d_in, t.item_idx, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_pdf_add_subboxes_atomic(
+    ENZO_GRAPH_CPTR(enzo::grav_xrank::SubBoxAddDesc) d_a,
+    ENZO_GRAPH_CPTR(enzo::pdf::SubBoxBatchTilePOD) d_t, ENZO_GRAPH_CPTR(enzo::Real) d_in,
+    std::int32_t n_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::pdf::SubBoxBatchTilePOD t = d_t[tile_id];
+  const std::int32_t idx =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pdf_add_subbox_item<false>(d_a, d_in, t.item_idx, idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_part_sparse_scatter(
+    ENZO_GRAPH_CPTR(enzo::part_dev::SparseScatterEntryPOD) d_entries, std::int32_t n_entries) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  enzo::part_dev::part_sparse_scatter_item(d_entries, n_entries, i);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(128, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_part_apply_mirror_patches(
+    ENZO_GRAPH_CPTR(enzo::part_dev::PendingMirrorPatchPOD) d_patches, std::int32_t num_patches,
+    std::int32_t ndim, std::int32_t nattr, ENZO_GRAPH_PTR(enzo::Coord) d_px,
+    ENZO_GRAPH_PTR(enzo::Coord) d_py, ENZO_GRAPH_PTR(enzo::Coord) d_pz,
+    ENZO_GRAPH_PTR(enzo::Real) d_vx, ENZO_GRAPH_PTR(enzo::Real) d_vy,
+    ENZO_GRAPH_PTR(enzo::Real) d_vz, ENZO_GRAPH_PTR(enzo::Real) d_mass, ENZO_GRAPH_PTR(int) d_type,
+    ENZO_GRAPH_PTR(enzo::Real) d_a0, ENZO_GRAPH_PTR(enzo::Real) d_a1,
+    ENZO_GRAPH_PTR(enzo::Real) d_a2) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (i >= num_patches) {
+    return;
+  }
+  enzo::part_dev::apply_single_mirror_patch(d_patches[i], ndim, nattr, d_px, d_py, d_pz, d_vx, d_vy,
+                                            d_vz, d_mass, d_type, d_a0, d_a1, d_a2);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rt_find_max_rad_level(
+    ENZO_GRAPH_CPTR(enzo::pdf::RadCountDescPOD) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_PTR(std::int32_t) d_hit, std::int32_t n_descs, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t gidx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_descs, tile_id);
+  const std::int32_t cidx =
+      (tile_id - d_toffs[gidx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::rt_find_max_rad_item(d_descs, d_hit, gidx, cidx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(128, 4)
 ENZO_GRAPH_GLOBAL void enzo_rh_subtree_complete(
     ENZO_GRAPH_CPTR(std::uint8_t) d_act, ENZO_GRAPH_CPTR(enzo::rh_dev::GpuSubtreeNode) d_roots,
