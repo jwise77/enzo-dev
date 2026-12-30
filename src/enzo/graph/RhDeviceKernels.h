@@ -41,6 +41,26 @@ struct CopyZoneBoxDesc {
   int nbf, total;
 };
 
+struct XrankPackDesc {
+  const Real *src_slab = nullptr;
+  std::size_t src_stride = 0;
+  int sdim0 = 1, sdim1 = 1;
+  int s0 = 0, s1 = 0, s2 = 0;
+  int d0 = 1, d1 = 1, d2 = 1;
+  int plane = 1, box = 0, nbf = 0;
+  std::size_t buf_off = 0;
+};
+
+struct XrankUnpackDesc {
+  Real *dst_slab = nullptr;
+  std::size_t dst_stride = 0;
+  int ddim0 = 1, ddim1 = 1;
+  int ds0 = 0, ds1 = 0, ds2 = 0;
+  int d0 = 1, d1 = 1, d2 = 1;
+  int plane = 1, box = 0, nbf = 0;
+  std::size_t buf_off = 0;
+};
+
 struct StaticBoxDesc {
   int lo[3] = {0, 0, 0};
   int hi[3] = {0, 0, 0};
@@ -134,6 +154,50 @@ ENZO_RH_ALWAYS_INLINE void copy_zone_box_item(const CopyZoneBoxDesc *d_boxes, st
     bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
         bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
   }
+}
+
+ENZO_RH_ALWAYS_INLINE void rh_xrank_pack_item(const XrankPackDesc *d_p, Real *out_buf,
+                                              std::int32_t desc_idx,
+                                              std::int32_t elem_i32) noexcept {
+  const XrankPackDesc pd = d_p[desc_idx];
+  const std::uint32_t box = static_cast<std::uint32_t>(pd.box);
+  const std::uint32_t total = box * static_cast<std::uint32_t>(pd.nbf);
+  const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
+  if (elem >= total || pd.src_slab == nullptr) {
+    return;
+  }
+  const std::uint32_t f = elem / box;
+  const std::uint32_t cell_idx = elem - f * box;
+  std::uint32_t i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(pd.d0),
+                                static_cast<std::uint32_t>(pd.plane), i, j, k);
+  const std::size_t si0 =
+      enzo::geo::grid_offset_3d(static_cast<int>(i) + pd.s0, static_cast<int>(j) + pd.s1,
+                                static_cast<int>(k) + pd.s2, pd.sdim0, pd.sdim1);
+  out_buf[pd.buf_off + static_cast<std::size_t>(elem)] =
+      pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
+}
+
+ENZO_RH_ALWAYS_INLINE void rh_xrank_unpack_item(const XrankUnpackDesc *d_u, const Real *in_buf,
+                                                std::int32_t desc_idx,
+                                                std::int32_t elem_i32) noexcept {
+  const XrankUnpackDesc ud = d_u[desc_idx];
+  const std::uint32_t box = static_cast<std::uint32_t>(ud.box);
+  const std::uint32_t total = box * static_cast<std::uint32_t>(ud.nbf);
+  const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
+  if (elem >= total || ud.dst_slab == nullptr) {
+    return;
+  }
+  const std::uint32_t f = elem / box;
+  const std::uint32_t cell_idx = elem - f * box;
+  std::uint32_t i = 0, j = 0, k = 0;
+  enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(ud.d0),
+                                static_cast<std::uint32_t>(ud.plane), i, j, k);
+  const std::size_t di0 =
+      enzo::geo::grid_offset_3d(static_cast<int>(i) + ud.ds0, static_cast<int>(j) + ud.ds1,
+                                static_cast<int>(k) + ud.ds2, ud.ddim0, ud.ddim1);
+  ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
+      in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
 }
 
 ENZO_RH_ALWAYS_INLINE void dilate_strided_1d(const std::uint8_t *in, std::ptrdiff_t in_stride,

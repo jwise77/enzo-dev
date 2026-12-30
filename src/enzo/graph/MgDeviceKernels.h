@@ -1077,9 +1077,7 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
   Real *t_mn = (sh_mn != nullptr) ? sh_mn : (t_sq + scr_stride);
 
   const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
-  const int start_step =
-      (is_single_pass_resolve || pit_base >= 2 || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1
-                                                                                               : 0;
+  const int start_step = (is_single_pass_resolve || pit_base >= 1) ? -1 : 0;
   bool converged = false;
   ENZO_MG_NO_UNROLL
   for (int step = start_step; step < max_it + 200; ++step) {

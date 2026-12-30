@@ -863,6 +863,40 @@ ENZO_GRAPH_GLOBAL void enzo_rh_copy_zones(ENZO_GRAPH_CPTR(enzo::rh_dev::CopyZone
 #if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(256, 4)
 #endif
+ENZO_GRAPH_GLOBAL void enzo_rh_pack_xrank(ENZO_GRAPH_CPTR(enzo::rh_dev::XrankPackDesc) d_p,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                          ENZO_GRAPH_PTR(enzo::Real) out_buf, std::int32_t n_packs,
+                                          std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t desc_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_packs, tile_id);
+  const std::int32_t elem_idx =
+      (tile_id - d_toffs[desc_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::rh_xrank_pack_item(d_p, out_buf, desc_idx, elem_idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_rh_unpack_xrank(ENZO_GRAPH_CPTR(enzo::rh_dev::XrankUnpackDesc) d_u,
+                                            ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                            ENZO_GRAPH_CPTR(enzo::Real) in_buf,
+                                            std::int32_t n_unpacks, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t desc_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_unpacks, tile_id);
+  const std::int32_t elem_idx =
+      (tile_id - d_toffs[desc_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::rh_dev::rh_xrank_unpack_item(d_u, in_buf, desc_idx, elem_idx);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
 ENZO_GRAPH_GLOBAL void enzo_pmff_dep_rank(
     ENZO_GRAPH_CPTR(enzo::Coord) px, ENZO_GRAPH_CPTR(enzo::Coord) py,
     ENZO_GRAPH_CPTR(enzo::Coord) pz, ENZO_GRAPH_CPTR(enzo::Real) pm, ENZO_GRAPH_CPTR(int) ptype,

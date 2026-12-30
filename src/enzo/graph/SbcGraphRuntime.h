@@ -270,6 +270,16 @@ bool try_launch_rh_copy_zones_direct(void *d_pack, const void *h_pack, std::size
                                      const std::int32_t *d_toffs, std::size_t n_boxes,
                                      std::int32_t total_tiles);
 
+// Direct stream-ordered cross-rank RH CopyZones pack/unpack on active CUDA graph stream.
+bool try_launch_rh_pack_xrank_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
+                                     const enzo::rh_dev::XrankPackDesc *d_p,
+                                     const std::int32_t *d_toffs, Real *out_buf,
+                                     std::size_t n_packs, std::int32_t total_tiles);
+bool try_launch_rh_unpack_xrank_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
+                                       const enzo::rh_dev::XrankUnpackDesc *d_u,
+                                       const std::int32_t *d_toffs, const Real *in_buf,
+                                       std::size_t n_unpacks, std::int32_t total_tiles);
+
 // Direct stream-ordered chained 3-pass X->Y->Z separable dilation (single sync at end).
 bool try_launch_rh_dilate_3d_direct(const enzo::rh_dev::FlagGridDesc *d_gp,
                                     const std::int32_t *d_tx_off, const std::int32_t *d_ty_off,

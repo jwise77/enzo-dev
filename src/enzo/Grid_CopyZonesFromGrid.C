@@ -218,26 +218,8 @@ struct RawXrankCopy {
   std::size_t buf_off = 0;
 };
 
-struct XrankPackDesc {
-  const Real *src_slab = nullptr;
-  std::size_t src_stride = 0;
-  int sdim0 = 1, sdim1 = 1;
-  int s0 = 0, s1 = 0, s2 = 0;
-  int d0 = 1, d1 = 1, d2 = 1;
-  int plane = 1, box = 0, nbf = 0;
-  std::size_t buf_off = 0;
-};
-
-struct XrankUnpackDesc {
-  Real *dst_slab = nullptr;
-  std::size_t dst_stride = 0;
-  int ddim0 = 1, ddim1 = 1;
-  int ds0 = 0, ds1 = 0, ds2 = 0;
-  int d0 = 1, d1 = 1, d2 = 1;
-  int plane = 1, box = 0, nbf = 0;
-  std::size_t buf_off = 0;
-};
-
+using XrankPackDesc = enzo::rh_dev::XrankPackDesc;
+using XrankUnpackDesc = enzo::rh_dev::XrankUnpackDesc;
 using CopyZoneBoxDesc = enzo::rh_dev::CopyZoneBoxDesc;
 
 }  // namespace
@@ -863,7 +845,8 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
   // 1) Prepare hybrid NVLink IPC / MPI receives before GPU pack.
   gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, kCopyOldTag, MPI_COMM_WORLD);
 
-  // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
+  // 2) Pack all outbound sub-boxes directly from device kBaryons (native CUDA stream-ordered
+  // kernel when GPU graphs are active, eliminating OpenMP target inter-stream syncs).
   if (h_ptoffs.back() > 0 && send_slab.bytes() > 0) {
     enzo::staging::StagingPack ppack;
     const auto s_p = ppack.reserve(h_packs);
@@ -871,30 +854,23 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     ppack.allocate();
     ppack.copy_in(s_p, h_packs);
     ppack.copy_in(s_t, h_ptoffs);
-    ppack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_p = ppack.device_ptr(s_p);
     const auto *d_t = ppack.device_ptr(s_t);
     Real *out_buf = send_slab.device_ptr();
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_t, h_packs.size(), h_ptoffs.back(),
-        [d_p, out_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
-          const XrankPackDesc pd = d_p[desc_idx];
-          const std::uint32_t box = static_cast<std::uint32_t>(pd.box);
-          const std::uint32_t total = box * static_cast<std::uint32_t>(pd.nbf);
-          const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
-          if (elem >= total || pd.src_slab == nullptr)
-            return;
-          const std::uint32_t f = elem / box;
-          const std::uint32_t cell_idx = elem - f * box;
-          std::uint32_t i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(pd.d0),
-                                        static_cast<std::uint32_t>(pd.plane), i, j, k);
-          const std::size_t si0 =
-              enzo::geo::grid_offset_3d(static_cast<int>(i) + pd.s0, static_cast<int>(j) + pd.s1,
-                                        static_cast<int>(k) + pd.s2, pd.sdim0, pd.sdim1);
-          out_buf[pd.buf_off + static_cast<std::size_t>(elem)] =
-              pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
-        });
+    bool launched_pack = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_pack = enzo::sbc::runtime::try_launch_rh_pack_xrank_direct(
+        ppack.device_base(), ppack.host_base(), ppack.total_bytes(), d_p, d_t, out_buf,
+        h_packs.size(), h_ptoffs.back());
+#endif
+    if (!launched_pack) {
+      ppack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_t, h_packs.size(), h_ptoffs.back(),
+          [d_p, out_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
+            enzo::rh_dev::rh_xrank_pack_item(d_p, out_buf, desc_idx, elem_i32);
+          });
+    }
   }
 
   // 3) Dispatch direct NVLink GPU IPC sends (or D2H + MPI fallback for inter-node peers),
@@ -919,30 +895,23 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     upack.allocate();
     upack.copy_in(s_u, h_unpacks);
     upack.copy_in(s_t, h_utoffs);
-    upack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const auto *d_u = upack.device_ptr(s_u);
     const auto *d_t = upack.device_ptr(s_t);
     const Real *in_buf = recv_slab.device_ptr();
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_t, h_unpacks.size(), h_utoffs.back(),
-        [d_u, in_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
-          const XrankUnpackDesc ud = d_u[desc_idx];
-          const std::uint32_t box = static_cast<std::uint32_t>(ud.box);
-          const std::uint32_t total = box * static_cast<std::uint32_t>(ud.nbf);
-          const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
-          if (elem >= total || ud.dst_slab == nullptr)
-            return;
-          const std::uint32_t f = elem / box;
-          const std::uint32_t cell_idx = elem - f * box;
-          std::uint32_t i = 0, j = 0, k = 0;
-          enzo::geo::unflatten_3d_plane(cell_idx, static_cast<std::uint32_t>(ud.d0),
-                                        static_cast<std::uint32_t>(ud.plane), i, j, k);
-          const std::size_t di0 =
-              enzo::geo::grid_offset_3d(static_cast<int>(i) + ud.ds0, static_cast<int>(j) + ud.ds1,
-                                        static_cast<int>(k) + ud.ds2, ud.ddim0, ud.ddim1);
-          ud.dst_slab[static_cast<std::size_t>(f) * ud.dst_stride + di0] =
-              in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
-        });
+    bool launched_unpack = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_unpack = enzo::sbc::runtime::try_launch_rh_unpack_xrank_direct(
+        upack.device_base(), upack.host_base(), upack.total_bytes(), d_u, d_t, in_buf,
+        h_unpacks.size(), h_utoffs.back());
+#endif
+    if (!launched_unpack) {
+      upack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_t, h_unpacks.size(), h_utoffs.back(),
+          [d_u, in_buf](std::int32_t desc_idx, std::int32_t elem_i32) noexcept {
+            enzo::rh_dev::rh_xrank_unpack_item(d_u, in_buf, desc_idx, elem_i32);
+          });
+    }
   }
   // Drain any fallback MPI outbound sends after inbound face scattering finishes.
   gpu_ipc_xfer.finish_send();
