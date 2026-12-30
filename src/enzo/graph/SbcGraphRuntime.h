@@ -161,6 +161,13 @@ bool try_launch_pot_pack_faces_direct(const enzo::grav::PotFacePackDesc *d_faces
                                       const std::int32_t *d_toffs, enzo::Real *out_buf,
                                       std::size_t n_faces, std::int32_t total_tiles);
 
+// Direct stream-ordered async upload + pack/time-blend of outbound cross-rank parent boxes.
+bool try_launch_sbc_pack_parent_boxes_direct(void *d_stage, const void *h_stage,
+                                             std::size_t h2d_bytes,
+                                             const enzo::sbc::ParentPackDesc *d_descs,
+                                             const std::int32_t *d_toffs, enzo::Real *d_send,
+                                             std::size_t n_items, std::int32_t total_tiles);
+
 // Direct stream-ordered launch of fast-path comoving Hubble expansion (optional async H2D + sync).
 bool try_launch_comoving_fast_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                                      const enzo::pdf::ComovingFastGridDesc *d_descs,

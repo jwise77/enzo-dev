@@ -192,7 +192,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     bool consolidated_small_gpu_level = false;
     if (enzo::target::gpu_active() && level >= 2) {
-      std::int64_t consolidate_thresh = 65536;
+      std::int64_t consolidate_thresh = 262144;
       if (const char *env = std::getenv("ENZO_LB_GPU_CONSOLIDATE_CELLS");
           env != nullptr && env[0] != '\0') {
         consolidate_thresh = std::max<std::int64_t>(0, std::strtoll(env, nullptr, 10));

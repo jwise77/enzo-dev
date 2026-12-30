@@ -986,7 +986,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   const int nranks_fast = std::max(1, NumberOfProcessors);
   const int ngrids_fast = std::max(0, EndGrid - StartGrid);
   int single_owner_sib = -1;
-  if (nranks_fast > 1 && StartGrid == 0 && ngrids_fast > 0 && ngrids_fast <= 64 &&
+  if (nranks_fast > 1 && StartGrid == 0 && ngrids_fast > 0 && ngrids_fast <= 256 &&
       Grids[0] != nullptr && Grids[0]->GridData != nullptr) {
     const int cand = Grids[0]->GridData->ReturnProcessorNumber();
     if (cand >= 0 && cand < nranks_fast) {

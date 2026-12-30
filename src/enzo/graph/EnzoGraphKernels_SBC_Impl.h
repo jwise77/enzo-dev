@@ -476,6 +476,22 @@ ENZO_GRAPH_GLOBAL void enzo_pot_pack_faces(ENZO_GRAPH_CPTR(enzo::grav::PotFacePa
 #if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(256, 4)
 #endif
+ENZO_GRAPH_GLOBAL void enzo_sbc_pack_parent_boxes(
+    ENZO_GRAPH_CPTR(enzo::sbc::ParentPackDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_PTR(enzo::Real) d_send, std::int32_t n_items, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t item_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_items, tile_id);
+  const std::int32_t lin =
+      (tile_id - d_toffs[item_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::sbc::pack_parent_box_item(d_descs, d_send, item_idx, lin);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
 ENZO_GRAPH_GLOBAL void enzo_comoving_fast(ENZO_GRAPH_CPTR(enzo::pdf::ComovingFastGridDesc) d_descs,
                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t ng,
                                           std::int32_t total_tiles, std::int32_t idual_l,

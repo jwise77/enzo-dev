@@ -1201,7 +1201,7 @@ void discover_sibling_pmf_overlaps_for_grid(
 static int find_single_owner_pdf_level(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                        bool check_parents, bool check_descendants) noexcept {
   if (NumberOfProcessors <= 1 || Grids == nullptr || EndGrid <= StartGrid ||
-      (EndGrid - StartGrid) > 64) {
+      (EndGrid - StartGrid) > 256) {
     return -1;
   }
   if (Grids[StartGrid] == nullptr || Grids[StartGrid]->GridData == nullptr) {

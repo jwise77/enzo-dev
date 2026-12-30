@@ -795,7 +795,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   const int n_targets = EndGrid - StartGrid;
 
   int single_owner = -1;
-  if (NumberOfProcessors > 1 && n_targets > 0 && n_targets <= 64 &&
+  if (NumberOfProcessors > 1 && n_targets > 0 && n_targets <= 256 &&
       Grids[StartGrid] != nullptr && Grids[StartGrid]->GridData != nullptr) {
     const int cand = Grids[StartGrid]->GridData->ReturnProcessorNumber();
     if (cand >= 0 && cand < NumberOfProcessors) {
