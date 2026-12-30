@@ -14,11 +14,11 @@
 #include "graph/GravityLevelGraphCache.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -32,6 +32,8 @@
 #include "EnzoTarget.h"
 #include "LevelAdjacencyCache.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/GraphCacheUtils.h"
+#include "graph/GraphLaunchHelpers.h"
 #include "graph/HfLevelCacheSnapshots.h"
 #include "graph/MgDeviceKernels.h"
 
@@ -68,56 +70,43 @@ constexpr int kGraphMgTpb = 256;
 #endif
 constexpr int kGraphShellTile = 256;
 
-inline void hash_bytes(std::uint64_t &h, const void *data, std::size_t n) noexcept {
-  const auto *p = static_cast<const unsigned char *>(data);
-  for (std::size_t i = 0; i < n; ++i) {
-    h ^= static_cast<std::uint64_t>(p[i]);
-    h *= 1099511628211ULL;
-  }
-}
-
-template <typename T>
-inline void hash_pod(std::uint64_t &h, const T &v) noexcept {
-  hash_bytes(h, &v, sizeof(T));
-}
-
 inline bool pot_dest_equal(const enzo::grav::PotDestDesc &a,
                            const enzo::grav::PotDestDesc &b) noexcept {
   // Exclude ephemeral `d_dst` pointer (refreshed live into `entry->sl_pd` on hit).
-  return a.gdim0 == b.gdim0 && a.gdim1 == b.gdim1 && a.gdim2 == b.gdim2 &&
-         a.n_shell == b.n_shell && a.ov_off == b.ov_off && a.ov_cnt == b.ov_cnt;
+  return a.gdim0 == b.gdim0 && a.gdim1 == b.gdim1 && a.gdim2 == b.gdim2 && a.n_shell == b.n_shell &&
+         a.ov_off == b.ov_off && a.ov_cnt == b.ov_cnt;
 }
 
 inline void hash_pot_dest(std::uint64_t &h, const enzo::grav::PotDestDesc &d) noexcept {
-  hash_pod(h, d.gdim0);
-  hash_pod(h, d.gdim1);
-  hash_pod(h, d.gdim2);
-  hash_pod(h, d.n_shell);
-  hash_pod(h, d.ov_off);
-  hash_pod(h, d.ov_cnt);
+  h = fnv1a_pod(h, d.gdim0);
+  h = fnv1a_pod(h, d.gdim1);
+  h = fnv1a_pod(h, d.gdim2);
+  h = fnv1a_pod(h, d.n_shell);
+  h = fnv1a_pod(h, d.ov_off);
+  h = fnv1a_pod(h, d.ov_cnt);
 }
 
 inline bool pot_overlap_equal(const enzo::grav::PotOverlapDesc &a,
                               const enzo::grav::PotOverlapDesc &b) noexcept {
   // Exclude ephemeral `d_src` pointer (refreshed live into `entry->sl_po` on hit).
   return a.s0 == b.s0 && a.s1 == b.s1 && a.s2 == b.s2 && a.d0 == b.d0 && a.d1 == b.d1 &&
-         a.d2 == b.d2 && a.so0 == b.so0 && a.so1 == b.so1 && a.so2 == b.so2 &&
-         a.odim0 == b.odim0 && a.odim1 == b.odim1 && a.do_avg == b.do_avg;
+         a.d2 == b.d2 && a.so0 == b.so0 && a.so1 == b.so1 && a.so2 == b.so2 && a.odim0 == b.odim0 &&
+         a.odim1 == b.odim1 && a.do_avg == b.do_avg;
 }
 
 inline void hash_pot_overlap(std::uint64_t &h, const enzo::grav::PotOverlapDesc &o) noexcept {
-  hash_pod(h, o.s0);
-  hash_pod(h, o.s1);
-  hash_pod(h, o.s2);
-  hash_pod(h, o.d0);
-  hash_pod(h, o.d1);
-  hash_pod(h, o.d2);
-  hash_pod(h, o.so0);
-  hash_pod(h, o.so1);
-  hash_pod(h, o.so2);
-  hash_pod(h, o.odim0);
-  hash_pod(h, o.odim1);
-  hash_pod(h, o.do_avg);
+  h = fnv1a_pod(h, o.s0);
+  h = fnv1a_pod(h, o.s1);
+  h = fnv1a_pod(h, o.s2);
+  h = fnv1a_pod(h, o.d0);
+  h = fnv1a_pod(h, o.d1);
+  h = fnv1a_pod(h, o.d2);
+  h = fnv1a_pod(h, o.so0);
+  h = fnv1a_pod(h, o.so1);
+  h = fnv1a_pod(h, o.so2);
+  h = fnv1a_pod(h, o.odim0);
+  h = fnv1a_pod(h, o.odim1);
+  h = fnv1a_pod(h, o.do_avg);
 }
 
 struct MgTopologyKey {
@@ -176,26 +165,26 @@ int find_sol_patch_idx(const MgGraphBatchRequest &req, const Real *d_dst) noexce
 
 std::uint64_t hash_mg_request(const MgGraphBatchRequest &req) noexcept {
   const bool has_rhs = (req.h_rhs_scales != nullptr);
-  std::uint64_t h = 14695981039346656037ULL;
-  hash_pod(h, req.level);
-  hash_pod(h, req.num_patches);
-  hash_pod(h, req.max_iter);
-  hash_pod(h, req.num_pot_iters);
-  hash_pod(h, has_rhs);
-  hash_pod(h, req.skip_final_shell_copy);
+  std::uint64_t h = kFnv1aOffsetBasis;
+  h = fnv1a_pod(h, req.level);
+  h = fnv1a_pod(h, req.num_patches);
+  h = fnv1a_pod(h, req.max_iter);
+  h = fnv1a_pod(h, req.num_pot_iters);
+  h = fnv1a_pod(h, has_rhs);
+  h = fnv1a_pod(h, req.skip_final_shell_copy);
   for (int p = 0; p < req.num_patches; ++p) {
     for (int d = 0; d < MAX_DIMENSION; ++d) {
-      hash_pod(h, req.top_dims[p][d]);
+      h = fnv1a_pod(h, req.top_dims[p][d]);
     }
   }
   if (has_rhs) {
     for (int p = 0; p < req.num_patches; ++p) {
-      hash_pod(h, req.h_rhs_scales[p].sz);
+      h = fnv1a_pod(h, req.h_rhs_scales[p].sz);
     }
   }
-  hash_bytes(h, req.tol_in, static_cast<std::size_t>(req.num_patches) * sizeof(Real));
+  h = fnv1a_bytes(h, req.tol_in, static_cast<std::size_t>(req.num_patches) * sizeof(Real));
   if (req.h_patch_has_overlap != nullptr) {
-    hash_bytes(h, req.h_patch_has_overlap, static_cast<std::size_t>(req.num_patches));
+    h = fnv1a_bytes(h, req.h_patch_has_overlap, static_cast<std::size_t>(req.num_patches));
   }
   if (req.num_pot_dests > 0 && req.h_pot_dests != nullptr) {
     if (req.num_patches > 16) {
@@ -207,12 +196,12 @@ std::uint64_t hash_mg_request(const MgGraphBatchRequest &req) noexcept {
       for (int d = 0; d < req.num_pot_dests; ++d) {
         auto it = sol_map.find(req.h_pot_dests[d].d_dst);
         const int pidx = (it != sol_map.end()) ? it->second : -1;
-        hash_pod(h, pidx);
+        h = fnv1a_pod(h, pidx);
       }
     } else {
       for (int d = 0; d < req.num_pot_dests; ++d) {
         const int pidx = find_sol_patch_idx(req, req.h_pot_dests[d].d_dst);
-        hash_pod(h, pidx);
+        h = fnv1a_pod(h, pidx);
       }
     }
     for (int d = 0; d < req.num_pot_dests; ++d) {
@@ -267,14 +256,12 @@ bool mg_key_matches_request(const MgTopologyKey &k, std::uint64_t req_hash,
        std::memcmp(k.patch_has_overlap.data(), req.h_patch_has_overlap, np) != 0)) {
     return false;
   }
-  const std::size_t req_pd =
-      (req.num_pot_dests > 0 && req.h_pot_dests != nullptr)
-          ? static_cast<std::size_t>(req.num_pot_dests)
-          : 0u;
-  const std::size_t req_po =
-      (req.num_pot_overlaps > 0 && req.h_pot_overlaps != nullptr)
-          ? static_cast<std::size_t>(req.num_pot_overlaps)
-          : 0u;
+  const std::size_t req_pd = (req.num_pot_dests > 0 && req.h_pot_dests != nullptr)
+                                 ? static_cast<std::size_t>(req.num_pot_dests)
+                                 : 0u;
+  const std::size_t req_po = (req.num_pot_overlaps > 0 && req.h_pot_overlaps != nullptr)
+                                 ? static_cast<std::size_t>(req.num_pot_overlaps)
+                                 : 0u;
   if (k.pot_dests.size() != req_pd || k.pot_dest_patch_idx.size() != req_pd ||
       k.pot_overlaps.size() != req_po) {
     return false;
@@ -297,27 +284,6 @@ bool mg_key_matches_request(const MgTopologyKey &k, std::uint64_t req_hash,
     }
   }
   return true;
-}
-
-template <typename T>
-inline void upload_mg_slice_fast(GpuGraphBackend *be, enzo::staging::StagingPack &pack,
-                                 enzo::staging::Slice<T> sl, std::uint64_t *host_dma_epoch = nullptr,
-                                 std::size_t byte_len = 0) {
-  const std::size_t nbytes = (byte_len > 0) ? byte_len : sl.bytes;
-  if (nbytes == 0) {
-    return;
-  }
-  if (upload_h2d_ring_async(be, pack.device_ptr(sl), pack.host_ptr(sl), nbytes)) {
-    return;
-  }
-  if (!enzo::target::unified_memory_compiled() && be != nullptr &&
-      be->memcpy_h2d_async(pack.device_ptr(sl), pack.host_ptr(sl), nbytes)) {
-    if (host_dma_epoch != nullptr) {
-      *host_dma_epoch = has_dirty_stream() ? current_sync_epoch() : 0u;
-    }
-    return;
-  }
-  pack.upload_slice(sl, 0, enzo::target::FieldGroupIndex::kCount);
 }
 
 MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req, std::uint64_t precomputed_hash) {
@@ -372,8 +338,7 @@ MgTopologyKey make_mg_topology_key(const MgGraphBatchRequest &req, std::uint64_t
 
 struct MgKernelTable {
   GpuGraphBackend *backend = nullptr;
-  ModuleHandle mod{};
-  ModuleHandle mod_cond{};
+  BlobModuleLoader loader{};
   KernelHandle light_patches{};
   KernelHandle pot_shell_copy{};
   KernelHandle schwarz_ctrl_cond{};
@@ -386,34 +351,27 @@ struct MgKernelTable {
   KernelHandle persistent_schwarz_1024_nowf{};
   bool loaded = false;
 
+  std::array<KernelBinding, 10> bindings() noexcept {
+    return {{
+        {"enzo_mg_light_patches", &light_patches, false, false},
+        {"enzo_mg_pot_shell_copy", &pot_shell_copy, false, false},
+        {"enzo_mg_zero_flags_ind", &zero_flags_ind, true, false},
+        {"enzo_mg_light_patches_ind", &light_patches_ind, true, false},
+        {"enzo_mg_light_patches_ind_1024_nowf", &light_patches_ind_1024_nowf, true, false},
+        {"enzo_mg_pot_shell_copy_ind", &pot_shell_copy_ind, true, false},
+        {"enzo_mg_schwarz_ctrl_cond", &schwarz_ctrl_cond, true, true},
+        {"enzo_mg_schwarz_ctrl_cond_ind", &schwarz_ctrl_cond_ind, true, true},
+        {"enzo_mg_persistent_schwarz_1024", &persistent_schwarz_1024, true, false},
+        {"enzo_mg_persistent_schwarz_1024_nowf", &persistent_schwarz_1024_nowf, true, false},
+    }};
+  }
+
   void release() noexcept {
     if (backend == nullptr) {
       return;
     }
-    auto dk = [&](KernelHandle &k) noexcept {
-      if (k) {
-        backend->destroy_kernel(k);
-        k = KernelHandle{};
-      }
-    };
-    dk(light_patches);
-    dk(pot_shell_copy);
-    dk(schwarz_ctrl_cond);
-    dk(zero_flags_ind);
-    dk(light_patches_ind);
-    dk(light_patches_ind_1024_nowf);
-    dk(pot_shell_copy_ind);
-    dk(schwarz_ctrl_cond_ind);
-    dk(persistent_schwarz_1024);
-    dk(persistent_schwarz_1024_nowf);
-    if (mod_cond) {
-      backend->unload_module(mod_cond);
-      mod_cond = ModuleHandle{};
-    }
-    if (mod) {
-      backend->unload_module(mod);
-      mod = ModuleHandle{};
-    }
+    const auto b = bindings();
+    loader.unload(backend, b.data(), b.size());
     backend = nullptr;
     loaded = false;
   }
@@ -427,32 +385,15 @@ struct MgKernelTable {
       return false;
     }
     backend = be;
-    if (!be->load_module(blobs::enzo_mg_blob, blobs::enzo_mg_blob_size, mod)) {
-      release();
-      return false;
-    }
-    bool ok = true;
-    ok &= be->get_kernel(mod, "enzo_mg_light_patches", light_patches);
-    ok &= be->get_kernel(mod, "enzo_mg_pot_shell_copy", pot_shell_copy);
-    if (be->supports_conditional_nodes()) {
-      (void)be->get_kernel(mod, "enzo_mg_zero_flags_ind", zero_flags_ind);
-      (void)be->get_kernel(mod, "enzo_mg_light_patches_ind", light_patches_ind);
-      (void)be->get_kernel(mod, "enzo_mg_light_patches_ind_1024_nowf", light_patches_ind_1024_nowf);
-      (void)be->get_kernel(mod, "enzo_mg_pot_shell_copy_ind", pot_shell_copy_ind);
-      if (!be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond", schwarz_ctrl_cond) &&
-          blobs::enzo_sched_blob_size > 0) {
-        if (be->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_cond)) {
-          (void)be->get_kernel(mod_cond, "enzo_mg_schwarz_ctrl_cond", schwarz_ctrl_cond);
-          (void)be->get_kernel(mod_cond, "enzo_mg_schwarz_ctrl_cond_ind", schwarz_ctrl_cond_ind);
-        }
-      } else {
-        (void)be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond_ind", schwarz_ctrl_cond_ind);
-      }
-    }
-    (void)be->get_kernel(mod, "enzo_mg_persistent_schwarz_1024", persistent_schwarz_1024);
-    (void)be->get_kernel(mod, "enzo_mg_persistent_schwarz_1024_nowf", persistent_schwarz_1024_nowf);
-    if (!ok) {
-      release();
+    const auto b = bindings();
+    const bool allow_cond = be->supports_conditional_nodes();
+    const void *cond_blob =
+        allow_cond ? static_cast<const void *>(blobs::enzo_sched_blob) : nullptr;
+    const std::size_t cond_bytes = allow_cond ? blobs::enzo_sched_blob_size : 0u;
+    if (!loader.load(be, blobs::enzo_mg_blob, blobs::enzo_mg_blob_size, b.data(), b.size(),
+                     cond_blob, cond_bytes)) {
+      backend = nullptr;
+      loaded = false;
       return false;
     }
     loaded = true;
@@ -501,9 +442,7 @@ struct MgGraphCacheEntry {
   GraphExecHandle exec{};
 
   void release(GpuGraphBackend *be) noexcept {
-    if (busy_epoch != 0u && busy_epoch == current_sync_epoch()) {
-      sync_active_backend_if_dirty();
-    }
+    wait_if_host_epoch_busy(busy_epoch);
     busy_epoch = 0u;
     if (be != nullptr && exec) {
       be->destroy_exec(exec);
@@ -515,8 +454,6 @@ struct MgGraphCacheEntry {
     d_nm = nullptr;
   }
 };
-
-std::atomic<bool> g_mg_cache_alive{false};
 
 struct SharedMgWhileGraph {
   std::uint32_t g_light = 0;
@@ -535,12 +472,11 @@ struct MgCacheState {
   const MgGraphCacheEntry *last_bound_entry = nullptr;
   std::uint64_t live_bind_busy_epoch = 0;
   std::uint64_t lru_tick = 0;
-  bool registered_invalidator = false;
   enzo::device_pool::MappedDeviceErrorFlag unconv_flag{};
   Real *shared_slab = nullptr;
   std::size_t shared_slab_cap = 0;
 
-  MgCacheState() noexcept { g_mg_cache_alive.store(true, std::memory_order_release); }
+  MgCacheState() noexcept = default;
 
   void release_shared_while_graphs() noexcept {
     sync_active_backend_if_dirty();
@@ -568,7 +504,6 @@ struct MgCacheState {
   }
 
   ~MgCacheState() {
-    g_mg_cache_alive.store(false, std::memory_order_release);
     GpuGraphBackend *be = kernels.backend;
     for (auto &ep : entries) {
       if (ep) {
@@ -588,53 +523,52 @@ MgCacheState &mg_cache_state() noexcept {
   return st;
 }
 
-std::size_t query_mg_cache_vram_budget_bytes(std::size_t /*current_cached_bytes*/) noexcept {
-  static const long long env_mb = []() noexcept -> long long {
-    const char *env = std::getenv("ENZO_GRAPH_CACHE_MAX_MB");
-    if (env != nullptr && env[0] != '\0') {
-      char *end = nullptr;
-      const long long mb = std::strtoll(env, &end, 10);
-      if (end != env && mb >= 0) {
-        return mb;
-      }
-    }
-    return -1;
-  }();
-  if (env_mb >= 0) {
-    return static_cast<std::size_t>(env_mb) * 1024u * 1024u;
-  }
-  return enzo::device_pool::vram_cache_budget_bytes(
-      0.08, std::size_t(4096) * 1024u * 1024u, std::size_t(2048) * 1024u * 1024u);
+std::atomic<GraphCacheLifecycle *> g_mg_lc{nullptr};
+
+GraphCacheLifecycle &mg_lifecycle() noexcept {
+  mg_cache_state();  // Constructed first => destroyed AFTER lifecycle sets alive=false.
+  static GraphCacheLifecycle lc;
+  g_mg_lc.store(&lc, std::memory_order_release);
+  return lc;
 }
 
-std::size_t total_mg_cached_vram_bytes(const MgCacheState &st) noexcept {
-  std::size_t total = 0;
-  for (const auto &ep : st.entries) {
-    if (ep) {
-      total += ep->slab_bytes;
-    }
+bool mg_cache_alive() noexcept {
+  const auto *lc = g_mg_lc.load(std::memory_order_acquire);
+  return lc != nullptr && lc->is_alive();
+}
+
+std::size_t query_mg_cache_vram_budget_bytes() noexcept {
+  if (const std::size_t override_bytes = GraphTuningConfig::graph_cache_max_bytes_override();
+      override_bytes > 0u) {
+    return override_bytes;
   }
-  return total;
+  return enzo::device_pool::vram_cache_budget_bytes(0.08, std::size_t(4096) * 1024u * 1024u,
+                                                    std::size_t(2048) * 1024u * 1024u);
 }
 
 void evict_mg_cache_lru_for_budget(MgCacheState &st, GpuGraphBackend *be,
                                    std::size_t incoming_bytes) noexcept {
-  std::size_t cached = total_mg_cached_vram_bytes(st);
-  const std::size_t budget = query_mg_cache_vram_budget_bytes(cached);
-  while (!st.entries.empty() && (st.entries.size() >= kMaxMgCacheEntries ||
-                                 (incoming_bytes > 0 && cached + incoming_bytes > budget))) {
-    auto oldest = std::min_element(st.entries.begin(), st.entries.end(),
-                                   [](const std::unique_ptr<MgGraphCacheEntry> &a,
-                                      const std::unique_ptr<MgGraphCacheEntry> &b) {
-                                     return a->last_used_tick < b->last_used_tick;
-                                   });
-    if (oldest == st.entries.end()) {
-      break;
+  auto bytes_fn = [](const std::unique_ptr<MgGraphCacheEntry> &ep) noexcept {
+    return ep ? ep->slab_bytes : std::size_t(0);
+  };
+  auto tick_fn = [](const std::unique_ptr<MgGraphCacheEntry> &ep) noexcept {
+    return ep ? ep->last_used_tick : std::uint64_t(0);
+  };
+  auto destroy_fn = [be](std::unique_ptr<MgGraphCacheEntry> &ep) noexcept {
+    if (ep) {
+      ep->release(be);
     }
-    const std::size_t freed = (*oldest)->slab_bytes;
-    (*oldest)->release(be);
+  };
+  if (incoming_bytes > 0u) {
+    const std::size_t budget = query_mg_cache_vram_budget_bytes();
+    evict_lru_for_vram_budget(st.entries, incoming_bytes, budget, bytes_fn, tick_fn, destroy_fn);
+  }
+  while (st.entries.size() >= kMaxMgCacheEntries) {
+    auto oldest =
+        std::min_element(st.entries.begin(), st.entries.end(),
+                         [&](const auto &a, const auto &b) { return tick_fn(a) < tick_fn(b); });
+    destroy_fn(*oldest);
     st.entries.erase(oldest);
-    cached = (cached >= freed) ? (cached - freed) : 0;
   }
 }
 
@@ -779,7 +713,7 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
       enzo::target::align_up_elements(static_cast<std::size_t>(2 * np), sizeof(Real));
   const std::size_t total_slab_elems = total_rhs_elems + total_pyr_elems + scr_elems + nm_elems;
   e.slab_bytes = enzo::target::align_up_bytes(total_slab_elems * sizeof(Real));
-  const std::size_t vram_budget = query_mg_cache_vram_budget_bytes(mg_cache_state().shared_slab_cap);
+  const std::size_t vram_budget = query_mg_cache_vram_budget_bytes();
   if (vram_budget > 0 && e.slab_bytes > vram_budget / 2) {
     ++mg_cache_stats().gate_skips;
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
@@ -924,150 +858,77 @@ bool build_mg_graph(GpuGraphBackend *be, const MgKernelTable &kt, MgGraphCacheEn
   if (!be->create_graph(graph)) {
     return false;
   }
-  NodeHandle prev{};
-  bool ok = true;
+  GraphRecorder rec(be, graph);
+  constexpr Dim3 kOne{1u, 1u, 1u};
+  constexpr Dim3 kBlkMg{static_cast<std::uint32_t>(kGraphMgTpb), 1u, 1u};
+  constexpr Dim3 kBlkShell{static_cast<std::uint32_t>(kGraphShellTile), 1u, 1u};
 
   {
     auto *d_unconv = reinterpret_cast<std::uint8_t *>(e.d_ctrl) +
                      offsetof(enzo::grav::MGPersistentCtrl, unconverged);
-    NodeHandle n_zero{};
-    ok &= be->add_memset_node(graph, d_unconv, 0u, 3u * sizeof(int), nullptr, 0, n_zero);
-    prev = n_zero;
+    rec.add_memset(d_unconv, 0u, 3u * sizeof(int));
   }
 
   const std::int32_t scr_stride = kGraphMgTpb;
-  const bool use_tier_a_while = (e.outer_launches > 1 && e.has_pot_shell &&
-                                 be->supports_conditional_nodes() && kt.schwarz_ctrl_cond &&
-                                 e.num_light_shell > 0);
-  if (ok && use_tier_a_while) {
+  const bool use_tier_a_while =
+      (e.outer_launches > 1 && e.has_pot_shell && be->supports_conditional_nodes() &&
+       kt.schwarz_ctrl_cond && e.num_light_shell > 0);
+  if (rec.ok() && use_tier_a_while) {
     // Iteration 0: full light_patches -> initial shell copy (do_avg=0) -> WHILE gate.
-    {
-      const std::int32_t it0 = 0;
-      const std::int32_t n_l = e.num_light;
-      const std::int32_t use_sh0 = 0;
-      const KernelArg args_lp0[] = {
-          KernelArg::from(e.d_ctrl),  KernelArg::from(it0),        KernelArg::from(n_l),
-          KernelArg::from(use_sh0),   KernelArg::from(scr_stride),
-      };
-      NodeHandle n_lp0{};
-      ok &= be->add_kernel_node(graph, kt.light_patches, Dim3{static_cast<std::uint32_t>(n_l), 1, 1},
-                                Dim3{static_cast<std::uint32_t>(kGraphMgTpb), 1, 1}, 0, args_lp0,
-                                sizeof(args_lp0) / sizeof(args_lp0[0]), prev ? &prev : nullptr,
-                                prev ? 1u : 0u, n_lp0);
-      prev = n_lp0;
-    }
-    if (ok) {
-      const std::int32_t n_st = e.num_shell_tiles;
-      const std::int32_t do_avg0 = 0;
-      const KernelArg args_sh0[] = {
-          KernelArg::from(e.d_pot_dests),   KernelArg::from(e.d_pot_overlaps),
-          KernelArg::from(e.d_shell_tiles), KernelArg::from(e.d_ctrl),
-          KernelArg::from(d_dest_to_patch), KernelArg::from(n_st),
-          KernelArg::from(do_avg0),
-      };
-      NodeHandle n_sh0{};
-      ok &= be->add_kernel_node(
-          graph, kt.pot_shell_copy, Dim3{static_cast<std::uint32_t>(n_st), 1, 1},
-          Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0, args_sh0,
-          sizeof(args_sh0) / sizeof(args_sh0[0]), prev ? &prev : nullptr, prev ? 1u : 0u, n_sh0);
-      prev = n_sh0;
-    }
-    CondHandle while_cond{};
-    if (ok) {
-      ok &= be->create_conditional_handle(graph, 0u, while_cond);
-    }
-    if (ok) {
-      const std::uint64_t wh_val = while_cond.value;
-      const KernelArg cargs[] = {KernelArg::from(e.d_ctrl), KernelArg::from(wh_val)};
-      NodeHandle n_gate0{};
-      ok &= be->add_kernel_node(graph, kt.schwarz_ctrl_cond, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
-                                cargs, 2, prev ? &prev : nullptr, prev ? 1u : 0u, n_gate0);
-      prev = n_gate0;
-    }
-    if (ok) {
-      NodeHandle n_while{};
-      GraphHandle body{};
-      ok &= be->add_while_node(graph, while_cond, prev ? &prev : nullptr, prev ? 1u : 0u, n_while,
-                               body);
-      if (ok) {
-        NodeHandle b_tail{};
-        const std::int32_t it_dyn = -1;
-        const std::int32_t n_ls = e.num_light_shell;
-        const std::int32_t use_sh1 = 1;
-        const KernelArg args_lpw[] = {
-            KernelArg::from(e.d_ctrl),  KernelArg::from(it_dyn),     KernelArg::from(n_ls),
-            KernelArg::from(use_sh1),   KernelArg::from(scr_stride),
-        };
-        NodeHandle n_lpw{};
-        ok &= be->add_kernel_node(body, kt.light_patches,
-                                  Dim3{static_cast<std::uint32_t>(n_ls), 1, 1},
-                                  Dim3{static_cast<std::uint32_t>(kGraphMgTpb), 1, 1}, 0, args_lpw,
-                                  sizeof(args_lpw) / sizeof(args_lpw[0]), nullptr, 0, n_lpw);
-        b_tail = n_lpw;
+    const std::int32_t it0 = 0;
+    const std::int32_t n_l = e.num_light;
+    const std::int32_t use_sh0 = 0;
+    rec.add_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(n_l), 1u, 1u}, kBlkMg, 0u,
+                   e.d_ctrl, it0, n_l, use_sh0, scr_stride);
 
-        if (ok) {
-          const std::int32_t n_st = e.num_shell_tiles;
-          const std::int32_t do_avg_dyn = e.skip_final_shell_copy ? -1 : 1;
-          const KernelArg args_shw[] = {
-              KernelArg::from(e.d_pot_dests),   KernelArg::from(e.d_pot_overlaps),
-              KernelArg::from(e.d_shell_tiles), KernelArg::from(e.d_ctrl),
-              KernelArg::from(d_dest_to_patch), KernelArg::from(n_st),
-              KernelArg::from(do_avg_dyn),
-          };
-          NodeHandle n_shw{};
-          ok &= be->add_kernel_node(body, kt.pot_shell_copy,
-                                    Dim3{static_cast<std::uint32_t>(n_st), 1, 1},
-                                    Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0,
-                                    args_shw, sizeof(args_shw) / sizeof(args_shw[0]), &b_tail, 1,
-                                    n_shw);
-          b_tail = n_shw;
-        }
-        if (ok) {
-          const std::uint64_t wh_val = while_cond.value;
-          const KernelArg cargs[] = {KernelArg::from(e.d_ctrl), KernelArg::from(wh_val)};
-          NodeHandle n_gatew{};
-          ok &= be->add_kernel_node(body, kt.schwarz_ctrl_cond, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
-                                    cargs, 2, &b_tail, 1, n_gatew);
-        }
-      }
-      prev = n_while;
+    const std::int32_t n_st = e.num_shell_tiles;
+    const std::int32_t do_avg0 = 0;
+    rec.add_kernel(kt.pot_shell_copy, Dim3{static_cast<std::uint32_t>(n_st), 1u, 1u}, kBlkShell, 0u,
+                   e.d_pot_dests, e.d_pot_overlaps, e.d_shell_tiles, e.d_ctrl, d_dest_to_patch,
+                   n_st, do_avg0);
+
+    CondHandle while_cond{};
+    if (!rec.ok() || !be->create_conditional_handle(graph, 0u, while_cond)) {
+      rec.fail();
+    }
+    const std::uint64_t wh_val = while_cond.value;
+    rec.add_kernel(kt.schwarz_ctrl_cond, kOne, kOne, 0u, e.d_ctrl, wh_val);
+
+    GraphRecorder body = rec.add_while_node(while_cond);
+    const std::int32_t it_dyn = -1;
+    const std::int32_t n_ls = e.num_light_shell;
+    const std::int32_t use_sh1 = 1;
+    body.add_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(n_ls), 1u, 1u}, kBlkMg, 0u,
+                    e.d_ctrl, it_dyn, n_ls, use_sh1, scr_stride);
+
+    const std::int32_t do_avg_dyn = e.skip_final_shell_copy ? -1 : 1;
+    body.add_kernel(kt.pot_shell_copy, Dim3{static_cast<std::uint32_t>(n_st), 1u, 1u}, kBlkShell,
+                    0u, e.d_pot_dests, e.d_pot_overlaps, e.d_shell_tiles, e.d_ctrl, d_dest_to_patch,
+                    n_st, do_avg_dyn);
+    body.add_kernel(kt.schwarz_ctrl_cond, kOne, kOne, 0u, e.d_ctrl, wh_val);
+    if (!body.ok()) {
+      rec.fail();
     }
   } else {
-    for (int outer_it = 0; ok && outer_it < e.outer_launches; ++outer_it) {
+    for (int outer_it = 0; rec.ok() && outer_it < e.outer_launches; ++outer_it) {
       const std::int32_t use_shell = (outer_it > 0) ? 1 : 0;
       const std::int32_t n_launch = (use_shell != 0) ? e.num_light_shell : e.num_light;
       const std::int32_t it32 = outer_it;
       if (n_launch > 0) {
-        const KernelArg args_lp[] = {
-            KernelArg::from(e.d_ctrl),  KernelArg::from(it32),       KernelArg::from(n_launch),
-            KernelArg::from(use_shell), KernelArg::from(scr_stride),
-        };
-        NodeHandle n_lp{};
-        ok &= be->add_kernel_node(
-            graph, kt.light_patches, Dim3{static_cast<std::uint32_t>(n_launch), 1, 1},
-            Dim3{static_cast<std::uint32_t>(kGraphMgTpb), 1, 1}, 0, args_lp,
-            sizeof(args_lp) / sizeof(args_lp[0]), prev ? &prev : nullptr, prev ? 1u : 0u, n_lp);
-        prev = n_lp;
+        rec.add_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(n_launch), 1u, 1u}, kBlkMg,
+                       0u, e.d_ctrl, it32, n_launch, use_shell, scr_stride);
       }
-      if (ok && e.has_pot_shell && (!e.skip_final_shell_copy || outer_it + 1 < e.outer_launches)) {
+      if (e.has_pot_shell && (!e.skip_final_shell_copy || outer_it + 1 < e.outer_launches)) {
         const std::int32_t n_st = e.num_shell_tiles;
         const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
-        const KernelArg args_sh[] = {
-            KernelArg::from(e.d_pot_dests),   KernelArg::from(e.d_pot_overlaps),
-            KernelArg::from(e.d_shell_tiles), KernelArg::from(e.d_ctrl),
-            KernelArg::from(d_dest_to_patch), KernelArg::from(n_st),
-            KernelArg::from(do_avg),
-        };
-        NodeHandle n_sh{};
-        ok &= be->add_kernel_node(
-            graph, kt.pot_shell_copy, Dim3{static_cast<std::uint32_t>(n_st), 1, 1},
-            Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0, args_sh,
-            sizeof(args_sh) / sizeof(args_sh[0]), prev ? &prev : nullptr, prev ? 1u : 0u, n_sh);
-        prev = n_sh;
+        rec.add_kernel(kt.pot_shell_copy, Dim3{static_cast<std::uint32_t>(n_st), 1u, 1u}, kBlkShell,
+                       0u, e.d_pot_dests, e.d_pot_overlaps, e.d_shell_tiles, e.d_ctrl,
+                       d_dest_to_patch, n_st, do_avg);
       }
     }
   }
 
+  bool ok = rec.ok();
   if (ok) {
     ok = be->instantiate(graph, e.exec);
   }
@@ -1101,9 +962,9 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   const std::uint32_t g_shell = mg_bucket_blocks_exact(num_shell_tiles, 32u);
   const bool allow_wf = (max_patch_size >= 131072);
   const int tpb = kGraphMgTpb;
-  KernelHandle k_lp =
-      (!allow_wf && st.kernels.light_patches_ind_1024_nowf) ? st.kernels.light_patches_ind_1024_nowf
-                                                            : st.kernels.light_patches_ind;
+  KernelHandle k_lp = (!allow_wf && st.kernels.light_patches_ind_1024_nowf)
+                          ? st.kernels.light_patches_ind_1024_nowf
+                          : st.kernels.light_patches_ind;
 
   for (const auto &sg : st.shared_while_graphs) {
     if (sg.g_light == g_light && sg.g_shell == g_shell && sg.tpb == tpb &&
@@ -1117,98 +978,48 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   if (!be->create_graph(graph)) {
     return GraphExecHandle{};
   }
-  NodeHandle prev{};
-  bool ok = true;
+  GraphRecorder rec(be, graph);
+  constexpr Dim3 kOne{1u, 1u, 1u};
+  const Dim3 grid_light{g_light, 1u, 1u};
+  const Dim3 grid_shell{g_shell, 1u, 1u};
+  const Dim3 blk_mg{static_cast<std::uint32_t>(tpb), 1u, 1u};
+  constexpr Dim3 kBlkShell{static_cast<std::uint32_t>(kGraphShellTile), 1u, 1u};
   const std::int32_t scr_stride = kGraphMgTpb;
 
   // Node 0: Zero unconverged and any_shell_changed[0..1] via d_bind->d_ctrl.
-  {
-    const KernelArg zargs[] = {KernelArg::from(d_bind)};
-    NodeHandle n_zero{};
-    ok &= be->add_kernel_node(graph, st.kernels.zero_flags_ind, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
-                              zargs, 1, nullptr, 0, n_zero);
-    prev = n_zero;
-  }
+  rec.add_kernel(st.kernels.zero_flags_ind, kOne, kOne, 0u, d_bind);
+
   // Node 1: Iter 0 light_patches_ind (all light patches).
-  if (ok) {
-    const std::int32_t it0 = 0;
-    const std::int32_t use_sh0 = 0;
-    const KernelArg args_lp0[] = {
-        KernelArg::from(d_bind),
-        KernelArg::from(it0),
-        KernelArg::from(use_sh0),
-        KernelArg::from(scr_stride),
-    };
-    NodeHandle n_lp0{};
-    ok &= be->add_kernel_node(graph, k_lp, Dim3{g_light, 1, 1},
-                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4,
-                              &prev, 1, n_lp0);
-    prev = n_lp0;
-  }
+  const std::int32_t it0 = 0;
+  const std::int32_t use_sh0 = 0;
+  rec.add_kernel(k_lp, grid_light, blk_mg, 0u, d_bind, it0, use_sh0, scr_stride);
+
   // Node 2: Iter 0 pot_shell_copy_ind (do_avg=false).
-  if (ok) {
-    const std::int32_t wp0 = 0;
-    const KernelArg args_sh0[] = {KernelArg::from(d_bind), KernelArg::from(wp0)};
-    NodeHandle n_sh0{};
-    ok &= be->add_kernel_node(graph, st.kernels.pot_shell_copy_ind, Dim3{g_shell, 1, 1},
-                              Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0, args_sh0,
-                              2, &prev, 1, n_sh0);
-    prev = n_sh0;
-  }
+  const std::int32_t wp0 = 0;
+  rec.add_kernel(st.kernels.pot_shell_copy_ind, grid_shell, kBlkShell, 0u, d_bind, wp0);
+
   CondHandle while_cond{};
-  if (ok) {
-    ok &= be->create_conditional_handle(graph, 0u, while_cond);
+  if (!rec.ok() || !be->create_conditional_handle(graph, 0u, while_cond)) {
+    rec.fail();
   }
   // Node 3: Initial WHILE gate check.
-  if (ok) {
-    const std::uint64_t wh_val = while_cond.value;
-    const KernelArg cargs[] = {KernelArg::from(d_bind), KernelArg::from(wh_val)};
-    NodeHandle n_gate0{};
-    ok &= be->add_kernel_node(graph, st.kernels.schwarz_ctrl_cond_ind, Dim3{1, 1, 1}, Dim3{1, 1, 1},
-                              0, cargs, 2, &prev, 1, n_gate0);
-    prev = n_gate0;
-  }
-  // Node 4: WHILE body (light_patches_ind -> pot_shell_copy_ind -> schwarz_ctrl_cond_ind).
-  if (ok) {
-    NodeHandle n_while{};
-    GraphHandle body{};
-    ok &= be->add_while_node(graph, while_cond, &prev, 1, n_while, body);
-    if (ok) {
-      NodeHandle b_tail{};
-      const std::int32_t it_dyn = -1;
-      const std::int32_t use_sh1 = 1;
-      const KernelArg args_lpw[] = {
-          KernelArg::from(d_bind),
-          KernelArg::from(it_dyn),
-          KernelArg::from(use_sh1),
-          KernelArg::from(scr_stride),
-      };
-      NodeHandle n_lpw{};
-      ok &= be->add_kernel_node(body, k_lp, Dim3{g_light, 1, 1},
-                                Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lpw, 4,
-                                nullptr, 0, n_lpw);
-      b_tail = n_lpw;
+  const std::uint64_t wh_val = while_cond.value;
+  rec.add_kernel(st.kernels.schwarz_ctrl_cond_ind, kOne, kOne, 0u, d_bind, wh_val);
 
-      if (ok) {
-        const std::int32_t wp1 = 1;
-        const KernelArg args_shw[] = {KernelArg::from(d_bind), KernelArg::from(wp1)};
-        NodeHandle n_shw{};
-        ok &= be->add_kernel_node(body, st.kernels.pot_shell_copy_ind, Dim3{g_shell, 1, 1},
-                                  Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0,
-                                  args_shw, 2, &b_tail, 1, n_shw);
-        b_tail = n_shw;
-      }
-      if (ok) {
-        const std::uint64_t wh_val = while_cond.value;
-        const KernelArg cargs[] = {KernelArg::from(d_bind), KernelArg::from(wh_val)};
-        NodeHandle n_gatew{};
-        ok &= be->add_kernel_node(body, st.kernels.schwarz_ctrl_cond_ind, Dim3{1, 1, 1},
-                                  Dim3{1, 1, 1}, 0, cargs, 2, &b_tail, 1, n_gatew);
-      }
-    }
+  // Node 4: WHILE body (light_patches_ind -> pot_shell_copy_ind -> schwarz_ctrl_cond_ind).
+  GraphRecorder body = rec.add_while_node(while_cond);
+  const std::int32_t it_dyn = -1;
+  const std::int32_t use_sh1 = 1;
+  body.add_kernel(k_lp, grid_light, blk_mg, 0u, d_bind, it_dyn, use_sh1, scr_stride);
+  const std::int32_t wp1 = 1;
+  body.add_kernel(st.kernels.pot_shell_copy_ind, grid_shell, kBlkShell, 0u, d_bind, wp1);
+  body.add_kernel(st.kernels.schwarz_ctrl_cond_ind, kOne, kOne, 0u, d_bind, wh_val);
+  if (!body.ok()) {
+    rec.fail();
   }
 
   GraphExecHandle exec{};
+  bool ok = rec.ok();
   if (ok) {
     ok = be->instantiate(graph, exec);
   }
@@ -1234,18 +1045,15 @@ bool execute_mg_direct(GpuGraphBackend *be, const MgKernelTable &kt, const MgGra
   }
 
   const std::int32_t scr_stride = kGraphMgTpb;
+  constexpr Dim3 kBlkMg{static_cast<std::uint32_t>(kGraphMgTpb), 1u, 1u};
+  constexpr Dim3 kBlkShell{static_cast<std::uint32_t>(kGraphShellTile), 1u, 1u};
   for (int outer_it = 0; outer_it < e.outer_launches; ++outer_it) {
     const std::int32_t use_shell = (outer_it > 0) ? 1 : 0;
     const std::int32_t n_launch = (use_shell != 0) ? e.num_light_shell : e.num_light;
     const std::int32_t it32 = outer_it;
     if (n_launch > 0) {
-      const KernelArg args_lp[] = {
-          KernelArg::from(e.d_ctrl),  KernelArg::from(it32),       KernelArg::from(n_launch),
-          KernelArg::from(use_shell), KernelArg::from(scr_stride),
-      };
-      if (!be->launch_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(n_launch), 1, 1},
-                             Dim3{static_cast<std::uint32_t>(kGraphMgTpb), 1, 1}, 0, args_lp,
-                             sizeof(args_lp) / sizeof(args_lp[0]))) {
+      if (!launch_typed(be, kt.light_patches, Dim3{static_cast<std::uint32_t>(n_launch), 1u, 1u},
+                        kBlkMg, 0u, e.d_ctrl, it32, n_launch, use_shell, scr_stride)) {
         return false;
       }
     }
@@ -1254,15 +1062,9 @@ bool execute_mg_direct(GpuGraphBackend *be, const MgKernelTable &kt, const MgGra
     if (run_shell) {
       const std::int32_t n_st = e.num_shell_tiles;
       const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
-      const KernelArg args_sh[] = {
-          KernelArg::from(e.d_pot_dests),    KernelArg::from(e.d_pot_overlaps),
-          KernelArg::from(e.d_shell_tiles),  KernelArg::from(e.d_ctrl),
-          KernelArg::from(e.d_dest_to_patch), KernelArg::from(n_st),
-          KernelArg::from(do_avg),
-      };
-      if (!be->launch_kernel(kt.pot_shell_copy, Dim3{static_cast<std::uint32_t>(n_st), 1, 1},
-                             Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0, args_sh,
-                             sizeof(args_sh) / sizeof(args_sh[0]))) {
+      if (!launch_typed(be, kt.pot_shell_copy, Dim3{static_cast<std::uint32_t>(n_st), 1u, 1u},
+                        kBlkShell, 0u, e.d_pot_dests, e.d_pot_overlaps, e.d_shell_tiles, e.d_ctrl,
+                        e.d_dest_to_patch, n_st, do_avg)) {
         return false;
       }
     }
@@ -1296,46 +1098,18 @@ bool execute_mg_direct(GpuGraphBackend *be, const MgKernelTable &kt, const MgGra
   return be->sync();
 }
 
-int query_mg_graph_min_uses() noexcept {
-  static const int min_uses = []() noexcept -> int {
-    const char *env = std::getenv("ENZO_GRAPH_MG_MIN_USES");
-    if (env != nullptr && env[0] != '\0') {
-      char *end = nullptr;
-      const long v = std::strtol(env, &end, 10);
-      if (end != env && v >= 1) {
-        return static_cast<int>(v);
-      }
-    }
-    // Default to 1 (immediate Tier A WHILE graph build) so multi-iteration Schwarz solves
-    // run completely inside VRAM with zero per-iteration host-device synchronization.
-    return 1;
-  }();
-  return min_uses;
-}
-
-#endif  // defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-
 // Computes runtime SM-scaled launch-bound patch threshold for standalone MG
 // GPU command graphs. When `num_patches > max_patches`, MultigridSolver's
 // single-launch cooperative persistent Schwarz kernel (1024 TPB, early exit,
 // zero-copy error check) already saturates all SMs without duplicate pyramid
 // VRAM. Override with ENZO_GRAPH_MG_MAX_PATCHES_PER_SM (<= 0 disables gate).
 int query_mg_graph_max_patches() noexcept {
-  static const long long env_ppsm = []() noexcept -> long long {
-    const char *env = std::getenv("ENZO_GRAPH_MG_MAX_PATCHES_PER_SM");
-    if (env != nullptr && env[0] != '\0') {
-      char *end = nullptr;
-      const long long v = std::strtoll(env, &end, 10);
-      if (end != env) {
-        return v;
-      }
-    }
 #if defined(ENZO_GPU_GRAPH_CUDA)
-    return 6LL;
+  constexpr bool kIsCuda = true;
 #else
-    return 1LL;
+  constexpr bool kIsCuda = false;
 #endif
-  }();
+  const std::int64_t env_ppsm = GraphTuningConfig::mg_max_patches_per_sm(kIsCuda);
   if (env_ppsm <= 0) {
     return 0;
   }
@@ -1375,41 +1149,34 @@ void print_mg_graph_profile() noexcept {
 }
 
 void invalidate_mg_graph_cache_from_level(int min_level) noexcept {
-#if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+  if (!mg_cache_alive()) {
     return;
   }
   std::lock_guard<std::mutex> lock(mg_cache_mutex());
-  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+  if (!mg_cache_alive()) {
     return;
   }
   auto &st = mg_cache_state();
   GpuGraphBackend *be = st.kernels.backend;
-  st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
-                                  [&](std::unique_ptr<MgGraphCacheEntry> &ep) {
-                                    if (!ep) {
-                                      return true;
-                                    }
-                                    if (ep->key.level < 0 || ep->key.level >= min_level) {
-                                      if (st.last_bound_entry == ep.get()) {
-                                        st.last_bound_entry = nullptr;
-                                      }
-                                      ep->release(be);
-                                      return true;
-                                    }
-                                    return false;
-                                  }),
-                   st.entries.end());
-#endif
+  invalidate_entries_from_level(
+      st.entries, min_level,
+      [](const std::unique_ptr<MgGraphCacheEntry> &ep) noexcept { return ep ? ep->key.level : -1; },
+      [&st, be](std::unique_ptr<MgGraphCacheEntry> &ep) noexcept {
+        if (ep) {
+          if (st.last_bound_entry == ep.get()) {
+            st.last_bound_entry = nullptr;
+          }
+          ep->release(be);
+        }
+      });
 }
 
 void evict_mg_graph_cache_entries() noexcept {
-#if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+  if (!mg_cache_alive()) {
     return;
   }
   std::unique_lock<std::mutex> lock(mg_cache_mutex(), std::try_to_lock);
-  if (!lock.owns_lock() || !g_mg_cache_alive.load(std::memory_order_acquire)) {
+  if (!lock.owns_lock() || !mg_cache_alive()) {
     return;
   }
   auto &st = mg_cache_state();
@@ -1426,18 +1193,19 @@ void evict_mg_graph_cache_entries() noexcept {
   st.last_bound_entry = nullptr;
   st.release_shared_slab();
   ++mg_cache_stats().vram_evictions;
-#endif
 }
+
+#endif  // defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 
 }  // namespace
 
 void invalidate_mg_graph_cache() noexcept {
 #if defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+  if (!mg_cache_alive()) {
     return;
   }
   std::lock_guard<std::mutex> lock(mg_cache_mutex());
-  if (!g_mg_cache_alive.load(std::memory_order_acquire)) {
+  if (!mg_cache_alive()) {
     return;
   }
   auto &st = mg_cache_state();
@@ -1481,14 +1249,9 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
   }
 
   std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  mg_lifecycle().register_once(&invalidate_mg_graph_cache, &invalidate_mg_graph_cache_from_level,
+                               &evict_mg_graph_cache_entries, &print_mg_graph_profile);
   auto &st = mg_cache_state();
-  if (!st.registered_invalidator) {
-    st.registered_invalidator = true;
-    register_cache_invalidator(&invalidate_mg_graph_cache);
-    register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
-    enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
-    enzo_omp::register_profile_reporter(&print_mg_graph_profile);
-  }
   if (!st.kernels.ensure_loaded(be)) {
     return false;
   }
@@ -1514,14 +1277,12 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     const bool has_rhs = (req.h_rhs_scales != nullptr);
     const std::size_t req_ov_mask =
         (req.h_patch_has_overlap != nullptr) ? static_cast<std::size_t>(req.num_patches) : 0u;
-    const std::size_t req_pd =
-        (req.num_pot_dests > 0 && req.h_pot_dests != nullptr)
-            ? static_cast<std::size_t>(req.num_pot_dests)
-            : 0u;
-    const std::size_t req_po =
-        (req.num_pot_overlaps > 0 && req.h_pot_overlaps != nullptr)
-            ? static_cast<std::size_t>(req.num_pot_overlaps)
-            : 0u;
+    const std::size_t req_pd = (req.num_pot_dests > 0 && req.h_pot_dests != nullptr)
+                                   ? static_cast<std::size_t>(req.num_pot_dests)
+                                   : 0u;
+    const std::size_t req_po = (req.num_pot_overlaps > 0 && req.h_pot_overlaps != nullptr)
+                                   ? static_cast<std::size_t>(req.num_pot_overlaps)
+                                   : 0u;
     for (auto &ep : st.entries) {
       if (ep && ep->key.level == req.level && ep->key.level_epoch == req.level_epoch &&
           ep->key.rebind_gen == req.rebind_gen && ep->key.num_patches == req.num_patches &&
@@ -1578,14 +1339,13 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     if (req.level >= 0 && req.level < kMgGraphStatLevels) {
       ++mg_cache_stats().lvl_hits[req.level];
     }
-    if (entry->host_dma_epoch != 0u && entry->host_dma_epoch == current_sync_epoch()) {
-      sync_active_backend_if_dirty();
-    }
+    wait_if_host_epoch_busy(entry->host_dma_epoch);
     entry->host_dma_epoch = 0u;
     auto *h_ctrl = entry->meta_pack.host_ptr(entry->sl_ctrl);
     if (h_ctrl->d_unconv_ext != d_unconv_ext) {
       h_ctrl->d_unconv_ext = d_unconv_ext;
-      upload_mg_slice_fast(be, entry->meta_pack, entry->sl_ctrl, &entry->host_dma_epoch);
+      upload_slice_async_fast(be, entry->meta_pack, entry->sl_ctrl.offset, entry->sl_ctrl.bytes,
+                              entry->host_dma_epoch);
     }
     // Refresh any changed live device pointers (`sol[0]`, `rhs[0]`, `gmf`, shell `d_dst`/`d_src`)
     // and dynamic per-patch RHS scaling constants `c` for changing a(t).
@@ -1602,7 +1362,8 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       }
     }
     if (descs_dirty) {
-      upload_mg_slice_fast(be, entry->meta_pack, entry->sl_descs, &entry->host_dma_epoch);
+      upload_slice_async_fast(be, entry->meta_pack, entry->sl_descs.offset, entry->sl_descs.bytes,
+                              entry->host_dma_epoch);
     }
     if (entry->has_rhs_scales) {
       auto *h_rs = entry->meta_pack.host_ptr(entry->sl_rhs_scales);
@@ -1620,10 +1381,12 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
         }
       }
       if (rs_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_rhs_scales, &entry->host_dma_epoch);
+        upload_slice_async_fast(be, entry->meta_pack, entry->sl_rhs_scales.offset,
+                                entry->sl_rhs_scales.bytes, entry->host_dma_epoch);
       }
       if (rc_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_rhs_c, &entry->host_dma_epoch);
+        upload_slice_async_fast(be, entry->meta_pack, entry->sl_rhs_c.offset, entry->sl_rhs_c.bytes,
+                                entry->host_dma_epoch);
       }
     }
     if (entry->has_pot_shell) {
@@ -1636,7 +1399,8 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
         }
       }
       if (pd_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_pd, &entry->host_dma_epoch);
+        upload_slice_async_fast(be, entry->meta_pack, entry->sl_pd.offset, entry->sl_pd.bytes,
+                                entry->host_dma_epoch);
       }
       auto *h_po = entry->meta_pack.host_ptr(entry->sl_po);
       bool po_dirty = false;
@@ -1647,7 +1411,8 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
         }
       }
       if (po_dirty) {
-        upload_mg_slice_fast(be, entry->meta_pack, entry->sl_po, &entry->host_dma_epoch);
+        upload_slice_async_fast(be, entry->meta_pack, entry->sl_po.offset, entry->sl_po.bytes,
+                                entry->host_dma_epoch);
       }
     }
   }
@@ -1659,8 +1424,8 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       (entry->outer_launches > 1 && entry->has_pot_shell && entry->num_light_shell > 0 &&
        be->supports_conditional_nodes() && st.kernels.supports_bucket_while());
 
-  const bool defer_sync = (out_norms == nullptr && out_means == nullptr && use_zc_unconv &&
-                           async_pipeline_enabled());
+  const bool defer_sync =
+      (out_norms == nullptr && out_means == nullptr && use_zc_unconv && async_pipeline_enabled());
   if (use_zc_unconv) {
     if (const int prev_unconv = static_cast<int>(st.unconv_flag.read_and_clear());
         prev_unconv != 0) {
@@ -1689,11 +1454,10 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       h_bind.skip_final_shell_copy = entry->skip_final_shell_copy ? 1 : 0;
       if (!upload_h2d_ring_async(be, st.live_bind_pack->device_ptr(st.sl_live_bind), &h_bind,
                                  sizeof(h_bind))) {
-        if (st.live_bind_busy_epoch != 0u && st.live_bind_busy_epoch == current_sync_epoch()) {
-          sync_active_backend_if_dirty();
-        }
+        wait_if_host_epoch_busy(st.live_bind_busy_epoch);
         *st.live_bind_pack->host_ptr(st.sl_live_bind) = h_bind;
-        upload_mg_slice_fast(be, *st.live_bind_pack, st.sl_live_bind, &st.live_bind_busy_epoch);
+        upload_slice_async_fast(be, *st.live_bind_pack, st.sl_live_bind.offset,
+                                st.sl_live_bind.bytes, st.live_bind_busy_epoch);
       }
       st.last_bound_entry = entry;
     }
@@ -1704,7 +1468,7 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       return false;
     }
   } else {
-    const bool want_graph = (entry->exec || cur_use >= query_mg_graph_min_uses());
+    const bool want_graph = (entry->exec || cur_use >= GraphTuningConfig::mg_min_uses());
     if (want_graph && !entry->exec) {
       if (!build_mg_graph(be, st.kernels, *entry)) {
         return false;
@@ -1761,19 +1525,12 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
 #endif
 }
 
-bool try_launch_mg_persistent_schwarz_direct(enzo::grav::MGPersistentCtrl *d_ctrl, int n_persist,
-                                             int outer_launches, int skip_last_shell,
-                                             int light_tpb_stride, Real rhs_scale_mult,
-                                             bool allow_wavefront, bool do_sync) {
+bool try_launch_mg_persistent_schwarz_direct(
+    [[maybe_unused]] enzo::grav::MGPersistentCtrl *d_ctrl, [[maybe_unused]] int n_persist,
+    [[maybe_unused]] int outer_launches, [[maybe_unused]] int skip_last_shell,
+    [[maybe_unused]] int light_tpb_stride, [[maybe_unused]] Real rhs_scale_mult,
+    [[maybe_unused]] bool allow_wavefront, [[maybe_unused]] bool do_sync) {
 #if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
-  (void)d_ctrl;
-  (void)n_persist;
-  (void)outer_launches;
-  (void)skip_last_shell;
-  (void)light_tpb_stride;
-  (void)rhs_scale_mult;
-  (void)allow_wavefront;
-  (void)do_sync;
   return false;
 #else
   if (!graphs_enabled() || d_ctrl == nullptr || n_persist <= 0 || outer_launches <= 0) {
@@ -1784,14 +1541,9 @@ bool try_launch_mg_persistent_schwarz_direct(enzo::grav::MGPersistentCtrl *d_ctr
     return false;
   }
   std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  mg_lifecycle().register_once(&invalidate_mg_graph_cache, &invalidate_mg_graph_cache_from_level,
+                               &evict_mg_graph_cache_entries, &print_mg_graph_profile);
   auto &st = mg_cache_state();
-  if (!st.registered_invalidator) {
-    st.registered_invalidator = true;
-    register_cache_invalidator(&invalidate_mg_graph_cache);
-    register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
-    enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
-    enzo_omp::register_profile_reporter(&print_mg_graph_profile);
-  }
   if (!st.kernels.ensure_loaded(be)) {
     return false;
   }
@@ -1805,19 +1557,12 @@ bool try_launch_mg_persistent_schwarz_direct(enzo::grav::MGPersistentCtrl *d_ctr
   const std::int32_t ol_i32 = static_cast<std::int32_t>(outer_launches);
   const std::int32_t sl_i32 = static_cast<std::int32_t>(skip_last_shell);
   const std::int32_t st_i32 = static_cast<std::int32_t>(light_tpb_stride);
-  const KernelArg args[] = {
-      KernelArg::from(d_ctrl),
-      KernelArg::from(np_i32),
-      KernelArg::from(ol_i32),
-      KernelArg::from(sl_i32),
-      KernelArg::from(st_i32),
-      KernelArg::from(rhs_scale_mult),
-  };
-  if (!be->launch_kernel(kern, Dim3{static_cast<std::uint32_t>(n_persist), 1u, 1u},
-                         Dim3{1024u, 1u, 1u}, 0u, args, 6u)) {
+  if (!launch_typed(be, kern, Dim3{static_cast<std::uint32_t>(n_persist), 1u, 1u},
+                    Dim3{1024u, 1u, 1u}, 0u, d_ctrl, np_i32, ol_i32, sl_i32, st_i32,
+                    rhs_scale_mult)) {
     return false;
   }
-  if ((do_sync || !async_pipeline_enabled()) && !be->sync()) {
+  if (!finish_direct_launch(be, do_sync)) {
     return false;
   }
   ++mg_cache_stats().direct_launches;
@@ -1831,7 +1576,7 @@ bool get_cached_mg_level([[maybe_unused]] int level, [[maybe_unused]] int num_gr
 #if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
   return false;
 #else
-  if (!g_mg_cache_alive.load(std::memory_order_acquire) || level < 0 || num_grids <= 0) {
+  if (!mg_cache_alive() || level < 0 || num_grids <= 0) {
     return false;
   }
   const std::uint64_t cur_ep = level_epoch;

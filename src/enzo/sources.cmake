@@ -1015,7 +1015,11 @@ set(ENZO_CORE_SOURCES
     graph/HostFreeSubtreeEngine.C
     graph/EvolveLevelHostFree.C
     graph/MorayWavefrontGraph.C
-    graph/SbcGraphRuntime.C
+    graph/DirectBlobRegistry.C
+    graph/DirectDispatch_SbcGrav.C
+    graph/DirectDispatch_PdfUfg.C
+    graph/DirectDispatch_ParticleStar.C
+    graph/DirectDispatch_RhRebin.C
 )
 
 # Bundled UUID sources compiled only when ENZO_USE_UUID is ON

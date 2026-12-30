@@ -74,6 +74,51 @@ bool try_build_sbc_new_graph(const enzo::sbc::InterpSubDesc *d_subs,
 // Launches a previously instantiated SBC graph executable and synchronizes.
 bool try_launch_sbc_graph(enzo::graph::GraphExecHandle exec);
 
+// RAII owner for a cached SBC executable graph handle (`enzo::graph::GraphExecHandle`).
+// Automatically destroys the executable via `backend_if_ready()` on reset or destruction
+// so callers never touch raw `GraphExecHandle` or `destroy_exec(...)`.
+class ScopedSbcGraphExec {
+ public:
+  ScopedSbcGraphExec() noexcept = default;
+  explicit ScopedSbcGraphExec(enzo::graph::GraphExecHandle exec) noexcept : exec_(exec) {}
+  ~ScopedSbcGraphExec() noexcept { reset(); }
+
+  ScopedSbcGraphExec(const ScopedSbcGraphExec &) = delete;
+  ScopedSbcGraphExec &operator=(const ScopedSbcGraphExec &) = delete;
+
+  ScopedSbcGraphExec(ScopedSbcGraphExec &&other) noexcept : exec_(other.exec_) {
+    other.exec_ = enzo::graph::GraphExecHandle{};
+  }
+  ScopedSbcGraphExec &operator=(ScopedSbcGraphExec &&other) noexcept {
+    if (this != &other) {
+      reset();
+      exec_ = other.exec_;
+      other.exec_ = enzo::graph::GraphExecHandle{};
+    }
+    return *this;
+  }
+
+  bool valid() const noexcept { return static_cast<bool>(exec_); }
+  explicit operator bool() const noexcept { return valid(); }
+
+  enzo::graph::GraphExecHandle get() const noexcept { return exec_; }
+
+  // Destroys any currently owned executable and adopts `next` (default empty).
+  void reset(enzo::graph::GraphExecHandle next = enzo::graph::GraphExecHandle{}) noexcept;
+
+  // Launches the owned executable via `try_launch_sbc_graph`.
+  bool launch() const noexcept;
+
+  // Builds a reusable 2-node executable graph (`prolong_r2_new` -> `restore_de`) into this slot.
+  bool build_new(const enzo::sbc::InterpSubDesc *d_subs, const enzo::sbc::InterpFieldMeta *d_metas,
+                 const std::int32_t *d_toffs, const std::int32_t *d_toffs_f, std::int32_t *d_err,
+                 std::int32_t nb, std::int32_t ntiles_f, std::int32_t ntiles_de, Real tiny_val,
+                 Real eps_denom);
+
+ private:
+  enzo::graph::GraphExecHandle exec_{};
+};
+
 // Direct stream-ordered launch of batched local sibling D2D halo copies (+ `sync()`).
 bool try_launch_sib_d2d_direct(const enzo::amr::HaloCopyBlock *d_blocks,
                                const std::int32_t *d_toffs, std::size_t nblk,

@@ -19,6 +19,7 @@
 #ifndef ENZO_GRAPH_MORAY_WAVEFRONT_GRAPH_H_
 #define ENZO_GRAPH_MORAY_WAVEFRONT_GRAPH_H_
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -27,6 +28,7 @@
 #include "PhotonPackage.h"
 #include "graph/DeviceMorayState.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/GraphLaunchHelpers.h"
 
 namespace enzo_rt {
 struct MorayStepParams;
@@ -124,7 +126,14 @@ class MorayWavefrontGraph {
   MorayWavefrontGraph &operator=(const MorayWavefrontGraph &) = delete;
 
   bool init(GpuGraphBackend *backend);
+  bool ensure_ready() noexcept;
   bool is_initialized() const noexcept { return initialized_; }
+
+  // High-level stream-ordered staging & sync helpers for Moray host callers so
+  // `Grid_WalkPhotonPackage.C` never reaches into raw `active_backend()` driver calls.
+  bool upload_async(void *d_dst, const void *h_src, std::size_t bytes) noexcept;
+  bool memset_zero_async(void *d_dst, std::size_t bytes) noexcept;
+  bool sync_stream() noexcept;
 
   // Executes ping-pong wavefront hops (HI-only or multi-species ionizing)
   // completely on GPU until an exact completion/bailout triggers. Reuses the
@@ -171,13 +180,15 @@ class MorayWavefrontGraph {
       const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid, bool advance_parent_sid);
   // Single-sync on-device frontier merge: ss_hist -> compute_frontier_ready -> hash_accum ->
   // compact_merged_ind -> D2H(8B d_counts), eliminating per-frontier ss_hist D2H & ready_mask H2D.
-  bool try_frontier_merge_paused(
-      PhotonSoAConstView paused_cv, std::int32_t n_paused, std::int32_t hash_mask,
-      std::int32_t *d_head_ray, std::int32_t *d_touched_slots, double *d_sum_photons,
-      double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
-      std::int32_t *h_counts_pinned, std::int32_t *d_ss_hist, std::uint8_t *d_ready_mask,
-      std::int32_t ss_count, PhotonSoAView unready_v, std::int32_t unready_cap, PhotonSoAView out_v,
-      std::int32_t out_offset, const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid);
+  bool try_frontier_merge_paused(PhotonSoAConstView paused_cv, std::int32_t n_paused,
+                                 std::int32_t hash_mask, std::int32_t *d_head_ray,
+                                 std::int32_t *d_touched_slots, double *d_sum_photons,
+                                 double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
+                                 std::int32_t *h_counts_pinned, std::int32_t *d_ss_hist,
+                                 std::uint8_t *d_ready_mask, std::int32_t ss_count,
+                                 PhotonSoAView unready_v, std::int32_t unready_cap,
+                                 PhotonSoAView out_v, std::int32_t out_offset,
+                                 const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid);
   bool try_ss_hist(PhotonSoAConstView q_v, std::int32_t n_rays, std::int32_t n_ss,
                    std::int32_t *d_hist, std::int32_t *h_hist_pinned);
   bool try_ss_hist_pair(PhotonSoAConstView act_v, std::int32_t n_act, PhotonSoAConstView pau_v,
@@ -200,17 +211,16 @@ class MorayWavefrontGraph {
                             const enzo::rt::lw_dev::LETGpuOctreeNode *d_nodes,
                             const enzo::rt::lw_dev::LWStarDesc *d_unique,
                             enzo::rt::lw_dev::LWGpuRelProxy *d_rel, std::int32_t *d_proxy_cnts,
-                            std::int32_t n_grids, std::int32_t total_tiles_x4,
-                            std::int32_t mpg_i32, enzo::Coord dw0, enzo::Coord dw1,
-                            enzo::Coord dw2, std::uint8_t p0, std::uint8_t p1, std::uint8_t p2,
-                            double theta_sq, float dil_r2_f);
+                            std::int32_t n_grids, std::int32_t total_tiles_x4, std::int32_t mpg_i32,
+                            enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2, std::uint8_t p0,
+                            std::uint8_t p1, std::uint8_t p2, double theta_sq, float dil_r2_f);
 
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);
+  std::array<KernelBinding, 18> kernel_bindings() noexcept;
 
   GpuGraphBackend *backend_ = nullptr;
-  ModuleHandle mod_moray_{};
-  ModuleHandle mod_cond_{};
+  BlobModuleLoader loader_{};
   KernelHandle k_hop_hi_only_{};
   KernelHandle k_hop_ion_sra_{};
   KernelHandle k_hop_ion_sra_noseg_{};
