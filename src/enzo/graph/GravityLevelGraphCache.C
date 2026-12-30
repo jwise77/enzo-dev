@@ -2020,14 +2020,6 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     // 3b. Heavy patches: compact tiled all-SM fine depths + 1-team-per-patch coarse sub-V-cycle.
     if (run_heavy_this_iter && (outer_it == 0 || desc.any_heavy_has_shell)) {
       bool any_act = true;
-      // On Schwarz re-solves (outer_it >= 1), pre-check residual norms (matching light-patch
-      // start_step = -1) so already-converged heavy patches deactivate in ~1 ms without
-      // launching a full 4-depth V-cycle.
-      if (outer_it >= 1) {
-        if (!eval_heavy_norm(any_act)) {
-          return false;
-        }
-      }
       for (int iter = 0; iter < desc.max_iter && any_act; ++iter) {
         ++diag_vcycles;
         for (int dep = 0; dep < desc.max_heavy_fine_bottom; ++dep) {
