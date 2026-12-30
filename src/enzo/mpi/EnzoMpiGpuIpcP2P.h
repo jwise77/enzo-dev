@@ -64,6 +64,34 @@ enum class GpuIpcChannelId : int {
   kCount = 2,
 };
 
+enum class GpuCommMode : int {
+  kIpc = 0,
+  kMpiCuda = 1,
+  kHost = 2,
+};
+
+inline GpuCommMode gpu_comm_mode() noexcept {
+  static const GpuCommMode mode = []() noexcept -> GpuCommMode {
+    const char *env = std::getenv("ENZO_GPU_COMM_MODE");
+    if (env != nullptr && env[0] != '\0') {
+      if (std::strcmp(env, "mpi_cuda") == 0 || std::strcmp(env, "cuda_mpi") == 0) {
+        return GpuCommMode::kMpiCuda;
+      }
+      if (std::strcmp(env, "host") == 0 || std::strcmp(env, "staged") == 0) {
+        return GpuCommMode::kHost;
+      }
+      if (std::strcmp(env, "ipc") == 0) {
+        return GpuCommMode::kIpc;
+      }
+    }
+    if (!env_flag_enabled("ENZO_GPU_IPC_P2P", true)) {
+      return GpuCommMode::kHost;
+    }
+    return GpuCommMode::kIpc;
+  }();
+  return mode;
+}
+
 struct GpuIpcPeerSpan {
   int peer = 0;
   std::size_t elem_offset = 0;
@@ -109,7 +137,8 @@ class NodeGpuIpcP2P {
     }
     init_attempted_ = true;
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-    if (!env_flag_enabled("ENZO_GPU_IPC_P2P", true)) {
+    const GpuCommMode comm_mode = gpu_comm_mode();
+    if (comm_mode == GpuCommMode::kHost) {
       return false;
     }
     if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
@@ -126,6 +155,32 @@ class NodeGpuIpcP2P {
     const int nr = topo.node_rank();
     if (P <= 1 || N <= 1 || N > kMaxNodeRanks || topo.node_comm() == MPI_COMM_NULL) {
       return false;
+    }
+
+    if (comm_mode == GpuCommMode::kMpiCuda) {
+      world_to_node_.assign(static_cast<std::size_t>(P), -1);
+      const auto &ng = topo.node_global_ranks();
+      for (int p = 0; p < N && static_cast<std::size_t>(p) < ng.size(); ++p) {
+        const int wr = ng[static_cast<std::size_t>(p)];
+        if (wr >= 0 && wr < P) {
+          world_to_node_[static_cast<std::size_t>(wr)] = p;
+        }
+      }
+      world_size_ = P;
+      node_size_ = N;
+      my_node_rank_ = nr;
+      slot_bytes_ = 0;
+      mpi_cuda_active_ = true;
+      enabled_ = true;
+      static bool cb_registered = false;
+      if (!cb_registered) {
+        cb_registered = true;
+        register_finalize_callback([]() noexcept {
+          NodeGpuIpcP2P::get(GpuIpcChannelId::kDefault).finalize();
+          NodeGpuIpcP2P::get(GpuIpcChannelId::kSecondary).finalize();
+        });
+      }
+      return true;
     }
 
     // Step 1: Dynamically load CUDA Driver API entry points from libcuda.so.1.
@@ -351,15 +406,30 @@ class NodeGpuIpcP2P {
             (send_time_s_ > 0.0) ? (static_cast<double>(send_bytes_) / 1e9 / send_time_s_) : 0.0;
         const double r_gbps =
             (recv_time_s_ > 0.0) ? (static_cast<double>(recv_bytes_) / 1e9 / recv_time_s_) : 0.0;
-        std::fprintf(
-            stdout,
-            "[OMP_GPU_IPC ch=%d P%d] slot=%.0fMiB send=%.1fMiB(%llu calls, %.3fs, %.1fGB/s) "
-            "recv=%.1fMiB(%llu calls, %.3fs, %.1fGB/s)\n",
-            channel_id_, Topology::instance().world_rank(),
-            static_cast<double>(slot_bytes_) / (1024.0 * 1024.0), s_mib,
-            static_cast<unsigned long long>(send_calls_), send_time_s_, s_gbps, r_mib,
-            static_cast<unsigned long long>(recv_calls_), recv_time_s_, r_gbps);
+        if (mpi_cuda_active_) {
+          std::fprintf(
+              stdout,
+              "[OMP_GPU_IPC ch=%d P%d] mode=mpi_cuda send=%.1fMiB(%llu calls, %.3fs, %.1fGB/s) "
+              "recv=%.1fMiB(%llu calls, %.3fs, %.1fGB/s)\n",
+              channel_id_, Topology::instance().world_rank(), s_mib,
+              static_cast<unsigned long long>(send_calls_), send_time_s_, s_gbps, r_mib,
+              static_cast<unsigned long long>(recv_calls_), recv_time_s_, r_gbps);
+        } else {
+          std::fprintf(
+              stdout,
+              "[OMP_GPU_IPC ch=%d P%d] slot=%.0fMiB send=%.1fMiB(%llu calls, %.3fs, %.1fGB/s) "
+              "recv=%.1fMiB(%llu calls, %.3fs, %.1fGB/s)\n",
+              channel_id_, Topology::instance().world_rank(),
+              static_cast<double>(slot_bytes_) / (1024.0 * 1024.0), s_mib,
+              static_cast<unsigned long long>(send_calls_), send_time_s_, s_gbps, r_mib,
+              static_cast<unsigned long long>(recv_calls_), recv_time_s_, r_gbps);
+        }
         std::fflush(stdout);
+      }
+      if (mpi_cuda_active_) {
+        mpi_cuda_active_ = false;
+        enabled_ = false;
+        return;
       }
       (void)bind_context();
       if (ipc_stream_ != nullptr && fn_stream_sync_ != nullptr) {
@@ -397,7 +467,20 @@ class NodeGpuIpcP2P {
   }
 
   bool enabled() const noexcept { return enabled_; }
+  bool mpi_cuda_active() const noexcept { return enabled_ && mpi_cuda_active_; }
   std::size_t slot_bytes() const noexcept { return slot_bytes_; }
+
+  void record_external_send(std::uint64_t bytes, std::uint64_t calls, double dt) noexcept {
+    send_bytes_ += bytes;
+    send_calls_ += calls;
+    send_time_s_ += dt;
+  }
+
+  void record_external_recv(std::uint64_t bytes, std::uint64_t calls, double dt) noexcept {
+    recv_bytes_ += bytes;
+    recv_calls_ += calls;
+    recv_time_s_ += dt;
+  }
 
   bool is_intra_node_peer(int world_peer) const noexcept {
     if (!enabled_ || world_peer < 0 || world_peer >= world_size_) {
@@ -586,6 +669,49 @@ class NodeGpuIpcP2P {
 #if defined(ENZO_GPU_GRAPHS)
     enzo::graph::sync_active_backend_if_dirty();
 #endif
+    if (mpi_cuda_active_) {
+      std::vector<MPI_Request> reqs;
+      reqs.reserve(send_spans.size() + recv_spans.size());
+      std::uint64_t total_rb = 0;
+      std::uint64_t total_rc = 0;
+      std::uint64_t total_sb = 0;
+      std::uint64_t total_sc = 0;
+      auto *rbuf = static_cast<char *>(d_recv_base);
+      const auto *sbuf = static_cast<const char *>(d_send_base);
+      for (const auto &sp : recv_spans) {
+        const std::size_t nb = sp.elem_count * elem_bytes;
+        if (nb > 0 && rbuf != nullptr) {
+          irecv_large(rbuf + sp.elem_offset * elem_bytes, nb, MPI_BYTE, sp.peer,
+                      Tag::kGpuCommBulk, MPI_COMM_WORLD, reqs);
+          total_rb += nb;
+          ++total_rc;
+        }
+      }
+      for (const auto &sp : send_spans) {
+        const std::size_t nb = sp.elem_count * elem_bytes;
+        if (nb > 0 && sbuf != nullptr) {
+          isend_large(sbuf + sp.elem_offset * elem_bytes, nb, MPI_BYTE, sp.peer,
+                      Tag::kGpuCommBulk, MPI_COMM_WORLD, reqs);
+          total_sb += nb;
+          ++total_sc;
+        }
+      }
+      if (!reqs.empty()) {
+        MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+      }
+      const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      if (total_sb > 0) {
+        send_bytes_ += total_sb;
+        send_calls_ += total_sc;
+        send_time_s_ += (total_rb > 0) ? (0.5 * dt) : dt;
+      }
+      if (total_rb > 0) {
+        recv_bytes_ += total_rb;
+        recv_calls_ += total_rc;
+        recv_time_s_ += (total_sb > 0) ? (0.5 * dt) : dt;
+      }
+      return;
+    }
     (void)bind_context();
     struct SendState {
       int dst_nr = 0;
@@ -858,6 +984,7 @@ class NodeGpuIpcP2P {
   std::size_t max_slot_bytes_ = std::size_t(64) << 20;
   bool init_attempted_ = false;
   bool enabled_ = false;
+  bool mpi_cuda_active_ = false;
   int world_size_ = 1;
   int node_size_ = 1;
   int my_node_rank_ = 0;
@@ -925,7 +1052,13 @@ class GpuPeerSpanExchange {
 
     NodeGpuIpcP2P &ipc = NodeGpuIpcP2P::get(ch_id_);
     const bool ipc_on = ipc.ensure_initialized();
+    const bool mpi_cuda_on = ipc.mpi_cuda_active();
     const std::size_t eb = sizeof(T);
+    if (mpi_cuda_on) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+    }
 
     for (const auto &rs : recv_spans) {
       const std::size_t cnt = get_cnt(rs);
@@ -935,9 +1068,13 @@ class GpuPeerSpanExchange {
       const int peer = get_peer(rs);
       const std::size_t off = get_off(rs);
       const std::size_t nb = cnt * eb;
-      if (ipc_on && ipc.can_send_single_shot(peer, nb)) {
+      if (mpi_cuda_on && ipc.is_intra_node_peer(peer)) {
+        mpi_cuda_recvs_.push_back({peer, off, cnt});
+        irecv_large(recv_slab.device_ptr() + off, cnt, mpi_type, peer, tag, comm,
+                    mpi_cuda_recv_reqs_);
+      } else if (ipc_on && !mpi_cuda_on && ipc.can_send_single_shot(peer, nb)) {
         ipc_single_recvs_.push_back({peer, off, cnt});
-      } else if (ipc_on && ipc.is_intra_node_peer(peer)) {
+      } else if (ipc_on && !mpi_cuda_on && ipc.is_intra_node_peer(peer)) {
         ipc_bulk_recvs_.push_back({peer, off, cnt});
       } else {
         mpi_recvs_.push_back({peer, off, cnt});
@@ -953,9 +1090,11 @@ class GpuPeerSpanExchange {
       const int peer = get_peer(ss);
       const std::size_t off = get_off(ss);
       const std::size_t nb = cnt * eb;
-      if (ipc_on && ipc.can_send_single_shot(peer, nb)) {
+      if (mpi_cuda_on && ipc.is_intra_node_peer(peer)) {
+        mpi_cuda_sends_.push_back({peer, off, cnt});
+      } else if (ipc_on && !mpi_cuda_on && ipc.can_send_single_shot(peer, nb)) {
         ipc_single_sends_.push_back({peer, off, cnt});
-      } else if (ipc_on && ipc.is_intra_node_peer(peer)) {
+      } else if (ipc_on && !mpi_cuda_on && ipc.is_intra_node_peer(peer)) {
         ipc_bulk_sends_.push_back({peer, off, cnt});
       } else {
         mpi_sends_.push_back({peer, off, cnt});
@@ -978,6 +1117,22 @@ class GpuPeerSpanExchange {
   // and falls back to D2H + MPI_Isend ONLY when inter-node/fallback MPI spans exist.
   void send(const SendRecvSlabPair<T> &send_slab, int level,
             enzo::target::FieldGroupIndex group) {
+    if (!mpi_cuda_sends_.empty()) {
+      const auto t0 = std::chrono::steady_clock::now();
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+      std::uint64_t sb = 0;
+      const std::uint64_t sc = mpi_cuda_sends_.size();
+      for (const auto &ss : mpi_cuda_sends_) {
+        isend_large(send_slab.device_ptr() + ss.elem_offset, ss.elem_count, mpi_type_, ss.peer,
+                    tag_, comm_, mpi_cuda_send_reqs_);
+        sb += ss.elem_count * sizeof(T);
+      }
+      mpi_cuda_sends_.clear();
+      const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      NodeGpuIpcP2P::get(ch_id_).record_external_send(sb, sc, dt);
+    }
     if (!ipc_single_sends_.empty()) {
       NodeGpuIpcP2P::get(ch_id_).send_device_spans_single(ipc_single_sends_,
                                                           send_slab.device_ptr(), sizeof(T));
@@ -994,9 +1149,24 @@ class GpuPeerSpanExchange {
   }
 
   // Completes all inbound receives (single-shot NVLink IPC, bulk NVLink IPC streaming,
-  // and any fallback MPI receives + H2D) so `recv_slab.device_ptr()` is ready for GPU unpack.
+  // CUDA-aware MPI direct device receives, and any fallback MPI receives + H2D) so
+  // `recv_slab.device_ptr()` is ready for GPU unpack.
   void finish_recv(const SendRecvSlabPair<T> &send_slab, const SendRecvSlabPair<T> &recv_slab,
                    int level, enzo::target::FieldGroupIndex group) {
+    if (!mpi_cuda_recv_reqs_.empty()) {
+      const auto t0 = std::chrono::steady_clock::now();
+      MPI_Waitall(static_cast<int>(mpi_cuda_recv_reqs_.size()), mpi_cuda_recv_reqs_.data(),
+                  MPI_STATUSES_IGNORE);
+      mpi_cuda_recv_reqs_.clear();
+      std::uint64_t rb = 0;
+      const std::uint64_t rc = mpi_cuda_recvs_.size();
+      for (const auto &rs : mpi_cuda_recvs_) {
+        rb += rs.elem_count * sizeof(T);
+      }
+      mpi_cuda_recvs_.clear();
+      const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      NodeGpuIpcP2P::get(ch_id_).record_external_recv(rb, rc, dt);
+    }
     if (!ipc_single_recvs_.empty()) {
       NodeGpuIpcP2P::get(ch_id_).wait_and_copy_device_recvs_single(
           ipc_single_recvs_, recv_slab.device_ptr(), sizeof(T));
@@ -1020,6 +1190,14 @@ class GpuPeerSpanExchange {
   }
 
   void finish_send() {
+    if (!mpi_cuda_send_reqs_.empty()) {
+      const auto t0 = std::chrono::steady_clock::now();
+      MPI_Waitall(static_cast<int>(mpi_cuda_send_reqs_.size()), mpi_cuda_send_reqs_.data(),
+                  MPI_STATUSES_IGNORE);
+      mpi_cuda_send_reqs_.clear();
+      const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      NodeGpuIpcP2P::get(ch_id_).record_external_send(0, 0, dt);
+    }
     if (!send_reqs_.empty()) {
       MPI_Waitall(static_cast<int>(send_reqs_.size()), send_reqs_.data(), MPI_STATUSES_IGNORE);
       send_reqs_.clear();
@@ -1027,29 +1205,32 @@ class GpuPeerSpanExchange {
   }
 
   void cancel_pending() noexcept {
-    if (!recv_reqs_.empty()) {
-      for (MPI_Request &r : recv_reqs_) {
-        if (r != MPI_REQUEST_NULL) {
-          MPI_Cancel(&r);
+    auto cancel_vec = [](std::vector<MPI_Request> &v) noexcept {
+      if (!v.empty()) {
+        for (MPI_Request &r : v) {
+          if (r != MPI_REQUEST_NULL) {
+            MPI_Cancel(&r);
+          }
         }
+        MPI_Waitall(static_cast<int>(v.size()), v.data(), MPI_STATUSES_IGNORE);
+        v.clear();
       }
-      MPI_Waitall(static_cast<int>(recv_reqs_.size()), recv_reqs_.data(), MPI_STATUSES_IGNORE);
-      recv_reqs_.clear();
-    }
-    if (!send_reqs_.empty()) {
-      for (MPI_Request &r : send_reqs_) {
-        if (r != MPI_REQUEST_NULL) {
-          MPI_Cancel(&r);
-        }
-      }
-      MPI_Waitall(static_cast<int>(send_reqs_.size()), send_reqs_.data(), MPI_STATUSES_IGNORE);
-      send_reqs_.clear();
-    }
+    };
+    cancel_vec(mpi_cuda_recv_reqs_);
+    cancel_vec(mpi_cuda_send_reqs_);
+    cancel_vec(recv_reqs_);
+    cancel_vec(send_reqs_);
     reset_state();
   }
 
-  bool has_mpi_sends() const noexcept { return !mpi_sends_.empty() || !send_reqs_.empty(); }
-  bool has_mpi_recvs() const noexcept { return !mpi_recvs_.empty() || !recv_reqs_.empty(); }
+  bool has_mpi_sends() const noexcept {
+    return !mpi_sends_.empty() || !send_reqs_.empty() || !mpi_cuda_sends_.empty() ||
+           !mpi_cuda_send_reqs_.empty();
+  }
+  bool has_mpi_recvs() const noexcept {
+    return !mpi_recvs_.empty() || !recv_reqs_.empty() || !mpi_cuda_recvs_.empty() ||
+           !mpi_cuda_recv_reqs_.empty();
+  }
 
  private:
   void reset_state() noexcept {
@@ -1057,6 +1238,8 @@ class GpuPeerSpanExchange {
     ipc_single_recvs_.clear();
     ipc_bulk_sends_.clear();
     ipc_bulk_recvs_.clear();
+    mpi_cuda_sends_.clear();
+    mpi_cuda_recvs_.clear();
     mpi_sends_.clear();
     mpi_recvs_.clear();
   }
@@ -1069,8 +1252,12 @@ class GpuPeerSpanExchange {
   std::vector<GpuIpcPeerSpan> ipc_single_recvs_;
   std::vector<GpuIpcPeerSpan> ipc_bulk_sends_;
   std::vector<GpuIpcPeerSpan> ipc_bulk_recvs_;
+  std::vector<GpuIpcPeerSpan> mpi_cuda_sends_;
+  std::vector<GpuIpcPeerSpan> mpi_cuda_recvs_;
   std::vector<GpuIpcPeerSpan> mpi_sends_;
   std::vector<GpuIpcPeerSpan> mpi_recvs_;
+  std::vector<MPI_Request> mpi_cuda_recv_reqs_;
+  std::vector<MPI_Request> mpi_cuda_send_reqs_;
   std::vector<MPI_Request> recv_reqs_;
   std::vector<MPI_Request> send_reqs_;
 #else
