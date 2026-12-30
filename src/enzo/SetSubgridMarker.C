@@ -129,12 +129,12 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   // SubgridMarkerPostParallelGZ never runs and coarser levels (< StartLevel) are never read.
 
   StartLevel = enzo::max(level, 0);
-  const int gen_start = (NumberOfProcessors == 1) ? StartLevel : 0;
+  bool coarse_grids_loaded = (StartLevel == 0);
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     Grids[i] = NULL;
     UpdateMask[i] = NULL;
-    if (i >= gen_start && LevelArray[i] != NULL)
+    if (i >= StartLevel && LevelArray[i] != NULL)
       NumberOfGrids[i] = GenerateGridArray(LevelArray, i, &Grids[i]);
     else
       NumberOfGrids[i] = 0;
@@ -357,8 +357,17 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
                 Grids[i][grid1]->ParentGrid->GridData, i);
           }
         }
-      } else if (!enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
-                     Grids, NumberOfGrids, UpdateMask[i], i)) {
+      } else {
+        if (!coarse_grids_loaded) {
+          for (int cl = 0; cl < StartLevel; ++cl) {
+            if (LevelArray[cl] != NULL) {
+              NumberOfGrids[cl] = GenerateGridArray(LevelArray, cl, &Grids[cl]);
+            }
+          }
+          coarse_grids_loaded = true;
+        }
+        if (!enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
+                Grids, NumberOfGrids, UpdateMask[i], i)) {
         /* First stage: Post receives */
 
         CommunicationDirection = COMMUNICATION_POST_RECEIVE;
@@ -419,6 +428,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
         }
         if (exc_guard.check_or_rethrow() == FAIL) {
           return FAIL;
+        }
         }
       }
 

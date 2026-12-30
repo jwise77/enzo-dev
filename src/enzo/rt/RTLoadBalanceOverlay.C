@@ -1486,6 +1486,28 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                               static_cast<int>(flux_edges.size()), topo, comm_model,
                               base_rank_mem.data(), base_node_mem.data(), cfg, plan_);
 
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    static int s_ov_diag_cnt = 0;
+    static const bool s_ov_diag = []() noexcept {
+      const char *e = std::getenv("ENZO_RT_OV_DIAG");
+      return (e != nullptr && e[0] != '\0' && e[0] != '0');
+    }();
+    if (s_ov_diag && s_ov_diag_cnt < 12) {
+      ++s_ov_diag_cnt;
+      const int g0 = (!topo.ranks.empty()) ? topo.ranks[0].gpu_domain_id : -1;
+      const int g1 = (topo.ranks.size() > 1u) ? topo.ranks[1].gpu_domain_id : -1;
+      enzo::print(
+          "[RT_OV_DIAG #{}] active={} gated={} k_sub={} n_act={} t_home={:.5f}s "
+          "t_plan={:.5f}s tau_t1={:.5f}s tau_t2={:.5f}s obs_ov={:.5f}s moved={} rep={} "
+          "gpu_dom={},{}\n",
+          s_ov_diag_cnt, plan_.active ? 1 : 0, plan_.hysteresis_gated_off ? 1 : 0,
+          cfg.expected_substeps, plan_.active_rt_grids, plan_.t_home_per_step_sec,
+          plan_.t_plan_compute_per_step_sec, plan_.t_tier1_comm_total_sec,
+          plan_.t_tier2_comm_per_step_sec, sync_overlay_overhead_sec, plan_.tier1_moved_grids,
+          plan_.total_secondary_replicas, g0, g1);
+    }
+  }
+
   if (!plan_.active) {
     // Very slowly decay measured overhead when gated off so thrashing stays suppressed
     // while genuinely larger future RT steps can still re-probe cleanly.

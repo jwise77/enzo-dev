@@ -1651,9 +1651,10 @@ struct MorayTransportPhaseAccess {
       }
       const bool all_local_single_rank = (NumberOfProcessors == 1 && !overlay_active);
 
-      // Persistent per-level host RTGridCtx cache for single-rank GPU transport: unchanged
-      // coarse prefix levels (typically L0..L5 = >98% of grids) retain their geometry,
-      // field indices, and SubgridMarker pointers in O(1) across consecutive RT substeps.
+      // Persistent per-level host RTGridCtx cache for GPU transport (single- and multi-rank
+      // whenever ATPHR overlay is inactive): unchanged coarse prefix levels (typically
+      // L0..L7 = >99% of grids) retain their geometry, ownership, field indices, and
+      // SubgridMarker pointers in O(1) across consecutive RT substeps.
       struct HostRTLevelMeta {
         int ng = -1;
         int base = -1;
@@ -1662,8 +1663,13 @@ struct MorayTransportPhaseAccess {
         std::uint64_t sm_ep = 0u;
         grid *head_grid = nullptr;
         std::uint64_t head_inst = 0u;
+        int head_proc = -1;
+        int head_pstore_idx = -1;
         grid *tail_grid = nullptr;
         std::uint64_t tail_inst = 0u;
+        int tail_proc = -1;
+        int tail_pstore_idx = -1;
+        int local_prefix_end = 0;
         int valid_prefix_end = 0;
         bool valid = false;
       };
@@ -1675,8 +1681,8 @@ struct MorayTransportPhaseAccess {
 
       const auto &pstore_m = enzo::particles::RankParticleStore::instance();
       const bool can_cache_host =
-          (all_local_single_rank && need_all_geom && pstore_m.is_initialized() &&
-           RadiativeTransferLoadBalance == FALSE && RadiativeTransferTraceSpectrum == FALSE);
+          (!overlay_active && need_all_geom && pstore_m.is_initialized() &&
+           RadiativeTransferTraceSpectrum == FALSE);
       std::uint64_t cur_cfg_sig = static_cast<std::uint64_t>(MultiSpecies) + 1u;
       cur_cfg_sig = (cur_cfg_sig << 4) ^ static_cast<std::uint64_t>(fuv_ray_active ? 1u : 0u);
       cur_cfg_sig = (cur_cfg_sig << 4) ^ static_cast<std::uint64_t>(RadiationPressure != 0);
@@ -1706,9 +1712,12 @@ struct MorayTransportPhaseAccess {
           const std::uint64_t smep =
               enzo_rt::SubgridMarkerLevelEpoch(lvl).load(std::memory_order_relaxed) + 1u;
           const bool witness_ok = (m.valid && hg != nullptr && tg != nullptr &&
-                                   hg->GetParticleStoreLocalGridIdx() >= 0 &&
                                    hg->GetGridInstanceID() == m.head_inst &&
-                                   tg->GetGridInstanceID() == m.tail_inst);
+                                   tg->GetGridInstanceID() == m.tail_inst &&
+                                   hg->ProcessorNumber == m.head_proc &&
+                                   tg->ProcessorNumber == m.tail_proc &&
+                                   hg->GetParticleStoreLocalGridIdx() == m.head_pstore_idx &&
+                                   tg->GetParticleStoreLocalGridIdx() == m.tail_pstore_idx);
           // Also ensure child-level existence did not change ctx.all_self_marker on level lvl.
           const bool child_changed =
               (lvl + 1 < MAX_DEPTH_OF_HIERARCHY) &&
@@ -1767,6 +1776,17 @@ struct MorayTransportPhaseAccess {
 #endif
           for (int fid = prev_n; fid < total_grids; ++fid) {
             step.local_fids[static_cast<std::size_t>(fid)] = fid;
+          }
+        }
+      } else if (can_cache_host && first_changed_lvl > 0) {
+        const int prefix_loc_n =
+            (first_changed_lvl >= MAX_DEPTH_OF_HIERARCHY)
+                ? static_cast<int>(step.local_fids.size())
+                : s_hctx_cache.lvls[first_changed_lvl - 1].local_prefix_end;
+        step.local_fids.resize(static_cast<std::size_t>(prefix_loc_n));
+        for (int fid = stable_end; fid < total_grids; ++fid) {
+          if (grid_ctx[fid].is_local) {
+            step.local_fids.push_back(fid);
           }
         }
       } else {
@@ -2130,6 +2150,9 @@ struct MorayTransportPhaseAccess {
       }
       if (can_cache_host) {
         s_hctx_cache.cfg_sig = cur_cfg_sig;
+        int l_cursor = (first_changed_lvl > 0 && first_changed_lvl < MAX_DEPTH_OF_HIERARCHY)
+                           ? s_hctx_cache.lvls[first_changed_lvl - 1].local_prefix_end
+                           : 0;
         int v_cursor = (first_changed_lvl > 0 && first_changed_lvl < MAX_DEPTH_OF_HIERARCHY)
                            ? s_hctx_cache.lvls[first_changed_lvl - 1].valid_prefix_end
                            : 0;
@@ -2146,9 +2169,19 @@ struct MorayTransportPhaseAccess {
             m.tail_grid = Grids[lvl][nl - 1]->GridData;
             m.head_inst = (m.head_grid != nullptr) ? m.head_grid->GetGridInstanceID() : 0u;
             m.tail_inst = (m.tail_grid != nullptr) ? m.tail_grid->GetGridInstanceID() : 0u;
-            m.valid = (m.head_grid != nullptr && m.head_grid->GetParticleStoreLocalGridIdx() >= 0);
+            m.head_proc = (m.head_grid != nullptr) ? m.head_grid->ProcessorNumber : -1;
+            m.tail_proc = (m.tail_grid != nullptr) ? m.tail_grid->ProcessorNumber : -1;
+            m.head_pstore_idx =
+                (m.head_grid != nullptr) ? m.head_grid->GetParticleStoreLocalGridIdx() : -1;
+            m.tail_pstore_idx =
+                (m.tail_grid != nullptr) ? m.tail_grid->GetParticleStoreLocalGridIdx() : -1;
+            m.valid = (m.head_grid != nullptr && m.tail_grid != nullptr);
             for (int gi = 0; gi < nl; ++gi) {
-              if (grid_ctx[level_base[lvl] + gi].valid) {
+              const RTGridCtx &c = grid_ctx[level_base[lvl] + gi];
+              if (c.is_local) {
+                ++l_cursor;
+              }
+              if (c.valid) {
                 ++v_cursor;
               }
             }
@@ -2157,8 +2190,13 @@ struct MorayTransportPhaseAccess {
             m.tail_grid = nullptr;
             m.head_inst = 0u;
             m.tail_inst = 0u;
+            m.head_proc = -1;
+            m.tail_proc = -1;
+            m.head_pstore_idx = -1;
+            m.tail_pstore_idx = -1;
             m.valid = true;
           }
+          m.local_prefix_end = l_cursor;
           m.valid_prefix_end = v_cursor;
         }
       }
@@ -3775,7 +3813,7 @@ struct MorayTransportPhaseAccess {
             }
           }
           // Route Tier-2 replica carry-over rays to primary_proc; store local finished rays.
-          if (h_cnt[enzo_rt::kCntFinished] > 0) {
+          if (h_cnt[enzo_rt::kCntFinished] > 0 && !RadiativeTransferAdaptiveTimestep) {
             d_finished_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntFinished]),
                                           h_tmp_q);
             for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
@@ -4538,7 +4576,7 @@ struct MorayTransportPhaseAccess {
       *gpu.ifront_dirty_flag = false;
     }
 
-    if (!(RadiativeTransferAdaptiveTimestep && !overlay_active && NumberOfProcessors == 1)) {
+    if (!(RadiativeTransferAdaptiveTimestep && !overlay_active)) {
       SyncPrimaryGridPhotonCounts(step);
     }
     gpu.release_temp_slabs();

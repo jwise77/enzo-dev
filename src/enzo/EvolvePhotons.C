@@ -938,14 +938,16 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
        any photons to the next timestep. */
 
     START_PERF();
+    static bool s_adaptive_counts_zeroed = false;
     if (RadiativeTransferAdaptiveTimestep) {
-      // On single-rank GPU adaptive transport without overlay, EvolvePhotonsSoADDA already
+      // On GPU adaptive transport without overlay, EvolvePhotonsSoADDA already
       // drained and cleared PhotonPackages and zeroed NumberOfPhotonPackages on every local
-      // grid (and FinishedPhotonPackages is unused in adaptive mode).
+      // grid (and FinishedPhotonPackages is skipped in adaptive mode).
       const bool already_cleared_on_gpu =
-          (LoopTime == TRUE && NumberOfProcessors == 1 && !rt_overlay.is_active() &&
+          (LoopTime == TRUE && !rt_overlay.is_active() &&
            enzo::level::LevelPipeline::DeviceOffloadActive());
       if (!already_cleared_on_gpu) {
+        s_adaptive_counts_zeroed = false;
         enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(static)
@@ -964,6 +966,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         }
       }
     } else {
+      s_adaptive_counts_zeroed = false;
       enzo_omp::ParallelExceptionGuard move_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
@@ -980,13 +983,23 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     PhotonTime += dtPhoton;
 
     /* Sync photon counts after ray tracing (zero MPI when adaptive timestep zeroed all counts;
-       on 1 rank, the parallel DeletePhotonPackages loop above already zeroed every grid). */
+       on GPU adaptive transport without overlay, once all remote counts have been zeroed once
+       no remote grid ever receives a nonzero count, avoiding a 37k-grid linked-list walk). */
 
     void *photon_sync_handle = nullptr;
     START_PERF();
     if (RadiativeTransferAdaptiveTimestep) {
       if (NumberOfProcessors > 1) {
-        CommunicationZeroNumberOfPhotons(LevelArray);
+        const bool skip_full_zero =
+            (s_adaptive_counts_zeroed && LoopTime == TRUE && !rt_overlay.is_active() &&
+             enzo::level::LevelPipeline::DeviceOffloadActive());
+        if (!skip_full_zero) {
+          CommunicationZeroNumberOfPhotons(LevelArray);
+          if (LoopTime == TRUE && !rt_overlay.is_active() &&
+              enzo::level::LevelPipeline::DeviceOffloadActive()) {
+            s_adaptive_counts_zeroed = true;
+          }
+        }
       }
     } else if (NumberOfProcessors > 1) {
       photon_sync_handle = CommunicationBeginSyncNumberOfPhotons(LevelArray);
