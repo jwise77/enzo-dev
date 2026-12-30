@@ -1156,10 +1156,10 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
       return;
     }
     const double t_start = enzo_omp::profile_wtime();
-    const double max_wait = session.using_shm_ring() ? 1.5e-5 : 5.0e-5;
-    const double idle_wait = session.using_shm_ring() ? 8.0e-6 : 2.5e-5;
+    const double max_wait = session.using_shm_ring() ? 6.0e-5 : 1.0e-4;
+    const double idle_wait = session.using_shm_ring() ? 2.0e-5 : 4.0e-5;
     int idle_polls = 0;
-    while (cnt < min_coalesce_batch && idle_polls < 8) {
+    while (cnt < min_coalesce_batch && idle_polls < 64) {
       session.reap_sends();
       const std::size_t got = session.poll_incoming(unpack_pkt);
       cnt = active_count();
@@ -3766,11 +3766,9 @@ struct MorayTransportPhaseAccess {
         };
 
         // Ensure next-hop/aux VRAM queues have headroom before each local wavefront launch.
-        int wf_hop_idx = 0;
         std::int32_t last_eager_paused = 0;
         bool ctrl_pack_counters_stale = false;
         while (n_active > 0) {
-          ++wf_hop_idx;
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
             const bool graph_fast_hi = hi_only_rays && prm.RadiativeTransferHydrogenOnly &&
                                        !prm.RadiativeTransferSourceClustering &&
@@ -3872,10 +3870,8 @@ struct MorayTransportPhaseAccess {
                 mst.finished_cap = accum_fin_cap;
                 mst.paused_cap = accum_pau_cap;
                 mst.source_clustering = RadiativeTransferSourceClustering ? 1 : 0;
-                mst.paused_flush_threshold = (NumberOfProcessors > 1)
-                                                 ? (last_eager_paused + 131072)
-                                                 : (last_eager_paused + 2097152);
-                mst.eager_hop_limit = (NumberOfProcessors > 1) ? 8 : 0;
+                mst.paused_flush_threshold = last_eager_paused + 2097152;
+                mst.eager_hop_limit = 0;
                 mst.paused_parity = 0;
                 mst.paused_regridded = gpu_paused_regridded;
                 mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
@@ -3918,9 +3914,6 @@ struct MorayTransportPhaseAccess {
                 const auto gres = mgraph.run_wavefront_hops(gcfg, mst, /*max_launches=*/16);
                 if (gres.ok) {
                   ran_moray_graph = true;
-                  if (gres.hops_executed > 1) {
-                    wf_hop_idx += (gres.hops_executed - 1);
-                  }
                   if (mst.parity != 0) {
                     d_cur_q.swap_with(d_nxt_q);
                   }
@@ -4010,10 +4003,7 @@ struct MorayTransportPhaseAccess {
             // and the natural wavefront frontier (n_active == 0) already merges all ready
             // SuperSource nodes in one coalesced VRAM pass, so only trigger an eager flush as
             // a 2M-ray VRAM safety valve (eliminates ~4.7k hist probes & ~6k tiny merges/cyc).
-            const bool eager_due =
-                (NumberOfProcessors > 1)
-                    ? ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)
-                    : (gpu_paused_cnt >= last_eager_paused + 2097152);
+            const bool eager_due = (gpu_paused_cnt >= last_eager_paused + 2097152);
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
                 ss_count > 0 && eager_due) {
               last_eager_paused = gpu_paused_cnt;
@@ -4136,7 +4126,8 @@ struct MorayTransportPhaseAccess {
         g_queue_a.clear();
         const bool active_drained = drain_async_rt_active_rays(
             *rt_gpu_session, outgoing_remote, any_err, unpack_gpu_async_pkt,
-            [&]() -> std::size_t { return g_queue_a.size() + (d_cur_has_vram_rays ? 1024u : 0u); });
+            [&]() -> std::size_t { return g_queue_a.size() + (d_cur_has_vram_rays ? 1024u : 0u); },
+            /*min_coalesce_batch=*/8192u);
         if (!active_drained) {
           continue;
         }
