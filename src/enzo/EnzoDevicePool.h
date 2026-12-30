@@ -281,6 +281,39 @@ class ScopedBatchH2D {
   bool active_ = false;
 };
 
+// Thread-local RAII scope that defers free_host_slab / free_device_slab calls during
+// bulk grid teardown (e.g., RebuildHierarchy CleanUp & CopyZonesFromOldGrids deletion),
+// amortizing HostPool/DevPool mutex acquisition into one lock per pool and running
+// over-cap pageable std::free calls in parallel OpenMP outside all pool locks.
+class ScopedBatchSlabFree {
+ public:
+  ScopedBatchSlabFree() noexcept;
+  ~ScopedBatchSlabFree() noexcept;
+
+  ScopedBatchSlabFree(const ScopedBatchSlabFree &) = delete;
+  ScopedBatchSlabFree &operator=(const ScopedBatchSlabFree &) = delete;
+
+  void flush() noexcept;
+  void enqueue_host(void *ptr, std::size_t bytes) noexcept {
+    try {
+      host_items_.emplace_back(ptr, bytes);
+    } catch (...) {
+    }
+  }
+  void enqueue_dev(void *ptr, std::size_t bytes) noexcept {
+    try {
+      dev_items_.emplace_back(ptr, bytes);
+    } catch (...) {
+    }
+  }
+
+ private:
+  std::vector<std::pair<void *, std::size_t>> host_items_;
+  std::vector<std::pair<void *, std::size_t>> dev_items_;
+  ScopedBatchSlabFree *prev_ = nullptr;
+  bool active_ = false;
+};
+
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level = 0,

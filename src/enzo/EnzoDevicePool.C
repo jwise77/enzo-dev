@@ -290,7 +290,7 @@ struct CudaPinRuntime {
   using CuMemcpyDtoHAsyncFn = int (*)(void *, std::uint64_t, std::size_t, void *);
 
   static constexpr int kBounceSlots = 4;
-  static constexpr std::size_t kBounceSlotBytes = 8ull * 1024ull * 1024ull;
+  static constexpr std::size_t kBounceSlotBytes = 16ull * 1024ull * 1024ull;
 
   struct BounceH2DReq {
     void *d_dst;
@@ -1573,6 +1573,7 @@ StagingPoolState &staging_pool() noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 thread_local std::vector<std::pair<void *, std::size_t>> *tls_batch_zero = nullptr;
 thread_local std::vector<ScopedBatchH2D::Item> *tls_batch_h2d = nullptr;
+thread_local ScopedBatchSlabFree *tls_batch_slab_free = nullptr;
 
 using enzo::pdf::ZeroSlabDesc;
 #endif
@@ -2614,6 +2615,10 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
   if (!g_host_pool_alive.load(std::memory_order_acquire)) {
     return;
   }
+  if (tls_batch_slab_free != nullptr) {
+    tls_batch_slab_free->enqueue_host(ptr, bytes);
+    return;
+  }
   HostPoolState &pool = host_pool();
   std::size_t actual_bin = round_up_pool_bin(bytes);
 #if !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD))
@@ -2635,12 +2640,12 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
   bool should_free = false;
   {
     std::unique_lock<std::mutex> lock(pool.mtx);
-    // Block until any unlocked cuMemHostRegister on this pointer completes.
-    pool.pin_cv.wait(lock, [&]() {
-      auto cur = pool.live_slabs.find(ptr);
-      return cur == pool.live_slabs.end() || !cur->second.pinning_in_flight;
-    });
+    // Single lookup + wait only if a concurrent cuMemHostRegister is in flight.
     auto it = pool.live_slabs.find(ptr);
+    while (it != pool.live_slabs.end() && it->second.pinning_in_flight) {
+      pool.pin_cv.wait(lock);
+      it = pool.live_slabs.find(ptr);
+    }
     if (it != pool.live_slabs.end()) {
       actual_bin = it->second.bin;
       is_pinned = it->second.pinned;
@@ -2649,11 +2654,13 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     atomic_stats().host_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
                                              std::memory_order_relaxed);
     // Retain slabs <= half the cache cap; oversized or over-cap slabs are freed.
+    // Only pinned slabs can be referenced asynchronously by in-flight CUDA DMA;
+    // pageable host slabs never need busy_epoch or GPU stream synchronization.
     const std::size_t host_cap = host_pool_max_cached_bytes();
     if (actual_bin <= host_cap / 2 && pool.cached_bytes + actual_bin <= host_cap) {
       const std::uint64_t bep =
 #if defined(ENZO_GPU_GRAPHS)
-          enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+          (is_pinned && enzo::graph::has_dirty_stream()) ? enzo::graph::current_sync_epoch() : 0u;
 #else
           0u;
 #endif
@@ -2665,10 +2672,10 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     should_free = true;
   }
   if (should_free) {
-#if defined(ENZO_GPU_GRAPHS)
-    enzo::graph::sync_active_backend_if_dirty();
-#endif
     if (is_pinned) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
       unregister_pinned_ptr(ptr, actual_bin);
     }
     std::free(ptr);
@@ -3074,6 +3081,10 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     return;
   }
   if (!g_device_pool_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  if (tls_batch_slab_free != nullptr) {
+    tls_batch_slab_free->enqueue_dev(d_ptr, bytes);
     return;
   }
   const std::size_t max_cached = device_pool_max_cached_bytes();
@@ -3528,7 +3539,41 @@ void ScopedBatchH2D::flush() {
   }
 #endif
   if (!ok) {
-    ok = cuda_pin_runtime().async_h2d_batch(reqs.data(), n);
+    // Batch >= 8 zero-fills into a single enzo_zero_slabs_batch kernel launch on the
+    // active compute stream so thousands of zero fields overlap concurrently with PCIe
+    // H2D DMA on bounce_stream instead of issuing thousands of cuMemsetD8Async calls.
+    std::size_t num_zeros = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (reqs[i].h_src == nullptr && reqs[i].d_dst != nullptr && reqs[i].bytes > 0) {
+        ++num_zeros;
+      }
+    }
+    if (num_zeros >= 8 && g_batch_zero_launcher.load(std::memory_order_acquire) != nullptr) {
+      thread_local std::vector<void *> z_ptrs;
+      thread_local std::vector<std::size_t> z_bytes;
+      thread_local std::vector<CudaPinRuntime::BounceH2DReq> h2d_only;
+      z_ptrs.clear();
+      z_bytes.clear();
+      h2d_only.clear();
+      z_ptrs.reserve(num_zeros);
+      z_bytes.reserve(num_zeros);
+      h2d_only.reserve(n - num_zeros);
+      for (std::size_t i = 0; i < n; ++i) {
+        if (reqs[i].h_src == nullptr && reqs[i].d_dst != nullptr && reqs[i].bytes > 0) {
+          z_ptrs.push_back(reqs[i].d_dst);
+          z_bytes.push_back(reqs[i].bytes);
+        } else if (reqs[i].h_src != nullptr && reqs[i].d_dst != nullptr && reqs[i].bytes > 0) {
+          h2d_only.push_back(reqs[i]);
+        }
+      }
+      // Dispatch single batched zero kernel on the active backend stream, then stream H2D
+      // DMA concurrently on bounce_stream.
+      zero_device_slabs_batch(z_ptrs.data(), z_bytes.data(), z_ptrs.size());
+      ok = h2d_only.empty() ? true
+                            : cuda_pin_runtime().async_h2d_batch(h2d_only.data(), h2d_only.size());
+    } else {
+      ok = cuda_pin_runtime().async_h2d_batch(reqs.data(), n);
+    }
   }
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
@@ -3594,6 +3639,210 @@ ScopedBatchH2D::~ScopedBatchH2D() {
 #endif
     items_.clear();
   }
+}
+
+ScopedBatchSlabFree::ScopedBatchSlabFree() noexcept {
+  prev_ = tls_batch_slab_free;
+  tls_batch_slab_free = this;
+  active_ = true;
+}
+
+ScopedBatchSlabFree::~ScopedBatchSlabFree() noexcept {
+  flush();
+}
+
+void ScopedBatchSlabFree::flush() noexcept {
+  if (!active_) {
+    return;
+  }
+  tls_batch_slab_free = prev_;
+  active_ = false;
+
+  // 1) Batch-return host slabs under a single HostPool::mtx acquisition and free
+  //    over-cap pageable slabs in parallel OpenMP outside all locks.
+  if (!host_items_.empty() && g_host_pool_alive.load(std::memory_order_acquire)) {
+    HostPoolState &pool = host_pool();
+    const std::size_t host_cap = host_pool_max_cached_bytes();
+    std::vector<void *> pageable_to_free;
+    std::vector<std::pair<void *, std::size_t>> pinned_to_free;
+    std::uint64_t live_sub = 0;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    const std::uint64_t dirty_ep =
+#if defined(ENZO_GPU_GRAPHS)
+        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+        0u;
+#endif
+    {
+      std::unique_lock<std::mutex> lock(pool.mtx);
+      for (const auto &it_item : host_items_) {
+        void *ptr = it_item.first;
+        std::size_t actual_bin = round_up_pool_bin(it_item.second);
+        bool is_pinned = false;
+        auto it = pool.live_slabs.find(ptr);
+        while (it != pool.live_slabs.end() && it->second.pinning_in_flight) {
+          pool.pin_cv.wait(lock);
+          it = pool.live_slabs.find(ptr);
+        }
+        if (it != pool.live_slabs.end()) {
+          actual_bin = it->second.bin;
+          is_pinned = it->second.pinned;
+          pool.live_slabs.erase(it);
+        }
+        live_sub += static_cast<std::uint64_t>(actual_bin);
+        if (actual_bin <= host_cap / 2 && pool.cached_bytes + actual_bin <= host_cap) {
+          const std::uint64_t bep = is_pinned ? dirty_ep : 0u;
+          auto &bins = is_pinned ? pool.pinned_free_bins : pool.pageable_free_bins;
+          bins[actual_bin].push_back(HostFreeEntry{ptr, bep});
+          pool.cached_bytes += actual_bin;
+        } else if (is_pinned) {
+          pinned_to_free.emplace_back(ptr, actual_bin);
+        } else {
+          pageable_to_free.push_back(ptr);
+        }
+      }
+    }
+    atomic_stats().host_live_bytes.fetch_sub(live_sub, std::memory_order_relaxed);
+    if (!pinned_to_free.empty()) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+      for (const auto &pf : pinned_to_free) {
+        unregister_pinned_ptr(pf.first, pf.second);
+        std::free(pf.first);
+      }
+    }
+    if (!pageable_to_free.empty()) {
+      const std::size_t nf = pageable_to_free.size();
+#ifdef _OPENMP
+      const bool par_free = (nf >= 32 && enzo_omp::max_threads() > 1 && !omp_in_parallel());
+#pragma omp parallel for if (par_free) schedule(static)
+#endif
+      for (std::size_t fi = 0; fi < nf; ++fi) {
+        std::free(pageable_to_free[fi]);
+      }
+    }
+#else
+    {
+      std::lock_guard<std::mutex> lock(pool.mtx);
+      for (const auto &it_item : host_items_) {
+        const std::size_t actual_bin = round_up_pool_bin(it_item.second);
+        live_sub += static_cast<std::uint64_t>(actual_bin);
+        if (actual_bin <= host_cap / 2 && pool.cached_bytes + actual_bin <= host_cap) {
+          pool.pageable_free_bins[actual_bin].push_back(HostFreeEntry{it_item.first, 0u});
+          pool.cached_bytes += actual_bin;
+        } else {
+          pageable_to_free.push_back(it_item.first);
+        }
+      }
+    }
+    atomic_stats().host_live_bytes.fetch_sub(live_sub, std::memory_order_relaxed);
+    for (void *p : pageable_to_free) {
+      std::free(p);
+    }
+#endif
+  }
+  host_items_.clear();
+
+  // 2) Batch-return discrete device slabs under a single native_mtx / managed_mtx lock.
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+  if (!dev_items_.empty() && g_device_pool_alive.load(std::memory_order_acquire)) {
+    const int dev = enzo::target::target_device();
+    const std::size_t max_cached = device_pool_max_cached_bytes();
+    DevicePoolState &pool = device_pool_state();
+    struct DevFreeRec {
+      void *ptr;
+      std::size_t bin;
+      bool from_arena;
+      bool is_managed;
+    };
+    std::vector<DevFreeRec> native_recs;
+    std::vector<DevFreeRec> managed_recs;
+    native_recs.reserve(dev_items_.size());
+    std::uint64_t dev_live_sub = 0;
+    for (const auto &it_item : dev_items_) {
+      void *d_ptr = it_item.first;
+      std::size_t actual_bin = round_up_pool_bin(it_item.second);
+      bool from_arena = false;
+      bool is_managed = false;
+      DevSlabRec rec{};
+      if (pool.erase_live(d_ptr, rec)) {
+        actual_bin = rec.bin;
+        from_arena = rec.from_arena;
+        is_managed = rec.is_managed;
+      }
+      dev_live_sub += static_cast<std::uint64_t>(actual_bin);
+      if (is_managed) {
+        managed_recs.push_back(DevFreeRec{d_ptr, actual_bin, from_arena, true});
+      } else {
+        native_recs.push_back(DevFreeRec{d_ptr, actual_bin, from_arena, false});
+      }
+    }
+    atomic_stats().dev_live_bytes.fetch_sub(dev_live_sub, std::memory_order_relaxed);
+    const std::uint64_t bep =
+#if defined(ENZO_GPU_GRAPHS)
+        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+        0u;
+#endif
+    std::vector<void *> native_to_free;
+    if (!native_recs.empty()) {
+      std::lock_guard<std::mutex> lock(pool.native_mtx);
+      for (const auto &r : native_recs) {
+        if (r.from_arena) {
+          if (DevArenaChunk *ch = DevicePoolState::find_arena_chunk(pool.arena_chunks, r.ptr)) {
+            if (ch->live_count > 0) {
+              ch->live_count--;
+            }
+          }
+        }
+        if (r.from_arena || (max_cached > 0 && r.bin <= max_cached / 2 &&
+                             pool.native_cached_bytes + r.bin <= max_cached)) {
+          pool.free_bins[{dev, r.bin}].push_back(DevFreeEntry{r.ptr, r.from_arena, false, bep});
+          pool.native_cached_bytes += r.bin;
+        } else {
+          native_to_free.push_back(r.ptr);
+        }
+      }
+    }
+    std::vector<void *> managed_to_free;
+    if (!managed_recs.empty()) {
+      std::lock_guard<std::mutex> lock(pool.managed_mtx);
+      for (const auto &r : managed_recs) {
+        if (r.from_arena) {
+          if (DevArenaChunk *ch =
+                  DevicePoolState::find_arena_chunk(pool.managed_arena_chunks, r.ptr)) {
+            if (ch->live_count > 0) {
+              ch->live_count--;
+            }
+          }
+        }
+        if (r.from_arena || (max_cached > 0 && r.bin <= max_cached / 2 &&
+                             pool.managed_cached_bytes + r.bin <= max_cached)) {
+          pool.managed_free_bins[{dev, r.bin}].push_back(
+              DevFreeEntry{r.ptr, r.from_arena, true, bep});
+          pool.managed_cached_bytes += r.bin;
+        } else {
+          managed_to_free.push_back(r.ptr);
+        }
+      }
+    }
+    if (!native_to_free.empty() || !managed_to_free.empty()) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+      for (void *p : native_to_free) {
+        omp_target_free(p, dev);
+      }
+#if defined(__unix__)
+      for (void *p : managed_to_free) {
+        cuda_pin_runtime().free_managed(p);
+      }
+#endif
+    }
+  }
+#endif
+  dev_items_.clear();
 }
 
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level,

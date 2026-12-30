@@ -639,14 +639,17 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       const int n_clean = static_cast<int>(cleanup_grids.size());
       const bool clean_use_omp = (n_clean >= 16 && !enzo::target::gpu_active());
       enzo_omp::ParallelExceptionGuard exc_guard;
+      {
+        enzo::device_pool::ScopedBatchSlabFree batch_free;
 #ifdef _OPENMP
 #pragma omp parallel for if (clean_use_omp) schedule(dynamic, 8)
 #endif
-      for (int ci = 0; ci < n_clean; ci++) {
-        exc_guard.run([&]() -> int {
-          cleanup_grids[ci]->CleanUp();
-          return SUCCESS;
-        });
+        for (int ci = 0; ci < n_clean; ci++) {
+          exc_guard.run([&]() -> int {
+            cleanup_grids[ci]->CleanUp();
+            return SUCCESS;
+          });
+        }
       }
       if (exc_guard.check_or_rethrow() == FAIL) {
         return FAIL;
