@@ -335,11 +335,12 @@ bool try_launch_rh_proto_box_sig_direct(
     int total_teams, int *d_sigs, bool need_zero_sigs, void *h_sigs_dst, std::size_t sig_bytes);
 
 // Direct stream-ordered warp-aggregated particle classification (async H2D + launch
-// + optional async D2H of compact tallies + single sync).
+// + optional async D2H of compact tallies + optional sync).
 bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src,
                                       std::size_t stage_bytes,
                                       const enzo::rebin_dev::RebinClassifyArgs &args,
-                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes);
+                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes,
+                                      bool do_sync = true);
 
 // Direct stream-ordered zero-permute in-place collapse (async H2D + launch + optional D2H + sync).
 bool try_launch_rebin_inplace_collapse_direct(
@@ -348,12 +349,12 @@ bool try_launch_rebin_inplace_collapse_direct(
     std::size_t dl_bytes);
 
 // Direct stream-ordered particle rebinning warp-histogram + column scan (optional async H2D
-// + 1-block fused or 2-kernel launch + async D2H of gcnts [+ brem] + single sync).
+// + 1-block fused or 2-kernel launch + async D2H of gcnts [+ brem] + optional sync).
 bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_src,
                                        std::size_t gprocs_bytes, int beff, int n_in, int clen,
                                        int G, int check_remote, int my_proc, const int *d_dst,
                                        const int *d_gprocs, int *d_bhist, int *d_gcnts, int *d_brem,
-                                       int *h_gcnts_out, int *h_brem_out);
+                                       int *h_gcnts_out, int *h_brem_out, bool do_sync = true);
 
 // Direct stream-ordered Stage-A scatter + 2-tier Morton radix sort (async H2D of cstage
 // + Stage-A + optional medium/big radix sort; leave `do_sync=false` to chain directly into

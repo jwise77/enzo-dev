@@ -672,6 +672,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
          !has_method8_flagging && EnabledActiveParticlesCount == 0);
     bool deferred_star_table_dirty = false;
     bool deferred_star_kin_synced = true;
+    // Reuse SubgridClassifyState across levels so host vector capacities stay warm.
+    enzo::particles::SubgridClassifyState subgrid_classify_state;
 
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       /* If there are no grids on this level, exit. */
@@ -808,13 +810,22 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel ||
            (deferred_top_permute && i == level));
       const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
-      enzo::particles::SubgridClassifyState subgrid_classify_state;
+      const bool lb5_active = (LoadBalancing == 5 && LevelArray[i + 1] != NULL &&
+                               i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
+      // On single-rank non-LB5 discrete GPU runs, chain classify + histogram + async D2H(gcnts)
+      // with zero host sync so it overlaps with FastSiblingLocator, IFV prolongation, and CopyZones.
+      const bool async_fuse_hist =
+          (NumberOfProcessors == 1 && !lb5_active && enzo::target::gpu_active() &&
+           !enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled() &&
+           enzo::graph::async_pipeline_enabled());
       if (need_subgrid_rebin) {
         tt0 = ReturnWallTime();
         {
           enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, i);
-          if (enzo::particles::ClassifySubgridParticles(
-                  LevelArray, MetaData, i, subgrid_classify_state, -1, static_flush_min) == FAIL) {
+          if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, i,
+                                                        subgrid_classify_state, -1,
+                                                        static_flush_min,
+                                                        async_fuse_hist) == FAIL) {
             clear_lb5_pre_rebuild();
             ENZO_FAIL("Error in ClassifySubgridParticles.\n");
           }
@@ -823,8 +834,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         RHperf[7] += tt1 - tt0;
       }
 
-      const bool lb5_active = (LoadBalancing == 5 && LevelArray[i + 1] != NULL &&
-                               i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
       if (lb5_active && NumberOfProcessors > 1) {
         tt0 = ReturnWallTime();
         {

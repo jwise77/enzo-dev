@@ -25,6 +25,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "EnzoTarget.h"
@@ -86,6 +87,8 @@ struct ParticleWirePOD {
 
 ENZO_END_DECLARE_TARGET
 
+struct AsyncRebinHistState;
+
 struct SubgridClassifyState {
   int min_level = 0;
   int max_level = 0;
@@ -96,6 +99,7 @@ struct SubgridClassifyState {
   bool do_morton_sort = false;
   bool defer_channel_permute = false;
   bool did_inplace_collapse = false;
+  bool async_fuse_hist = false;
   bool ran_on_device = false;
   bool valid = false;
 
@@ -119,8 +123,9 @@ struct SubgridClassifyState {
   std::size_t d_morton_bytes = 0;
   void *d_mass_scale_owned = nullptr;
   std::size_t d_mass_scale_bytes = 0;
+  std::unique_ptr<AsyncRebinHistState> async_hist;
 
-  SubgridClassifyState() = default;
+  SubgridClassifyState();
   ~SubgridClassifyState();
   SubgridClassifyState(const SubgridClassifyState &) = delete;
   SubgridClassifyState &operator=(const SubgridClassifyState &) = delete;
@@ -146,7 +151,8 @@ int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGri
 // Split-phase subgrid classification & post-LoadBalancing single-hop commit.
 int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                              int parent_level, SubgridClassifyState &state,
-                             int force_morton_sort = -1, int static_flush_min_level = -1);
+                             int force_morton_sort = -1, int static_flush_min_level = -1,
+                             bool async_fuse_hist = false);
 
 int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                               int parent_level, SubgridClassifyState &state,

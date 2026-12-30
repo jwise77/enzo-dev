@@ -54,6 +54,7 @@
 #include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "particles/RankParticleRebinInternal.h"
@@ -306,6 +307,10 @@ void build_level_mass_scale_table(
     default_step_down *= static_cast<Real>(rby);
   }
 
+  // Fast path: check whether all populated adjacent level pairs match default_step_down
+  // (true for all uniform-RefineBy simulations) and memcpy a cached table instead of
+  // recomputing 2,500 chained products per RebuildHierarchy level.
+  bool all_default = true;
   Real step_down[MAX_DEPTH_OF_HIERARCHY - 1];
   Real step_up[MAX_DEPTH_OF_HIERARCHY - 1];
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; ++l) {
@@ -317,10 +322,37 @@ void build_level_mass_scale_table(
         inc *= ref[d];
       }
       step_down[l] = (inc > Real(0)) ? inc : default_step_down;
+      if (step_down[l] != default_step_down) {
+        all_default = false;
+      }
     } else {
       step_down[l] = default_step_down;
     }
     step_up[l] = Real(1.0) / step_down[l];
+  }
+
+  if (all_default) {
+    static thread_local Real cached_step = Real(0.0);
+    static thread_local Real cached_tbl[MAX_DEPTH_OF_HIERARCHY][MAX_DEPTH_OF_HIERARCHY];
+    if (cached_step != default_step_down) {
+      const Real inv_step = Real(1.0) / default_step_down;
+      for (int from = 0; from < MAX_DEPTH_OF_HIERARCHY; ++from) {
+        cached_tbl[from][from] = Real(1.0);
+        Real down_acc = Real(1.0);
+        for (int to = from + 1; to < MAX_DEPTH_OF_HIERARCHY; ++to) {
+          down_acc *= default_step_down;
+          cached_tbl[from][to] = down_acc;
+        }
+        Real up_acc = Real(1.0);
+        for (int to = from - 1; to >= 0; --to) {
+          up_acc *= inv_step;
+          cached_tbl[from][to] = up_acc;
+        }
+      }
+      cached_step = default_step_down;
+    }
+    std::memcpy(table, cached_tbl, sizeof(cached_tbl));
+    return;
   }
 
   // Chain single-level multipliers in exact traversal order so multi-level jumps
@@ -348,6 +380,85 @@ struct HostLocatorAux {
   std::vector<int> child_bin_offsets;
   std::vector<int> child_bin_indices;
   std::vector<OldGridMapPOD> old_map;
+
+  void clear() noexcept {
+    hdr = DeviceLocatorHeaderPOD{};
+    l0_starts.clear();
+    l0_grid_map.clear();
+    chain_offsets.clear();
+    chain_grids.clear();
+    child_bin_offsets.clear();
+    child_bin_indices.clear();
+    old_map.clear();
+  }
+};
+
+// Generation-stamped flat open-addressed pointer->int table reused across build_locator calls
+// to avoid per-level std::unordered_map node heap churn.
+class FlatPtrToIntMap {
+ public:
+  void reset(std::size_t expected_entries) {
+    std::size_t want = 512u;
+    const std::size_t min_cap = expected_entries * 2u + 16u;
+    while (want < min_cap) {
+      want <<= 1u;
+    }
+    if (keys_.size() < want) {
+      keys_.assign(want, nullptr);
+      vals_.assign(want, -1);
+      gen_.assign(want, 0u);
+      cur_gen_ = 1u;
+      mask_ = want - 1u;
+      return;
+    }
+    if (++cur_gen_ == 0u) {
+      std::fill(gen_.begin(), gen_.end(), 0u);
+      cur_gen_ = 1u;
+    }
+  }
+
+  void insert(const grid *k, int v) noexcept {
+    std::size_t idx = hash_ptr(k) & mask_;
+    while (gen_[idx] == cur_gen_) {
+      if (keys_[idx] == k) {
+        vals_[idx] = v;
+        return;
+      }
+      idx = (idx + 1u) & mask_;
+    }
+    keys_[idx] = k;
+    vals_[idx] = v;
+    gen_[idx] = cur_gen_;
+  }
+
+  int find(const grid *k) const noexcept {
+    if (k == nullptr || keys_.empty()) {
+      return -1;
+    }
+    std::size_t idx = hash_ptr(k) & mask_;
+    while (gen_[idx] == cur_gen_) {
+      if (keys_[idx] == k) {
+        return vals_[idx];
+      }
+      idx = (idx + 1u) & mask_;
+    }
+    return -1;
+  }
+
+ private:
+  static std::size_t hash_ptr(const grid *p) noexcept {
+    std::uint64_t x = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p));
+    x ^= x >> 33u;
+    x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33u;
+    return static_cast<std::size_t>(x);
+  }
+
+  std::vector<const grid *> keys_;
+  std::vector<int> vals_;
+  std::vector<std::uint32_t> gen_;
+  std::uint32_t cur_gen_ = 0u;
+  std::size_t mask_ = 0u;
 };
 
 // Synchronize per-grid particle, star, and active-particle type counts across all MPI ranks.
@@ -440,11 +551,37 @@ void sync_remote_grid_counts_impl(grid *const *grids, const int *owner_procs, in
 
 }  // namespace
 
+struct AsyncRebinHistState {
+  std::optional<enzo::device_pool::ScopedStagingBuffer> cls_stage;
+  std::optional<enzo::staging::ScopedDeviceSlab> bhist_slab;
+  std::optional<enzo::staging::StagingPack> hpack;
+  enzo::staging::Slice<int> s_gcnts{};
+  const int *d_saved_gprocs = nullptr;
+  int b_eff = 0;
+  int chunk_len = 32;
+  int G = 0;
+  bool active = false;
+};
+
+SubgridClassifyState::SubgridClassifyState() = default;
+
 SubgridClassifyState::~SubgridClassifyState() {
   release_device_mass_scale();
 }
 
 void SubgridClassifyState::release_device_mass_scale() noexcept {
+  if (async_hist != nullptr) {
+    if (async_hist->active) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+      async_hist->active = false;
+    }
+    async_hist->cls_stage.reset();
+    async_hist->bhist_slab.reset();
+    async_hist->hpack.reset();
+    async_hist->d_saved_gprocs = nullptr;
+  }
   if (d_dst_owned != nullptr) {
     enzo::device_pool::free_device_slab(d_dst_owned, d_dst_bytes);
     d_dst_owned = nullptr;
@@ -603,8 +740,14 @@ class RankParticleRebinAccess {
       state.level_grid_begin[l] = 0;
     }
 
-    std::unordered_map<const grid *, int> ptr_to_loc;
-    ptr_to_loc.reserve(256);
+    std::size_t expected_grids = 0u;
+    for (int l = min_level; l <= max_target_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      for (LevelHierarchyEntry *le = LevelArray[l]; le != nullptr; le = le->NextGridThisLevel) {
+        ++expected_grids;
+      }
+    }
+    static thread_local FlatPtrToIntMap ptr_to_loc;
+    ptr_to_loc.reset(expected_grids);
 
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       state.level_grid_begin[l] = static_cast<int>(state.grids.size());
@@ -619,7 +762,7 @@ class RankParticleRebinAccess {
           continue;
         }
         const int loc_idx = static_cast<int>(state.grids.size());
-        ptr_to_loc.emplace(g, loc_idx);
+        ptr_to_loc.insert(g, loc_idx);
         state.grid_ptrs.push_back(g);
         state.grid_entries.push_back(le->GridHierarchyEntry);
 
@@ -660,9 +803,9 @@ class RankParticleRebinAccess {
         pod.parent_loc_idx = -1;
         if (l > min_level && le->GridHierarchyEntry != nullptr &&
             le->GridHierarchyEntry->ParentGrid != nullptr) {
-          auto pit = ptr_to_loc.find(le->GridHierarchyEntry->ParentGrid->GridData);
-          if (pit != ptr_to_loc.end()) {
-            pod.parent_loc_idx = pit->second;
+          const int pit = ptr_to_loc.find(le->GridHierarchyEntry->ParentGrid->GridData);
+          if (pit >= 0) {
+            pod.parent_loc_idx = pit;
           }
         }
         state.grids.push_back(pod);
@@ -685,15 +828,15 @@ class RankParticleRebinAccess {
         if (he != nullptr && he->NextGridNextLevel != nullptr) {
           for (HierarchyEntry *ch_he = he->NextGridNextLevel; ch_he != nullptr;
                ch_he = ch_he->NextGridThisLevel) {
-            auto cit = ptr_to_loc.find(ch_he->GridData);
-            if (cit == ptr_to_loc.end()) {
+            const int cit = ptr_to_loc.find(ch_he->GridData);
+            if (cit < 0) {
               continue;
             }
             // Convert child edge overlap to inclusive parent cell indices.
-            const LocatorGridPOD &ch = state.grids[static_cast<std::size_t>(cit->second)];
+            const LocatorGridPOD &ch = state.grids[static_cast<std::size_t>(cit)];
             bool overlaps = true;
             LocatorChildBoxPOD cb{};
-            cb.child_loc_idx = cit->second;
+            cb.child_loc_idx = cit;
             for (int d = 0; d < 3; ++d) {
               if (d < ndim) {
                 if (ch.right_edge[d] <= par.left_edge[d] || ch.left_edge[d] >= par.right_edge[d]) {
@@ -1021,10 +1164,10 @@ class RankParticleRebinAccess {
       const int old_l = store.grid_geom_[static_cast<std::size_t>(gidx)].level;
       OldGridMapPOD entry{-1, -1, old_l};
       if (old_g != nullptr) {
-        auto eit = ptr_to_loc.find(old_g);
-        if (eit != ptr_to_loc.end()) {
-          entry.exact_loc_idx = eit->second;
-          int anc = eit->second;
+        const int eit = ptr_to_loc.find(old_g);
+        if (eit >= 0) {
+          entry.exact_loc_idx = eit;
+          int anc = eit;
           while (anc >= 0 && state.grids[static_cast<std::size_t>(anc)].level > min_level) {
             anc = state.grids[static_cast<std::size_t>(anc)].parent_loc_idx;
           }
@@ -1145,8 +1288,20 @@ class RankParticleRebinAccess {
           (keep_all_on_device && state.defer_channel_permute && !state.do_morton_sort &&
            state.max_level == state.min_level && NumberOfProcessors == 1);
       const int num_base_grids = static_cast<int>(state.grids.size());
-      const int do_dev_sg_tally = (keep_all_on_device && state.num_subgrids > 0) ? 1 : 0;
-      const int do_dev_stayed = (need_stayed_count || !keep_all_on_device) ? 1 : 0;
+      const bool do_async_fuse_hist =
+          (state.async_fuse_hist && keep_all_on_device && !do_inplace_collapse &&
+           NumberOfProcessors == 1 && !enzo::target::unified_memory_compiled() &&
+           num_base_grids > 0
+#if defined(ENZO_GPU_GRAPHS)
+           && enzo::graph::graphs_enabled() && enzo::graph::async_pipeline_enabled()
+#else
+           && false
+#endif
+          );
+      const int do_dev_sg_tally =
+          (!do_async_fuse_hist && keep_all_on_device && state.num_subgrids > 0) ? 1 : 0;
+      const int do_dev_stayed =
+          (!do_async_fuse_hist && (need_stayed_count || !keep_all_on_device)) ? 1 : 0;
       const int tally_grid_slots =
           do_inplace_collapse ? num_base_grids : (do_dev_sg_tally != 0 ? state.num_subgrids : 0);
       const std::size_t sg_cnt_elems = static_cast<std::size_t>(
@@ -1181,7 +1336,21 @@ class RankParticleRebinAccess {
       const std::size_t stage_in_bytes = cur_off;
 
       // Pack locator metadata and tables into host staging memory and upload once to device.
-      enzo::device_pool::ScopedStagingBuffer stage_in(stage_in_bytes);
+      // When async_fuse_hist is active, hold the staging buffer inside state.async_hist so
+      // it stays pinned & valid until CommitClassifiedParticles syncs the stream.
+      std::optional<enzo::device_pool::ScopedStagingBuffer> local_stage_in;
+      enzo::device_pool::ScopedStagingBuffer *stage_in_ptr = nullptr;
+      if (do_async_fuse_hist) {
+        if (state.async_hist == nullptr) {
+          state.async_hist = std::make_unique<AsyncRebinHistState>();
+        }
+        state.async_hist->cls_stage.emplace(stage_in_bytes);
+        stage_in_ptr = &(*state.async_hist->cls_stage);
+      } else {
+        local_stage_in.emplace(stage_in_bytes);
+        stage_in_ptr = &(*local_stage_in);
+      }
+      enzo::device_pool::ScopedStagingBuffer &stage_in = *stage_in_ptr;
       auto *h_in = static_cast<std::uint8_t *>(stage_in.host());
       std::memcpy(h_in + off_hdr, &aux.hdr, sizeof(DeviceLocatorHeaderPOD));
       if (!state.grids.empty()) {
@@ -1362,7 +1531,55 @@ class RankParticleRebinAccess {
           cargs.sg_end_dev = sg_end_dev;
           cargs.stayed_off_dev = stayed_off_dev;
           did_direct_cls = enzo::sbc::runtime::try_launch_rebin_classify_direct(
-              d_in_mut, h_in, stage_in_bytes, cargs, h_dl_ptr, d_dl_ptr, dl_b);
+              d_in_mut, h_in, stage_in_bytes, cargs, h_dl_ptr, d_dl_ptr, dl_b,
+              /*do_sync=*/!do_async_fuse_hist);
+          if (did_direct_cls && do_async_fuse_hist) {
+            // Immediately chain warp-histogram + col-scan + pinned async D2H(gcnts) on the same
+            // stream with ZERO host sync so GPU execution overlaps FastSiblingLocator, IFV, and
+            // CopyZones host preparation.
+            auto &ah = *state.async_hist;
+            ah.G = num_base_grids;
+            if (num_base_grids == 1) {
+              ah.b_eff = 1;
+              ah.chunk_len = n_suf;
+              ah.active = true;
+            } else {
+              const int max_warps_cap =
+                  std::clamp(static_cast<int>((4ull * 1024ull * 1024ull) /
+                                              (static_cast<std::size_t>(num_base_grids) *
+                                               sizeof(int))),
+                             16, 512);
+              const int max_warps = std::clamp((n_suf + 255) / 256, 1, max_warps_cap);
+              ah.chunk_len =
+                  std::max(32, (((n_suf + max_warps - 1) / max_warps) + 31) & ~31);
+              ah.b_eff = (n_suf + ah.chunk_len - 1) / ah.chunk_len;
+              const std::size_t bhist_bytes = static_cast<std::size_t>(ah.b_eff) *
+                                              static_cast<std::size_t>(num_base_grids) *
+                                              sizeof(int);
+              ah.bhist_slab.emplace(bhist_bytes);
+              ah.hpack.emplace();
+              auto &hpack = *ah.hpack;
+              const auto s_gprocs = hpack.reserve<int>(1u);
+              ah.s_gcnts = hpack.reserve<int>(static_cast<std::size_t>(num_base_grids));
+              const auto s_brem = hpack.reserve<int>(1u);
+              hpack.allocate();
+              ah.d_saved_gprocs = hpack.device_ptr(s_gprocs);
+              const bool hist_ok = enzo::sbc::runtime::try_launch_rebin_histogram_direct(
+                  hpack.device_ptr(s_gprocs), nullptr, 0u, ah.b_eff, n_suf, ah.chunk_len,
+                  num_base_grids, /*check_remote=*/0, MyProcessorNumber, d_dst,
+                  ah.d_saved_gprocs, ah.bhist_slab->as<int>(), hpack.device_ptr(ah.s_gcnts),
+                  hpack.device_ptr(s_brem), hpack.host_ptr(ah.s_gcnts), nullptr,
+                  /*do_sync=*/false);
+              if (hist_ok) {
+                ah.active = true;
+              } else {
+                enzo::graph::sync_active_backend_if_dirty();
+                ah.bhist_slab.reset();
+                ah.hpack.reset();
+                ah.cls_stage.reset();
+              }
+            }
+          }
         }
       }
 #endif
@@ -1645,8 +1862,7 @@ class RankParticleRebinAccess {
   // Tallies per-destination-grid local counts and remote-send counts using either
   // the GPU warp-aggregated histogram kernel or the OpenMP host fallback.
   static void count_and_build_gpu_rebin_histogram(const RankParticleStore &store,
-                                                  const SubgridClassifyState &state,
-                                                  CommitCtx &ctx) {
+                                                  SubgridClassifyState &state, CommitCtx &ctx) {
     const int n_old = ctx.n_old;
     const int G = ctx.num_loc_grids_table;
     ctx.stayed_cnt = (state.stayed_cnt_precomputed >= 0) ? state.stayed_cnt_precomputed : 0;
@@ -1661,6 +1877,28 @@ class RankParticleRebinAccess {
       if (ctx.use_gpu_inplace_collapse) {
         if (static_cast<int>(state.inplace_base_grid_counts.size()) == G) {
           ctx.loc_grid_counts = state.inplace_base_grid_counts;
+        }
+        return;
+      }
+      // Consume async-fused classify -> histogram -> pinned D2H(gcnts) queued during
+      // ClassifySubgridParticles with a single stream sync (already overlapped with host RH work).
+      if (state.async_hist != nullptr && state.async_hist->active && state.async_hist->G == G) {
+#if defined(ENZO_GPU_GRAPHS)
+        enzo::graph::sync_active_backend_if_dirty();
+#endif
+        auto &ah = *state.async_hist;
+        ah.active = false;
+        ah.cls_stage.reset();
+        ctx.gpu_chunk_len = ah.chunk_len;
+        ctx.gpu_b_eff = ah.b_eff;
+        if (G == 1) {
+          ctx.loc_grid_counts[0] = n_old;
+        } else if (ah.hpack.has_value()) {
+          std::memcpy(ctx.loc_grid_counts.data(), ah.hpack->host_ptr(ah.s_gcnts),
+                      static_cast<std::size_t>(G) * sizeof(int));
+          ctx.d_saved_gprocs = ah.d_saved_gprocs;
+          ctx.gpu_bhist_slab = std::move(ah.bhist_slab);
+          ah.bhist_slab.reset();
         }
         return;
       }
@@ -3825,7 +4063,7 @@ class RankParticleRebinAccess {
 // in state for a subsequent CommitClassifiedParticles call. Host coordinator; may run on GPU.
 int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                              int parent_level, SubgridClassifyState &state, int force_morton_sort,
-                             int static_flush_min_level) {
+                             int static_flush_min_level, bool async_fuse_hist) {
   if (LevelArray == nullptr || parent_level < 0 || parent_level >= MAX_DEPTH_OF_HIERARCHY) {
     return FAIL;
   }
@@ -3840,10 +4078,13 @@ int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridDat
           : parent_level;
 
   state.static_flush_min_level = static_flush_min_level;
-  HostLocatorAux aux;
+  state.defer_channel_permute = false;
+  state.async_fuse_hist = async_fuse_hist;
+  static thread_local HostLocatorAux aux;
+  aux.clear();
   RankParticleRebinAccess::build_locator(store, LevelArray, MetaData, parent_level, max_target,
                                          do_morton, state, aux);
-  RankParticleRebinAccess::execute_classification(store, state, aux);
+  RankParticleRebinAccess::execute_classification(store, state, aux, !async_fuse_hist);
   return SUCCESS;
 }
 
@@ -3925,7 +4166,9 @@ int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGri
 
   SubgridClassifyState state;
   state.defer_channel_permute = opts.defer_channel_permute;
-  HostLocatorAux aux;
+  state.async_fuse_hist = false;
+  static thread_local HostLocatorAux aux;
+  aux.clear();
   RankParticleRebinAccess::build_locator(store, LevelArray, MetaData, min_level, max_target,
                                          do_morton, state, aux);
   RankParticleRebinAccess::execute_classification(store, state, aux, stats_out != nullptr);

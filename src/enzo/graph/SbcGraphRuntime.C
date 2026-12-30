@@ -2821,7 +2821,8 @@ bool try_launch_rh_proto_box_sig_direct(
 bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src,
                                       std::size_t stage_bytes,
                                       const enzo::rebin_dev::RebinClassifyArgs &args,
-                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes) {
+                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes,
+                                      bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || args.n_cls_blocks <= 0 || args.n_suf <= 0) {
     return false;
@@ -2850,7 +2851,7 @@ bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src
       return false;
     }
   }
-  if (!m.backend->sync()) {
+  if (do_sync && !m.backend->sync()) {
     return false;
   }
   ++g_stats.rebin_cls_direct;
@@ -2863,6 +2864,7 @@ bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src
   (void)h_dl_dst;
   (void)d_dl_src;
   (void)dl_bytes;
+  (void)do_sync;
   return false;
 #endif
 }
@@ -2920,7 +2922,7 @@ bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_
                                        std::size_t gprocs_bytes, int beff, int n_in, int clen,
                                        int G, int check_remote, int my_proc, const int *d_dst,
                                        const int *d_gprocs, int *d_bhist, int *d_gcnts, int *d_brem,
-                                       int *h_gcnts_out, int *h_brem_out) {
+                                       int *h_gcnts_out, int *h_brem_out, bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || beff <= 0 || G <= 0) {
     return false;
@@ -2998,7 +3000,7 @@ bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_
       return false;
     }
   }
-  if (!m.backend->sync()) {
+  if (do_sync && !m.backend->sync()) {
     return false;
   }
   ++g_stats.rebin_hist_direct;
@@ -3020,6 +3022,7 @@ bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_
   (void)d_brem;
   (void)h_gcnts_out;
   (void)h_brem_out;
+  (void)do_sync;
   return false;
 #endif
 }
