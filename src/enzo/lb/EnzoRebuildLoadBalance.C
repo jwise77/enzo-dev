@@ -2345,7 +2345,9 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
               static_cast<std::size_t>(num_subgrids));
           std::vector<std::array<double, MAX_DIMENSION>> sg_pad(
               static_cast<std::size_t>(num_subgrids));
-          const int ng_grav_pad = 2 * (NumberOfGhostZones + GRAVITY_BUFFER_SIZE + 1);
+          const int ng_grav_pad =
+              2 * (std::max<int>(RefineBy * GRAVITY_BUFFER_SIZE, NumberOfGhostZones) +
+                   NumberOfGhostZones);
           for (int sg = 0; sg < num_subgrids; ++sg) {
             grid *g = SubgridHierarchyPointer[sg]->GridData;
             const std::int64_t act = static_cast<std::int64_t>(g->GetActiveSize());
@@ -2377,6 +2379,15 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                 bfs.push_back(sg);
                 break;
               }
+            }
+            // Also seed any grid previously pulled onto `cons_owner` (anchored via old_proc
+            // despite a remote parent) so newly created gravity-halo neighbors stay closed.
+            if (pull[static_cast<std::size_t>(sg)] == 0 &&
+                solved_proc[static_cast<std::size_t>(sg)] == cons_owner &&
+                items[static_cast<std::size_t>(sg)].parent_proc >= 0 &&
+                items[static_cast<std::size_t>(sg)].parent_proc != cons_owner) {
+              pull[static_cast<std::size_t>(sg)] = 1;
+              bfs.push_back(sg);
             }
           }
           for (std::size_t qi = 0; qi < bfs.size(); ++qi) {

@@ -812,7 +812,9 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
           }
           // Expand across full two-sided gravity PotentialField overlap reach so pulling a
           // deep-parent island never introduces a cross-rank gravity boundary seam on `l_par`.
-          const int ng_pad = 2 * (NumberOfGhostZones + GRAVITY_BUFFER_SIZE + 1);
+          const int ng_pad =
+              2 * (std::max<int>(RefineBy * GRAVITY_BUFFER_SIZE, NumberOfGhostZones) +
+                   NumberOfGhostZones);
           for (std::size_t qi = 0; qi < bfs.size(); ++qi) {
             const RawGridMeta &ga = grids[static_cast<std::size_t>(par_gids[bfs[qi]])];
             if (!ga.has_left || !ga.has_right) {
