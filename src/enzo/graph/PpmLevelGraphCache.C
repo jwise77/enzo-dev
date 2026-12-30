@@ -2002,7 +2002,8 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
 
 bool get_cached_ppm_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
                           [[maybe_unused]] std::uint64_t level_epoch,
-                          [[maybe_unused]] std::uint64_t child_epoch, PpmCacheSnap &out) {
+                          [[maybe_unused]] std::uint64_t child_epoch, PpmCacheSnap &out,
+                          [[maybe_unused]] bool allow_stale_subfaces) {
   out = PpmCacheSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
@@ -2028,6 +2029,17 @@ bool get_cached_ppm_level([[maybe_unused]] int level, [[maybe_unused]] int num_g
       }
     }
   }
+  if (best == nullptr && allow_stale_subfaces) {
+    for (auto &ep : st.entries) {
+      if (ep && !ep->uses_transient_ws && ep->key.level == level && ep->key.level_epoch == cur_ep &&
+          ep->key.ng == num_grids && ep->d_descs != nullptr && ep->d_ws != nullptr &&
+          shared_ppm_eligible(be, st.kernels, *ep)) {
+        if (best == nullptr || ep->last_used_tick > best->last_used_tick) {
+          best = ep.get();
+        }
+      }
+    }
+  }
   if (best == nullptr) {
     return false;
   }
@@ -2040,6 +2052,7 @@ bool get_cached_ppm_level([[maybe_unused]] int level, [[maybe_unused]] int num_g
   const bool do_fb = (bsp.riemann_fallback != 0);
   const bool can_prune = best->key.can_prune_transverse;
   out.valid = true;
+  out.subfaces_stale = (best->key.child_epoch != cur_child_ep);
   out.d_descs = best->d_descs;
   out.d_offs = best->d_offs;
   out.d_cw = best->d_cw;
