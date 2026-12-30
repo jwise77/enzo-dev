@@ -38,8 +38,12 @@
 #include "CommunicationUtilities.h"
 #include "HilbertCurve3D.h"
 #include "SortCompareFunctions.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "particles/RankParticleRebin.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
 
 std::int32_t compare_hkey(const void *a, const void *b);
 int CommunicationBufferPurge(void);
@@ -304,6 +308,62 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
     }  // ENDFOR iterations
 
+    // Step 4b: Permute Hilbert partition rank labels to maximize overlap with current
+    // grid ownership (weighted by cell count), preserving identical balanced partitions
+    // while avoiding arbitrary rank-flip migrations (e.g., 0 <-> 1) and preserving
+    // parent-child locality across AMR levels.
+    if (NumberOfProcessors > 1 && NumberOfProcessors <= 64) {
+      const int P = NumberOfProcessors;
+      std::vector<double> affinity(static_cast<std::size_t>(P) * static_cast<std::size_t>(P), 0.0);
+      for (i = 0; i < NumberOfGrids; ++i) {
+        const int blk = NewProcessorNumber[i];
+        const int cur_p = GridHierarchyPointer[i]->GridData->ReturnProcessorNumber();
+        if (blk >= 0 && blk < P && cur_p >= 0 && cur_p < P) {
+          const double w = static_cast<double>(
+              std::max(1, GridHierarchyPointer[i]->GridData->GetGridSize()));
+          affinity[static_cast<std::size_t>(blk) * static_cast<std::size_t>(P) +
+                   static_cast<std::size_t>(cur_p)] += w;
+        }
+      }
+      std::vector<int> perm(static_cast<std::size_t>(P));
+      for (int p = 0; p < P; ++p) {
+        perm[static_cast<std::size_t>(p)] = p;
+      }
+      for (int pass = 0; pass < 16; ++pass) {
+        bool improved = false;
+        for (int a = 0; a < P; ++a) {
+          for (int b = a + 1; b < P; ++b) {
+            const int pa = perm[static_cast<std::size_t>(a)];
+            const int pb = perm[static_cast<std::size_t>(b)];
+            const double cur_score =
+                affinity[static_cast<std::size_t>(a) * static_cast<std::size_t>(P) +
+                         static_cast<std::size_t>(pa)] +
+                affinity[static_cast<std::size_t>(b) * static_cast<std::size_t>(P) +
+                         static_cast<std::size_t>(pb)];
+            const double swap_score =
+                affinity[static_cast<std::size_t>(a) * static_cast<std::size_t>(P) +
+                         static_cast<std::size_t>(pb)] +
+                affinity[static_cast<std::size_t>(b) * static_cast<std::size_t>(P) +
+                         static_cast<std::size_t>(pa)];
+            if (swap_score > cur_score) {
+              perm[static_cast<std::size_t>(a)] = pb;
+              perm[static_cast<std::size_t>(b)] = pa;
+              improved = true;
+            }
+          }
+        }
+        if (!improved) {
+          break;
+        }
+      }
+      for (i = 0; i < NumberOfGrids; ++i) {
+        const int blk = NewProcessorNumber[i];
+        if (blk >= 0 && blk < P) {
+          NewProcessorNumber[i] = perm[static_cast<std::size_t>(blk)];
+        }
+      }
+    }
+
     /* Intermediate cleanup */
 
     delete[] ProcessorWork;
@@ -333,41 +393,246 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     /******************** FIELDS ********************/
     /************************************************/
 
-    /* Post receives */
-
-    CommunicationReceiveIndex = 0;
     std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(NumberOfGrids), 0);
-    if (RandomForcing) {  //AK
-      for (i = 0; i < NumberOfGrids; i++) {
-        if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
-          GridHierarchyPointer[i]->GridData->AppendForcingToBaryonFields();
-          appended_forcing[static_cast<std::size_t>(i)] = 1;
+    bool moved_fields_via_gpu_ipc = false;
+#if defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() && !RandomForcing &&
+        HydroMethod != MHD_Li) {
+      auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+      if (gipc.ensure_initialized()) {
+        struct MoveGridItem {
+          grid *g = nullptr;
+          int nbf = 0;
+          int gsize = 0;
+          int stride = 0;
+          std::size_t elems = 0;
+          std::size_t buf_off = 0;
+        };
+        struct PeerSpan {
+          int peer = 0;
+          std::size_t offset = 0;
+          std::size_t count = 0;
+        };
+        std::vector<std::vector<MoveGridItem>> send_by_peer(
+            static_cast<std::size_t>(NumberOfProcessors));
+        std::vector<std::vector<MoveGridItem>> recv_by_peer(
+            static_cast<std::size_t>(NumberOfProcessors));
+        bool all_intra = true;
+        for (i = 0; i < NumberOfGrids; ++i) {
+          grid *g = GridHierarchyPointer[i]->GridData;
+          const int old_p = g->ReturnProcessorNumber();
+          const int new_p = NewProcessorNumber[i];
+          if (old_p == new_p) {
+            continue;
+          }
+          const int nbf = g->ReturnNumberOfBaryonFields();
+          if (nbf <= 0) {
+            continue;
+          }
+          const int gsize = g->GetGridSize();
+          const int stride = grid::ComputePaddedFieldStride(gsize);
+          const std::size_t elems = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(stride);
+          if (old_p == MyProcessorNumber) {
+            if (!gipc.is_intra_node_peer(new_p)) {
+              all_intra = false;
+            }
+            send_by_peer[static_cast<std::size_t>(new_p)].push_back(
+                {g, nbf, gsize, stride, elems, 0});
+          } else if (new_p == MyProcessorNumber) {
+            if (!gipc.is_intra_node_peer(old_p)) {
+              all_intra = false;
+            }
+            recv_by_peer[static_cast<std::size_t>(old_p)].push_back(
+                {g, nbf, gsize, stride, elems, 0});
+          }
+        }
+        int loc_ok = all_intra ? 1 : 0;
+        int all_ok = 0;
+        MPI_Allreduce(&loc_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+        if (all_ok != 0) {
+          std::vector<PeerSpan> send_spans;
+          std::vector<PeerSpan> recv_spans;
+          std::vector<MoveGridItem> flat_sends;
+          std::vector<MoveGridItem> flat_recvs;
+          std::size_t total_send = 0;
+          std::size_t total_recv = 0;
+          for (int p = 0; p < NumberOfProcessors; ++p) {
+            auto &sv = send_by_peer[static_cast<std::size_t>(p)];
+            if (!sv.empty()) {
+              const std::size_t p_off = total_send;
+              for (auto &it : sv) {
+                it.buf_off = total_send;
+                total_send += it.elems;
+                flat_sends.push_back(it);
+              }
+              send_spans.push_back({p, p_off, total_send - p_off});
+            }
+            auto &rv = recv_by_peer[static_cast<std::size_t>(p)];
+            if (!rv.empty()) {
+              const std::size_t p_off = total_recv;
+              for (auto &it : rv) {
+                it.buf_off = total_recv;
+                total_recv += it.elems;
+                flat_recvs.push_back(it);
+              }
+              recv_spans.push_back({p, p_off, total_recv - p_off});
+            }
+          }
+
+          enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, /*on_dev=*/true,
+                                                      /*device_only=*/true);
+          enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, /*on_dev=*/true,
+                                                      /*device_only=*/true);
+          enzo::mpi::GpuPeerSpanExchange<Real> xfer(enzo::mpi::GpuIpcChannelId::kDefault);
+          const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+          xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real,
+                       enzo::mpi::Tag::kCoalescedHalo, MPI_COMM_WORLD);
+
+          // Pack outbound grids' device baryon slabs and cost timers.
+          constexpr int kCostPerGrid = 2 * MAX_COMPUTE_TIMERS;
+          std::vector<Real> h_send_costs(flat_sends.size() * kCostPerGrid, Real(0.0));
+          std::vector<Real> h_recv_costs(flat_recvs.size() * kCostPerGrid, Real(0.0));
+          std::vector<MPI_Request> cost_reqs;
+          {
+            std::size_t r_off = 0;
+            for (int p = 0; p < NumberOfProcessors; ++p) {
+              const std::size_t cnt = recv_by_peer[static_cast<std::size_t>(p)].size();
+              if (cnt > 0) {
+                enzo::mpi::irecv_large(h_recv_costs.data() + r_off * kCostPerGrid,
+                                       cnt * kCostPerGrid, mpi_real, p,
+                                       enzo::mpi::Tag::kCoalescedHalo + 1, MPI_COMM_WORLD,
+                                       cost_reqs);
+                r_off += cnt;
+              }
+            }
+          }
+
+          Real *d_send_base = send_slab.device_ptr();
+          for (std::size_t idx = 0; idx < flat_sends.size(); ++idx) {
+            const MoveGridItem &it = flat_sends[idx];
+            it.g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+            const Real *d_src = it.g->GetDeviceBaryonSlab();
+            const int src_stride = it.g->GetBaryonFieldStride();
+            if (d_src != nullptr) {
+              if (src_stride == it.stride) {
+                enzo::device_pool::memcpy_d2d(d_send_base + it.buf_off, d_src,
+                                              it.elems * sizeof(Real));
+              } else {
+                for (int f = 0; f < it.nbf; ++f) {
+                  enzo::device_pool::memcpy_d2d(
+                      d_send_base + it.buf_off +
+                          static_cast<std::size_t>(f) * static_cast<std::size_t>(it.stride),
+                      d_src + static_cast<std::size_t>(f) * static_cast<std::size_t>(src_stride),
+                      static_cast<std::size_t>(it.gsize) * sizeof(Real));
+                }
+              }
+            }
+            for (int t = 0; t < MAX_COMPUTE_TIMERS; ++t) {
+              h_send_costs[idx * kCostPerGrid + 2 * t] = it.g->ReturnCost(t);
+              h_send_costs[idx * kCostPerGrid + 2 * t + 1] = it.g->ReturnEstimatedCost(t);
+            }
+            it.g->DeleteAllButParticles();
+          }
+
+          {
+            std::size_t s_off = 0;
+            for (int p = 0; p < NumberOfProcessors; ++p) {
+              const std::size_t cnt = send_by_peer[static_cast<std::size_t>(p)].size();
+              if (cnt > 0) {
+                enzo::mpi::isend_large(h_send_costs.data() + s_off * kCostPerGrid,
+                                       cnt * kCostPerGrid, mpi_real, p,
+                                       enzo::mpi::Tag::kCoalescedHalo + 1, MPI_COMM_WORLD,
+                                       cost_reqs);
+                s_off += cnt;
+              }
+            }
+          }
+
+          // Transfer all baryon slabs directly GPU-to-GPU over NVLink IPC!
+          xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kBaryons);
+          xfer.finish_recv(send_slab, recv_slab, level, enzo::target::FieldGroupIndex::kBaryons);
+          if (!cost_reqs.empty()) {
+            MPI_Waitall(static_cast<int>(cost_reqs.size()), cost_reqs.data(), MPI_STATUSES_IGNORE);
+          }
+
+          // Unpack inbound device baryon slabs directly into destination grids' VRAM.
+          // Temporarily switch ProcessorNumber to MyProcessorNumber so RequireOnDevice()
+          // allocates and registers the device baryon slab, then restore old_p for MoveGrid2.
+          const Real *d_recv_base = recv_slab.device_ptr();
+          for (std::size_t idx = 0; idx < flat_recvs.size(); ++idx) {
+            const MoveGridItem &it = flat_recvs[idx];
+            const int saved_old_p = it.g->ReturnProcessorNumber();
+            it.g->SetProcessorNumber(MyProcessorNumber);
+            it.g->AllocateBaryonSlab(it.nbf, it.gsize, /*zero_init=*/false);
+            it.g->RequireOnDevice(enzo::target::kBaryons,
+                                  enzo::target::AccessMode::kWriteOverwrite);
+            Real *d_dst = it.g->GetDeviceBaryonSlab();
+            if (d_dst == nullptr) {
+              ENZO_FAIL("LoadBalanceHilbertCurve: null device baryon slab on GPU IPC receive.\n");
+            }
+            const int dst_stride = it.g->GetBaryonFieldStride();
+            if (dst_stride == it.stride) {
+              enzo::device_pool::memcpy_d2d(d_dst, d_recv_base + it.buf_off,
+                                            it.elems * sizeof(Real));
+            } else {
+              for (int f = 0; f < it.nbf; ++f) {
+                enzo::device_pool::memcpy_d2d(
+                    d_dst + static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride),
+                    d_recv_base + it.buf_off +
+                        static_cast<std::size_t>(f) * static_cast<std::size_t>(it.stride),
+                    static_cast<std::size_t>(it.gsize) * sizeof(Real));
+              }
+            }
+            it.g->MarkDeviceDirty(enzo::target::FieldGroupIndex::kBaryons);
+            it.g->SetProcessorNumber(saved_old_p);
+            for (int t = 0; t < MAX_COMPUTE_TIMERS; ++t) {
+              it.g->SetCost(h_recv_costs[idx * kCostPerGrid + 2 * t], t);
+              it.g->SetEstimatedCost(h_recv_costs[idx * kCostPerGrid + 2 * t + 1], t);
+            }
+          }
+          xfer.finish_send();
+          moved_fields_via_gpu_ipc = true;
         }
       }
     }
+#endif
 
-    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    if (!moved_fields_via_gpu_ipc) {
+      /* Post receives */
 
-    for (i = 0; i < NumberOfGrids; i++)
-      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
-        GridHierarchyPointer[i]->GridData->CommunicationMoveGrid1(NewProcessorNumber[i]);
+      CommunicationReceiveIndex = 0;
+      if (RandomForcing) {  //AK
+        for (i = 0; i < NumberOfGrids; i++) {
+          if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+            GridHierarchyPointer[i]->GridData->AppendForcingToBaryonFields();
+            appended_forcing[static_cast<std::size_t>(i)] = 1;
+          }
+        }
       }
 
-    /* Send grids */
+      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-    CommunicationDirection = COMMUNICATION_SEND;
+      for (i = 0; i < NumberOfGrids; i++)
+        if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+          GridHierarchyPointer[i]->GridData->CommunicationMoveGrid1(NewProcessorNumber[i]);
+        }
 
-    for (i = 0; i < NumberOfGrids; i++)
-      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
-        GridHierarchyPointer[i]->GridData->CommunicationMoveGrid1(NewProcessorNumber[i]);
-      }
+      /* Send grids */
 
-    /* Receive grids */
+      CommunicationDirection = COMMUNICATION_SEND;
 
-    if (CommunicationReceiveHandler() == FAIL)
-      ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
-    CommunicationBufferPurge();
+      for (i = 0; i < NumberOfGrids; i++)
+        if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+          GridHierarchyPointer[i]->GridData->CommunicationMoveGrid1(NewProcessorNumber[i]);
+        }
+
+      /* Receive grids */
+
+      if (CommunicationReceiveHandler() == FAIL)
+        ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+      CommunicationBufferPurge();
+    }
 
     if (debug) {
       tt1 = ReturnWallTime();
