@@ -538,9 +538,9 @@ bool mg_cache_alive() noexcept {
 }
 
 std::size_t query_mg_cache_vram_budget_bytes() noexcept {
-  if (const std::size_t override_bytes = GraphTuningConfig::graph_cache_max_bytes_override();
-      override_bytes > 0u) {
-    return override_bytes;
+  if (const auto override_bytes = GraphTuningConfig::graph_cache_max_bytes_override();
+      override_bytes.has_value()) {
+    return *override_bytes;
   }
   return enzo::device_pool::vram_cache_budget_bytes(0.08, std::size_t(4096) * 1024u * 1024u,
                                                     std::size_t(2048) * 1024u * 1024u);

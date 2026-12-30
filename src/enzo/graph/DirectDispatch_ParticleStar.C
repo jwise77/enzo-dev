@@ -360,7 +360,7 @@ bool try_launch_part_acc_gather_direct(
     enzo::graph::AsyncStagingRing<4>::mark_busy(slot);
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     enzo::graph::AsyncStagingRing<4>::mark_busy(slot);
     return false;
   }
@@ -389,7 +389,7 @@ bool try_launch_part_zero_gmfp_direct([[maybe_unused]] const enzo::part_dev::Zer
                                  total_tiles)) {
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kPartZeroDirect);
@@ -431,7 +431,7 @@ bool try_launch_part_dep_rank_direct(
           pb_i32, np_i32, gf_i32, ns_i32, del_i32)) {
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kPartDepDirect);
@@ -521,7 +521,7 @@ bool try_launch_star_gather_states_direct(
     be->sync();
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, true)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/true)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kStarGthDirect);

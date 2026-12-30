@@ -140,28 +140,16 @@ void record_stat(DirectStatId id) noexcept;
 void register_internal_cleanup(void (*fn)() noexcept);
 
 // Stream-ordered async H2D copy when `d_dst` and `h_src` are distinct non-null buffers
-// (delegates to `stage_h2d_if_needed` on discrete GPUs and preserves distinct-buffer
-// stream-ordered copies under USM).
+// (delegates to `stage_h2d_if_needed`, which preserves distinct-buffer copies under USM).
 inline bool stage_h2d(enzo::graph::GpuGraphBackend *be, void *d_dst, const void *h_src,
                       std::size_t bytes) noexcept {
-  if (bytes == 0u || d_dst == nullptr || h_src == nullptr || d_dst == h_src) {
-    return true;
-  }
-  if (enzo::target::unified_memory_compiled()) {
-    return (be != nullptr) && be->memcpy_h2d_async(d_dst, h_src, bytes);
-  }
   return enzo::graph::stage_h2d_if_needed(be, d_dst, h_src, bytes);
 }
 
-// Stream-ordered async D2H copy when `h_dst` and `d_src` are distinct non-null buffers.
+// Stream-ordered async D2H copy when `h_dst` and `d_src` are distinct non-null buffers
+// (delegates to `stage_d2h_if_needed`, which preserves distinct-buffer copies under USM).
 inline bool stage_d2h(enzo::graph::GpuGraphBackend *be, void *h_dst, const void *d_src,
                       std::size_t bytes) noexcept {
-  if (bytes == 0u || h_dst == nullptr || d_src == nullptr || h_dst == d_src) {
-    return true;
-  }
-  if (enzo::target::unified_memory_compiled()) {
-    return (be != nullptr) && be->memcpy_d2h_async(h_dst, d_src, bytes);
-  }
   return enzo::graph::stage_d2h_if_needed(be, h_dst, d_src, bytes);
 }
 

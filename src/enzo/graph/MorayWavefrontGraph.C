@@ -190,11 +190,8 @@ bool MorayWavefrontGraph::upload_async([[maybe_unused]] void *d_dst,
   if (!async_pipeline_enabled() || d_dst == nullptr || h_src == nullptr) {
     return false;
   }
-  if (d_dst == h_src || enzo::target::unified_memory_compiled()) {
-    return true;
-  }
   GpuGraphBackend *be = (backend_ != nullptr) ? backend_ : active_backend();
-  return (be != nullptr && be->is_available()) && be->memcpy_h2d_async(d_dst, h_src, bytes);
+  return (be != nullptr && be->is_available()) && stage_h2d_if_needed(be, d_dst, h_src, bytes);
 #endif
 }
 

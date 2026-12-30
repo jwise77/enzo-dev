@@ -82,7 +82,7 @@ bool try_launch_pdf_overlap_direct([[maybe_unused]] const enzo::pdf::GravOverlap
                                  total_tiles)) {
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kPdfDirect);
@@ -109,7 +109,7 @@ bool try_launch_pdf_baryon_dep_direct([[maybe_unused]] const enzo::pdf::BaryDepD
                                  total_tiles)) {
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kPdfDirect);
@@ -136,7 +136,7 @@ bool try_launch_pdf_comov_sub_direct([[maybe_unused]] const enzo::pdf::ComovSubD
                                  total_tiles, avg_dens)) {
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kPdfDirect);

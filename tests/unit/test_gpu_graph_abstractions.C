@@ -100,6 +100,11 @@ class MockGraphBackend final : public enzo::graph::GpuGraphBackend {
   std::size_t last_launch_nargs = 0;
   int node_calls = 0;
   std::size_t last_node_deps = 0;
+  int h2d_calls = 0;
+  int d2h_calls = 0;
+  std::size_t last_h2d_bytes = 0;
+  std::size_t last_d2h_bytes = 0;
+  int sync_calls = 0;
 
   enzo::graph::BackendKind kind() const noexcept override {
     return enzo::graph::BackendKind::kCuda;
@@ -231,6 +236,24 @@ class MockGraphBackend final : public enzo::graph::GpuGraphBackend {
   }
   void destroy_exec(enzo::graph::GraphExecHandle) noexcept override {}
 
+  bool memcpy_h2d_async(void *d_dst, const void *h_src, std::size_t bytes) override {
+    ++h2d_calls;
+    last_h2d_bytes = bytes;
+    if (d_dst != nullptr && h_src != nullptr && bytes > 0u) {
+      std::memcpy(d_dst, h_src, bytes);
+    }
+    return true;
+  }
+
+  bool memcpy_d2h_async(void *h_dst, const void *d_src, std::size_t bytes) override {
+    ++d2h_calls;
+    last_d2h_bytes = bytes;
+    if (h_dst != nullptr && d_src != nullptr && bytes > 0u) {
+      std::memcpy(h_dst, d_src, bytes);
+    }
+    return true;
+  }
+
   bool launch_kernel(enzo::graph::KernelHandle, enzo::graph::Dim3, enzo::graph::Dim3, std::uint32_t,
                      const enzo::graph::KernelArg *, std::size_t num_args) override {
     ++launch_calls;
@@ -239,7 +262,10 @@ class MockGraphBackend final : public enzo::graph::GpuGraphBackend {
   }
 
   bool launch(enzo::graph::GraphExecHandle) override { return true; }
-  bool sync() override { return true; }
+  bool sync() override {
+    ++sync_calls;
+    return true;
+  }
 
   void *cond_tag = nullptr;
 };
@@ -264,8 +290,8 @@ void test_graph_launch_helpers() {
       {"cond_only", &k_cond, false, true},
   };
   BlobModuleLoader loader;
-  CHECK(loader.load(&mock, primary_blob, sizeof(primary_blob), binds, cond_blob,
-                    sizeof(cond_blob)));
+  CHECK(
+      loader.load(&mock, primary_blob, sizeof(primary_blob), binds, cond_blob, sizeof(cond_blob)));
   CHECK(loader.is_loaded());
   CHECK(static_cast<bool>(k_a) && static_cast<bool>(k_b) && static_cast<bool>(k_cond));
   CHECK(mock.modules_loaded == 2);
@@ -305,6 +331,34 @@ void test_graph_launch_helpers() {
   CHECK(!k_a && !k_b && !k_cond);
   CHECK(mock.kernels_destroyed == mock.kernels_created);
   CHECK(mock.modules_unloaded == mock.modules_loaded);
+
+  // Regression check (C1): distinct-buffer H2D/D2H staging must ALWAYS invoke driver copies
+  // (never elided even under USM), while aliased buffers and zero-byte copies short-circuit.
+  std::uint32_t h_src_buf[4] = {0x11223344u, 0x55667788u, 0x99AABBCCu, 0xDDEEFF00u};
+  std::uint32_t d_buf[4] = {0u, 0u, 0u, 0u};
+  std::uint32_t h_dst_buf[4] = {0u, 0u, 0u, 0u};
+  CHECK(stage_h2d_if_needed(&mock, d_buf, h_src_buf, 0u) && mock.h2d_calls == 0);
+  CHECK(stage_h2d_if_needed(&mock, h_src_buf, h_src_buf, sizeof(h_src_buf)) && mock.h2d_calls == 0);
+  CHECK(stage_h2d_if_needed(&mock, d_buf, h_src_buf, sizeof(h_src_buf)));
+  CHECK(mock.h2d_calls == 1 && mock.last_h2d_bytes == sizeof(h_src_buf));
+  CHECK(std::memcmp(d_buf, h_src_buf, sizeof(h_src_buf)) == 0);
+  CHECK(!stage_h2d_if_needed(nullptr, d_buf, h_src_buf, sizeof(h_src_buf)));
+
+  CHECK(stage_d2h_if_needed(&mock, h_dst_buf, d_buf, 0u) && mock.d2h_calls == 0);
+  CHECK(stage_d2h_if_needed(&mock, d_buf, d_buf, sizeof(d_buf)) && mock.d2h_calls == 0);
+  CHECK(stage_d2h_if_needed(&mock, h_dst_buf, d_buf, sizeof(d_buf)));
+  CHECK(mock.d2h_calls == 1 && mock.last_d2h_bytes == sizeof(d_buf));
+  CHECK(std::memcmp(h_dst_buf, h_src_buf, sizeof(h_src_buf)) == 0);
+  CHECK(!stage_d2h_if_needed(nullptr, h_dst_buf, d_buf, sizeof(d_buf)));
+
+  // Regression check (I4): finish_direct_launch(be, force_sync) honors force_sync=true and
+  // defaults force_sync=false cleanly.
+  const int prev_syncs = mock.sync_calls;
+  CHECK(!finish_direct_launch(nullptr));
+  CHECK(finish_direct_launch(&mock, /*force_sync=*/true));
+  CHECK(mock.sync_calls == prev_syncs + 1);
+  CHECK(finish_direct_launch(&mock));
+  CHECK(mock.sync_calls == prev_syncs + (async_pipeline_enabled() ? 1 : 2));
 
   // Rollback on missing required symbol.
   mock.fail_primary_symbol = true;
@@ -357,6 +411,37 @@ void test_graph_cache_utils() {
   CHECK(parse_env_bool("ENZO_TEST_UNSET_BOOL_XYZ", true) == true);
   CHECK(parse_env_bool("ENZO_TEST_UNSET_BOOL_XYZ", false) == false);
 
+  // Regression check (I3): ENZO_GRAPH_CACHE_MAX_MB distinguishes unset/<0 (dynamic) from 0 (0B).
+  unsetenv("ENZO_TEST_GRAPH_CACHE_MAX_MB");
+  CHECK(
+      !GraphTuningConfig::parse_graph_cache_max_bytes("ENZO_TEST_GRAPH_CACHE_MAX_MB").has_value());
+  setenv("ENZO_TEST_GRAPH_CACHE_MAX_MB", "-1", 1);
+  CHECK(
+      !GraphTuningConfig::parse_graph_cache_max_bytes("ENZO_TEST_GRAPH_CACHE_MAX_MB").has_value());
+  setenv("ENZO_TEST_GRAPH_CACHE_MAX_MB", "0", 1);
+  const auto zero_cap =
+      GraphTuningConfig::parse_graph_cache_max_bytes("ENZO_TEST_GRAPH_CACHE_MAX_MB");
+  CHECK(zero_cap.has_value() && *zero_cap == std::size_t(0));
+  setenv("ENZO_TEST_GRAPH_CACHE_MAX_MB", "16", 1);
+  const auto cap_16mb =
+      GraphTuningConfig::parse_graph_cache_max_bytes("ENZO_TEST_GRAPH_CACHE_MAX_MB");
+  CHECK(cap_16mb.has_value() && *cap_16mb == std::size_t(16) * 1024u * 1024u);
+  unsetenv("ENZO_TEST_GRAPH_CACHE_MAX_MB");
+
+  // Also verify GraphTuningConfig::graph_cache_max_bytes_override() with ENZO_GRAPH_CACHE_MAX_MB=0
+  // feeds budget_bytes == 0u into evict_lru_for_vram_budget and evicts all cached entries.
+  const char *prev_cache_max_env = std::getenv("ENZO_GRAPH_CACHE_MAX_MB");
+  const std::string saved_cache_max_env = (prev_cache_max_env != nullptr) ? prev_cache_max_env : "";
+  const bool had_cache_max_env = (prev_cache_max_env != nullptr);
+  setenv("ENZO_GRAPH_CACHE_MAX_MB", "0", 1);
+  const auto live_zero_cap = GraphTuningConfig::graph_cache_max_bytes_override();
+  if (had_cache_max_env) {
+    setenv("ENZO_GRAPH_CACHE_MAX_MB", saved_cache_max_env.c_str(), 1);
+  } else {
+    unsetenv("ENZO_GRAPH_CACHE_MAX_MB");
+  }
+  CHECK(live_zero_cap.has_value() && *live_zero_cap == std::size_t(0));
+
   // LRU eviction & level invalidation.
   int destroyed = 0;
   std::vector<DummyCacheEntry> entries = {
@@ -375,6 +460,14 @@ void test_graph_cache_utils() {
       [](DummyCacheEntry &e) { ++(*e.destroyed_count); });
   CHECK(lvl_evicted == 1 && destroyed == 2 && entries.size() == 1 && entries[0].level == 1);
 
+  // Zero-byte budget (ENZO_GRAPH_CACHE_MAX_MB=0) must evict all remaining entries.
+  evict_lru_for_vram_budget(
+      entries, 64, live_zero_cap.value_or(std::size_t(1)),
+      [](const DummyCacheEntry &e) { return e.bytes; },
+      [](const DummyCacheEntry &e) { return e.last_use; },
+      [](DummyCacheEntry &e) { ++(*e.destroyed_count); });
+  CHECK(destroyed == 3 && entries.empty());
+
   // AsyncStagingRing<4> slot acquisition, 128B alignment, growth, and release.
   {
     AsyncStagingRing<4> ring;
@@ -384,6 +477,18 @@ void test_graph_cache_utils() {
     auto *s1 = ring.acquire(8192);
     CHECK(s1 != nullptr && s1 != s0 && s1->cap >= 8192);
     ring.release_all();
+  }
+
+  // Regression check (I2): AsyncStagingRing geometric 2x capacity growth (4096 -> 4224 => 8192).
+  {
+    AsyncStagingRing<1> grow_ring;
+    auto *g0 = grow_ring.acquire(100);
+    CHECK(g0 != nullptr && g0->cap == std::size_t(4096));
+    auto *g1 = grow_ring.acquire(4224);
+    CHECK(g1 == g0 && g1->cap == std::size_t(8192));
+    auto *g2 = grow_ring.acquire(8320);
+    CHECK(g2 == g0 && g2->cap == std::size_t(16384));
+    grow_ring.release_all();
   }
 
   // LevelEpochSlotCache hit, epoch invalidation, and clear_from_level.
@@ -447,7 +552,9 @@ void test_host_free_physics_math() {
 
 int g_mock_sync_calls = 0;
 
-void mock_sync_if_dirty() noexcept { ++g_mock_sync_calls; }
+void mock_sync_if_dirty() noexcept {
+  ++g_mock_sync_calls;
+}
 
 void test_device_stream_ops_hook() {
   const auto saved = enzo::device_pool::device_stream_ops();
@@ -518,8 +625,7 @@ void test_device_intrinsics_host_and_gpu() {
     // For i in [0, 1024), 128 blocks of 8: bucket 0 hits at mod8={0,4} -> 256,
     // bucket 1 hits at mod8={1} -> 128, bucket 2 hits at mod8={2} -> 128,
     // bucket 3 hits at mod8={3} -> 128.
-    CHECK(h_buckets[0] == 256 && h_buckets[1] == 128 && h_buckets[2] == 128 &&
-          h_buckets[3] == 128);
+    CHECK(h_buckets[0] == 256 && h_buckets[1] == 128 && h_buckets[2] == 128 && h_buckets[3] == 128);
 
     // 1024-thread team FP64 + FP32 pair reduction using strictly 64-element scratch arrays!
 #pragma omp target teams num_teams(1) thread_limit(1024) device(dev) \

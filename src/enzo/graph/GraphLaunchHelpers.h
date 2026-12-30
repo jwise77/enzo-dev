@@ -343,34 +343,35 @@ class BlobModuleLoader {
 // ---------------------------------------------------------------------------
 
 // Stream-ordered helper for optional async H2D staging upload before a direct launch.
-// Returns true when no copy is needed (bytes == 0, USM, or aliased pointers) or when
-// `be->memcpy_h2d_async` succeeds.
+// Returns true when no copy is needed (bytes == 0, null, or aliased pointers `d_dst == h_src`)
+// or when `be->memcpy_h2d_async` succeeds. Distinct-buffer copies are preserved under USM.
 inline bool stage_h2d_if_needed(GpuGraphBackend *be, void *d_dst, const void *h_src,
                                 std::size_t bytes) noexcept {
-  if (bytes == 0u || d_dst == nullptr || h_src == nullptr || d_dst == h_src ||
-      enzo::target::unified_memory_compiled()) {
+  if (bytes == 0u || d_dst == nullptr || h_src == nullptr || d_dst == h_src) {
     return true;
   }
   return (be != nullptr) && be->memcpy_h2d_async(d_dst, h_src, bytes);
 }
 
 // Stream-ordered helper for optional async D2H staging download after a direct launch.
+// Returns true when no copy is needed (bytes == 0, null, or aliased pointers `h_dst == d_src`)
+// or when `be->memcpy_d2h_async` succeeds. Distinct-buffer copies are preserved under USM.
 inline bool stage_d2h_if_needed(GpuGraphBackend *be, void *h_dst, const void *d_src,
                                 std::size_t bytes) noexcept {
-  if (bytes == 0u || h_dst == nullptr || d_src == nullptr || h_dst == d_src ||
-      enzo::target::unified_memory_compiled()) {
+  if (bytes == 0u || h_dst == nullptr || d_src == nullptr ||
+      static_cast<const void *>(h_dst) == d_src) {
     return true;
   }
   return (be != nullptr) && be->memcpy_d2h_async(h_dst, d_src, bytes);
 }
 
-// Synchronizes `be` when `do_sync` is true or async pipelining is disabled; otherwise
+// Synchronizes `be` when `force_sync` is true or async pipelining is disabled; otherwise
 // leaves work queued on the FIFO driver stream (already marked dirty by `launch_kernel`).
-inline bool finish_direct_launch(GpuGraphBackend *be, bool do_sync) noexcept {
+inline bool finish_direct_launch(GpuGraphBackend *be, bool force_sync = false) noexcept {
   if (be == nullptr) {
     return false;
   }
-  if (!do_sync && async_pipeline_enabled()) {
+  if (!force_sync && async_pipeline_enabled()) {
     return true;
   }
   return be->sync();

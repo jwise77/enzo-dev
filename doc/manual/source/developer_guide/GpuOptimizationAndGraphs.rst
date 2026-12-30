@@ -210,7 +210,7 @@ Declare ``try_launch_my_kernel_direct(...)`` in
      if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
          !launch_typed(be, kern, Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
                        Dim3{256u, 1u, 1u}, 0u, d_descs, d_toffs, n_items, total_tiles, scale) ||
-         !finish_direct_launch(be, do_sync)) {
+         (do_sync && !finish_direct_launch(be, /*force_sync=*/false))) {
        (void)be->sync();
        return false;
      }
@@ -231,7 +231,8 @@ dispatch with automatic OpenMP fallback:
        pack,
        [&](void *d_base, const void *h_base, std::size_t bytes) {
          return enzo::sbc::runtime::try_launch_my_kernel_direct(
-             d_base, h_base, bytes, d_descs, d_toffs, n_items, total_tiles, scale, false);
+             d_base, h_base, bytes, d_descs, d_toffs, n_items, total_tiles, scale,
+             /*do_sync=*/true);
        },
        [&]() {
          enzo::batch::for_each_tile_offsets_batch<256>(
@@ -398,7 +399,8 @@ All command-graph and host-free runtime knobs are documented and read via
      - Deferred-sync async FIFO stream pipelining for direct launches and graphs.
    * - ``ENZO_GRAPH_CACHE_MAX_MB``
      - dynamic
-     - Optional explicit MiB ceiling for PPM/MG graph cache VRAM (``0`` = VRAM-scaled).
+     - Optional explicit MiB ceiling for PPM/MG graph cache VRAM (unset/``<0`` = VRAM-scaled,
+       ``0`` = 0 MiB budget).
    * - ``ENZO_GRAPH_PPM_MIN_USES``
      - ``6``
      - Minimum topology hits before compiling a per-topology PPM graph.

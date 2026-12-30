@@ -207,7 +207,7 @@ bool try_launch_grav_pot_grad_direct([[maybe_unused]] const enzo::accel::GravPot
                                  a_scale)) {
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kGravPotDirect);
@@ -234,7 +234,7 @@ bool try_launch_grav_rad_pres_direct([[maybe_unused]] const enzo::accel::GravRad
                                  rt_tiles)) {
     return false;
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, false)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kGravRpDirect);

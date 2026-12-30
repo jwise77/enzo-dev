@@ -1762,7 +1762,7 @@ bool try_dispatch_rate_cool_batch_direct(
     if (warp_substeps_dst != nullptr) {
       const std::size_t wb = chunk_n * sizeof(std::uint32_t);
       if (!enzo::graph::stage_d2h_if_needed(be, meta_pack.host_ptr(sl_wsub), d_wsub, wb) ||
-          !enzo::graph::finish_direct_launch(be, /*do_sync=*/true)) {
+          !enzo::graph::finish_direct_launch(be, /*force_sync=*/true)) {
         return false;
       }
       const void *src = enzo::target::unified_memory_compiled()
@@ -1771,7 +1771,7 @@ bool try_dispatch_rate_cool_batch_direct(
       std::memcpy(warp_substeps_dst, src, wb);
       return true;
     }
-    return enzo::graph::finish_direct_launch(be, /*do_sync=*/false);
+    return enzo::graph::finish_direct_launch(be, /*force_sync=*/false);
   }
 
   std::int32_t n_stiff = 0;
@@ -1779,9 +1779,6 @@ bool try_dispatch_rate_cool_batch_direct(
       !be->sync()) {
     be->sync();
     return false;
-  }
-  if (enzo::target::unified_memory_compiled()) {
-    n_stiff = *d_stiff_cnt;
   }
 
   if (n_stiff > 0) {
@@ -1802,7 +1799,7 @@ bool try_dispatch_rate_cool_batch_direct(
       return false;
     }
     if ((!enzo::target::unified_memory_compiled() || n_stiff > 0) &&
-        !enzo::graph::finish_direct_launch(be, /*do_sync=*/true)) {
+        !enzo::graph::finish_direct_launch(be, /*force_sync=*/true)) {
       return false;
     }
     const void *src = enzo::target::unified_memory_compiled()
@@ -1810,7 +1807,7 @@ bool try_dispatch_rate_cool_batch_direct(
                           : static_cast<const void *>(meta_pack.host_ptr(sl_wsub));
     std::memcpy(warp_substeps_dst, src, wb);
   } else if (n_stiff > 0) {
-    return enzo::graph::finish_direct_launch(be, /*do_sync=*/false);
+    return enzo::graph::finish_direct_launch(be, /*force_sync=*/false);
   }
   return true;
 }

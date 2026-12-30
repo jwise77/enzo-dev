@@ -723,7 +723,7 @@ bool try_launch_rebin_stage_a_and_sort_direct(
       return false;
     }
   }
-  if (do_sync && !enzo::graph::finish_direct_launch(be, true)) {
+  if (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/true)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kRebinSortDirect);

@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -83,14 +84,23 @@ inline bool parse_env_bool(const char *name, bool default_val) noexcept {
 // Centralized accessors for GPU command-graph and host-free runtime tuning env vars.
 // Each getter caches its first read so hot paths pay zero `getenv()` overhead.
 struct GraphTuningConfig {
+  // Parses an explicit MiB override env var for cached PPM/MG graph scratch.
+  // Returns std::nullopt when unset or < 0 (dynamic VRAM-proportional budget),
+  // while honoring 0 as an explicit 0-byte cache cap.
+  static std::optional<std::size_t> parse_graph_cache_max_bytes(const char *env_name) noexcept {
+    const std::int64_t mb = parse_env_i64(env_name, -1);
+    if (mb < 0) {
+      return std::nullopt;
+    }
+    return static_cast<std::size_t>(mb) * std::size_t(1024) * std::size_t(1024);
+  }
+
   // Optional user byte ceiling for cached PPM/MG graph scratch (`ENZO_GRAPH_CACHE_MAX_MB`).
-  // Returns 0 when unset, signaling callers to use dynamic VRAM-proportional budgets.
-  static std::size_t graph_cache_max_bytes_override() noexcept {
-    static const std::size_t bytes = []() -> std::size_t {
-      const std::int64_t mb = parse_env_i64("ENZO_GRAPH_CACHE_MAX_MB", 0);
-      return (mb > 0) ? (static_cast<std::size_t>(mb) * std::size_t(1024) * std::size_t(1024))
-                      : std::size_t(0);
-    }();
+  // Returns std::nullopt when unset or < 0 so callers apply their dynamic VRAM fraction,
+  // while honoring `ENZO_GRAPH_CACHE_MAX_MB=0` as an explicit 0-byte cache cap.
+  static std::optional<std::size_t> graph_cache_max_bytes_override() noexcept {
+    static const std::optional<std::size_t> bytes =
+        parse_graph_cache_max_bytes("ENZO_GRAPH_CACHE_MAX_MB");
     return bytes;
   }
 
@@ -256,13 +266,14 @@ class AsyncStagingRing {
     const bool need_discrete_dev =
         enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
     if (s.cap < aligned || (need_discrete_dev && s.d_buf == nullptr)) {
+      const std::size_t prev_cap = s.cap;
       if (s.busy_epoch != 0u) {
         wait_if_host_epoch_busy(s.busy_epoch);
         s.busy_epoch = 0u;
       }
       release_slot(s);
       const std::size_t new_cap =
-          enzo::staging::align128(std::max(aligned, std::max(s.cap * 2u, std::size_t(4096))));
+          enzo::staging::align128(std::max(aligned, std::max(prev_cap * 2u, std::size_t(4096))));
       s.h_buf = static_cast<std::uint8_t *>(enzo::device_pool::alloc_host_slab(new_cap));
       if (s.h_buf != nullptr && need_discrete_dev) {
         enzo::device_pool::pin_host_slab(s.h_buf);
