@@ -262,12 +262,13 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         pstore_rt_init ? (pstore_rt.level_layout_epoch(lvl) + 1u) : 0u;
     const std::uint64_t head_inst =
         (head->GridData != nullptr) ? head->GridData->GetGridInstanceID() : 0u;
-    const bool witness_ok =
-        (lvl_store_ep > 0u && lc.valid && lc.witness_grid != nullptr &&
-         lc.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
-         lc.witness_grid->GetGridInstanceID() == lc.witness_inst);
-    if (witness_ok && lc.topo_ep == topo_ep && lc.lvl_store_ep == lvl_store_ep &&
-        lc.head == head && lc.head_grid == head->GridData && lc.head_inst == head_inst) {
+    const bool epochs_ok =
+        (lvl_store_ep > 0u && lc.valid && lc.topo_ep == topo_ep &&
+         lc.lvl_store_ep == lvl_store_ep && lc.head == head && lc.head_grid == head->GridData &&
+         lc.head_inst == head_inst);
+    if (epochs_ok && lc.witness_grid != nullptr &&
+        lc.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+        lc.witness_grid->GetGridInstanceID() == lc.witness_inst) {
       nGrids[lvl] = static_cast<int>(lc.entries.size());
       Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
       continue;
