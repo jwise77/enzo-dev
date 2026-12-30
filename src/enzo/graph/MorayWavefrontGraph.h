@@ -202,6 +202,14 @@ class MorayWavefrontGraph {
                         std::int32_t *h_hist_pinned);
   bool try_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off, PhotonSoAConstView src_v,
                       std::int32_t count, bool do_sync = true);
+  // Direct NVLink GPU IPC unpack: splits incoming compacted PhotonSoA directly in VRAM into
+  // active (`cur_v[cur_off..]`) and paused (`pau_v[pau_off..]`, decoding GridFlatID) queues,
+  // returning out_cnts[5] = {n_act, n_pau, non_hi, non_ion, any_need_grid}.
+  bool try_unpack_ipc_rays(PhotonSoAConstView src_v, std::int32_t count, PhotonSoAView cur_v,
+                           std::int32_t cur_off, PhotonSoAView pau_v, std::int32_t pau_off,
+                           const void *d_grid_ctx, std::uint8_t *d_need_grid,
+                           std::int32_t total_grids, std::int32_t hi_type,
+                           std::int32_t heii_type, std::int32_t out_cnts[5]);
   bool try_zero_rt_vec16(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                          const enzo::rt::detail::RTZeroGridJob *d_jobs, const std::int32_t *d_toffs,
                          std::int32_t n_jobs, std::int32_t total_tiles, bool do_sync = true);
@@ -251,6 +259,7 @@ class MorayWavefrontGraph {
   KernelHandle k_hash_accum_paused_ind_{};
   KernelHandle k_compact_merged_ind_state_{};
   KernelHandle k_copy_slots_{};
+  KernelHandle k_unpack_ipc_rays_{};
   KernelHandle k_rt_zero_vec16_{};
   KernelHandle k_rt_finalize_slim_{};
   KernelHandle k_lw_octree_walk_{};
@@ -261,6 +270,8 @@ class MorayWavefrontGraph {
   MorayGraphKey key_{};
 
   std::optional<enzo::staging::StagingPack> pack_opt_;
+  std::optional<enzo::staging::StagingPack> ipc_unpack_pack_;
+  enzo::staging::Slice<std::int32_t> sl_ipc_cnts_{};
   enzo::staging::Slice<DeviceMorayState> sl_state_{};
   enzo::staging::Slice<DeviceMorayBindings> sl_bind_{};
   enzo::staging::Slice<DeviceMorayViews> sl_views_{};

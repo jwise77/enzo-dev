@@ -423,6 +423,51 @@ ENZO_GRAPH_GLOBAL void enzo_moray_copy_slots(PhotonSoAView dst_v, std::int32_t d
   }
 }
 
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_unpack_ipc_rays(
+    PhotonSoAConstView src_v, std::int32_t count, PhotonSoAView cur_v, std::int32_t cur_off,
+    PhotonSoAView pau_v, std::int32_t pau_off,
+    ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx,
+    ENZO_GRAPH_PTR(std::uint8_t) d_need_grid, std::int32_t total_grids, std::int32_t hi_type,
+    std::int32_t heii_type, ENZO_GRAPH_PTR(std::int32_t) d_out_cnts) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (i >= count) {
+    return;
+  }
+  const std::int32_t raw_fid = src_v.GridFlatID[i];
+  if (raw_fid >= 0) {
+    if (raw_fid < total_grids) {
+      const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_out_cnts[0], 1);
+      enzo_rt::copy_photon_slot(cur_v, static_cast<std::size_t>(cur_off + pos), src_v,
+                                static_cast<std::size_t>(i));
+      const std::int32_t rtype = src_v.Type[i];
+      if (rtype != hi_type) {
+        d_out_cnts[2] = 1;
+      }
+      if (rtype < hi_type || rtype > heii_type) {
+        d_out_cnts[3] = 1;
+      }
+      if (d_grid_ctx != nullptr && d_need_grid != nullptr) {
+        const enzo_rt::RTDeviceGridCtx &ctx = d_grid_ctx[raw_fid];
+        if (ctx.is_local != 0 && ctx.valid != 0 &&
+            (ctx.d_baryon_slab == nullptr ||
+             ctx.all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy)) {
+          d_need_grid[raw_fid] = 1;
+          d_out_cnts[4] = 1;
+        }
+      }
+    }
+  } else {
+    const std::int32_t dfid = -1 - raw_fid;
+    if (dfid >= 0 && dfid < total_grids) {
+      const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_out_cnts[1], 1);
+      const std::size_t dst_idx = static_cast<std::size_t>(pau_off + pos);
+      enzo_rt::copy_photon_slot(pau_v, dst_idx, src_v, static_cast<std::size_t>(i));
+      pau_v.GridFlatID[dst_idx] = dfid;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // In-graph device-indirect SuperSource frontier merge kernels (grid-stride,
 // reading live counts, parity, and pointers from DeviceMorayState/Bindings/Views).

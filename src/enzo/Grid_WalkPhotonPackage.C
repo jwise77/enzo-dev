@@ -60,6 +60,7 @@
 #include "EnzoTarget.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/MorayWavefrontGraph.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
@@ -3442,6 +3443,42 @@ struct MorayTransportPhaseAccess {
     // touching device_pool at process exit, matching SubgridMarkerDeviceCache).
     struct PersistentMorayQueues {
       enzo_rt::DevicePhotonQueue cur_q, nxt_q, remote_q, finished_q, paused_q;
+      void *ipc_send_buf = nullptr;
+      std::size_t ipc_send_cap = 0;
+      void *ipc_recv_buf = nullptr;
+      std::size_t ipc_recv_cap = 0;
+      void *ensure_ipc_send(std::size_t bytes) {
+        if (bytes == 0) {
+          return ipc_send_buf;
+        }
+        if (ipc_send_buf == nullptr || ipc_send_cap < bytes) {
+          if (ipc_send_buf != nullptr) {
+            enzo::device_pool::free_device_slab(ipc_send_buf, ipc_send_cap);
+          }
+          const std::size_t alloc_b =
+              std::max<std::size_t>(enzo::staging::align128(bytes),
+                                    std::max<std::size_t>(ipc_send_cap * 2u, 4u * 1024u * 1024u));
+          ipc_send_buf = enzo::device_pool::alloc_device_slab(alloc_b);
+          ipc_send_cap = alloc_b;
+        }
+        return ipc_send_buf;
+      }
+      void *ensure_ipc_recv(std::size_t bytes) {
+        if (bytes == 0) {
+          return ipc_recv_buf;
+        }
+        if (ipc_recv_buf == nullptr || ipc_recv_cap < bytes) {
+          if (ipc_recv_buf != nullptr) {
+            enzo::device_pool::free_device_slab(ipc_recv_buf, ipc_recv_cap);
+          }
+          const std::size_t alloc_b =
+              std::max<std::size_t>(enzo::staging::align128(bytes),
+                                    std::max<std::size_t>(ipc_recv_cap * 2u, 4u * 1024u * 1024u));
+          ipc_recv_buf = enzo::device_pool::alloc_device_slab(alloc_b);
+          ipc_recv_cap = alloc_b;
+        }
+        return ipc_recv_buf;
+      }
       ~PersistentMorayQueues() = default;
     };
     static PersistentMorayQueues s_moray_q;
@@ -3498,7 +3535,22 @@ struct MorayTransportPhaseAccess {
 
     // Step 2: Main MPI-hop + in-VRAM source-clustering loop on GPU.
 #ifdef USE_MPI
-    const bool use_async_rt_gpu = (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
+    bool use_gpu_ipc_rt = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (NumberOfProcessors == 2 && RadiativeTransferAdaptiveTimestep != FALSE &&
+        enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+        enzo::graph::graphs_enabled() && kMaxRaysPerLaunch >= 4000000u &&
+        enzo::mpi::env_flag_enabled("ENZO_RT_GPU_IPC", true)) {
+      auto &gipc_rt = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+      const int peer_r = 1 - MyProcessorNumber;
+      int loc_ok = (gipc_rt.ensure_initialized() && gipc_rt.is_intra_node_peer(peer_r)) ? 1 : 0;
+      int all_ok = 0;
+      MPI_Allreduce(&loc_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+      use_gpu_ipc_rt = (all_ok != 0);
+    }
+#endif
+    const bool use_async_rt_gpu =
+        !use_gpu_ipc_rt && (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
     std::unique_ptr<enzo::mpi::PhotonAsyncSession> rt_gpu_session;
     if (use_async_rt_gpu) {
       rt_gpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
@@ -3506,9 +3558,12 @@ struct MorayTransportPhaseAccess {
     auto unpack_gpu_async_pkt = [&](const GroupPhotonList &gp) {
       UnpackAsyncRemotePacket(step, gp);
     };
+#else
+    const bool use_gpu_ipc_rt = false;
 #endif
     // Outer MPI-hop loop: append incoming rays to VRAM queue or sort host queue.
     for (;;) {
+      std::int32_t ipc_rem_cnt = 0;
       std::size_t n_active = 0;
       if (d_cur_has_vram_rays) {
         if (!g_queue_a.empty()) {
@@ -3807,17 +3862,33 @@ struct MorayTransportPhaseAccess {
                   (accum_fin_cap > 0 && static_cast<std::size_t>(accum_fin_cnt) + n_active >
                                             static_cast<std::size_t>(accum_fin_cap));
               if (rem_full || fin_full) {
-                if (aux_dirty) {
-                  flush_accumulated_outputs();
-                } else if (!will_try_graph) {
-                  reset_aux_counters();
-                }
-                const std::size_t need_aux = std::min<std::size_t>(
-                    kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
-                ensure_aux_capacities(will_try_graph ? std::max(need_aux, pau_need) : need_aux,
-                                      accum_rem_cap, accum_fin_cap, accum_pau_cap);
-                if (will_try_graph) {
-                  ctrl_pack_counters_stale = true;
+                if (use_gpu_ipc_rt && rem_full && !fin_full) {
+#if defined(ENZO_GPU_GRAPHS)
+                  enzo::graph::sync_active_backend_if_dirty();
+#endif
+                  const std::size_t grow_cap =
+                      std::max<std::size_t>(static_cast<std::size_t>(accum_rem_cnt) + n_active,
+                                            std::max<std::size_t>(d_remote_q.capacity * 2u, 262144u));
+                  d_remote_q.grow_and_repack_full_capacity(grow_cap,
+                                                           static_cast<std::size_t>(accum_rem_cnt));
+                  accum_rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
+                  accum_pau_cap = ensure_paused_vram_capacity(pau_need);
+                  if (will_try_graph) {
+                    ctrl_pack_counters_stale = true;
+                  }
+                } else {
+                  if (aux_dirty) {
+                    flush_accumulated_outputs();
+                  } else if (!will_try_graph) {
+                    reset_aux_counters();
+                  }
+                  const std::size_t need_aux = std::min<std::size_t>(
+                      kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
+                  ensure_aux_capacities(will_try_graph ? std::max(need_aux, pau_need) : need_aux,
+                                        accum_rem_cap, accum_fin_cap, accum_pau_cap);
+                  if (will_try_graph) {
+                    ctrl_pack_counters_stale = true;
+                  }
                 }
               } else {
                 accum_pau_cap = ensure_paused_vram_capacity(pau_need);
@@ -4006,7 +4077,8 @@ struct MorayTransportPhaseAccess {
             // and the natural wavefront frontier (n_active == 0) already merges all ready
             // SuperSource nodes in one coalesced VRAM pass, so only trigger an eager flush as
             // a 2M-ray VRAM safety valve (eliminates ~4.7k hist probes & ~6k tiny merges/cyc).
-            const bool eager_due = (gpu_paused_cnt >= last_eager_paused + 2097152);
+            const bool eager_due =
+                (!use_gpu_ipc_rt && gpu_paused_cnt >= last_eager_paused + 2097152);
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
                 ss_count > 0 && eager_due) {
               last_eager_paused = gpu_paused_cnt;
@@ -4115,17 +4187,131 @@ struct MorayTransportPhaseAccess {
           }
         }
         if (any_err == 0) {
-          flush_accumulated_outputs();
+          if (use_gpu_ipc_rt) {
+            ipc_rem_cnt = accum_rem_cnt;
+            accum_rem_cnt = 0;
+            aux_dirty = false;
+          } else {
+            flush_accumulated_outputs();
+          }
         }
       }
 
       // Precombine outgoing paused packets before entering async or blocking MPI exchange.
-      if (RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
+      if (!use_gpu_ipc_rt && RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
         enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
       }
 
 #ifdef USE_MPI
-      if (use_async_rt_gpu) {
+      if (use_gpu_ipc_rt) {
+#if defined(ENZO_GPU_GRAPHS)
+        if (!outgoing_remote.empty()) {
+          ENZO_FAIL("ExecuteMorayGpuWavefrontTransport: unexpected host outgoing_remote in GPU IPC mode.\n");
+        }
+        g_queue_a.clear();
+        const int peer_r = 1 - MyProcessorNumber;
+        std::int32_t send_meta[2] = {ipc_rem_cnt, any_err};
+        std::int32_t recv_meta[2] = {0, 0};
+        MPI_Sendrecv(send_meta, 2, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+                     recv_meta, 2, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+                     MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        const std::int32_t peer_rem_cnt = recv_meta[0];
+        if (recv_meta[1] != 0 && any_err == 0) {
+          any_err = recv_meta[1];
+        }
+        if (any_err != 0) {
+          break;
+        }
+        if (ipc_rem_cnt > 0 || peer_rem_cnt > 0) {
+          auto &mgraph = enzo::graph::global_moray_wavefront_graph();
+          auto *gbe = enzo::graph::active_backend();
+          const enzo_rt::DevicePhotonQueue::FieldLayout send_l =
+              (ipc_rem_cnt > 0) ? enzo_rt::DevicePhotonQueue::ComputeLayout(
+                                      static_cast<std::size_t>(ipc_rem_cnt))
+                                : enzo_rt::DevicePhotonQueue::FieldLayout{};
+          const enzo_rt::DevicePhotonQueue::FieldLayout recv_l =
+              (peer_rem_cnt > 0) ? enzo_rt::DevicePhotonQueue::ComputeLayout(
+                                       static_cast<std::size_t>(peer_rem_cnt))
+                                 : enzo_rt::DevicePhotonQueue::FieldLayout{};
+          void *d_send_buf = (send_l.total_bytes > 0) ? s_moray_q.ensure_ipc_send(send_l.total_bytes)
+                                                      : nullptr;
+          void *d_recv_buf = (recv_l.total_bytes > 0) ? s_moray_q.ensure_ipc_recv(recv_l.total_bytes)
+                                                      : nullptr;
+          if (ipc_rem_cnt > 0) {
+            const PhotonSoAView dst_v =
+                enzo_rt::DevicePhotonQueue::BindView(d_send_buf, send_l);
+            if (!mgraph.try_copy_slots(dst_v, 0, enzo_rt::make_const_view(d_remote_q.d_view),
+                                       ipc_rem_cnt, /*do_sync=*/false)) {
+              ENZO_FAIL("Moray GPU IPC: try_copy_slots failed for outgoing remote rays.\n");
+            }
+          }
+          if (gbe != nullptr) {
+            (void)gbe->sync();
+          }
+          std::vector<enzo::mpi::GpuIpcPeerSpan> send_spans;
+          std::vector<enzo::mpi::GpuIpcPeerSpan> recv_spans;
+          if (send_l.total_bytes > 0) {
+            send_spans.push_back({peer_r, 0u, send_l.total_bytes});
+          }
+          if (recv_l.total_bytes > 0) {
+            recv_spans.push_back({peer_r, 0u, recv_l.total_bytes});
+          }
+          auto &gipc_rt = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+          gipc_rt.exchange_device_spans_bulk(send_spans, d_send_buf, recv_spans, d_recv_buf, 1u);
+
+          if (peer_rem_cnt > 0) {
+            const std::size_t need_cur =
+                std::max<std::size_t>(4u * static_cast<std::size_t>(peer_rem_cnt), 1024u);
+            d_cur_q.ensure_capacity(need_cur);
+            d_cur_q.rebind_full_capacity();
+            if (RadiativeTransferSourceClustering) {
+              const std::size_t need_pau =
+                  static_cast<std::size_t>(gpu_paused_cnt) +
+                  std::max<std::size_t>(static_cast<std::size_t>(peer_rem_cnt), 1024u);
+              if (d_paused_q.capacity < need_pau ||
+                  (gpu_paused_cnt > 0 && !d_paused_q.is_full_capacity_layout())) {
+                if (gpu_paused_cnt > 0) {
+                  d_paused_q.grow_and_repack_full_capacity(
+                      std::max<std::size_t>(need_pau, d_paused_q.capacity * 2u),
+                      static_cast<std::size_t>(gpu_paused_cnt));
+                } else {
+                  d_paused_q.ensure_capacity(need_pau);
+                  d_paused_q.rebind_full_capacity();
+                }
+              } else {
+                d_paused_q.rebind_full_capacity();
+              }
+            }
+            const PhotonSoAConstView src_v =
+                enzo_rt::make_const_view(enzo_rt::DevicePhotonQueue::BindView(d_recv_buf, recv_l));
+            std::int32_t out_cnts[5] = {0, 0, 0, 0, 0};
+            if (!mgraph.try_unpack_ipc_rays(src_v, peer_rem_cnt, d_cur_q.d_view, 0,
+                                            d_paused_q.d_view, gpu_paused_cnt, d_grid_ctx,
+                                            d_need_grid, total_grids, iHI, iHeII, out_cnts)) {
+              ENZO_FAIL("Moray GPU IPC: try_unpack_ipc_rays failed.\n");
+            }
+            if (out_cnts[2] != 0) {
+              hi_only_step = false;
+            }
+            if (out_cnts[3] != 0) {
+              ionizing_only_step = false;
+            }
+            gpu_paused_cnt += out_cnts[1];
+            if (out_cnts[0] > 0) {
+              d_cur_has_vram_rays = true;
+              vram_cur_count = static_cast<std::size_t>(out_cnts[0]);
+            }
+            if (out_cnts[4] != 0) {
+              if (!service_needed_grids()) {
+                any_err = 9;
+                break;
+              }
+            }
+          }
+          continue;
+        }
+#endif
+      } else if (use_async_rt_gpu) {
         g_queue_a.clear();
         const bool active_drained = drain_async_rt_active_rays(
             *rt_gpu_session, outgoing_remote, any_err, unpack_gpu_async_pkt,
