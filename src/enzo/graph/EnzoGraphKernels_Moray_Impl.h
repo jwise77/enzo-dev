@@ -634,7 +634,7 @@ ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
   }
 }
 
-ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_MORAY_LAUNCH_BOUNDS(256, 6)
 ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
     ENZO_GRAPH_CPTR(enzo::rt::detail::RTFinalizeSlimDesc) d_descs,
     ENZO_GRAPH_CPTR(std::int32_t) d_toffs, ENZO_GRAPH_PTR(enzo::Real) d_hi_max,
@@ -671,15 +671,19 @@ ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
 #endif
   std::int32_t cur_base = d_toffs[lo];
   std::int32_t next_base = (lo + 1 < n_grids) ? d_toffs[lo + 1] : total_tiles;
+  enzo::rt::detail::RTFinalizeSlimDesc cur_d = d_descs[lo];
   const std::int32_t t_end = (tile0 + 4 < total_tiles) ? (tile0 + 4) : total_tiles;
   for (std::int32_t tile = tile0; tile < t_end; ++tile) {
-    while (tile >= next_base && lo + 1 < n_grids) {
-      ++lo;
-      cur_base = next_base;
-      next_base = (lo + 1 < n_grids) ? d_toffs[lo + 1] : total_tiles;
+    if (tile >= next_base && lo + 1 < n_grids) {
+      do {
+        ++lo;
+        cur_base = next_base;
+        next_base = (lo + 1 < n_grids) ? d_toffs[lo + 1] : total_tiles;
+      } while (tile >= next_base && lo + 1 < n_grids);
+      cur_d = d_descs[lo];
     }
     const std::int32_t rem = (tile - cur_base) * 256 + lid;
-    enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+    enzo::rt::detail::rt_finalize_slim_item_desc(cur_d, d_hi_max, lo, rem);
   }
 }
 
@@ -714,7 +718,7 @@ ENZO_GRAPH_GLOBAL void enzo_lw_octree_walk(
                                             theta_sq);
 }
 
-ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_MORAY_LAUNCH_BOUNDS(64, 16)
 ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
     ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids,
     ENZO_GRAPH_CPTR(std::int32_t) d_toffs_x4, ENZO_GRAPH_CPTR(std::uint8_t) d_ow,
@@ -722,7 +726,7 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
     ENZO_GRAPH_CPTR(std::int32_t) d_proxy_cnts, std::int32_t n_grids, std::int32_t total_tiles_x4,
     std::int32_t mpg_i32, float dil_r2_f, float dw0_f, float dw1_f, float dw2_f, std::uint8_t p0,
     std::uint8_t p1, std::uint8_t p2) {
-  constexpr std::int32_t kShChunk = 256;
+  constexpr std::int32_t kShChunk = 64;
   ENZO_LW_SHARED std::int32_t sh_gi;
   ENZO_LW_SHARED enzo::rt::lw_dev::LWGpuRelProxy sh_rps[kShChunk];
 
@@ -753,7 +757,7 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
   const std::int32_t nx4 = (gd.nx + 3) >> 2;
   const std::int32_t plane4 = nx4 * gd.ny;
   const std::int32_t np = plane4 * gd.nz;
-  const std::int32_t pidx = (tile - d_toffs_x4[grid_idx]) * 256 + lid;
+  const std::int32_t pidx = (tile - d_toffs_x4[grid_idx]) * 64 + lid;
   const bool active = (pidx < np);
 
   int ii0 = 0, jj = 0, kk = 0;
@@ -832,7 +836,9 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
                                                  acc0, acc1, acc2, acc3);
       }
     }
-    ENZO_LW_BARRIER();
+    if (base_k + kShChunk < cnt) {
+      ENZO_LW_BARRIER();
+    }
   }
 
   if (active) {

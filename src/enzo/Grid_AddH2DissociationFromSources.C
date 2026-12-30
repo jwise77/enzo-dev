@@ -874,7 +874,7 @@ using enzo::rt::lw_dev::min_periodic_dist_sq_pt_box_dev;
 inline std::int32_t lw_grid_tiles_x4(int nx, int ny, int nz) noexcept {
   const std::int64_t nx4 = static_cast<std::int64_t>((nx + 3) >> 2);
   const std::int64_t np = nx4 * static_cast<std::int64_t>(ny) * static_cast<std::int64_t>(nz);
-  return static_cast<std::int32_t>((np + 255) / 256);
+  return static_cast<std::int32_t>((np + 63) / 64);
 }
 
 struct LWHostJob {

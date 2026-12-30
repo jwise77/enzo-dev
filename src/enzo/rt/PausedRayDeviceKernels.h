@@ -398,14 +398,43 @@ ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double deno
   const enzo::Real kph_v = kphHI[index];
   const enzo::Real gam_v = gamma[index];
   if (kph_v != enzo::Real(0) || gam_v != enzo::Real(0)) {
-    const double denom_hi = d_factor * static_cast<double>(hi[index]);
-    const bool use_f = (sizeof(enzo::Real) == 4 && denom_hi >= 1.0e-30 && denom_hi <= 1.0e30);
-    const float inv_hi = use_f ? (1.0f / static_cast<float>(denom_hi)) : 0.0f;
-    if (kph_v != enzo::Real(0)) {
-      kphHI[index] = safe_rt_scale(kph_v, inv_hi, denom_hi, use_f);
-    }
-    if (gam_v != enzo::Real(0)) {
-      gamma[index] = safe_rt_scale(gam_v, inv_hi, denom_hi, use_f);
+    if constexpr (sizeof(enzo::Real) == 4) {
+      const float denom_f = static_cast<float>(d_factor) * static_cast<float>(hi[index]);
+      if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
+        const float inv_hi = 1.0f / denom_f;
+        if (kph_v != enzo::Real(0)) {
+          float q = static_cast<float>(kph_v) * inv_hi;
+          if (q > 1.0e35f)
+            q = 1.0e35f;
+          else if (q < -1.0e35f)
+            q = -1.0e35f;
+          kphHI[index] = static_cast<enzo::Real>(q);
+        }
+        if (gam_v != enzo::Real(0)) {
+          float q = static_cast<float>(gam_v) * inv_hi;
+          if (q > 1.0e35f)
+            q = 1.0e35f;
+          else if (q < -1.0e35f)
+            q = -1.0e35f;
+          gamma[index] = static_cast<enzo::Real>(q);
+        }
+      } else {
+        const double denom_hi = d_factor * static_cast<double>(hi[index]);
+        if (kph_v != enzo::Real(0)) {
+          kphHI[index] = safe_rt_div(kph_v, denom_hi);
+        }
+        if (gam_v != enzo::Real(0)) {
+          gamma[index] = safe_rt_div(gam_v, denom_hi);
+        }
+      }
+    } else {
+      const double denom_hi = d_factor * static_cast<double>(hi[index]);
+      if (kph_v != enzo::Real(0)) {
+        kphHI[index] = safe_rt_div(kph_v, denom_hi);
+      }
+      if (gam_v != enzo::Real(0)) {
+        gamma[index] = safe_rt_div(gam_v, denom_hi);
+      }
     }
   }
 
@@ -470,11 +499,9 @@ ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double deno
   }
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item(const RTFinalizeSlimDesc *d_descs,
-                                                                 enzo::Real *d_hi_max,
-                                                                 std::int32_t lo,
-                                                                 std::int32_t rem) noexcept {
-  const RTFinalizeSlimDesc &d = d_descs[lo];
+[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item_desc(
+    const RTFinalizeSlimDesc &d, enzo::Real *d_hi_max, std::int32_t lo,
+    std::int32_t rem) noexcept {
   if (rem >= d.nact) {
     return;
   }
@@ -508,6 +535,13 @@ ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double deno
   if (d_hi_max != nullptr && static_cast<std::int32_t>(index) == d.max_kph_idx) {
     d_hi_max[lo] = hi_ptr[index];
   }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item(const RTFinalizeSlimDesc *d_descs,
+                                                                 enzo::Real *d_hi_max,
+                                                                 std::int32_t lo,
+                                                                 std::int32_t rem) noexcept {
+  rt_finalize_slim_item_desc(d_descs[lo], d_hi_max, lo, rem);
 }
 
 ENZO_END_DECLARE_TARGET
