@@ -197,12 +197,11 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int burst = (cfg.burst_hops > 0) ? cfg.burst_hops : 16;
   const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
   const int default_blocks =
-      (cfg.mode == MorayKernelMode::kIonizingGeneral)
-          ? (2 * num_sms)
-          : ((cfg.mode == MorayKernelMode::kIonizingSra ||
-              cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
-                 ? (8 * num_sms)
-                 : (4 * num_sms));
+      (cfg.mode == MorayKernelMode::kIonizingGeneral ||
+       cfg.mode == MorayKernelMode::kIonizingSra ||
+       cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
+          ? (8 * num_sms)
+          : (4 * num_sms);
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   const bool use_in_graph_merge =
       cfg.in_graph_merge && backend_->supports_conditional_nodes() &&
@@ -260,7 +259,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     hop_blk = 64u;
   } else if (cfg.mode == MorayKernelMode::kIonizingGeneral) {
     k_hop = k_hop_ion_gen_;
-    hop_blk = 128u;
+    hop_blk = 64u;
   }
 
   const KernelArg hop_args[] = {

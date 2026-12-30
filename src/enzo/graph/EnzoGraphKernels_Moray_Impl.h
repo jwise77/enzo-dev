@@ -251,7 +251,8 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
 }
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — General (multi-rank / non-adaptive).
-ENZO_MORAY_LAUNCH_BOUNDS(128, 2)
+// Match Hopper's 64-thread x 8-block/SM L1/HBM sweet spot used by SingleRankAdaptive.
+ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,

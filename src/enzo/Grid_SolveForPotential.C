@@ -849,10 +849,11 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
 
     int ret = SUCCESS;
 #if defined(ENZO_GPU_GRAPHS)
-    // When GPU graphs are active, drive each outer Schwarz iteration through the cached
-    // single-iter native CUDA Graph / persistent MG kernel instead of the uncached OpenMP
-    // offload callback path, syncing the graph stream before each peer face exchange.
-    if (between_iters_cb != nullptr && enzo::graph::graphs_enabled()) {
+    // When GPU graphs are active on small/medium levels (nb <= 512, e.g. L6+), drive each
+    // outer Schwarz iteration through the cached single-iter SharedMgSingleGraph instead of
+    // the uncached OpenMP offload callback path; larger levels (L1-L5) retain their single-launch
+    // active_ov-pruned persistent multi-iter path.
+    if (between_iters_cb != nullptr && enzo::graph::graphs_enabled() && nb <= 512) {
       for (int it = 0; it < NumIterations; ++it) {
         ret = MultigridSolverPersistentDevice(
             nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),

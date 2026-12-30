@@ -2347,6 +2347,9 @@ struct DevicePhotonQueue {
       ensure_capacity(count);
       rebind_full_capacity();
     } else if (capacity < dst_off + count || !is_full_capacity_layout()) {
+#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
       DevicePhotonQueue grown;
       const std::size_t target_cap = (capacity < dst_off + count)
                                          ? std::max<std::size_t>(dst_off + count, capacity * 2)
@@ -2367,6 +2370,35 @@ struct DevicePhotonQueue {
     }
     // Stage incoming slice in a packed H2D buffer and scatter into dst_v[dst_off..] on device.
     const FieldLayout pack_l = ComputeLayout(count);
+    if (host_backed_slab) {
+      PhotonSoAView dst_v = d_view;
+      for (std::size_t i = 0; i < count; ++i) {
+        src.load_slot(src_off + i).store(dst_v, dst_off + i);
+      }
+      size = dst_off + count;
+      return;
+    }
+#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
+    if (enzo::graph::graphs_enabled() && !enzo::target::unified_memory_compiled()) {
+      void *h_buf = ensure_pinned_host_stage(pack_l.total_bytes);
+      PhotonSoAView hv = BindView(h_buf, pack_l);
+      copy_soa_to_view(hv, src, src_off, count);
+      bool all_async = true;
+#define ENZO_MORAY_ASYNC_APPEND_FIELD(Type, Name)                                                 \
+  if (all_async) {                                                                                \
+    all_async = enzo::sbc::runtime::try_upload_staging_async(d_view.Name + dst_off, hv.Name,      \
+                                                             count * sizeof(Type));               \
+  }
+      ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_ASYNC_APPEND_FIELD)
+#undef ENZO_MORAY_ASYNC_APPEND_FIELD
+      if (all_async) {
+        h_stage_busy_epoch = enzo::graph::current_sync_epoch();
+        size = dst_off + count;
+        return;
+      }
+      enzo::sbc::runtime::sync_direct_stream();
+    }
+#endif
     enzo::device_pool::ScopedStagingBuffer stage(pack_l.total_bytes);
     PhotonSoAView hv = BindView(stage.host(), pack_l);
     copy_soa_to_view(hv, src, src_off, count);
@@ -2410,6 +2442,29 @@ struct DevicePhotonQueue {
       return;
     }
     const FieldLayout pack_l = ComputeLayout(count);
+#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
+    if (enzo::graph::graphs_enabled() && !host_backed_slab &&
+        !enzo::target::unified_memory_compiled()) {
+      auto *be = enzo::graph::active_backend();
+      if (be != nullptr && be->is_available()) {
+        void *h_buf = const_cast<DevicePhotonQueue *>(this)->ensure_pinned_host_stage(
+            pack_l.total_bytes);
+        const PhotonSoAView hv = BindView(h_buf, pack_l);
+        bool all_ok = true;
+#define ENZO_MORAY_ASYNC_D2H_FIELD(Type, Name)                                                    \
+  if (all_ok) {                                                                                   \
+    all_ok = be->memcpy_d2h_async(hv.Name, d_view.Name, count * sizeof(Type));                    \
+  }
+        ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_ASYNC_D2H_FIELD)
+#undef ENZO_MORAY_ASYNC_D2H_FIELD
+        if (all_ok && be->sync()) {
+          copy_view_to_soa(dst, hv, count);
+          return;
+        }
+        be->sync();
+      }
+    }
+#endif
     enzo::device_pool::ScopedStagingBuffer stage(pack_l.total_bytes);
     const PhotonSoAView dv_src = d_view;
     const PhotonSoAView dv_dst = BindView(stage.device(), pack_l);

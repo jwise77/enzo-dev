@@ -3458,6 +3458,7 @@ struct MorayTransportPhaseAccess {
     // `gpu_recv_paused_host` and upload directly onto the tail of `d_paused_q`.
     std::int32_t gpu_paused_cnt = 0;
     std::int32_t gpu_paused_regridded = 0;
+    std::int32_t last_eager_paused = 0;
     bool d_cur_has_vram_rays = false;
     std::size_t vram_cur_count = 0;
     bool hi_only_step = (RadiativeTransferHydrogenOnly == TRUE);
@@ -3766,7 +3767,9 @@ struct MorayTransportPhaseAccess {
         };
 
         // Ensure next-hop/aux VRAM queues have headroom before each local wavefront launch.
-        std::int32_t last_eager_paused = 0;
+        if (gpu_paused_cnt < last_eager_paused) {
+          last_eager_paused = gpu_paused_cnt;
+        }
         bool ctrl_pack_counters_stale = false;
         while (n_active > 0) {
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
@@ -4250,6 +4253,7 @@ struct MorayTransportPhaseAccess {
         global_merges = CommunicationMaxValue(local_merges);
       }
       if (global_merges > 0) {
+        last_eager_paused = gpu_paused_cnt;
 #ifdef USE_MPI
         if (use_async_rt_gpu) {
           rt_gpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
