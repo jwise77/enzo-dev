@@ -953,10 +953,12 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         tt0 = ReturnWallTime();
         {
           enzo_omp::ScopedProfile prof_rh_lb(enzo_omp::PROF_RH_LB, i + 1);
+          LevelHierarchyEntry *old_child_lvl =
+              (i + 2 < MAX_DEPTH_OF_HIERARCHY) ? TempLevelArray[i + 2] : NULL;
           if (enzo::lb::SolveTopologyLoadBalanceLevel(
                   LevelArray, TempLevelArray[i + 1], MetaData, SubgridHierarchyPointer, subgrids, i,
                   ChainingMesh, subgrid_classify_state, lb5_pre_place, lb5_target_procs,
-                  lb5_any_moved, &lb5_mem_cache) == FAIL) {
+                  lb5_any_moved, &lb5_mem_cache, old_child_lvl) == FAIL) {
             FastSiblingLocatorFinalize(&ChainingMesh);
             clear_lb5_pre_rebuild();
             return FAIL;

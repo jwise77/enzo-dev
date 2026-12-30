@@ -900,9 +900,7 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
 // Preconditions: collective across all MPI ranks (`MPI_Allreduce` guarantees 100% rank-identical
 // split decisions). Returns total bisections performed; may throw via ENZO_FAIL if re-binning
 // fails.
-namespace {
-
-inline std::int64_t gpu_consolidate_cell_threshold() noexcept {
+std::int64_t GpuConsolidateCellThreshold() noexcept {
   static const std::int64_t thresh = []() noexcept -> std::int64_t {
     if (const char *env = std::getenv("ENZO_LB5_GPU_CONSOLIDATE_CELLS");
         env != nullptr && env[0] != '\0') {
@@ -917,7 +915,10 @@ inline std::int64_t gpu_consolidate_cell_threshold() noexcept {
   return thresh;
 }
 
-}  // namespace
+bool GpuPullDeepParentsEnabled() noexcept {
+  static const bool enabled = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_PULL_DEEP_PARENTS", true);
+  return enabled;
+}
 
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
@@ -934,7 +935,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                                                           cfg.switches_per_group, false);
   const bool gpu_on = enzo::target::gpu_active();
   if (gpu_on && !enzo::target::unified_memory_compiled() && fine_level >= 2) {
-    const std::int64_t cons_thresh = gpu_consolidate_cell_threshold();
+    const std::int64_t cons_thresh = GpuConsolidateCellThreshold();
     if (cons_thresh > 0) {
       std::int64_t tot_act = 0;
       for (LevelHierarchyEntry *t = LevelArray[fine_level]; t != nullptr;
@@ -1615,7 +1616,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                   int parent_level, ChainingMeshStructure &chaining_mesh,
                                   const enzo::particles::SubgridClassifyState &classify_state,
                                   bool apply_pre_placement, std::vector<int> &out_proc,
-                                  bool &out_any_grid_moved, CoarseMemoryCache *mem_cache) {
+                                  bool &out_any_grid_moved, CoarseMemoryCache *mem_cache,
+                                  LevelHierarchyEntry *OldChildLevel) {
   const int fine_level = parent_level + 1;
   out_any_grid_moved = false;
   out_proc.resize(static_cast<std::size_t>(std::max<int>(0, num_subgrids)));
@@ -1639,7 +1641,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   // rebin fast paths, and skips O(all_coarse_grids) memory walks and MPI collectives because
   // parent processor numbers and active-cell counts are globally identical across ranks.
   if (gpu_on && !enzo::target::unified_memory_compiled() && fine_level >= 2) {
-    const std::int64_t cons_thresh = gpu_consolidate_cell_threshold();
+    const std::int64_t cons_thresh = GpuConsolidateCellThreshold();
     if (cons_thresh > 0) {
       std::int64_t total_active_cells = 0;
       double est_lvl_mem = 0.0;
@@ -2289,6 +2291,212 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                    static_cast<int>(sib_edges.size()), sib_msg_phases, topo,
                                    comm_model, base_rank_mem.data(), base_node_mem.data(), debt_ptr,
                                    expected_subcycles, cfg, solved_proc.data(), &telemetry);
+
+    // Selective parent-island co-location for GPU-consolidated deep child levels:
+    // if `OldChildLevel` (`fine_level + 1`) is consolidated onto a single owner rank
+    // (`child_tot_act < cons_thresh`), pull any `fine_level` subgrid overlapping those child
+    // boxes—together with its CSR sibling-overlap connected component so `fine_level` incurs
+    // zero new cross-rank sibling seams—onto that owner rank. This gives 100% parent co-location
+    // on `fine_level + 1`, eliminates all cross-rank `SBC_Parent` IPC on deep subcycles, and
+    // unlocks single-owner Host-Free W-cycles starting at `fine_level + 1`.
+    if (gpu_on && !enzo::target::unified_memory_compiled() && GpuPullDeepParentsEnabled() &&
+        OldChildLevel != nullptr && fine_level >= 1) {
+      const std::int64_t cons_thresh = GpuConsolidateCellThreshold();
+      if (cons_thresh > 0) {
+        struct ChildBox {
+          FLOAT le[MAX_DIMENSION];
+          FLOAT re[MAX_DIMENSION];
+        };
+        std::vector<ChildBox> child_boxes;
+        std::vector<std::int64_t> child_owner_w(static_cast<std::size_t>(topo.num_ranks), 0);
+        std::int64_t child_tot_act = 0;
+        for (LevelHierarchyEntry *ch = OldChildLevel; ch != nullptr; ch = ch->NextGridThisLevel) {
+          if (ch->GridData == nullptr) {
+            continue;
+          }
+          const std::int64_t act = static_cast<std::int64_t>(ch->GridData->GetActiveSize());
+          child_tot_act += act;
+          const int cp = ch->GridData->ReturnProcessorNumber();
+          if (cp >= 0 && cp < topo.num_ranks) {
+            child_owner_w[static_cast<std::size_t>(cp)] += act;
+          }
+          int r = rank_ndim;
+          int dims[MAX_DIMENSION] = {1, 1, 1};
+          ChildBox cb{};
+          ch->GridData->ReturnGridInfo(&r, dims, cb.le, cb.re);
+          child_boxes.push_back(cb);
+        }
+        if (child_tot_act > 0 && child_tot_act < cons_thresh && !child_boxes.empty()) {
+          int cons_owner = 0;
+          for (int p = 1; p < topo.num_ranks; ++p) {
+            if (child_owner_w[static_cast<std::size_t>(p)] >
+                child_owner_w[static_cast<std::size_t>(cons_owner)]) {
+              cons_owner = p;
+            }
+          }
+          std::vector<std::uint8_t> pull(static_cast<std::size_t>(num_subgrids), 0);
+          std::vector<int> bfs;
+          bfs.reserve(static_cast<std::size_t>(num_subgrids));
+          std::int64_t tot_fine_act = 0;
+          std::vector<std::int64_t> sg_act(static_cast<std::size_t>(num_subgrids), 0);
+          std::vector<std::array<FLOAT, MAX_DIMENSION>> sg_le(
+              static_cast<std::size_t>(num_subgrids));
+          std::vector<std::array<FLOAT, MAX_DIMENSION>> sg_re(
+              static_cast<std::size_t>(num_subgrids));
+          std::vector<std::array<double, MAX_DIMENSION>> sg_pad(
+              static_cast<std::size_t>(num_subgrids));
+          const int ng_grav_pad = 2 * (NumberOfGhostZones + GRAVITY_BUFFER_SIZE + 1);
+          for (int sg = 0; sg < num_subgrids; ++sg) {
+            grid *g = SubgridHierarchyPointer[sg]->GridData;
+            const std::int64_t act = static_cast<std::int64_t>(g->GetActiveSize());
+            sg_act[static_cast<std::size_t>(sg)] = act;
+            tot_fine_act += act;
+            int r = rank_ndim;
+            int dims[MAX_DIMENSION] = {1, 1, 1};
+            FLOAT le[MAX_DIMENSION] = {};
+            FLOAT re[MAX_DIMENSION] = {};
+            g->ReturnGridInfo(&r, dims, le, re);
+            for (int d = 0; d < MAX_DIMENSION; ++d) {
+              sg_le[static_cast<std::size_t>(sg)][static_cast<std::size_t>(d)] = le[d];
+              sg_re[static_cast<std::size_t>(sg)][static_cast<std::size_t>(d)] = re[d];
+              const int nact = std::max<int>(1, dims[d] - 2 * NumberOfGhostZones);
+              sg_pad[static_cast<std::size_t>(sg)][static_cast<std::size_t>(d)] =
+                  static_cast<double>(ng_grav_pad) *
+                  (static_cast<double>(re[d] - le[d]) / static_cast<double>(nact));
+            }
+            for (const ChildBox &cb : child_boxes) {
+              bool ov = true;
+              for (int d = 0; d < rank_ndim; ++d) {
+                if (re[d] <= cb.le[d] || cb.re[d] <= le[d]) {
+                  ov = false;
+                  break;
+                }
+              }
+              if (ov) {
+                pull[static_cast<std::size_t>(sg)] = 1;
+                bfs.push_back(sg);
+                break;
+              }
+            }
+          }
+          for (std::size_t qi = 0; qi < bfs.size(); ++qi) {
+            const int u = bfs[qi];
+            const GridBalanceItem &it = items[static_cast<std::size_t>(u)];
+            for (int ei = it.sib_edge_begin; ei < it.sib_edge_end; ++ei) {
+              const int v = sib_edges[static_cast<std::size_t>(ei)].neighbor_grid;
+              if (v >= 0 && v < num_subgrids && pull[static_cast<std::size_t>(v)] == 0) {
+                pull[static_cast<std::size_t>(v)] = 1;
+                bfs.push_back(v);
+              }
+            }
+            // Also close over two-sided gravity PotentialField overlap reach so `fine_level`
+            // keeps `global_xrank_overlaps == 0` (preserving single-graph Schwarz MG).
+            if (num_subgrids <= 4096) {
+              const auto &ule = sg_le[static_cast<std::size_t>(u)];
+              const auto &ure = sg_re[static_cast<std::size_t>(u)];
+              const auto &upad = sg_pad[static_cast<std::size_t>(u)];
+              for (int v = 0; v < num_subgrids; ++v) {
+                if (pull[static_cast<std::size_t>(v)] != 0) {
+                  continue;
+                }
+                const auto &vle = sg_le[static_cast<std::size_t>(v)];
+                const auto &vre = sg_re[static_cast<std::size_t>(v)];
+                bool ov = true;
+                for (int d = 0; d < rank_ndim; ++d) {
+                  const std::size_t du = static_cast<std::size_t>(d);
+                  if (static_cast<double>(ure[du]) + upad[du] <= static_cast<double>(vle[du]) ||
+                      static_cast<double>(vre[du]) + upad[du] <= static_cast<double>(ule[du])) {
+                    ov = false;
+                    break;
+                  }
+                }
+                if (ov) {
+                  pull[static_cast<std::size_t>(v)] = 1;
+                  bfs.push_back(v);
+                }
+              }
+            }
+          }
+          std::int64_t pulled_act = 0;
+          double pulled_mem = 0.0;
+          int pulled_cnt = 0;
+          for (int sg = 0; sg < num_subgrids; ++sg) {
+            if (pull[static_cast<std::size_t>(sg)] != 0 &&
+                solved_proc[static_cast<std::size_t>(sg)] != cons_owner) {
+              pulled_act += sg_act[static_cast<std::size_t>(sg)];
+              pulled_mem += items[static_cast<std::size_t>(sg)].mem_bytes;
+              ++pulled_cnt;
+            }
+          }
+          const double usable_vram =
+              (cons_owner >= 0 &&
+               static_cast<std::size_t>(cons_owner) < topo.per_rank_vram_usable_bytes.size())
+                  ? topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(cons_owner)]
+                  : 0.0;
+          const bool mem_ok =
+              (usable_vram <= 0.0) ||
+              (base_rank_mem[static_cast<std::size_t>(cons_owner)] + pulled_mem <= usable_vram);
+          if (pulled_cnt > 0 && tot_fine_act > 0 &&
+              static_cast<double>(pulled_act) <= 0.35 * static_cast<double>(tot_fine_act) &&
+              mem_ok) {
+            for (int sg = 0; sg < num_subgrids; ++sg) {
+              if (pull[static_cast<std::size_t>(sg)] != 0) {
+                solved_proc[static_cast<std::size_t>(sg)] = cons_owner;
+              }
+            }
+            // Refresh summary telemetry so LoadBalancingVerbosity reports exact post-pull state.
+            std::vector<double> rload(static_cast<std::size_t>(topo.num_ranks), 0.0);
+            std::vector<int> rcnt(static_cast<std::size_t>(topo.num_ranks), 0);
+            int moved = 0, same_r = 0, same_n = 0, same_nd = 0;
+            for (int sg = 0; sg < num_subgrids; ++sg) {
+              const GridBalanceItem &it = items[static_cast<std::size_t>(sg)];
+              const int p = solved_proc[static_cast<std::size_t>(sg)];
+              if (p >= 0 && p < topo.num_ranks) {
+                rload[static_cast<std::size_t>(p)] += it.work_sec;
+                ++rcnt[static_cast<std::size_t>(p)];
+              }
+              const int anchor = (it.old_proc >= 0)
+                                     ? it.old_proc
+                                     : ((it.parent_proc >= 0) ? it.parent_proc : it.current_proc);
+              if (p != anchor) {
+                ++moved;
+              }
+              if (it.parent_proc >= 0 && p >= 0 && p < topo.num_ranks &&
+                  it.parent_proc < topo.num_ranks) {
+                const int d = enzo::topo::RankPairTierDistance(topo, p, it.parent_proc);
+                if (d == 0) {
+                  ++same_r;
+                }
+                if (d <= 1) {
+                  ++same_n;
+                }
+                if (d <= 2) {
+                  ++same_nd;
+                }
+              }
+            }
+            int active_r = 0;
+            double max_l = 0.0, sum_l = 0.0;
+            for (int p = 0; p < topo.num_ranks; ++p) {
+              if (rcnt[static_cast<std::size_t>(p)] > 0) {
+                ++active_r;
+                max_l = std::max(max_l, rload[static_cast<std::size_t>(p)]);
+                sum_l += rload[static_cast<std::size_t>(p)];
+              }
+            }
+            const double mean_l = (active_r > 0) ? (sum_l / static_cast<double>(active_r)) : 0.0;
+            telemetry.active_target_ranks = active_r;
+            telemetry.max_rank_load_sec = max_l;
+            telemetry.mean_active_load_sec = mean_l;
+            telemetry.critical_path_imbalance = (mean_l > 0.0) ? (max_l / mean_l) : 1.0;
+            telemetry.grids_moved_vs_old_or_parent = moved;
+            telemetry.same_rank_parents = same_r;
+            telemetry.same_numa_parents = same_n;
+            telemetry.same_node_parents = same_nd;
+          }
+        }
+      }
+    }
     const double solve_ms = solve_timer.elapsed() * 1.0e3;
 
     // Record post-solve rebalance summary and per-grid placement telemetry on ROOT_PROCESSOR.

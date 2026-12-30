@@ -718,6 +718,176 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     assigned_proc[static_cast<std::size_t>(gid - 1)] = p;
   }
 
+  // Step 5b (LB=5 discrete GPU): Pre-consolidate small deep levels (`level >= l_cons`,
+  // active cells < GpuConsolidateCellThreshold()) onto their dominant owner rank and pull
+  // only the sibling-overlap connected islands of `l_cons - 1` parents that have children on
+  // `l_cons` so deep levels start at 100% parent co-location and unlock Host-Free W-cycles.
+  int deep_pull_level = -1;
+  int deep_pull_cnt = 0;
+  int deep_cons_level = -1;
+  int deep_cons_owner = -1;
+  if (LoadBalancing == 5 && NumberOfProcessors > 1 && enzo::target::gpu_active() &&
+      !enzo::target::unified_memory_compiled() && enzo::lb::GpuPullDeepParentsEnabled()) {
+    const std::int64_t cons_thresh = enzo::lb::GpuConsolidateCellThreshold();
+    if (cons_thresh > 0) {
+      std::array<std::int64_t, MAX_DEPTH_OF_HIERARCHY> lvl_act{};
+      for (int gid = 1; gid <= max_gid; ++gid) {
+        const std::size_t idx = static_cast<std::size_t>(gid);
+        if (!grids[idx].present) {
+          continue;
+        }
+        const int lv = level[idx];
+        if (lv >= 0 && lv < MAX_DEPTH_OF_HIERARCHY) {
+          std::int64_t act = 1;
+          for (int d = 0; d < 3; ++d) {
+            act *= static_cast<std::int64_t>(
+                std::max<int>(1, grids[idx].dims[d] - 2 * NumberOfGhostZones));
+          }
+          lvl_act[static_cast<std::size_t>(lv)] += act;
+        }
+      }
+      int l_cons = -1;
+      for (int lv = 2; lv < MAX_DEPTH_OF_HIERARCHY; ++lv) {
+        if (lvl_act[static_cast<std::size_t>(lv)] > 0 &&
+            lvl_act[static_cast<std::size_t>(lv)] < cons_thresh) {
+          l_cons = lv;
+          break;
+        }
+      }
+      if (l_cons >= 2) {
+        std::vector<std::int64_t> owner_w(static_cast<std::size_t>(NumberOfProcessors), 0);
+        for (int gid = 1; gid <= max_gid; ++gid) {
+          const std::size_t idx = static_cast<std::size_t>(gid);
+          if (!grids[idx].present || level[idx] != l_cons) {
+            continue;
+          }
+          std::int64_t act = 1;
+          for (int d = 0; d < 3; ++d) {
+            act *= static_cast<std::int64_t>(
+                std::max<int>(1, grids[idx].dims[d] - 2 * NumberOfGhostZones));
+          }
+          const int p = assigned_proc[static_cast<std::size_t>(gid - 1)];
+          if (p >= 0 && p < NumberOfProcessors) {
+            owner_w[static_cast<std::size_t>(p)] += act;
+          }
+        }
+        int cons_owner = 0;
+        for (int p = 1; p < NumberOfProcessors; ++p) {
+          if (owner_w[static_cast<std::size_t>(p)] >
+              owner_w[static_cast<std::size_t>(cons_owner)]) {
+            cons_owner = p;
+          }
+        }
+        deep_cons_level = l_cons;
+        deep_cons_owner = cons_owner;
+        for (int gid = 1; gid <= max_gid; ++gid) {
+          const std::size_t idx = static_cast<std::size_t>(gid);
+          if (grids[idx].present && level[idx] >= l_cons) {
+            const int old_p = assigned_proc[static_cast<std::size_t>(gid - 1)];
+            if (old_p != cons_owner) {
+              const double gm = estimate_grid_memory_bytes(grids[idx]);
+              rmem[static_cast<std::size_t>(old_p)] -= gm;
+              rmem[static_cast<std::size_t>(cons_owner)] += gm;
+              assigned_proc[static_cast<std::size_t>(gid - 1)] = cons_owner;
+            }
+          }
+        }
+        const int l_par = l_cons - 1;
+        std::vector<int> par_gids;
+        for (int gid = 1; gid <= max_gid; ++gid) {
+          const std::size_t idx = static_cast<std::size_t>(gid);
+          if (grids[idx].present && level[idx] == l_par) {
+            par_gids.push_back(gid);
+          }
+        }
+        const std::size_t npar = par_gids.size();
+        if (npar > 0 && npar <= 4096u) {
+          std::vector<std::uint8_t> pull(npar, 0);
+          std::vector<std::size_t> bfs;
+          for (std::size_t i = 0; i < npar; ++i) {
+            if (grids[static_cast<std::size_t>(par_gids[i])].first_child >= 1) {
+              pull[i] = 1;
+              bfs.push_back(i);
+            }
+          }
+          // Expand across full two-sided gravity PotentialField overlap reach so pulling a
+          // deep-parent island never introduces a cross-rank gravity boundary seam on `l_par`.
+          const int ng_pad = 2 * (NumberOfGhostZones + GRAVITY_BUFFER_SIZE + 1);
+          for (std::size_t qi = 0; qi < bfs.size(); ++qi) {
+            const RawGridMeta &ga = grids[static_cast<std::size_t>(par_gids[bfs[qi]])];
+            if (!ga.has_left || !ga.has_right) {
+              continue;
+            }
+            double pad[3] = {0.0, 0.0, 0.0};
+            for (int d = 0; d < 3; ++d) {
+              const int nact = std::max<int>(1, ga.dims[d] - 2 * NumberOfGhostZones);
+              pad[d] = static_cast<double>(ng_pad) *
+                       (static_cast<double>(ga.right_edge[d] - ga.left_edge[d]) /
+                        static_cast<double>(nact));
+            }
+            for (std::size_t j = 0; j < npar; ++j) {
+              if (pull[j] != 0) {
+                continue;
+              }
+              const RawGridMeta &gb = grids[static_cast<std::size_t>(par_gids[j])];
+              if (!gb.has_left || !gb.has_right) {
+                continue;
+              }
+              bool ov = true;
+              for (int d = 0; d < 3; ++d) {
+                if (static_cast<double>(ga.right_edge[d]) + pad[d] <=
+                        static_cast<double>(gb.left_edge[d]) ||
+                    static_cast<double>(gb.right_edge[d]) + pad[d] <=
+                        static_cast<double>(ga.left_edge[d])) {
+                  ov = false;
+                  break;
+                }
+              }
+              if (ov) {
+                pull[j] = 1;
+                bfs.push_back(j);
+              }
+            }
+          }
+          std::int64_t pulled_act = 0;
+          int moved_p = 0;
+          for (std::size_t i = 0; i < npar; ++i) {
+            const int gid = par_gids[i];
+            if (pull[i] != 0 && assigned_proc[static_cast<std::size_t>(gid - 1)] != cons_owner) {
+              std::int64_t act = 1;
+              for (int d = 0; d < 3; ++d) {
+                act *= static_cast<std::int64_t>(
+                    std::max<int>(1, grids[static_cast<std::size_t>(gid)].dims[d] -
+                                         2 * NumberOfGhostZones));
+              }
+              pulled_act += act;
+              ++moved_p;
+            }
+          }
+          if (moved_p > 0 && lvl_act[static_cast<std::size_t>(l_par)] > 0 &&
+              static_cast<double>(pulled_act) <=
+                  0.35 * static_cast<double>(lvl_act[static_cast<std::size_t>(l_par)])) {
+            deep_pull_level = l_par;
+            deep_pull_cnt = moved_p;
+            for (std::size_t i = 0; i < npar; ++i) {
+              if (pull[i] != 0) {
+                const int gid = par_gids[i];
+                const int old_p = assigned_proc[static_cast<std::size_t>(gid - 1)];
+                if (old_p != cons_owner) {
+                  const double gm =
+                      estimate_grid_memory_bytes(grids[static_cast<std::size_t>(gid)]);
+                  rmem[static_cast<std::size_t>(old_p)] -= gm;
+                  rmem[static_cast<std::size_t>(cons_owner)] += gm;
+                  assigned_proc[static_cast<std::size_t>(gid - 1)] = cons_owner;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   double min_rmem = rmem[0];
   double max_rmem = rmem[0];
   for (int p = 1; p < NumberOfProcessors; ++p) {
@@ -732,6 +902,12 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
       layout[0], layout[1], layout[2], n_present, NumberOfProcessors, min_rmem * inv_gib,
       max_rmem * inv_gib, best_imb[0], best_imb[1], best_imb[2], best_imb[3], best_imb[4],
       best_imb[5], best_cuts);
+  if (deep_cons_level >= 0) {
+    enzo::print(
+        "InitialLoadBalanceHierarchy(gpu-deep-pull): L{}+ -> P{}, pulled {} L{} parent-island "
+        "grids -> P{}.\n",
+        deep_cons_level, deep_cons_owner, deep_pull_cnt, deep_pull_level, deep_cons_owner);
+  }
   return true;
 }
 

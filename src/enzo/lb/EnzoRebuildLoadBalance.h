@@ -95,6 +95,13 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                                  enzo::particles::SubgridClassifyState &classify_state,
                                  CoarseMemoryCache *mem_cache = nullptr);
 
+// Active-cell threshold below which small deep AMR levels consolidate onto a single GPU.
+std::int64_t GpuConsolidateCellThreshold() noexcept;
+
+// Whether LB=5 selectively pulls parent-level sibling islands of a GPU-consolidated deep level
+// onto that consolidated owner rank (enabling 100% parent co-location and Host-Free W-cycles).
+bool GpuPullDeepParentsEnabled() noexcept;
+
 // Computes LoadBalancing = 5 processor assignment & inherited stiffness (eta, P) for
 // SubgridHierarchyPointer[0..num_subgrids-1] on `fine_level = parent_level + 1` using the
 // already-built `chaining_mesh` and `TempLevelArray[fine_level]`.
@@ -108,7 +115,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                   const enzo::particles::SubgridClassifyState &classify_state,
                                   bool apply_pre_placement, std::vector<int> &out_proc,
                                   bool &out_any_grid_moved,
-                                  CoarseMemoryCache *mem_cache = nullptr);
+                                  CoarseMemoryCache *mem_cache = nullptr,
+                                  LevelHierarchyEntry *OldChildLevel = nullptr);
 
 // Post-copy fallback migration (used when LoadBalancingPrePlaceRebuild == 0, MHD-CT, or
 // RandomForcing) transferring populated grids to `target_procs[0..num_subgrids-1]`.
