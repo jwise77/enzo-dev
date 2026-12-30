@@ -215,6 +215,59 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     // Run the four SubgridMarker passes; reuse CreateSiblingList's cached
     // CSR sibling table on full-level updates instead of building a throwaway ChainingMesh.
     const bool use_cached_siblings = (!UpdateReplicatedGridsOnly);
+
+    // Single-rank fused 4-pass fast path: every grid on level `i` writes exclusively to
+    // its own SubgridMarker while reading only immutable level-(i-1) parent markers and
+    // child/sibling bounding boxes. Fusing Passes 1-4 keeps each grid's SubgridMarker
+    // hot in L1/L2 cache instead of streaming ~2.4 GB through DRAM 4 separate times.
+    if (NumberOfProcessors == 1 && use_cached_siblings) {
+      std::vector<SiblingGridList> sib_arr(static_cast<std::size_t>(nlev));
+      CreateSiblingList(Grids[i], nlev, sib_arr.data(), /*StaticLevelZero=*/0, &MetaData, i);
+      if (i > 0) {
+        CommunicationDirection = COMMUNICATION_SEND;
+      }
+#ifdef _OPENMP
+      const int sm_chunk = (nlev >= 64) ? 16 : 1;
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(Subgrid, grid2)
+#endif
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        grid *const g = Grids[i][grid1]->GridData;
+        // 1. Self (+ allocate without wasted ghost zero-fill on i > 0 when non-self-wrapping).
+        if (i > 0 && !g->CanSelfWrapSubgridMarker()) {
+          g->PrepareSubgridMarkerSelf(/*zero_ghosts=*/false);
+        } else {
+          g->CheckForOverlap(g, MetaData.LeftFaceBoundaryCondition,
+                             MetaData.RightFaceBoundaryCondition,
+                             &grid::SetSubgridMarkerFromSibling);
+        }
+        // 2. Parent ghost zones (reads finished level i-1 markers).
+        if (i > 0) {
+          g->SetSubgridMarkerFromParent(Grids[i][grid1]->ParentGrid->GridData, i);
+        }
+        // 3. Child subgrids (active region).
+        Subgrid = Grids[i][grid1]->NextGridNextLevel;
+        while (Subgrid != NULL) {
+          g->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
+          Subgrid = Subgrid->NextGridThisLevel;
+        }
+        // 4. Sibling ghost zones.
+        const SiblingGridList &sl = sib_arr[static_cast<std::size_t>(grid1)];
+        for (grid2 = 0; grid2 < sl.NumberOfSiblings; grid2++) {
+          if (g != sl.GridList[grid2]) {
+            g->CheckForOverlap(sl.GridList[grid2], MetaData.LeftFaceBoundaryCondition,
+                               MetaData.RightFaceBoundaryCondition,
+                               &grid::SetSubgridMarkerFromSibling);
+          }
+        }
+      }
+      if (!ConsumeBorrowedSiblingList(sib_arr.data())) {
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          delete[] sib_arr[static_cast<std::size_t>(grid1)].GridList;
+        }
+      }
+      continue;
+    }
+
     if (!use_cached_siblings) {
       FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
       std::vector<grid *> lev_ptrs(static_cast<std::size_t>(nlev));
