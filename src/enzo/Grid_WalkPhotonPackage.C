@@ -4244,9 +4244,21 @@ struct MorayTransportPhaseAccess {
                         break;
                       }
                     } else if ((gres.bailout_mask & enzo::graph::kMorayBailoutRemoteFlush) != 0u) {
+                      static const std::int32_t ipc_backoff_cap = []() noexcept -> std::int32_t {
+                        const char *env = std::getenv("ENZO_RT_IPC_BACKOFF_CAP");
+                        if (env != nullptr && env[0] != '\0') {
+                          const long v = std::strtol(env, nullptr, 10);
+                          if (v >= 256 && v <= 10000000) {
+                            return static_cast<std::int32_t>(v);
+                          }
+                        }
+                        return 4096;
+                      }();
                       ipc_rem_flush_thresh =
                           accum_rem_cnt +
-                          std::max<std::int32_t>(ipc_early_flush_base * 4, accum_rem_cnt / 2);
+                          std::min<std::int32_t>(
+                              ipc_backoff_cap,
+                              std::max<std::int32_t>(ipc_early_flush_base * 4, accum_rem_cnt / 4));
                     }
                   }
 #endif

@@ -326,16 +326,16 @@ ENZO_MORAY_INLINE void DeviceAtomicAdd(enzo::Real *dst, enzo::Real val) noexcept
   if constexpr (sizeof(enzo::Real) == 4) {
     const float fv = static_cast<float>(val);
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
-    asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+    asm volatile("red.relaxed.gpu.global.add.f32 [%1], %2;" : "+m"(*dst) : "l"(dst), "f"(fv));
 #else
-    asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+    asm volatile("red.global.add.f32 [%1], %2;" : "+m"(*dst) : "l"(dst), "f"(fv));
 #endif
   } else {
     const double dv = static_cast<double>(val);
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
-    asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+    asm volatile("red.relaxed.gpu.global.add.f64 [%1], %2;" : "+m"(*dst) : "l"(dst), "d"(dv));
 #elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
-    asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+    asm volatile("red.global.add.f64 [%1], %2;" : "+m"(*dst) : "l"(dst), "d"(dv));
 #else
     atomicAdd(dst, val);
 #endif

@@ -1534,11 +1534,18 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           std::max(kDefaultMinHysteresisBenefitSec, measured_overlay_overhead_sec_ * 0.99);
     }
     if (!det_lb_early && plan_.hysteresis_gated_off) {
-      gated_off_cooldown_ = 16;
+      if (gpu_on && cur_exp_substeps <= 1 && gated_off_total_grids_ > 0 &&
+          std::abs(total_grids_ - gated_off_total_grids_) * 20 <= gated_off_total_grids_) {
+        gated_off_backoff_ = std::min(128, std::max(16, gated_off_backoff_ * 2));
+      } else {
+        gated_off_backoff_ = 16;
+      }
+      gated_off_cooldown_ = gated_off_backoff_;
       gated_off_total_grids_ = total_grids_;
       gated_off_expected_substeps_ = cur_exp_substeps;
     } else {
       gated_off_cooldown_ = 0;
+      gated_off_backoff_ = 16;
     }
     canonical_schema_cached_ = false;
     canonical_nbf_ = 0;
@@ -1546,6 +1553,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     return SUCCESS;
   }
   gated_off_cooldown_ = 0;
+  gated_off_backoff_ = 16;
 
   // Step 8: Activate the overlay, stage Tier-1 grids, and allocate Tier-2 replica buffers.
   active_ = true;

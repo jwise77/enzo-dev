@@ -425,6 +425,7 @@ class RTLoadBalanceOverlay {
   double measured_overlay_overhead_sec_ = 0.0;
   double last_setup_wall_sec_ = 0.0;
   int gated_off_cooldown_ = 0;
+  int gated_off_backoff_ = 16;
   int gated_off_total_grids_ = -1;
   int gated_off_expected_substeps_ = -1;
 };
