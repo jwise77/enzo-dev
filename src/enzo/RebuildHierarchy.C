@@ -37,6 +37,7 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoBoundaryTarget.h"
 #include "EnzoTarget.h"
+#include "graph/EvolveLevelHostFree.h"
 #include "graph/GpuGraphBackend.h"
 
 namespace enzo::stars {
@@ -494,6 +495,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   if (dbx)
     enzo::print(stderr, "Rebuild pos 3\n");
   ReportMemoryUsage("Rebuild pos 3");
+  bool had_old_finer = false;
+  bool preserved_base_slabs = false;
   if (MetaData->StaticHierarchy == FALSE) {
     //    if (debug) ReportMemoryUsage("Memory usage report: Rebuild 1");
 
@@ -526,6 +529,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     LevelHierarchyEntry *TempLevelArray[MAX_DEPTH_OF_HIERARCHY];
     for (i = level + 1; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+      if (LevelArray[i] != NULL) {
+        had_old_finer = true;
+      }
       TempLevelArray[i] = LevelArray[i];
       LevelArray[i] = NULL;
     }
@@ -577,11 +583,20 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       std::vector<grid *> cleanup_grids;
       cleanup_grids.reserve(256);
 
+      // Keep fine host-free-eligible base-level GPU slabs (OldBaryon, GMF, GMFP, OldAccel)
+      // resident across child rebuilds so per-level VRAM descriptor caches remain valid.
+      preserved_base_slabs =
+          (enzo::target::gpu_active() && enzo::graph::is_level_host_free_eligible(level));
       for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
         Temp = TempLevelArray[i];
         while (Temp != NULL) {
-          if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
-            cleanup_grids.push_back(Temp->GridData);
+          if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            if (i == level && preserved_base_slabs) {
+              Temp->GridData->ReleaseParticleAccelSlab();
+            } else {
+              cleanup_grids.push_back(Temp->GridData);
+            }
+          }
           if (i > level)
             delete Temp->GridHierarchyEntry;
           Temp = Temp->NextGridThisLevel;
@@ -1372,8 +1387,12 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
   /* update all SubgridMarkers */
 
+  const bool rebuilt_any_finer =
+      (MetaData->StaticHierarchy != FALSE) ||
+      (level < MaximumRefinementLevel && (had_old_finer || LevelArray[level + 1] != NULL));
+
 #ifdef TRANSFER
-  {
+  if (rebuilt_any_finer) {
     enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, level);
     MarkSubgridMarkerDirtyFromLevel(level);
   }
@@ -1398,8 +1417,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   if (G_TotalNumberOfStars > 0) {
     enzo::stars::InvalidateStarCache();
   }
-  InvalidateCachedSublingLists();
-  enzo::mpi::invalidate_level_neighborhood_plans(level + 1);
+  if (rebuilt_any_finer) {
+    InvalidateCachedSublingLists();
+    enzo::mpi::invalidate_level_neighborhood_plans(level + 1);
+  }
 #if defined(__GLIBC__) && defined(_OPENMP)
   if (level <= 1 && enzo_omp::max_threads() > 1) {
     static double last_trim_t = -1.0e30;
@@ -1419,13 +1440,22 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
        coarser levels <= `level`). */
     enzo::mpi::invalidate_level_neighborhood_plans(0);
   }
-  // Invalidate cached GPU command graphs for rebuilt finer levels >= level + 1
-  // (level itself retains identical grids; PPM subfaces are keyed/refreshed live
-  // and MG on `level` has zero dependence on finer grids).
-  enzo::graph::invalidate_graph_caches_from_level(level + 1);
-  enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
-  if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
-    enzo::device_pool::evict_registered_vram_caches_from_level(level + 1);
+  // Invalidate cached GPU command graphs and VRAM caches for rebuilt finer levels >= level + 1
+  // (when base-level slabs were preserved, `level` itself retains identical grids & VRAM ptrs).
+  if (rebuilt_any_finer) {
+    enzo::graph::invalidate_graph_caches_from_level(level + 1);
+    if (preserved_base_slabs) {
+      if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
+        enzo::device_pool::invalidate_level_epoch_caches(level + 1);
+      }
+    } else {
+      enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
+    }
+    if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
+      enzo::device_pool::evict_registered_vram_caches_from_level(level + 1);
+    }
+  } else if (!preserved_base_slabs) {
+    enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
   }
   ReportMemoryUsage("Rebuild pos 4");
   TIMER_STOP("RebuildHierarchy");

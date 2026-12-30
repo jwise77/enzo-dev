@@ -86,6 +86,7 @@ struct HostFreeEvalSummary {
   std::uint64_t leaf_rt_bailouts = 0;
   std::uint64_t leaf_star_bailouts = 0;
   std::uint64_t leaf_rej[12] = {};
+  std::uint64_t leaf_rej_lvl[kHfSummaryMaxDepth][12] = {};
   std::uint32_t star_rej_mask = 0u;
   std::uint32_t last_bailout_mask = 0u;
 };
@@ -133,6 +134,10 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
 
 // Tracks total executed host subcycles across all levels for `[OMP_GPU_GRAPH_HF]` reporting.
 void record_host_subcycle_executed(int level) noexcept;
+
+// Lock-free query indicating whether `level` is currently eligible for full-physics host-free
+// execution (used by RebuildHierarchy to keep fine-level GPU slabs resident across child rebuilds).
+bool is_level_host_free_eligible(int level) noexcept;
 
 // Releases the cached host-free subtree engine epoch & GPU workspaces.
 void invalidate_host_free_subtree_cache() noexcept;

@@ -203,6 +203,7 @@ struct LevelGpuStage {
 };
 
 std::atomic<bool> g_hf_state_alive{false};
+std::atomic<std::uint64_t> g_hf_eligible_mask{0u};
 
 #if defined(ENZO_GPU_GRAPHS)
 struct HfLeafKernelTable {
@@ -814,11 +815,23 @@ void print_host_free_profile() noexcept {
     const std::uint64_t hsc = (l < kHfSummaryMaxDepth) ? st.summary.subcycles_host_lvl[l] : 0u;
     std::printf(
         "[OMP_GPU_GRAPH_HF_LVL] L%d: grids=%d active_cells=%zu est_vram=%.1fMiB "
-        "host_free=%s rec_cut=%s gpu_sc=%llu host_sc=%llu blockers=[%s]\n",
+        "host_free=%s rec_cut=%s gpu_sc=%llu host_sc=%llu blockers=[%s]",
         l, st.level_ng[l], st.level_active_cells[l],
         static_cast<double>(st.level_est_vram[l]) / (1024.0 * 1024.0), in_act ? "ACTIVE" : "HOST",
         in_rec ? "YES" : "NO", static_cast<unsigned long long>(gsc),
         static_cast<unsigned long long>(hsc), lblk.c_str());
+    if (in_act && l < kHfSummaryMaxDepth) {
+      const auto &rl = st.summary.leaf_rej_lvl[l];
+      std::printf(
+          " rej(g=%llu,st=%llu,cfl=%llu,ppm=%llu,sbc=%llu,dep=%llu,pdf=%llu,mg=%llu,gr=%llu,sab=%llu,sf=%llu,bld=%llu)",
+          static_cast<unsigned long long>(rl[0]), static_cast<unsigned long long>(rl[1]),
+          static_cast<unsigned long long>(rl[2]), static_cast<unsigned long long>(rl[3]),
+          static_cast<unsigned long long>(rl[4]), static_cast<unsigned long long>(rl[5]),
+          static_cast<unsigned long long>(rl[6]), static_cast<unsigned long long>(rl[7]),
+          static_cast<unsigned long long>(rl[8]), static_cast<unsigned long long>(rl[9]),
+          static_cast<unsigned long long>(rl[10]), static_cast<unsigned long long>(rl[11]));
+    }
+    std::printf("\n");
   }
 }
 
@@ -1096,13 +1109,26 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
   st.summary.rec_l_cut = rec_dec.active ? rec_dec.l_crit : -1;
   st.summary.global_blockers = any_lvl_block;
   st.pure_ppm_active_l_crit = (g_block == kHfBlockNone && act_dec.active) ? act_dec.l_crit : -1;
+  std::uint64_t elig_mask = 0u;
   for (int l = 0; l < kMaxGraphHierarchyDepth; ++l) {
-    st.full_physics_level_eligible[l] =
-        (st.cfg.mode != 0 && g_block != kHfBlockNone && act_dec.active && l >= act_dec.l_crit &&
-         l <= l_max && st.level_blockers[l] == kHfBlockNone);
+    const bool ok_l = (st.cfg.mode != 0 && g_block != kHfBlockNone && act_dec.active &&
+                       l >= act_dec.l_crit && l <= l_max && st.level_blockers[l] == kHfBlockNone);
+    st.full_physics_level_eligible[l] = ok_l;
+    if (ok_l && l < 64) {
+      elig_mask |= (std::uint64_t(1) << static_cast<unsigned>(l));
+    }
   }
+  g_hf_eligible_mask.store(elig_mask, std::memory_order_release);
   ++st.summary.eval_count;
 #endif
+}
+
+bool is_level_host_free_eligible(int level) noexcept {
+  if (level <= 0 || level >= 64) {
+    return false;
+  }
+  return (g_hf_eligible_mask.load(std::memory_order_acquire) &
+          (std::uint64_t(1) << static_cast<unsigned>(level))) != 0u;
 }
 
 bool try_evolve_level_host_free([[maybe_unused]] TopGridData *MetaData,
@@ -1475,8 +1501,28 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
   const double r_cl = static_cast<double>(StarClusterSNRadius) * pc_cm * inv_lu;
   const double r_sn = static_cast<double>(PopIIISupernovaRadius) * pc_cm * inv_lu;
   const Coord check_r = static_cast<Coord>(std::max({r_cl, r_sn, 1.0e-7}));
+  const double star_dx_lvl =
+      (LevelArray[level] != nullptr && LevelArray[level]->GridData != nullptr)
+          ? static_cast<double>(LevelArray[level]->GridData->GetCellWidthSafe(0))
+          : 0.0;
+  const bool cl_sphere_check = (star_dx_lvl > 0.0 && r_cl >= 2.0 * star_dx_lvl);
+  const double dt_win = (t_end > t_start) ? static_cast<double>(t_end - t_start) : 0.0;
+  const bool has_child_lvl =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY && LevelArray[level + 1] != nullptr);
   auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   bool aabb_ready = false;
+  auto ensure_aabb = [&]() {
+    if (!aabb_ready) {
+      aabb.ensure_built(LevelArray, level, has_child_lvl ? (level + 1) : level);
+      aabb_ready = true;
+    }
+  };
+  auto star_disp_bound = [&](const enzo::particles::StarRecordPOD &r) noexcept -> double {
+    const double v_l1 = std::fabs(static_cast<double>(r.vel[0])) +
+                        std::fabs(static_cast<double>(r.vel[1])) +
+                        std::fabs(static_cast<double>(r.vel[2]));
+    return v_l1 * dt_win + 1.0e-9;
+  };
 
   for (const auto &rec : table.records()) {
     const int abs_t = enzo::abs(static_cast<int>(rec.type));
@@ -1486,7 +1532,9 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
       mask_out |= 1u << 2;
       return false;
     }
-    // Any star living directly on `level` needs host star lifecycle checks.
+    // Any star living directly on `level` needs host star lifecycle checks unless it is
+    // strictly inside its PopII CONT_SUPERNOVA window and its feedback sphere is provably
+    // NOT deposited on `level` (either spills outside `level` or is contained in `level + 1`).
     if (rec.level == level) {
       if (rec.type < 0) {
         mask_out |= 1u << 10;
@@ -1495,6 +1543,25 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
       const Coord t_dead = static_cast<Coord>(rec.birth_time) + static_cast<Coord>(rec.lifetime);
       if (t_end >= t_dead) {
         mask_out |= 1u << 7;
+        return false;
+      }
+      if (abs_t == PopII && !StarClusterUnresolvedModel && rec.feedback_flag == CONT_SUPERNOVA) {
+        const Coord t_s = static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_start_dt);
+        const Coord t_e = static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_end_dt);
+        if (t_start > t_s && t_end < t_e && cl_sphere_check) {
+          ensure_aabb();
+          const double disp = star_disp_bound(rec);
+          const bool outside_lvl =
+              (r_cl > disp) &&
+              !aabb.sphere_contained(level, rec.pos, static_cast<Real>(r_cl - disp));
+          const bool inside_child =
+              has_child_lvl &&
+              aabb.sphere_contained(level + 1, rec.pos, static_cast<Real>(r_cl + disp));
+          if (outside_lvl || inside_child) {
+            continue;
+          }
+        }
+        mask_out |= 1u << 10;
         return false;
       }
       if (rec.feedback_flag != NO_FEEDBACK && rec.feedback_flag != DEATH &&
@@ -1512,8 +1579,8 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
       }
       continue;
     }
-    // Stars on coarser levels only affect `level` if their feedback/formation sphere is
-    // contained in `level` (SphereContained(level) in StarParticleAddFeedback).
+    // Stars on other levels only affect `level` if their feedback/formation sphere is
+    // contained in `level` and NOT delegated to `level + 1` (StarParticleAddFeedback).
     const bool may_have_fb =
         (rec.type < 0) ||
         (rec.feedback_flag != NO_FEEDBACK && rec.feedback_flag != DEATH &&
@@ -1525,11 +1592,15 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
          rec.feedback_flag != INDIVIDUAL_STAR_SN_COMPLETE &&
          t_end >= static_cast<Coord>(rec.birth_time) + static_cast<Coord>(rec.lifetime));
     if (may_have_fb) {
-      if (!aabb_ready) {
-        aabb.ensure_built(LevelArray, level, level);
-        aabb_ready = true;
-      }
+      ensure_aabb();
       if (aabb.sphere_contained(level, rec.pos, static_cast<Real>(check_r))) {
+        if (abs_t == PopII && !StarClusterUnresolvedModel && rec.type > 0 &&
+            rec.feedback_flag == CONT_SUPERNOVA && has_child_lvl) {
+          const double disp = star_disp_bound(rec);
+          if (aabb.sphere_contained(level + 1, rec.pos, static_cast<Real>(r_cl + disp))) {
+            continue;
+          }
+        }
         mask_out |= 1u << 11;
         return false;
       }
@@ -3364,14 +3435,20 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
 
   std::unique_lock<std::mutex> lock(hf_mutex());
   auto &st = hf_state();
+  auto rec_rej = [&](int slot) noexcept {
+    ++st.summary.leaf_rej[slot];
+    if (level >= 0 && level < kHfSummaryMaxDepth) {
+      ++st.summary.leaf_rej_lvl[level][slot];
+    }
+  };
   if (!st.full_physics_level_eligible[level]) {
-    ++st.summary.leaf_rej[0];
+    rec_rej(0);
     return HfLeafBurstOutcome::kNotEligible;
   }
 
   GpuGraphBackend *be = active_backend();
   if (be == nullptr || !be->is_available() || !be->supports_conditional_nodes()) {
-    ++st.summary.leaf_rej[0];
+    rec_rej(0);
     return HfLeafBurstOutcome::kNotEligible;
   }
 
@@ -3382,7 +3459,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
           : fg;
   grid *fg_par = (Grids[0]->ParentGrid != nullptr) ? Grids[0]->ParentGrid->GridData : nullptr;
   if (fg == nullptr || fg_par == nullptr) {
-    ++st.summary.leaf_rej[0];
+    rec_rej(0);
     return HfLeafBurstOutcome::kNotEligible;
   }
 
@@ -3416,13 +3493,13 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     if (g == nullptr || par == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber ||
         g->ReturnTime() != t_start || par->ReturnTime() != p_time ||
         par->ReturnOldTime() != p_old_time) {
-      ++st.summary.leaf_rej[0];
+      rec_rej(0);
       return HfLeafBurstOutcome::kNotEligible;
     }
   }
   if (!can_skip_star_feedback_on_level(LevelArray, level, t_start, t_window_end,
                                        st.summary.star_rej_mask)) {
-    ++st.summary.leaf_rej[1];
+    rec_rej(1);
     return HfLeafBurstOutcome::kNotEligible;
   }
 
@@ -3440,13 +3517,13 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
   SibHaloCacheSnap sbc_sib{};
 
   if (!get_cached_cfl_level(level, NumberOfGrids, fg, cfl)) {
-    ++st.summary.leaf_rej[2];
+    rec_rej(2);
     return HfLeafBurstOutcome::kNotEligible;
   }
   const std::uint64_t child_ep =
       (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
   if (!get_cached_ppm_level(level, NumberOfGrids, GetLevelSiblingEpoch(level), child_ep, ppm)) {
-    ++st.summary.leaf_rej[3];
+    rec_rej(3);
     return HfLeafBurstOutcome::kNotEligible;
   }
   // Note: non-leaf CopyOld descriptors are built directly from live Grids[0..ng-1] in
@@ -3454,43 +3531,43 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
   if (!get_cached_sbc_parent_level(level, NumberOfGrids, fg, /*accel=*/false, sbc_par) ||
       (NumberOfGrids > 1 &&
        !get_cached_sib_halo_level(level, NumberOfGrids, fg, /*accel=*/false, sbc_sib))) {
-    ++st.summary.leaf_rej[4];
+    rec_rej(4);
     return HfLeafBurstOutcome::kNotEligible;
   }
   if (SelfGravity) {
     if (!get_cached_dep_part_level(level, NumberOfGrids, fg, dep)) {
-      ++st.summary.leaf_rej[5];
+      rec_rej(5);
       return HfLeafBurstOutcome::kNotEligible;
     }
     if (!get_cached_pdf_levels(level, NumberOfGrids, fg, pdf)) {
-      ++st.summary.leaf_rej[6];
+      rec_rej(6);
       return HfLeafBurstOutcome::kNotEligible;
     }
     if (!get_cached_mg_level(level, NumberOfGrids, GetLevelSiblingEpoch(level), mg) ||
         mg.num_light != mg.num_patches) {
-      ++st.summary.leaf_rej[7];
+      rec_rej(7);
       return HfLeafBurstOutcome::kNotEligible;
     }
     if (!get_cached_grav_accel_level(level, NumberOfGrids, fg_hydro, grav)) {
-      ++st.summary.leaf_rej[8];
+      rec_rej(8);
       return HfLeafBurstOutcome::kNotEligible;
     }
     if (!get_cached_sbc_parent_level(level, NumberOfGrids, fg, /*accel=*/true, sab_par) ||
         (NumberOfGrids > 1 &&
          !get_cached_sib_halo_level(level, NumberOfGrids, fg, /*accel=*/true, sab_sib))) {
-      ++st.summary.leaf_rej[9];
+      rec_rej(9);
       return HfLeafBurstOutcome::kNotEligible;
     }
   }
   if (StarParticleCreation != 0) {
     if (!get_cached_star_filter_level(level, NumberOfGrids, fg, star_filt)) {
-      ++st.summary.leaf_rej[10];
+      rec_rej(10);
       return HfLeafBurstOutcome::kNotEligible;
     }
   }
 
   if (!st.leaf_kt.ensure_loaded(be)) {
-    ++st.summary.leaf_rej[11];
+    rec_rej(11);
     return HfLeafBurstOutcome::kNotEligible;
   }
 

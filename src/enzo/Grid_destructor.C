@@ -76,7 +76,9 @@ void EndDeferredGridDestructorInvalidation() noexcept {
       InvalidateCachedSublingList(l);
       InvalidateCachedHostPotentialPlan(l);
     }
-    enzo::device_pool::invalidate_level_epoch_caches((min_l > 0) ? (min_l - 1) : 0);
+    // Cross-level caches (PPM subfaces, UFG, ProjParent, StarFilter, Pgm2a) explicitly
+    // track child level generations (`min_l`), preserving parent single-level caches.
+    enzo::device_pool::invalidate_level_epoch_caches(min_l);
   }
   g_defer_grid_dtor_inv_all = false;
   g_defer_grid_dtor_inv_min_level = MAX_DEPTH_OF_HIERARCHY;
@@ -105,8 +107,9 @@ grid::~grid() {
       InvalidateCachedSiblingList(GridLevel);
       InvalidateCachedSublingList(GridLevel);
       InvalidateCachedHostPotentialPlan(GridLevel);
-      // Invalidate from GridLevel - 1 to cover parent-child cross-level caches too.
-      enzo::device_pool::invalidate_level_epoch_caches(GridLevel - 1);
+      // Cross-level caches explicitly track child level generations (`GridLevel`),
+      // preserving parent single-level caches cleanly.
+      enzo::device_pool::invalidate_level_epoch_caches(GridLevel);
     } else {
       enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
       InvalidateCachedSiblingLists();
