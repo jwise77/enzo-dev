@@ -876,10 +876,10 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
         }
         const int stride = g->GetBaryonFieldStride();
         const Real *d_slab = g->GetDeviceBaryonSlab();
-        const bool gpu_ok = (ge_num >= 0 && g->GetDeviceState().is_device_valid(kBaryons) &&
-                             d_slab != nullptr && stride >= grid_size && g->GetLevel() >= 0 &&
-                             dens_num < nbf && ge_num < nbf &&
-                             (vel1_num < 0 || vel1_num + ndim - 1 < nbf) && all_cols_in_slab);
+        const bool gpu_ok =
+            (ge_num >= 0 && g->GetDeviceState().is_device_valid(kBaryons) && d_slab != nullptr &&
+             stride >= grid_size && g->GetLevel() >= 0 && dens_num < nbf && ge_num < nbf &&
+             (vel1_num < 0 || vel1_num + ndim - 1 < nbf) && all_cols_in_slab);
         if (!gpu_ok) {
           cpu_work_items.push_back(w);
           if (lf.lhe_ptr != nullptr) {
@@ -1095,11 +1095,10 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
                 }
               }
 
-              Coord dx =
-                  std::fabs(tk.left_edge[0] +
-                            (static_cast<Coord>(i - tk.start_index[0]) + static_cast<Coord>(0.5)) *
-                                tk.dx[0] -
-                            tk.q_pos[0]);
+              Coord dx = std::fabs(
+                  tk.left_edge[0] +
+                  (static_cast<Coord>(i - tk.start_index[0]) + static_cast<Coord>(0.5)) * tk.dx[0] -
+                  tk.q_pos[0]);
               if (p0 != 0 && dw0 - dx < dx) {
                 dx = dw0 - dx;
               }
@@ -1171,9 +1170,9 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
               }
               for (int d = 0; d < ndim; ++d) {
                 if (tk.vel_f[d] >= 0) {
-                  const double mv =
-                      static_cast<double>(bslab[static_cast<std::int64_t>(tk.vel_f[d]) * fs + idx]) *
-                      gmass;
+                  const double mv = static_cast<double>(
+                                        bslab[static_cast<std::int64_t>(tk.vel_f[d]) * fs + idx]) *
+                                    gmass;
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
@@ -1182,9 +1181,9 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
               }
               for (int c = 0; c < kNumColourChannels; ++c) {
                 if (tk.col_f[c] >= 0) {
-                  const double cm =
-                      static_cast<double>(bslab[static_cast<std::int64_t>(tk.col_f[c]) * fs + idx]) *
-                      tk.mass_conv;
+                  const double cm = static_cast<double>(
+                                        bslab[static_cast<std::int64_t>(tk.col_f[c]) * fs + idx]) *
+                                    tk.mass_conv;
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
@@ -1192,9 +1191,9 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
                 }
               }
               if (tk.need_inv_r2 != 0) {
-                const double ir2 = (dr2 > 0.0) ? ((1.0 / dr2 < tk.inv_r2_cap) ? (1.0 / dr2)
-                                                                              : tk.inv_r2_cap)
-                                               : tk.inv_r2_cap;
+                const double ir2 = (dr2 > 0.0)
+                                       ? ((1.0 / dr2 < tk.inv_r2_cap) ? (1.0 / dr2) : tk.inv_r2_cap)
+                                       : tk.inv_r2_cap;
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif

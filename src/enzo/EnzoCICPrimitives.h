@@ -278,9 +278,9 @@ ENZO_HD inline void deposit_particle_nd(Coord px, Coord py, Coord pz, Real vx, R
 // inherit mesh field units. Target-offloadable read-only kernel with register-only state.
 ENZO_HD inline void gather_cic_3d_vec3(Coord px, Coord py, Coord pz, Real vx, Real vy, Real vz,
                                        Real half_coef, Coord le0, Coord le1, Coord le2,
-                                       Coord inv_dx, int dim0, int dim1, int dim2,
-                                       const Real *ax_f, const Real *ay_f, const Real *az_f,
-                                       Real &out_ax, Real &out_ay, Real &out_az) noexcept {
+                                       Coord inv_dx, int dim0, int dim1, int dim2, const Real *ax_f,
+                                       const Real *ay_f, const Real *az_f, Real &out_ax,
+                                       Real &out_ay, Real &out_az) noexcept {
   const Coord half = Coord(0.5001);
   const Coord edge0 = Coord(dim0) - half;
   const Coord edge1 = Coord(dim1) - half;

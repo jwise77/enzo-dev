@@ -1241,8 +1241,8 @@ ENZO_MORAY_INLINE RegridPixelEval DeviceEvalRegridPixelVal(const MorayStepParams
     const RtMathT dx2_inv =
         RtMathT(1.0) / (static_cast<RtMathT>(dx_val) * static_cast<RtMathT>(dx_val));
     new_lvl = static_cast<std::int32_t>(
-        RtMathT(0.5) * ln2_inv * enzo::log((RtMathT(3.0) / static_cast<RtMathT>(pi)) * length2 *
-                                           dx2_inv));
+        RtMathT(0.5) * ln2_inv *
+        enzo::log((RtMathT(3.0) / static_cast<RtMathT>(pi)) * length2 * dx2_inv));
     if (new_lvl < 0)
       new_lvl = 0;
     if (new_lvl > kMaxHealpixLevel)
@@ -1326,15 +1326,12 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(
   }
 
   const enzo::Coord idxc = static_cast<enzo::Coord>(dx_inv);
-  const std::int32_t ix =
-      ctx.GridStartIndex[0] +
-      static_cast<std::int32_t>(RtFloor((npx - ctx.GridLeftEdge[0]) * idxc));
-  const std::int32_t iy =
-      ctx.GridStartIndex[1] +
-      static_cast<std::int32_t>(RtFloor((npy - ctx.GridLeftEdge[1]) * idxc));
-  const std::int32_t iz =
-      ctx.GridStartIndex[2] +
-      static_cast<std::int32_t>(RtFloor((npz - ctx.GridLeftEdge[2]) * idxc));
+  const std::int32_t ix = ctx.GridStartIndex[0] +
+                          static_cast<std::int32_t>(RtFloor((npx - ctx.GridLeftEdge[0]) * idxc));
+  const std::int32_t iy = ctx.GridStartIndex[1] +
+                          static_cast<std::int32_t>(RtFloor((npy - ctx.GridLeftEdge[1]) * idxc));
+  const std::int32_t iz = ctx.GridStartIndex[2] +
+                          static_cast<std::int32_t>(RtFloor((npz - ctx.GridLeftEdge[2]) * idxc));
   const bool in_ghost = (ix >= 0 && ix < ctx.GridDimension[0] && iy >= 0 &&
                          iy < ctx.GridDimension[1] && iz >= 0 && iz < ctx.GridDimension[2]);
   const bool in_act = in_ghost && (ix >= ctx.GridStartIndex[0] && ix <= ctx.GridEndIndex[0] &&
@@ -1473,11 +1470,10 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
 
   const RayDirData rd = LookupRayDirDevice(prm.ray_table, r_lvl, cur_v.ipix[ridx]);
   const enzo::Coord ux = rd.u[0], uy = rd.u[1], uz = rd.u[2];
-  const std::uint32_t meta_pack = static_cast<std::uint32_t>(rd.dir[0] + 1) |
-                                  (static_cast<std::uint32_t>(rd.dir[1] + 1) << 2) |
-                                  (static_cast<std::uint32_t>(rd.dir[2] + 1) << 4) |
-                                  (static_cast<std::uint32_t>(r_lvl & 31) << 6) |
-                                  (static_cast<std::uint32_t>(type & 15) << 11);
+  const std::uint32_t meta_pack =
+      static_cast<std::uint32_t>(rd.dir[0] + 1) | (static_cast<std::uint32_t>(rd.dir[1] + 1) << 2) |
+      (static_cast<std::uint32_t>(rd.dir[2] + 1) << 4) |
+      (static_cast<std::uint32_t>(r_lvl & 31) << 6) | (static_cast<std::uint32_t>(type & 15) << 11);
   const enzo::Real r_omega = static_cast<enzo::Real>(rd.omega);
 
   enzo::Coord PauseRadius = HugeRayDist();
@@ -1647,11 +1643,10 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
               ? enzo::min(prm.SplitWithinRadius, static_cast<enzo::Coord>(ctx.dx0) *
                                                      prm.ray_table.split_unit_factor[r_lvl_u])
               : HugeRayDist();
-      const enzo::Real min_flux =
-          (ctx.level >= 0 && ctx.level < MorayStepParams::kMaxMorayLevels &&
-           prm.level_min_flux[ctx.level] > enzo::Real(0))
-              ? prm.level_min_flux[ctx.level]
-              : ctx.MinimumPhotonFlux;
+      const enzo::Real min_flux = (ctx.level >= 0 && ctx.level < MorayStepParams::kMaxMorayLevels &&
+                                   prm.level_min_flux[ctx.level] > enzo::Real(0))
+                                      ? prm.level_min_flux[ctx.level]
+                                      : ctx.MinimumPhotonFlux;
       const enzo::Real min_flux_area_inv = static_cast<enzo::Real>(min_flux * ctx.Area_inv);
       const enzo::Real eff_flux_omega =
           ((prm.RadiationFieldType > 0 && prm.RadiativeTransferSourceClustering > 0)
@@ -1660,12 +1655,11 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
           r_omega;
       const enzo::Real rp_scale_f =
           prm.RadiationPressure
-              ? static_cast<enzo::Real>(
-                    static_cast<RtMathT>(erg_eV) * static_cast<RtMathT>(f1) *
-                    static_cast<RtMathT>(ctx.Volume_inv) *
-                    static_cast<RtMathT>(prm.RadiationPressureScale) *
-                    static_cast<RtMathT>(cur_v.Energy[ridx]) /
-                    static_cast<RtMathT>(RtSlotToMath(prm.rp_unit_denom)))
+              ? static_cast<enzo::Real>(static_cast<RtMathT>(erg_eV) * static_cast<RtMathT>(f1) *
+                                        static_cast<RtMathT>(ctx.Volume_inv) *
+                                        static_cast<RtMathT>(prm.RadiationPressureScale) *
+                                        static_cast<RtMathT>(cur_v.Energy[ridx]) /
+                                        static_cast<RtMathT>(RtSlotToMath(prm.rp_unit_denom)))
               : enzo::Real(0.0);
 
       enzo::Real *const slab = ctx.d_baryon_slab;
@@ -1731,9 +1725,9 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
             r_col += dep.dcol;
           } else {
             const enzo::Real ddr_t = static_cast<enzo::Real>(ddr);
-            enzo::Real ld = static_cast<enzo::Real>(
-                slab[static_cast<std::int64_t>(ctx.f_hi) * fs + cidx] *
-                prm.ConvertToProperNumberDensity);
+            enzo::Real ld =
+                static_cast<enzo::Real>(slab[static_cast<std::int64_t>(ctx.f_hi) * fs + cidx] *
+                                        prm.ConvertToProperNumberDensity);
             const enzo::Real tau0 = ld * ddr_t * sig0;
             const enzo::Real dPi0 = DeviceAttenuatePhotons(r_phot, tau0);
             const enzo::Real dP10 = dPi0 * sf2;
@@ -1741,9 +1735,9 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
             enzo::Real dg_sum = dP10 * ex0;
             dP += dPi0;
             if (tau0 <= kTauThickLimit && ctx.f_hei >= 0) {
-              ld = static_cast<enzo::Real>(
-                  enzo::Real(0.25) * slab[static_cast<std::int64_t>(ctx.f_hei) * fs + cidx] *
-                  prm.ConvertToProperNumberDensity);
+              ld = static_cast<enzo::Real>(enzo::Real(0.25) *
+                                           slab[static_cast<std::int64_t>(ctx.f_hei) * fs + cidx] *
+                                           prm.ConvertToProperNumberDensity);
               const enzo::Real tau1 = ld * ddr_t * sig1;
               const enzo::Real dPi1 = DeviceAttenuatePhotons(r_phot, tau1);
               const enzo::Real dP11 = dPi1 * sf2;
@@ -1783,9 +1777,8 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
 
           if (prm.RadiationPressure && dP > enzo::Real(0.0) &&
               oldr >= cur_v.SourcePositionDiff[ridx] && ctx.f_rpres0 >= 0) {
-            const enzo::Real rpb =
-                FastDivReal(dP * rp_scale_f,
-                            slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx]);
+            const enzo::Real rpb = FastDivReal(
+                dP * rp_scale_f, slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx]);
             DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres0) * fs + cidx],
                             rpb * static_cast<enzo::Real>(ux));
             DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres1) * fs + cidx],
@@ -2078,8 +2071,8 @@ struct DevicePhotonQueue {
     PhotonSoAView hv = BindView(stage.host(), pack_l);
     copy_soa_to_view(hv, src, offset, count);
     enzo::device_pool::ScopedBatchH2D batch_h2d;
-#define ENZO_MORAY_H2D_FIELD(Type, Name)                                                 \
-  enzo::device_pool::memcpy_h2d(d_view.Name, hv.Name, count * sizeof(Type), 0,           \
+#define ENZO_MORAY_H2D_FIELD(Type, Name)                                       \
+  enzo::device_pool::memcpy_h2d(d_view.Name, hv.Name, count * sizeof(Type), 0, \
                                 enzo::target::FieldGroupIndex::kRtFields);
     ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_H2D_FIELD)
 #undef ENZO_MORAY_H2D_FIELD

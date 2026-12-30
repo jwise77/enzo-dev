@@ -84,15 +84,9 @@ ENZO_BEGIN_DECLARE_TARGET
 // Branchless value-returning core of monotonic SecondOrderA 3D slope limiting
 // from the 8 cell-corner averages (w000..w111) and cell-centered mean `fbar`.
 // Returns 0 on success, 1 on NaN `fbar`, or 2 on NaN slope sum.
-ENZO_PROLONG_ALWAYS_INLINE int compute_second_order_a_slopes_from_corners_val(Real fbar, Real w000,
-                                                                              Real w100, Real w010,
-                                                                              Real w110, Real w001,
-                                                                              Real w101, Real w011,
-                                                                              Real w111,
-                                                                              Real tiny_val,
-                                                                              Real eps_denom,
-                                                                              Real &fx, Real &fy,
-                                                                              Real &fz) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE int compute_second_order_a_slopes_from_corners_val(
+    Real fbar, Real w000, Real w100, Real w010, Real w110, Real w001, Real w101, Real w011,
+    Real w111, Real tiny_val, Real eps_denom, Real &fx, Real &fy, Real &fz) noexcept {
   Real delf0 = enzo::min(enzo::abs(fbar - w000), enzo::abs(fbar - w111)) *
                ((fbar - w000 >= Real(0.0)) ? Real(1.0) : Real(-1.0));
   if ((w111 - fbar) * (fbar - w000) <= Real(0.0)) {
@@ -315,12 +309,9 @@ ENZO_PROLONG_ALWAYS_INLINE Real prolong_potential_cell_3d(const Real *src, int s
 
 // Reconstructs TotalEnergy from GasEnergy + KE (+ ME for MHD_RK) in a single
 // slab cell `cell_idx` under DualEnergyFormalism.
-ENZO_PROLONG_ALWAYS_INLINE void restore_def_total_energy_cell(Real *slab, std::size_t stride,
-                                                              std::size_t cell_idx, int dens_f,
-                                                              int ge_f, int te_f, int v1_f,
-                                                              int v2_f, int v3_f, int b1_f,
-                                                              int b2_f, int b3_f,
-                                                              bool use_mhd_rk) noexcept {
+ENZO_PROLONG_ALWAYS_INLINE void restore_def_total_energy_cell(
+    Real *slab, std::size_t stride, std::size_t cell_idx, int dens_f, int ge_f, int te_f, int v1_f,
+    int v2_f, int v3_f, int b1_f, int b2_f, int b3_f, bool use_mhd_rk) noexcept {
   const Real rho = slab[static_cast<std::size_t>(dens_f) * stride + cell_idx];
   const Real ge = slab[static_cast<std::size_t>(ge_f) * stride + cell_idx];
   const Real vx = slab[static_cast<std::size_t>(v1_f) * stride + cell_idx];
@@ -390,9 +381,8 @@ ENZO_PROLONG_ALWAYS_INLINE void limit_conservative_second_order_a_slopes_3d(
 
   const Real scale = enzo::max(enzo::max(enzo::abs(q_bar), Real(1.0)),
                                enzo::max(enzo::abs(q_min), enzo::abs(q_max)));
-  const Real eps_r =
-      (sizeof(Real) == 4) ? static_cast<Real>(1.1920928955078125e-7)
-                          : static_cast<Real>(2.2204460492503131e-16);
+  const Real eps_r = (sizeof(Real) == 4) ? static_cast<Real>(1.1920928955078125e-7)
+                                         : static_cast<Real>(2.2204460492503131e-16);
   const Real tol = Real(16.0) * eps_r * scale;
   const Real hi_allow = enzo::max(Real(0.0), q_max - q_bar);
   const Real lo_allow = enzo::min(Real(0.0), q_min - q_bar);

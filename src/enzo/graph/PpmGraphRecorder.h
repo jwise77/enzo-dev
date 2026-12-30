@@ -437,11 +437,10 @@ inline bool emit_ppm_sweep(GpuGraphBackend *be, GraphHandle graph, const PpmGrap
                     KernelArg::from(c0_i32),      KernelArg::from(nchunk_i32),
                 };
                 NodeHandle n_s4fix{};
-                ok &= be->add_kernel_node(body, kt.stage4_unif,
-                                          Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
-                                          Dim3{256, 1, 1}, 0, args4_fix,
-                                          sizeof(args4_fix) / sizeof(args4_fix[0]), &n_fb, 1,
-                                          n_s4fix);
+                ok &= be->add_kernel_node(
+                    body, kt.stage4_unif, Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
+                    Dim3{256, 1, 1}, 0, args4_fix, sizeof(args4_fix) / sizeof(args4_fix[0]), &n_fb,
+                    1, n_s4fix);
               }
             }
             io_tail = n_if;
@@ -494,8 +493,8 @@ inline bool emit_ppm_sweep(GpuGraphBackend *be, GraphHandle graph, const PpmGrap
               KernelArg::from(prune0),      KernelArg::from(prune1),
               KernelArg::from(c0_i32),      KernelArg::from(nchunk_i32),
           };
-          ok &= append_kernel(k4_unif, Dim3{static_cast<std::uint32_t>(nt4), 1, 1},
-                              Dim3{256, 1, 1}, args4, sizeof(args4) / sizeof(args4[0]));
+          ok &= append_kernel(k4_unif, Dim3{static_cast<std::uint32_t>(nt4), 1, 1}, Dim3{256, 1, 1},
+                              args4, sizeof(args4) / sizeof(args4[0]));
         } else {
           const KernelArg args4[] = {
               KernelArg::from(b.d_descs),   KernelArg::from(b.d_offs), KernelArg::from(b.d_cw),

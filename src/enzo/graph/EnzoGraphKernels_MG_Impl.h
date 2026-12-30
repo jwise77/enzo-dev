@@ -21,12 +21,9 @@
 // each light patch using 1 workgroup per patch (L1-resident, zero cross-SM spinlock).
 // When `outer_it < 0`, reads the live Schwarz iteration index from `d_ctrl->any_shell_changed[1]`
 // (used inside Tier A CUDA 12.4+ WHILE graphs).
-#if defined(ENZO_GPU_GRAPH_CUDA)
-__launch_bounds__(1024, 1)
-#endif
-ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
-                                             std::int32_t outer_it, std::int32_t n_launch,
-                                             std::int32_t use_shell_list, std::int32_t scr_stride) {
+ENZO_GRAPH_GLOBAL ENZO_GRAPH_LAUNCH_BOUNDS(1024, 1) void enzo_mg_light_patches(
+    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, std::int32_t outer_it,
+    std::int32_t n_launch, std::int32_t use_shell_list, std::int32_t scr_stride) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   if (bid >= n_launch) {
     return;
@@ -110,8 +107,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond(enzo::grav::MGPersistentCtrl *d
 
 // Zeroes unconverged and any_shell_changed[0..1] through the fixed-address live binding
 // so bucketed Tier A WHILE graphs never bake per-entry MGPersistentCtrl device addresses.
-ENZO_GRAPH_GLOBAL void enzo_mg_zero_flags_ind(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind) {
+ENZO_GRAPH_GLOBAL void enzo_mg_zero_flags_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind) {
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }
@@ -126,8 +122,7 @@ template <bool AllowWavefront>
     const enzo::grav::MgGraphLiveBind *d_bind, std::int32_t outer_it, std::int32_t use_shell_list,
     std::int32_t scr_stride, enzo::Real *sh_red) noexcept {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
-  const std::int32_t n_launch =
-      (use_shell_list != 0) ? d_bind->num_light_shell : d_bind->num_light;
+  const std::int32_t n_launch = (use_shell_list != 0) ? d_bind->num_light_shell : d_bind->num_light;
   if (bid >= n_launch) {
     return;
   }
@@ -150,20 +145,20 @@ template <bool AllowWavefront>
 
 // Indirect 1-block-per-patch light-patch Schwarz solver reading live entry pointers and
 // counts from `d_bind` (bucket gridDim.x >= num_light, so zero grid-stride loop / zero spill).
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
-    std::int32_t use_shell_list, std::int32_t scr_stride) {
+__launch_bounds__(1024, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_light_patches_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind,
+                                   std::int32_t outer_it, std::int32_t use_shell_list,
+                                   std::int32_t scr_stride) {
   __shared__ enzo::Real sh_red[64];
   mg_light_patches_ind_body<true>(d_bind, outer_it, use_shell_list, scr_stride, sh_red);
 }
 
 // Zero-wavefront small-patch (< 131072 cells) specialization eliminating dead wavefront
 // register pressure / stack spills (STACK 96 -> 40) with on-chip shared-memory reduction.
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
-    std::int32_t use_shell_list, std::int32_t scr_stride) {
+__launch_bounds__(1024, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_light_patches_ind_1024_nowf(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind,
+                                             std::int32_t outer_it, std::int32_t use_shell_list,
+                                             std::int32_t scr_stride) {
   __shared__ enzo::Real sh_red[64];
   mg_light_patches_ind_body<false>(d_bind, outer_it, use_shell_list, scr_stride, sh_red);
 }
@@ -171,8 +166,9 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(
 // Indirect 1-block-per-tile potential boundary shell copy/average kernel reading live pointers
 // and tile count from `d_bind`. `is_while_pass == 0` -> iter 0 (do_avg=false);
 // `is_while_pass != 0` -> iter >= 1 (do_avg=true, honoring `d_bind->skip_final_shell_copy`).
-ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t is_while_pass) {
+ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind)
+                                                      d_bind,
+                                                  std::int32_t is_while_pass) {
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
   if (is_while_pass != 0 && d_bind->skip_final_shell_copy != 0 && d_ctrl != nullptr &&
       d_ctrl->any_shell_changed[1] + 1 >= d_ctrl->num_pot_iters) {
@@ -199,8 +195,9 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
   }
 }
 
-ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond_ind(
-    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, unsigned long long while_handle) {
+ENZO_GRAPH_GLOBAL void enzo_mg_schwarz_ctrl_cond_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind)
+                                                         d_bind,
+                                                     unsigned long long while_handle) {
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }
@@ -263,9 +260,9 @@ template <bool AllowWavefront>
       if (outer_it >= 1 && d_ctrl->descs[p].active == 0) {
         continue;
       }
-      enzo::grav::mg_light_patch_team_body<AllowWavefront>(
-          d_ctrl, p, team_id, tid, actual_nth, outer_it, light_tpb_stride, rhs_scale_mult, sh_red,
-          sh_red + 32);
+      enzo::grav::mg_light_patch_team_body<AllowWavefront>(d_ctrl, p, team_id, tid, actual_nth,
+                                                           outer_it, light_tpb_stride,
+                                                           rhs_scale_mult, sh_red, sh_red + 32);
       enzo::grav::mg_team_sync();
     }
     if (has_post_barrier) {
@@ -318,22 +315,23 @@ template <bool AllowWavefront>
   }
 }
 
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024(
-    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, std::int32_t n_persist,
-    std::int32_t outer_launches, std::int32_t skip_last_shell, std::int32_t light_tpb_stride,
-    enzo::Real rhs_scale_mult) {
+__launch_bounds__(1024, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_persistent_schwarz_1024(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
+                                         std::int32_t n_persist, std::int32_t outer_launches,
+                                         std::int32_t skip_last_shell,
+                                         std::int32_t light_tpb_stride, enzo::Real rhs_scale_mult) {
   __shared__ enzo::Real sh_red[64];
   __shared__ int sh_cur_k;
   mg_persistent_schwarz_body<true>(d_ctrl, n_persist, outer_launches, skip_last_shell,
                                    light_tpb_stride, rhs_scale_mult, sh_red, sh_cur_k);
 }
 
-__launch_bounds__(1024, 1)
-ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf(
-    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, std::int32_t n_persist,
-    std::int32_t outer_launches, std::int32_t skip_last_shell, std::int32_t light_tpb_stride,
-    enzo::Real rhs_scale_mult) {
+__launch_bounds__(1024, 1) ENZO_GRAPH_GLOBAL
+    void enzo_mg_persistent_schwarz_1024_nowf(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
+                                              std::int32_t n_persist, std::int32_t outer_launches,
+                                              std::int32_t skip_last_shell,
+                                              std::int32_t light_tpb_stride,
+                                              enzo::Real rhs_scale_mult) {
   __shared__ enzo::Real sh_red[64];
   __shared__ int sh_cur_k;
   mg_persistent_schwarz_body<false>(d_ctrl, n_persist, outer_launches, skip_last_shell,

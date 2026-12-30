@@ -194,10 +194,9 @@ class MorayWavefrontGraph {
                             const enzo::rt::lw_dev::LETGpuOctreeNode *d_nodes,
                             const enzo::rt::lw_dev::LWStarDesc *d_unique,
                             enzo::rt::lw_dev::LWGpuRelProxy *d_rel, std::int32_t *d_proxy_cnts,
-                            std::int32_t n_grids, std::int32_t total_tiles_x4,
-                            std::int32_t mpg_i32, enzo::Coord dw0, enzo::Coord dw1,
-                            enzo::Coord dw2, std::uint8_t p0, std::uint8_t p1, std::uint8_t p2,
-                            double theta_sq, float dil_r2_f);
+                            std::int32_t n_grids, std::int32_t total_tiles_x4, std::int32_t mpg_i32,
+                            enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2, std::uint8_t p0,
+                            std::uint8_t p1, std::uint8_t p2, double theta_sq, float dil_r2_f);
 
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);

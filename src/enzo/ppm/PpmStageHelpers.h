@@ -615,9 +615,9 @@ ENZO_HD inline bool maybe_apply_interface_hll_fallback_device(
 // Single-Source Per-Cell / Per-Tile Stage Kernel Bodies (OpenMP & GPU Graphs)
 // ============================================================================
 
-[[gnu::always_inline]] ENZO_HD inline void ppm_body_init_pressure(const PpmGridDesc *d_descs, const std::size_t *d_offs,
-                                           int ng, std::size_t total_cells, Real *d_ws,
-                                           int prob_type, int self_grav, std::size_t idx) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_init_pressure(
+    const PpmGridDesc *d_descs, const std::size_t *d_offs, int ng, std::size_t total_cells,
+    Real *d_ws, int prob_type, int self_grav, std::size_t idx) noexcept {
   const int g = find_grid_index(d_offs, ng, idx);
   const PpmGridDesc &gd = d_descs[g];
   const std::size_t cell = idx - gd.cell_offset;
@@ -763,10 +763,9 @@ ENZO_HD inline void ppm_body_stage1b(const PpmGridDesc *d_descs, const std::size
 }
 
 template <bool kClean>
-[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage2_unif_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
-                                              const Real *d_cw, Real *d_ws, std::size_t total_cells,
-                                              int dir, int prune0, int prune1,
-                                              std::int32_t elem) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage2_unif_elem(
+    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
+    std::size_t total_cells, int dir, int prune0, int prune1, std::int32_t elem) noexcept {
   const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, -1, 1);
   int ix = 0, iy = 0, iz = 0;
   if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
@@ -1156,11 +1155,10 @@ ENZO_HD inline void ppm_body_stage2b_cons_cell(const PpmGridDesc *d_descs,
 }
 
 template <int kRiemann>
-[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage3_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
-                                         const Real *d_cw, Real *d_ws, std::size_t total_cells,
-                                         int dir, int prune0, int prune1, bool do_fb_stage,
-                                         std::int32_t *d_fb_flag, const PpmStepControl *ctrl,
-                                         std::int32_t elem) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage3_elem(
+    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
+    std::size_t total_cells, int dir, int prune0, int prune1, bool do_fb_stage,
+    std::int32_t *d_fb_flag, const PpmStepControl *ctrl, std::int32_t elem) noexcept {
   const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, 0, 1);
   int ix = 0, iy = 0, iz = 0;
   if (!ppm_unpack_subbox(b, elem, ix, iy, iz)) {
@@ -1540,12 +1538,11 @@ ENZO_HD inline void ppm_body_stage4_multichunk_subface_elem(
   }
 }
 
-[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage5_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
-                                         const Real *d_cw, const int *d_colnum, Real *d_ws,
-                                         const Real *d_fused_col_f, std::int32_t *d_err_flag,
-                                         const PpmStepControl *ctrl, std::size_t total_cells,
-                                         int dir, int prune0, int prune1, bool is_last_pruned,
-                                         std::int32_t elem) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage5_elem(
+    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, const int *d_colnum,
+    Real *d_ws, const Real *d_fused_col_f, std::int32_t *d_err_flag, const PpmStepControl *ctrl,
+    std::size_t total_cells, int dir, int prune0, int prune1, bool is_last_pruned,
+    std::int32_t elem) noexcept {
   const int s5_lo_off = is_last_pruned ? 0 : -3;
   const int s5_hi_off = is_last_pruned ? 0 : 3;
   const PpmSubBox b = ppm_sweep_subbox(gd, dir, prune0, prune1, s5_lo_off, s5_hi_off);
@@ -1643,10 +1640,9 @@ ENZO_HD inline void ppm_body_stage4_multichunk_subface_elem(
   }
 }
 
-[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage6_elem(const PpmGridDesc &gd, const PpmSweepParams &bsp,
-                                         const Real *d_ws, std::size_t total_cells, int dir,
-                                         int prune0, int prune1, bool is_last_pruned,
-                                         std::int32_t elem) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void ppm_body_stage6_elem(
+    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_ws, std::size_t total_cells,
+    int dir, int prune0, int prune1, bool is_last_pruned, std::int32_t elem) noexcept {
   if (gd.fb.ge < 0) {
     return;
   }

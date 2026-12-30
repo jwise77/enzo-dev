@@ -576,9 +576,8 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     fpack.copy_in(sf_descs, h_fast);
     fpack.copy_in(sf_toffs, h_toffs);
     if (enzo::sbc::runtime::try_launch_comoving_fast_direct(
-            fpack.device_base(), fpack.host_base(), fpack.total_bytes(),
-            fpack.device_ptr(sf_descs), fpack.device_ptr(sf_toffs), ng, total_tiles, idual_l,
-            icr_l)) {
+            fpack.device_base(), fpack.host_base(), fpack.total_bytes(), fpack.device_ptr(sf_descs),
+            fpack.device_ptr(sf_toffs), ng, total_tiles, idual_l, icr_l)) {
       return true;
     }
   }

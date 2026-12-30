@@ -379,9 +379,8 @@ class CudaGraphBackend final : public GpuGraphBackend {
       return false;
     }
     std::lock_guard<std::mutex> lock(stream_mtx_);
-    const bool ok =
-        fn_memcpy_htod_async_(reinterpret_cast<CUdeviceptr>(d_dst), h_src, bytes, stream_) ==
-        kCudaSuccess;
+    const bool ok = fn_memcpy_htod_async_(reinterpret_cast<CUdeviceptr>(d_dst), h_src, bytes,
+                                          stream_) == kCudaSuccess;
     if (ok) {
       mark_stream_dirty();
     }
@@ -397,9 +396,8 @@ class CudaGraphBackend final : public GpuGraphBackend {
       return false;
     }
     std::lock_guard<std::mutex> lock(stream_mtx_);
-    const bool ok =
-        fn_memcpy_dtoh_async_(h_dst, reinterpret_cast<CUdeviceptr>(d_src), bytes, stream_) ==
-        kCudaSuccess;
+    const bool ok = fn_memcpy_dtoh_async_(h_dst, reinterpret_cast<CUdeviceptr>(d_src), bytes,
+                                          stream_) == kCudaSuccess;
     if (ok) {
       mark_stream_dirty();
     }
@@ -466,10 +464,9 @@ class CudaGraphBackend final : public GpuGraphBackend {
       }
     }
     std::lock_guard<std::mutex> lock(stream_mtx_);
-    const bool ok =
-        fn_launch_kernel_(static_cast<CUfunction>(kern.impl), grid.x, grid.y, grid.z, block.x,
-                          block.y, block.z, shared_mem_bytes, stream_, kparams, nullptr) ==
-        kCudaSuccess;
+    const bool ok = fn_launch_kernel_(static_cast<CUfunction>(kern.impl), grid.x, grid.y, grid.z,
+                                      block.x, block.y, block.z, shared_mem_bytes, stream_, kparams,
+                                      nullptr) == kCudaSuccess;
     if (ok) {
       mark_stream_dirty();
     }

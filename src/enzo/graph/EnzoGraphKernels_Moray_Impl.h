@@ -82,8 +82,7 @@ ENZO_HD inline bool moray_hop_control_tick(DeviceMorayState &st) noexcept {
       return false;
     }
     if (st.source_clustering != 0 && pau > 0) {
-      const bool thresh_hit =
-          (st.paused_flush_threshold <= 0 || pau >= st.paused_flush_threshold);
+      const bool thresh_hit = (st.paused_flush_threshold <= 0 || pau >= st.paused_flush_threshold);
       const bool hop_probe_hit =
           (st.eager_hop_limit > 0 && (st.hop_count % st.eager_hop_limit) == 0);
       if (thresh_hit || hop_probe_hit) {
@@ -362,10 +361,12 @@ ENZO_GRAPH_GLOBAL void enzo_moray_hop_control_cond(enzo::graph::DeviceMorayState
 
 // Auxiliary Moray paused-ray & SuperSource direct-launch kernels compiled into `enzo_moray_blob`.
 ENZO_MORAY_LAUNCH_BOUNDS(256, 2)
-ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused(
-    ENZO_GRAPH_CPTR(enzo_rt::MorayStepParams) d_prm,
-    ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx, PhotonSoAView paused_v,
-    std::int32_t n_begin, std::int32_t count, ENZO_GRAPH_PTR(std::int32_t) d_counters) {
+ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused(ENZO_GRAPH_CPTR(enzo_rt::MorayStepParams) d_prm,
+                                                ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx)
+                                                    d_grid_ctx,
+                                                PhotonSoAView paused_v, std::int32_t n_begin,
+                                                std::int32_t count,
+                                                ENZO_GRAPH_PTR(std::int32_t) d_counters) {
   const std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   if (k < count) {
     enzo::rt::detail::regrid_paused_ray_item(d_prm, d_grid_ctx, paused_v, n_begin, k, d_counters);
@@ -425,9 +426,8 @@ ENZO_GRAPH_GLOBAL void enzo_moray_compact_merged_ind(
   if (n_unique <= 0) {
     return;
   }
-  const std::int32_t stride =
-      static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X()) *
-      static_cast<std::int32_t>(ENZO_GRAPH_BDIM_X());
+  const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X()) *
+                              static_cast<std::int32_t>(ENZO_GRAPH_BDIM_X());
   for (std::int32_t u = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); u < n_unique; u += stride) {
     enzo::rt::detail::compact_merged_item(paused_cv, out_v, out_offset, u, d_touched_slots,
                                           d_head_ray, d_sum_photons, d_sum_w_edti, d_sum_w_col,
@@ -437,9 +437,8 @@ ENZO_GRAPH_GLOBAL void enzo_moray_compact_merged_ind(
 }
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist(ENZO_GRAPH_CPTR(std::int32_t) d_ssid,
-                                          std::int32_t n_rays, std::int32_t n_ss,
-                                          ENZO_GRAPH_PTR(std::int32_t) d_hist) {
+ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist(ENZO_GRAPH_CPTR(std::int32_t) d_ssid, std::int32_t n_rays,
+                                          std::int32_t n_ss, ENZO_GRAPH_PTR(std::int32_t) d_hist) {
   const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   if (i < n_rays) {
     const std::int32_t sid = d_ssid[i];
@@ -482,9 +481,9 @@ ENZO_GRAPH_GLOBAL void enzo_moray_copy_slots(PhotonSoAView dst_v, std::int32_t d
 }
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
-    ENZO_GRAPH_CPTR(enzo::rt::detail::RTZeroGridJob) d_jobs,
-    ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t n_jobs, std::int32_t total_tiles) {
+ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(ENZO_GRAPH_CPTR(enzo::rt::detail::RTZeroGridJob) d_jobs,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                          std::int32_t n_jobs, std::int32_t total_tiles) {
   const std::int32_t tile = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
   if (tile >= total_tiles) {
     return;
@@ -505,10 +504,11 @@ ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
 }
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
-    ENZO_GRAPH_CPTR(enzo::rt::detail::RTFinalizeSlimDesc) d_descs,
-    ENZO_GRAPH_CPTR(std::int32_t) d_toffs, ENZO_GRAPH_PTR(enzo::Real) d_hi_max,
-    std::int32_t n_grids, std::int32_t total_tiles) {
+ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(ENZO_GRAPH_CPTR(enzo::rt::detail::RTFinalizeSlimDesc)
+                                                 d_descs,
+                                             ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                             ENZO_GRAPH_PTR(enzo::Real) d_hi_max,
+                                             std::int32_t n_grids, std::int32_t total_tiles) {
   const std::int32_t tile = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
   if (tile >= total_tiles) {
     return;
@@ -523,7 +523,8 @@ ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
       hi = mid;
     }
   }
-  const std::int32_t rem = (tile - d_toffs[lo]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t rem =
+      (tile - d_toffs[lo]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
 }
 
@@ -540,15 +541,17 @@ ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
 #endif
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_lw_octree_walk(
-    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids,
-    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGpuGridBox) d_boxes,
-    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LETGpuOctreeNode) d_nodes,
-    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWStarDesc) d_unique,
-    ENZO_GRAPH_PTR(enzo::rt::lw_dev::LWGpuRelProxy) d_rel,
-    ENZO_GRAPH_PTR(std::int32_t) d_proxy_cnts, std::int32_t ng_i32, std::int32_t mpg_i32,
-    enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2, std::uint8_t p0, std::uint8_t p1,
-    std::uint8_t p2, double theta_sq) {
+ENZO_GRAPH_GLOBAL void enzo_lw_octree_walk(ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids,
+                                           ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGpuGridBox) d_boxes,
+                                           ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LETGpuOctreeNode)
+                                               d_nodes,
+                                           ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWStarDesc) d_unique,
+                                           ENZO_GRAPH_PTR(enzo::rt::lw_dev::LWGpuRelProxy) d_rel,
+                                           ENZO_GRAPH_PTR(std::int32_t) d_proxy_cnts,
+                                           std::int32_t ng_i32, std::int32_t mpg_i32,
+                                           enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2,
+                                           std::uint8_t p0, std::uint8_t p1, std::uint8_t p2,
+                                           double theta_sq) {
   const std::int32_t gi = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   if (gi >= ng_i32) {
     return;
@@ -560,9 +563,8 @@ ENZO_GRAPH_GLOBAL void enzo_lw_octree_walk(
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
-    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids,
-    ENZO_GRAPH_CPTR(std::int32_t) d_toffs_x4, ENZO_GRAPH_CPTR(std::uint8_t) d_ow,
-    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGpuRelProxy) d_rel,
+    ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids, ENZO_GRAPH_CPTR(std::int32_t) d_toffs_x4,
+    ENZO_GRAPH_CPTR(std::uint8_t) d_ow, ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGpuRelProxy) d_rel,
     ENZO_GRAPH_CPTR(std::int32_t) d_proxy_cnts, std::int32_t n_grids, std::int32_t total_tiles_x4,
     std::int32_t mpg_i32, float dil_r2_f, float dw0_f, float dw1_f, float dw2_f, std::uint8_t p0,
     std::uint8_t p1, std::uint8_t p2) {
@@ -632,14 +634,12 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
   const float cw0_f = static_cast<float>(gd.cw0);
   const float x0 =
       active ? ((static_cast<float>(ii0) - 0.5f * static_cast<float>(gd.nx - 1)) * cw0_f) : 0.0f;
-  const float y_rel =
-      active ? ((static_cast<float>(jj) - 0.5f * static_cast<float>(gd.ny - 1)) *
-                static_cast<float>(gd.cw1))
-             : 0.0f;
-  const float z_rel =
-      active ? ((static_cast<float>(kk) - 0.5f * static_cast<float>(gd.nz - 1)) *
-                static_cast<float>(gd.cw2))
-             : 0.0f;
+  const float y_rel = active ? ((static_cast<float>(jj) - 0.5f * static_cast<float>(gd.ny - 1)) *
+                                static_cast<float>(gd.cw1))
+                             : 0.0f;
+  const float z_rel = active ? ((static_cast<float>(kk) - 0.5f * static_cast<float>(gd.nz - 1)) *
+                                static_cast<float>(gd.cw2))
+                             : 0.0f;
 
   float acc0 = 0.0f, acc1 = 0.0f, acc2 = 0.0f, acc3 = 0.0f;
   if (active && !do_ow) {
@@ -667,8 +667,8 @@ ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
     ENZO_LW_BARRIER();
     if (active) {
       if (nowrap) {
-        enzo::rt::lw_dev::lw_accum_x4_chunk_nowrap(sh_rps, chunk, x0, y_rel, z_rel, cw0_f,
-                                                   dil_r2_f, acc0, acc1, acc2, acc3);
+        enzo::rt::lw_dev::lw_accum_x4_chunk_nowrap(sh_rps, chunk, x0, y_rel, z_rel, cw0_f, dil_r2_f,
+                                                   acc0, acc1, acc2, acc3);
       } else {
         enzo::rt::lw_dev::lw_accum_x4_chunk_wrap(sh_rps, chunk, x0, y_rel, z_rel, cw0_f, dil_r2_f,
                                                  dw0_f, dw1_f, dw2_f, p0 != 0u, p1 != 0u, p2 != 0u,

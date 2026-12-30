@@ -379,16 +379,14 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
     if (!backend_->launch(exec_)) {
       return res;
     }
-    const bool async_d2h =
-        !enzo::target::unified_memory_compiled() &&
-        backend_->memcpy_d2h_async(h_state, d_state, sizeof(DeviceMorayState));
+    const bool async_d2h = !enzo::target::unified_memory_compiled() &&
+                           backend_->memcpy_d2h_async(h_state, d_state, sizeof(DeviceMorayState));
     if (!backend_->sync()) {
       return res;
     }
     ++res.graph_launches;
-    io_state = async_d2h
-                   ? *h_state
-                   : pk.download_scalar(sl_state_, 0, enzo::target::FieldGroupIndex::kCount);
+    io_state = async_d2h ? *h_state
+                         : pk.download_scalar(sl_state_, 0, enzo::target::FieldGroupIndex::kCount);
     if (io_state.bailout_mask != kMorayBailoutNone) {
       break;
     }
@@ -514,8 +512,8 @@ bool MorayWavefrontGraph::try_hash_accum_paused(
       KernelArg::from(ss_count),      KernelArg::from(unready_v),
       KernelArg::from(unready_cap),
   };
-  if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
-                               args, 17u)) {
+  if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
+                               17u)) {
     backend_->sync();
     return false;
   }
@@ -539,11 +537,11 @@ bool MorayWavefrontGraph::try_hash_accum_paused(
 bool MorayWavefrontGraph::try_compact_merged(
     [[maybe_unused]] PhotonSoAConstView paused_cv, [[maybe_unused]] PhotonSoAView out_v,
     [[maybe_unused]] std::int32_t out_offset, [[maybe_unused]] std::int32_t n_unique,
-    [[maybe_unused]] const std::int32_t *d_touched_slots,
-    [[maybe_unused]] std::int32_t *d_head_ray, [[maybe_unused]] double *d_sum_photons,
-    [[maybe_unused]] double *d_sum_w_edti, [[maybe_unused]] double *d_sum_w_col,
-    [[maybe_unused]] double *d_sum_w_rad, [[maybe_unused]] double *d_sum_w_ct,
-    [[maybe_unused]] double *d_sum_w_et, [[maybe_unused]] const std::int32_t *d_ss_parent,
+    [[maybe_unused]] const std::int32_t *d_touched_slots, [[maybe_unused]] std::int32_t *d_head_ray,
+    [[maybe_unused]] double *d_sum_photons, [[maybe_unused]] double *d_sum_w_edti,
+    [[maybe_unused]] double *d_sum_w_col, [[maybe_unused]] double *d_sum_w_rad,
+    [[maybe_unused]] double *d_sum_w_ct, [[maybe_unused]] double *d_sum_w_et,
+    [[maybe_unused]] const std::int32_t *d_ss_parent,
     [[maybe_unused]] const std::uint8_t *d_ss_valid, [[maybe_unused]] std::int32_t ss_count,
     [[maybe_unused]] bool advance_parent_sid, [[maybe_unused]] bool do_sync) {
 #if !defined(ENZO_GPU_GRAPHS)
@@ -768,8 +766,8 @@ bool MorayWavefrontGraph::try_ss_hist_pair([[maybe_unused]] PhotonSoAConstView a
   const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
   const std::uint32_t gx = static_cast<std::uint32_t>((total + 255) / 256);
   const KernelArg args[] = {
-      KernelArg::from(d_act_sid), KernelArg::from(n_act),  KernelArg::from(d_pau_sid),
-      KernelArg::from(n_ss),      KernelArg::from(total),  KernelArg::from(d_hist),
+      KernelArg::from(d_act_sid), KernelArg::from(n_act), KernelArg::from(d_pau_sid),
+      KernelArg::from(n_ss),      KernelArg::from(total), KernelArg::from(d_hist),
   };
   if (!backend_->launch_kernel(k_ss_hist_pair_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
                                6u)) {
@@ -904,11 +902,8 @@ bool MorayWavefrontGraph::try_finalize_rt_slim(
     }
   }
   const KernelArg args[] = {
-      KernelArg::from(d_descs),
-      KernelArg::from(d_toffs),
-      KernelArg::from(d_hi_max),
-      KernelArg::from(n_grids),
-      KernelArg::from(total_tiles),
+      KernelArg::from(d_descs), KernelArg::from(d_toffs),     KernelArg::from(d_hi_max),
+      KernelArg::from(n_grids), KernelArg::from(total_tiles),
   };
   if (!backend_->launch_kernel(k_rt_finalize_slim_,
                                Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
@@ -970,25 +965,15 @@ bool MorayWavefrontGraph::try_lw_octree_rel_x4(
     }
   }
   const KernelArg walk_args[] = {
-      KernelArg::from(d_grids),
-      KernelArg::from(d_boxes),
-      KernelArg::from(d_nodes),
-      KernelArg::from(d_unique),
-      KernelArg::from(d_rel),
-      KernelArg::from(d_proxy_cnts),
-      KernelArg::from(n_grids),
-      KernelArg::from(mpg_i32),
-      KernelArg::from(dw0),
-      KernelArg::from(dw1),
-      KernelArg::from(dw2),
-      KernelArg::from(p0),
-      KernelArg::from(p1),
-      KernelArg::from(p2),
-      KernelArg::from(theta_sq),
+      KernelArg::from(d_grids),  KernelArg::from(d_boxes), KernelArg::from(d_nodes),
+      KernelArg::from(d_unique), KernelArg::from(d_rel),   KernelArg::from(d_proxy_cnts),
+      KernelArg::from(n_grids),  KernelArg::from(mpg_i32), KernelArg::from(dw0),
+      KernelArg::from(dw1),      KernelArg::from(dw2),     KernelArg::from(p0),
+      KernelArg::from(p1),       KernelArg::from(p2),      KernelArg::from(theta_sq),
   };
   const std::uint32_t walk_blocks = static_cast<std::uint32_t>((n_grids + 255) / 256);
-  if (!backend_->launch_kernel(k_lw_octree_walk_, Dim3{walk_blocks, 1u, 1u}, Dim3{256u, 1u, 1u},
-                               0u, walk_args, 15u)) {
+  if (!backend_->launch_kernel(k_lw_octree_walk_, Dim3{walk_blocks, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
+                               walk_args, 15u)) {
     backend_->sync();
     return false;
   }

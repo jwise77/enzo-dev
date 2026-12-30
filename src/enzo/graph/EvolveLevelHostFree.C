@@ -641,8 +641,8 @@ bool try_evolve_level_host_free([[maybe_unused]] TopGridData *MetaData,
             tile);
       };
 
-      std::vector<std::int32_t> h_pad1[MAX_DIMENSION], h_if128[MAX_DIMENSION],
-          h_s5[MAX_DIMENSION], h_s6[MAX_DIMENSION];
+      std::vector<std::int32_t> h_pad1[MAX_DIMENSION], h_if128[MAX_DIMENSION], h_s5[MAX_DIMENSION],
+          h_s6[MAX_DIMENSION];
       for (int d = 0; d < bsp.rank; ++d) {
         h_pad1[d] = build_toffs(d, -1, 1, 256);
         h_if128[d] = build_toffs(d, 0, 1, 128);

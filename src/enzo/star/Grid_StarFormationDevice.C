@@ -1259,9 +1259,9 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
   static_assert(sizeof(enzo::part_dev::StarFilterTilePOD) == sizeof(enzo::batch::BatchTile),
                 "StarFilterTilePOD size mismatch with BatchTile");
   static_assert(offsetof(enzo::part_dev::StarFilterTilePOD, item_idx) ==
-                    offsetof(enzo::batch::BatchTile, item_idx) &&
-                offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
-                    offsetof(enzo::batch::BatchTile, elem_start),
+                        offsetof(enzo::batch::BatchTile, item_idx) &&
+                    offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
+                        offsetof(enzo::batch::BatchTile, elem_start),
                 "StarFilterTilePOD layout mismatch with BatchTile");
   if (enzo::target::gpu_active() &&
       enzo::sbc::runtime::try_launch_star_filter_batch_direct(

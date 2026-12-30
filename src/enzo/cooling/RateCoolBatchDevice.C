@@ -199,10 +199,10 @@ bool try_dispatch_rate_cool_batch_direct(
   const std::int32_t gc_unif_i32 = gc_uniform ? 1 : 0;
   const std::int32_t cn_i32 = static_cast<std::int32_t>(chunk_n);
   const enzo::graph::KernelArg args1[] = {
-      enzo::graph::KernelArg::from(d_tv),       enzo::graph::KernelArg::from(d_items),
-      enzo::graph::KernelArg::from(d_gc),       enzo::graph::KernelArg::from(gc_unif_i32),
-      enzo::graph::KernelArg::from(d_toffs),    enzo::graph::KernelArg::from(cn_i32),
-      enzo::graph::KernelArg::from(ntiles),     enzo::graph::KernelArg::from(d_queue),
+      enzo::graph::KernelArg::from(d_tv),        enzo::graph::KernelArg::from(d_items),
+      enzo::graph::KernelArg::from(d_gc),        enzo::graph::KernelArg::from(gc_unif_i32),
+      enzo::graph::KernelArg::from(d_toffs),     enzo::graph::KernelArg::from(cn_i32),
+      enzo::graph::KernelArg::from(ntiles),      enzo::graph::KernelArg::from(d_queue),
       enzo::graph::KernelArg::from(d_stiff_cnt), enzo::graph::KernelArg::from(d_wsub),
   };
   if (!be->launch_kernel(rt.r1[rslot],
@@ -217,15 +217,14 @@ bool try_dispatch_rate_cool_batch_direct(
   // between r1 and r2 by reading *d_stiff_cnt directly on the GPU (~2 us early return
   // when n_stiff == 0, bit-identical grid-stride stiff loop when n_stiff > 0).
   if (enzo::graph::async_pipeline_enabled()) {
-    const int num_sms =
-        enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
+    const int num_sms = enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
     const std::uint32_t max_r2_blocks = static_cast<std::uint32_t>(num_sms) * 3u;
     const std::uint32_t r2_blocks =
         enzo::min<std::uint32_t>(static_cast<std::uint32_t>(ntiles), max_r2_blocks);
     const enzo::graph::KernelArg args2_ind[] = {
-        enzo::graph::KernelArg::from(d_tv),    enzo::graph::KernelArg::from(d_items),
-        enzo::graph::KernelArg::from(d_gc),    enzo::graph::KernelArg::from(gc_unif_i32),
-        enzo::graph::KernelArg::from(d_queue), enzo::graph::KernelArg::from(d_wsub),
+        enzo::graph::KernelArg::from(d_tv),        enzo::graph::KernelArg::from(d_items),
+        enzo::graph::KernelArg::from(d_gc),        enzo::graph::KernelArg::from(gc_unif_i32),
+        enzo::graph::KernelArg::from(d_queue),     enzo::graph::KernelArg::from(d_wsub),
         enzo::graph::KernelArg::from(d_stiff_cnt),
     };
     if (!be->launch_kernel(rt.r2_ind[rslot], enzo::graph::Dim3{r2_blocks, 1u, 1u},
@@ -269,10 +268,10 @@ bool try_dispatch_rate_cool_batch_direct(
     const std::int32_t ns_padded = ((n_stiff + 31) / 32) * 32;
     const std::uint32_t n_teams_stiff = static_cast<std::uint32_t>((ns_padded + 127) / 128);
     const enzo::graph::KernelArg args2[] = {
-        enzo::graph::KernelArg::from(d_tv),       enzo::graph::KernelArg::from(d_items),
-        enzo::graph::KernelArg::from(d_gc),       enzo::graph::KernelArg::from(gc_unif_i32),
-        enzo::graph::KernelArg::from(d_queue),    enzo::graph::KernelArg::from(d_wsub),
-        enzo::graph::KernelArg::from(n_stiff),    enzo::graph::KernelArg::from(ns_padded),
+        enzo::graph::KernelArg::from(d_tv),    enzo::graph::KernelArg::from(d_items),
+        enzo::graph::KernelArg::from(d_gc),    enzo::graph::KernelArg::from(gc_unif_i32),
+        enzo::graph::KernelArg::from(d_queue), enzo::graph::KernelArg::from(d_wsub),
+        enzo::graph::KernelArg::from(n_stiff), enzo::graph::KernelArg::from(ns_padded),
     };
     if (!be->launch_kernel(rt.r2[rslot], enzo::graph::Dim3{n_teams_stiff, 1u, 1u},
                            enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2, 8u)) {

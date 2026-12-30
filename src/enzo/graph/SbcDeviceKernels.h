@@ -313,8 +313,8 @@ ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
           } else if constexpr (!AllowSlopes) {
             val = eff_c1 * pold_f[pidx] + eff_c2 * pnew_f[pidx];
           } else {
-            val = interp_load_parent_3d(pold_f, pnew_f, ps0_f, ps1_f, eff_c1, eff_c2, is_pos,
-                                        pd0_s, pplane_s, ip, jp, kp);
+            val = interp_load_parent_3d(pold_f, pnew_f, ps0_f, ps1_f, eff_c1, eff_c2, is_pos, pd0_s,
+                                        pplane_s, ip, jp, kp);
           }
           dst_f[row + static_cast<std::size_t>(ci)] = val;
         }

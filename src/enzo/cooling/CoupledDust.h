@@ -264,9 +264,10 @@ ENZO_HD inline Real ClumpingFactor(Real n_H, const CoupledDustDerived &derived) 
 // Compute total grain cross-section per unit volume n_d * sigma_d [cm^-1], D/G, S/L, and
 // depleted gas metallicity from the 6 dust densities in code units and dens_units_cgs [g cm^-3].
 ENZO_HD inline DustDiagnostics ComputeDustDiagnostics(Real d_C_S, Real d_C_L, Real d_MgSil_S,
-                                              Real d_MgSil_L, Real d_FeSil_S, Real d_FeSil_L,
-                                              Real z_tot, Real rho_gas_code, Real dens_units_cgs,
-                                              const CoupledDustDerived &derived) noexcept {
+                                                      Real d_MgSil_L, Real d_FeSil_S,
+                                                      Real d_FeSil_L, Real z_tot, Real rho_gas_code,
+                                                      Real dens_units_cgs,
+                                                      const CoupledDustDerived &derived) noexcept {
   DustDiagnostics diag{};
   if (!(rho_gas_code > static_cast<Real>(0.0))) {
     return diag;
@@ -319,8 +320,8 @@ ENZO_HD inline Real DustH2FormationRateCgs(Real T, Real n_HI_cgs, Real n_d_sigma
 }
 
 // Photoelectric heating from dust grains Gamma_PE [erg cm^-3 s^-1] (Bakes & Tielens 1994).
-ENZO_HD inline Real DustPhotoelectricHeatingCgs(Real T, Real n_H_cgs, Real n_e_cgs, Real n_d_sigma_d,
-                                        Real g0_habing) noexcept {
+ENZO_HD inline Real DustPhotoelectricHeatingCgs(Real T, Real n_H_cgs, Real n_e_cgs,
+                                                Real n_d_sigma_d, Real g0_habing) noexcept {
   if (!(n_d_sigma_d > static_cast<Real>(0.0)) || !(n_H_cgs > static_cast<Real>(0.0)) ||
       !(g0_habing > static_cast<Real>(0.0))) {
     return static_cast<Real>(0.0);
@@ -451,11 +452,12 @@ inline StoichiometricCondensationResult ComputeStoichiometricCondensation(
 //   Device/host callable inside ENZO_BEGIN_DECLARE_TARGET; register-only (zero heap/local
 //   buffers). Conserves total (gas + dust) mass of C, O, Mg, Fe, and (when explicit_si is true,
 //   else bounded by rho_Si_implicit) Si to machine precision while keeping all densities >= 0.
-ENZO_HD inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys, const CoupledDustParams &params,
-                     const CoupledDustDerived &derived, Real &d_C_S, Real &d_C_L, Real &d_MgSil_S,
-                     Real &d_MgSil_L, Real &d_FeSil_S, Real &d_FeSil_L, Real &rho_C, Real &rho_O,
-                     Real &rho_Mg, Real &rho_Si, Real &rho_Fe, bool explicit_si,
-                     Real rho_Si_implicit = Real(0.0)) noexcept {
+ENZO_HD inline void StepCell(Real rho_code, Real n_H, Real T, Real dt_phys,
+                             const CoupledDustParams &params, const CoupledDustDerived &derived,
+                             Real &d_C_S, Real &d_C_L, Real &d_MgSil_S, Real &d_MgSil_L,
+                             Real &d_FeSil_S, Real &d_FeSil_L, Real &rho_C, Real &rho_O,
+                             Real &rho_Mg, Real &rho_Si, Real &rho_Fe, bool explicit_si,
+                             Real rho_Si_implicit = Real(0.0)) noexcept {
   if (!(rho_code > static_cast<Real>(0.0)) || !(dt_phys > static_cast<Real>(0.0))) {
     return;
   }

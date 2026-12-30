@@ -1223,8 +1223,8 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
         ran_dedup_hash = enzo::graph::global_moray_wavefront_graph().try_hash_accum_paused(
             act_cv, active_out_offset, total_merged, hcap - 1, ws.d_head_ray, ws.d_touched_slots,
             ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
-            ws.d_sum_w_et, ws.d_counts, ws.h_counts_pinned, nullptr, nullptr, 0, 0,
-            PhotonSoAView{}, 0);
+            ws.d_sum_w_et, ws.d_counts, ws.h_counts_pinned, nullptr, nullptr, 0, 0, PhotonSoAView{},
+            0);
       }
 #endif
       if (!ran_dedup_hash) {
@@ -1250,11 +1250,10 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
       }
 #endif
       if (!ran_dedup_cmp) {
-        LaunchCompactAndClearMergedKernel(act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots,
-                                          ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti,
-                                          ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
-                                          ws.d_sum_w_et, d_ss_view.ParentID, d_ss_view.Valid,
-                                          ss_cnt, /*advance_parent_sid=*/true);
+        LaunchCompactAndClearMergedKernel(
+            act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots, ws.d_head_ray, ws.d_sum_photons,
+            ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+            d_ss_view.ParentID, d_ss_view.Valid, ss_cnt, /*advance_parent_sid=*/true);
       }
       total_merged = dedup_u;
       cur_out_off = active_out_offset + dedup_u;

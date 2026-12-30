@@ -678,7 +678,8 @@ void test_phase4b_moray_gpu_wavefront_graph() {
 
   // --- 5. Multi-species ionizing (HI + HeI + HeII) GPU wavefront parity check ---
   {
-    constexpr int kNfIon = 8;  // [0]=HI, [1]=HeI, [2]=HeII, [3]=kph0, [4]=kph1, [5]=kph2, [6]=gam, [7]=rseg
+    constexpr int kNfIon =
+        8;  // [0]=HI, [1]=HeI, [2]=HeII, [3]=kph0, [4]=kph1, [5]=kph2, [6]=gam, [7]=rseg
     const std::size_t ion_bytes = static_cast<std::size_t>(kNfIon) * stride * sizeof(Real);
     std::vector<Real> h_ion_init(static_cast<std::size_t>(kNfIon) * stride, Real(0.0));
     for (int c = 0; c < kSz; ++c) {

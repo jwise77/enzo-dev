@@ -163,8 +163,9 @@ class StagingPack {
   // Uploads the staged host payload to an external persistent device slab `d_dst`,
   // keeping the transfer stream-ordered and asynchronous on the active graph backend
   // while the StagingPoolSlot busy_epoch protects `host_base()` until stream completion.
-  void upload_to(void *d_dst, int level = 0,
-                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
+  void upload_to(
+      void *d_dst, int level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (total_bytes_ == 0 || d_dst == nullptr || !stage_.has_value()) {
       return;
     }

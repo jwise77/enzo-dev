@@ -225,8 +225,7 @@ ENZO_CFL_ALWAYS_INLINE Real eval_cfl_grid_item(const CflGridDesc &gd, std::int32
       local_dt = dta_half;
     }
   }
-  if (sp.check_rpres != 0 && gd.has_baryon &&
-      gd.in_active(gd.s0 + li, gd.s1 + lj, gd.s2 + lk)) {
+  if (sp.check_rpres != 0 && gd.has_baryon && gd.in_active(gd.s0 + li, gd.s1 + lj, gd.s2 + lk)) {
     const Real dtr_half =
         eval_accel_cfl_half_dt(gd.baryon_slab, gd.field_stride, cell, gd.rank, gd.dx, gd.dy, gd.dz,
                                sp.rp0, sp.rp1, sp.rp2, sp.tiny_v);
