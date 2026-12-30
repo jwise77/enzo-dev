@@ -57,9 +57,9 @@ commands:
             if [ -n "$CIRCLE_PR_REPONAME" ]; then
               git fetch --tags https://github.com/$CIRCLE_PR_USERNAME/$CIRCLE_PR_REPONAME || true
             fi
-            if ! git rev-parse --verify --quiet refs/tags/gold-standard-v18 >/dev/null; then
-              if git cat-file -e e18cc4478ba0eaa07411ef66379734ec08c79623^{commit} 2>/dev/null; then
-                git tag gold-standard-v18 e18cc4478ba0eaa07411ef66379734ec08c79623
+            if ! git rev-parse --verify --quiet refs/tags/gold-standard-v19 >/dev/null; then
+              if git cat-file -e 1adf23c0547116671475aa94ce0738d18750a157^{commit} 2>/dev/null; then
+                git tag gold-standard-v19 1adf23c0547116671475aa94ce0738d18750a157
               fi
             fi
             # tag the tip so we can go back to it
@@ -317,16 +317,16 @@ jobs:
 
       - restore_cache:
           name: "Restore test answers."
-          key: test-answers-v18-u2604-e18cc44
+          key: test-answers-v19-u2604-1adf23c
 
       - build-and-test:
-          tag: gold-standard-v18
+          tag: gold-standard-v19
           skipfile: ~/enzo_test/push_suite
           flags: --answer-store
 
       - save_cache:
           name: "Save test answers cache."
-          key: test-answers-v18-u2604-e18cc44
+          key: test-answers-v19-u2604-1adf23c
           paths:
             - ~/enzo_test/push_suite
 
