@@ -581,9 +581,27 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         }
       }
     }
+    bool single_owner_rh_subtree = (NumberOfProcessors == 1);
+    if (!single_owner_rh_subtree && LevelArray[level] != NULL &&
+        LevelArray[level]->GridData != NULL) {
+      const int cand = LevelArray[level]->GridData->ReturnProcessorNumber();
+      if (cand >= 0 && cand < NumberOfProcessors) {
+        single_owner_rh_subtree = true;
+        int checked = 0;
+        for (int rl = level; single_owner_rh_subtree && rl < MAX_DEPTH_OF_HIERARCHY; ++rl) {
+          for (LevelHierarchyEntry *le = LevelArray[rl]; le != NULL; le = le->NextGridThisLevel) {
+            if (++checked > 512 || le->GridData == NULL ||
+                le->GridData->ReturnProcessorNumber() != cand) {
+              single_owner_rh_subtree = false;
+              break;
+            }
+          }
+        }
+      }
+    }
     const bool deferred_top_permute =
         (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
-         NumberOfProcessors == 1 && !use_lb5_transit_hold && EnabledActiveParticlesCount == 0 &&
+         single_owner_rh_subtree && !use_lb5_transit_hold && EnabledActiveParticlesCount == 0 &&
          !MCTracerParams.Enabled && !has_method8_flagging && level < MaximumRefinementLevel &&
          level < MAX_DEPTH_OF_HIERARCHY - 1 && base_level_pmff_path_a_ok);
 

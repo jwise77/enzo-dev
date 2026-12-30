@@ -816,6 +816,33 @@ class RankParticleRebinAccess {
         (min_level + 1 <= max_target_level)
             ? (state.level_grid_begin[min_level + 2] - state.level_grid_begin[min_level + 1])
             : 0;
+    // Detect rank-symmetric single-owner subtrees (e.g. consolidated GPU levels L7-L12):
+    // every pre-rebuild grid across [min_level .. Lmax] and every locator grid resides on one rank.
+    state.single_owner_proc = -1;
+    if (NumberOfProcessors > 1 && !state.grids.empty() && state.grids.size() <= 512u) {
+      const int cand = state.grids[0].proc;
+      if (cand >= 0 && cand < NumberOfProcessors) {
+        bool all_same = true;
+        for (const LocatorGridPOD &lg : state.grids) {
+          if (lg.proc != cand) {
+            all_same = false;
+            break;
+          }
+        }
+        for (int l = min_level; all_same && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          for (LevelHierarchyEntry *le = LevelArray[l]; le != nullptr;
+               le = le->NextGridThisLevel) {
+            if (le->GridData == nullptr || le->GridData->ReturnProcessorNumber() != cand) {
+              all_same = false;
+              break;
+            }
+          }
+        }
+        if (all_same) {
+          state.single_owner_proc = cand;
+        }
+      }
+    }
 
     // Build CSR integer parent-cell child AABB lists matching ZeroSolutionUnderSubgrid.
     for (int l = min_level; l < max_target_level; ++l) {
@@ -1286,7 +1313,8 @@ class RankParticleRebinAccess {
           static_cast<std::size_t>(MAX_DEPTH_OF_HIERARCHY) * MAX_DEPTH_OF_HIERARCHY;
       const bool do_inplace_collapse =
           (keep_all_on_device && state.defer_channel_permute && !state.do_morton_sort &&
-           state.max_level == state.min_level && NumberOfProcessors == 1);
+           state.max_level == state.min_level &&
+           (NumberOfProcessors == 1 || state.single_owner_proc >= 0));
       const int num_base_grids = static_cast<int>(state.grids.size());
       const bool do_async_fuse_hist =
           (state.async_fuse_hist && keep_all_on_device && !do_inplace_collapse &&
@@ -1804,6 +1832,7 @@ class RankParticleRebinAccess {
     bool keep_local_on_static = false;
     bool hold_deep_transit = false;
     bool have_pre_lvl = false;
+    bool single_owner_commit = false;
     bool use_gpu_inplace_collapse = false;
     bool use_gpu_index_pipeline = false;
     bool did_particle_nbx = false;
@@ -1905,7 +1934,7 @@ class RankParticleRebinAccess {
       if (n_old <= 0 || G <= 0) {
         return;
       }
-      const int check_remote = (!ctx.keep_local_on_static && NumberOfProcessors > 1) ? 1 : 0;
+      const int check_remote = (!ctx.keep_local_on_static && !ctx.single_owner_commit) ? 1 : 0;
       if (G == 1 && check_remote == 0) {
         ctx.loc_grid_counts[0] = n_old;
         ctx.gpu_chunk_len = n_old;
@@ -2080,7 +2109,7 @@ class RankParticleRebinAccess {
                                             [[maybe_unused]] const SubgridClassifyState &state,
                                             [[maybe_unused]] CommitCtx &ctx) {
 #ifdef USE_MPI
-    if (ctx.keep_local_on_static || NumberOfProcessors <= 1) {
+    if (ctx.keep_local_on_static || ctx.single_owner_commit) {
       return;
     }
     ctx.did_particle_nbx = true;
@@ -2323,7 +2352,7 @@ class RankParticleRebinAccess {
     // Identity single-grid fast path (no permute/sort): scale mass and stamp uniform grid/level.
     const bool is_identity_single_grid =
         (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
-         NumberOfProcessors == 1 && !state.do_morton_sort);
+         ctx.single_owner_commit && !state.do_morton_sort);
     if (is_identity_single_grid) {
       ctx.gpu_bhist_slab.reset();
       ctx.gpu_hpack.reset();
@@ -2367,8 +2396,9 @@ class RankParticleRebinAccess {
     }
 
     // Step 1: Build compact suffix-relative destination offsets and recv-slot placement tables.
-    const bool single_grid_no_recv = (suffix_store_grids == 1 && n_recv == 0 &&
-                                      n_new_suffix == n_old && NumberOfProcessors == 1);
+    const bool single_grid_no_recv =
+        (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
+         ctx.single_owner_commit);
     const int G = ctx.num_loc_grids_table;
     std::vector<int> h_dl_base_off;
     if (!single_grid_no_recv && n_old > 0 && G > 0 && ctx.gpu_bhist_slab.has_value()) {
@@ -2431,7 +2461,7 @@ class RankParticleRebinAccess {
     prm.prefix_grids = prefix_grids;
     prm.suffix_store_grids = suffix_store_grids;
     prm.num_loc_grids_table = G;
-    prm.check_remote = (!ctx.keep_local_on_static && NumberOfProcessors > 1) ? 1 : 0;
+    prm.check_remote = (!ctx.keep_local_on_static && !ctx.single_owner_commit) ? 1 : 0;
     prm.my_proc = MyProcessorNumber;
     prm.chunk_len = ctx.gpu_chunk_len;
     prm.b_eff = ctx.gpu_b_eff;
@@ -3201,10 +3231,21 @@ class RankParticleRebinAccess {
       }
     }
 
+    bool single_owner_commit = (NumberOfProcessors <= 1);
+    if (!single_owner_commit && state.single_owner_proc >= 0 && num_loc_grids_table > 0) {
+      single_owner_commit = true;
+      for (int gi = 0; gi < num_loc_grids_table; ++gi) {
+        if (state.grids[static_cast<std::size_t>(gi)].proc != state.single_owner_proc) {
+          single_owner_commit = false;
+          break;
+        }
+      }
+    }
+    ctx.single_owner_commit = single_owner_commit;
     ctx.have_pre_lvl = (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_old);
     ctx.use_gpu_inplace_collapse =
         (state.ran_on_device && !enzo::target::unified_memory_compiled() &&
-         state.did_inplace_collapse && !ctx.have_pre_lvl && NumberOfProcessors == 1);
+         state.did_inplace_collapse && !ctx.have_pre_lvl && ctx.single_owner_commit);
     ctx.use_gpu_index_pipeline =
         (state.ran_on_device && !enzo::target::unified_memory_compiled() &&
          (state.d_dst_owned != nullptr || ctx.use_gpu_inplace_collapse) && !ctx.have_pre_lvl);
@@ -3541,7 +3582,8 @@ class RankParticleRebinAccess {
                                                                  did_particle_nbx);
       }
       RankActiveParticleTable::instance().rebin_and_migrate(
-          LevelArray, state, keep_local_on_static, !keep_local_on_static && NumberOfProcessors > 1);
+          LevelArray, state, keep_local_on_static,
+          !keep_local_on_static && !ctx.single_owner_commit);
     }
 
     if (!keep_local_on_static && sync_remote_counts && num_loc_grids_table > 0) {

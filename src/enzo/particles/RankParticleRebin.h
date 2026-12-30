@@ -96,6 +96,7 @@ struct SubgridClassifyState {
   int suffix_begin = 0;
   int suffix_count = 0;
   int num_subgrids = 0;
+  int single_owner_proc = -1;
   bool do_morton_sort = false;
   bool defer_channel_permute = false;
   bool did_inplace_collapse = false;
