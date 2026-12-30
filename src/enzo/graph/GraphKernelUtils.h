@@ -24,8 +24,7 @@ ENZO_BEGIN_DECLARE_TARGET
 // Scalar binary search in monotonically non-decreasing `prefix[0..n_items]` returning
 // segment `s` in `[0, n_items)` with `prefix[s] <= idx < prefix[s + 1]`.
 template <typename OffsetT>
-ENZO_DEV_ALWAYS_INLINE std::int32_t find_segment_scalar(const OffsetT *prefix,
-                                                        std::int32_t n_items,
+ENZO_DEV_ALWAYS_INLINE std::int32_t find_segment_scalar(const OffsetT *prefix, std::int32_t n_items,
                                                         OffsetT idx) noexcept {
   std::int32_t lo = 0;
   std::int32_t hi = n_items;

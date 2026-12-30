@@ -353,6 +353,10 @@ add_executable(test_gpu_batch_abstractions unit/test_gpu_batch_abstractions.C)
 target_link_libraries(test_gpu_batch_abstractions PRIVATE enzo_lib)
 add_test(NAME test_gpu_batch_abstractions COMMAND test_gpu_batch_abstractions)
 
+add_executable(test_gpu_graph_abstractions unit/test_gpu_graph_abstractions.C)
+target_link_libraries(test_gpu_graph_abstractions PRIVATE enzo_lib)
+add_test(NAME test_gpu_graph_abstractions COMMAND test_gpu_graph_abstractions)
+
 add_executable(test_code_review_regressions unit/test_code_review_regressions.C)
 target_link_libraries(test_code_review_regressions PRIVATE enzo_lib)
 add_test(NAME test_code_review_regressions COMMAND test_code_review_regressions)
@@ -839,6 +843,7 @@ if (ENZO_OMP_OFFLOAD)
         test_rate_cool_device
         test_star_feedback_device
         test_gpu_batch_abstractions
+        test_gpu_graph_abstractions
         test_code_review_regressions
         test_smartstar_and_ap_transfer
         test_multi_gpu_pdf_rh_parity
@@ -899,6 +904,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_rate_cool_device.C
         unit/test_star_feedback_device.C
         unit/test_gpu_batch_abstractions.C
+        unit/test_gpu_graph_abstractions.C
         unit/test_code_review_regressions.C
         unit/test_smartstar_and_ap_transfer.C
         unit/test_multi_gpu_pdf_rh_parity.C

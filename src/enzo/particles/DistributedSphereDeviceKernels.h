@@ -148,7 +148,6 @@ struct SourceSubBrickTilePOD {
   std::int32_t pad32;
 };
 
-
 namespace dse_detail {
 
 ENZO_DSE_FORCEINLINE Real dse_load_field(const Real *bslab, std::int64_t fs, std::int16_t fidx,
@@ -308,8 +307,8 @@ ENZO_DSE_FORCEINLINE double dse_sphere_cell_overlap(Coord cx, Coord cy, Coord cz
         if (sub2 > 0.0) {
           const int k_min =
               enzo::max(0, static_cast<int>(ceil((-z_lim - z_lo) / sub2 - 0.5 - 1.0e-14)));
-          const int k_max = enzo::min(
-              nz_s - 1, static_cast<int>(floor((z_lim - z_lo) / sub2 - 0.5 + 1.0e-14)));
+          const int k_max =
+              enzo::min(nz_s - 1, static_cast<int>(floor((z_lim - z_lo) / sub2 - 0.5 + 1.0e-14)));
           if (k_max >= k_min) {
             inside += (k_max - k_min + 1);
           }
@@ -752,8 +751,8 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
                                   : static_cast<Real>(0);
     const double increase =
         enzo::max((static_cast<double>(new_rho) - static_cast<double>(added_metals)) /
-                     static_cast<double>(old_rho),
-                 0.0);
+                      static_cast<double>(old_rho),
+                  0.0);
     dse_scale_multispecies_cell(bslab, fs, idx, gd, increase);
     if (gd.metallicity_field != 0 && target_metal_f >= 0) {
       bslab[static_cast<std::int64_t>(target_metal_f) * fs + idx] += added_metals;
@@ -1212,7 +1211,6 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
                                               cz, ndim, dw0, dw1, dw2, per0, per1, per2);
   }
 }
-
 
 }  // namespace dse_detail
 

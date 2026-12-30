@@ -81,10 +81,9 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
 }
 
 [[gnu::always_inline]] ENZO_HD inline void regrid_paused_ray_item(
-    const enzo_rt::MorayStepParams *d_prm,
-                                           const enzo_rt::RTDeviceGridCtx *d_grid_ctx,
-                                           const PhotonSoAView &paused_v, std::int32_t n_begin,
-                                           std::int32_t k, std::int32_t *d_counters) noexcept {
+    const enzo_rt::MorayStepParams *d_prm, const enzo_rt::RTDeviceGridCtx *d_grid_ctx,
+    const PhotonSoAView &paused_v, std::int32_t n_begin, std::int32_t k,
+    std::int32_t *d_counters) noexcept {
   const std::size_t ri = static_cast<std::size_t>(n_begin + k);
   if (paused_v.SourcePositionDiff[ri] >= enzo::Real(0.0)) {
     return;
@@ -126,14 +125,11 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
 }
 
 [[gnu::always_inline]] ENZO_HD inline void hash_accum_paused_item(
-    const PhotonSoAConstView &paused_cv,
-                                           std::int32_t chunk_beg, std::int32_t k,
-                                           std::int32_t hash_mask, std::int32_t *d_head_ray,
-                                           std::int32_t *d_touched_slots, double *d_sum_photons,
-                                           double *d_sum_w_edti, double *d_sum_w_col,
-                                           std::int32_t *d_counts, const std::uint8_t *d_ready_mask,
-                                           std::int32_t ss_count, const PhotonSoAView &unready_v,
-                                           std::int32_t unready_cap) noexcept {
+    const PhotonSoAConstView &paused_cv, std::int32_t chunk_beg, std::int32_t k,
+    std::int32_t hash_mask, std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
+    double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
+    const std::uint8_t *d_ready_mask, std::int32_t ss_count, const PhotonSoAView &unready_v,
+    std::int32_t unready_cap) noexcept {
   const std::int32_t ri = chunk_beg + k;
   if (paused_cv.Photons[ri] <= enzo::Real(0.0)) {
     return;
@@ -157,8 +153,9 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
   const std::int32_t fid = paused_cv.GridFlatID[ri];
   const enzo::Real energy = paused_cv.Energy[ri];
 
-  std::int32_t slot = static_cast<std::int32_t>(
-      hash_paused_ray_key(ipix, sid, lvl, typ, fid, energy) & static_cast<std::uint64_t>(hash_mask));
+  std::int32_t slot =
+      static_cast<std::int32_t>(hash_paused_ray_key(ipix, sid, lvl, typ, fid, energy) &
+                                static_cast<std::uint64_t>(hash_mask));
 
   for (std::int32_t probe = 0; probe <= hash_mask; ++probe) {
     std::int32_t cur = paused_atomic_load_i32(&d_head_ray[slot]);
@@ -191,14 +188,11 @@ ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
 }
 
 [[gnu::always_inline]] ENZO_HD inline void compact_merged_item(
-    const PhotonSoAConstView &paused_cv,
-                                        const PhotonSoAView &out_v, std::int32_t out_offset,
-                                        std::int32_t u, const std::int32_t *d_touched_slots,
-                                        std::int32_t *d_head_ray, double *d_sum_photons,
-                                        double *d_sum_w_edti, double *d_sum_w_col,
-                                        const std::int32_t *d_ss_parent,
-                                        const std::uint8_t *d_ss_valid, std::int32_t ss_count,
-                                        std::int32_t adv_flag) noexcept {
+    const PhotonSoAConstView &paused_cv, const PhotonSoAView &out_v, std::int32_t out_offset,
+    std::int32_t u, const std::int32_t *d_touched_slots, std::int32_t *d_head_ray,
+    double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
+    const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid, std::int32_t ss_count,
+    std::int32_t adv_flag) noexcept {
   const std::int32_t slot = d_touched_slots[u];
   const std::int32_t rep = d_head_ray[slot];
   const double sum_p = d_sum_photons[slot];
@@ -216,12 +210,12 @@ ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
   const enzo::Real merged_col =
       (sum_p > 0.0) ? static_cast<enzo::Real>(sum_c * inv_p) : paused_cv.ColumnDensity[rep];
   const std::int32_t sid = paused_cv.SuperSourceID[rep];
-  const std::int32_t next_sid =
-      (adv_flag == 0) ? sid
-                      : ((sid >= 0 && sid < ss_count && d_ss_valid != nullptr &&
-                          d_ss_valid[sid] != 0 && d_ss_parent != nullptr)
-                             ? d_ss_parent[sid]
-                             : -1);
+  const std::int32_t next_sid = (adv_flag == 0)
+                                    ? sid
+                                    : ((sid >= 0 && sid < ss_count && d_ss_valid != nullptr &&
+                                        d_ss_valid[sid] != 0 && d_ss_parent != nullptr)
+                                           ? d_ss_parent[sid]
+                                           : -1);
 
   enzo_rt::write_photon_slot(
       out_v, static_cast<std::size_t>(out_offset + u), static_cast<enzo::Real>(sum_p),

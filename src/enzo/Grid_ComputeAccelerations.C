@@ -316,8 +316,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       bool launched = false;
 #if defined(ENZO_GPU_GRAPHS)
       const bool chain_after_pot = (run_parts || has_rp);
-      launched = enzo::sbc::runtime::try_launch_grav_pot_grad_direct(
-          d_pg, d_pt, n_pg, pt_tiles, a_scale, !chain_after_pot);
+      launched = enzo::sbc::runtime::try_launch_grav_pot_grad_direct(d_pg, d_pt, n_pg, pt_tiles,
+                                                                     a_scale, !chain_after_pot);
       if (launched && chain_after_pot) {
         pending_graph_stream = true;
       }

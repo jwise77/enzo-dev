@@ -1647,9 +1647,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         Real dt_mesh = huge_v;
 #if defined(ENZO_GPU_GRAPHS)
         const bool defer = enzo::graph::async_pipeline_enabled();
-        if (enzo::sbc::runtime::try_launch_cfl_mesh_min_direct(d_descs, d_toffs, n_descs,
-                                                               total_tiles, cfl_sp, dt_mesh,
-                                                               !defer)) {
+        if (enzo::sbc::runtime::try_launch_cfl_mesh_min_direct(
+                d_descs, d_toffs, n_descs, total_tiles, cfl_sp, dt_mesh, !defer)) {
           if (defer) {
             pending_mesh_cfl = true;
           }
@@ -1963,9 +1962,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                 }
               } else {
                 spack.upload(level, enzo::target::FieldGroupIndex::kCount);
-                const Real dt_mesh = run_cfl_mesh_min(
-                    spack.device_ptr(s_descs), spack.device_ptr(s_toffs), h_descs.size(),
-                    total_tiles);
+                const Real dt_mesh =
+                    run_cfl_mesh_min(spack.device_ptr(s_descs), spack.device_ptr(s_toffs),
+                                     h_descs.size(), total_tiles);
                 if (dt_mesh < dtMin) {
                   dtMin = dt_mesh;
                 }
@@ -2108,8 +2107,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   Real merged_mesh_dt = huge_v;
   bool merged_mesh_done = false;
   const bool rank_cfl_done = enzo::particles::ComputeRankParticleCflTimestepLevel(
-      Grids, NumberOfGrids, level, a, rank_dtp,
-      pending_mesh_cfl ? &merged_mesh_dt : nullptr,
+      Grids, NumberOfGrids, level, a, rank_dtp, pending_mesh_cfl ? &merged_mesh_dt : nullptr,
       pending_mesh_cfl ? &merged_mesh_done : nullptr);
   if (pending_mesh_cfl) {
 #if defined(ENZO_GPU_GRAPHS)

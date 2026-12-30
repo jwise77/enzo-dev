@@ -2792,7 +2792,6 @@ void ensure_star_filter_evictor_registered() {
         g_star_filter_cache[si].release();
       }
     });
-
   }
 }
 
@@ -2832,10 +2831,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   const std::uint64_t fg_id = (fg != NULL) ? fg->GetGridInstanceID() : 0u;
   const std::uint64_t lvl_gen =
       can_cache ? enzo::device_pool::level_epoch_cache_generation(lvl) : 0u;
-  const std::uint64_t child_gen =
-      (can_cache && lvl + 1 < MAX_DEPTH_OF_HIERARCHY)
-          ? enzo::device_pool::level_epoch_cache_generation(lvl + 1)
-          : 0u;
+  const std::uint64_t child_gen = (can_cache && lvl + 1 < MAX_DEPTH_OF_HIERARCHY)
+                                      ? enzo::device_pool::level_epoch_cache_generation(lvl + 1)
+                                      : 0u;
   const std::uint64_t lvl_sib_ep = can_cache ? GetLevelSiblingEpoch(lvl) : 0u;
   const std::uint64_t child_sib_ep =
       (can_cache && lvl + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(lvl + 1) : 0u;
@@ -2848,10 +2846,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const StarFilterLevelCache &cand = g_star_filter_cache[si];
-      const std::uint64_t c_lg =
-          (cand.valid && cand.level >= 0)
-              ? enzo::device_pool::level_epoch_cache_generation(cand.level)
-              : 0u;
+      const std::uint64_t c_lg = (cand.valid && cand.level >= 0)
+                                     ? enzo::device_pool::level_epoch_cache_generation(cand.level)
+                                     : 0u;
       const std::uint64_t c_cg =
           (cand.valid && cand.level >= 0 && cand.level + 1 < MAX_DEPTH_OF_HIERARCHY)
               ? enzo::device_pool::level_epoch_cache_generation(cand.level + 1)
@@ -2864,9 +2861,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
         evict = si;
       }
       if (cand.valid && cand.dev == dev && cand.level == lvl && cand.num_grids == NumberOfGrids &&
-          cand.lvl_gen == lvl_gen && cand.child_gen == child_gen &&
-          cand.lvl_sib_ep == lvl_sib_ep && cand.child_sib_ep == child_sib_ep &&
-          cand.first_grid == fg && cand.first_grid_id == fg_id) {
+          cand.lvl_gen == lvl_gen && cand.child_gen == child_gen && cand.lvl_sib_ep == lvl_sib_ep &&
+          cand.child_sib_ep == child_sib_ep && cand.first_grid == fg &&
+          cand.first_grid_id == fg_id) {
         cache_slot = si;
         break;
       }
@@ -3184,10 +3181,9 @@ bool get_cached_star_filter_level([[maybe_unused]] int level, [[maybe_unused]] i
   }
   const int dev = enzo::target::target_device();
   const std::uint64_t lvl_gen = enzo::device_pool::level_epoch_cache_generation(level);
-  const std::uint64_t child_gen =
-      (level + 1 < MAX_DEPTH_OF_HIERARCHY)
-          ? enzo::device_pool::level_epoch_cache_generation(level + 1)
-          : 0u;
+  const std::uint64_t child_gen = (level + 1 < MAX_DEPTH_OF_HIERARCHY)
+                                      ? enzo::device_pool::level_epoch_cache_generation(level + 1)
+                                      : 0u;
   const std::uint64_t lvl_sib_ep = GetLevelSiblingEpoch(level);
   const std::uint64_t child_sib_ep =
       (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
@@ -3197,8 +3193,8 @@ bool get_cached_star_filter_level([[maybe_unused]] int level, [[maybe_unused]] i
     const auto &c = g_star_filter_cache[si];
     if (c.valid && c.dev == dev && c.level == level && c.num_grids == num_grids &&
         c.lvl_gen == lvl_gen && c.child_gen == child_gen && c.lvl_sib_ep == lvl_sib_ep &&
-        c.child_sib_ep == child_sib_ep && c.first_grid == first_grid &&
-        c.first_grid_id == fg_id && c.d_slab != nullptr) {
+        c.child_sib_ep == child_sib_ep && c.first_grid == first_grid && c.first_grid_id == fg_id &&
+        c.d_slab != nullptr) {
       out.valid = true;
       out.d_grids = reinterpret_cast<const enzo::part_dev::StarCandidateBatchGridPOD *>(c.d_grids);
       out.d_tiles = reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(c.d_tiles);

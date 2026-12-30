@@ -963,7 +963,8 @@ void flush_all_persistent_mg_errors() {
   if (g_mg_uncached_unconv_pending) {
     g_mg_uncached_unconv_pending = false;
     if (g_mg_unconv_flag.device_ptr() != nullptr && g_mg_unconv_flag.read_and_clear() != 0) {
-      ENZO_FAIL("MultigridSolverPersistentDevice: failed to converge after V-cycles + 200 repeats\n");
+      ENZO_FAIL(
+          "MultigridSolverPersistentDevice: failed to converge after V-cycles + 200 repeats\n");
     }
   }
 }
@@ -1562,8 +1563,8 @@ int MultigridSolverPersistentDevice(
   // Precompute Q15 (2^15 = 32768) slice boundaries splitting heavy norm reductions.
   // Scale norm teams per heavy patch to SM count (up to 64/patch; team_frac[129] holds <=128)
   // so giant (>33M-cell) patches never starve on 8 teams when medium stragglers join heavy.
-  const int norm_tpp = (num_heavy <= 32) ? std::min(64, std::max(kNormTeams, nt / 2))
-                                         : ((num_heavy <= 64) ? 16 : 8);
+  const int norm_tpp =
+      (num_heavy <= 32) ? std::min(64, std::max(kNormTeams, nt / 2)) : ((num_heavy <= 64) ? 16 : 8);
   h_ctrl.num_light = num_light;
   h_ctrl.num_light_shell = num_light_shell;
   h_ctrl.num_heavy = num_heavy;
@@ -1671,8 +1672,8 @@ int MultigridSolverPersistentDevice(
   const bool need_dest_to_patch =
       (num_heavy > 0 && has_pot_shell_pre && between_iters_cb == nullptr &&
        h_patch_has_overlap == nullptr && all_pot_dests_matched && !h_dest_to_patch.empty());
-  const auto sl_d2p = meta_pack.reserve<int>(
-      need_dest_to_patch ? h_dest_to_patch.size() : static_cast<std::size_t>(0));
+  const auto sl_d2p = meta_pack.reserve<int>(need_dest_to_patch ? h_dest_to_patch.size()
+                                                                : static_cast<std::size_t>(0));
   const auto sl_hrhs_tiles = meta_pack.reserve(h_heavy_rhs_tiles);
   std::vector<enzo::staging::Slice<MGWorkTile>> sl_relax_tiles(
       static_cast<std::size_t>(max_heavy_fine_bottom));
@@ -1852,7 +1853,7 @@ int MultigridSolverPersistentDevice(
       if (track_shell_active) {
         int any_ch = 0;
         int any_h_ch = 0;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                   \
     is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles, d_dest_to_patch, d_ctrl, d_active) \
     firstprivate(do_avg_i, total_shell, heavy_cell_threshold) reduction(| : any_ch, any_h_ch)
         for (std::size_t w = 0; w < total_shell; ++w) {
@@ -2354,7 +2355,7 @@ int MultigridSolverPersistentDevice(
           int any_shell_ch = 1;
           int any_heavy_ch = 1;
           if (num_heavy > 0) {
-          /* Join both Light and Heavy streams before updating shared boundary shells. */
+            /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif

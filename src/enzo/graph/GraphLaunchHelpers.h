@@ -50,7 +50,10 @@ inline bool launch_typed(GpuGraphBackend *be, KernelHandle kern, Dim3 grid, Dim3
 class GraphRecorder {
  public:
   GraphRecorder(GpuGraphBackend *be, GraphHandle graph, NodeHandle initial_dep = {}) noexcept
-      : be_(be), graph_(graph), last_(initial_dep), ok_(be != nullptr && static_cast<bool>(graph)) {}
+      : be_(be),
+        graph_(graph),
+        last_(initial_dep),
+        ok_(be != nullptr && static_cast<bool>(graph)) {}
 
   GpuGraphBackend *backend() const noexcept { return be_; }
   GraphHandle graph() const noexcept { return graph_; }

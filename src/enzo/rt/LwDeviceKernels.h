@@ -90,9 +90,10 @@ struct alignas(16) LWGpuRelProxy {
 
 // Computes exact periodic minimum-image squared distance from point (px,py,pz)
 // to axis-aligned box [lo, hi] in code coordinates.
-ENZO_HD inline double min_periodic_dist_sq_pt_box_dev(
-    FLOAT px, FLOAT py, FLOAT pz, FLOAT lo0, FLOAT lo1, FLOAT lo2, FLOAT hi0, FLOAT hi1, FLOAT hi2,
-    FLOAT dw0, FLOAT dw1, FLOAT dw2, bool p0, bool p1, bool p2) noexcept {
+ENZO_HD inline double min_periodic_dist_sq_pt_box_dev(FLOAT px, FLOAT py, FLOAT pz, FLOAT lo0,
+                                                      FLOAT lo1, FLOAT lo2, FLOAT hi0, FLOAT hi1,
+                                                      FLOAT hi2, FLOAT dw0, FLOAT dw1, FLOAT dw2,
+                                                      bool p0, bool p1, bool p2) noexcept {
   double r2 = 0.0;
   if (lo0 <= hi0) {
     FLOAT dist = FLOAT(0.0);
@@ -161,8 +162,7 @@ ENZO_HD inline void lw_octree_walk_rel_item(
   const bool p2 = (p2_u8 != 0u);
   const LWGpuGridBox bx = d_boxes[gi];
   const LWGridDesc gd = d_grids[gi];
-  LWGpuRelProxy *out_rel =
-      d_rel + static_cast<std::size_t>(gi) * static_cast<std::size_t>(mpg_i32);
+  LWGpuRelProxy *out_rel = d_rel + static_cast<std::size_t>(gi) * static_cast<std::size_t>(mpg_i32);
   const double hx = 0.5 * static_cast<double>(gd.nx - 1) * static_cast<double>(gd.cw0);
   const double hy = 0.5 * static_cast<double>(gd.ny - 1) * static_cast<double>(gd.cw1);
   const double hz = 0.5 * static_cast<double>(gd.nz - 1) * static_cast<double>(gd.cw2);
@@ -345,10 +345,11 @@ ENZO_HD inline void lw_accum_x4_chunk_nowrap(const LWGpuRelProxy *rps, std::int3
 
 // Accumulates a chunk of `chunk_cnt` periodic-wrap relative proxies into 4
 // adjacent X-pencil cells sharing (y_rel, z_rel).
-ENZO_HD inline void lw_accum_x4_chunk_wrap(
-    const LWGpuRelProxy *rps, std::int32_t chunk_cnt, float x0, float y_rel, float z_rel,
-    float cw0_f, float dil_l, float dw0_f, float dw1_f, float dw2_f, bool p0, bool p1, bool p2,
-    float &acc0, float &acc1, float &acc2, float &acc3) noexcept {
+ENZO_HD inline void lw_accum_x4_chunk_wrap(const LWGpuRelProxy *rps, std::int32_t chunk_cnt,
+                                           float x0, float y_rel, float z_rel, float cw0_f,
+                                           float dil_l, float dw0_f, float dw1_f, float dw2_f,
+                                           bool p0, bool p1, bool p2, float &acc0, float &acc1,
+                                           float &acc2, float &acc3) noexcept {
   for (std::int32_t j = 0; j < chunk_cnt; ++j) {
     const LWGpuRelProxy pr = rps[j];
     float fy = fabsf(y_rel - pr.ry);

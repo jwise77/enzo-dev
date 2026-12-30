@@ -349,68 +349,66 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
 
   // Single-source GPU launcher for Pass 0 (BF) + race-free cell waves (shared by cache & miss).
   constexpr std::int32_t kUfgTile = 64;
-  auto launch_ufg_gpu_passes = [&](const FluxCorrectMeta *d_meta, const UfgBfTask *d_bft,
-                                   const std::int32_t *d_bfo, const UfgCellTask *d_ct,
-                                   const std::int32_t *d_co, std::size_t n_bf_tasks,
-                                   std::int32_t total_bf_tiles, std::size_t n_waves,
-                                   const std::vector<int> &wave_t_beg,
-                                   const std::vector<int> &wave_t_end,
-                                   const std::vector<std::size_t> &wave_off_beg,
-                                   const std::vector<std::int32_t> &wave_tiles) {
-    UfgWaveScalarParams sp{};
-    sp.dual_e = (DualEnergyFormalism == TRUE) ? 1 : 0;
-    sp.use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0) ? 1 : 0;
-    sp.rank = ref_rank;
-    sp.dens_f = DensNum;
-    sp.ge_f = GENum;
-    sp.te_f = TENum;
-    sp.v1_f = Vel1Num;
-    sp.v2_f = Vel2Num;
-    sp.v3_f = Vel3Num;
-    sp.b1_f = B1Num;
-    sp.b2_f = B2Num;
-    sp.b3_f = B3Num;
-    sp.tiny_v = static_cast<Real>(tiny_number);
-    sp.min_col = enzo::chem::passive_scalar_floor(sp.tiny_v);
-    sp.de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
-    sp.eos_p = touched_parents.empty()
-                   ? enzo::eos::make_params_at_time(EOSType, FLOAT(0.0))
-                   : enzo::eos::make_params_at_time(EOSType, touched_parents[0]->ReturnTime());
+  auto launch_ufg_gpu_passes =
+      [&](const FluxCorrectMeta *d_meta, const UfgBfTask *d_bft, const std::int32_t *d_bfo,
+          const UfgCellTask *d_ct, const std::int32_t *d_co, std::size_t n_bf_tasks,
+          std::int32_t total_bf_tiles, std::size_t n_waves, const std::vector<int> &wave_t_beg,
+          const std::vector<int> &wave_t_end, const std::vector<std::size_t> &wave_off_beg,
+          const std::vector<std::int32_t> &wave_tiles) {
+        UfgWaveScalarParams sp{};
+        sp.dual_e = (DualEnergyFormalism == TRUE) ? 1 : 0;
+        sp.use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0) ? 1 : 0;
+        sp.rank = ref_rank;
+        sp.dens_f = DensNum;
+        sp.ge_f = GENum;
+        sp.te_f = TENum;
+        sp.v1_f = Vel1Num;
+        sp.v2_f = Vel2Num;
+        sp.v3_f = Vel3Num;
+        sp.b1_f = B1Num;
+        sp.b2_f = B2Num;
+        sp.b3_f = B3Num;
+        sp.tiny_v = static_cast<Real>(tiny_number);
+        sp.min_col = enzo::chem::passive_scalar_floor(sp.tiny_v);
+        sp.de_eta1 = static_cast<Real>(DualEnergyFormalismEta1);
+        sp.eos_p = touched_parents.empty()
+                       ? enzo::eos::make_params_at_time(EOSType, FLOAT(0.0))
+                       : enzo::eos::make_params_at_time(EOSType, touched_parents[0]->ReturnTime());
 
 #if defined(ENZO_GPU_GRAPHS)
-    if (enzo::sbc::runtime::try_launch_ufg_flux_direct(
-            d_meta, d_bft, d_bfo, d_ct, d_co, n_bf_tasks, total_bf_tiles, n_waves,
-            wave_t_beg.empty() ? nullptr : wave_t_beg.data(),
-            wave_t_end.empty() ? nullptr : wave_t_end.data(),
-            wave_off_beg.empty() ? nullptr : wave_off_beg.data(),
-            wave_tiles.empty() ? nullptr : wave_tiles.data(), sp)) {
-      return;
-    }
+        if (enzo::sbc::runtime::try_launch_ufg_flux_direct(
+                d_meta, d_bft, d_bfo, d_ct, d_co, n_bf_tasks, total_bf_tiles, n_waves,
+                wave_t_beg.empty() ? nullptr : wave_t_beg.data(),
+                wave_t_end.empty() ? nullptr : wave_t_end.data(),
+                wave_off_beg.empty() ? nullptr : wave_off_beg.data(),
+                wave_tiles.empty() ? nullptr : wave_tiles.data(), sp)) {
+          return;
+        }
 #endif
 
-    // Pass 0: Replace parent BoundaryFluxesThisTimeStep on coincident parent boundaries.
-    if (total_bf_tiles > 0) {
-      enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
-          d_bfo, n_bf_tasks, total_bf_tiles, [=](std::int32_t ti, std::int32_t fpos) {
-            enzo::ufg::ufg_bf_pass_item(d_meta, d_bft, ti, fpos);
-          });
-    }
+        // Pass 0: Replace parent BoundaryFluxesThisTimeStep on coincident parent boundaries.
+        if (total_bf_tiles > 0) {
+          enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
+              d_bfo, n_bf_tasks, total_bf_tiles, [=](std::int32_t ti, std::int32_t fpos) {
+                enzo::ufg::ufg_bf_pass_item(d_meta, d_bft, ti, fpos);
+              });
+        }
 
-    // Execute each race-free wave sequentially via kUfgTile = 64 tiled batch dispatch.
-    for (std::size_t w = 0; w < n_waves; ++w) {
-      const std::int32_t ntiles = wave_tiles[w];
-      if (ntiles <= 0) {
-        continue;
-      }
-      const std::size_t n_seg = static_cast<std::size_t>(wave_t_end[w] - wave_t_beg[w]);
-      const std::int32_t *d_co_b = d_co + wave_off_beg[w];
-      const UfgCellTask *d_ct_b = d_ct + wave_t_beg[w];
-      enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
-          d_co_b, n_seg, ntiles, [=](std::int32_t ti, std::int32_t fpos) {
-            enzo::ufg::ufg_cell_wave_item(d_meta, d_ct_b, ti, fpos, sp);
-          });
-    }
-  };
+        // Execute each race-free wave sequentially via kUfgTile = 64 tiled batch dispatch.
+        for (std::size_t w = 0; w < n_waves; ++w) {
+          const std::int32_t ntiles = wave_tiles[w];
+          if (ntiles <= 0) {
+            continue;
+          }
+          const std::size_t n_seg = static_cast<std::size_t>(wave_t_end[w] - wave_t_beg[w]);
+          const std::int32_t *d_co_b = d_co + wave_off_beg[w];
+          const UfgCellTask *d_ct_b = d_ct + wave_t_beg[w];
+          enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
+              d_co_b, n_seg, ntiles, [=](std::int32_t ti, std::int32_t fpos) {
+                enzo::ufg::ufg_cell_wave_item(d_meta, d_ct_b, ti, fpos, sp);
+              });
+        }
+      };
 
   ensure_ufg_cache_evictor_registered();
 
@@ -684,8 +682,7 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
   const std::size_t npairs_s3 = pairs.size();
   int flux_mismatch_err = 0;
   auto process_pair = [&](std::size_t pair_i, std::vector<UfgBfTask> &out_bf,
-                          std::vector<int> &out_bf_idx,
-                          std::vector<UfgCellEntry> out_bkt[12]) {
+                          std::vector<int> &out_bf_idx, std::vector<UfgCellEntry> out_bkt[12]) {
     const UfgPairEntry &pe = pairs[pair_i];
     grid *parent = pe.parent;
     grid *child = pe.child;
@@ -1006,10 +1003,10 @@ bool execute_ufg_flux_pairs_device(const std::vector<UfgPairEntry> &pairs,
       const int tid = 0;
       const int nth = 1;
 #endif
-      const std::size_t beg = (npairs_s3 * static_cast<std::size_t>(tid)) /
-                              static_cast<std::size_t>(nth);
-      const std::size_t end = (npairs_s3 * static_cast<std::size_t>(tid + 1)) /
-                              static_cast<std::size_t>(nth);
+      const std::size_t beg =
+          (npairs_s3 * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nth);
+      const std::size_t end =
+          (npairs_s3 * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nth);
       ThrUfgOut &to = t_outs[static_cast<std::size_t>(tid)];
       for (std::size_t pair_i = beg; pair_i < end; ++pair_i) {
         process_pair(pair_i, to.bf, to.bf_idx, to.bkt);
@@ -3186,8 +3183,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
 
 namespace enzo::graph {
 
-bool get_cached_ufg_flux_level([[maybe_unused]] int level,
-                               [[maybe_unused]] const grid *first_child,
+bool get_cached_ufg_flux_level([[maybe_unused]] int level, [[maybe_unused]] const grid *first_child,
                                UfgFluxCacheSnap &out) {
   out = UfgFluxCacheSnap{};
 #if !defined(_OPENMP) || !defined(ENZO_OMP_OFFLOAD) || !defined(ENZO_GPU_GRAPHS)
@@ -3215,8 +3211,8 @@ bool get_cached_ufg_flux_level([[maybe_unused]] int level,
       grid *p = c.pair_parents[i];
       grid *ch = c.pair_children[i];
       if (p == nullptr || ch == nullptr || p->GetGridInstanceID() != c.pair_parent_ids[i] ||
-          ch->GetGridInstanceID() != c.pair_child_ids[i] ||
-          p->GetDeviceBaryonSlab() == nullptr || ch->ReturnBoundaryFluxesPtr() == nullptr ||
+          ch->GetGridInstanceID() != c.pair_child_ids[i] || p->GetDeviceBaryonSlab() == nullptr ||
+          ch->ReturnBoundaryFluxesPtr() == nullptr ||
           ch->ReturnBoundaryFluxesPtr()->FluxDeviceSlab == nullptr) {
         ok = false;
       }

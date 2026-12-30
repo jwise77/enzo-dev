@@ -1,0 +1,572 @@
+/***********************************************************************
+/
+/  UNIT TEST: GPU GRAPH & LOW-LEVEL GPU OPTIMIZATION ABSTRACTIONS
+/
+/  PURPOSE:
+/    Verifies the 4-layer GPU graph & offload abstraction primitives on
+/    both host CPU and hardware GPU targets (`OMP_TARGET_OFFLOAD=MANDATORY`):
+/      1. `GraphCacheUtils.h`: FNV-1a hashing, env parsers, LRU VRAM budget
+/         eviction, level-scoped invalidation, `GraphCacheLifecycle`,
+/         `AsyncStagingRing<4>`, and `LevelEpochSlotCache`.
+/      2. `GraphLaunchHelpers.h`: `make_grid_1d`, `GraphRecorder` linear/DAG
+/         chaining & sticky error propagation, `launch_typed` argument packing,
+/         and `BlobModuleLoader` primary + conditional-fallback load/rollback.
+/      3. `HostFreePhysicsMath.h`: 1.05x timestep snapping, comoving Pade
+/         factors, and KDK particle drift/kick coefficients.
+/      4. `EnzoDevicePool::DeviceStreamOps`: callback registration &
+/         `sync_async_stream_if_dirty()` delegation without graph linkage.
+/      5. `EnzoDeviceIntrinsics.h` & `EnzoBoxGeometry.h` (Host + GPU target):
+/         fast FP64 `rcp`/`div`/`sqrt`, SFU FP32 `lg2`/`ex2`/`ln`/`exp`/
+/         `log10`/`pow10`, Montgomery `batch_rcp_pair_f32`/`quad_f32`,
+/         `popcount_u32`/`ctz_u32`/`ctz_u64`, `atomic_add_real` (FP32/FP64),
+/         `atomic_min_positive_real`, `warp_increment_bucket_if` (SM 6.1 safe),
+/         `team_reduce_pair_sum` (FP32 & FP64 with 64-element scratch on
+/         1024-thread teams), and `signed_min_image`.
+/
+************************************************************************/
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+#define DEFINE_STORAGE
+#include "EnzoTiming.h"
+#include "ErrorExceptions.h"
+#include "performance.h"
+#include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "units.h"
+#include "flowdefs.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
+#include "TopGridData.h"
+#include "CosmologyParameters.h"
+#include "StarParticleData.h"
+#include "communication.h"
+#include "CommunicationUtilities.h"
+#include "EventHooks.h"
+#include "DebugTools.h"
+#undef DEFINE_STORAGE
+
+#include "EnzoBoxGeometry.h"
+#include "EnzoDeviceIntrinsics.h"
+#include "EnzoDevicePool.h"
+#include "EnzoTarget.h"
+#include "graph/GpuGraphBackend.h"
+#include "graph/GraphCacheUtils.h"
+#include "graph/GraphLaunchHelpers.h"
+#include "graph/HostFreePhysicsMath.h"
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char *msg, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL (line %d): %s\n", line, msg);
+    ++g_failures;
+  }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+
+// Minimal mock `GpuGraphBackend` for deterministic CPU testing of `GraphRecorder`,
+// `launch_typed`, and `BlobModuleLoader` (primary + conditional fallback + rollback).
+class MockGraphBackend final : public enzo::graph::GpuGraphBackend {
+ public:
+  bool fail_primary_symbol = false;
+  bool fail_cond_symbol = false;
+  bool fail_add_kernel = false;
+  int modules_loaded = 0;
+  int modules_unloaded = 0;
+  int kernels_created = 0;
+  int kernels_destroyed = 0;
+  int launch_calls = 0;
+  std::size_t last_launch_nargs = 0;
+  int node_calls = 0;
+  std::size_t last_node_deps = 0;
+
+  enzo::graph::BackendKind kind() const noexcept override {
+    return enzo::graph::BackendKind::kCuda;
+  }
+  const char *name() const noexcept override { return "MOCK"; }
+  bool is_available() const noexcept override { return true; }
+  bool supports_conditional_nodes() const noexcept override { return true; }
+  bool supports_indirect_dispatch() const noexcept override { return false; }
+
+  bool load_module(const void *image, std::size_t bytes,
+                   enzo::graph::ModuleHandle &out_mod) override {
+    if (image == nullptr || bytes == 0u) {
+      return false;
+    }
+    ++modules_loaded;
+    out_mod.impl = const_cast<void *>(image);
+    return true;
+  }
+
+  void unload_module(enzo::graph::ModuleHandle mod) noexcept override {
+    if (mod) {
+      ++modules_unloaded;
+    }
+  }
+
+  bool get_kernel(enzo::graph::ModuleHandle mod, const char *symbol,
+                  enzo::graph::KernelHandle &out_kern) override {
+    if (!mod || symbol == nullptr) {
+      return false;
+    }
+    const std::string sym(symbol);
+    const bool is_cond_mod = (mod.impl == cond_tag);
+    if (!is_cond_mod && fail_primary_symbol && sym == "missing_req") {
+      return false;
+    }
+    if (!is_cond_mod && sym == "cond_only") {
+      return false;
+    }
+    if (is_cond_mod && fail_cond_symbol && sym == "cond_only") {
+      return false;
+    }
+    ++kernels_created;
+    out_kern.impl = reinterpret_cast<void *>(static_cast<std::uintptr_t>(kernels_created));
+    return true;
+  }
+
+  void destroy_kernel(enzo::graph::KernelHandle kern) noexcept override {
+    if (kern) {
+      ++kernels_destroyed;
+    }
+  }
+
+  bool create_graph(enzo::graph::GraphHandle &out_graph) override {
+    out_graph.impl = reinterpret_cast<void *>(std::uintptr_t(0x100));
+    return true;
+  }
+  void destroy_graph(enzo::graph::GraphHandle) noexcept override {}
+
+  bool add_kernel_node(enzo::graph::GraphHandle, enzo::graph::KernelHandle, enzo::graph::Dim3,
+                       enzo::graph::Dim3, std::uint32_t, const enzo::graph::KernelArg *,
+                       std::size_t, const enzo::graph::NodeHandle *, std::size_t num_deps,
+                       enzo::graph::NodeHandle &out_node) override {
+    if (fail_add_kernel) {
+      return false;
+    }
+    ++node_calls;
+    last_node_deps = num_deps;
+    out_node.impl = reinterpret_cast<void *>(static_cast<std::uintptr_t>(node_calls));
+    return true;
+  }
+
+  bool add_indirect_kernel_node(enzo::graph::GraphHandle, enzo::graph::KernelHandle,
+                                const enzo::graph::IndirectGroupCount *, enzo::graph::Dim3,
+                                std::uint32_t, const enzo::graph::KernelArg *, std::size_t,
+                                const enzo::graph::NodeHandle *, std::size_t,
+                                enzo::graph::NodeHandle &) override {
+    return false;
+  }
+
+  bool add_memset_node(enzo::graph::GraphHandle, void *, std::uint8_t, std::size_t,
+                       const enzo::graph::NodeHandle *, std::size_t num_deps,
+                       enzo::graph::NodeHandle &out_node) override {
+    ++node_calls;
+    last_node_deps = num_deps;
+    out_node.impl = reinterpret_cast<void *>(static_cast<std::uintptr_t>(node_calls));
+    return true;
+  }
+
+  bool add_memcpy_d2d_node(enzo::graph::GraphHandle, void *, const void *, std::size_t,
+                           const enzo::graph::NodeHandle *, std::size_t num_deps,
+                           enzo::graph::NodeHandle &out_node) override {
+    ++node_calls;
+    last_node_deps = num_deps;
+    out_node.impl = reinterpret_cast<void *>(static_cast<std::uintptr_t>(node_calls));
+    return true;
+  }
+
+  bool create_conditional_handle(enzo::graph::GraphHandle, std::uint32_t,
+                                 enzo::graph::CondHandle &out_cond) override {
+    out_cond.value = 42u;
+    return true;
+  }
+
+  bool add_while_node(enzo::graph::GraphHandle, enzo::graph::CondHandle,
+                      const enzo::graph::NodeHandle *, std::size_t num_deps,
+                      enzo::graph::NodeHandle &out_node,
+                      enzo::graph::GraphHandle &out_body_graph) override {
+    ++node_calls;
+    last_node_deps = num_deps;
+    out_node.impl = reinterpret_cast<void *>(static_cast<std::uintptr_t>(node_calls));
+    out_body_graph.impl = reinterpret_cast<void *>(std::uintptr_t(0x200));
+    return true;
+  }
+
+  bool add_if_node(enzo::graph::GraphHandle, enzo::graph::CondHandle,
+                   const enzo::graph::NodeHandle *, std::size_t num_deps,
+                   enzo::graph::NodeHandle &out_node,
+                   enzo::graph::GraphHandle &out_body_graph) override {
+    ++node_calls;
+    last_node_deps = num_deps;
+    out_node.impl = reinterpret_cast<void *>(static_cast<std::uintptr_t>(node_calls));
+    out_body_graph.impl = reinterpret_cast<void *>(std::uintptr_t(0x300));
+    return true;
+  }
+
+  bool instantiate(enzo::graph::GraphHandle, enzo::graph::GraphExecHandle &out_exec) override {
+    out_exec.impl = reinterpret_cast<void *>(std::uintptr_t(0x400));
+    return true;
+  }
+  void destroy_exec(enzo::graph::GraphExecHandle) noexcept override {}
+
+  bool launch_kernel(enzo::graph::KernelHandle, enzo::graph::Dim3, enzo::graph::Dim3, std::uint32_t,
+                     const enzo::graph::KernelArg *, std::size_t num_args) override {
+    ++launch_calls;
+    last_launch_nargs = num_args;
+    return true;
+  }
+
+  bool launch(enzo::graph::GraphExecHandle) override { return true; }
+  bool sync() override { return true; }
+
+  void *cond_tag = nullptr;
+};
+
+void test_graph_launch_helpers() {
+  using namespace enzo::graph;
+
+  CHECK(make_grid_1d(0, 256).x == 0u);
+  CHECK(make_grid_1d(1, 256).x == 1u);
+  CHECK(make_grid_1d(256, 256).x == 1u);
+  CHECK(make_grid_1d(257, 256).x == 2u);
+
+  MockGraphBackend mock;
+  const unsigned char primary_blob[4] = {1, 2, 3, 4};
+  const unsigned char cond_blob[4] = {5, 6, 7, 8};
+  mock.cond_tag = const_cast<unsigned char *>(cond_blob);
+
+  KernelHandle k_a{}, k_b{}, k_cond{};
+  const KernelBinding binds[] = {
+      {"kern_a", &k_a, false, false},
+      {"kern_b", &k_b, false, false},
+      {"cond_only", &k_cond, false, true},
+  };
+  BlobModuleLoader loader;
+  CHECK(loader.load(&mock, primary_blob, sizeof(primary_blob), binds, cond_blob,
+                    sizeof(cond_blob)));
+  CHECK(loader.is_loaded());
+  CHECK(static_cast<bool>(k_a) && static_cast<bool>(k_b) && static_cast<bool>(k_cond));
+  CHECK(mock.modules_loaded == 2);
+
+  // Typed variadic launch (0 args and 3 args).
+  const int a0 = 7;
+  const double a1 = 2.5;
+  CHECK(launch_typed(&mock, k_a, Dim3{2, 1, 1}, Dim3{128, 1, 1}, 0u));
+  CHECK(mock.launch_calls == 1 && mock.last_launch_nargs == 0u);
+  CHECK(launch_typed(&mock, k_b, Dim3{4, 1, 1}, Dim3{256, 1, 1}, 0u, a0, a1, &a0));
+  CHECK(mock.launch_calls == 2 && mock.last_launch_nargs == 3u);
+
+  // GraphRecorder linear chaining & WHILE subgraph + sticky error tracking.
+  GraphHandle g{};
+  CHECK(mock.create_graph(g));
+  GraphRecorder rec(&mock, g);
+  CHECK(rec.ok());
+  const NodeHandle n1 = rec.add_kernel(k_a, Dim3{1, 1, 1}, Dim3{32, 1, 1}, 0u, a0);
+  CHECK(static_cast<bool>(n1) && mock.last_node_deps == 0u);
+  const NodeHandle n2 = rec.add_memset(nullptr, 0u, 16u);
+  CHECK(static_cast<bool>(n2) && mock.last_node_deps == 1u);
+  CondHandle ch{};
+  CHECK(mock.create_conditional_handle(g, 0u, ch));
+  GraphRecorder body = rec.add_while_node(ch);
+  CHECK(rec.ok() && body.ok() && mock.last_node_deps == 1u);
+  body.add_kernel(k_cond, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0u, ch.value);
+  CHECK(body.ok() && mock.last_node_deps == 0u);
+
+  // Sticky failure propagation.
+  mock.fail_add_kernel = true;
+  (void)rec.add_kernel(k_b, Dim3{1, 1, 1}, Dim3{32, 1, 1}, 0u);
+  CHECK(!rec.ok());
+
+  // Clean unload releases all kernels & modules.
+  loader.unload(&mock, binds);
+  CHECK(!loader.is_loaded());
+  CHECK(!k_a && !k_b && !k_cond);
+  CHECK(mock.kernels_destroyed == mock.kernels_created);
+  CHECK(mock.modules_unloaded == mock.modules_loaded);
+
+  // Rollback on missing required symbol.
+  mock.fail_primary_symbol = true;
+  KernelHandle k_ok{}, k_miss{};
+  const KernelBinding bad_binds[] = {
+      {"kern_a", &k_ok, false, false},
+      {"missing_req", &k_miss, false, false},
+  };
+  CHECK(!loader.load(&mock, primary_blob, sizeof(primary_blob), bad_binds));
+  CHECK(!loader.is_loaded() && !k_ok && !k_miss);
+  CHECK(mock.kernels_destroyed == mock.kernels_created);
+  CHECK(mock.modules_unloaded == mock.modules_loaded);
+}
+
+struct DummyCacheEntry {
+  int level = -1;
+  std::size_t bytes = 0;
+  std::uint64_t last_use = 0;
+  int *destroyed_count = nullptr;
+};
+
+struct DummySlotEntry {
+  bool valid = false;
+  int level = -1;
+  std::uint64_t epoch_gen = 0;
+  std::uint64_t last_use = 0;
+  int tag = 0;
+  void release() noexcept {
+    valid = false;
+    level = -1;
+    epoch_gen = 0;
+    last_use = 0;
+    tag = 0;
+  }
+};
+
+void test_graph_cache_utils() {
+  using namespace enzo::graph;
+
+  // FNV-1a determinism & avalanche.
+  const std::uint64_t h1 = fnv1a_pod(fnv1a_pod(kFnv1aOffsetBasis, 123), 456);
+  const std::uint64_t h2 = fnv1a_pod(fnv1a_pod(kFnv1aOffsetBasis, 123), 456);
+  const std::uint64_t h3 = fnv1a_pod(fnv1a_pod(kFnv1aOffsetBasis, 123), 457);
+  CHECK(h1 == h2 && h1 != h3);
+
+  // Env parsers fall back cleanly for unset variables.
+  CHECK(parse_env_int("ENZO_TEST_UNSET_INT_XYZ", 77) == 77);
+  CHECK(parse_env_i64("ENZO_TEST_UNSET_I64_XYZ", 99LL) == 99LL);
+  CHECK(std::abs(parse_env_double("ENZO_TEST_UNSET_DBL_XYZ", 3.25) - 3.25) < 1e-12);
+  CHECK(parse_env_bool("ENZO_TEST_UNSET_BOOL_XYZ", true) == true);
+  CHECK(parse_env_bool("ENZO_TEST_UNSET_BOOL_XYZ", false) == false);
+
+  // LRU eviction & level invalidation.
+  int destroyed = 0;
+  std::vector<DummyCacheEntry> entries = {
+      {1, 100, 10, &destroyed},
+      {2, 200, 5, &destroyed},
+      {4, 150, 20, &destroyed},
+  };
+  evict_lru_for_vram_budget(
+      entries, 120, 380, [](const DummyCacheEntry &e) { return e.bytes; },
+      [](const DummyCacheEntry &e) { return e.last_use; },
+      [](DummyCacheEntry &e) { ++(*e.destroyed_count); });
+  // Total was 450; evicts LRU (level=2, 200B) -> 250 + 120 <= 380.
+  CHECK(destroyed == 1 && entries.size() == 2);
+  const std::size_t lvl_evicted = invalidate_entries_from_level(
+      entries, 3, [](const DummyCacheEntry &e) { return e.level; },
+      [](DummyCacheEntry &e) { ++(*e.destroyed_count); });
+  CHECK(lvl_evicted == 1 && destroyed == 2 && entries.size() == 1 && entries[0].level == 1);
+
+  // AsyncStagingRing<4> slot acquisition, 128B alignment, growth, and release.
+  {
+    AsyncStagingRing<4> ring;
+    auto *s0 = ring.acquire(100);
+    CHECK(s0 != nullptr && s0->h_buf != nullptr && s0->cap >= 4096 && (s0->cap % 128) == 0);
+    AsyncStagingRing<4>::mark_busy(s0);
+    auto *s1 = ring.acquire(8192);
+    CHECK(s1 != nullptr && s1 != s0 && s1->cap >= 8192);
+    ring.release_all();
+  }
+
+  // LevelEpochSlotCache hit, epoch invalidation, and clear_from_level.
+  {
+    LevelEpochSlotCache<DummySlotEntry, 8> cache;
+    auto &e2 = cache.acquire_victim(2);
+    e2.valid = true;
+    e2.tag = 202;
+    auto &e4 = cache.acquire_victim(4);
+    e4.valid = true;
+    e4.tag = 404;
+
+    auto *hit2 = cache.find_hit(2, [](const DummySlotEntry &e) { return e.tag == 202; });
+    CHECK(hit2 != nullptr && hit2->tag == 202);
+    auto *miss2 = cache.find_hit(2, [](const DummySlotEntry &e) { return e.tag == 999; });
+    CHECK(miss2 == nullptr);
+
+    // Invalidating level >= 3 must preserve level 2 while dropping level 4.
+    cache.clear_from_level(3);
+    CHECK(cache.find_hit(2, [](const DummySlotEntry &e) { return e.tag == 202; }) != nullptr);
+    CHECK(cache.find_hit(4, [](const DummySlotEntry &e) { return e.tag == 404; }) == nullptr);
+    cache.clear_all();
+  }
+}
+
+void test_host_free_physics_math() {
+  using namespace enzo::graph::hf_math;
+
+  // Normal step (well below 1.05x snap).
+  Coord next_sf = Coord(0.0);
+  const Coord dt1 = compute_snapped_timestep(Coord(0.2), Coord(0.0), Coord(1.0), next_sf);
+  CHECK(std::abs(static_cast<double>(dt1) - 0.2) < 1e-14);
+  CHECK(std::abs(static_cast<double>(next_sf) - 0.2) < 1e-14);
+
+  // 1.05x snap triggers when dt_so_far + 1.05 * dt_cand >= dt_parent.
+  const Coord dt2 = compute_snapped_timestep(Coord(0.2), Coord(0.795), Coord(1.0), next_sf);
+  CHECK(std::abs(static_cast<double>(dt2) - 0.205) < 1e-14);
+  CHECK(std::abs(static_cast<double>(next_sf) - 1.0) < 1e-14);
+
+  // Pade comoving factors.
+  const auto pade = compute_comoving_pade_factors(Coord(0.5), Coord(0.25), Real(0.2));
+  // c = 0.2 * 0.25 / 0.5 = 0.1
+  CHECK(std::abs(static_cast<double>(pade.c_coef) - 0.1) < 1e-6);
+  CHECK(std::abs(static_cast<double>(pade.efac) - (0.9 / 1.1)) < 1e-6);
+  CHECK(std::abs(static_cast<double>(pade.vfac) - (0.95 / 1.05)) < 1e-6);
+  CHECK(std::abs(static_cast<double>(pade.crfac) - (1.9 / 2.1)) < 1e-6);
+
+  // KDK particle coefficients (comoving and non-comoving).
+  const auto kdk_nc = compute_kdk_particle_coefs(Coord(1.0), Coord(0.0), Real(0.4), false);
+  CHECK(std::abs(static_cast<double>(kdk_nc.half_dt) - 0.2) < 1e-6);
+  CHECK(std::abs(static_cast<double>(kdk_nc.pos_coef) - 0.4) < 1e-6);
+  CHECK(std::abs(static_cast<double>(kdk_nc.c1) - 1.0) < 1e-14);
+  CHECK(std::abs(static_cast<double>(kdk_nc.c2) - 1.0) < 1e-14);
+
+  const auto kdk_c = compute_kdk_particle_coefs(Coord(0.5), Coord(0.25), Real(0.4), true);
+  // half_dt = 0.2, pcoef = 0.5 * 0.25 / 0.5 * 0.2 = 0.05
+  CHECK(std::abs(static_cast<double>(kdk_c.pos_coef) - 0.8) < 1e-6);
+  CHECK(std::abs(static_cast<double>(kdk_c.c1) - 0.95) < 1e-12);
+  CHECK(std::abs(static_cast<double>(kdk_c.c2) - (1.0 / 1.05)) < 1e-12);
+}
+
+int g_mock_sync_calls = 0;
+
+void mock_sync_if_dirty() noexcept { ++g_mock_sync_calls; }
+
+void test_device_stream_ops_hook() {
+  const auto saved = enzo::device_pool::device_stream_ops();
+  enzo::device_pool::DeviceStreamOps mock_ops{};
+  mock_ops.sync_if_dirty = &mock_sync_if_dirty;
+  g_mock_sync_calls = 0;
+  enzo::device_pool::register_device_stream_ops(mock_ops);
+  enzo::device_pool::sync_async_stream_if_dirty();
+  CHECK(g_mock_sync_calls == 1);
+  enzo::device_pool::register_device_stream_ops(saved);
+}
+
+void test_device_intrinsics_host_and_gpu() {
+  // 1. Host bit & periodic geometry checks.
+  CHECK(enzo::device::popcount_u32(0u) == 0);
+  CHECK(enzo::device::popcount_u32(0xA5A5A5A5u) == 16);
+  CHECK(enzo::device::ctz_u32(0x80u) == 7);
+  CHECK(enzo::device::ctz_u64(1ULL << 41) == 41);
+
+  CHECK(std::abs(enzo::geo::signed_min_image(0.8, 1.0, true) - (-0.2)) < 1e-14);
+  CHECK(std::abs(enzo::geo::signed_min_image(-0.7, 1.0, true) - 0.3) < 1e-14);
+  CHECK(std::abs(enzo::geo::signed_min_image(0.8, 1.0, false) - 0.8) < 1e-14);
+
+  // 2. Host fast math & batch reciprocals.
+  CHECK(std::abs(enzo::device::fast_rcp_f64(3.0) - (1.0 / 3.0)) < 1e-14);
+  CHECK(std::abs(enzo::device::fast_div_f64(7.0, 3.0) - (7.0 / 3.0)) < 1e-14);
+  CHECK(std::abs(enzo::device::fast_sqrt_f64(2.0) - std::sqrt(2.0)) < 1e-14);
+  CHECK(std::abs(enzo::device::fast_ln_f32(2.7182818f) - 1.0f) < 1e-4f);
+  CHECK(std::abs(enzo::device::fast_exp_f32(1.0f) - 2.7182818f) < 1e-4f);
+  CHECK(std::abs(enzo::device::fast_log10_f32(1000.0f) - 3.0f) < 1e-4f);
+  CHECK(std::abs(enzo::device::fast_pow10_f32(3.0f) - 1000.0f) < 1e-2f);
+
+  float ia = 0.0f, ib = 0.0f, ic = 0.0f, id = 0.0f;
+  enzo::device::batch_rcp_pair_f32(2.0f, 5.0f, ia, ib);
+  CHECK(std::abs(ia - 0.5f) < 1e-6f && std::abs(ib - 0.2f) < 1e-6f);
+  enzo::device::batch_rcp_quad_f32(2.0f, 4.0f, 5.0f, 8.0f, ia, ib, ic, id);
+  CHECK(std::abs(ia - 0.5f) < 1e-6f && std::abs(ib - 0.25f) < 1e-6f &&
+        std::abs(ic - 0.2f) < 1e-6f && std::abs(id - 0.125f) < 1e-6f);
+
+  // 3. GPU target regression test: atomic_add_real (FP32/FP64), atomic_min_positive_real,
+  //    SM 6.1-safe warp_increment_bucket_if, and FP64 team_reduce_pair_sum with 64-element
+  //    shared scratch on a 1024-thread team (regression for sh_red[64] OOB fix!).
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active()) {
+    const int dev = enzo::target::target_device();
+    float h_fsum = 0.0f;
+    double h_dsum = 0.0;
+    double h_dmin = 1.0e20;
+    int h_buckets[4] = {0, 0, 0, 0};
+    double h_red_a = 0.0;
+    double h_red_b = 0.0;
+    float h_red_fa = 0.0f;
+    float h_red_fb = 0.0f;
+
+#pragma omp target teams distribute parallel for device(dev) num_teams(4) thread_limit(256) \
+    map(tofrom : h_fsum, h_dsum, h_dmin, h_buckets[0 : 4])
+    for (int i = 0; i < 1024; ++i) {
+      enzo::device::atomic_add_real(&h_fsum, 1.0f);
+      enzo::device::atomic_add_real(&h_dsum, 0.5);
+      enzo::device::atomic_min_positive_real(&h_dmin, static_cast<double>(i + 3));
+      const int bucket = i & 3;
+      const bool pred = ((i & 7) < 5);
+      enzo::device::warp_increment_bucket_if(h_buckets, bucket, pred);
+    }
+    CHECK(std::abs(h_fsum - 1024.0f) < 1e-3f);
+    CHECK(std::abs(h_dsum - 512.0) < 1e-12);
+    CHECK(std::abs(h_dmin - 3.0) < 1e-12);
+    // For i in [0, 1024), 128 blocks of 8: bucket 0 hits at mod8={0,4} -> 256,
+    // bucket 1 hits at mod8={1} -> 128, bucket 2 hits at mod8={2} -> 128,
+    // bucket 3 hits at mod8={3} -> 128.
+    CHECK(h_buckets[0] == 256 && h_buckets[1] == 128 && h_buckets[2] == 128 &&
+          h_buckets[3] == 128);
+
+    // 1024-thread team FP64 + FP32 pair reduction using strictly 64-element scratch arrays!
+#pragma omp target teams num_teams(1) thread_limit(1024) device(dev) \
+    map(from : h_red_a, h_red_b, h_red_fa, h_red_fb)
+    {
+      double sh_d[64];
+      float sh_f[64];
+#pragma omp parallel num_threads(1024)
+      {
+        const int tid = omp_get_thread_num();
+        const int nth = omp_get_num_threads();
+        double out_da = 0.0;
+        double out_db = 0.0;
+        enzo::device::team_reduce_pair_sum(sh_d, sh_d + 32, static_cast<double>(tid + 1), 2.0, tid,
+                                           nth, out_da, out_db);
+        float out_fa = 0.0f;
+        float out_fb = 0.0f;
+        enzo::device::team_reduce_pair_sum(sh_f, sh_f + 32, 1.0f, 3.0f, tid, nth, out_fa, out_fb);
+        if (tid == 0) {
+          h_red_a = out_da;
+          h_red_b = out_db;
+          h_red_fa = out_fa;
+          h_red_fb = out_fb;
+        }
+      }
+    }
+    // sum_{k=1}^{1024} k = 1024 * 1025 / 2 = 524800.
+    CHECK(std::abs(h_red_a - 524800.0) < 1e-9);
+    CHECK(std::abs(h_red_b - 2048.0) < 1e-9);
+    CHECK(std::abs(h_red_fa - 1024.0f) < 1e-3f);
+    CHECK(std::abs(h_red_fb - 3072.0f) < 1e-3f);
+  }
+#endif
+}
+
+}  // namespace
+
+int main() {
+  test_graph_launch_helpers();
+  test_graph_cache_utils();
+  test_host_free_physics_math();
+  test_device_stream_ops_hook();
+  test_device_intrinsics_host_and_gpu();
+  if (g_failures != 0) {
+    std::fprintf(stderr, "test_gpu_graph_abstractions: %d failure(s)\n", g_failures);
+    return 1;
+  }
+  std::printf("test_gpu_graph_abstractions: PASS\n");
+  return 0;
+}

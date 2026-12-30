@@ -415,8 +415,7 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
           for (int cand = hdr.base_level_begin; cand < hdr.base_level_end; ++cand) {
             Coord d2 = Coord(0);
             for (int d = 0; d < 3 && d < ndim; ++d) {
-              const Coord mid =
-                  Coord(0.5) * (grids[cand].left_edge[d] + grids[cand].right_edge[d]);
+              const Coord mid = Coord(0.5) * (grids[cand].left_edge[d] + grids[cand].right_edge[d]);
               const Coord diff = ref_p[d] - mid;
               d2 += diff * diff;
             }
@@ -501,7 +500,8 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 }
 
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
-[[gnu::always_inline]] ENZO_HD inline void radix10_exclusive_scan_warp(int lane, int *my_hist) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void radix10_exclusive_scan_warp(int lane,
+                                                                       int *my_hist) noexcept {
   const int base = lane << 5;
   int sum32 = 0;
   for (int j = 0; j < 32; ++j) {
@@ -526,7 +526,8 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 }
 #endif
 
-[[gnu::always_inline]] ENZO_HD inline void radix10_exclusive_scan_shared(int tid, int *s_hist, int *s_warp_sum) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void radix10_exclusive_scan_shared(int tid, int *s_hist,
+                                                                         int *s_warp_sum) noexcept {
   if (tid < 32) {
     int sum32 = 0;
     const int base = tid << 5;
@@ -560,9 +561,11 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 // Team-per-grid exclusive column scan over warps and 1024 radix bins using shared
 // scratch buffers `s_bkt_tot[1024]` and `s_warp_sum[32]`. Shared verbatim between
 // OpenMP offload (`RankParticleRebinDevice.C`) and direct CUDA (`enzo_rebin_big_scan`).
-[[gnu::always_inline]] ENZO_HD inline void rebin_big_scan_team_body(
-    int bi, int tid, int num_big, int shift, const BigSortGridDescPOD *d_bd, int *d_rhist,
-    int *s_bkt_tot, int *s_warp_sum) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void rebin_big_scan_team_body(int bi, int tid, int num_big,
+                                                                    int shift,
+                                                                    const BigSortGridDescPOD *d_bd,
+                                                                    int *d_rhist, int *s_bkt_tot,
+                                                                    int *s_warp_sum) noexcept {
   if (bi >= num_big) {
     return;
   }
@@ -734,9 +737,9 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rebin_hist_team_body(int blk, int tid, int beff, int n_in, int clen, int G,
-                                         int check_remote, int my_proc, const int *d_dst,
-                                         const int *d_gprocs, int *d_bhist, int *d_brem) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void rebin_hist_team_body(
+    int blk, int tid, int beff, int n_in, int clen, int G, int check_remote, int my_proc,
+    const int *d_dst, const int *d_gprocs, int *d_bhist, int *d_brem) noexcept {
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   const int w = blk * 8 + (tid >> 5);
   const int lane = enzo::device::warp_lane_id();
@@ -819,8 +822,9 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rebin_col_scan_team_body(int tid, int G, int beff, int *d_bhist,
-                                             int *d_gcnts) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void rebin_col_scan_team_body(int tid, int G, int beff,
+                                                                    int *d_bhist,
+                                                                    int *d_gcnts) noexcept {
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   for (int dl = tid; dl < G; dl += 256) {
     int run = 0;
@@ -851,10 +855,10 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void stage_a_scatter_team_body(int blk, int tid, int beff, int clen, int n_in, int G,
-                                              int check_remote, int my_proc, const int *d_dst,
-                                              const int *d_dlbase, const int *d_gprocs,
-                                              int *d_bhist, int *d_stage_a) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void stage_a_scatter_team_body(
+    int blk, int tid, int beff, int clen, int n_in, int G, int check_remote, int my_proc,
+    const int *d_dst, const int *d_dlbase, const int *d_gprocs, int *d_bhist,
+    int *d_stage_a) noexcept {
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   const int w = blk * 8 + (tid >> 5);
   const int lane = enzo::device::warp_lane_id();
@@ -914,10 +918,10 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void med_radix_sort_spmd_body(int gtid, int num_med, const MedSortGridDescPOD *d_md,
-                                             int *d_stage_a, const std::uint32_t *d_umk,
-                                             std::uint64_t *d_pa_all, std::uint64_t *d_pb_all,
-                                             int *d_mhist) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void med_radix_sort_spmd_body(
+    int gtid, int num_med, const MedSortGridDescPOD *d_md, int *d_stage_a,
+    const std::uint32_t *d_umk, std::uint64_t *d_pa_all, std::uint64_t *d_pb_all,
+    int *d_mhist) noexcept {
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   const int mi = gtid >> 5;
   const int lane = enzo::device::warp_lane_id();
@@ -1056,10 +1060,9 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void big_batched_pack_team_body(int blk, int tid, int total_warps,
-                                               const BigSortGridDescPOD *d_bd, const int *d_wgrid,
-                                               const int *d_stage_a, const std::uint32_t *d_umk,
-                                               std::uint64_t *d_pa) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void big_batched_pack_team_body(
+    int blk, int tid, int total_warps, const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+    const int *d_stage_a, const std::uint32_t *d_umk, std::uint64_t *d_pa) noexcept {
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   const int w = blk * 8 + (tid >> 5);
   const int lane = enzo::device::warp_lane_id();
@@ -1095,10 +1098,9 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void big_batched_hist_spmd_body(int gtid, int total_warps, int sh32,
-                                               const BigSortGridDescPOD *d_bd, const int *d_wgrid,
-                                               const std::uint64_t *p_src_all,
-                                               int *d_rhist) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void big_batched_hist_spmd_body(
+    int gtid, int total_warps, int sh32, const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+    const std::uint64_t *p_src_all, int *d_rhist) noexcept {
   const int shift = sh32 - 32;
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   const int w = gtid >> 5;
@@ -1156,11 +1158,9 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void big_batched_scatter_spmd_body(int gtid, int total_warps, int sh32,
-                                                  const BigSortGridDescPOD *d_bd,
-                                                  const int *d_wgrid,
-                                                  const std::uint64_t *p_src_all,
-                                                  std::uint64_t *p_dst_all, int *d_rhist) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void big_batched_scatter_spmd_body(
+    int gtid, int total_warps, int sh32, const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+    const std::uint64_t *p_src_all, std::uint64_t *p_dst_all, int *d_rhist) noexcept {
   const int shift = sh32 - 32;
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   const int w = gtid >> 5;
@@ -1227,11 +1227,9 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void big_batched_unpack_team_body(int blk, int tid, int total_warps,
-                                                 const BigSortGridDescPOD *d_bd, const int *d_wgrid,
-                                                 const std::uint64_t *d_pa_all,
-                                                 const std::uint64_t *d_pb_all,
-                                                 int *d_stage_a) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void big_batched_unpack_team_body(
+    int blk, int tid, int total_warps, const BigSortGridDescPOD *d_bd, const int *d_wgrid,
+    const std::uint64_t *d_pa_all, const std::uint64_t *d_pb_all, int *d_stage_a) noexcept {
 #if defined(__NVPTX__) || defined(__CUDA_ARCH__)
   const int w = blk * 8 + (tid >> 5);
   const int lane = enzo::device::warp_lane_id();

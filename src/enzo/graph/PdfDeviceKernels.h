@@ -309,12 +309,18 @@ ENZO_HD inline void baryon_dep_item(const BaryDepDesc *d_bd, const SubCoverBox *
     int i1 = static_cast<int>((bg.start1 + static_cast<Real>(ci + 1) - Real(0.5)) * bg.fact1);
     int j1 = static_cast<int>((bg.start2 + static_cast<Real>(cj + 1) - Real(0.5)) * bg.fact2);
     int k1 = static_cast<int>((bg.start3 + static_cast<Real>(ck + 1) - Real(0.5)) * bg.fact3);
-    if (i1 < 0) i1 = 0;
-    if (i1 >= bg.rdim0) i1 = bg.rdim0 - 1;
-    if (j1 < 0) j1 = 0;
-    if (j1 >= bg.rdim1) j1 = bg.rdim1 - 1;
-    if (k1 < 0) k1 = 0;
-    if (k1 >= bg.rdim2) k1 = bg.rdim2 - 1;
+    if (i1 < 0)
+      i1 = 0;
+    if (i1 >= bg.rdim0)
+      i1 = bg.rdim0 - 1;
+    if (j1 < 0)
+      j1 = 0;
+    if (j1 >= bg.rdim1)
+      j1 = bg.rdim1 - 1;
+    if (k1 < 0)
+      k1 = 0;
+    if (k1 >= bg.rdim2)
+      k1 = bg.rdim2 - 1;
     const std::size_t gidx =
         enzo::geo::grid_offset_3d(bg.go0 + i1, bg.go1 + j1, bg.go2 + k1, bg.gdim0, bg.gdim1);
     pdf_atomic_add(&bg.d_gmf[gidx], bg.weight * rho_v);
@@ -381,8 +387,8 @@ ENZO_HD
 __attribute__((always_inline))
 #endif
 inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size_t fs,
-                                            std::size_t ofs, std::size_t idx, int field,
-                                            Real c_new, Real c_old) noexcept {
+                                    std::size_t ofs, std::size_t idx, int field, Real c_new,
+                                    Real c_old) noexcept {
   const Real v_new = d_b[static_cast<std::size_t>(field) * fs + idx];
   return c_new * v_new + ((d_ob != nullptr)
                               ? c_old * d_ob[static_cast<std::size_t>(field) * ofs + idx]
@@ -394,8 +400,8 @@ ENZO_HD
 __attribute__((always_inline))
 #endif
 inline Real eval_comoving_cell_pressure(const ComovingGridDesc &gd, std::size_t idx,
-                                                const enzo::eos::EOSParams &ep, int idual_l,
-                                                int icr_l, Real c_new, Real c_old) noexcept {
+                                        const enzo::eos::EOSParams &ep, int idual_l, int icr_l,
+                                        Real c_new, Real c_old) noexcept {
   const Real *d_b = gd.d_b;
   const Real *d_ob = gd.d_ob;
   const std::size_t fs = gd.fs;
@@ -455,13 +461,11 @@ ENZO_HD
 #if defined(__clang__) || defined(__GNUC__)
 __attribute__((always_inline))
 #endif
-inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr,
-                                                    Real *u_arr, Real *v_arr, Real *w_arr,
-                                                    std::size_t idx, Real d_now, Real d_old,
-                                                    Real p_mid, Real coef, Real efac, Real vfac,
-                                                    Real crfac, Real gterm, bool need_p,
-                                                    int idual_l, int imethod_l,
-                                                    int icr_l) noexcept {
+inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr, Real *u_arr,
+                                            Real *v_arr, Real *w_arr, std::size_t idx, Real d_now,
+                                            Real d_old, Real p_mid, Real coef, Real efac, Real vfac,
+                                            Real crfac, Real gterm, bool need_p, int idual_l,
+                                            int imethod_l, int icr_l) noexcept {
   if (idual_l == 1) {
     ge_arr[idx] *= efac;
   }
@@ -496,9 +500,8 @@ ENZO_HD
 __attribute__((always_inline))
 #endif
 inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_t idx,
-                                                  const enzo::eos::EOSParams &ep, Real gterm,
-                                                  bool need_p, int idual_l, int imethod_l,
-                                                  int icr_l) noexcept {
+                                          const enzo::eos::EOSParams &ep, Real gterm, bool need_p,
+                                          int idual_l, int imethod_l, int icr_l) noexcept {
   Real *d_b = gd.d_b;
   const Real *d_ob = gd.d_ob;
   const std::size_t fs = gd.fs;
@@ -577,11 +580,11 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
 template <bool HasH2>
 ENZO_HD
 #if defined(__clang__) || defined(__GNUC__)
-__attribute__((always_inline))
+    __attribute__((always_inline))
 #endif
-inline void apply_comoving_ideal_de_cell(const ComovingGridDesc &gd, std::size_t idx, Real gamma,
-                                         Real tiny_val, Real min_support_coeff, Real temp_units,
-                                         Real gterm) noexcept {
+    inline void apply_comoving_ideal_de_cell(const ComovingGridDesc &gd, std::size_t idx,
+                                             Real gamma, Real tiny_val, Real min_support_coeff,
+                                             Real temp_units, Real gterm) noexcept {
   Real *const d_b = gd.d_b;
   const Real *const d_ob = gd.d_ob;
   const std::size_t fs = gd.fs;

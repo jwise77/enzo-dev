@@ -1150,11 +1150,10 @@ bool run_gpu_index_permute_and_non_dm(
       d_med_pb = d_med_pa + static_cast<std::size_t>(sort_plan.total_med_pairs);
       d_mhist = med_hist_slab->as<int>();
     }
-    const int num_big =
-        (!sort_plan.big_grids.empty() && sort_plan.total_big_warps > 0 &&
-         sort_plan.total_big_pairs > 0)
-            ? static_cast<int>(sort_plan.big_grids.size())
-            : 0;
+    const int num_big = (!sort_plan.big_grids.empty() && sort_plan.total_big_warps > 0 &&
+                         sort_plan.total_big_pairs > 0)
+                            ? static_cast<int>(sort_plan.big_grids.size())
+                            : 0;
     std::uint64_t *d_big_pa = nullptr;
     std::uint64_t *d_big_pb = nullptr;
     int *d_rhist = nullptr;
@@ -1170,10 +1169,10 @@ bool run_gpu_index_permute_and_non_dm(
     did_direct_ab = enzo::sbc::runtime::try_launch_rebin_stage_a_and_sort_direct(
         dc_mut, hc, upload_bytes, prm.single_grid_no_recv, need_stage_a_scatter, prm.b_eff,
         prm.chunk_len, prm.n_old, prm.num_loc_grids_table, prm.check_remote, prm.my_proc,
-        idx_bufs.d_dst, d_dlbase, idx_bufs.d_gprocs, idx_bufs.d_bhist, d_stage_a,
-        idx_bufs.d_morton, num_med, d_md, d_med_pa, d_med_pb, d_mhist, num_big,
-        sort_plan.total_big_warps, sort_plan.global_max_big_shift, d_bd, d_bwg, d_big_pa, d_big_pb,
-        d_rhist, /*do_sync=*/false);
+        idx_bufs.d_dst, d_dlbase, idx_bufs.d_gprocs, idx_bufs.d_bhist, d_stage_a, idx_bufs.d_morton,
+        num_med, d_md, d_med_pa, d_med_pb, d_mhist, num_big, sort_plan.total_big_warps,
+        sort_plan.global_max_big_shift, d_bd, d_bwg, d_big_pa, d_big_pb, d_rhist,
+        /*do_sync=*/false);
   }
 #endif
 

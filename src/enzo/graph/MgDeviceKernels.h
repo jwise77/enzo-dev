@@ -941,9 +941,9 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
                                               bool zero_bdy, int tid, int actual_nth, Real &out_sq,
                                               Real &out_mn) noexcept {
   const int bot = static_cast<int>(pd.bottom);
-  const bool use_wf0 = AllowWavefront && (start_dep == 0 && bot > 0 && pd.size[0] >= 131072 &&
-                                          (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 &&
-                                          pd.dims[0][2] >= 12);
+  const bool use_wf0 =
+      AllowWavefront && (start_dep == 0 && bot > 0 && pd.size[0] >= 131072 &&
+                         (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
   Real dummy_sq = Real(0.0);
   Real dummy_mn = Real(0.0);
   ENZO_MG_NO_UNROLL
@@ -1031,8 +1031,7 @@ ENZO_MG_ALWAYS_INLINE void mg_grid_barrier(MGPersistentCtrl *d_ctrl, int n_teams
 template <bool AllowWavefront = true>
 ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int p, int scr_slot,
                                                     int tid, int actual_nth, int pit_base,
-                                                    int scr_stride,
-                                                    Real rhs_scale_mult = Real(1.0),
+                                                    int scr_stride, Real rhs_scale_mult = Real(1.0),
                                                     Real *sh_sq = nullptr,
                                                     Real *sh_mn = nullptr) noexcept {
   /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
@@ -1052,8 +1051,8 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
   const int max_it = d_ctrl->max_iter;
   Real *t_sq = (sh_sq != nullptr)
                    ? sh_sq
-                   : (d_ctrl->team_scr +
-                      static_cast<std::size_t>(scr_slot) * static_cast<std::size_t>(2 * scr_stride));
+                   : (d_ctrl->team_scr + static_cast<std::size_t>(scr_slot) *
+                                             static_cast<std::size_t>(2 * scr_stride));
   Real *t_mn = (sh_mn != nullptr) ? sh_mn : (t_sq + scr_stride);
 
   const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);

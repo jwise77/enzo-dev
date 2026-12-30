@@ -52,10 +52,12 @@ ENZO_RC_ALWAYS_INLINE void run_r2_stiff(const RateCoolTableView *d_tv,
 }
 
 template <int kSpecCloudyRank>
-ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(
-    const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items, const CloudyGridCache *d_gc,
-    std::int32_t gc_uniform, StiffBatchWorkItem *d_queue, std::uint32_t *d_wsub,
-    const std::int32_t *d_stiff_cnt) noexcept {
+ENZO_RC_ALWAYS_INLINE void run_r2_stiff_indirect(const RateCoolTableView *d_tv,
+                                                 const RateCoolBatchItem *d_items,
+                                                 const CloudyGridCache *d_gc,
+                                                 std::int32_t gc_uniform,
+                                                 StiffBatchWorkItem *d_queue, std::uint32_t *d_wsub,
+                                                 const std::int32_t *d_stiff_cnt) noexcept {
   const std::int32_t n_stiff = *d_stiff_cnt;
   if (n_stiff <= 0) {
     return;

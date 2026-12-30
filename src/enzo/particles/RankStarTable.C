@@ -141,9 +141,8 @@ const RankStarTable::FastSummary &RankStarTable::ensure_fast_summary() const {
 
   for (const StarRecordPOD &rec : records_) {
     const int abs_t = enzo::abs(static_cast<int>(rec.type));
-    if (rec.indiv_sidecar_idx >= 0 ||
-        !(abs_t == PopII || abs_t == PopIII || abs_t == BlackHole || abs_t == SimpleSource ||
-          abs_t == PopIII_CF)) {
+    if (rec.indiv_sidecar_idx >= 0 || !(abs_t == PopII || abs_t == PopIII || abs_t == BlackHole ||
+                                        abs_t == SimpleSource || abs_t == PopIII_CF)) {
       fs.all_classic_pod = false;
     }
     const int fb = rec.feedback_flag;

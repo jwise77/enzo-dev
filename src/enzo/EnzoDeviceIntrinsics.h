@@ -970,8 +970,8 @@ ENZO_DEV_ALWAYS_INLINE int atomic_cas_i32(int *ptr, int expected, int desired) n
 // Relaxed int32 atomic load.
 ENZO_DEV_ALWAYS_INLINE int atomic_load_i32(const int *ptr) noexcept {
 #if defined(ENZO_GRAPH_OPENCL_CPP)
-  return atomic_load_explicit(
-      reinterpret_cast<volatile atomic_int *>(const_cast<int *>(ptr)), memory_order_relaxed);
+  return atomic_load_explicit(reinterpret_cast<volatile atomic_int *>(const_cast<int *>(ptr)),
+                              memory_order_relaxed);
 #elif defined(__NVPTX__)
   return load_coherent(ptr);
 #elif defined(__HIP__)
@@ -1202,8 +1202,7 @@ ENZO_DEV_ALWAYS_INLINE void batch_rcp_pair_f32(float a, float b, float &inv_a,
 // 4-element batch reciprocal: uses 4 direct SFU ops in NO_RDC CUDA cubins (zero branch
 // divergence in tight 4x X-pencil loops) or 4-way Montgomery tree under OpenMP NVPTX.
 ENZO_DEV_ALWAYS_INLINE void batch_rcp_quad_f32(float a, float b, float c, float d, float &inv_a,
-                                               float &inv_b, float &inv_c,
-                                               float &inv_d) noexcept {
+                                               float &inv_b, float &inv_c, float &inv_d) noexcept {
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__NVPTX__)
   asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_a) : "f"(a));
   asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_b) : "f"(b));
@@ -1247,8 +1246,7 @@ ENZO_DEV_ALWAYS_INLINE std::int32_t warp_broadcast_i32(std::int32_t val,
 // coalescing lanes targeting the same `bucket_idx` via SM-portable `warp_match_any_i32`
 // (hardware `match.any.sync` on SM >= 7.0, uniform shuffle+ballot on Pascal SM 6.x).
 ENZO_DEV_ALWAYS_INLINE void warp_increment_bucket_if(std::int32_t *d_counts,
-                                                     std::int32_t bucket_idx,
-                                                     bool pred) noexcept {
+                                                     std::int32_t bucket_idx, bool pred) noexcept {
 #if defined(__NVPTX__)
   const std::uint32_t active = warp_active_mask();
   const std::uint32_t hit_mask = warp_ballot_nz(active, pred ? 1 : 0);

@@ -864,8 +864,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
       const int px = gd.nx + 2 * nbuf;
       const int py = gd.ny + 2 * nbuf;
       const int pz = gd.nz + 2 * nbuf;
-      const std::int64_t npad =
-          static_cast<std::int64_t>(px) * static_cast<std::int64_t>(py) * pz;
+      const std::int64_t npad = static_cast<std::int64_t>(px) * static_cast<std::int64_t>(py) * pz;
       gd.pad_off = total_leg_pad;
       gd.tx_off = total_leg_tx;
       gd.ty_off = total_leg_ty;
@@ -875,15 +874,15 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
       total_leg_ty += static_cast<std::size_t>(gd.nx) * static_cast<std::size_t>(gd.ny) *
                       static_cast<std::size_t>(pz);
       enzo::batch::append_tile_offset(h_toffs1, k1_all_zero ? 0 : npad, 256);
-      enzo::batch::append_tile_offset(
-          h_leg_tx, k1_all_zero ? 0 : static_cast<std::int64_t>(py) * pz, 64);
-      enzo::batch::append_tile_offset(
-          h_leg_ty, k1_all_zero ? 0 : static_cast<std::int64_t>(gd.nx) * pz, 64);
+      enzo::batch::append_tile_offset(h_leg_tx,
+                                      k1_all_zero ? 0 : static_cast<std::int64_t>(py) * pz, 64);
+      enzo::batch::append_tile_offset(h_leg_ty,
+                                      k1_all_zero ? 0 : static_cast<std::int64_t>(gd.nx) * pz, 64);
       enzo::batch::append_tile_offset(
           h_leg_tz, k1_all_zero ? 0 : static_cast<std::int64_t>(gd.nx) * gd.ny, 64);
     } else {
-      enzo::batch::append_tile_offset(h_toffs1, k1_all_zero ? 0 : static_cast<std::int64_t>(gd.nact),
-                                      256);
+      enzo::batch::append_tile_offset(h_toffs1,
+                                      k1_all_zero ? 0 : static_cast<std::int64_t>(gd.nact), 256);
     }
     const bool need_k2 = (!k1_all_zero || gd.n_static > 0 || gd.has_inbound_halo != 0);
     enzo::batch::append_tile_offset(h_toffs2, need_k2 ? static_cast<std::int64_t>(gd.nact) : 0,
@@ -931,10 +930,10 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
       legacy_ghost_dilate ? enzo::staging::align128(std::max<std::size_t>(total_leg_tx, 16)) : 0u;
   const std::size_t leg_ty_al =
       legacy_ghost_dilate ? enzo::staging::align128(std::max<std::size_t>(total_leg_ty, 16)) : 0u;
-  enzo::staging::ScopedDeviceSlab raw_slab(
-      legacy_ghost_dilate ? (act_aligned + leg_pad_al + leg_tx_al + leg_ty_al)
-                          : (act_aligned * (need_dil_slab ? 2u : 1u)),
-      /*zero_fill=*/false);
+  enzo::staging::ScopedDeviceSlab raw_slab(legacy_ghost_dilate
+                                               ? (act_aligned + leg_pad_al + leg_tx_al + leg_ty_al)
+                                               : (act_aligned * (need_dil_slab ? 2u : 1u)),
+                                           /*zero_fill=*/false);
   auto *d_slab_base = raw_slab.as<std::uint8_t>();
   auto *d_act_raw = legacy_ghost_dilate ? (d_slab_base + act_aligned) : d_slab_base;
   auto *d_act = legacy_ghost_dilate ? d_slab_base
@@ -988,8 +987,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
         total_act_bytes, d_act_raw, d_leg_tx, d_leg_ty, d_grids, d_t1, h_toffs1.back(), d_t2,
         h_toffs2.back(), d_ltx, legacy_ghost_dilate ? h_leg_tx.back() : 0, d_lty,
         legacy_ghost_dilate ? h_leg_ty.back() : 0, d_ltz, legacy_ghost_dilate ? h_leg_tz.back() : 0,
-        nloc, legacy_ghost_dilate, d_bits, d_stboxes, d_forb, d_counts,
-        h2d_pack.host_ptr(s_counts), k1_prm, k2_prm);
+        nloc, legacy_ghost_dilate, d_bits, d_stboxes, d_forb, d_counts, h2d_pack.host_ptr(s_counts),
+        k1_prm, k2_prm);
     if (launched_direct_chain) {
       std::memcpy(h_counts.data(), h2d_pack.host_ptr(s_counts),
                   static_cast<std::size_t>(nloc) * sizeof(int));
@@ -1038,9 +1037,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_t2, static_cast<std::size_t>(nloc), h_toffs2.back(),
           [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
-            const int hit_val = enzo::rh_dev::rh_flag_k2_eval_cell(d_grids, d_stboxes, d_forb,
-                                                                   d_act, grid_idx, aidx_i32,
-                                                                   k2_prm);
+            const int hit_val = enzo::rh_dev::rh_flag_k2_eval_cell(
+                d_grids, d_stboxes, d_forb, d_act, grid_idx, aidx_i32, k2_prm);
             enzo::device::warp_increment_bucket_if(d_counts, static_cast<std::int32_t>(grid_idx),
                                                    hit_val != 0);
           });

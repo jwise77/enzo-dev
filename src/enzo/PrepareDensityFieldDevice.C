@@ -513,15 +513,15 @@ void launch_local_overlap_boxes_device(const GravOverlapBoxDesc *d_ov, const std
   }
 #endif
   if (overwrite) {
-    for_each_tile_offsets_batch<256>(
-        d_ot, n_descs, total_tiles, [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          enzo::pdf::overlap_box_item<true>(d_ov, desc_idx, idx_i32);
-        });
+    for_each_tile_offsets_batch<256>(d_ot, n_descs, total_tiles,
+                                     [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+                                       enzo::pdf::overlap_box_item<true>(d_ov, desc_idx, idx_i32);
+                                     });
   } else {
-    for_each_tile_offsets_batch<256>(
-        d_ot, n_descs, total_tiles, [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-          enzo::pdf::overlap_box_item<false>(d_ov, desc_idx, idx_i32);
-        });
+    for_each_tile_offsets_batch<256>(d_ot, n_descs, total_tiles,
+                                     [d_ov](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+                                       enzo::pdf::overlap_box_item<false>(d_ov, desc_idx, idx_i32);
+                                     });
   }
 }
 
@@ -728,10 +728,10 @@ void launch_pgm1_kernel_dev(const Pgm1Desc *d_descs, const std::int32_t *d_toffs
     return;
   }
 #endif
-  for_each_tile_offsets_batch<256>(
-      d_toffs, n_descs, total_tiles, [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-        enzo::pdf::pgm1_item(d_descs, desc_idx, idx_i32);
-      });
+  for_each_tile_offsets_batch<256>(d_toffs, n_descs, total_tiles,
+                                   [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+                                     enzo::pdf::pgm1_item(d_descs, desc_idx, idx_i32);
+                                   });
 }
 
 // Stages Pgm1Desc descriptors and compact tile offsets, then initializes each grid's GMF on
@@ -752,10 +752,9 @@ void launch_pgm1_kernel(const std::vector<Pgm1Desc> &descs,
 #if defined(ENZO_GPU_GRAPHS)
   if (enzo::sbc::runtime::try_upload_staging_async(pack.device_base(), pack.host_base(),
                                                    pack.total_bytes())) {
-    if (enzo::sbc::runtime::try_launch_pdf_pgm1_direct(pack.device_ptr(s_descs),
-                                                       pack.device_ptr(s_toffs),
-                                                       static_cast<std::int32_t>(descs.size()),
-                                                       toffs.back())) {
+    if (enzo::sbc::runtime::try_launch_pdf_pgm1_direct(
+            pack.device_ptr(s_descs), pack.device_ptr(s_toffs),
+            static_cast<std::int32_t>(descs.size()), toffs.back())) {
       return;
     }
     enzo::sbc::runtime::sync_direct_stream();
@@ -781,11 +780,10 @@ void launch_pot_prolong_kernel_dev(const PotProlongDesc *d_descs, const std::int
     return;
   }
 #endif
-  for_each_tile_offsets_batch<256>(
-      d_toffs, n_descs, total_tiles,
-      [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
-        enzo::pdf::pot_prolong_item(d_descs, desc_idx, idx_i32);
-      });
+  for_each_tile_offsets_batch<256>(d_toffs, n_descs, total_tiles,
+                                   [d_descs](std::int32_t desc_idx, std::int32_t idx_i32) noexcept {
+                                     enzo::pdf::pot_prolong_item(d_descs, desc_idx, idx_i32);
+                                   });
 }
 
 // Stages PotProlongDesc descriptors and tile offsets, then prolongs parent gravitational
@@ -1272,8 +1270,8 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
             bool up_async = false;
 #if defined(ENZO_GPU_GRAPHS)
             if (enzo::graph::graphs_enabled()) {
-              up_async = enzo::sbc::runtime::try_upload_staging_async(dst_dev, c.h_descs.data(),
-                                                                      dbytes);
+              up_async =
+                  enzo::sbc::runtime::try_upload_staging_async(dst_dev, c.h_descs.data(), dbytes);
             }
 #endif
             if (!up_async) {
@@ -1640,8 +1638,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
           cand.sib_epoch == cur_sib_epoch && cand.level == level && cand.gen_lvl == gen_lvl &&
           cand.ng == ng && cand.self_grav_gas_off == gas_off_b && cand.comov == comov_b &&
-          cand.avg_dens == avg_dens_early && cand.first_grid == fg &&
-          cand.first_grid_id == fg_id && cand.sib_sig == sib_sig_cur) {
+          cand.avg_dens == avg_dens_early && cand.first_grid == fg && cand.first_grid_id == fg_id &&
+          cand.sib_sig == sib_sig_cur) {
         cache_slot = si;
         break;
       }
@@ -1650,11 +1648,11 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       cache_slot = evict;
     }
     Pgm2aLevelCache &c = g_pgm2a_cache[cache_slot];
-    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen &&
-        c.sib_epoch == cur_sib_epoch && c.level == level && c.gen_lvl == gen_lvl &&
-        c.ng == ng && c.self_grav_gas_off == gas_off_b && c.comov == comov_b &&
-        c.avg_dens == avg_dens_early && c.first_grid == fg && c.first_grid_id == fg_id &&
-        c.sib_sig == sib_sig_cur && c.d_slab != nullptr) {
+    if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.sib_epoch == cur_sib_epoch &&
+        c.level == level && c.gen_lvl == gen_lvl && c.ng == ng &&
+        c.self_grav_gas_off == gas_off_b && c.comov == comov_b && c.avg_dens == avg_dens_early &&
+        c.first_grid == fg && c.first_grid_id == fg_id && c.sib_sig == sib_sig_cur &&
+        c.d_slab != nullptr) {
       int hit_i = 1;
 #ifdef _OPENMP
 #pragma omp parallel for if (ng >= 512) schedule(static) reduction(& : hit_i)
@@ -1717,8 +1715,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
             ok = enzo::sbc::runtime::try_launch_pdf_comov_sub_direct(
                 c.d_cm, c.d_ct, c.n_cm, c.ct_tiles, c.avg_dens, /*do_sync=*/false);
           }
-          if (ok && (enzo::graph::async_pipeline_enabled() ||
-                     enzo::sbc::runtime::sync_direct_stream())) {
+          if (ok &&
+              (enzo::graph::async_pipeline_enabled() || enzo::sbc::runtime::sync_direct_stream())) {
             return true;
           }
           enzo::sbc::runtime::sync_direct_stream();
@@ -2341,8 +2339,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     bool up_async = false;
 #if defined(ENZO_GPU_GRAPHS)
     if (enzo::graph::graphs_enabled()) {
-      up_async = enzo::sbc::runtime::try_upload_staging_async(d_raw, main_pack.host_base(),
-                                                              pack_bytes);
+      up_async =
+          enzo::sbc::runtime::try_upload_staging_async(d_raw, main_pack.host_base(), pack_bytes);
     }
 #endif
     if (!up_async) {
@@ -2400,16 +2398,16 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     if (up_async) {
       bool ok = true;
       if (ok && run_bary) {
-        ok = enzo::sbc::runtime::try_launch_pdf_baryon_dep_direct(
-            c.d_bd, c.d_bt, c.d_bx, c.n_bd, c.bt_tiles, /*do_sync=*/false);
+        ok = enzo::sbc::runtime::try_launch_pdf_baryon_dep_direct(c.d_bd, c.d_bt, c.d_bx, c.n_bd,
+                                                                  c.bt_tiles, /*do_sync=*/false);
       }
       if (ok && run_ovl) {
         ok = enzo::sbc::runtime::try_launch_pdf_overlap_direct(
             c.d_ov, c.d_ot, c.n_ov, c.ot_tiles, /*overwrite=*/false, /*do_sync=*/false);
       }
       if (ok && run_comov) {
-        ok = enzo::sbc::runtime::try_launch_pdf_comov_sub_direct(
-            c.d_cm, c.d_ct, c.n_cm, c.ct_tiles, avg_dens, /*do_sync=*/false);
+        ok = enzo::sbc::runtime::try_launch_pdf_comov_sub_direct(c.d_cm, c.d_ct, c.n_cm, c.ct_tiles,
+                                                                 avg_dens, /*do_sync=*/false);
       }
       if (ok &&
           (enzo::graph::async_pipeline_enabled() || enzo::sbc::runtime::sync_direct_stream())) {
@@ -2664,8 +2662,8 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
             bool up_async = false;
 #if defined(ENZO_GPU_GRAPHS)
             if (enzo::graph::graphs_enabled()) {
-              up_async = enzo::sbc::runtime::try_upload_staging_async(dst_dev, c.h_descs.data(),
-                                                                      dbytes);
+              up_async =
+                  enzo::sbc::runtime::try_upload_staging_async(dst_dev, c.h_descs.data(), dbytes);
             }
 #endif
             if (!up_async) {
@@ -3432,7 +3430,8 @@ bool get_cached_pdf_levels([[maybe_unused]] int level, [[maybe_unused]] int num_
     grid *p = c1->parents[iu];
     if (g == nullptr || g != c2a->grids[iu] || g != c2b->grids[iu] || g != ccf->grids[iu] ||
         g->GetGridInstanceID() != c1->grid_ids[iu] || g->GetGridInstanceID() != c2a->grid_ids[iu] ||
-        g->GetGridInstanceID() != c2b->grid_ids[iu] || g->GetGridInstanceID() != ccf->grid_ids[iu]) {
+        g->GetGridInstanceID() != c2b->grid_ids[iu] ||
+        g->GetGridInstanceID() != ccf->grid_ids[iu]) {
       return fail(4u);
     }
     const auto &gds = g->GetDeviceState();

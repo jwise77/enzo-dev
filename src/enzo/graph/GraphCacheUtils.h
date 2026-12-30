@@ -173,11 +173,10 @@ inline void wait_if_host_epoch_busy(std::uint64_t epoch) noexcept {
 //   1. 4-quarter circular pinned H2D ring (`upload_h2d_ring_async`) — zero stall on host mutation.
 //   2. Direct stream-ordered `memcpy_h2d_async` (records `host_dma_epoch` for caller hazard check).
 //   3. Synchronous `StagingPack::upload_slice` fallback (used for USM or non-async backends).
-inline void upload_slice_async_fast(GpuGraphBackend *be, enzo::staging::StagingPack &pack,
-                                    std::size_t offset, std::size_t bytes,
-                                    std::uint64_t &host_dma_epoch, int level = 0,
-                                    enzo::target::FieldGroupIndex group =
-                                        enzo::target::FieldGroupIndex::kCount) noexcept {
+inline void upload_slice_async_fast(
+    GpuGraphBackend *be, enzo::staging::StagingPack &pack, std::size_t offset, std::size_t bytes,
+    std::uint64_t &host_dma_epoch, int level = 0,
+    enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) noexcept {
   if (bytes == 0u || pack.host_base() == nullptr || pack.device_base() == nullptr) {
     return;
   }
@@ -216,7 +215,7 @@ class AsyncStagingRing {
     std::uint64_t busy_epoch = 0;
 
     std::uint8_t *device_or_host() const noexcept {
-      return enzo::target::unified_memory_compiled() ? h_buf : d_buf;
+      return (d_buf != nullptr && !enzo::target::unified_memory_compiled()) ? d_buf : h_buf;
     }
   };
 
@@ -254,7 +253,9 @@ class AsyncStagingRing {
     }
     cursor_ = (chosen + 1u) % kSlots;
     Slot &s = slots_[chosen];
-    if (s.cap < aligned) {
+    const bool need_discrete_dev =
+        enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
+    if (s.cap < aligned || (need_discrete_dev && s.d_buf == nullptr)) {
       if (s.busy_epoch != 0u) {
         wait_if_host_epoch_busy(s.busy_epoch);
         s.busy_epoch = 0u;
@@ -263,11 +264,11 @@ class AsyncStagingRing {
       const std::size_t new_cap =
           enzo::staging::align128(std::max(aligned, std::max(s.cap * 2u, std::size_t(4096))));
       s.h_buf = static_cast<std::uint8_t *>(enzo::device_pool::alloc_host_slab(new_cap));
-      if (s.h_buf != nullptr && !enzo::target::unified_memory_compiled()) {
+      if (s.h_buf != nullptr && need_discrete_dev) {
         enzo::device_pool::pin_host_slab(s.h_buf);
         s.d_buf = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(new_cap));
       }
-      if (s.h_buf == nullptr || (!enzo::target::unified_memory_compiled() && s.d_buf == nullptr)) {
+      if (s.h_buf == nullptr || (need_discrete_dev && s.d_buf == nullptr)) {
         release_slot(s);
         return nullptr;
       }

@@ -1267,12 +1267,11 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
   // Always bind true OldBaryonSlab when present on parent (even at same_time) so cached
   // SbcParentLevelCache descriptors remain valid for temporal-blend replays on subsequent
   // substeps (prolong_r2_new ignores d_pold when coef1 == 0).
-  const bool have_parent_old =
-      (parent->GetBoundaryTargetOldFieldHost(in.target, 0) != NULL ||
-       parent->GetDeviceOldBaryonSlab() != nullptr);
-  const std::uint32_t pmask =
-      (!same_time || have_parent_old) ? (enzo::target::kBaryons | enzo::target::kOldBaryons)
-                                      : enzo::target::kBaryons;
+  const bool have_parent_old = (parent->GetBoundaryTargetOldFieldHost(in.target, 0) != NULL ||
+                                parent->GetDeviceOldBaryonSlab() != nullptr);
+  const std::uint32_t pmask = (!same_time || have_parent_old)
+                                  ? (enzo::target::kBaryons | enzo::target::kOldBaryons)
+                                  : enzo::target::kBaryons;
   if (parent != pmemo.prev_parent || pmask != pmemo.prev_pmask || pmemo.prev_parent_accel) {
     parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
     pmemo.prev_parent = parent;
@@ -1541,11 +1540,11 @@ void launch_gpu_interp_r2_fast_kernels(const InterpSubDesc *d_subs, const Interp
         });
   }
   if (any_de && ntiles_de > 0) {
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, static_cast<std::size_t>(nb), ntiles_de,
-        [=](std::int32_t sub_idx, std::int32_t sh_i32) {
-          sbc_restore_de_shell_item(d_subs, sub_idx, sh_i32);
-        });
+    enzo::batch::for_each_tile_offsets_batch<256>(d_toffs, static_cast<std::size_t>(nb), ntiles_de,
+                                                  [=](std::int32_t sub_idx, std::int32_t sh_i32) {
+                                                    sbc_restore_de_shell_item(d_subs, sub_idx,
+                                                                              sh_i32);
+                                                  });
   }
 }
 
@@ -3337,8 +3336,8 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
         const int g1 = local_indices[idx];
         grid *child = Grids[g1]->GridData;
         grid *parent = Grids[g1]->ParentGrid->GridData;
-        if (child != c.children[su] || parent != c.parents[su] ||
-            child->ReturnTime() != t_ch0 || parent->ReturnTime() != t_pa0 ||
+        if (child != c.children[su] || parent != c.parents[su] || child->ReturnTime() != t_ch0 ||
+            parent->ReturnTime() != t_pa0 ||
             (!all_only_new && parent->ReturnOldTime() != t_pa_old0)) {
           hit = false;
           break;
@@ -3398,8 +3397,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
       c.d_err = g_sbc_err_flag.device_ptr();
       bool used_graph = false;
 #if defined(ENZO_GPU_GRAPHS)
-      used_graph =
-          sbc_graph_detail::try_launch_sbc_cached_graph(c, all_only_new, lvl_c1, lvl_c2);
+      used_graph = sbc_graph_detail::try_launch_sbc_cached_graph(c, all_only_new, lvl_c1, lvl_c2);
 #endif
       if (!used_graph) {
         launch_gpu_interp_r2_fast_kernels(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f, c.d_err,
@@ -4875,12 +4873,11 @@ bool get_cached_sbc_parent_level([[maybe_unused]] int level, [[maybe_unused]] in
         }
         const Real *exp_ch = ch->GetDeviceBoundaryTargetSlab(tgt);
         const Real *exp_pn = pa->GetDeviceBoundaryTargetSlab(tgt);
-        const Real *exp_po = accel_target
-                                 ? ((pa->GetOldAccelerationFieldHost(0) != NULL &&
-                                     pa->GetDeviceOldAccelSlab() != nullptr)
-                                        ? pa->GetDeviceOldAccelSlab()
-                                        : exp_pn)
-                                 : pa->GetDeviceOldBaryonSlab();
+        const Real *exp_po = accel_target ? ((pa->GetOldAccelerationFieldHost(0) != NULL &&
+                                              pa->GetDeviceOldAccelSlab() != nullptr)
+                                                 ? pa->GetDeviceOldAccelSlab()
+                                                 : exp_pn)
+                                          : pa->GetDeviceOldBaryonSlab();
         if (exp_ch == nullptr || exp_pn == nullptr || exp_po == nullptr ||
             c.d_child[static_cast<std::size_t>(s)] != exp_ch ||
             c.d_pnew[static_cast<std::size_t>(s)] != exp_pn ||

@@ -213,16 +213,15 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
                                      const enzo::pdf::ComovingGridDesc *d_descs,
                                      const std::int32_t *d_toffs, std::size_t ng,
                                      std::int32_t total_tiles, const enzo::eos::EOSParams &ep,
-                                     Real gterm, bool need_p, int idual_l, int imethod_l,
-                                     int icr_l, bool has_dense = true);
+                                     Real gterm, bool need_p, int idual_l, int imethod_l, int icr_l,
+                                     bool has_dense = true);
 
 // Direct stream-ordered min-reduction for batched mesh CFL timestep (optional deferred sync
 // when fused with the subsequent uniform particle CFL reduction into one D2H + sync).
 bool try_launch_cfl_mesh_min_direct(const enzo::cfl::CflGridDesc *d_descs,
                                     const std::int32_t *d_toffs, std::size_t n_descs,
-                                    std::int32_t total_tiles,
-                                    const enzo::cfl::CflScalarParams &sp, Real &out_dt,
-                                    bool do_sync = true);
+                                    std::int32_t total_tiles, const enzo::cfl::CflScalarParams &sp,
+                                    Real &out_dt, bool do_sync = true);
 
 // Finishes a deferred-sync `try_launch_cfl_mesh_min_direct(..., do_sync=false)` when no
 // uniform GPU particle CFL launch merged its download.
@@ -258,9 +257,8 @@ bool try_launch_part_acc_gather_direct(const enzo::part_dev::AccGatherGridDescPO
                                        int num_lvl_grids, const Coord *px, const Coord *py,
                                        const Coord *pz, const Real *vx, const Real *vy,
                                        const Real *vz, Real *pax, Real *pay, Real *paz,
-                                       const int *ptype, const int *pgidx, int lvl_begin,
-                                       int n_lvl, int g_first, int deleted_type,
-                                       bool do_sync = true);
+                                       const int *ptype, const int *pgidx, int lvl_begin, int n_lvl,
+                                       int g_first, int deleted_type, bool do_sync = true);
 
 // Direct stream-ordered GMFP zeroing for cached deposit targets (optional `sync()`).
 bool try_launch_part_zero_gmfp_direct(const enzo::part_dev::ZeroGmfpDescPOD *d_zd,
@@ -288,14 +286,12 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
                                          int check_div_override = -1);
 
 // Direct stream-ordered special star SoA gather (async H2D + launch + async D2H, optional sync).
-bool try_launch_star_gather_states_direct(void *d_slots_dst, const void *h_slots_src,
-                                          std::size_t idx_bytes, int num_slots, int nattr,
-                                          const Coord *px, const Coord *py, const Coord *pz,
-                                          const Real *vx, const Real *vy, const Real *vz,
-                                          const Real *d_mass, const Real *a0, const Real *a1,
-                                          const Real *a2, enzo::part_dev::SpecialStarStatePOD *d_out,
-                                          enzo::part_dev::SpecialStarStatePOD *h_out_stage,
-                                          std::size_t out_bytes, bool do_sync = true);
+bool try_launch_star_gather_states_direct(
+    void *d_slots_dst, const void *h_slots_src, std::size_t idx_bytes, int num_slots, int nattr,
+    const Coord *px, const Coord *py, const Coord *pz, const Real *vx, const Real *vy,
+    const Real *vz, const Real *d_mass, const Real *a0, const Real *a1, const Real *a2,
+    enzo::part_dev::SpecialStarStatePOD *d_out, enzo::part_dev::SpecialStarStatePOD *h_out_stage,
+    std::size_t out_bytes, bool do_sync = true);
 
 // Direct stream-ordered RH old-to-new baryon zone copy (async H2D + launch + single sync).
 bool try_launch_rh_copy_zones_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
@@ -316,11 +312,10 @@ bool try_launch_rh_dilate_3d_direct(const enzo::rh_dev::FlagGridDesc *d_gp,
 bool try_launch_rh_ifv_prolong_direct(void *d_pack, const void *h_pack, std::size_t h2d_bytes,
                                       const enzo::rh_dev::IfvSubDesc *d_subs,
                                       const enzo::rh_dev::IfvFieldMeta *d_metas,
-                                      const enzo::rh_dev::IfvBatchTilePOD *d_t1,
-                                      std::size_t n_t1,
-                                      const enzo::rh_dev::IfvBatchTilePOD *d_t2,
-                                      std::size_t n_t2, std::int32_t *d_err,
-                                      std::int32_t *h_err_pinned, Real tiny_val, Real eps_denom);
+                                      const enzo::rh_dev::IfvBatchTilePOD *d_t1, std::size_t n_t1,
+                                      const enzo::rh_dev::IfvBatchTilePOD *d_t2, std::size_t n_t2,
+                                      std::int32_t *d_err, std::int32_t *h_err_pinned,
+                                      Real tiny_val, Real eps_denom);
 
 // Direct stream-ordered chained particle rebinning gather -> writeback (+ optional async D2H
 // of inline non-DM slots + single sync).
@@ -328,15 +323,12 @@ bool try_launch_rebin_permute_direct(const enzo::part_dev::RebinPermuteArgs &arg
                                      const void *d_dl_src, std::size_t dl_bytes);
 
 // Direct stream-ordered launch of distributed spherical source sub-brick deposition (async).
-bool try_launch_dse_source_subbricks_direct(const enzo::particles::SourceSubBrickTilePOD *d_tiles,
-                                            int num_tiles,
-                                            const enzo::particles::SourceGridDescriptorPOD *d_grids,
-                                            const std::int32_t *d_csr_indices,
-                                            const enzo::particles::SphereSourceProxyPOD *d_proxies,
-                                            const double *d_proxy_yields, std::int64_t total_cells,
-                                            int ndim, Coord dw0, Coord dw1, Coord dw2,
-                                            std::uint8_t p0, std::uint8_t p1, std::uint8_t p2,
-                                            int overlap_mode);
+bool try_launch_dse_source_subbricks_direct(
+    const enzo::particles::SourceSubBrickTilePOD *d_tiles, int num_tiles,
+    const enzo::particles::SourceGridDescriptorPOD *d_grids, const std::int32_t *d_csr_indices,
+    const enzo::particles::SphereSourceProxyPOD *d_proxies, const double *d_proxy_yields,
+    std::int64_t total_cells, int ndim, Coord dw0, Coord dw1, Coord dw2, std::uint8_t p0,
+    std::uint8_t p1, std::uint8_t p2, int overlap_mode);
 
 // Direct stream-ordered chained RH particle-mass flagging (async memset + H2D + CIC deposit
 // + bitmask threshold + D2H of per-grid hit flags + single sync).
@@ -365,19 +357,22 @@ bool try_launch_rh_flag_chain_direct(
 
 // Direct stream-ordered 1-warp Berger-Rigoutsos subtree completion (async H2D + launch
 // + async D2H + single sync).
-bool try_launch_rh_subtree_complete_direct(
-    void *d_roots_dst, const void *h_roots_src, std::size_t roots_bytes,
-    const std::uint8_t *d_act, const enzo::rh_dev::GpuSubtreeNode *d_roots, int num_boxes,
-    const enzo::rh_dev::GpuSubtreeParams &prm, enzo::rh_dev::GpuSubtreeNode *d_q_all,
-    int *d_sig_all, int *d_d2_all, int *d_out_cnt, void *h_dl_dst, const void *d_dl_src,
-    std::size_t dl_bytes);
+bool try_launch_rh_subtree_complete_direct(void *d_roots_dst, const void *h_roots_src,
+                                           std::size_t roots_bytes, const std::uint8_t *d_act,
+                                           const enzo::rh_dev::GpuSubtreeNode *d_roots,
+                                           int num_boxes, const enzo::rh_dev::GpuSubtreeParams &prm,
+                                           enzo::rh_dev::GpuSubtreeNode *d_q_all, int *d_sig_all,
+                                           int *d_d2_all, int *d_out_cnt, void *h_dl_dst,
+                                           const void *d_dl_src, std::size_t dl_bytes);
 
 // Direct stream-ordered multi-team ProtoSubgrid axis signature projection (async H2D
 // + optional async memset + launch + async D2H + single sync).
-bool try_launch_rh_proto_box_sig_direct(
-    void *d_in_dst, const void *h_in_src, std::size_t in_bytes, const std::uint8_t *d_act,
-    const enzo::rh_dev::GpuProtoBoxDesc *d_boxes, const std::int32_t *d_team_offs, int num_boxes,
-    int total_teams, int *d_sigs, bool need_zero_sigs, void *h_sigs_dst, std::size_t sig_bytes);
+bool try_launch_rh_proto_box_sig_direct(void *d_in_dst, const void *h_in_src, std::size_t in_bytes,
+                                        const std::uint8_t *d_act,
+                                        const enzo::rh_dev::GpuProtoBoxDesc *d_boxes,
+                                        const std::int32_t *d_team_offs, int num_boxes,
+                                        int total_teams, int *d_sigs, bool need_zero_sigs,
+                                        void *h_sigs_dst, std::size_t sig_bytes);
 
 // Direct stream-ordered warp-aggregated particle classification (async H2D + launch
 // + optional async D2H of compact tallies + single sync).
@@ -387,10 +382,11 @@ bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src
                                       void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes);
 
 // Direct stream-ordered zero-permute in-place collapse (async H2D + launch + optional D2H + sync).
-bool try_launch_rebin_inplace_collapse_direct(
-    void *d_stage_dst, const void *h_stage_src, std::size_t stage_bytes,
-    const enzo::rebin_dev::RebinInplaceCollapseArgs &args, void *h_dl_dst, const void *d_dl_src,
-    std::size_t dl_bytes);
+bool try_launch_rebin_inplace_collapse_direct(void *d_stage_dst, const void *h_stage_src,
+                                              std::size_t stage_bytes,
+                                              const enzo::rebin_dev::RebinInplaceCollapseArgs &args,
+                                              void *h_dl_dst, const void *d_dl_src,
+                                              std::size_t dl_bytes);
 
 // Direct stream-ordered particle rebinning warp-histogram + column scan (optional async H2D
 // + 1-block fused or 2-kernel launch + async D2H of gcnts [+ brem] + single sync).

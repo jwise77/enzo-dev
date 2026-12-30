@@ -135,8 +135,8 @@ bool grid::PrepareCopyOldDeviceDescs([[maybe_unused]] grid *const grids[],
     }
     if (copy_sab_global && g->NumberOfBaryonFields > 0) {
       g->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
-      const std::size_t n_a = static_cast<std::size_t>(g->GridRank) *
-                              static_cast<std::size_t>(g->OldAccelFieldStride_);
+      const std::size_t n_a =
+          static_cast<std::size_t>(g->GridRank) * static_cast<std::size_t>(g->OldAccelFieldStride_);
       if (n_a > 0) {
         out_descs.push_back(
             enzo::graph::PpmCopyOldDesc{g->GetDeviceOldAccelSlab(), g->GetDeviceAccelSlab(), n_a});

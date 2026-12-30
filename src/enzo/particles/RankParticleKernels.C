@@ -270,8 +270,7 @@ bool launch_zero_gmfp_dev(const ZeroGmfpDescPOD *d_zd, const std::int32_t *d_tof
 void launch_dep_rank_particles_gpu(RankParticleStore &store, int level, int p_begin,
                                    int n_dep_particles, int g_first, int num_src_grids,
                                    const DepSourceGridDescPOD *d_sd, void *d_sd_h2d_dst = nullptr,
-                                   const void *h_sd_h2d_src = nullptr,
-                                   std::size_t sd_h2d_bytes = 0,
+                                   const void *h_sd_h2d_src = nullptr, std::size_t sd_h2d_bytes = 0,
                                    bool zero_pending_stream = false) {
   if (n_dep_particles <= 0 || num_src_grids <= 0 || d_sd == nullptr) {
 #if defined(ENZO_GPU_GRAPHS)
@@ -846,8 +845,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
         const int n_dep_particles = std::max(0, p_end - p_begin);
         const int num_src_grids = std::max(0, fast_g_total - fast_g_first);
         const bool will_dep = (n_dep_particles > 0 && num_src_grids > 0 && c.d_sd_slab != nullptr);
-        const bool zero_async = launch_zero_gmfp_dev(c.d_zd, c.d_ztoffs, c.n_zero_descs,
-                                                     c.zero_total_tiles, !will_dep);
+        const bool zero_async =
+            launch_zero_gmfp_dev(c.d_zd, c.d_ztoffs, c.n_zero_descs, c.zero_total_tiles, !will_dep);
         if (will_dep) {
           bool any_changed = false;
           for (const DepActiveSrcEntry &e : c.active_entries) {
@@ -2250,9 +2249,9 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     static_assert(sizeof(enzo::part_dev::StarFilterTilePOD) == sizeof(enzo::batch::BatchTile),
                   "StarFilterTilePOD size mismatch with BatchTile");
     static_assert(offsetof(enzo::part_dev::StarFilterTilePOD, item_idx) ==
-                      offsetof(enzo::batch::BatchTile, item_idx) &&
-                  offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
-                      offsetof(enzo::batch::BatchTile, elem_start),
+                          offsetof(enzo::batch::BatchTile, item_idx) &&
+                      offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
+                          offsetof(enzo::batch::BatchTile, elem_start),
                   "StarFilterTilePOD layout mismatch with BatchTile");
     launched_direct_pmff = enzo::sbc::runtime::try_launch_rh_pmff_flag_direct(
         d_pmff_base, pmff_bytes, pack.device_base(), pack.host_base(), pack.total_bytes(), px, py,
@@ -3404,8 +3403,7 @@ bool get_cached_dep_part_level([[maybe_unused]] int level, [[maybe_unused]] int 
     for (int gi = 0; gi < num_grids; ++gi) {
       grid *g = c.tg_grids[static_cast<std::size_t>(gi)];
       if (g == nullptr || g->GetGridInstanceID() != c.tg_grid_ids[static_cast<std::size_t>(gi)] ||
-          !g->GetDeviceState().is_device_valid(
-              enzo::target::FieldGroupIndex::kGravMassParticles) ||
+          !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kGravMassParticles) ||
           g->GetDeviceGravitatingMassFieldParticles() != c.d_gmfp[static_cast<std::size_t>(gi)]) {
         return false;
       }
@@ -3453,7 +3451,8 @@ bool get_cached_dep_part_level([[maybe_unused]] int level, [[maybe_unused]] int 
       EnabledActiveParticlesCount == 0) {
     auto &c = enzo::particles::g_dep_part_cache[stale_slot];
     if (check_gmfp(c)) {
-      const int g_first = enzo::particles::RankParticleKernelsAccess::level_first_grid(store, level);
+      const int g_first =
+          enzo::particles::RankParticleKernelsAccess::level_first_grid(store, level);
       const int g_total = store.num_local_grids();
       const int num_src_grids = std::max(0, g_total - g_first);
       std::vector<enzo::part_dev::DepSourceGridDescPOD> h_new(
@@ -3484,7 +3483,8 @@ bool get_cached_dep_part_level([[maybe_unused]] int level, [[maybe_unused]] int 
         }
         const int rank = src->GetGridRank();
         const FLOAT cell_size = tg->GetCellWidthSafe(0);
-        if (cell_size <= FLOAT(0) || DepositPositionsParticleSmoothRadius > static_cast<Real>(cell_size)) {
+        if (cell_size <= FLOAT(0) ||
+            DepositPositionsParticleSmoothRadius > static_cast<Real>(cell_size)) {
           refresh_ok = false;
           return;
         }
@@ -3508,9 +3508,9 @@ bool get_cached_dep_part_level([[maybe_unused]] int level, [[maybe_unused]] int 
         const bool use_ngp =
             (ParticleSubgridDepositMode == NGP_DEPOSIT && cell_size > FLOAT(1.5) * cloud_size);
         h_new[static_cast<std::size_t>(rel)].d_field = tg->GetDeviceGravitatingMassFieldParticles();
-        h_new[static_cast<std::size_t>(rel)].dp = enzo::cic::make_deposit_params(
-            rank, gmf_dim, gmf_left, cell_size, cloud_size, Real(0.0), mass_factor, false,
-            Real(0.0), use_ngp);
+        h_new[static_cast<std::size_t>(rel)].dp =
+            enzo::cic::make_deposit_params(rank, gmf_dim, gmf_left, cell_size, cloud_size,
+                                           Real(0.0), mass_factor, false, Real(0.0), use_ngp);
         new_act.push_back(enzo::particles::DepActiveSrcEntry{rel, src, tg});
       };
       for (int g1 = 0; refresh_ok && g1 < num_grids; ++g1) {

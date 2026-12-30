@@ -1281,8 +1281,7 @@ struct DevicePoolState {
   }
 
   static void insert_arena_chunk_sorted(std::vector<DevArenaChunk> &chunks,
-                                        std::vector<void *> &open_bases,
-                                        const DevArenaChunk &ch) {
+                                        std::vector<void *> &open_bases, const DevArenaChunk &ch) {
     const auto base_addr = reinterpret_cast<std::uintptr_t>(ch.base);
     auto it = std::lower_bound(chunks.begin(), chunks.end(), base_addr,
                                [](const DevArenaChunk &a, std::uintptr_t addr) noexcept {
