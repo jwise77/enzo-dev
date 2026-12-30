@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -208,14 +209,35 @@ ENZO_END_DECLARE_TARGET
 // 1-bit-per-cell GPU ParticleMassFlaggingField level cache consumed by FindSubgridsLevelDevice.
 struct RankDevicePMFFCache {
   bool valid = false;
+  bool async_pending = false;
   int level = -1;
   std::size_t used_words = 0;
   std::vector<grid *> grids;
   std::vector<std::int64_t> word_offs;
   enzo::staging::PersistentDeviceBuffer bits_buf;
+  void *async_pmff_slab = nullptr;
+  std::size_t async_pmff_bytes = 0;
+  std::unique_ptr<enzo::staging::StagingPack> async_pack;
+
+  // Drains any in-flight async PMFF deposit+threshold launch and returns transient slabs.
+  void finish_async() noexcept {
+    if (async_pending) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+      async_pending = false;
+    }
+    if (async_pmff_slab != nullptr) {
+      enzo::device_pool::free_device_slab(async_pmff_slab, async_pmff_bytes);
+      async_pmff_slab = nullptr;
+      async_pmff_bytes = 0;
+    }
+    async_pack.reset();
+  }
 
   // Releases the persistent GPU bitmask allocation and resets all cached level metadata.
   void release() noexcept {
+    finish_async();
     bits_buf.release();
     valid = false;
     level = -1;
@@ -2232,7 +2254,33 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     }
 
     // Stage grid descriptors, word tiles, and per-grid non-zero hit flags to device.
-    enzo::staging::StagingPack pack;
+    // When Method 2 or Method 6 also runs (and flagging is not restricted to MRP),
+    // FindSubgridsLevelDevice runs Kernel 1 on every grid regardless of whether a grid's
+    // PMFF bitmask is all zero. Enqueueing memset+H2D+dep+thresh asynchronously on the
+    // graph stream without a blocking D2H(d_any) sync eliminates the host gap between
+    // pmff_thresh_bits and rh_flag_k1 while overlapping BuildLevelFlaggingAndNestingPlan
+    // and FindSubgrids host descriptor assembly with GPU PMFF execution.
+    bool has_non_m4_flag = false;
+    bool particle_refinement_only = true;
+    for (int m = 0; m < MAX_FLAGGING_METHODS; ++m) {
+      const int cm = CellFlaggingMethod[m];
+      if (cm == INT_UNDEFINED) {
+        continue;
+      }
+      particle_refinement_only &= (cm == 4 || cm == 8);
+      if (cm == 2 || cm == 6) {
+        has_non_m4_flag = true;
+      }
+    }
+    const bool restrict_to_mrp = (level == MustRefineParticlesRefineToLevel) &&
+                                 (MustRefineParticlesCreateParticles > 0) &&
+                                 (!particle_refinement_only);
+    const bool allow_non_m4 =
+        (level >= MustRefineParticlesRefineToLevel || MustRefineParticlesCreateParticles == 0);
+    const bool allow_async_pmff = has_non_m4_flag && allow_non_m4 && !restrict_to_mrp;
+
+    auto pack_ptr = std::make_unique<enzo::staging::StagingPack>();
+    enzo::staging::StagingPack &pack = *pack_ptr;
     const auto s_descs = pack.reserve(h_descs);
     const auto s_wt = pack.reserve(h_wtiles);
     const auto s_any = pack.reserve<std::int32_t>(h_descs.size());
@@ -2254,12 +2302,36 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
                   offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
                       offsetof(enzo::batch::BatchTile, elem_start),
                   "StarFilterTilePOD layout mismatch with BatchTile");
+    if (allow_async_pmff &&
+        enzo::sbc::runtime::try_launch_rh_pmff_flag_direct(
+            d_pmff_base, pmff_bytes, pack.device_base(), pack.host_base(), pack.total_bytes(), px,
+            py, pz, pm, ptype, pgidx, d_descs,
+            reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(d_wt), h_wtiles.size(),
+            d_any, /*h_any_out=*/nullptr, h_descs.size(), lvl_begin, n_lvl, g_first,
+            num_store_lvl_grids, kDeletedParticleType, thresh4, /*do_sync=*/false)) {
+      for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
+        if (h_descs[static_cast<std::size_t>(rel)].valid) {
+          const int gi = h_descs[static_cast<std::size_t>(rel)].orig_loc_idx;
+          cache.word_offs[static_cast<std::size_t>(gi)] =
+              static_cast<std::int64_t>(bit_off_words[static_cast<std::size_t>(rel)]);
+        }
+      }
+      cache.async_pmff_slab = d_pmff_base;
+      cache.async_pmff_bytes = pmff_bytes;
+      cache.async_pack = std::move(pack_ptr);
+      cache.async_pending = true;
+      cache.used_words = total_bit_words;
+      cache.valid = true;
+      return true;
+    }
     launched_direct_pmff = enzo::sbc::runtime::try_launch_rh_pmff_flag_direct(
         d_pmff_base, pmff_bytes, pack.device_base(), pack.host_base(), pack.total_bytes(), px, py,
         pz, pm, ptype, pgidx, d_descs,
         reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(d_wt), h_wtiles.size(), d_any,
         pack.host_ptr(s_any), h_descs.size(), lvl_begin, n_lvl, g_first, num_store_lvl_grids,
-        kDeletedParticleType, thresh4);
+        kDeletedParticleType, thresh4, /*do_sync=*/true);
+#else
+    (void)allow_async_pmff;
 #endif
 
     if (!launched_direct_pmff) {
@@ -2805,6 +2877,7 @@ void StampRefinementZonesIntoDevicePMFFBitmask(RankDevicePMFFCache &cache,
   if (nloc <= 0 || rank_zones.empty()) {
     return;
   }
+  cache.finish_async();
   const auto &lvl_leaves = aabb.level_leaves(level);
   if (lvl_leaves.empty()) {
     return;

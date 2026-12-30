@@ -2457,11 +2457,11 @@ bool try_launch_rh_pmff_flag_direct(
     const int *ptype, const int *pgidx, const enzo::part_dev::PmffRankGridDescPOD *d_descs,
     const enzo::part_dev::StarFilterTilePOD *d_wt, std::size_t n_wtiles, std::int32_t *d_any,
     std::int32_t *h_any_out, std::size_t n_descs, int lvl_begin, int n_lvl, int g_first,
-    int num_store_lvl_grids, int deleted_type, Real thresh4) {
+    int num_store_lvl_grids, int deleted_type, Real thresh4, bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!enzo::graph::graphs_enabled() || d_pmff_base == nullptr || pmff_bytes == 0u ||
       d_descs == nullptr || d_wt == nullptr || n_wtiles == 0u || d_any == nullptr ||
-      h_any_out == nullptr || n_descs == 0u || n_lvl <= 0) {
+      (do_sync && h_any_out == nullptr) || n_descs == 0u || n_lvl <= 0) {
     return false;
   }
   auto &m = runtime_mod();
@@ -2507,15 +2507,17 @@ bool try_launch_rh_pmff_flag_direct(
                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, th_args, 5u)) {
     return false;
   }
-  const std::size_t any_bytes = n_descs * sizeof(std::int32_t);
-  if (h_any_out != d_any) {
-    if (!m.backend->memcpy_d2h_async(h_any_out, d_any, any_bytes)) {
-      m.backend->sync();
+  if (do_sync) {
+    const std::size_t any_bytes = n_descs * sizeof(std::int32_t);
+    if (h_any_out != d_any) {
+      if (!m.backend->memcpy_d2h_async(h_any_out, d_any, any_bytes)) {
+        m.backend->sync();
+        return false;
+      }
+    }
+    if (!m.backend->sync()) {
       return false;
     }
-  }
-  if (!m.backend->sync()) {
-    return false;
   }
   ++g_stats.rh_pmff_direct;
   return true;
@@ -2543,6 +2545,7 @@ bool try_launch_rh_pmff_flag_direct(
   (void)num_store_lvl_grids;
   (void)deleted_type;
   (void)thresh4;
+  (void)do_sync;
   return false;
 #endif
 }

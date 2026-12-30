@@ -253,7 +253,7 @@ int FindSubgridsLevel(HierarchyEntry *Grids[], int count, int level, const TopGr
   }
 
   // Build exact int64-lattice plan and try rank-symmetric GPU fast path first.
-  enzo::amr::LevelFlaggingAndNestingPlan plan;
+  static thread_local enzo::amr::LevelFlaggingAndNestingPlan plan;
   enzo::amr::BuildLevelFlaggingAndNestingPlan(Grids, count, level, MetaData, plan);
 
   if (enzo::level::LevelPipeline::FindSubgridsLevelDevice(Grids, count, level, MetaData, plan,

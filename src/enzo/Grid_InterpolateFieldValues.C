@@ -702,40 +702,82 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     return SUCCESS;
   }
 
-  // Stage per-subgrid descriptors and tile lists for one combined device launch.
-  std::vector<IfvSubDesc> h_subs;
-  std::vector<IfvFieldMeta> h_metas;
-  std::vector<enzo::batch::BatchTile> h_tiles1;
-  std::vector<enzo::batch::BatchTile> h_tiles2;
-  std::vector<grid *> batch_children;
+  // Stage per-subgrid descriptors and tile lists for one combined device launch,
+  // reusing host vectors and deduplicating identical baryon field schemas so all
+  // matching subgrids share one compact IfvFieldMeta table (meta_off = 0).
+  static thread_local std::vector<IfvSubDesc> h_subs;
+  static thread_local std::vector<IfvFieldMeta> h_metas;
+  static thread_local std::vector<enzo::batch::BatchTile> h_tiles1;
+  static thread_local std::vector<enzo::batch::BatchTile> h_tiles2;
+  static thread_local std::vector<grid *> batch_children;
+  h_subs.clear();
+  h_metas.clear();
+  h_tiles1.clear();
+  h_tiles2.clear();
+  batch_children.clear();
   h_subs.reserve(static_cast<std::size_t>(count));
   batch_children.reserve(static_cast<std::size_t>(count));
+
+  bool have_schema = false;
+  bool cached_eligible = false;
+  int cached_rank = -1;
+  int cached_nbf = -1;
+  int cached_cproc = -1;
+  int cached_pproc = -1;
+  int cached_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+  int cached_sob[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+  int cached_densfield = -1;
+  int cached_meta_off = -1;
+  int cached_d_n = -1, cached_ge_n = -1, cached_te_n = -1;
+  int cached_v1_n = -1, cached_v2_n = -1, cached_v3_n = -1;
+  int cached_b1_n = -1, cached_b2_n = -1, cached_b3_n = -1;
+  const int use_mhd_flag = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
+  const int dual_energy_flag = DualEnergyFormalism ? 1 : 0;
 
   for (int idx = 0; idx < count; ++idx) {
     const int sg = local_indices[idx];
     grid *child = Subgrids[sg]->GridData;
     grid *parent = Subgrids[sg]->ParentGrid->GridData;
+    const int nbf = child->NumberOfBaryonFields;
 
-    // Mark SecondOrderB positivity/monotonicity or Zeus staggered-velocity face flags.
-    int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
-    if (InterpolationMethod == SecondOrderB) {
-      for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
-        SecondOrderBFlag[f] = 2;
+    const bool same_schema =
+        have_schema && child->GridRank == cached_rank && nbf == cached_nbf &&
+        child->ProcessorNumber == cached_cproc && parent->ProcessorNumber == cached_pproc &&
+        (nbf <= 0 || std::memcmp(child->FieldType, cached_ft,
+                                 static_cast<std::size_t>(nbf) * sizeof(int)) == 0);
+    if (!same_schema) {
+      // Mark SecondOrderB positivity/monotonicity or Zeus staggered-velocity face flags.
+      for (int f = 0; f < nbf; ++f) {
+        cached_ft[f] = child->FieldType[f];
+        cached_sob[f] = 0;
       }
-    }
-    if (HydroMethod == Zeus_Hydro) {
-      for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
-        if (child->FieldType[f] >= Velocity1 && child->FieldType[f] <= Velocity3) {
-          SecondOrderBFlag[f] = child->FieldType[f] - Velocity1 + 1;
-        } else {
-          SecondOrderBFlag[f] = 0;
+      if (InterpolationMethod == SecondOrderB) {
+        for (int f = 0; f < nbf; ++f) {
+          cached_sob[f] = 2;
         }
       }
+      if (HydroMethod == Zeus_Hydro) {
+        for (int f = 0; f < nbf; ++f) {
+          if (child->FieldType[f] >= Velocity1 && child->FieldType[f] <= Velocity3) {
+            cached_sob[f] = child->FieldType[f] - Velocity1 + 1;
+          } else {
+            cached_sob[f] = 0;
+          }
+        }
+      }
+      cached_rank = child->GridRank;
+      cached_nbf = nbf;
+      cached_cproc = child->ProcessorNumber;
+      cached_pproc = parent->ProcessorNumber;
+      cached_eligible =
+          ifv_subgrid_gpu_eligible(child->GridRank, nbf, child->ProcessorNumber,
+                                   parent->ProcessorNumber, child->FieldType, cached_sob);
+      cached_meta_off = -1;
+      cached_densfield = -1;
+      have_schema = true;
     }
 
-    if (!ifv_subgrid_gpu_eligible(child->GridRank, child->NumberOfBaryonFields,
-                                  child->ProcessorNumber, parent->ProcessorNumber, child->FieldType,
-                                  SecondOrderBFlag)) {
+    if (!cached_eligible) {
       if (child->InterpolateFieldValues(parent, OldFineLevel, MetaData) == FAIL) {
         return FAIL;
       }
@@ -743,10 +785,11 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     }
 
     child->Time = parent->Time;
-    const int nbf = child->NumberOfBaryonFields;
-    const int densfield = FindField(Density, child->FieldType, nbf);
-    if (densfield < 0) {
-      ENZO_FAIL("No density field!");
+    if (cached_densfield < 0) {
+      cached_densfield = FindField(Density, child->FieldType, nbf);
+      if (cached_densfield < 0) {
+        ENZO_FAIL("No density field!");
+      }
     }
 
     // Compute halo-padded parent bounds and ensure device-resident baryon slabs.
@@ -758,7 +801,9 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     compute_ifv_subgrid_geometry(child, parent, Refinement, Offset, ParentStartIndex, ParentTempDim,
                                  GridSize);
 
-    parent->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    if (!parent->IsBaryonsStrictlyDeviceResident()) {
+      parent->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    }
     if (child->BaryonSlab_ == NULL) {
       child->AllocateBaryonSlab(nbf, GridSize, false);
     }
@@ -773,13 +818,65 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
       continue;
     }
 
-    // Register descriptor and append coarse (Kernel 1) and child-cell (Kernel 2) tiles.
+    // Register descriptor, reusing deduplicated IfvFieldMeta entries when schema matches.
     IfvSubDesc sd{};
-    populate_subgrid_desc(child, nbf, densfield, child->FieldType, SecondOrderBFlag, Refinement,
-                          Offset, ParentStartIndex, ParentTempDim, parent->GridDimension[0],
-                          parent->GridDimension[1],
-                          static_cast<std::size_t>(parent->GetBaryonFieldStride()), d_parent_ptr,
-                          d_child_ptr, h_metas, sd);
+    if (cached_meta_off < 0) {
+      populate_subgrid_desc(child, nbf, cached_densfield, child->FieldType, cached_sob, Refinement,
+                            Offset, ParentStartIndex, ParentTempDim, parent->GridDimension[0],
+                            parent->GridDimension[1],
+                            static_cast<std::size_t>(parent->GetBaryonFieldStride()), d_parent_ptr,
+                            d_child_ptr, h_metas, sd);
+      cached_meta_off = sd.meta_off;
+      cached_d_n = sd.dens_f;
+      cached_ge_n = sd.ge_f;
+      cached_te_n = sd.te_f;
+      cached_v1_n = sd.v1_f;
+      cached_v2_n = sd.v2_f;
+      cached_v3_n = sd.v3_f;
+      cached_b1_n = sd.b1_f;
+      cached_b2_n = sd.b2_f;
+      cached_b3_n = sd.b3_f;
+    } else {
+      sd.d_child = d_child_ptr;
+      sd.d_parent = d_parent_ptr;
+      sd.child_stride = static_cast<std::size_t>(child->GetBaryonFieldStride());
+      sd.parent_stride = static_cast<std::size_t>(parent->GetBaryonFieldStride());
+      sd.gd0 = child->GetGridDimension(0);
+      sd.gd1 = child->GetGridDimension(1);
+      sd.gd2 = child->GetGridDimension(2);
+      sd.gplane = sd.gd0 * sd.gd1;
+      sd.gsize = sd.gplane * sd.gd2;
+      sd.pd0 = parent->GridDimension[0];
+      sd.pd1 = parent->GridDimension[1];
+      sd.ps0 = ParentStartIndex[0];
+      sd.ps1 = ParentStartIndex[1];
+      sd.ps2 = ParentStartIndex[2];
+      sd.cdim0 = ParentTempDim[0] - 2;
+      sd.cdim1 = ParentTempDim[1] - 2;
+      sd.cdim2 = ParentTempDim[2] - 2;
+      sd.cplane = sd.cdim0 * sd.cdim1;
+      sd.ncoarse = sd.cplane * sd.cdim2;
+      sd.r0 = Refinement[0];
+      sd.r1 = Refinement[1];
+      sd.r2 = Refinement[2];
+      sd.off0 = Offset[0];
+      sd.off1 = Offset[1];
+      sd.off2 = Offset[2];
+      sd.nbf = nbf;
+      sd.meta_off = cached_meta_off;
+      sd.dens_f = cached_d_n;
+      sd.conservative_interp = (ConservativeInterpolation && cached_densfield >= 0) ? 1 : 0;
+      sd.dual_energy = dual_energy_flag;
+      sd.use_mhd = use_mhd_flag;
+      sd.ge_f = cached_ge_n;
+      sd.te_f = cached_te_n;
+      sd.v1_f = cached_v1_n;
+      sd.v2_f = cached_v2_n;
+      sd.v3_f = cached_v3_n;
+      sd.b1_f = cached_b1_n;
+      sd.b2_f = cached_b2_n;
+      sd.b3_f = cached_b3_n;
+    }
 
     const int sub_idx = static_cast<int>(h_subs.size());
     h_subs.push_back(sd);

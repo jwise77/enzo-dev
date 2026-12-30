@@ -294,14 +294,14 @@ bool try_launch_dse_source_subbricks_direct(const enzo::particles::SourceSubBric
                                             int overlap_mode);
 
 // Direct stream-ordered chained RH particle-mass flagging (async memset + H2D + CIC deposit
-// + bitmask threshold + D2H of per-grid hit flags + single sync).
+// + bitmask threshold + optional D2H of per-grid hit flags & sync when do_sync == true).
 bool try_launch_rh_pmff_flag_direct(
     void *d_pmff_base, std::size_t pmff_bytes, void *d_pack, const void *h_pack,
     std::size_t pack_bytes, const Coord *px, const Coord *py, const Coord *pz, const Real *pm,
     const int *ptype, const int *pgidx, const enzo::part_dev::PmffRankGridDescPOD *d_descs,
     const enzo::part_dev::StarFilterTilePOD *d_wt, std::size_t n_wtiles, std::int32_t *d_any,
     std::int32_t *h_any_out, std::size_t n_descs, int lvl_begin, int n_lvl, int g_first,
-    int num_store_lvl_grids, int deleted_type, Real thresh4);
+    int num_store_lvl_grids, int deleted_type, Real thresh4, bool do_sync = true);
 
 // Direct stream-ordered chained FindSubgrids flagging pipeline:
 // async memset(d_act) + H2D(h2d_pack) + K1 + optional legacy 3D dilation (X->Y->Z) + K2
