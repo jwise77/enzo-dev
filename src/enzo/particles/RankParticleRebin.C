@@ -2134,8 +2134,9 @@ class RankParticleRebinAccess {
         const char *e = std::getenv("ENZO_REBIN_GPU_DIRECT_WIRE");
         return (e == nullptr || e[0] == '\0' || e[0] != '0');
       }();
+      const bool ipc_ready = gipc.ensure_initialized();
       const bool loc_gpu_direct =
-          (kEnableGpuDirectWire && ctx.use_gpu_index_pipeline && gipc.ensure_initialized() &&
+          (kEnableGpuDirectWire && ctx.use_gpu_index_pipeline && ipc_ready &&
            gipc.is_intra_node_peer(peer));
       int loc_n_rem = 0;
       std::vector<int> h_rem_offs;
