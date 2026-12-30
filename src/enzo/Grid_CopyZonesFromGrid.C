@@ -48,6 +48,7 @@
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -834,21 +835,33 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     recv_spans.push_back({kv.first, peer_off, total_recv - peer_off});
   }
 
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, /*on_dev=*/true);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, /*on_dev=*/true);
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool ipc_ready = gipc.ensure_initialized();
+  bool all_ipc_send = ipc_ready;
+  bool all_ipc_recv = ipc_ready;
+  if (ipc_ready) {
+    for (const auto &ss : send_spans) {
+      if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+        all_ipc_send = false;
+        break;
+      }
+    }
+    for (const auto &rs : recv_spans) {
+      if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+        all_ipc_recv = false;
+        break;
+      }
+    }
+  }
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, /*on_dev=*/true, all_ipc_send);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, /*on_dev=*/true, all_ipc_recv);
 
   constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-  std::vector<MPI_Request> recv_reqs;
-  std::vector<MPI_Request> send_reqs;
-  recv_reqs.reserve(recv_spans.size());
-  send_reqs.reserve(send_spans.size());
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
 
-  // 1) Pre-post non-blocking receives before GPU pack+D2H so inbound transfers progress early.
-  for (const auto &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
-                           kCopyOldTag, MPI_COMM_WORLD, recv_reqs);
-  }
+  // 1) Prepare hybrid NVLink IPC / MPI receives before GPU pack.
+  gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, kCopyOldTag, MPI_COMM_WORLD);
 
   // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
   if (h_ptoffs.back() > 0 && send_slab.bytes() > 0) {
@@ -882,26 +895,19 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
           out_buf[pd.buf_off + static_cast<std::size_t>(elem)] =
               pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
         });
-    send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
   }
 
-  // 3) Post coalesced P2P send requests.
-  for (const auto &ss : send_spans) {
-    enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
-                           kCopyOldTag, MPI_COMM_WORLD, send_reqs);
-  }
+  // 3) Dispatch direct NVLink GPU IPC sends (or D2H + MPI fallback for inter-node peers).
+  gpu_ipc_xfer.send(send_slab, 0, enzo::target::FieldGroupIndex::kBaryons);
 
   // 4) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
   }
 
-  // 5) Wait on inbound receives first, upload and scatter overlapped with outbound send drain.
-  if (!recv_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // 5) Complete inbound receives (direct NVLink IPC or MPI+H2D) and scatter on GPU.
+  gpu_ipc_xfer.finish_recv(send_slab, recv_slab, 0, enzo::target::FieldGroupIndex::kBaryons);
   if (h_utoffs.back() > 0 && recv_slab.bytes() > 0) {
-    recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
     enzo::staging::StagingPack upack;
     const auto s_u = upack.reserve(h_unpacks);
     const auto s_t = upack.reserve(h_utoffs);
@@ -933,10 +939,8 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
               in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
         });
   }
-  // Drain outbound sends after inbound face scattering finishes.
-  if (!send_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // Drain any fallback MPI outbound sends after inbound face scattering finishes.
+  gpu_ipc_xfer.finish_send();
 #else
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);

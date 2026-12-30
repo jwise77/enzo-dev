@@ -35,6 +35,7 @@
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "rk/RkProlongHP.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -1047,13 +1048,37 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     recv_spans.push_back({kv.first, {peer_off, total_recv_elems - peer_off}});
   }
 
-  // Allocate contiguous send/recv slabs and post non-blocking receives before packing.
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, on_dev);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, on_dev);
-
+  // Allocate contiguous send/recv slabs and prepare hybrid NVLink IPC / MPI receives.
 #ifdef USE_MPI
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool use_gpu_ipc = (on_dev && NumberOfProcessors > 1 && gipc.ensure_initialized());
+  bool all_ipc_send = use_gpu_ipc;
+  bool all_ipc_recv = use_gpu_ipc;
+  if (use_gpu_ipc) {
+    for (const auto &sp : send_spans) {
+      if (sp.second.second > 0 && !gipc.is_intra_node_peer(sp.first)) {
+        all_ipc_send = false;
+        break;
+      }
+    }
+    for (const auto &sp : recv_spans) {
+      if (sp.second.second > 0 && !gipc.is_intra_node_peer(sp.first)) {
+        all_ipc_recv = false;
+        break;
+      }
+    }
+  }
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, on_dev, all_ipc_send);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, on_dev, all_ipc_recv);
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
   std::vector<MPI_Request> mpi_reqs;
-  if (NumberOfProcessors > 1) {
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.prepare_custom(
+        send_spans, recv_spans, [](const auto &sp) { return sp.first; },
+        [](const auto &sp) { return sp.second.first; },
+        [](const auto &sp) { return sp.second.second; }, recv_slab, enzo::mpi_type<Real>(),
+        enzo::mpi::Tag::kInterpolateCrossRankBatch, MPI_COMM_WORLD);
+  } else if (NumberOfProcessors > 1) {
     for (const auto &sp : recv_spans) {
       if (sp.second.second > 0) {
         enzo::mpi::irecv_large(
@@ -1062,6 +1087,9 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
       }
     }
   }
+#else
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, on_dev);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, on_dev);
 #endif
 
   // Build coarse-brick copy descriptors from owning parent slabs into send_slab.
@@ -1145,14 +1173,22 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
           pd.dst_brick[elem] = pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + sidx];
         });
 
-    // Copy packed bricks D2H when on device, then post non-blocking MPI sends.
+    // Copy packed bricks D2H when on device without GPU IPC, then post sends.
+#ifdef USE_MPI
+    if (on_dev && !use_gpu_ipc) {
+      send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
+    }
+#else
     if (on_dev) {
       send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
     }
+#endif
   }
 
 #ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.send(send_slab, 0, enzo::target::FieldGroupIndex::kBaryons);
+  } else if (NumberOfProcessors > 1) {
     for (const auto &sp : send_spans) {
       if (sp.second.second > 0) {
         enzo::mpi::isend_large(
@@ -1244,7 +1280,9 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
   // Step 4: Complete non-blocking MPI sub-brick wave and prolongate all received
   // cross-rank subgrids in one GPU/OpenMP batch (no remote ParentGrid mutation).
 #ifdef USE_MPI
-  if (!mpi_reqs.empty()) {
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.finish_recv(send_slab, recv_slab, 0, enzo::target::FieldGroupIndex::kBaryons);
+  } else if (!mpi_reqs.empty()) {
     if (MPI_Waitall(static_cast<int>(mpi_reqs.size()), mpi_reqs.data(), MPI_STATUSES_IGNORE) !=
         MPI_SUCCESS) {
       ENZO_FAIL("InterpolateFieldValuesCrossRankBatch: MPI_Waitall failed.\n");
@@ -1253,9 +1291,15 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
 #endif
 
   if (total_recv_elems > 0) {
+#ifdef USE_MPI
+    if (on_dev && !use_gpu_ipc) {
+      recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
+    }
+#else
     if (on_dev) {
       recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
     }
+#endif
     const Real *recv_base = on_dev ? recv_slab.device_ptr() : recv_slab.host_ptr();
     const int zero3[3] = {0, 0, 0};
 
@@ -1301,6 +1345,11 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
       return FAIL;
     }
   }
+#ifdef USE_MPI
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.finish_send();
+  }
+#endif
 
   // Step 5: Fallback non-blocking 3-phase ExchangeContext path for 1D/2D or HP subgrids.
   if (!fallback_sgs.empty()) {

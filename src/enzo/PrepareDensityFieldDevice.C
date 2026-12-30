@@ -39,6 +39,7 @@
 #endif
 #include "LevelAdjacencyCache.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -360,9 +361,9 @@ inline void wait_all_mpi_requests(std::vector<MPI_Request> &requests) {
   }
 }
 
-// Reusable cross-rank GPU sub-box staging & MPI exchange state:
-//   pack on GPU -> SendRecvSlabPair D2H -> async P2P or neighborhood collective ->
-//   (overlap local GPU work) -> wait + H2D -> unpack/accumulate on GPU.
+// Reusable cross-rank GPU sub-box staging & NVLink IPC / MPI exchange state:
+//   pack on GPU -> direct NVLink GPU IPC (or SendRecvSlabPair D2H + async MPI fallback) ->
+//   (overlap local GPU work) -> finish IPC/MPI -> unpack/accumulate on GPU.
 struct CrossRankSubBoxExchange {
   std::vector<enzo::grav_xrank::PeerSpan> send_spans;
   std::vector<enzo::grav_xrank::PeerSpan> recv_spans;
@@ -374,6 +375,13 @@ struct CrossRankSubBoxExchange {
   std::size_t total_recv = 0;
   enzo::mpi::SendRecvSlabPair<Real> send_slab;
   enzo::mpi::SendRecvSlabPair<Real> recv_slab;
+  enzo::mpi::GpuIpcChannelId ipc_ch = enzo::mpi::GpuIpcChannelId::kDefault;
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer{enzo::mpi::GpuIpcChannelId::kDefault};
+  bool use_gpu_ipc = false;
+
+  explicit CrossRankSubBoxExchange(
+      enzo::mpi::GpuIpcChannelId ch = enzo::mpi::GpuIpcChannelId::kDefault) noexcept
+      : ipc_ch(ch), gpu_ipc_xfer(ch) {}
 
   void append_pack(const enzo::grav_xrank::SubBoxPackDesc &pd, std::size_t elems) {
     const int pi = static_cast<int>(packs.size());
@@ -392,13 +400,38 @@ struct CrossRankSubBoxExchange {
   }
 
   void allocate_slabs() {
-    send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send, /*on_dev=*/true);
-    recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv, /*on_dev=*/true);
+    auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(ipc_ch);
+    use_gpu_ipc = gipc.ensure_initialized();
+    bool all_ipc_send = use_gpu_ipc;
+    bool all_ipc_recv = use_gpu_ipc;
+    if (use_gpu_ipc) {
+      for (const auto &ss : send_spans) {
+        if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+          all_ipc_send = false;
+          break;
+        }
+      }
+      for (const auto &rs : recv_spans) {
+        if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+          all_ipc_recv = false;
+          break;
+        }
+      }
+    }
+    send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send, /*on_dev=*/true, all_ipc_send);
+    recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv, /*on_dev=*/true, all_ipc_recv);
   }
 
   void post_mpi_async(int tag, std::vector<MPI_Request> &requests,
-                      const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr) {
+                      const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr,
+                      enzo::target::FieldGroupIndex send_group =
+                          enzo::target::FieldGroupIndex::kGravMass) {
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, tag, MPI_COMM_WORLD);
+      gpu_ipc_xfer.send(send_slab, 0, send_group);
+      return;
+    }
     if (collective_key != nullptr) {
       enzo::mpi::exchange_peer_spans_collective_async(*collective_key, send_slab.mpi_ptr(),
                                                       send_spans, recv_slab.mpi_ptr(), recv_spans,
@@ -415,21 +448,36 @@ struct CrossRankSubBoxExchange {
     allocate_slabs();
     if (!pack_tiles.empty() && send_slab.bytes() > 0) {
       launch_pack_subboxes(packs, pack_tiles, send_slab.device_ptr());
-      send_slab.sync_d2h(0, send_group);
+      if (!use_gpu_ipc) {
+        send_slab.sync_d2h(0, send_group);
+      }
     }
-    post_mpi_async(tag, requests, collective_key);
+    post_mpi_async(tag, requests, collective_key, send_group);
   }
 
   void sync_recv_h2d(enzo::target::FieldGroupIndex recv_group) {
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.finish_recv(send_slab, recv_slab, 0, recv_group);
+      gpu_ipc_xfer.finish_send();
+      return;
+    }
     if (recv_slab.bytes() > 0) {
       recv_slab.sync_h2d(0, recv_group);
     }
   }
 
   void finish_recv_add(enzo::target::FieldGroupIndex recv_group, bool overwrite) {
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.finish_recv(send_slab, recv_slab, 0, recv_group);
+    }
     if (!recv_tiles.empty() && recv_slab.bytes() > 0) {
-      recv_slab.sync_h2d(0, recv_group);
+      if (!use_gpu_ipc) {
+        recv_slab.sync_h2d(0, recv_group);
+      }
       launch_add_subboxes(recv_adds, recv_tiles, recv_slab.device_ptr(), overwrite);
+    }
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.finish_send();
     }
   }
 };
@@ -1494,11 +1542,11 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
     launch_pgm1_kernel(h_descs, h_toffs);
   }
 
-  // Step 4: Finalize MPI receives, sync H2D, and translate parent offsets to sub-box space.
+  // Step 4: Finalize IPC/MPI receives and translate parent offsets to sub-box space.
   wait_all_mpi_requests(requests);
+  ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kGravMass);
   if (ex.recv_slab.bytes() > 0) {
     // Translate parent offsets into received sub-box coordinates and fill boundary halos.
-    ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kGravMass);
     std::vector<Pgm1Desc> r_descs;
     std::vector<std::int32_t> r_toffs;
     r_toffs.push_back(0);
@@ -2279,11 +2327,14 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
     }
     run_baryon_dep_kernel(h_send_bdeps, h_send_btoffs, h_boxes);
-    bary_ex.send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kGravMass);
+    if (!bary_ex.use_gpu_ipc) {
+      bary_ex.send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kGravMass);
+    }
   }
-  bary_ex.post_mpi_async(enzo::mpi::Tag::kPrepareGmf2aBaryon, requests);
+  bary_ex.post_mpi_async(enzo::mpi::Tag::kPrepareGmf2aBaryon, requests, nullptr,
+                         enzo::target::FieldGroupIndex::kGravMass);
 
-  CrossRankSubBoxExchange sib_ex;
+  CrossRankSubBoxExchange sib_ex(enzo::mpi::GpuIpcChannelId::kSecondary);
   build_overlap_subbox_exchange(sib_send_by_peer, sib_recv_by_peer, /*src_is_particles=*/true,
                                 sib_ex);
   sib_ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMassParticles,
@@ -2863,10 +2914,10 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     launch_pot_prolong_kernel(h_descs, h_toffs);
   }
 
-  // Step 4: Finalize MPI receives, sync H2D, and prolong remote sub-box-local offsets.
+  // Step 4: Finalize IPC/MPI receives and prolong remote sub-box-local offsets.
   wait_all_mpi_requests(requests);
+  ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kPotential);
   if (ex.recv_slab.bytes() > 0) {
-    ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kPotential);
     std::vector<PotProlongDesc> r_descs;
     std::vector<std::int32_t> r_toffs;
     r_toffs.push_back(0);

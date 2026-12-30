@@ -46,6 +46,7 @@
 #include "TopGridData.h"
 #include "communication.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "mpi/EnzoMpiNodeShmP2P.h"
 
@@ -870,9 +871,15 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
   const auto &cache = *plan.dev_cache;
 
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool use_gpu_ipc = gipc.ensure_initialized();
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
   std::vector<MPI_Request> requests;
   const bool use_direct_p2p = (NumberOfProcessors <= 4);
-  if (use_direct_p2p) {
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.prepare(plan.send_spans, plan.recv_spans, recv_slab, mpi_real, kPotFaceTag,
+                         MPI_COMM_WORLD);
+  } else if (use_direct_p2p) {
     requests.reserve(plan.send_spans.size() + plan.recv_spans.size());
     for (const auto &rs : plan.recv_spans) {
       if (rs.count > 0) {
@@ -882,7 +889,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     }
   }
 
-  // Step 1: Pack all outbound boundary faces using cached descriptors + 1 D2H.
+  // Step 1: Pack all outbound boundary faces using cached descriptors + NVLink IPC (or D2H).
   if (cache.send_tiles > 0 && plan.total_send_elems > 0) {
     const PotFacePackDesc *d_faces = cache.d_send_faces;
     const std::int32_t *d_toffs = cache.d_send_toffs;
@@ -905,11 +912,15 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
               enzo::geo::grid_offset_3d(i + fd.so0, j + fd.so1, k + fd.so2, fd.odim0, fd.odim1);
           out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
         });
-    send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kPotential);
+    if (!use_gpu_ipc) {
+      send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kPotential);
+    }
   }
 
-  // Step 2: Launch direct P2P for <= 4 ranks or MPI-3 neighborhood collective otherwise.
-  if (use_direct_p2p) {
+  // Step 2: Launch direct NVLink GPU IPC, direct P2P (<= 4 ranks), or MPI-3 collective.
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kPotential);
+  } else if (use_direct_p2p) {
     for (const auto &ss : plan.send_spans) {
       if (ss.count > 0) {
         enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
@@ -924,7 +935,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                                                     kPotFaceTag, MPI_COMM_WORLD, requests);
   }
 
-  // Step 3: Overlap rank-local shell copies on GPU while MPI transfers are in flight.
+  // Step 3: Overlap rank-local shell copies on GPU while IPC/MPI transfers are in flight.
   if (cache.local_tiles > 0) {
     const PotDestDesc *d_dests = cache.d_local_dests;
     const PotOverlapDesc *d_ovs = cache.d_local_ovs;
@@ -949,14 +960,19 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     }
   }
 
-  // Step 4: Complete MPI transfers.
-  if (!requests.empty()) {
+  // Step 4: Complete IPC/MPI transfers.
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.finish_recv(send_slab, recv_slab, level,
+                             enzo::target::FieldGroupIndex::kPotential);
+  } else if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
 
-  // Step 5: 1 H2D + cached-descriptor scatter/average for inbound cross-rank faces.
+  // Step 5: Cached-descriptor scatter/average for inbound cross-rank faces (zero H2D on IPC).
   if (cache.recv_tiles > 0 && plan.total_recv_elems > 0) {
-    recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kPotential);
+    if (!use_gpu_ipc) {
+      recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kPotential);
+    }
     const PotDestDesc *d_dests = cache.d_recv_dests;
     const PotOverlapDesc *d_ovs = cache.d_recv_ovs;
     const std::int32_t *d_toffs = cache.d_recv_toffs;
@@ -978,6 +994,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     for (grid *dg : plan.recv_dest_grids) {
       dg->MarkDeviceDirty(enzo::target::FieldGroupIndex::kPotential);
     }
+  }
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.finish_send();
   }
 #else
   if (!plan.local_dests.empty()) {
