@@ -321,11 +321,9 @@ ENZO_HD inline int ctz64_rt(std::uint64_t x) noexcept {
 #endif
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item(const RTZeroGridJob *d_jobs,
-                                                              std::int32_t job_idx,
-                                                              std::int32_t v) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item_job(const RTZeroGridJob &job,
+                                                                  std::int32_t v) noexcept {
   constexpr std::int32_t kElemsPerVec = static_cast<std::int32_t>(16u / sizeof(enzo::Real));
-  const RTZeroGridJob job = d_jobs[job_idx];
   const std::int32_t nvec = (job.size + kElemsPerVec - 1) / kElemsPerVec;
   if (v < nvec) {
     const std::int64_t vstride = job.fstride / kElemsPerVec;
@@ -338,6 +336,12 @@ ENZO_HD inline int ctz64_rt(std::uint64_t x) noexcept {
       vslab[static_cast<std::int64_t>(f) * vstride + v] = z;
     }
   }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item(const RTZeroGridJob *d_jobs,
+                                                              std::int32_t job_idx,
+                                                              std::int32_t v) noexcept {
+  rt_zero_vec16_item_job(d_jobs[job_idx], v);
 }
 
 struct RTFinalizeSlimDesc {

@@ -586,7 +586,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_compact_merged_ind_state(
   }
 }
 
-ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_MORAY_LAUNCH_BOUNDS(256, 8)
 ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
     ENZO_GRAPH_CPTR(enzo::rt::detail::RTZeroGridJob) d_jobs,
     ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t n_jobs, std::int32_t total_tiles) {
@@ -622,15 +622,19 @@ ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
 #endif
   std::int32_t cur_base = d_toffs[lo];
   std::int32_t next_base = (lo + 1 < n_jobs) ? d_toffs[lo + 1] : total_tiles;
+  enzo::rt::detail::RTZeroGridJob cur_job = d_jobs[lo];
   const std::int32_t t_end = (tile0 + 4 < total_tiles) ? (tile0 + 4) : total_tiles;
   for (std::int32_t tile = tile0; tile < t_end; ++tile) {
-    while (tile >= next_base && lo + 1 < n_jobs) {
-      ++lo;
-      cur_base = next_base;
-      next_base = (lo + 1 < n_jobs) ? d_toffs[lo + 1] : total_tiles;
+    if (tile >= next_base && lo + 1 < n_jobs) {
+      do {
+        ++lo;
+        cur_base = next_base;
+        next_base = (lo + 1 < n_jobs) ? d_toffs[lo + 1] : total_tiles;
+      } while (tile >= next_base && lo + 1 < n_jobs);
+      cur_job = d_jobs[lo];
     }
     const std::int32_t v = (tile - cur_base) * 256 + lid;
-    enzo::rt::detail::rt_zero_vec16_item(d_jobs, lo, v);
+    enzo::rt::detail::rt_zero_vec16_item_job(cur_job, v);
   }
 }
 
