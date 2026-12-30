@@ -43,6 +43,7 @@
 #include "EnzoGravXrank.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "MhdCtDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
@@ -1680,7 +1681,6 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
       }
 
     bool copied_mhd_gpu = false;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     const bool mhd_ct_copy_gpu_res =
         this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
         this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
@@ -1695,20 +1695,9 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
       const Real *d_src_mhd = OtherGrid->GetDeviceMHDSlab();
       Real *d_dst_mhd = this->GetDeviceMHDSlab();
       if (d_src_mhd != nullptr && d_dst_mhd != nullptr) {
-        struct CopyMagGpuDesc {
-          std::size_t soff[3];
-          std::size_t doff[3];
-          int n[3];
-          int md0[3];
-          int md1[3];
-          int dd0[3];
-          int dd1[3];
-          int sd0[3];
-          int sd1[3];
-          int st[3];
-          int so[3];
-        };
-        CopyMagGpuDesc c{};
+        enzo::mhd_ct::CopyMagDesc c{};
+        c.src_mhd = d_src_mhd;
+        c.dst_mhd = d_dst_mhd;
         int ntot = 0;
         for (int f = 0; f < 3; ++f) {
           c.soff[f] = OtherGrid->GetMHDFieldOffset(f);
@@ -1724,37 +1713,11 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
           c.so[f] = StartOther[f];
           ntot += c.n[f];
         }
-        if (ntot > 0) {
-          const int dev = enzo::target::target_device();
-          enzo::exec::detail::invoke_pre_omp_offload_hook();
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_src_mhd, d_dst_mhd) firstprivate(c, ntot)
-          for (int idx = 0; idx < ntot; ++idx) {
-            int f = 0;
-            int l = idx;
-            if (l >= c.n[0]) {
-              l -= c.n[0];
-              f = 1;
-              if (l >= c.n[1]) {
-                l -= c.n[1];
-                f = 2;
-              }
-            }
-            const int pl = c.md0[f] * c.md1[f];
-            const int k = l / pl;
-            const int rem = l - k * pl;
-            const int j = rem / c.md0[f];
-            const int i = rem - j * c.md0[f];
-            const Real *s = d_src_mhd + c.soff[f];
-            Real *d = d_dst_mhd + c.doff[f];
-            d[(i + c.st[0]) + c.dd0[f] * ((j + c.st[1]) + c.dd1[f] * (k + c.st[2]))] =
-                s[(i + c.so[0]) + c.sd0[f] * ((j + c.so[1]) + c.sd1[f] * (k + c.so[2]))];
-          }
-        }
+        c.ntot = ntot;
+        enzo::mhd_ct::launch_copy_magnetic_field(c, /*run_on_gpu=*/true);
         copied_mhd_gpu = true;
       }
     }
-#endif
 
     if (!copied_mhd_gpu) {
       if (enzo::target::gpu_active()) {

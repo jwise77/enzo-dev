@@ -1095,7 +1095,7 @@ c
 #endif /* RADIATION */
 
               if (idust > 0) then
-                scoef = scoef + 2.d0 * h2dust(i) * HI(i,j,k) * rhoH(i)
+                scoef = scoef + 2._RKIND * h2dust(i) * HI(i,j,k) * rhoH(i)
               endif
 
               H2Ip(i) = ( scoef*dtit(i) + H2I(i,j,k) )
@@ -1128,7 +1128,7 @@ c
 #endif /* RADIATION */
 
               if (idust > 0) then
-                acoef = acoef + 2.d0 * h2dust(i) * rhoH(i)
+                acoef = acoef + 2._RKIND * h2dust(i) * rhoH(i)
               endif
 
               HIp(i)  = ( scoef*dtit(i) + HI(i,j,k) ) /
@@ -1297,14 +1297,6 @@ c
 
 !        Use charge conservation to determine electron fraction
 
-            dedot_prev(i) = de(i,j,k)
-            de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
-     &           HeIII(i,j,k)/2._RKIND
-            if (ispecies > 1)
-     &         de(i,j,k) = de(i,j,k) - HM(i,j,k) + H2II(i,j,k)/2._RKIND
-            dedot_prev(i) = abs(de(i,j,k)-dedot_prev(i))/
-     &                            max(dtit(i),tiny)
-
             if (ispecies > 1) then
               HM(i,j,k)    = max(HMp(i), tiny)
               H2I(i,j,k)   = max(H2Ip(i), tiny)
@@ -1316,6 +1308,14 @@ c
               DII(i,j,k)   = max(DIIp(i), tiny)
               HDI(i,j,k)   = max(HDIp(i), tiny)
             endif
+
+            dedot_prev(i) = de(i,j,k)
+            de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
+     &           HeIII(i,j,k)/2._RKIND
+            if (ispecies > 1)
+     &         de(i,j,k) = de(i,j,k) - HM(i,j,k) + H2II(i,j,k)/2._RKIND
+            dedot_prev(i) = abs(de(i,j,k)-dedot_prev(i))/
+     &                            max(dtit(i),tiny)
           endif                     ! itmask
 !
 

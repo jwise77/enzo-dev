@@ -71,19 +71,18 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
 
   // Step 1: Load units at RestartTime (current level time on mid-cycle CheckpointRestart,
   // matching MetaData->Time at level 0), emit star-particle sources, and save RT state.
-  const FLOAT RestartTime =
-      (LevelArray[level] != NULL && LevelArray[level]->GridData != NULL)
-          ? LevelArray[level]->GridData->ReturnTime()
-          : MetaData->Time;
+  const FLOAT RestartTime = (LevelArray[level] != NULL && LevelArray[level]->GridData != NULL)
+                                ? LevelArray[level]->GridData->ReturnTime()
+                                : MetaData->Time;
   Real LengthUnits = 1, TimeUnits = 1, TemperatureUnits = 1, VelocityUnits = 1, DensityUnits = 1;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-           RestartTime);
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, RestartTime);
 
   StarParticleRadTransfer(LevelArray, level);
 
   const Real LightCrossingTime =
       VelocityUnits / (clight * RadiativeTransferPropagationSpeedFraction);
   const FLOAT SavedPhotonTime = PhotonTime;
+  const FLOAT TargetPhotonTime = enzo::max(RestartTime, SavedPhotonTime);
   const Real SavedPhotonTimestep = dtPhoton;
   const int savedCoupledChemistrySolver = RadiativeTransferCoupledRateSolver;
   const int savedAdaptiveTimestep = RadiativeTransferAdaptiveTimestep;
@@ -122,11 +121,13 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
   RadiativeTransferAdaptiveTimestep = FALSE;
   enzo::rt::reset_evolve_photons_lw_step_state();
 
-  while ((dtPhoton > 0.0) && RadiativeTransfer && (RestartTime >= PhotonTime)) {
+  bool ran_restart_photons = false;
+  while ((dtPhoton > 0.0) && RadiativeTransfer && (TargetPhotonTime > PhotonTime)) {
     if (debug) {
       enzo::print("EvolvePhotons[restart]: dt = {:g}, Time = {:f}, ", dtPhoton, PhotonTime);
     }
-    EvolvePhotons(MetaData, LevelArray, RestartTime, 0, FALSE);
+    EvolvePhotons(MetaData, LevelArray, TargetPhotonTime, 0, FALSE);
+    ran_restart_photons = true;
 
     PhotonCount = 0;
     // Sum active photon packages across all hierarchy levels before global MPI_SUM reduction.
@@ -156,6 +157,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
 
     LastPhotonCount = PhotonCount;
   }
+  PhotonTime = ran_restart_photons ? (SavedPhotonTime + enzo::coord_epsilon) : SavedPhotonTime;
 
   // Step 3: Free transient restart photon packages and restore saved RT solver settings.
   for (int _level = 0; _level < MAX_DEPTH_OF_HIERARCHY; ++_level) {

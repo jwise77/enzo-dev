@@ -39,6 +39,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "Hierarchy.h"
+#include "MhdCtDeviceKernels.h"
 #include "communication.h"
 #include "EnzoMpiTags.h"
 #include "mpi/EnzoMpi.h"
@@ -132,6 +133,7 @@ constexpr int kProjParentCacheSlots = 32;
 
 struct ProjParentLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int npairs = 0;
@@ -171,23 +173,37 @@ void ensure_proj_cache_evictor_registered() {
     enzo::device_pool::register_vram_cache_evictor([]() noexcept {
       for (int k = 0; k < kProjParentCacheSlots; ++k) {
         ProjParentLevelCache &c = g_proj_parent_cache[k];
+        if (c.in_use) {
+          continue;
+        }
         if (c.d_meta != nullptr) {
           enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
           c.d_meta = nullptr;
           c.meta_bytes = 0;
         }
+        c.d_pairs = nullptr;
+        c.d_metas = nullptr;
+        c.d_nbf_offs = nullptr;
+        c.d_cell_offs = nullptr;
         c.valid = false;
       }
     });
     enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
       for (int k = 0; k < kProjParentCacheSlots; ++k) {
         ProjParentLevelCache &c = g_proj_parent_cache[k];
+        if (c.in_use) {
+          continue;
+        }
         if (c.level >= min_level || c.level < 0) {
           if (c.d_meta != nullptr) {
             enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
             c.d_meta = nullptr;
             c.meta_bytes = 0;
           }
+          c.d_pairs = nullptr;
+          c.d_metas = nullptr;
+          c.d_nbf_offs = nullptr;
+          c.d_cell_offs = nullptr;
           c.valid = false;
         }
       }
@@ -234,87 +250,100 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
     int slot = -1;
     for (int k = 0; k < active_slots; ++k) {
       const ProjParentLevelCache &cand = g_proj_parent_cache[k];
-      if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen && cand.npairs == np &&
-          !cand.parents.empty() && cand.parents[0] == Parents[0] && cand.subs[0] == Subgrids[0]) {
+      if (!cand.in_use && cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
+          cand.npairs == np && !cand.parents.empty() && cand.parents[0] == Parents[0] &&
+          cand.subs[0] == Subgrids[0]) {
         slot = k;
         break;
       }
     }
     if (slot < 0) {
       for (int k = 0; k < active_slots; ++k) {
-        if (!g_proj_parent_cache[k].valid || g_proj_parent_cache[k].cache_gen != cur_cache_gen) {
+        if (!g_proj_parent_cache[k].in_use &&
+            (!g_proj_parent_cache[k].valid || g_proj_parent_cache[k].cache_gen != cur_cache_gen)) {
           slot = k;
           break;
         }
       }
     }
     if (slot < 0) {
-      slot = 0;
-      for (int k = 1; k < active_slots; ++k) {
-        if (g_proj_parent_cache[k].lru_tick < g_proj_parent_cache[slot].lru_tick) {
+      for (int k = 0; k < active_slots; ++k) {
+        if (g_proj_parent_cache[k].in_use) {
+          continue;
+        }
+        if (slot < 0 || g_proj_parent_cache[k].lru_tick < g_proj_parent_cache[slot].lru_tick) {
           slot = k;
         }
       }
     }
-    ProjParentLevelCache &c = g_proj_parent_cache[slot];
-    if (c.d_meta != nullptr) {
-      enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
-      c.d_meta = nullptr;
-      c.meta_bytes = 0;
-      c.valid = false;
-    }
-    const std::size_t total_b = pack.total_bytes();
-    void *d_meta = enzo::device_pool::alloc_device_slab(total_b);
-    pack.upload_to(d_meta, level, enzo::target::FieldGroupIndex::kCount);
-    auto *base = static_cast<char *>(d_meta);
-    c.d_pairs = reinterpret_cast<const ProjPairDesc *>(base + s_pairs.offset);
-    c.d_metas = reinterpret_cast<const ProjFieldMeta *>(base + s_metas.offset);
-    c.d_nbf_offs = reinterpret_cast<const std::int32_t *>(base + s_nbf_offs.offset);
-    c.d_cell_offs = reinterpret_cast<const std::int32_t *>(base + s_cell_offs.offset);
-    c.d_meta = d_meta;
-    c.meta_bytes = total_b;
-    c.valid = true;
-    c.dev = dev;
-    c.level = sub_lvl;
-    c.npairs = np;
-    c.nbf = cache_nbf;
-    c.total_nbf_tiles = total_nbf_tiles;
-    c.total_cell_tiles = total_cell_tiles;
-    c.cache_gen = cur_cache_gen;
-    c.lru_tick = ++g_proj_parent_lru_clock;
-    c.parents.resize(nb);
-    c.subs.resize(nb);
-    c.parent_ids.resize(nb);
-    c.sub_ids.resize(nb);
-    c.sub_dims.resize(nb * 3u);
-    c.par_dims.resize(nb * 3u);
-    c.sub_le.resize(nb * 3u);
-    c.par_le.resize(nb * 3u);
-    c.sub_cw.resize(nb * 3u);
-    c.par_cw.resize(nb * 3u);
-    c.d_child.resize(nb);
-    c.d_parent.resize(nb);
-    for (std::size_t i = 0; i < nb; ++i) {
-      c.parents[i] = Parents[i];
-      c.subs[i] = Subgrids[i];
-      c.parent_ids[i] = Parents[i]->GetGridInstanceID();
-      c.sub_ids[i] = Subgrids[i]->GetGridInstanceID();
-      c.d_child[i] = h_pairs[i].d_child;
-      c.d_parent[i] = h_pairs[i].d_parent;
-      for (int d = 0; d < 3; ++d) {
-        const std::size_t idx3 = i * 3u + static_cast<std::size_t>(d);
-        c.sub_dims[idx3] = Subgrids[i]->GetGridDimension(d);
-        c.par_dims[idx3] = Parents[i]->GetGridDimension(d);
-        c.sub_le[idx3] = Subgrids[i]->GetGridLeftEdge(d);
-        c.par_le[idx3] = Parents[i]->GetGridLeftEdge(d);
-        c.sub_cw[idx3] = Subgrids[i]->GetCellWidthSafe(d);
-        c.par_cw[idx3] = Parents[i]->GetCellWidthSafe(d);
+    if (slot >= 0) {
+      ProjParentLevelCache &c = g_proj_parent_cache[slot];
+      enzo::device_pool::ScopedCacheSlotPin proj_pin(c.in_use);
+      if (c.d_meta != nullptr) {
+        enzo::device_pool::free_device_slab(c.d_meta, c.meta_bytes);
+        c.d_meta = nullptr;
+        c.meta_bytes = 0;
+        c.d_pairs = nullptr;
+        c.d_metas = nullptr;
+        c.d_nbf_offs = nullptr;
+        c.d_cell_offs = nullptr;
+        c.valid = false;
+      }
+      const std::size_t total_b = pack.total_bytes();
+      void *d_meta = enzo::device_pool::alloc_device_slab(total_b);
+      if (d_meta != nullptr) {
+        pack.upload_to(d_meta, level, enzo::target::FieldGroupIndex::kCount);
+        auto *base = static_cast<char *>(d_meta);
+        c.d_pairs = reinterpret_cast<const ProjPairDesc *>(base + s_pairs.offset);
+        c.d_metas = reinterpret_cast<const ProjFieldMeta *>(base + s_metas.offset);
+        c.d_nbf_offs = reinterpret_cast<const std::int32_t *>(base + s_nbf_offs.offset);
+        c.d_cell_offs = reinterpret_cast<const std::int32_t *>(base + s_cell_offs.offset);
+        c.d_meta = d_meta;
+        c.meta_bytes = total_b;
+        c.valid = true;
+        c.dev = dev;
+        c.level = sub_lvl;
+        c.npairs = np;
+        c.nbf = cache_nbf;
+        c.total_nbf_tiles = total_nbf_tiles;
+        c.total_cell_tiles = total_cell_tiles;
+        c.cache_gen = cur_cache_gen;
+        c.lru_tick = ++g_proj_parent_lru_clock;
+        c.parents.resize(nb);
+        c.subs.resize(nb);
+        c.parent_ids.resize(nb);
+        c.sub_ids.resize(nb);
+        c.sub_dims.resize(nb * 3u);
+        c.par_dims.resize(nb * 3u);
+        c.sub_le.resize(nb * 3u);
+        c.par_le.resize(nb * 3u);
+        c.sub_cw.resize(nb * 3u);
+        c.par_cw.resize(nb * 3u);
+        c.d_child.resize(nb);
+        c.d_parent.resize(nb);
+        for (std::size_t i = 0; i < nb; ++i) {
+          c.parents[i] = Parents[i];
+          c.subs[i] = Subgrids[i];
+          c.parent_ids[i] = Parents[i]->GetGridInstanceID();
+          c.sub_ids[i] = Subgrids[i]->GetGridInstanceID();
+          c.d_child[i] = h_pairs[i].d_child;
+          c.d_parent[i] = h_pairs[i].d_parent;
+          for (int d = 0; d < 3; ++d) {
+            const std::size_t idx3 = i * 3u + static_cast<std::size_t>(d);
+            c.sub_dims[idx3] = Subgrids[i]->GetGridDimension(d);
+            c.par_dims[idx3] = Parents[i]->GetGridDimension(d);
+            c.sub_le[idx3] = Subgrids[i]->GetGridLeftEdge(d);
+            c.par_le[idx3] = Parents[i]->GetGridLeftEdge(d);
+            c.sub_cw[idx3] = Subgrids[i]->GetCellWidthSafe(d);
+            c.par_cw[idx3] = Parents[i]->GetCellWidthSafe(d);
+          }
+        }
+        std::memcpy(c.ref_ft, cache_ft, static_cast<std::size_t>(cache_nbf) * sizeof(int));
+        launch_project_solution_kernels_gpu(c.d_pairs, c.d_metas, c.d_nbf_offs, c.d_cell_offs, nb,
+                                            total_nbf_tiles, total_cell_tiles);
+        return;
       }
     }
-    std::memcpy(c.ref_ft, cache_ft, static_cast<std::size_t>(cache_nbf) * sizeof(int));
-    launch_project_solution_kernels_gpu(c.d_pairs, c.d_metas, c.d_nbf_offs, c.d_cell_offs, nb,
-                                        total_nbf_tiles, total_cell_tiles);
-    return;
   }
 
   pack.upload(level, enzo::target::FieldGroupIndex::kCount);
@@ -349,13 +378,26 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   if (npairs <= 0 || Parents == NULL || Subgrids == NULL) {
     return SUCCESS;
   }
-  if (!enzo::target::gpu_active()) {
+  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (int i = 0; i < npairs; ++i) {
       if (Subgrids[i]->ProjectSolutionToParentGrid(*Parents[i]) == FAIL) {
         return FAIL;
       }
     }
     return SUCCESS;
+  }
+  return grid::ProjectBaryonSolutionToParentGridBatchGpu(Parents, Subgrids, npairs);
+}
+
+// Internal GPU baryon-only batch projection helper shared by public non-MHDCT batch
+// callers and scalar ProjectSolutionToParentGrid (which appends MHD_ProjectE/B).
+int grid::ProjectBaryonSolutionToParentGridBatchGpu(grid *const *Parents, grid *const *Subgrids,
+                                                    int npairs) {
+  if (npairs <= 0 || Parents == NULL || Subgrids == NULL) {
+    return SUCCESS;
+  }
+  if (!enzo::target::gpu_active()) {
+    return FAIL;
   }
 
   // Fast associative LRU persistent VRAM epoch cache check: skips per-pair host prep,
@@ -376,7 +418,8 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   }
   if (cache_slot >= 0) {
     ProjParentLevelCache &c = g_proj_parent_cache[cache_slot];
-    bool hit = true;
+    enzo::device_pool::ScopedCacheSlotPin proj_pin(c.in_use);
+    bool hit = c.valid && (c.d_meta != nullptr);
     for (int idx = 0; idx < npairs; ++idx) {
       const std::size_t i = static_cast<std::size_t>(idx);
       grid *par = Parents[idx];
@@ -1187,154 +1230,72 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       ParentGrid.ProcessorNumber == MyProcessorNumber) {
     grid *parent_ptr = &ParentGrid;
     grid *sub_ptr = this;
-    if (grid::ProjectSolutionToParentGridBatch(&parent_ptr, &sub_ptr, 1) == FAIL) {
+    if (grid::ProjectBaryonSolutionToParentGridBatchGpu(&parent_ptr, &sub_ptr, 1) == FAIL) {
       return FAIL;
     }
     if (!enzo::hydro::is_mhd_ct(HydroMethod)) {
       return SUCCESS;
     }
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     this->EnsureMHDSlabAdopted();
     ParentGrid.EnsureMHDSlabAdopted();
     this->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
     ParentGrid.RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
     const Real *d_sub_mhd = this->GetDeviceMHDSlab();
     Real *d_par_mhd = ParentGrid.GetDeviceMHDSlab();
-    if (d_sub_mhd != nullptr && d_par_mhd != nullptr) {
-      struct ProjMhdCtGpuDesc {
-        const Real *src[3];
-        Real *dst[3];
-        int pnx[3], pny[3], pnz[3];
-        int n[3];
-        int ps[3];
-        int gs[3];
-        int pd0[3], pd1[3];
-        int sd0[3], sd1[3];
-        int rf[3];
-        Real w[3];
-      };
-      const int dev = enzo::target::target_device();
-      if (MHD_ProjectE == TRUE) {
-        ProjMhdCtGpuDesc pd{};
-        int ntot = 0;
-        for (int f = 0; f < 3; ++f) {
-          pd.src[f] = d_sub_mhd + this->GetMHDFieldOffset(6 + f);
-          pd.dst[f] = d_par_mhd + ParentGrid.GetMHDFieldOffset(3 + f);
-          pd.ps[f] = ParentStartIndex[f];
-          pd.gs[f] = GridStartIndex[f];
-          pd.rf[f] = (f < GridRank) ? Refinement[f] : 1;
-          pd.pnx[f] = (ParentEndIndex[0] - ParentStartIndex[0] + 1) + ((f == 0) ? 0 : 1);
-          pd.pny[f] = (ParentEndIndex[1] - ParentStartIndex[1] + 1) + ((f == 1) ? 0 : 1);
-          pd.pnz[f] = (ParentEndIndex[2] - ParentStartIndex[2] + 1) + ((f == 2) ? 0 : 1);
-          pd.n[f] = pd.pnx[f] * pd.pny[f] * pd.pnz[f];
-          pd.pd0[f] = ParentDim[0] + ((f == 0) ? 0 : 1);
-          pd.pd1[f] = ParentDim[1] + ((f == 1) ? 0 : 1);
-          pd.sd0[f] = ElectricDims[f][0];
-          pd.sd1[f] = ElectricDims[f][1];
-          pd.w[f] = Real(1.0) / Real(Refinement[f]);
-          ntot += pd.n[f];
-        }
-        if (ntot > 0) {
-          enzo::exec::detail::invoke_pre_omp_offload_hook();
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    firstprivate(pd, ntot)
-          for (int idx = 0; idx < ntot; ++idx) {
-            int f = 0;
-            int l = idx;
-            if (l >= pd.n[0]) {
-              l -= pd.n[0];
-              f = 1;
-              if (l >= pd.n[1]) {
-                l -= pd.n[1];
-                f = 2;
-              }
-            }
-            const int pl = pd.pnx[f] * pd.pny[f];
-            const int k1 = l / pl;
-            const int rem = l - k1 * pl;
-            const int j1 = rem / pd.pnx[f];
-            const int i1 = rem - j1 * pd.pnx[f];
-            const int pi = pd.ps[0] + i1;
-            const int pj = pd.ps[1] + j1;
-            const int pk = pd.ps[2] + k1;
-            const int si0 = pd.gs[0] + i1 * pd.rf[0];
-            const int sj0 = pd.gs[1] + j1 * pd.rf[1];
-            const int sk0 = pd.gs[2] + k1 * pd.rf[2];
-            const int sstride = (f == 0) ? 1 : ((f == 1) ? pd.sd0[f] : (pd.sd0[f] * pd.sd1[f]));
-            const int sbase = si0 + pd.sd0[f] * (sj0 + pd.sd1[f] * sk0);
-            Real acc = Real(0.0);
-            const int nref = pd.rf[f];
-            for (int s = 0; s < nref; ++s) {
-              acc += pd.src[f][sbase + s * sstride];
-            }
-            pd.dst[f][pi + pd.pd0[f] * (pj + pd.pd1[f] * pk)] = acc * pd.w[f];
-          }
-        }
-      }
-      if (MHD_ProjectB == TRUE) {
-        ProjMhdCtGpuDesc pd{};
-        int ntot = 0;
-        for (int f = 0; f < 3; ++f) {
-          pd.src[f] = d_sub_mhd + this->GetMHDFieldOffset(f);
-          pd.dst[f] = d_par_mhd + ParentGrid.GetMHDFieldOffset(f);
-          pd.ps[f] = ParentStartIndex[f];
-          pd.gs[f] = GridStartIndex[f];
-          pd.rf[f] = (f < GridRank) ? Refinement[f] : 1;
-          pd.pnx[f] = (ParentEndIndex[0] - ParentStartIndex[0] + 1) + MHDAdd[f][0];
-          pd.pny[f] = (ParentEndIndex[1] - ParentStartIndex[1] + 1) + MHDAdd[f][1];
-          pd.pnz[f] = (ParentEndIndex[2] - ParentStartIndex[2] + 1) + MHDAdd[f][2];
-          pd.n[f] = pd.pnx[f] * pd.pny[f] * pd.pnz[f];
-          pd.pd0[f] = ParentDim[0] + MHDAdd[f][0];
-          pd.pd1[f] = ParentDim[1] + MHDAdd[f][1];
-          pd.sd0[f] = MagneticDims[f][0];
-          pd.sd1[f] = MagneticDims[f][1];
-          pd.w[f] = RelativeVolume * Real(pd.rf[f]);
-          ntot += pd.n[f];
-        }
-        if (ntot > 0) {
-          enzo::exec::detail::invoke_pre_omp_offload_hook();
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    firstprivate(pd, ntot)
-          for (int idx = 0; idx < ntot; ++idx) {
-            int f = 0;
-            int l = idx;
-            if (l >= pd.n[0]) {
-              l -= pd.n[0];
-              f = 1;
-              if (l >= pd.n[1]) {
-                l -= pd.n[1];
-                f = 2;
-              }
-            }
-            const int pl = pd.pnx[f] * pd.pny[f];
-            const int k1 = l / pl;
-            const int rem = l - k1 * pl;
-            const int j1 = rem / pd.pnx[f];
-            const int i1 = rem - j1 * pd.pnx[f];
-            const int pi = pd.ps[0] + i1;
-            const int pj = pd.ps[1] + j1;
-            const int pk = pd.ps[2] + k1;
-            const int si0 = pd.gs[0] + i1 * pd.rf[0];
-            const int sj0 = pd.gs[1] + j1 * pd.rf[1];
-            const int sk0 = pd.gs[2] + k1 * pd.rf[2];
-            const int ni = (f == 0) ? 1 : pd.rf[0];
-            const int nj = (f == 1) ? 1 : pd.rf[1];
-            const int nk = (f == 2) ? 1 : pd.rf[2];
-            Real acc = Real(0.0);
-            for (int sk = 0; sk < nk; ++sk) {
-              for (int sj = 0; sj < nj; ++sj) {
-                for (int si = 0; si < ni; ++si) {
-                  acc += pd.src[f][(si0 + si) + pd.sd0[f] * ((sj0 + sj) + pd.sd1[f] * (sk0 + sk))];
-                }
-              }
-            }
-            pd.dst[f][pi + pd.pd0[f] * (pj + pd.pd1[f] * pk)] = acc * pd.w[f];
-          }
-        }
-      }
-      return SUCCESS;
+    const bool mhd_on_gpu = (d_sub_mhd != nullptr && d_par_mhd != nullptr);
+    if (!mhd_on_gpu) {
+      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+      ParentGrid.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
     }
-#endif
+    if (MHD_ProjectE == TRUE) {
+      enzo::mhd_ct::ProjectMhdCtDesc pd{};
+      int ntot = 0;
+      for (int f = 0; f < 3; ++f) {
+        pd.src[f] = mhd_on_gpu ? (d_sub_mhd + this->GetMHDFieldOffset(6 + f)) : AvgElectricField[f];
+        pd.dst[f] = mhd_on_gpu ? (d_par_mhd + ParentGrid.GetMHDFieldOffset(3 + f))
+                               : ParentGrid.ElectricField[f];
+        pd.ps[f] = ParentStartIndex[f];
+        pd.ss[f] = GridStartIndex[f];
+        pd.rf[f] = (f < GridRank) ? Refinement[f] : 1;
+        pd.pnx[f] = (ParentEndIndex[0] - ParentStartIndex[0] + 1) + ((f == 0) ? 0 : 1);
+        pd.pny[f] = (ParentEndIndex[1] - ParentStartIndex[1] + 1) + ((f == 1) ? 0 : 1);
+        pd.pnz[f] = (ParentEndIndex[2] - ParentStartIndex[2] + 1) + ((f == 2) ? 0 : 1);
+        pd.n[f] = pd.pnx[f] * pd.pny[f] * pd.pnz[f];
+        pd.pd0[f] = ParentDim[0] + ((f == 0) ? 0 : 1);
+        pd.pd1[f] = ParentDim[1] + ((f == 1) ? 0 : 1);
+        pd.sd0[f] = ElectricDims[f][0];
+        pd.sd1[f] = ElectricDims[f][1];
+        pd.w[f] = Real(1.0) / Real(Refinement[f]);
+        ntot += pd.n[f];
+      }
+      pd.ntot = ntot;
+      enzo::mhd_ct::launch_project_electric_field(pd, mhd_on_gpu);
+    }
+    if (MHD_ProjectB == TRUE) {
+      enzo::mhd_ct::ProjectMhdCtDesc pd{};
+      int ntot = 0;
+      for (int f = 0; f < 3; ++f) {
+        pd.src[f] = mhd_on_gpu ? (d_sub_mhd + this->GetMHDFieldOffset(f)) : MagneticField[f];
+        pd.dst[f] = mhd_on_gpu ? (d_par_mhd + ParentGrid.GetMHDFieldOffset(f))
+                               : ParentGrid.MagneticField[f];
+        pd.ps[f] = ParentStartIndex[f];
+        pd.ss[f] = GridStartIndex[f];
+        pd.rf[f] = (f < GridRank) ? Refinement[f] : 1;
+        pd.pnx[f] = (ParentEndIndex[0] - ParentStartIndex[0] + 1) + MHDAdd[f][0];
+        pd.pny[f] = (ParentEndIndex[1] - ParentStartIndex[1] + 1) + MHDAdd[f][1];
+        pd.pnz[f] = (ParentEndIndex[2] - ParentStartIndex[2] + 1) + MHDAdd[f][2];
+        pd.n[f] = pd.pnx[f] * pd.pny[f] * pd.pnz[f];
+        pd.pd0[f] = ParentDim[0] + MHDAdd[f][0];
+        pd.pd1[f] = ParentDim[1] + MHDAdd[f][1];
+        pd.sd0[f] = MagneticDims[f][0];
+        pd.sd1[f] = MagneticDims[f][1];
+        pd.w[f] = RelativeVolume * Real(pd.rf[f]);
+        ntot += pd.n[f];
+      }
+      pd.ntot = ntot;
+      enzo::mhd_ct::launch_project_magnetic_field(pd, mhd_on_gpu);
+    }
+    return SUCCESS;
   }
   if (enzo::target::gpu_active() && !enzo::hydro::is_mhd_ct(HydroMethod)) {
     /* Cross-rank parent: ensure host coherency on whichever side we own. */

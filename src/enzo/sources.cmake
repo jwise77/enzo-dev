@@ -898,6 +898,7 @@ set(ENZO_CORE_SOURCES
     MHDBlastInitialize.C
     Grid_MHDBlastInitializeGrid.C
     Grid_MHD_ProjectFace.C
+    Grid_MhdCtDevice.C
     Grid_ClearAvgElectricField.C
     ExternalBoundary_SetMagneticBoundary.C
     Grid_MHD_UpdateMagneticField.C
@@ -1120,7 +1121,6 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     FindSubgridsSubtreeDevice.C
     Grid_AddOverlappingParticleMassField.C
     Grid_AddToBoundaryFluxes.C
-    Grid_CenterMagneticField.C
     Grid_CheckForExternalReflections.C
     Grid_ComovingExpansionTerms.C
     Grid_ComovingGravitySourceTerm.C
@@ -1141,8 +1141,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_GetProjectedBoundaryFluxes.C
     Grid_InterpolateBoundaryFromParent.C
     Grid_InterpolateFieldValues.C
-    Grid_MHD_ProjectFace.C
-    Grid_MHD_UpdateMagneticField.C
+    Grid_MhdCtDevice.C
     Grid_PreparePotentialField.C
     Grid_ProjectSolutionToParentGrid.C
     Grid_RestoreEnergyConsistency.C

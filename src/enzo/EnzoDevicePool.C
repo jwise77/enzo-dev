@@ -2631,11 +2631,10 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 
   // Step 1: shared bin/arena pop helper; releases bin mutex BEFORE
   // insert_live to preserve strict non-nested lock ordering.
-  auto try_pop_pool = [&](std::mutex &mtx,
-                          std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
-                          std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes,
-                          std::size_t arena_max_slab, bool is_managed_flag,
-                          bool *saw_busy_out) noexcept -> void * {
+  auto try_pop_pool =
+      [&](std::mutex &mtx, std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
+          std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes, std::size_t arena_max_slab,
+          bool is_managed_flag, bool *saw_busy_out) noexcept -> void * {
     void *found_ptr = nullptr;
     DevSlabRec found_rec{};
     const std::uint64_t cur_ep =
@@ -3021,7 +3020,8 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
 #else
           0u;
 #endif
-      pool.managed_free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, true, bep});
+      pool.managed_free_bins[{dev, actual_bin}].push_back(
+          DevFreeEntry{d_ptr, from_arena, true, bep});
       pool.managed_cached_bytes += actual_bin;
       return;
     }

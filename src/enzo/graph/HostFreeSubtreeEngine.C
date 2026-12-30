@@ -19,6 +19,7 @@ extern const std::size_t enzo_sched_blob_size;
 }  // namespace blobs
 #endif
 
+#if defined(ENZO_GPU_GRAPHS)
 namespace {
 
 inline std::uint32_t ceil_div_u32(std::uint64_t n, std::uint32_t blk) noexcept {
@@ -54,6 +55,7 @@ inline bool tier_b_plus_ppm_supported(const LevelPpmSubgraphInputs &p, bool ppm_
 }
 
 }  // namespace
+#endif
 
 bool HostFreeSubtreeEngine::init([[maybe_unused]] GpuGraphBackend *backend,
                                  [[maybe_unused]] bool load_ppm) {

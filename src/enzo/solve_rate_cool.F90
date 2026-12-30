@@ -202,6 +202,7 @@
     integer(kind=4) :: i, j, k, iter, nthreads
 !$  integer(kind=4), external :: enzo_omp_inner_threads
     integer(kind=4) :: clGridDim1, clGridDim2, clGridDim3, clGridDim4, clGridDim5
+    logical(kind=4) :: rescaled_de
     R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit, &
       hm_denom, hm_eff, h2_sc, h2_ac, h2_dot_abs, h2_eps_eff, h2_denom, &
       dt_cool_val, k13_lo, k13_hi, k13_mid, s13, w13, sens, &
@@ -229,7 +230,7 @@
                                   WS_K54 = 61, WS_K55 = 62, WS_K56 = 63, &
                           WS_HYD01K = 64, WS_H2K01 = 65, WS_VIBH = 66, WS_ROTH = 67, WS_ROTL = 68, &
                                   WS_GPLDL = 69, WS_GPHDL = 70, WS_HDLTE = 71, WS_HDLOW = 72, &
-                                  NUM_R_WS = 72
+                                  WS_DE_OLD = 73, NUM_R_WS = 73
 
     integer(kind=4), parameter :: LWS_CEHI = 1, LWS_CEHEI = 2, LWS_CEHEII = 3, &
                        LWS_CIHI = 4, LWS_CIHEI = 5, LWS_CIHEIS = 6, LWS_CIHEII = 7, LWS_REHII = 8, &
@@ -687,6 +688,16 @@
           end if  ! itmask
         end do
 
+!           Save pre-step electron density so drift-guarded species
+!           renormalization below refreshes WS_DEDOT_PREV consistently
+!           with RateCoolKernels.h.
+
+        do i = is + 1, ie + 1
+          if (itmask(i)) then
+            r_ws(i, WS_DE_OLD) = de(i, j, k)
+          end if
+        end do
+
 !           Solve rate equations with one linearly implicit Gauss-Seidel
 !           sweep of a backward Euler method ---
 
@@ -725,6 +736,7 @@
               metalfree_sub = d(i, j, k)
             end if
             if (metalfree_sub > tiny) then
+              rescaled_de = .false.
               totalH_sub = HI(i, j, k) + HII(i, j, k)
               if (ispecies > 1) then
                 totalH_sub = totalH_sub + HM(i, j, k) + H2I(i, j, k) + H2II(i, j, k)
@@ -741,10 +753,7 @@
                   H2I(i, j, k) = H2I(i, j, k)*cH_sub
                   H2II(i, j, k) = H2II(i, j, k)*cH_sub
                 end if
-                de(i, j, k) = HII(i, j, k) + 0.25_RKIND*HeII(i, j, k) + 0.5_RKIND*HeIII(i, j, k)
-                if (ispecies > 1) then
-                  de(i, j, k) = de(i, j, k) - HM(i, j, k) + 0.5_RKIND*H2II(i, j, k)
-                end if
+                rescaled_de = .true.
               end if
               totalHe_sub = HeI(i, j, k) + HeII(i, j, k) + HeIII(i, j, k)
               targetHe_sub = (1.0_RKIND - fh)*metalfree_sub
@@ -755,10 +764,15 @@
                 HeI(i, j, k) = HeI(i, j, k)*cHe_sub
                 HeII(i, j, k) = HeII(i, j, k)*cHe_sub
                 HeIII(i, j, k) = HeIII(i, j, k)*cHe_sub
+                rescaled_de = .true.
+              end if
+              if (rescaled_de) then
                 de(i, j, k) = HII(i, j, k) + 0.25_RKIND*HeII(i, j, k) + 0.5_RKIND*HeIII(i, j, k)
                 if (ispecies > 1) then
                   de(i, j, k) = de(i, j, k) - HM(i, j, k) + 0.5_RKIND*H2II(i, j, k)
                 end if
+                r_ws(i, WS_DEDOT_PREV) = abs(de(i, j, k) - r_ws(i, WS_DE_OLD))/ &
+                                         max(r_ws(i, WS_DTIT), tiny)
               end if
             end if
           end if

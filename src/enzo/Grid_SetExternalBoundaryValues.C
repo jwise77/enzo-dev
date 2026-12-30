@@ -28,6 +28,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "MhdCtDeviceKernels.h"
 
 namespace {
 
@@ -426,34 +427,110 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   if (enzo::hydro::is_mhd_ct(HydroMethod) && NumberOfBaryonFields > 0) {
     bool any_non_periodic_mag = false;
-    for (int md = 0; md < GridRank && !any_non_periodic_mag; ++md) {
+    bool all_gpu_supported_mag = true;
+    auto map_ext_mag_bt = [](boundary_type bt) noexcept -> int {
+      if (bt == reflecting) {
+        return enzo::mhd_ct::kExtMagReflecting;
+      }
+      if (bt == outflow) {
+        return enzo::mhd_ct::kExtMagOutflow;
+      }
+      if (bt == inflow) {
+        return enzo::mhd_ct::kExtMagInflow;
+      }
+      if (bt == periodic || bt == BoundaryUndefined) {
+        return enzo::mhd_ct::kExtMagNone;
+      }
+      return -1;
+    };
+    for (int md = 0; md < GridRank; ++md) {
       const bool touch_l = (Exterior->BoundaryDimension[md] > 1 && GridOffset[md] == 0);
-      const bool touch_r =
-          (Exterior->BoundaryDimension[md] > 1 &&
-           Exterior->BoundaryDimension[md] - GridDimension[md] == GridOffset[md]);
+      const bool touch_r = (Exterior->BoundaryDimension[md] > 1 &&
+                            Exterior->BoundaryDimension[md] - GridDimension[md] == GridOffset[md]);
       for (int mf = 0; mf < 3; ++mf) {
-        if ((touch_l && Exterior->MagneticBoundaryType[mf][md][0] != periodic) ||
-            (touch_r && Exterior->MagneticBoundaryType[mf][md][1] != periodic)) {
-          any_non_periodic_mag = true;
-          break;
+        if (touch_l) {
+          const int code = map_ext_mag_bt(Exterior->MagneticBoundaryType[mf][md][0]);
+          if (code < 0) {
+            all_gpu_supported_mag = false;
+            any_non_periodic_mag = true;
+          } else if (code != enzo::mhd_ct::kExtMagNone) {
+            any_non_periodic_mag = true;
+          }
+        }
+        if (touch_r) {
+          const int code = map_ext_mag_bt(Exterior->MagneticBoundaryType[mf][md][1]);
+          if (code < 0) {
+            all_gpu_supported_mag = false;
+            any_non_periodic_mag = true;
+          } else if (code != enzo::mhd_ct::kExtMagNone) {
+            any_non_periodic_mag = true;
+          }
         }
       }
     }
     if (any_non_periodic_mag) {
-      if (enzo::target::gpu_active()) {
-        this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      bool handled_mag_on_gpu = false;
+      if (enzo::target::gpu_active() && all_gpu_supported_mag &&
+          Exterior->BoundaryRank == GridRank) {
+        this->EnsureMHDSlabAdopted();
+        this->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+        Real *d_mhd = this->GetDeviceMHDSlab();
+        if (d_mhd != nullptr) {
+          // Sweep axes x -> y -> z (left then right) matching ExternalBoundary::SetMagneticBoundary
+          // corner precedence while keeping kMhdCt 100% GPU-resident.
+          for (int md = 0; md < GridRank; ++md) {
+            const bool touch[2] = {
+                (Exterior->BoundaryDimension[md] > 1 && GridOffset[md] == 0),
+                (Exterior->BoundaryDimension[md] > 1 &&
+                 Exterior->BoundaryDimension[md] - GridDimension[md] == GridOffset[md])};
+            const int t1 = (md == 0) ? 1 : 0;
+            const int t2 = (md == 2) ? 1 : 2;
+            for (int side = 0; side < 2; ++side) {
+              if (!touch[side]) {
+                continue;
+              }
+              enzo::mhd_ct::ExtMagBCAxisDesc desc{};
+              desc.nb = NumberOfGhostZones;
+              desc.axis = md;
+              desc.side = side;
+              int ntot = 0;
+              for (int mf = 0; mf < 3; ++mf) {
+                desc.mag[mf] = d_mhd + this->GetMHDFieldOffset(mf);
+                for (int d = 0; d < 3; ++d) {
+                  desc.dim[mf][d] = MagneticDims[mf][d];
+                }
+                const int code = map_ext_mag_bt(Exterior->MagneticBoundaryType[mf][md][side]);
+                desc.btype[mf] = (code > 0) ? code : enzo::mhd_ct::kExtMagNone;
+                desc.slice_n[mf] = (desc.btype[mf] != enzo::mhd_ct::kExtMagNone)
+                                       ? (desc.dim[mf][t1] * desc.dim[mf][t2])
+                                       : 0;
+                ntot += desc.slice_n[mf];
+              }
+              desc.ntot = ntot;
+              if (ntot > 0) {
+                enzo::mhd_ct::launch_external_mag_bc_axis(desc, /*run_on_gpu=*/true);
+              }
+            }
+          }
+          handled_mag_on_gpu = true;
+        }
       }
-      if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
-                                        GridEndIndex, MagneticField[0], Bfield1) == FAIL)
-        ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B1.");
+      if (!handled_mag_on_gpu) {
+        if (enzo::target::gpu_active()) {
+          this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+        }
+        if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
+                                          GridEndIndex, MagneticField[0], Bfield1) == FAIL)
+          ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B1.");
 
-      if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
-                                        GridEndIndex, MagneticField[1], Bfield2) == FAIL)
-        ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B2.");
+        if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
+                                          GridEndIndex, MagneticField[1], Bfield2) == FAIL)
+          ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B2.");
 
-      if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
-                                        GridEndIndex, MagneticField[2], Bfield3) == FAIL)
-        ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B3.");
+        if (Exterior->SetMagneticBoundary(GridRank, GridDimension, GridOffset, GridStartIndex,
+                                          GridEndIndex, MagneticField[2], Bfield3) == FAIL)
+          ENZO_FAIL("Error in Exterior->SetMagneticBoundary, B3.");
+      }
     }
   }  // if(UseMHDCT)
 

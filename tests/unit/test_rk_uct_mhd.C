@@ -53,6 +53,10 @@
 #include "CommunicationUtilities.h"
 #include "EventHooks.h"
 #include "DebugTools.h"
+#include "phys_constants.h"
+#ifdef TRANSFER
+#include "RadiationSource.h"
+#endif
 #undef DEFINE_STORAGE
 
 #include "EnzoDevicePool.h"
@@ -74,6 +78,15 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
                       int StaticLevelZero, TopGridData *MetaData, int level);
+#ifdef TRANSFER
+int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
+int RadiativeTransferReadParameters(FILE *fptr);
+#endif
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL);
+int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+void MHDCTSetupFieldLabels(void);
 void my_exit(int status) {
   std::exit(status);
 }
@@ -3518,6 +3531,512 @@ void TestCTHPLazyRestartConsensus() {
   }
 }
 
+void TestMhdCtCheckpointRestartAndExtMagBC() {
+  if (MyProcessorNumber == 0) {
+    std::printf("  [TEST] MHD-CT CheckpointRestart round-trip, PhotonTime, & ExtMagBC...\n");
+  }
+  TopGridData meta;
+  SetDefaultGlobalValues(meta);
+  HydroMethod = MHD_Li;
+  MHD_CT_Method = CT_UCT_HLLD;
+  DualEnergyFormalism = FALSE;
+  NumberOfGhostZones = 3;
+  Gamma = Real(5.0 / 3.0);
+  meta.TopGridRank = 3;
+  for (int d = 0; d < 3; ++d) {
+    meta.TopGridDims[d] = 8;
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+    meta.LeftFaceBoundaryCondition[d] = outflow;
+    meta.RightFaceBoundaryCondition[d] = reflecting;
+  }
+
+  // Part A: Bit-exact Group_WriteGrid(WriteEverything=TRUE) -> Group_ReadGrid(CheckpointRestart).
+  {
+    const char *saved_labels[8];
+    for (int f = 0; f < 8; ++f) {
+      saved_labels[f] = DataLabel[f];
+    }
+    DataLabel[0] = const_cast<char *>("Density");
+    DataLabel[1] = const_cast<char *>("TotalEnergy");
+    DataLabel[2] = const_cast<char *>("x-velocity");
+    DataLabel[3] = const_cast<char *>("y-velocity");
+    DataLabel[4] = const_cast<char *>("z-velocity");
+    DataLabel[5] = const_cast<char *>("Bx");
+    DataLabel[6] = const_cast<char *>("By");
+    DataLabel[7] = const_cast<char *>("Bz");
+    MHDCTSetupFieldLabels();
+
+    const int act[3] = {8, 8, 8};
+    const FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid gw;
+    build_ct_grid(gw, 3, act, le, re, 0, 1, true);
+    gw.SetTime(FLOAT(0.25));
+    gw.SetTimeStep(Real(1.0e-3));
+    gw.RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt | enzo::target::kOldMhdCt,
+                     enzo::target::AccessMode::kReadWrite);
+    const int gsz = gw.GetGridDimension(0) * gw.GetGridDimension(1) * gw.GetGridDimension(2);
+    for (int i = 0; i < gsz; ++i) {
+      gw.AccessBaryonField(0)[i] = Real(1.0) + Real(1.0e-3) * Real(i % 17);
+      gw.AccessBaryonField(1)[i] = Real(2.5) + Real(1.0e-4) * Real(i % 13);
+    }
+    for (int f = 0; f < 3; ++f) {
+      Real *bf = gw.GetMagneticFieldHost(f);
+      Real *ef = gw.GetElectricFieldHost(f);
+      Real *aef = gw.AvgElectricField[f];
+      const int msz = gw.GetMagneticSize(f);
+      const int esz = gw.GetElectricSize(f);
+      for (int i = 0; i < msz; ++i) {
+        bf[i] = Real(0.1 * (f + 1)) + Real(1.0e-4) * Real((i * 7 + f) % 97);
+      }
+      for (int i = 0; i < esz; ++i) {
+        ef[i] = Real(0.05 * (f + 1)) + Real(1.0e-5) * Real((i * 5 + f) % 73);
+        aef[i] = Real(-0.07 * (f + 1)) + Real(1.0e-5) * Real((i * 13 + f) % 67);
+      }
+    }
+    gw.CenterMagneticField();
+    gw.CopyBaryonFieldToOldBaryonField();
+    gw.RequireOnHost(enzo::target::kOldMhdCt, enzo::target::AccessMode::kReadWrite);
+    for (int f = 0; f < 3; ++f) {
+      Real *obf = gw.GetOldMagneticFieldHost(f);
+      const int msz = gw.GetMagneticSize(f);
+      for (int i = 0; i < msz; ++i) {
+        obf[i] = Real(-0.2 * (f + 1)) + Real(1.0e-4) * Real((i * 11 + f) % 89);
+      }
+    }
+
+    char base_path[256];
+    char h5_path[300];
+    char hier_path[300];
+    std::snprintf(base_path, sizeof(base_path), "/tmp/enzo_test_mhd_ct_ckpt_%d",
+                  static_cast<int>(MyProcessorNumber));
+    std::snprintf(h5_path, sizeof(h5_path), "%s.cpu0000", base_path);
+    std::snprintf(hier_path, sizeof(hier_path), "%s.hierarchy", base_path);
+    std::remove(h5_path);
+    std::remove(hier_path);
+
+    hid_t fid = H5Fcreate(h5_path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    CheckTrue(fid >= 0, "MHD-CT checkpoint H5Fcreate succeeded");
+    FILE *hf = std::fopen(hier_path, "w");
+    CheckTrue(hf != nullptr, "MHD-CT checkpoint hierarchy fopen(w) succeeded");
+    const int saved_ckpt = CheckpointRestart;
+    CheckpointRestart = FALSE;
+    CheckTrue(gw.Group_WriteGrid(hf, base_path, 1, fid, /*WriteEverything=*/TRUE) != FAIL,
+              "MHD-CT Group_WriteGrid(WriteEverything=TRUE) succeeded");
+    std::fclose(hf);
+    H5Fclose(fid);
+
+    grid gr;
+    gr.SetProcessorNumber(0);
+    gr.SetLevel(1);
+    fid = H5Fopen(h5_path, H5F_ACC_RDONLY, H5P_DEFAULT);
+    CheckTrue(fid >= 0, "MHD-CT checkpoint H5Fopen succeeded");
+    hf = std::fopen(hier_path, "r");
+    CheckTrue(hf != nullptr, "MHD-CT checkpoint hierarchy fopen(r) succeeded");
+    char task_line[256];
+    CheckTrue(std::fgets(task_line, sizeof(task_line), hf) != nullptr,
+              "MHD-CT checkpoint skipped Task header line");
+    CheckpointRestart = TRUE;
+    CheckTrue(gr.Group_ReadGrid(hf, 1, fid, h5_path, /*ReadText=*/TRUE, /*ReadData=*/TRUE,
+                                /*ReadParticlesOnly=*/false, /*ReadEverything=*/TRUE) != FAIL,
+              "MHD-CT Group_ReadGrid(CheckpointRestart=TRUE, ReadEverything=TRUE) succeeded");
+    std::fclose(hf);
+    H5Fclose(fid);
+    CheckpointRestart = saved_ckpt;
+    std::remove(h5_path);
+    std::remove(hier_path);
+
+    gr.RequireOnHost(enzo::target::kMhdCt | enzo::target::kOldMhdCt,
+                     enzo::target::AccessMode::kReadOnly);
+    gw.RequireOnHost(enzo::target::kMhdCt | enzo::target::kOldMhdCt,
+                     enzo::target::AccessMode::kReadOnly);
+    for (int f = 0; f < 3; ++f) {
+      const int msz = gw.GetMagneticSize(f);
+      const int esz = gw.GetElectricSize(f);
+      const Real *b_w = gw.GetMagneticFieldHost(f);
+      const Real *b_r = gr.GetMagneticFieldHost(f);
+      const Real *ob_w = gw.GetOldMagneticFieldHost(f);
+      const Real *ob_r = gr.GetOldMagneticFieldHost(f);
+      const Real *e_w = gw.GetElectricFieldHost(f);
+      const Real *e_r = gr.GetElectricFieldHost(f);
+      const Real *ae_w = gw.AvgElectricField[f];
+      const Real *ae_r = gr.AvgElectricField[f];
+      CheckTrue(b_r != nullptr && ob_r != nullptr && e_r != nullptr && ae_r != nullptr,
+                "MHD-CT checkpoint restored all 4 face/edge arrays");
+      bool mag_exact = true, old_exact = true, elec_exact = true, avg_exact = true;
+      for (int i = 0; i < msz; ++i) {
+        if (b_w[i] != b_r[i]) {
+          mag_exact = false;
+        }
+        if (ob_w[i] != ob_r[i]) {
+          old_exact = false;
+        }
+      }
+      for (int i = 0; i < esz; ++i) {
+        if (e_w[i] != e_r[i]) {
+          elec_exact = false;
+        }
+        if (ae_w[i] != ae_r[i]) {
+          avg_exact = false;
+        }
+      }
+      CheckTrue(mag_exact, "MHD-CT checkpoint MagneticField (active + ghosts) bit-exact");
+      CheckTrue(old_exact, "MHD-CT checkpoint OldMagneticField bit-exact");
+      CheckTrue(elec_exact, "MHD-CT checkpoint ElectricField bit-exact");
+      CheckTrue(avg_exact, "MHD-CT checkpoint AvgElectricField bit-exact");
+    }
+    for (int f = 0; f < 8; ++f) {
+      DataLabel[f] = const_cast<char *>(saved_labels[f]);
+    }
+  }
+
+  // Part B: Non-periodic ExternalBoundary magnetic BC GPU vs CPU host parity (I5).
+  {
+    const int act[3] = {8, 8, 8};
+    const FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid g_ref, g_dev;
+    build_ct_grid(g_ref, 3, act, le, re, 0, 0, true);
+    build_ct_grid(g_dev, 3, act, le, re, 0, 0, true);
+    for (int f = 0; f < 3; ++f) {
+      Real *br = g_ref.GetMagneticFieldHost(f);
+      Real *bd = g_dev.GetMagneticFieldHost(f);
+      const int msz = g_ref.GetMagneticSize(f);
+      for (int i = 0; i < msz; ++i) {
+        const Real v = Real(0.25 * (f + 1)) + Real(0.01) * Real((i * 19 + f * 3) % 53);
+        br[i] = v;
+        bd[i] = v;
+      }
+    }
+    g_ref.CenterMagneticField();
+    g_dev.CenterMagneticField();
+
+    ExternalBoundary ext;
+    ext.Prepare(&g_ref);
+    boundary_type lbc[3] = {outflow, reflecting, inflow};
+    boundary_type rbc[3] = {reflecting, inflow, outflow};
+    Real dummy_val[8] = {Real(1.0), Real(1.0), Real(0.0), Real(0.0),
+                         Real(0.0), Real(0.0), Real(0.0), Real(0.0)};
+    for (int d = 0; d < 3; ++d) {
+      ext.InitializeExternalBoundaryFace(d, lbc[d], rbc[d], dummy_val, dummy_val);
+    }
+
+    int gdims[3] = {g_ref.GetGridDimension(0), g_ref.GetGridDimension(1),
+                    g_ref.GetGridDimension(2)};
+    int goff[3] = {0, 0, 0};
+    int gs[3] = {g_ref.GetGridStartIndex(0), g_ref.GetGridStartIndex(1),
+                 g_ref.GetGridStartIndex(2)};
+    int ge[3] = {g_ref.GetGridEndIndex(0), g_ref.GetGridEndIndex(1), g_ref.GetGridEndIndex(2)};
+    CheckTrue(ext.SetMagneticBoundary(3, gdims, goff, gs, ge, g_ref.GetMagneticFieldHost(0),
+                                      Bfield1) != FAIL,
+              "Host SetMagneticBoundary B1 succeeded");
+    CheckTrue(ext.SetMagneticBoundary(3, gdims, goff, gs, ge, g_ref.GetMagneticFieldHost(1),
+                                      Bfield2) != FAIL,
+              "Host SetMagneticBoundary B2 succeeded");
+    CheckTrue(ext.SetMagneticBoundary(3, gdims, goff, gs, ge, g_ref.GetMagneticFieldHost(2),
+                                      Bfield3) != FAIL,
+              "Host SetMagneticBoundary B3 succeeded");
+
+    if (enzo::target::gpu_active()) {
+      g_dev.MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+      g_dev.MarkHostDirty(enzo::target::FieldGroupIndex::kMhdCt);
+      g_dev.RequireOnDevice(enzo::target::kBaryons | enzo::target::kMhdCt,
+                            enzo::target::AccessMode::kReadWrite);
+    }
+    CheckTrue(g_dev.SetExternalBoundaryValues(&ext) != FAIL,
+              "SetExternalBoundaryValues(non-periodic MHD-CT) succeeded");
+    if (enzo::target::gpu_active()) {
+      CheckTrue(g_dev.IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt),
+                "Non-periodic SetExternalBoundaryValues kept kMhdCt GPU-resident");
+    }
+    g_dev.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    double max_bc_diff = 0.0;
+    for (int f = 0; f < 3; ++f) {
+      const Real *br = g_ref.GetMagneticFieldHost(f);
+      const Real *bd = g_dev.GetMagneticFieldHost(f);
+      const int msz = g_ref.GetMagneticSize(f);
+      for (int i = 0; i < msz; ++i) {
+        max_bc_diff = std::max(max_bc_diff, std::fabs(static_cast<double>(br[i] - bd[i])));
+      }
+    }
+    CheckTrue(
+        max_bc_diff == 0.0,
+        "Non-periodic MHD-CT SetExternalBoundaryValues matches SetMagneticBoundary bit-exact");
+  }
+
+#ifdef TRANSFER
+  // Part C: PhotonTime parameter round-trip & RestartPhotons with SavedPhotonTime > RestartTime.
+  {
+    const int saved_rt = RadiativeTransfer;
+    const FLOAT saved_pt = PhotonTime;
+    const Real saved_dtp = dtPhoton;
+    const int saved_adapt = RadiativeTransferAdaptiveTimestep;
+    const int saved_coupled = RadiativeTransferCoupledRateSolver;
+    const int saved_ot = RadiativeTransferOpticallyThinH2;
+    RadiationSourceEntry *saved_src = GlobalRadiationSources;
+
+    const int saved_ckpt_rt = CheckpointRestart;
+    CheckpointRestart = TRUE;
+    RadiativeTransfer = TRUE;
+    RadiativeTransferAdaptiveTimestep = TRUE;
+    RadiativeTransferCoupledRateSolver = FALSE;
+    RadiativeTransferOpticallyThinH2 = FALSE;
+    RadiativeTransferPropagationSpeedFraction = Real(1.0);
+    PhotonTime = FLOAT(1.23456789);
+    dtPhoton = Real(1.0e-3);
+
+    char param_path[256];
+    std::snprintf(param_path, sizeof(param_path), "/tmp/enzo_test_photontime_%d.param",
+                  static_cast<int>(MyProcessorNumber));
+    FILE *pf = std::fopen(param_path, "w");
+    CheckTrue(pf != nullptr, "PhotonTime param fopen(w) succeeded");
+    CheckTrue(WriteParameterFile(pf, meta) != FAIL, "WriteParameterFile(PhotonTime) succeeded");
+    std::fclose(pf);
+
+    PhotonTime = FLOAT(0.0);
+    Real init_dt = Real(0.0);
+    TopGridData meta_r;
+    SetDefaultGlobalValues(meta_r);
+    pf = std::fopen(param_path, "r");
+    CheckTrue(pf != nullptr, "PhotonTime param fopen(r) succeeded");
+    CheckTrue(ReadParameterFile(pf, meta_r, &init_dt) != FAIL,
+              "ReadParameterFile(PhotonTime) succeeded");
+    std::rewind(pf);
+    CheckTrue(RadiativeTransferReadParameters(pf) != FAIL,
+              "RadiativeTransferReadParameters(PhotonTime) succeeded");
+    std::fclose(pf);
+    std::remove(param_path);
+    CheckTrue(std::fabs(static_cast<double>(PhotonTime - FLOAT(1.23456789))) < 1.0e-7,
+              "PhotonTime preserved across WriteParameterFile/ReadParameterFile");
+    CheckpointRestart = saved_ckpt_rt;
+
+    // Verify RestartPhotons preserves/advances PhotonTime when SavedPhotonTime > RestartTime
+    // (even when SavedPhotonTime - LightCrossingTime > RestartTime).
+    RadiativeTransfer = TRUE;
+    RadiativeTransferPropagationSpeedFraction = Real(1.0);
+    ComovingCoordinates = FALSE;
+    const Real saved_du = GlobalDensityUnits;
+    const Real saved_lu = GlobalLengthUnits;
+    const Real saved_tu = GlobalTimeUnits;
+    const double saved_mu = GlobalMassUnits;
+    GlobalDensityUnits = Real(1.0);
+    GlobalLengthUnits = Real(1.0);
+    GlobalTimeUnits = Real(1.0);
+    GlobalMassUnits = FLOAT_UNDEFINED;
+    Real DU = 1, LU = 1, TU = 1, TIU = 1, VU = 1;
+    CheckTrue(GetUnits(&DU, &LU, &TU, &TIU, &VU, FLOAT(1.0)) != FAIL,
+              "GetUnits succeeded for RestartPhotons test");
+    const Real lct = VU / (enzo::phys::clight * RadiativeTransferPropagationSpeedFraction);
+    const int act[3] = {8, 8, 8};
+    const FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid grt;
+    build_ct_grid(grt, 3, act, le, re, 0, 0, true);
+    grt.SetTime(FLOAT(1.0));
+    grt.SetTimeStep(Real(1.0e-2));
+    HierarchyEntry he{};
+    he.GridData = &grt;
+    LevelHierarchyEntry l0{};
+    l0.GridData = &grt;
+    l0.GridHierarchyEntry = &he;
+    l0.NextGridThisLevel = NULL;
+    LevelHierarchyEntry *la[MAX_DEPTH_OF_HIERARCHY] = {};
+    la[0] = &l0;
+
+    if (GlobalRadiationSources != NULL) {
+      delete GlobalRadiationSources;
+    }
+    GlobalRadiationSources = new RadiationSourceEntry;
+    GlobalRadiationSources->NextSource = NULL;
+    const FLOAT saved_ahead = FLOAT(1.0) + FLOAT(2.5) * static_cast<FLOAT>(lct);
+    PhotonTime = saved_ahead;
+    dtPhoton = Real(1.0e-3);
+    CheckTrue(RestartPhotons(&meta, la, 0) != FAIL,
+              "RestartPhotons(SavedPhotonTime > RestartTime) succeeded");
+    CheckTrue(PhotonTime >= saved_ahead,
+              "RestartPhotons did not shift PhotonTime backward below SavedPhotonTime");
+
+    GlobalDensityUnits = saved_du;
+    GlobalLengthUnits = saved_lu;
+    GlobalTimeUnits = saved_tu;
+    GlobalMassUnits = saved_mu;
+    delete GlobalRadiationSources;
+    GlobalRadiationSources = saved_src;
+    RadiativeTransfer = saved_rt;
+    PhotonTime = saved_pt;
+    dtPhoton = saved_dtp;
+    RadiativeTransferAdaptiveTimestep = saved_adapt;
+    RadiativeTransferCoupledRateSolver = saved_coupled;
+    RadiativeTransferOpticallyThinH2 = saved_ot;
+  }
+#endif
+}
+
+void TestSSPRK54SubsteppedLLFFallbackMhdCt() {
+  if (MyProcessorNumber == 0) {
+    std::printf("  [TEST] 3D SSP-RK(5,4) substepped (2/4/8x) LLF fallback on MHD-CT...\n");
+  }
+  TopGridData meta;
+  SetDefaultGlobalValues(meta);
+  HydroMethod = MHD_Li;
+  MHD_CT_Method = CT_UCT_HLLD;
+  TimeStepping = 4;
+  ReconstructionMethod = PLM;
+  RiemannSolver = HLLD;
+  DualEnergyFormalism = FALSE;
+  MultiSpecies = 0;
+  NSpecies = 0;
+  NColor = 0;
+  NumberOfGhostZones = 3;
+  Gamma = Real(5.0 / 3.0);
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+  }
+
+  // Construct a 3D MHD-CT grid with a strong 3D diverging outflow at cell center so a single
+  // c2 = 1.0 unsplit LLF step (3 * CFL_1D ~ 1.5 > 1.0) drains density below SmallRho, forcing
+  // recovery through the 2/4/8x conservative substepped LLF ladder while preserving div(B) = 0.
+  const int act[3] = {8, 8, 8};
+  const FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  grid g;
+  build_ct_grid(g, 3, act, le, re, 0, 0, true);
+  const int d0 = g.GetGridDimension(0);
+  const int d1 = g.GetGridDimension(1);
+  const int d2 = g.GetGridDimension(2);
+  const int s0 = g.GetGridStartIndex(0);
+  const int s1 = g.GetGridStartIndex(1);
+  const int s2 = g.GetGridStartIndex(2);
+  const Real dx = Real(1.0) / Real(act[0]);
+  const Real b0 = Real(0.2);
+
+  for (int f = 0; f < 3; ++f) {
+    Real *bf = g.GetMagneticFieldHost(f);
+    const int msz = g.GetMagneticSize(f);
+    std::fill_n(bf, msz, (f == 0) ? b0 : Real(0.0));
+  }
+  const int ic = s0 + act[0] / 2;
+  const int jc = s1 + act[1] / 2;
+  const int kc = s2 + act[2] / 2;
+  for (int k = 0; k < d2; ++k) {
+    for (int j = 0; j < d1; ++j) {
+      for (int i = 0; i < d0; ++i) {
+        const int idx = (k * d1 + j) * d0 + i;
+        const Real rho = Real(1.0);
+        const Real vx = (i < ic) ? Real(-25.0) : ((i > ic) ? Real(25.0) : Real(0.0));
+        const Real vy = (j < jc) ? Real(-25.0) : ((j > jc) ? Real(25.0) : Real(0.0));
+        const Real vz = (k < kc) ? Real(-25.0) : ((k > kc) ? Real(25.0) : Real(0.0));
+        const Real p = Real(1.0e-5);
+        const Real ke = Real(0.5) * (vx * vx + vy * vy + vz * vz);
+        const Real me = Real(0.5) * b0 * b0 / rho;
+        g.AccessBaryonField(0)[idx] = rho;
+        g.AccessBaryonField(1)[idx] = p / ((Gamma - Real(1.0)) * rho) + ke + me;
+        g.AccessBaryonField(2)[idx] = vx;
+        g.AccessBaryonField(3)[idx] = vy;
+        g.AccessBaryonField(4)[idx] = vz;
+      }
+    }
+  }
+  g.CenterMagneticField();
+  g.MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+  g.MarkHostDirty(enzo::target::FieldGroupIndex::kMhdCt);
+  g.CopyBaryonFieldToOldBaryonField();
+
+  // Pick dt such that 1D CFL_1D ~ 1.5 => 3 * CFL_1D ~ 4.5: both nominal stage 4 (c2 = 0.226)
+  // and single-step 3D unsplit LLF (c2 = 1.0) drain the center cell negative, forcing recovery
+  // through the 8x conservative substepped LLF ladder on MHD-CT.
+  const Real dt_stiff = Real(1.5) * dx / Real(25.5);
+  g.SetTimeStep(dt_stiff);
+
+  grid *gptr[1] = {&g};
+  int nsub[1] = {0};
+  fluxes *const *sflux[1] = {nullptr};
+  // First confirm single-step LLF (fb_substeps=1 via kRevertAndRetry on is_mhd_ct) fails positivity
+  // while leaving OldBaryonField/OldMagneticField intact at t^n.
+  CheckTrue(grid::SolveRK2_Batch(gptr, 1, /*stage=*/4, /*level=*/0, nsub, sflux,
+                                 static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr,
+                                 static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry),
+                                 nullptr, 1, 0) == FAIL,
+            "3D SSP-RK(5,4) single-step LLF fails positivity at 3*CFL_1D ~ 4.5");
+  // Restore BaryonField/MagneticField cleanly to pristine t^n (undoing partial writes from the
+  // failed single-step LLF probe), then poison the current center-cell density so nominal stage=4
+  // deterministically trips positivity and triggers kInternal -> revert to t^n -> 1-step LLF fail
+  // -> 2/4/8x substepped LLF recovery.
+  g.RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kMhdCt |
+                      enzo::target::kOldMhdCt,
+                  enzo::target::AccessMode::kReadWrite);
+  const int ncells = d0 * d1 * d2;
+  for (int nf = 0; nf < g.ReturnNumberOfBaryonFields(); ++nf) {
+    std::copy_n(g.AccessOldBaryonField(nf), ncells, g.AccessBaryonField(nf));
+  }
+  for (int f = 0; f < 3; ++f) {
+    std::copy_n(g.GetOldMagneticFieldHost(f), g.GetMagneticSize(f), g.GetMagneticFieldHost(f));
+  }
+  g.AccessBaryonField(0)[(kc * d1 + jc) * d0 + ic] = Real(-100.0);
+  g.MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+  g.MarkHostDirty(enzo::target::FieldGroupIndex::kMhdCt);
+  CheckTrue(grid::SolveRK2_Batch(gptr, 1, /*stage=*/4, /*level=*/0, nsub, sflux) != FAIL,
+            "3D SSP-RK(5,4) MHD-CT recovered via substepped zero-order LLF fallback");
+
+  g.RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt | enzo::target::kOldMhdCt,
+                  enzo::target::AccessMode::kReadOnly);
+  Real min_rho = Real(1.0e30);
+  for (int k = s2; k <= g.GetGridEndIndex(2); ++k) {
+    for (int j = s1; j <= g.GetGridEndIndex(1); ++j) {
+      for (int i = s0; i <= g.GetGridEndIndex(0); ++i) {
+        const int idx = (k * d1 + j) * d0 + i;
+        const Real rho = g.AccessBaryonField(0)[idx];
+        CheckTrue(std::isfinite(static_cast<double>(rho)) && rho > Real(0.0),
+                  "3D SSP-RK(5,4) substepped MHD-CT density positive and finite");
+        if (rho < min_rho) {
+          min_rho = rho;
+        }
+      }
+    }
+  }
+  const double divb_max = compute_max_divb(g);
+  CheckTrue(divb_max <= kDivBTol,
+            "3D SSP-RK(5,4) substepped MHD-CT preserves |div(B)| <= kDivBTol");
+
+  // Verify telescoping curl identity: B_new == B_old - curl(ElectricField) on active faces.
+  const Real inv_dx = Real(1.0) / dx;
+  double max_curl_err = 0.0;
+  for (int dimX = 0; dimX < 3; ++dimX) {
+    const int dimY = (dimX + 1) % 3;
+    const int dimZ = (dimX + 2) % 3;
+    const Real *bn = g.GetMagneticFieldHost(dimX);
+    const Real *bo = g.GetOldMagneticFieldHost(dimX);
+    const Real *ez = g.GetElectricFieldHost(dimZ);
+    const Real *ey = g.GetElectricFieldHost(dimY);
+    const int md0 = g.GetMagneticDim(dimX, 0);
+    const int md1 = g.GetMagneticDim(dimX, 1);
+    const int ez0 = g.GetElectricDim(dimZ, 0);
+    const int ez1 = g.GetElectricDim(dimZ, 1);
+    const int ey0 = g.GetElectricDim(dimY, 0);
+    const int ey1 = g.GetElectricDim(dimY, 1);
+    const int db_y = (dimY == 0) ? 1 : ((dimY == 1) ? ez0 : ez0 * ez1);
+    const int db_z = (dimZ == 0) ? 1 : ((dimZ == 1) ? ey0 : ey0 * ey1);
+    for (int k = s2; k <= g.GetGridEndIndex(2) + ((dimX == 2) ? 1 : 0); ++k) {
+      for (int j = s1; j <= g.GetGridEndIndex(1) + ((dimX == 1) ? 1 : 0); ++j) {
+        for (int i = s0; i <= g.GetGridEndIndex(0) + ((dimX == 0) ? 1 : 0); ++i) {
+          const int bidx = i + md0 * (j + md1 * k);
+          const int e1 = i + ez0 * (j + ez1 * k);
+          const int e3 = i + ey0 * (j + ey1 * k);
+          const Real curl = inv_dx * (ez[e1 + db_y] - ez[e1]) - inv_dx * (ey[e3 + db_z] - ey[e3]);
+          const Real expected = bo[bidx] - curl;
+          max_curl_err =
+              std::max(max_curl_err, std::fabs(static_cast<double>(bn[bidx] - expected)));
+        }
+      }
+    }
+  }
+  CheckTrue(max_curl_err <= kDivBTol,
+            "3D SSP-RK(5,4) substepped MHD-CT satisfies B_new == B_old - curl(ElectricField)");
+  TimeStepping = 2;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -3548,6 +4067,8 @@ int main(int argc, char **argv) {
     TestSSPRK3Stage1FallbackComovingParity();
     TestWave3HighOrderParamsAndGravityOnCT();
     TestPlanarBrioWuExactness();
+    TestMhdCtCheckpointRestartAndExtMagBC();
+    TestSSPRK54SubsteppedLLFFallbackMhdCt();
   }
   TestBatchCopyAndMPISeam();
   TestCTSiblingSynchronizedFallbackAndMerge();

@@ -1246,23 +1246,74 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
         fb_sflux.push_back(loc_sflux[static_cast<std::size_t>(i)]);
       }
     }
+    auto reduce_global_fb_rc = [](int local_rc) -> int {
+      int rc = local_rc;
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        int fb_err = (rc == FAIL) ? 1 : 0;
+        int global_fb_err = fb_err;
+        MPI_Allreduce(&fb_err, &global_fb_err, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+        if (global_fb_err != 0) {
+          rc = FAIL;
+        }
+      }
+#endif
+      return rc;
+    };
+
     int fb_rc = SUCCESS;
     if (!fb_grids.empty()) {
       fb_rc = grid::SolveRK2_Batch(
           fb_grids.data(), static_cast<int>(fb_grids.size()), cur_stage, level, fb_nsub.data(),
           fb_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr,
-          static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry), nullptr);
+          static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry), nullptr, 1, 0);
     }
-#ifdef USE_MPI
-    if (NumberOfProcessors > 1) {
-      int fb_err = (fb_rc == FAIL) ? 1 : 0;
-      int global_fb_err = fb_err;
-      MPI_Allreduce(&fb_err, &global_fb_err, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-      if (global_fb_err != 0) {
-        fb_rc = FAIL;
+    fb_rc = reduce_global_fb_rc(fb_rc);
+    if (fb_rc == FAIL) {
+      // Escalate rank-symmetrically through 2/4/8x conservative LLF substeps across the entire
+      // synchronized touching CT component, refreshing sibling ghost zones between substeps so
+      // shared-edge EMFs remain single-valued and div(B) = 0 holds to machine precision.
+      constexpr int kSubstepLadder[3] = {2, 4, 8};
+      for (int n_try : kSubstepLadder) {
+        bool all_ok = true;
+        for (int s = 0; s < n_try; ++s) {
+          if (s > 0) {
+            if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                      Level) == FAIL) {
+              return FAIL;
+            }
+          }
+          int sub_rc = SUCCESS;
+          if (!fb_grids.empty()) {
+            sub_rc = grid::SolveRK2_Batch(
+                fb_grids.data(), static_cast<int>(fb_grids.size()), cur_stage, level,
+                fb_nsub.data(), fb_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
+                nullptr, nullptr, static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry),
+                nullptr, n_try, s);
+          }
+          if (reduce_global_fb_rc(sub_rc) == FAIL) {
+            all_ok = false;
+            break;
+          }
+        }
+        if (all_ok) {
+          if (MyProcessorNumber == ROOT_PROCESSOR) {
+            enzo::print(stderr,
+                        "SolveRK2_Batch (level={}, stage={}): Recovered {} CT grid(s) via "
+                        "{}-substepped zero-order LLF fallback\n",
+                        level, cur_stage, n_fb_total, n_try);
+          }
+          fb_rc = SUCCESS;
+          break;
+        }
+      }
+      if (fb_rc == FAIL && MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr,
+                    "SolveRK2_Batch (level={}, stage={}): CT LLF fallback failed on {} grid(s) "
+                    "even after 8x substepping\n",
+                    level, cur_stage, n_fb_total);
       }
     }
-#endif
     if (fb_rc == SUCCESS && nloc > 0) {
       grid::FinalizeRK2_BatchStage(loc_grids.data(), nloc, cur_stage);
     }

@@ -104,6 +104,107 @@ extern bool MorayCanComputeTempOnDevice() noexcept;
 #define END_PERF(A) ;
 #endif
 
+namespace {
+
+// Persistent per-level HierarchyEntry* pointer cache keyed by per-level topology epoch,
+// RankParticleStore per-level layout epoch, head identity, and local witness grid.
+// Eliminates 37k-node linked-list traversal and heap alloc/free on unchanged coarse levels
+// across consecutive RT substeps while remaining exact under any hierarchy mutation.
+struct CachedRTLevelGrids {
+  std::vector<HierarchyEntry *> entries;
+  std::uint64_t topo_ep = 0u;
+  std::uint64_t lvl_store_ep = 0u;
+  std::uint64_t epoch_gen = 0u;
+  LevelHierarchyEntry *head = nullptr;
+  grid *head_grid = nullptr;
+  std::uint64_t head_inst = 0u;
+  grid *witness_grid = nullptr;
+  std::uint64_t witness_inst = 0u;
+  bool valid = false;
+};
+
+// Refreshes persistent per-level HierarchyEntry* arrays for EvolvePhotons and returns
+// the lowest AMR level whose grid list changed since the previous call.
+int refresh_cached_rt_level_grids(LevelHierarchyEntry *LevelArray[],
+                                  HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY],
+                                  int nGrids[MAX_DEPTH_OF_HIERARCHY]) {
+  static CachedRTLevelGrids s_rt_lvl_cache[MAX_DEPTH_OF_HIERARCHY];
+  const auto &pstore_rt = enzo::particles::RankParticleStore::instance();
+  const bool pstore_rt_init = pstore_rt.is_initialized();
+  int first_changed_lvl = MAX_DEPTH_OF_HIERARCHY;
+  for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+    CachedRTLevelGrids &lc = s_rt_lvl_cache[lvl];
+    LevelHierarchyEntry *head = LevelArray[lvl];
+    if (head == NULL) {
+      if (lc.valid || !lc.entries.empty()) {
+        lc.entries.clear();
+        lc.valid = false;
+        lc.epoch_gen = 0u;
+        lc.head = nullptr;
+        lc.head_grid = nullptr;
+        lc.head_inst = 0u;
+        lc.witness_grid = nullptr;
+        lc.witness_inst = 0u;
+        if (lvl < first_changed_lvl) {
+          first_changed_lvl = lvl;
+        }
+      }
+      Grids[lvl] = NULL;
+      nGrids[lvl] = 0;
+      continue;
+    }
+    const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(lvl);
+    const std::uint64_t lvl_store_ep =
+        pstore_rt_init ? (pstore_rt.level_layout_epoch(lvl) + 1u) : 0u;
+    const std::uint64_t epoch_gen = enzo::device_pool::level_epoch_cache_generation(lvl);
+    const std::uint64_t head_inst =
+        (head->GridData != nullptr) ? head->GridData->GetGridInstanceID() : 0u;
+    // Validate all non-dereferencing epochs (including per-level destruction generation)
+    // and head identity BEFORE dereferencing cached lc.witness_grid to prevent UAF after
+    // RebuildHierarchy destroys grids on level lvl.
+    const bool meta_ok =
+        (lvl_store_ep > 0u && lc.valid && lc.epoch_gen == epoch_gen && lc.topo_ep == topo_ep &&
+         lc.lvl_store_ep == lvl_store_ep && lc.head == head && lc.head_grid == head->GridData &&
+         lc.head_inst == head_inst);
+    const bool witness_ok = (meta_ok && lc.witness_grid != nullptr &&
+                             lc.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+                             lc.witness_grid->GetGridInstanceID() == lc.witness_inst);
+    if (witness_ok) {
+      nGrids[lvl] = static_cast<int>(lc.entries.size());
+      Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
+      continue;
+    }
+    if (lvl < first_changed_lvl) {
+      first_changed_lvl = lvl;
+    }
+    lc.entries.clear();
+    grid *w_grid = nullptr;
+    std::uint64_t w_inst = 0u;
+    for (LevelHierarchyEntry *tmp = head; tmp != NULL; tmp = tmp->NextGridThisLevel) {
+      lc.entries.push_back(tmp->GridHierarchyEntry);
+      if (w_grid == nullptr && tmp->GridData != nullptr &&
+          tmp->GridData->GetParticleStoreLocalGridIdx() >= 0) {
+        w_grid = tmp->GridData;
+        w_inst = tmp->GridData->GetGridInstanceID();
+      }
+    }
+    lc.topo_ep = topo_ep;
+    lc.lvl_store_ep = (w_grid != nullptr) ? lvl_store_ep : 0u;
+    lc.epoch_gen = epoch_gen;
+    lc.head = head;
+    lc.head_grid = head->GridData;
+    lc.head_inst = head_inst;
+    lc.witness_grid = w_grid;
+    lc.witness_inst = w_inst;
+    lc.valid = (w_grid != nullptr);
+    nGrids[lvl] = static_cast<int>(lc.entries.size());
+    Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
+  }
+  return first_changed_lvl;
+}
+
+}  // namespace
+
 // Main radiative-transfer and coupled photo-chemistry driver for Enzo's adaptive
 // ray-tracing pipeline. Called at the finest active AMR level after hydro (or from
 // RadiativeTransferPrepare), it advances PhotonTime up to GridTime in dtPhoton substeps
@@ -215,101 +316,13 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY];
   int nGrids[MAX_DEPTH_OF_HIERARCHY];
 
-  // Persistent per-level HierarchyEntry* pointer cache keyed by per-level topology epoch,
-  // RankParticleStore per-level layout epoch, head identity, and local witness grid.
-  // Eliminates 37k-node linked-list traversal and heap alloc/free on unchanged coarse levels
-  // across consecutive RT substeps while remaining exact under any hierarchy mutation.
-  struct CachedRTLevelGrids {
-    std::vector<HierarchyEntry *> entries;
-    std::uint64_t topo_ep = 0u;
-    std::uint64_t lvl_store_ep = 0u;
-    std::uint64_t epoch_gen = 0u;
-    LevelHierarchyEntry *head = nullptr;
-    grid *head_grid = nullptr;
-    std::uint64_t head_inst = 0u;
-    grid *witness_grid = nullptr;
-    std::uint64_t witness_inst = 0u;
-    bool valid = false;
-  };
-  static CachedRTLevelGrids s_rt_lvl_cache[MAX_DEPTH_OF_HIERARCHY];
   static int s_rt_prev_flat_base[MAX_DEPTH_OF_HIERARCHY] = {};
   static bool s_rt_flat_ids_valid = false;
   static int s_rt_all_prefix[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   static int s_rt_nottop_prefix[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   static bool s_rt_local_lists_cached = false;
 
-  const auto &pstore_rt = enzo::particles::RankParticleStore::instance();
-  const bool pstore_rt_init = pstore_rt.is_initialized();
-  int first_changed_lvl = MAX_DEPTH_OF_HIERARCHY;
-  for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
-    CachedRTLevelGrids &lc = s_rt_lvl_cache[lvl];
-    LevelHierarchyEntry *head = LevelArray[lvl];
-    if (head == NULL) {
-      if (lc.valid || !lc.entries.empty()) {
-        lc.entries.clear();
-        lc.valid = false;
-        lc.epoch_gen = 0u;
-        lc.head = nullptr;
-        lc.head_grid = nullptr;
-        lc.head_inst = 0u;
-        lc.witness_grid = nullptr;
-        lc.witness_inst = 0u;
-        if (lvl < first_changed_lvl) {
-          first_changed_lvl = lvl;
-        }
-      }
-      Grids[lvl] = NULL;
-      nGrids[lvl] = 0;
-      continue;
-    }
-    const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(lvl);
-    const std::uint64_t lvl_store_ep =
-        pstore_rt_init ? (pstore_rt.level_layout_epoch(lvl) + 1u) : 0u;
-    const std::uint64_t epoch_gen = enzo::device_pool::level_epoch_cache_generation(lvl);
-    const std::uint64_t head_inst =
-        (head->GridData != nullptr) ? head->GridData->GetGridInstanceID() : 0u;
-    // Validate all non-dereferencing epochs (including per-level destruction generation)
-    // and head identity BEFORE dereferencing cached lc.witness_grid to prevent UAF after
-    // RebuildHierarchy destroys grids on level lvl.
-    const bool meta_ok =
-        (lvl_store_ep > 0u && lc.valid && lc.epoch_gen == epoch_gen && lc.topo_ep == topo_ep &&
-         lc.lvl_store_ep == lvl_store_ep && lc.head == head && lc.head_grid == head->GridData &&
-         lc.head_inst == head_inst);
-    const bool witness_ok =
-        (meta_ok && lc.witness_grid != nullptr &&
-         lc.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
-         lc.witness_grid->GetGridInstanceID() == lc.witness_inst);
-    if (witness_ok) {
-      nGrids[lvl] = static_cast<int>(lc.entries.size());
-      Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
-      continue;
-    }
-    if (lvl < first_changed_lvl) {
-      first_changed_lvl = lvl;
-    }
-    lc.entries.clear();
-    grid *w_grid = nullptr;
-    std::uint64_t w_inst = 0u;
-    for (LevelHierarchyEntry *tmp = head; tmp != NULL; tmp = tmp->NextGridThisLevel) {
-      lc.entries.push_back(tmp->GridHierarchyEntry);
-      if (w_grid == nullptr && tmp->GridData != nullptr &&
-          tmp->GridData->GetParticleStoreLocalGridIdx() >= 0) {
-        w_grid = tmp->GridData;
-        w_inst = tmp->GridData->GetGridInstanceID();
-      }
-    }
-    lc.topo_ep = topo_ep;
-    lc.lvl_store_ep = (w_grid != nullptr) ? lvl_store_ep : 0u;
-    lc.epoch_gen = epoch_gen;
-    lc.head = head;
-    lc.head_grid = head->GridData;
-    lc.head_inst = head_inst;
-    lc.witness_grid = w_grid;
-    lc.witness_inst = w_inst;
-    lc.valid = (w_grid != nullptr);
-    nGrids[lvl] = static_cast<int>(lc.entries.size());
-    Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
-  }
+  const int first_changed_lvl = refresh_cached_rt_level_grids(LevelArray, Grids, nGrids);
 
   // Use epoch-cached HierarchyAABBIndex for O(log N_grids) host resolution per source
   // instead of O(N_local_sources * N_total_grids) linear hierarchy scans.

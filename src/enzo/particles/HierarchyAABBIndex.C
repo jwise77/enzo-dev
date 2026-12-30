@@ -319,12 +319,11 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
               (tree.built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
                tree.built_local_grid->GetGridInstanceID() == tree.built_local_instance_id);
         } else if (tree.built_has_no_local_grids) {
-          level_in_store =
-              (!pstore.local_grids().empty() && levels_[0].valid &&
-               levels_[0].built_local_grid != nullptr &&
-               levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
-               levels_[0].built_local_grid->GetGridInstanceID() ==
-                   levels_[0].built_local_instance_id);
+          level_in_store = (!pstore.local_grids().empty() && levels_[0].valid &&
+                            levels_[0].built_local_grid != nullptr &&
+                            levels_[0].built_local_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+                            levels_[0].built_local_grid->GetGridInstanceID() ==
+                                levels_[0].built_local_instance_id);
         }
       }
       if (level_in_store) {

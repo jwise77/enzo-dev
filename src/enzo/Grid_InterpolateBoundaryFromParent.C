@@ -38,6 +38,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoScratchPool.h"
+#include "MhdCtDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
@@ -560,8 +561,8 @@ inline void propagate_parent_rt_dirty_flags([[maybe_unused]] grid *child,
 bool check_subgrid_shell_eligible(int grid_rank, int nbf, enzo::amr::BoundaryFieldTarget target,
                                   const int field_types[], const int SecondOrderBFlag[],
                                   bool allow_mhd_ct = false) {
-  const bool block_mhd_ct = !allow_mhd_ct && !enzo::amr::is_accel_target(target) &&
-                            enzo::hydro::is_mhd_ct(HydroMethod);
+  const bool block_mhd_ct =
+      !allow_mhd_ct && !enzo::amr::is_accel_target(target) && enzo::hydro::is_mhd_ct(HydroMethod);
   if (block_mhd_ct || grid_rank != 3 || nbf <= 0) {
     return false;
   }
@@ -1542,11 +1543,11 @@ void launch_gpu_interp_r2_fast_kernels(const InterpSubDesc *d_subs, const Interp
         });
   }
   if (any_de && ntiles_de > 0) {
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, static_cast<std::size_t>(nb), ntiles_de,
-        [=](std::int32_t sub_idx, std::int32_t sh_i32) {
-          sbc_restore_de_shell_item(d_subs, sub_idx, sh_i32);
-        });
+    enzo::batch::for_each_tile_offsets_batch<256>(d_toffs, static_cast<std::size_t>(nb), ntiles_de,
+                                                  [=](std::int32_t sub_idx, std::int32_t sh_i32) {
+                                                    sbc_restore_de_shell_item(d_subs, sub_idx,
+                                                                              sh_i32);
+                                                  });
   }
 }
 
@@ -3138,58 +3139,6 @@ void run_host_temp_prolongation_pipeline(
   }
 }
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-ENZO_BEGIN_DECLARE_TARGET
-inline Real balsara_minmod(Real a, Real b) noexcept {
-  if (a * b <= Real(0.0)) {
-    return Real(0.0);
-  }
-  return (enzo::abs(a) < enzo::abs(b)) ? a : b;
-}
-
-inline Real load_parent_mhd_face(const Real *pold, const Real *pnew, const Real *ms0,
-                                 const Real *ms1, int md0, int md1, int pi, int pj, int pk,
-                                 int mode, Real c1, Real c2, Real h00, Real h01, Real h10,
-                                 Real h11) noexcept {
-  const std::size_t idx =
-      static_cast<std::size_t>(pi) +
-      static_cast<std::size_t>(md0) *
-          (static_cast<std::size_t>(pj) + static_cast<std::size_t>(md1) * static_cast<std::size_t>(pk));
-  if (mode == 0) {
-    return pnew[idx];
-  }
-  if (mode == 2) {
-    return h00 * pold[idx] + h01 * pnew[idx] + h10 * ms0[idx] + h11 * ms1[idx];
-  }
-  return c1 * pold[idx] + c2 * pnew[idx];
-}
-struct BalsaraProlongGpuDesc {
-  const Real *pold[3];
-  const Real *pnew[3];
-  const Real *ms0[3];
-  const Real *ms1[3];
-  Real *c_dst[3];
-  std::size_t n[3];
-  std::size_t ntot;
-  Real dx, dy, dz;
-  Real dxi, dyi, dzi;
-  Real coef1, coef2;
-  Real h00, h01, h10, h11;
-  int time_mode;
-  int pd0[3], pd1[3];
-  int ps[3], rf[3], off[3], o2[3], pe[3];
-  int cd0[3], cd1[3], cd2[3];
-  int cs[3][3], ce[3][3];
-};
-
-inline Real load_parent_mhd_face_bd(const BalsaraProlongGpuDesc &bd, int f, int pi, int pj,
-                                    int pk) noexcept {
-  return load_parent_mhd_face(bd.pold[f], bd.pnew[f], bd.ms0[f], bd.ms1[f], bd.pd0[f], bd.pd1[f],
-                              pi, pj, pk, bd.time_mode, bd.coef1, bd.coef2, bd.h00, bd.h01, bd.h10,
-                              bd.h11);
-}
-ENZO_END_DECLARE_TARGET
-
 // GPU Balsara (2001) divergence-free face prolongation (`face == 0`) directly onto `child`'s
 // staggered MagneticField[0..2] ghost shell without host staging or temporary buffers.
 // Returns true if executed on GPU, false to fall back to `run_host_mhd_ct_boundary_prolongation`.
@@ -3231,9 +3180,6 @@ bool try_run_gpu_mhd_ct_boundary_prolongation(
   const Real dx = static_cast<Real>(resolve_parent_cw(0));
   const Real dy = static_cast<Real>(resolve_parent_cw(1));
   const Real dz = static_cast<Real>(resolve_parent_cw(2));
-  const Real dxi = Real(1.0) / dx;
-  const Real dyi = Real(1.0) / dy;
-  const Real dzi = Real(1.0) / dz;
 
   const bool same_time = recv_is_preblended || (child->ReturnTime() == parent->ReturnTime());
   const bool use_mag_slopes =
@@ -3259,16 +3205,16 @@ bool try_run_gpu_mhd_ct_boundary_prolongation(
     return false;
   }
 
-  BalsaraProlongGpuDesc bd{};
+  enzo::mhd_ct::BalsaraProlongDesc bd{};
   const Real th = coef2;
   const Real th2 = th * th;
   const Real th3 = th2 * th;
-  bd.dx = dx;
-  bd.dy = dy;
-  bd.dz = dz;
-  bd.dxi = dxi;
-  bd.dyi = dyi;
-  bd.dzi = dzi;
+  bd.h[0] = dx;
+  bd.h[1] = dy;
+  bd.h[2] = dz;
+  bd.inv_h[0] = Real(1.0) / dx;
+  bd.inv_h[1] = Real(1.0) / dy;
+  bd.inv_h[2] = Real(1.0) / dz;
   bd.coef1 = coef1;
   bd.coef2 = coef2;
   bd.h00 = Real(1.0) - Real(3.0) * th2 + Real(2.0) * th3;
@@ -3311,224 +3257,9 @@ bool try_run_gpu_mhd_ct_boundary_prolongation(
     }
   }
   bd.ntot = bd.n[0] + bd.n[1] + bd.n[2];
-  const int dev = enzo::target::target_device();
-  enzo::exec::detail::invoke_pre_omp_offload_hook();
-
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) firstprivate(bd)
-  for (std::size_t idx = 0; idx < bd.ntot; ++idx) {
-    if (idx < bd.n[0]) {
-      const std::size_t pl = static_cast<std::size_t>(bd.cd0[0]) * static_cast<std::size_t>(bd.cd1[0]);
-      const int ck = static_cast<int>(idx / pl);
-      const std::size_t rem = idx - static_cast<std::size_t>(ck) * pl;
-      const int cj = static_cast<int>(rem / static_cast<std::size_t>(bd.cd0[0]));
-      const int ci =
-          static_cast<int>(rem - static_cast<std::size_t>(cj) * static_cast<std::size_t>(bd.cd0[0]));
-      if (ci >= bd.cs[0][0] && ci <= bd.ce[0][0] && cj >= bd.cs[0][1] && cj <= bd.ce[0][1] &&
-          ck >= bd.cs[0][2] && ck <= bd.ce[0][2]) {
-        continue;
-      }
-      const int ti = ci + bd.off[0], tj = cj + bd.off[1], tk = ck + bd.off[2];
-      const int Pk0 = (tk + bd.o2[2]) / bd.rf[2];
-      const int Lk = (tk + bd.o2[2]) - Pk0 * bd.rf[2];
-      const Real Lz = bd.dz * (Real(Lk) / Real(bd.rf[2]) - Real(0.5) + Real(0.5) / Real(bd.rf[2]));
-      const int Pj0 = (tj + bd.o2[1]) / bd.rf[1];
-      const int Lj = (tj + bd.o2[1]) - Pj0 * bd.rf[1];
-      const Real Ly = bd.dy * (Real(Lj) / Real(bd.rf[1]) - Real(0.5) + Real(0.5) / Real(bd.rf[1]));
-      int Pi0 = (ti + bd.o2[0]) / bd.rf[0];
-      Real Lx;
-      if (Pi0 == bd.pe[0] + 1) {
-        Pi0 = bd.pe[0];
-        Lx = Real(0.5) * bd.dx;
-      } else {
-        const int Li = (ti + bd.o2[0]) - Pi0 * bd.rf[0];
-        Lx = bd.dx * (Real(Li) / Real(bd.rf[0]) - Real(0.5));
-      }
-      const int pi = bd.ps[0] + Pi0 + 1, pj = bd.ps[1] + Pj0 + 1, pk = bd.ps[2] + Pk0 + 1;
-      const Real bx_l = load_parent_mhd_face_bd(bd, 0, pi, pj, pk);
-      const Real bx_r = load_parent_mhd_face_bd(bd, 0, pi + 1, pj, pk);
-      const Real dybx_l =
-          balsara_minmod(bx_l - load_parent_mhd_face_bd(bd, 0, pi, pj - 1, pk), load_parent_mhd_face_bd(bd, 0, pi, pj + 1, pk) - bx_l) * bd.dyi;
-      const Real dybx_r =
-          balsara_minmod(bx_r - load_parent_mhd_face_bd(bd, 0, pi + 1, pj - 1, pk), load_parent_mhd_face_bd(bd, 0, pi + 1, pj + 1, pk) - bx_r) *
-          bd.dyi;
-      const Real dzbx_l =
-          balsara_minmod(bx_l - load_parent_mhd_face_bd(bd, 0, pi, pj, pk - 1), load_parent_mhd_face_bd(bd, 0, pi, pj, pk + 1) - bx_l) * bd.dzi;
-      const Real dzbx_r =
-          balsara_minmod(bx_r - load_parent_mhd_face_bd(bd, 0, pi + 1, pj, pk - 1), load_parent_mhd_face_bd(bd, 0, pi + 1, pj, pk + 1) - bx_r) *
-          bd.dzi;
-
-      const Real by_l = load_parent_mhd_face_bd(bd, 1, pi, pj, pk);
-      const Real by_r = load_parent_mhd_face_bd(bd, 1, pi, pj + 1, pk);
-      const Real dxby_l =
-          balsara_minmod(by_l - load_parent_mhd_face_bd(bd, 1, pi - 1, pj, pk), load_parent_mhd_face_bd(bd, 1, pi + 1, pj, pk) - by_l) * bd.dxi;
-      const Real dxby_r =
-          balsara_minmod(by_r - load_parent_mhd_face_bd(bd, 1, pi - 1, pj + 1, pk), load_parent_mhd_face_bd(bd, 1, pi + 1, pj + 1, pk) - by_r) *
-          bd.dxi;
-
-      const Real bz_l = load_parent_mhd_face_bd(bd, 2, pi, pj, pk);
-      const Real bz_r = load_parent_mhd_face_bd(bd, 2, pi, pj, pk + 1);
-      const Real dxbz_l =
-          balsara_minmod(bz_l - load_parent_mhd_face_bd(bd, 2, pi - 1, pj, pk), load_parent_mhd_face_bd(bd, 2, pi + 1, pj, pk) - bz_l) * bd.dxi;
-      const Real dxbz_r =
-          balsara_minmod(bz_r - load_parent_mhd_face_bd(bd, 2, pi - 1, pj, pk + 1), load_parent_mhd_face_bd(bd, 2, pi + 1, pj, pk + 1) - bz_r) *
-          bd.dxi;
-
-      const Real b6 = (dxby_r - dxby_l) * bd.dyi;
-      const Real c6 = (dxbz_r - dxbz_l) * bd.dzi;
-      const Real a2 = (bx_r - bx_l) * bd.dxi;
-      const Real a3 = Real(0.5) * (dybx_r + dybx_l);
-      const Real a4 = Real(0.5) * (dzbx_r + dzbx_l);
-      const Real a5 = Real(-0.5) * (b6 + c6);
-      const Real a6 = (dybx_r - dybx_l) * bd.dxi;
-      const Real a7 = (dzbx_r - dzbx_l) * bd.dxi;
-      const Real a1 = Real(0.5) * (bx_r + bx_l) - a5 * bd.dx * bd.dx * Real(0.25);
-      bd.c_dst[0][idx] =
-          a1 + a2 * Lx + a3 * Ly + a4 * Lz + a5 * Lx * Lx + a6 * Lx * Ly + a7 * Lx * Lz;
-    } else if (idx < bd.n[0] + bd.n[1]) {
-      const std::size_t l = idx - bd.n[0];
-      const std::size_t pl = static_cast<std::size_t>(bd.cd0[1]) * static_cast<std::size_t>(bd.cd1[1]);
-      const int ck = static_cast<int>(l / pl);
-      const std::size_t rem = l - static_cast<std::size_t>(ck) * pl;
-      const int cj = static_cast<int>(rem / static_cast<std::size_t>(bd.cd0[1]));
-      const int ci =
-          static_cast<int>(rem - static_cast<std::size_t>(cj) * static_cast<std::size_t>(bd.cd0[1]));
-      if (ci >= bd.cs[1][0] && ci <= bd.ce[1][0] && cj >= bd.cs[1][1] && cj <= bd.ce[1][1] &&
-          ck >= bd.cs[1][2] && ck <= bd.ce[1][2]) {
-        continue;
-      }
-      const int ti = ci + bd.off[0], tj = cj + bd.off[1], tk = ck + bd.off[2];
-      const int Pk0 = (tk + bd.o2[2]) / bd.rf[2];
-      const int Lk = (tk + bd.o2[2]) - Pk0 * bd.rf[2];
-      const Real Lz = bd.dz * (Real(Lk) / Real(bd.rf[2]) - Real(0.5) + Real(0.5) / Real(bd.rf[2]));
-      int Pj0 = (tj + bd.o2[1]) / bd.rf[1];
-      Real Ly;
-      if (Pj0 == bd.pe[1] + 1) {
-        Pj0 = bd.pe[1];
-        Ly = Real(0.5) * bd.dy;
-      } else {
-        const int Lj = (tj + bd.o2[1]) - Pj0 * bd.rf[1];
-        Ly = bd.dy * (Real(Lj) / Real(bd.rf[1]) - Real(0.5));
-      }
-      const int Pi0 = (ti + bd.o2[0]) / bd.rf[0];
-      const int Li = (ti + bd.o2[0]) - Pi0 * bd.rf[0];
-      const Real Lx = bd.dx * (Real(Li) / Real(bd.rf[0]) - Real(0.5) + Real(0.5) / Real(bd.rf[0]));
-      const int pi = bd.ps[0] + Pi0 + 1, pj = bd.ps[1] + Pj0 + 1, pk = bd.ps[2] + Pk0 + 1;
-
-      const Real by_l = load_parent_mhd_face_bd(bd, 1, pi, pj, pk);
-      const Real by_r = load_parent_mhd_face_bd(bd, 1, pi, pj + 1, pk);
-      const Real dxby_l =
-          balsara_minmod(by_l - load_parent_mhd_face_bd(bd, 1, pi - 1, pj, pk), load_parent_mhd_face_bd(bd, 1, pi + 1, pj, pk) - by_l) * bd.dxi;
-      const Real dxby_r =
-          balsara_minmod(by_r - load_parent_mhd_face_bd(bd, 1, pi - 1, pj + 1, pk), load_parent_mhd_face_bd(bd, 1, pi + 1, pj + 1, pk) - by_r) *
-          bd.dxi;
-      const Real dzby_l =
-          balsara_minmod(by_l - load_parent_mhd_face_bd(bd, 1, pi, pj, pk - 1), load_parent_mhd_face_bd(bd, 1, pi, pj, pk + 1) - by_l) * bd.dzi;
-      const Real dzby_r =
-          balsara_minmod(by_r - load_parent_mhd_face_bd(bd, 1, pi, pj + 1, pk - 1), load_parent_mhd_face_bd(bd, 1, pi, pj + 1, pk + 1) - by_r) *
-          bd.dzi;
-
-      const Real bx_l = load_parent_mhd_face_bd(bd, 0, pi, pj, pk);
-      const Real bx_r = load_parent_mhd_face_bd(bd, 0, pi + 1, pj, pk);
-      const Real dybx_l =
-          balsara_minmod(bx_l - load_parent_mhd_face_bd(bd, 0, pi, pj - 1, pk), load_parent_mhd_face_bd(bd, 0, pi, pj + 1, pk) - bx_l) * bd.dyi;
-      const Real dybx_r =
-          balsara_minmod(bx_r - load_parent_mhd_face_bd(bd, 0, pi + 1, pj - 1, pk), load_parent_mhd_face_bd(bd, 0, pi + 1, pj + 1, pk) - bx_r) *
-          bd.dyi;
-
-      const Real bz_l = load_parent_mhd_face_bd(bd, 2, pi, pj, pk);
-      const Real bz_r = load_parent_mhd_face_bd(bd, 2, pi, pj, pk + 1);
-      const Real dybz_l =
-          balsara_minmod(bz_l - load_parent_mhd_face_bd(bd, 2, pi, pj - 1, pk), load_parent_mhd_face_bd(bd, 2, pi, pj + 1, pk) - bz_l) * bd.dyi;
-      const Real dybz_r =
-          balsara_minmod(bz_r - load_parent_mhd_face_bd(bd, 2, pi, pj - 1, pk + 1), load_parent_mhd_face_bd(bd, 2, pi, pj + 1, pk + 1) - bz_r) *
-          bd.dyi;
-
-      const Real a6 = (dybx_r - dybx_l) * bd.dxi;
-      const Real c7 = (dybz_r - dybz_l) * bd.dzi;
-      const Real b2 = Real(0.5) * (dxby_r + dxby_l);
-      const Real b3 = (by_r - by_l) * bd.dyi;
-      const Real b4 = Real(0.5) * (dzby_r + dzby_l);
-      const Real b5 = Real(-0.5) * (a6 + c7);
-      const Real b6 = (dxby_r - dxby_l) * bd.dyi;
-      const Real b7 = (dzby_r - dzby_l) * bd.dyi;
-      const Real b1 = Real(0.5) * (by_r + by_l) - b5 * bd.dy * bd.dy * Real(0.25);
-      bd.c_dst[1][l] =
-          b1 + b2 * Lx + b3 * Ly + b4 * Lz + b5 * Ly * Ly + b6 * Lx * Ly + b7 * Lz * Ly;
-    } else {
-      const std::size_t l = idx - bd.n[0] - bd.n[1];
-      const std::size_t pl = static_cast<std::size_t>(bd.cd0[2]) * static_cast<std::size_t>(bd.cd1[2]);
-      const int ck = static_cast<int>(l / pl);
-      const std::size_t rem = l - static_cast<std::size_t>(ck) * pl;
-      const int cj = static_cast<int>(rem / static_cast<std::size_t>(bd.cd0[2]));
-      const int ci =
-          static_cast<int>(rem - static_cast<std::size_t>(cj) * static_cast<std::size_t>(bd.cd0[2]));
-      if (ci >= bd.cs[2][0] && ci <= bd.ce[2][0] && cj >= bd.cs[2][1] && cj <= bd.ce[2][1] &&
-          ck >= bd.cs[2][2] && ck <= bd.ce[2][2]) {
-        continue;
-      }
-      const int ti = ci + bd.off[0], tj = cj + bd.off[1], tk = ck + bd.off[2];
-      int Pk0 = (tk + bd.o2[2]) / bd.rf[2];
-      Real Lz;
-      if (Pk0 == bd.pe[2] + 1) {
-        Pk0 = bd.pe[2];
-        Lz = Real(0.5) * bd.dz;
-      } else {
-        const int Lk = (tk + bd.o2[2]) - Pk0 * bd.rf[2];
-        Lz = bd.dz * (Real(Lk) / Real(bd.rf[2]) - Real(0.5));
-      }
-      const int Pj0 = (tj + bd.o2[1]) / bd.rf[1];
-      const int Lj = (tj + bd.o2[1]) - Pj0 * bd.rf[1];
-      const Real Ly = bd.dy * (Real(Lj) / Real(bd.rf[1]) - Real(0.5) + Real(0.5) / Real(bd.rf[1]));
-      const int Pi0 = (ti + bd.o2[0]) / bd.rf[0];
-      const int Li = (ti + bd.o2[0]) - Pi0 * bd.rf[0];
-      const Real Lx = bd.dx * (Real(Li) / Real(bd.rf[0]) - Real(0.5) + Real(0.5) / Real(bd.rf[0]));
-      const int pi = bd.ps[0] + Pi0 + 1, pj = bd.ps[1] + Pj0 + 1, pk = bd.ps[2] + Pk0 + 1;
-
-      const Real bz_l = load_parent_mhd_face_bd(bd, 2, pi, pj, pk);
-      const Real bz_r = load_parent_mhd_face_bd(bd, 2, pi, pj, pk + 1);
-      const Real dxbz_l =
-          balsara_minmod(bz_l - load_parent_mhd_face_bd(bd, 2, pi - 1, pj, pk), load_parent_mhd_face_bd(bd, 2, pi + 1, pj, pk) - bz_l) * bd.dxi;
-      const Real dxbz_r =
-          balsara_minmod(bz_r - load_parent_mhd_face_bd(bd, 2, pi - 1, pj, pk + 1), load_parent_mhd_face_bd(bd, 2, pi + 1, pj, pk + 1) - bz_r) *
-          bd.dxi;
-      const Real dybz_l =
-          balsara_minmod(bz_l - load_parent_mhd_face_bd(bd, 2, pi, pj - 1, pk), load_parent_mhd_face_bd(bd, 2, pi, pj + 1, pk) - bz_l) * bd.dyi;
-      const Real dybz_r =
-          balsara_minmod(bz_r - load_parent_mhd_face_bd(bd, 2, pi, pj - 1, pk + 1), load_parent_mhd_face_bd(bd, 2, pi, pj + 1, pk + 1) - bz_r) *
-          bd.dyi;
-
-      const Real bx_l = load_parent_mhd_face_bd(bd, 0, pi, pj, pk);
-      const Real bx_r = load_parent_mhd_face_bd(bd, 0, pi + 1, pj, pk);
-      const Real dzbx_l =
-          balsara_minmod(bx_l - load_parent_mhd_face_bd(bd, 0, pi, pj, pk - 1), load_parent_mhd_face_bd(bd, 0, pi, pj, pk + 1) - bx_l) * bd.dzi;
-      const Real dzbx_r =
-          balsara_minmod(bx_r - load_parent_mhd_face_bd(bd, 0, pi + 1, pj, pk - 1), load_parent_mhd_face_bd(bd, 0, pi + 1, pj, pk + 1) - bx_r) *
-          bd.dzi;
-
-      const Real by_l = load_parent_mhd_face_bd(bd, 1, pi, pj, pk);
-      const Real by_r = load_parent_mhd_face_bd(bd, 1, pi, pj + 1, pk);
-      const Real dzby_l =
-          balsara_minmod(by_l - load_parent_mhd_face_bd(bd, 1, pi, pj, pk - 1), load_parent_mhd_face_bd(bd, 1, pi, pj, pk + 1) - by_l) * bd.dzi;
-      const Real dzby_r =
-          balsara_minmod(by_r - load_parent_mhd_face_bd(bd, 1, pi, pj + 1, pk - 1), load_parent_mhd_face_bd(bd, 1, pi, pj + 1, pk + 1) - by_r) *
-          bd.dzi;
-
-      const Real a7 = (dzbx_r - dzbx_l) * bd.dxi;
-      const Real b7 = (dzby_r - dzby_l) * bd.dyi;
-      const Real c2 = Real(0.5) * (dxbz_r + dxbz_l);
-      const Real c3 = Real(0.5) * (dybz_r + dybz_l);
-      const Real c4 = (bz_r - bz_l) * bd.dzi;
-      const Real c5 = Real(-0.5) * (a7 + b7);
-      const Real c6 = (dxbz_r - dxbz_l) * bd.dzi;
-      const Real c7 = (dybz_r - dybz_l) * bd.dzi;
-      const Real c1 = Real(0.5) * (bz_r + bz_l) - c5 * bd.dz * bd.dz * Real(0.25);
-      bd.c_dst[2][l] =
-          c1 + c2 * Lx + c3 * Ly + c4 * Lz + c5 * Lz * Lz + c6 * Lz * Lx + c7 * Lz * Ly;
-    }
-  }
+  enzo::mhd_ct::launch_balsara_prolongation(bd, /*run_on_gpu=*/true);
   return true;
 }
-#endif
 
 // Prolongs face-centered `MHD_CT` magnetic fields from `parent` onto `child`'s magnetic ghost
 // faces, using un-limited linear cubic Hermite in time when divergence-free staggered slopes
@@ -3742,8 +3473,8 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
         const int g1 = local_indices[idx];
         grid *child = Grids[g1]->GridData;
         grid *parent = Grids[g1]->ParentGrid->GridData;
-        if (child != c.children[su] || parent != c.parents[su] ||
-            child->ReturnTime() != t_ch0 || parent->ReturnTime() != t_pa0 ||
+        if (child != c.children[su] || parent != c.parents[su] || child->ReturnTime() != t_ch0 ||
+            parent->ReturnTime() != t_pa0 ||
             (!all_only_new && parent->ReturnOldTime() != t_pa_old0)) {
           hit = false;
           break;
@@ -3804,8 +3535,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
       c.d_err = g_sbc_err_flag.device_ptr();
       bool used_graph = false;
 #if defined(ENZO_GPU_GRAPHS)
-      used_graph =
-          sbc_graph_detail::try_launch_sbc_cached_graph(c, all_only_new, lvl_c1, lvl_c2);
+      used_graph = sbc_graph_detail::try_launch_sbc_cached_graph(c, all_only_new, lvl_c1, lvl_c2);
 #endif
       if (!used_graph) {
         launch_gpu_interp_r2_fast_kernels(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f, c.d_err,
@@ -4061,10 +3791,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
         ParentGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
         this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
         this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
-    const bool mhd_ct_gpu_ok =
-        !accel_mode && enzo::hydro::is_mhd_ct(HydroMethod) && GridRank == 3 &&
-        ParentGrid->ProcessorNumber == MyProcessorNumber && direct_recv_buf == NULL &&
-        mhd_ct_gpu_res;
+    const bool mhd_ct_gpu_ok = !accel_mode && enzo::hydro::is_mhd_ct(HydroMethod) &&
+                               GridRank == 3 && ParentGrid->ProcessorNumber == MyProcessorNumber &&
+                               direct_recv_buf == NULL && mhd_ct_gpu_res;
     if ((ParentGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL) &&
         check_subgrid_gpu_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag,
                                    mhd_ct_gpu_ok)) {
@@ -4078,12 +3807,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
         return FAIL;
       }
       if (mhd_ct_gpu_ok) {
-        bool done_mhd_gpu = false;
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-        done_mhd_gpu = try_run_gpu_mhd_ct_boundary_prolongation(
+        const bool done_mhd_gpu = try_run_gpu_mhd_ct_boundary_prolongation(
             this, ParentGrid, ParentDim, ParentStartIndex, ParentTempDim, TempDim, Refinement,
             Offset, coef1, coef2, recv_is_preblended);
-#endif
         if (!done_mhd_gpu) {
           run_host_mhd_ct_boundary_prolongation(this, ParentGrid, ParentDim, ParentStartIndex,
                                                 ParentTempDim, TempDim, Refinement, Offset, coef1,

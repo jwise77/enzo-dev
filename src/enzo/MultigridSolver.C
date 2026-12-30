@@ -966,7 +966,8 @@ void flush_all_persistent_mg_errors() {
   if (g_mg_uncached_unconv_pending) {
     g_mg_uncached_unconv_pending = false;
     if (g_mg_unconv_flag.device_ptr() != nullptr && g_mg_unconv_flag.read_and_clear() != 0) {
-      ENZO_FAIL("MultigridSolverPersistentDevice: failed to converge after V-cycles + 200 repeats\n");
+      ENZO_FAIL(
+          "MultigridSolverPersistentDevice: failed to converge after V-cycles + 200 repeats\n");
     }
   }
 }
@@ -1208,6 +1209,78 @@ void store_persistent_mg_cache(
   }
 }
 
+constexpr int kShellTile = 256;
+
+// Marks patches whose potential boundary is modified by sibling CopyPotentialField,
+// matches pot_dests to patch indices, and builds 256-cell shell copy tiles.
+bool build_persistent_mg_shell_tiles(int num_patches, std::vector<MGDevicePatchDesc> &h_descs,
+                                     const PotDestDesc *h_pot_dests, int num_pot_dests,
+                                     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps,
+                                     int max_pot_shell, const std::uint8_t *h_patch_has_overlap,
+                                     std::vector<enzo::grav::PotShellTile> &h_shell_tiles) {
+  h_shell_tiles.clear();
+  bool all_pot_dests_matched = true;
+  if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
+      h_pot_overlaps != nullptr && max_pot_shell > 0) {
+    thread_local std::vector<std::pair<const Real *, int>> sol_to_patch;
+    const bool use_linear_match = (num_patches <= 32);
+    if (!use_linear_match) {
+      sol_to_patch.resize(static_cast<std::size_t>(num_patches));
+      for (int p = 0; p < num_patches; ++p) {
+        sol_to_patch[static_cast<std::size_t>(p)] = {h_descs[static_cast<std::size_t>(p)].sol[0],
+                                                     p};
+      }
+      std::sort(sol_to_patch.begin(), sol_to_patch.end(),
+                [](const auto &a, const auto &b) noexcept { return a.first < b.first; });
+    }
+    h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
+    for (int d = 0; d < num_pot_dests; ++d) {
+      const int nsh = h_pot_dests[d].n_shell;
+      if (nsh > 0 && h_pot_dests[d].ov_cnt > 0) {
+        for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
+          h_shell_tiles.push_back({d, sh0});
+        }
+        const Real *dst_ptr = h_pot_dests[d].d_dst;
+        int matched_p = -1;
+        if (use_linear_match) {
+          for (int p = 0; p < num_patches; ++p) {
+            if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
+              matched_p = p;
+              break;
+            }
+          }
+        } else {
+          auto it = std::lower_bound(sol_to_patch.begin(), sol_to_patch.end(), dst_ptr,
+                                     [](const std::pair<const Real *, int> &entry,
+                                        const Real *key) noexcept { return entry.first < key; });
+          if (it != sol_to_patch.end() && it->first == dst_ptr) {
+            matched_p = it->second;
+          }
+        }
+        if (matched_p >= 0) {
+          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(matched_p)];
+          pd.has_shell_overlap = 1;
+          if (pd.pot_dest_idx >= 0) {
+            all_pot_dests_matched = false;
+          } else {
+            pd.pot_dest_idx = d;
+          }
+        } else {
+          all_pot_dests_matched = false;
+        }
+      }
+    }
+  }
+  if (h_patch_has_overlap != nullptr) {
+    for (int p = 0; p < num_patches; ++p) {
+      if (h_patch_has_overlap[p] != 0) {
+        h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
+      }
+    }
+  }
+  return all_pot_dests_matched;
+}
+
 }  // namespace
 #endif  // defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && ...
 
@@ -1379,69 +1452,10 @@ int MultigridSolverPersistentDevice(
 
   /* Mark patches whose potential boundary is actually modified by sibling CopyPotentialField,
      and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
-  constexpr int kShellTile = 256;
   thread_local std::vector<enzo::grav::PotShellTile> h_shell_tiles;
-  h_shell_tiles.clear();
-  bool all_pot_dests_matched = true;
-  if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
-      h_pot_overlaps != nullptr && max_pot_shell > 0) {
-    thread_local std::vector<std::pair<const Real *, int>> sol_to_patch;
-    const bool use_linear_match = (num_patches <= 32);
-    if (!use_linear_match) {
-      sol_to_patch.resize(static_cast<std::size_t>(num_patches));
-      for (int p = 0; p < num_patches; ++p) {
-        sol_to_patch[static_cast<std::size_t>(p)] = {h_descs[static_cast<std::size_t>(p)].sol[0],
-                                                     p};
-      }
-      std::sort(sol_to_patch.begin(), sol_to_patch.end(),
-                [](const auto &a, const auto &b) noexcept { return a.first < b.first; });
-    }
-    h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
-    for (int d = 0; d < num_pot_dests; ++d) {
-      const int nsh = h_pot_dests[d].n_shell;
-      if (nsh > 0 && h_pot_dests[d].ov_cnt > 0) {
-        for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
-          h_shell_tiles.push_back({d, sh0});
-        }
-        const Real *dst_ptr = h_pot_dests[d].d_dst;
-        int matched_p = -1;
-        if (use_linear_match) {
-          for (int p = 0; p < num_patches; ++p) {
-            if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
-              matched_p = p;
-              break;
-            }
-          }
-        } else {
-          auto it = std::lower_bound(sol_to_patch.begin(), sol_to_patch.end(), dst_ptr,
-                                     [](const std::pair<const Real *, int> &entry,
-                                        const Real *key) noexcept { return entry.first < key; });
-          if (it != sol_to_patch.end() && it->first == dst_ptr) {
-            matched_p = it->second;
-          }
-        }
-        if (matched_p >= 0) {
-          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(matched_p)];
-          pd.has_shell_overlap = 1;
-          if (pd.pot_dest_idx >= 0) {
-            all_pot_dests_matched = false;
-          } else {
-            pd.pot_dest_idx = d;
-          }
-        } else {
-          all_pot_dests_matched = false;
-        }
-      }
-    }
-  }
-
-  if (h_patch_has_overlap != nullptr) {
-    for (int p = 0; p < num_patches; ++p) {
-      if (h_patch_has_overlap[p] != 0) {
-        h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
-      }
-    }
-  }
+  const bool all_pot_dests_matched = build_persistent_mg_shell_tiles(
+      num_patches, h_descs, h_pot_dests, num_pot_dests, h_pot_overlaps, num_pot_overlaps,
+      max_pot_shell, h_patch_has_overlap, h_shell_tiles);
 
   /* Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD GPU multigrid:
      - Light patches (size[0] <= heavy_cell_threshold || fine_bottom == 0): 1 team per patch,
@@ -2297,7 +2311,7 @@ int MultigridSolverPersistentDevice(
           }
         } else if (has_pot_shell) {
           if (num_heavy > 0) {
-          /* Join both Light and Heavy streams before updating shared boundary shells. */
+            /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif

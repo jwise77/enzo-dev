@@ -958,7 +958,8 @@ struct SubgridMarkerDeviceCache {
           grid *cur_g = sm[c];
           if (cur_g != prev_g) {
             prev_g = cur_g;
-            prev_fid = (cur_g != nullptr) ? static_cast<std::int32_t>(cur_g->GetRTGridFlatID()) : -1;
+            prev_fid =
+                (cur_g != nullptr) ? static_cast<std::int32_t>(cur_g->GetRTGridFlatID()) : -1;
           }
           dst[c] = prev_fid;
         }
@@ -1639,10 +1640,10 @@ struct MorayTransportPhaseAccess {
           const std::uint64_t sep = pstore_m.level_layout_epoch(lvl) + 1u;
           const std::uint64_t smep =
               enzo_rt::SubgridMarkerLevelEpoch(lvl).load(std::memory_order_relaxed) + 1u;
-          const bool witness_ok = (m.valid && hg != nullptr && tg != nullptr &&
-                                   hg->GetParticleStoreLocalGridIdx() >= 0 &&
-                                   hg->GetGridInstanceID() == m.head_inst &&
-                                   tg->GetGridInstanceID() == m.tail_inst);
+          const bool witness_ok =
+              (m.valid && hg != nullptr && tg != nullptr &&
+               hg->GetParticleStoreLocalGridIdx() >= 0 && hg->GetGridInstanceID() == m.head_inst &&
+               tg->GetGridInstanceID() == m.tail_inst);
           // Also ensure child-level existence did not change ctx.all_self_marker on level lvl.
           const bool child_changed =
               (lvl + 1 < MAX_DEPTH_OF_HIERARCHY) &&
@@ -2066,10 +2067,9 @@ struct MorayTransportPhaseAccess {
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
       }
       if (can_cache_host && first_changed_lvl > 0) {
-        const int prefix_valid_n =
-            (first_changed_lvl >= MAX_DEPTH_OF_HIERARCHY)
-                ? static_cast<int>(step.local_valid_fids.size())
-                : s_hctx_cache.lvls[first_changed_lvl - 1].valid_prefix_end;
+        const int prefix_valid_n = (first_changed_lvl >= MAX_DEPTH_OF_HIERARCHY)
+                                       ? static_cast<int>(step.local_valid_fids.size())
+                                       : s_hctx_cache.lvls[first_changed_lvl - 1].valid_prefix_end;
         step.local_valid_fids.resize(static_cast<std::size_t>(prefix_valid_n));
         for (int fid = stable_end; fid < total_grids; ++fid) {
           if (grid_ctx[fid].valid) {
@@ -2428,9 +2428,9 @@ struct MorayTransportPhaseAccess {
     if (static_cast<int>(s_ifront_off.size()) < total_grids) {
       s_ifront_off.resize(static_cast<std::size_t>(total_grids), 0);
     }
-    const bool need_aux_temp_scan = (need_h2sh_dev || need_comp_dev ||
-                                     RadiativeTransferH2ShieldType == 1 ||
-                                     RadiationXRayComptonHeating != FALSE);
+    const bool need_aux_temp_scan =
+        (need_h2sh_dev || need_comp_dev || RadiativeTransferH2ShieldType == 1 ||
+         RadiationXRayComptonHeating != FALSE);
     std::vector<std::size_t> h2sh_off;
     std::vector<std::size_t> comp_off;
     std::vector<std::size_t> dev_temp_off;
@@ -2476,21 +2476,18 @@ struct MorayTransportPhaseAccess {
           if (dev_comp) {
             comp_off[fid] = off;
           }
-          aux_temp_bytes = enzo::staging::align128(aux_temp_bytes +
-                                                   static_cast<std::size_t>(ctx.size) *
-                                                       sizeof(Real));
+          aux_temp_bytes = enzo::staging::align128(
+              aux_temp_bytes + static_cast<std::size_t>(ctx.size) * sizeof(Real));
         }
         if (!dev_h2sh && ctx.temp_h2_shield != nullptr) {
           h2sh_off[fid] = aux_temp_bytes;
-          aux_temp_bytes = enzo::staging::align128(aux_temp_bytes +
-                                                   static_cast<std::size_t>(ctx.size) *
-                                                       sizeof(Real));
+          aux_temp_bytes = enzo::staging::align128(
+              aux_temp_bytes + static_cast<std::size_t>(ctx.size) * sizeof(Real));
         }
         if (!dev_comp && ctx.temp_compton != nullptr) {
           comp_off[fid] = aux_temp_bytes;
-          aux_temp_bytes = enzo::staging::align128(aux_temp_bytes +
-                                                   static_cast<std::size_t>(ctx.size) *
-                                                       sizeof(Real));
+          aux_temp_bytes = enzo::staging::align128(
+              aux_temp_bytes + static_cast<std::size_t>(ctx.size) * sizeof(Real));
         }
       }
       s_ifront_off_valid = false;

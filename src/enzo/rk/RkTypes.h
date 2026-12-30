@@ -398,6 +398,8 @@ struct RkStageParams {
   int nghost = 3;
   int problem_type = 0;
   int fallback = 0;
+  int fb_substeps = 1;
+  int fb_sub_idx = 0;
   int has_gravity_src = 0;
   int has_gas_drag = 0;
   int has_driving = 0;

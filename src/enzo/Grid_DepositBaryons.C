@@ -488,8 +488,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   if (enzo::target::gpu_active()) {
     if (ProcessorNumber == MyProcessorNumber) {
       const std::uint32_t bmask =
-          enzo::target::kBaryons |
-          (use_old_rk2 ? enzo::target::kOldBaryons : enzo::target::kNone);
+          enzo::target::kBaryons | (use_old_rk2 ? enzo::target::kOldBaryons : enzo::target::kNone);
       this->RequireOnHost(bmask, enzo::target::AccessMode::kReadOnly);
     }
     if (MyProcessorNumber == TargetGrid->ProcessorNumber &&

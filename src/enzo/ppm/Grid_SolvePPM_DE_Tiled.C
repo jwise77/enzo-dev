@@ -2993,9 +2993,8 @@ void query_ppm_runtime_ws_budgets(std::size_t &ws_budget_out,
   }();
   std::size_t ws_budget =
       (env_ws_mb > 0) ? (static_cast<std::size_t>(env_ws_mb) * kMiB) : (std::size_t(4096) * kMiB);
-  std::size_t col_budget =
-      (env_ws_mb > 0) ? std::max<std::size_t>(kMinBudget, ws_budget / 2u)
-                      : (std::size_t(2048) * kMiB);
+  std::size_t col_budget = (env_ws_mb > 0) ? std::max<std::size_t>(kMinBudget, ws_budget / 2u)
+                                           : (std::size_t(2048) * kMiB);
   std::size_t free_vram = 0;
   std::size_t total_vram = 0;
   if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) && total_vram > 0) {

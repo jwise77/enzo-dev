@@ -625,7 +625,7 @@ c
 #ifdef RADIATION
      &                  + k29 + k31
                   if (iradtrans.eq.1)
-     &                 acoef = acoef+2._RKIND*kdissH2I(i,j,k)
+     &                 acoef = acoef + kdissH2I(i,j,k)
 #endif /* RADIATION */
 c
                   H2Ip(i) = ( scoef*dtit(i) + H2I(i,j,k) )
@@ -813,14 +813,6 @@ c
 c
 c               de(i,j,k)    = dep(i)
 c
-c              Use charge conservation to determine electron fraction
-c
-                de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
-     &               HeIII(i,j,k)/2._RKIND
-                if (ispecies .gt. 1) de(i,j,k) = de(i,j,k)
-     &                    - HM(i,j,k) + H2II(i,j,k)/2._RKIND
-c
-c
                 if (ispecies .gt. 1) then
                   HM(i,j,k)    = HMp(i)
                   H2I(i,j,k)   = H2Ip(i)
@@ -832,6 +824,13 @@ c
                   DII(i,j,k)   = DIIp(i)
                   HDI(i,j,k)   = HDIp(i)
                 endif
+c
+c              Use charge conservation to determine electron fraction
+c
+                de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
+     &               HeIII(i,j,k)/2._RKIND
+                if (ispecies .gt. 1) de(i,j,k) = de(i,j,k)
+     &                    - HM(i,j,k) + H2II(i,j,k)/2._RKIND
 c
 c              Add the timestep to the elapsed time for each cell
 c

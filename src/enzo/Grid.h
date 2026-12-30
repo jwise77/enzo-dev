@@ -650,6 +650,8 @@ class grid {
   int ProjectSolutionToParentGrid(grid &ParentGrid);
   static int ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
                                               int npairs);
+  static int ProjectBaryonSolutionToParentGridBatchGpu(grid *const *Parents, grid *const *Subgrids,
+                                                       int npairs);
   static bool ExchangeAndProjectSolutionToParentDevice(int level, HierarchyEntry *Grids[],
                                                        int NumberOfGrids);
 
@@ -3549,7 +3551,7 @@ iveParticles;
                             const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
                             int region_mode = 0, std::uint8_t *dep_tok = nullptr,
                             void *session_void = nullptr, int fallback_mode = 0,
-                            int *failed_flags = nullptr);
+                            int *failed_flags = nullptr, int fb_substeps = 1, int fb_sub_idx = 0);
   static void FinalizeRK2_BatchStage(grid *const grids[], int num_grids, int stage);
   int TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
                                Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,

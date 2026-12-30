@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "MhdCtDeviceKernels.h"
 
 namespace {
 
@@ -104,7 +105,6 @@ int center_magnetic_field_impl(grid *g, int *Start, int *End, bool ghost_only,
     return SUCCESS;
   }
 
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   // Stay on host during host-only grid initialization (e.g., *InitializeGrid or unit tests
   // that call CenterMagneticField before writing remaining host BaryonFields); run on GPU
   // whenever either kMhdCt or kBaryons already has a valid device mirror.
@@ -117,31 +117,9 @@ int center_magnetic_field_impl(grid *g, int *Start, int *End, bool ghost_only,
     Real *d_bslab = g->GetDeviceBaryonSlab();
     const Real *d_mhd = g->GetDeviceMHDSlab();
     if (d_bslab != nullptr && d_mhd != nullptr) {
-      struct CenterMagGpuDesc {
-        std::size_t bstride;
-        std::size_t moff[3];
-        std::size_t ntot;
-        std::size_t plane;
-        int nx;
-        int gd[2];
-        int gs[3];
-        int ge[3];
-        int lo[3];
-        int g_lo[3];
-        int g_hi[3];
-        int c_lim[3];
-        int mdim0[3];
-        int mdim1[3];
-        int off[3];
-        int rank;
-        int b_idx[3];
-        int d_idx;
-        int te_idx;
-        int ghost_only;
-        int use_4th;
-        int shift_te;
-      };
-      CenterMagGpuDesc d{};
+      enzo::mhd_ct::CenterMagDesc d{};
+      d.bslab = d_bslab;
+      d.mhd = d_mhd;
       d.bstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
       for (int f = 0; f < 3; ++f) {
         d.moff[f] = g->GetMHDFieldOffset(f);
@@ -167,64 +145,10 @@ int center_magnetic_field_impl(grid *g, int *Start, int *End, bool ghost_only,
       d.shift_te = shift_te ? 1 : 0;
       d.plane = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
       d.ntot = d.plane * static_cast<std::size_t>(nz);
-      const int dev = enzo::target::target_device();
-      enzo::exec::detail::invoke_pre_omp_offload_hook();
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_bslab, d_mhd) firstprivate(d)
-      for (std::size_t idx = 0; idx < d.ntot; ++idx) {
-        const int k = d.lo[2] + static_cast<int>(idx / d.plane);
-        const std::size_t rem = idx - static_cast<std::size_t>(k - d.lo[2]) * d.plane;
-        const int j = d.lo[1] + static_cast<int>(rem / static_cast<std::size_t>(d.nx));
-        const int i =
-            d.lo[0] +
-            static_cast<int>(rem - static_cast<std::size_t>(j - d.lo[1]) * static_cast<std::size_t>(d.nx));
-        if (d.ghost_only && i >= d.gs[0] && i <= d.ge[0] && j >= d.gs[1] && j <= d.ge[1] &&
-            k >= d.gs[2] && k <= d.ge[2]) {
-          continue;
-        }
-        const std::size_t indexC =
-            static_cast<std::size_t>(i) +
-            static_cast<std::size_t>(d.gd[0]) *
-                (static_cast<std::size_t>(j) +
-                 static_cast<std::size_t>(d.gd[1]) * static_cast<std::size_t>(k));
-        Real b2_old = Real(0.0);
-        if (d.shift_te) {
-          const Real bo0 = d_bslab[static_cast<std::size_t>(d.b_idx[0]) * d.bstride + indexC];
-          const Real bo1 = d_bslab[static_cast<std::size_t>(d.b_idx[1]) * d.bstride + indexC];
-          const Real bo2 = d_bslab[static_cast<std::size_t>(d.b_idx[2]) * d.bstride + indexC];
-          b2_old = bo0 * bo0 + bo1 * bo1 + bo2 * bo2;
-        }
-        const int coord[3] = {i, j, k};
-        Real b2_new = Real(0.0);
-        for (int dim = 0; dim < 3; ++dim) {
-          const Real *bf = d_mhd + d.moff[dim];
-          const int ib1 = i + d.mdim0[dim] * (j + d.mdim1[dim] * k);
-          const int ib2 = ib1 + d.off[dim];
-          Real bv;
-          if (d.use_4th && dim < d.rank && coord[dim] - 1 >= d.g_lo[dim] &&
-              coord[dim] + 2 <= d.g_hi[dim] + 1 && coord[dim] + 2 <= d.c_lim[dim]) {
-            bv = (-bf[ib1 - d.off[dim]] + Real(13.0) * (bf[ib1] + bf[ib2]) - bf[ib2 + d.off[dim]]) *
-                 Real(1.0 / 24.0);
-          } else {
-            bv = Real(0.5) * (bf[ib1] + bf[ib2]);
-          }
-          d_bslab[static_cast<std::size_t>(d.b_idx[dim]) * d.bstride + indexC] = bv;
-          if (d.shift_te) {
-            b2_new += bv * bv;
-          }
-        }
-        if (d.shift_te) {
-          const Real rho = d_bslab[static_cast<std::size_t>(d.d_idx) * d.bstride + indexC];
-          if (rho > Real(0.0) && enzo::is_finite_bits(b2_old) && enzo::is_finite_bits(b2_new)) {
-            d_bslab[static_cast<std::size_t>(d.te_idx) * d.bstride + indexC] +=
-                Real(0.5) * (b2_new - b2_old) / rho;
-          }
-        }
-      }
+      enzo::mhd_ct::launch_center_magnetic_field(d, /*run_on_gpu=*/true);
       return SUCCESS;
     }
   }
-#endif
 
   g->RequireOnHost(enzo::target::kMhdCt | enzo::target::kBaryons,
                    enzo::target::AccessMode::kReadWrite);

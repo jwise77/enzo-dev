@@ -121,12 +121,26 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
   LCAPERF_START("SetLevelTimeStep");  // SetTimeStep()
 
   if (level == 0) {
-    /* For root level, use dtLevelAbove. */
-
-    *dtThisLevel = dtLevelAbove;
-    *dtThisLevelSoFar = dtLevelAbove;
-    dtActual = dtLevelAbove;
-
+    if (*dtThisLevelSoFar > Real(0.0) && *dtThisLevelSoFar < dtLevelAbove) {
+      /* Subcycling root level after a post-RT CFL shrink on unigrid runs. */
+      Real dtMin = huge_number;
+      if (ComputeLevelLocalMinTimeStep(Grids, NumberOfGrids, level, &dtMin) == FAIL) {
+        return FAIL;
+      }
+      dtActual = CommunicationMinValue(dtMin) * RootGridCourantSafetyNumber;
+      *dtThisLevel = dtActual;
+      if (*dtThisLevelSoFar + *dtThisLevel * Real(1.05) >= dtLevelAbove) {
+        *dtThisLevel = dtLevelAbove - *dtThisLevelSoFar;
+        *dtThisLevelSoFar = dtLevelAbove;
+      } else {
+        *dtThisLevelSoFar += *dtThisLevel;
+      }
+    } else {
+      /* For root level, use dtLevelAbove. */
+      *dtThisLevel = dtLevelAbove;
+      *dtThisLevelSoFar = dtLevelAbove;
+      dtActual = dtLevelAbove;
+    }
   } else {
     /* Calculate timestep without conduction and get conduction separately later. */
 

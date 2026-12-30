@@ -121,8 +121,7 @@ struct LogTempBin {
    Returns bin index in [0, nbins - 2], bin edges t1/t2, and fractional offset tdef; when
    exact_span is true, tdef divides by (t2 - t1) to match cool1d_multi.F rounding. */
 ENZO_HD inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dlogtem,
-                                          int nbins,
-                                  bool exact_span = false) noexcept {
+                                          int nbins, bool exact_span = false) noexcept {
   const Real logtem = enzo::min(enzo::max(enzo::log(temp), logtem0), logtem9);
   int idx = static_cast<int>((logtem - logtem0) / dlogtem);
   if (idx < 0) {
@@ -139,7 +138,7 @@ ENZO_HD inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9,
 
 template <typename TabT>
 ENZO_HD inline Real interp_log_temp_rate(const TabT *tab, Real temp, Real logtem0, Real logtem9,
-                                 Real dlogtem, int nbins) noexcept {
+                                         Real dlogtem, int nbins) noexcept {
   const LogTempBin bin = rc_log_temp_bin(temp, logtem0, logtem9, dlogtem, nbins, false);
   return rc_interp1d(tab, bin.idx, bin.tdef);
 }
@@ -446,7 +445,7 @@ struct CloudyGridCache {
 /* Precompute grid-constant Cloudy table quantities (T_CMB bin, min metallicity threshold,
    and redshift bisection bin) ONCE per grid instead of per cell. */
 ENZO_HD inline CloudyGridCache rc_init_cloudy_grid_cache(const RateCoolTableView &tv,
-                                                 const RateCoolParams &p) noexcept {
+                                                         const RateCoolParams &p) noexcept {
   CloudyGridCache gc{};
   if (p.imcool != 3 || tv.cl_cooling == nullptr || tv.cl_rank < 1) {
     return gc;
@@ -730,10 +729,10 @@ struct RTPhotoHeatSplit {
    depletion over dt) so HI recombination after hydro/AMR floors cannot amplify
    HeI/HeII heating by HI(t)/HI_0. Also zero stale PhotoGamma during the non-RT
    MultiSpeciesHandler step of a coupled RT solve. */
-ENZO_HD inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p,
-                                                         Real photogamma_v,
-                                                 Real hi_0, Real kphHI_v, Real hei_0, Real kphHeI_v,
-                                                 Real heii_0, Real kphHeII_v) noexcept {
+ENZO_HD inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real photogamma_v,
+                                                         Real hi_0, Real kphHI_v, Real hei_0,
+                                                         Real kphHeI_v, Real heii_0,
+                                                         Real kphHeII_v) noexcept {
   RTPhotoHeatSplit out{Real(0.0), 0.0};
   if (p.iradtrans != 1 || !(photogamma_v > Real(0.0))) {
     return out;
@@ -1177,7 +1176,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
 /* Read raw comoving code density at (x, y, z) from flat 3D slab d_arr and divide by a^3
    (p.inv_a3) to match the proper-scaled cell density st.d used inside cooling kernels. */
 ENZO_HD inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x, int y,
-                              int z) noexcept {
+                                      int z) noexcept {
   const std::size_t c = (static_cast<std::size_t>(z) * static_cast<std::size_t>(p.dims[1]) +
                          static_cast<std::size_t>(y)) *
                             static_cast<std::size_t>(p.dims[0]) +
@@ -1231,8 +1230,8 @@ ENZO_RC_ALWAYS_INLINE Real rc_sobolev_divrho(const Real *d_arr, const RateCoolPa
 
 /* Single-source helpers shared by both rate+cool and rate-only solvers. */
 ENZO_HD inline Real rc_eval_k13dd_value(Real d1, Real d2, Real d3, Real d4, Real d5, Real d6,
-                                        Real d7,
-                                Real tgas, Real hi_density, Real dom, Real tiny_val) noexcept {
+                                        Real d7, Real tgas, Real hi_density, Real dom,
+                                        Real tiny_val) noexcept {
   if (!(tgas >= Real(500.0) && tgas < Real(1.0e6))) {
     return tiny_val;
   }
@@ -1249,7 +1248,7 @@ ENZO_HD inline Real rc_eval_k13dd_value(Real d1, Real d2, Real d3, Real d4, Real
    dissociation table tv.k13dd at (r_idx, r_tdef) and evaluate the rate for tgas [K] in
    [500, 1e6) K; returns p.tiny_val outside that temperature window. */
 ENZO_HD inline Real rc_eval_k13dd(const RateCoolTableView &tv, const RateCoolParams &p, int r_idx,
-                          Real r_tdef, Real tgas, Real hi_density) noexcept {
+                                  Real r_tdef, Real tgas, Real hi_density) noexcept {
   if (!(tgas >= Real(500.0) && tgas < Real(1.0e6))) {
     return p.tiny_val;
   }
@@ -1265,9 +1264,9 @@ ENZO_HD inline Real rc_eval_k13dd(const RateCoolTableView &tv, const RateCoolPar
    Uses proper Sobolev length l_sob = min(dx_cgs * d / (2 * |divrho_sobolev|), xbase1)
    [cm] to form column density N_H2 [cm^-2] and thermal Doppler parameter b_dop [km s^-1].
    iradshield == 2 uses fixed alpha = 1.1; iradshield == 3 fits alpha(nH, Tgas [K]). */
-ENZO_HD inline Real rc_eval_sobolev_h2_shielding(Real dx_cgs, Real d, Real H2I,
-                                                 Real divrho_sobolev, Real xbase1, Real dom,
-                                                 Real tgas, int iradshield) noexcept {
+ENZO_HD inline Real rc_eval_sobolev_h2_shielding(Real dx_cgs, Real d, Real H2I, Real divrho_sobolev,
+                                                 Real xbase1, Real dom, Real tgas,
+                                                 int iradshield) noexcept {
   const Real l_sob = enzo::min(dx_cgs * d / (Real(2.0) * enzo::abs(divrho_sobolev)), xbase1);
   const Real N_H2 = dom * H2I * l_sob;
   const Real x_sh = Real(2.0e-15) * N_H2;
@@ -1290,9 +1289,8 @@ ENZO_HD inline Real rc_eval_sobolev_h2_shielding(Real dx_cgs, Real d, Real H2I,
    heating. When include_dust is true, adds grain-surface H2 formation heating via
    h2dust_v * HI * rhoH * (0.2 + 4.2 * h2heatfac). */
 ENZO_HD inline double rc_eval_omukai_h2_delta(Real HI, Real H2I, Real k22, Real k13, Real dom,
-                                              Real ncrn,
-                                      Real ncrd1, Real ncrd2, Real h2dust_v, Real rhoH,
-                                      bool include_dust) noexcept {
+                                              Real ncrn, Real ncrd1, Real ncrd2, Real h2dust_v,
+                                              Real rhoH, bool include_dust) noexcept {
   double H2delta =
       static_cast<double>(HI) *
       (4.48 * static_cast<double>(k22) * static_cast<double>(HI) * static_cast<double>(HI) -
@@ -1520,10 +1518,10 @@ ENZO_RC_ALWAYS_INLINE void rc_step_9sp_bdf(const RateAcc &r, const RateCoolParam
                      rt_kphHI + h2dust_hi_term;
   HIp = (sc_hi * dtit + st.HI) / (Real(1.0) + ac_hi * dtit);
 
-  const Real sc_hii = r.k1() * HIp * st.de + Real(0.5) * r.k10() * st.H2II * HIp + k24s * HIp +
-                      rt_kphHI * HIp;
-  const Real ac_hii = r.k2() * st.de + r.k9() * HIp + Real(0.5) * r.k11() * H2Ip +
-                      r.k16() * st.HM + r.k17() * st.HM;
+  const Real sc_hii =
+      r.k1() * HIp * st.de + Real(0.5) * r.k10() * st.H2II * HIp + k24s * HIp + rt_kphHI * HIp;
+  const Real ac_hii = r.k2() * st.de + r.k9() * HIp + Real(0.5) * r.k11() * H2Ip + r.k16() * st.HM +
+                      r.k17() * st.HM;
   HIIp = (sc_hii * dtit + st.HII) / (Real(1.0) + ac_hii * dtit);
 
   /* Electron implicit step uses updated HIp/HeIp/HeIIp in source. */
@@ -2161,10 +2159,9 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
 }
 
 /* Single-cell equilibrium cooling advance in-place (solve_cool.F: cool_method = 1 or 3 Koyama) */
-ENZO_HD inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv,
-                                               const RateCoolParams &p, StiffCellWorkItem &st,
-                                               Real ke_spec, Real edot_pe_v, int iter_start,
-                                               int iter_end) noexcept {
+ENZO_HD inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
+                                               StiffCellWorkItem &st, Real ke_spec, Real edot_pe_v,
+                                               int iter_start, int iter_end) noexcept {
   if (!(p.dt > Real(0.0))) {
     return true;
   }
@@ -2413,9 +2410,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
     st.HeI = HeIp;
     st.HeII = HeIIp;
     st.HeIII = enzo::max(HeIIIp, Real(1.0e-25)); /* matches solve_rate.F:808 */
-    st.de = st.HII + Real(0.25) * st.HeII + Real(0.5) * st.HeIII;
     if (p.ispecies > 1) {
-      st.de = st.de - st.HM + Real(0.5) * st.H2II;
       st.HM = HMp;
       st.H2I = H2Ip;
       st.H2II = H2IIp;
@@ -2424,6 +2419,10 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
       st.DI = DIp;
       st.DII = DIIp;
       st.HDI = HDIp;
+    }
+    st.de = st.HII + Real(0.25) * st.HeII + Real(0.5) * st.HeIII;
+    if (p.ispecies > 1) {
+      st.de = st.de - st.HM + Real(0.5) * st.H2II;
     }
 
     st.ttot = enzo::min(st.ttot + dtit, p.dt);
@@ -2726,8 +2725,7 @@ ENZO_HD inline Real rc_compute_dust_g0_cell(const Real *bslab, std::size_t fstri
 ENZO_HD inline void rc_eval_dust_diagnostics_cell(const Real *bslab, std::size_t fstride,
                                                   const RateCoolFieldIdx &fidx,
                                                   const RateCoolParams &p, std::size_t cell,
-                                                  Real &out_nd_sigma_d,
-                                                  Real &out_d_to_g) noexcept {
+                                                  Real &out_nd_sigma_d, Real &out_d_to_g) noexcept {
   out_nd_sigma_d = Real(0.0);
   out_d_to_g = Real(0.0);
   if (p.dust_params.enabled == 0 || fidx.dust_c_s < 0 || fidx.dust_c_l < 0 ||
@@ -2765,10 +2763,10 @@ ENZO_HD inline void rc_eval_dust_diagnostics_cell(const Real *bslab, std::size_t
 // SNColour minus tracked gas metals and dust when Si_Density is absent. Device/host callable;
 // mutates dust and element slots in-place at st.cell only.
 ENZO_HD inline void rc_step_coupled_dust_cell(Real *bslab, std::size_t fstride,
-                                              const RateCoolFieldIdx &fidx,
-                                              const RateCoolParams &p, const StiffCellWorkItem &st,
-                                              Real ke_spec, Real dt_half_phys,
-                                              Real &out_nd_sigma_d, Real &out_d_to_g) noexcept {
+                                              const RateCoolFieldIdx &fidx, const RateCoolParams &p,
+                                              const StiffCellWorkItem &st, Real ke_spec,
+                                              Real dt_half_phys, Real &out_nd_sigma_d,
+                                              Real &out_d_to_g) noexcept {
   out_nd_sigma_d = Real(0.0);
   out_d_to_g = Real(0.0);
   if (p.dust_params.enabled == 0 || fidx.dust_c_s < 0 || fidx.dust_c_l < 0 ||
@@ -2930,10 +2928,11 @@ ENZO_RC_ALWAYS_INLINE
 #else
 ENZO_NOINLINE
 #endif
-bool rc_run_rate_cool_cell(
-    const RateCoolTableView &tv, const RateCoolParams &p, const RateCoolFieldIdx &fidx, Real *bslab,
-    std::size_t fstride, StiffCellWorkItem &st, bool load_initial, int iter_start, int iter_end,
-    const CloudyGridCache *gc = nullptr, bool store_on_fail = true) noexcept {
+    bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
+                               const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
+                               StiffCellWorkItem &st, bool load_initial, int iter_start,
+                               int iter_end, const CloudyGridCache *gc = nullptr,
+                               bool store_on_fail = true) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
   constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);

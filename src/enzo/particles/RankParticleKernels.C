@@ -268,8 +268,7 @@ bool launch_zero_gmfp_dev(const ZeroGmfpDescPOD *d_zd, const std::int32_t *d_tof
 void launch_dep_rank_particles_gpu(RankParticleStore &store, int level, int p_begin,
                                    int n_dep_particles, int g_first, int num_src_grids,
                                    const DepSourceGridDescPOD *d_sd, void *d_sd_h2d_dst = nullptr,
-                                   const void *h_sd_h2d_src = nullptr,
-                                   std::size_t sd_h2d_bytes = 0,
+                                   const void *h_sd_h2d_src = nullptr, std::size_t sd_h2d_bytes = 0,
                                    bool zero_pending_stream = false) {
   if (n_dep_particles <= 0 || num_src_grids <= 0 || d_sd == nullptr) {
 #if defined(ENZO_GPU_GRAPHS)
@@ -848,8 +847,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
         const int n_dep_particles = std::max(0, p_end - p_begin);
         const int num_src_grids = std::max(0, fast_g_total - fast_g_first);
         const bool will_dep = (n_dep_particles > 0 && num_src_grids > 0 && c.d_sd_slab != nullptr);
-        const bool zero_async = launch_zero_gmfp_dev(c.d_zd, c.d_ztoffs, c.n_zero_descs,
-                                                     c.zero_total_tiles, !will_dep);
+        const bool zero_async =
+            launch_zero_gmfp_dev(c.d_zd, c.d_ztoffs, c.n_zero_descs, c.zero_total_tiles, !will_dep);
         if (will_dep) {
           bool any_changed = false;
           for (const DepActiveSrcEntry &e : c.active_entries) {
@@ -2253,9 +2252,9 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
     static_assert(sizeof(enzo::part_dev::StarFilterTilePOD) == sizeof(enzo::batch::BatchTile),
                   "StarFilterTilePOD size mismatch with BatchTile");
     static_assert(offsetof(enzo::part_dev::StarFilterTilePOD, item_idx) ==
-                      offsetof(enzo::batch::BatchTile, item_idx) &&
-                  offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
-                      offsetof(enzo::batch::BatchTile, elem_start),
+                          offsetof(enzo::batch::BatchTile, item_idx) &&
+                      offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
+                          offsetof(enzo::batch::BatchTile, elem_start),
                   "StarFilterTilePOD layout mismatch with BatchTile");
     launched_direct_pmff = enzo::sbc::runtime::try_launch_rh_pmff_flag_direct(
         d_pmff_base, pmff_bytes, pack.device_base(), pack.host_base(), pack.total_bytes(), px, py,

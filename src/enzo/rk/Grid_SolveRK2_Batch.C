@@ -269,6 +269,8 @@ inline RkStageParams make_substepped_fallback_params(const RkStageParams &base_f
                                                      int sub_idx) noexcept {
   RkStageParams sp = base_fb;
   const Real inv_n = Real(1.0) / static_cast<Real>(n_sub);
+  sp.fb_substeps = n_sub;
+  sp.fb_sub_idx = sub_idx;
   sp.c1 = Real(0.0);
   sp.u_cur_coef = Real(1.0);
   sp.c2 = base_fb.c2 * inv_n;
@@ -569,7 +571,28 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
           CosmologyComputeExpansionFactor(tMid, &aMid, &dadtMid) == FAIL) {
         ENZO_FAIL("SolveRK2_Batch: Error in CT CosmologyComputeExpansionFactor.\n");
       }
-      if (sp.time_stepping == 4) {
+      if (sp.fallback > 0 && sp.fb_substeps > 1) {
+        // Substepped zero-order LLF fallback: split [0, next_when] into fb_substeps equal
+        // sub-intervals so half-comoving sqrt(a)*B updates telescope identically to
+        // (sqrt(a_n) * B_old - curl(ElectricField)) / sqrt(a_next) and preserve div(B) = 0.
+        const FLOAT next_when = enzo::rk::rk_stage_next_when(sp.time_stepping, sp.stage);
+        const FLOAT sub_cur_when =
+            (static_cast<FLOAT>(sp.fb_sub_idx) / static_cast<FLOAT>(sp.fb_substeps)) * next_when;
+        const FLOAT sub_next_when =
+            (static_cast<FLOAT>(sp.fb_sub_idx + 1) / static_cast<FLOAT>(sp.fb_substeps)) *
+            next_when;
+        FLOAT aCur = aN, aNext = aNp1, dummy1 = FLOAT(0.0), dummy2 = FLOAT(0.0);
+        if (CosmologyComputeExpansionFactor(tN + sub_cur_when * gd.dt, &aCur, &dummy1) == FAIL ||
+            CosmologyComputeExpansionFactor(tN + sub_next_when * gd.dt, &aNext, &dummy2) == FAIL) {
+          ENZO_FAIL(
+              "SolveRK2_Batch: Error in substepped fallback CT CosmologyComputeExpansionFactor.\n");
+        }
+        gd.a_n = aN;
+        gd.a_cur = aCur;
+        gd.a_stage = aN;
+        gd.dadt_stage = dadtN;
+        gd.a_next = aNext;
+      } else if (sp.time_stepping == 4) {
         const FLOAT cur_when =
             (sp.fallback > 0) ? FLOAT(0.0) : enzo::rk::rk_stage_weights(4, sp.stage).when;
         const FLOAT next_when = enzo::rk::rk_stage_next_when(4, sp.stage);
@@ -624,15 +647,18 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
 
   // Bind transient SSP-RK(5,4) low-storage accumulator slabs across stages 2..4.
   // Skip on final-stage fallback because rk_fallback_stage_weights(4, 4) does not read u_acc.
+  // On stage > 2, only bind if stage == 2 already allocated/initialized the accumulator slabs.
   if (sp.time_stepping == 4 && sp.stage >= 2 && !(sp.fallback > 0 && sp.stage == sp.final_stage)) {
-    const std::size_t u_acc_elems =
-        static_cast<std::size_t>(sp.eq.ntotal) * static_cast<std::size_t>(gd.active_size);
-    const int b_acc_elems[3] = {is_mhd_ct ? gd.mag_size[0] : 0, is_mhd_ct ? gd.mag_size[1] : 0,
-                                is_mhd_ct ? gd.mag_size[2] : 0};
-    g->AllocateRk4Accumulator(u_acc_elems, is_mhd_ct ? b_acc_elems : nullptr, on_device);
-    gd.u_acc_slab = g->GetRk4UAccSlab();
-    for (int f = 0; f < 3; ++f) {
-      gd.b_acc_slab[f] = is_mhd_ct ? g->GetRk4BAccSlab(f) : nullptr;
+    if (sp.stage == 2 || g->GetRk4UAccSlab() != nullptr) {
+      const std::size_t u_acc_elems =
+          static_cast<std::size_t>(sp.eq.ntotal) * static_cast<std::size_t>(gd.active_size);
+      const int b_acc_elems[3] = {is_mhd_ct ? gd.mag_size[0] : 0, is_mhd_ct ? gd.mag_size[1] : 0,
+                                  is_mhd_ct ? gd.mag_size[2] : 0};
+      g->AllocateRk4Accumulator(u_acc_elems, is_mhd_ct ? b_acc_elems : nullptr, on_device);
+      gd.u_acc_slab = g->GetRk4UAccSlab();
+      for (int f = 0; f < 3; ++f) {
+        gd.b_acc_slab[f] = is_mhd_ct ? g->GetRk4BAccSlab(f) : nullptr;
+      }
     }
   }
 
@@ -3342,8 +3368,8 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
                                  ? 1
                                  : 0;
   if (is_mhd_ct) {
-    // Zero accumulated ElectricField on stage 0 (or any fallback recovery).
-    if (sp.stage == 0 || sp.fallback > 0) {
+    // Zero accumulated ElectricField on stage 0 (or substep 0 of a fallback recovery).
+    if (sp.stage == 0 || (sp.fallback > 0 && sp.fb_sub_idx == 0)) {
       for (int f = 0; f < 3; ++f) {
         if (gd.elec_slab[f] != nullptr && gd.elec_size[f] > 0) {
           std::memset(gd.elec_slab[f], 0, static_cast<std::size_t>(gd.elec_size[f]) * sizeof(Real));
@@ -3994,10 +4020,9 @@ void launch_gpu_ct_halo_emf_spec(int dev, int ng, int axis, std::size_t total_ha
     const int h2d = static_cast<int>(local / static_cast<std::size_t>(n_faces));
     int o1 = 0, o2 = 0;
     decode_ct_halo_strip_coord(gd.active[t1_a], gd.active[t2_a], pad1, pad2, h2d, o1, o2);
-    eval_ct_halo_face_emf_fast<ReconMode, RiemannMode>(gd, *d_sp, axis, f_a,
-                                                       gd.start[t1_a] - pad1 + o1,
-                                                       gd.start[t2_a] - pad2 + o2, d_ct_emf,
-                                                       &d_grid_fail[g]);
+    eval_ct_halo_face_emf_fast<ReconMode, RiemannMode>(
+        gd, *d_sp, axis, f_a, gd.start[t1_a] - pad1 + o1, gd.start[t2_a] - pad2 + o2, d_ct_emf,
+        &d_grid_fail[g]);
   }
 }
 
@@ -4006,8 +4031,8 @@ void launch_gpu_ct_halo_emf_spec(int dev, int ng, int axis, std::size_t total_ha
 // Pass B evaluates only the thin transverse halo strip via specialized fast-path or fallback.
 void launch_gpu_ct_face_emf_axis(const RkOverlapSession &sess, int dev, int axis,
                                  const RkStageParams *d_sp, const RkGridDesc *d_descs,
-                                 const std::size_t *d_flux_offs, const Real *d_flux,
-                                 Real *d_ct_emf, std::int32_t *d_grid_fail) noexcept {
+                                 const std::size_t *d_flux_offs, const Real *d_flux, Real *d_ct_emf,
+                                 std::int32_t *d_grid_fail) noexcept {
   const int ng = sess.num_grids;
   const std::size_t total_fc = sess.total_flux_cells;
   if (total_fc > 0) {
@@ -4139,8 +4164,8 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
                                   const std::size_t *d_flux_offs, Real *d_flux,
                                   std::int32_t *d_grid_fail, std::uint8_t *dep_tok) noexcept {
   const auto &sp = sess.stage_params;
-  if (sp.fallback != 0 || sp.cons_plm != 0 || sp.eos_p.eos_type != 0 ||
-      !(sp.gamma > Real(1.0)) || sp.eq.cr_model != 0) {
+  if (sp.fallback != 0 || sp.cons_plm != 0 || sp.eos_p.eos_type != 0 || !(sp.gamma > Real(1.0)) ||
+      sp.eq.cr_model != 0) {
     return false;
   }
   const bool use_trans =
@@ -4656,11 +4681,10 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
   std::size_t tot_ac = 0;
   std::size_t tot_fc = 0;
   const bool is_mhd_ct_sess = (sp.is_mhd_ct != 0);
-  const int ct_pt_pad_long_sess =
-      (is_mhd_ct_sess && sp.ct_method == CT_FourthOrder && fallback == 0 &&
-       sp.use_transverse_lap == 0)
-          ? 1
-          : 0;
+  const int ct_pt_pad_long_sess = (is_mhd_ct_sess && sp.ct_method == CT_FourthOrder &&
+                                   fallback == 0 && sp.use_transverse_lap == 0)
+                                      ? 1
+                                      : 0;
   sess.ct_pt_pad_long = ct_pt_pad_long_sess;
   std::vector<std::size_t> ct_halo_offs[3];
   std::vector<std::size_t> ct_ept_offs;
@@ -4704,8 +4728,8 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
           const int pad2 = (t2_a < gd_h.rank) ? gd_h.ct_emf_pad : 0;
           const std::size_t nt1_p = static_cast<std::size_t>(gd_h.active[t1_a] + 2 * pad1);
           const std::size_t nt2_p = static_cast<std::size_t>(gd_h.active[t2_a] + 2 * pad2);
-          const std::size_t n_act_2d =
-              static_cast<std::size_t>(gd_h.active[t1_a]) * static_cast<std::size_t>(gd_h.active[t2_a]);
+          const std::size_t n_act_2d = static_cast<std::size_t>(gd_h.active[t1_a]) *
+                                       static_cast<std::size_t>(gd_h.active[t2_a]);
           const std::size_t n_halo_2d = nt1_p * nt2_p - n_act_2d;
           halo_tot[ax] += static_cast<std::size_t>(gd_h.active[ax] + 1) * n_halo_2d;
         }
@@ -4719,12 +4743,12 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
         est_tot += ct_edge_buf_count(gd_h, edim, 0);
         ct_mag_offs[seg] = mag_tot;
         if (!(gd_h.rank == 1 && edim == 0)) {
-          const std::size_t nx = static_cast<std::size_t>(
-              gd_h.active[0] + ((edim == 0 && gd_h.rank >= 1) ? 1 : 0));
-          const std::size_t ny = static_cast<std::size_t>(
-              gd_h.active[1] + ((edim == 1 && gd_h.rank >= 2) ? 1 : 0));
-          const std::size_t nz = static_cast<std::size_t>(
-              gd_h.active[2] + ((edim == 2 && gd_h.rank >= 3) ? 1 : 0));
+          const std::size_t nx =
+              static_cast<std::size_t>(gd_h.active[0] + ((edim == 0 && gd_h.rank >= 1) ? 1 : 0));
+          const std::size_t ny =
+              static_cast<std::size_t>(gd_h.active[1] + ((edim == 1 && gd_h.rank >= 2) ? 1 : 0));
+          const std::size_t nz =
+              static_cast<std::size_t>(gd_h.active[2] + ((edim == 2 && gd_h.rank >= 3) ? 1 : 0));
           mag_tot += nx * ny * nz;
         }
       }
@@ -4855,7 +4879,8 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
 int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
                      int ngrids, int level, int stage, int fallback, RkRegionMode mode,
                      std::uint8_t *dep_tok, RkOverlapSession *session_ptr, int recon_override = -1,
-                     int *out_grid_fail = nullptr, int fb_substeps = 1, int fb_sub_idx = 0) {
+                     int *out_grid_fail = nullptr, int fb_substeps = 1, int fb_sub_idx = 0,
+                     bool allow_internal_substep = true) {
   // Step 1: Prepare a new GPU session unless resuming an active async overlap session.
   RkOverlapSession local_sess;
   RkOverlapSession &sess = (session_ptr != nullptr) ? *session_ptr : local_sess;
@@ -4987,7 +5012,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     const std::size_t total_ept = sess.total_ct_ept;
     if (total_ept > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_ept_offs, d_ct_emf, d_ct_ept)                   \
+    is_device_ptr(d_sp, d_descs, d_ept_offs, d_ct_emf, d_ct_ept)                  \
     firstprivate(nseg3, ct_pt_pad_long, total_ept)
       for (std::size_t idx = 0; idx < total_ept; ++idx) {
         const int seg = find_segment_rk(d_ept_offs, nseg3, idx);
@@ -5010,7 +5035,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     const std::size_t total_est = sess.total_ct_est;
     if (total_est > 0) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_est_offs, d_ct_ept, d_ct_estage)                \
+    is_device_ptr(d_sp, d_descs, d_est_offs, d_ct_ept, d_ct_estage)               \
     firstprivate(nseg3, ct_pt_pad_long, total_est)
       for (std::size_t idx = 0; idx < total_est; ++idx) {
         const int seg = find_segment_rk(d_est_offs, nseg3, idx);
@@ -5225,9 +5250,8 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     }
     const std::size_t total_mag = sess.total_ct_mag;
     if (total_mag > 0) {
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) \
-    is_device_ptr(d_sp, d_descs, d_mag_offs, d_ct_estage, d_grid_fail)             \
-    firstprivate(nseg3, total_mag)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_ct) is_device_ptr( \
+        d_sp, d_descs, d_mag_offs, d_ct_estage, d_grid_fail) firstprivate(nseg3, total_mag)
       for (std::size_t idx = 0; idx < total_mag; ++idx) {
         const int seg = find_segment_rk(d_mag_offs, nseg3, idx);
         const int gi = seg / 3;
@@ -5240,8 +5264,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
         const int rem = static_cast<int>(local % static_cast<std::size_t>(nx * ny));
         const int bj = gd.start[1] + rem / nx;
         const int bi = gd.start[0] + rem % nx;
-        if (ct::update_staggered_mag_field_ct_cell(gd, *d_sp, dimX, bi, bj, bk, d_ct_estage) !=
-            0) {
+        if (ct::update_staggered_mag_field_ct_cell(gd, *d_sp, dimX, bi, bj, bk, d_ct_estage) != 0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -5293,7 +5316,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
         sess.release();
         return FAIL;
       }
-      if (!is_mhd_ct && ngrids > 0) {
+      if (allow_internal_substep && ngrids > 0) {
         // In 3D SSP-RK(5,4), a full Euler LLF fallback (c2 = 1.0) can exceed the 3D directional
         // positivity limit (~3 * effective_rk_cfl > 1). Substep the LLF update conservatively
         // with flux weight flux_coef / n_try before declaring a fatal failure.
@@ -5303,13 +5326,13 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
           for (int gi = 0; gi < ngrids; ++gi) {
             const int nsub_g = (nsub_arr != nullptr) ? nsub_arr[gi] : 0;
             fluxes *const *sf_g = (sflux_arr != nullptr) ? sflux_arr[gi] : nullptr;
-            revert_grid_for_rk_fallback(grids[gi], false, /*on_device=*/true, nsub_g, sf_g);
+            revert_grid_for_rk_fallback(grids[gi], is_mhd_ct, /*on_device=*/true, nsub_g, sf_g);
           }
           bool all_ok = true;
           for (int s = 0; s < n_try; ++s) {
             if (run_gpu_subbatch(grids, nsub_arr, sflux_arr, ngrids, level, stage, /*fallback=*/1,
                                  RkRegionMode::kFull, nullptr, nullptr, recon_override, nullptr,
-                                 n_try, s) == FAIL) {
+                                 n_try, s, /*allow_internal_substep=*/false) == FAIL) {
               all_ok = false;
               break;
             }
@@ -5350,40 +5373,51 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
         const Real *h_acc = gd_h.has_accel ? fg->GetAccelSlabHost() : nullptr;
         const std::size_t fs = static_cast<std::size_t>(fg->GetBaryonFieldStride());
         const std::size_t ofs = static_cast<std::size_t>(fg->GetOldBaryonFieldStride());
-        const std::size_t as = gd_h.has_accel ? static_cast<std::size_t>(fg->GetAccelFieldStride()) : 0u;
+        const std::size_t as =
+            gd_h.has_accel ? static_cast<std::size_t>(fg->GetAccelFieldStride()) : 0u;
         const int f_d = gd_h.bf_map[sess.stage_params.eq.iden];
         const int f_v1 = gd_h.bf_map[sess.stage_params.eq.ivx];
         const int f_v2 = gd_h.bf_map[sess.stage_params.eq.ivy];
         const int f_v3 = gd_h.bf_map[sess.stage_params.eq.ivz];
         const int f_te = gd_h.bf_map[sess.stage_params.eq.ietot];
-        const int f_ge = sess.stage_params.eq.dual_energy ? gd_h.bf_map[sess.stage_params.eq.ieint] : -1;
+        const int f_ge =
+            sess.stage_params.eq.dual_energy ? gd_h.bf_map[sess.stage_params.eq.ieint] : -1;
         Real min_d_old = huge_number, max_d_old = Real(0.0);
         Real max_v_old = Real(0.0), max_ge_old = Real(0.0), max_acc = Real(0.0);
         int nan_old = 0, nan_acc = 0, nonpos_old = 0;
         for (int k = 0; k < gd_h.dims[2]; ++k) {
           for (int j = 0; j < gd_h.dims[1]; ++j) {
             for (int i = 0; i < gd_h.dims[0]; ++i) {
-              const std::size_t c = (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd_h.dims[1]) +
-                                     static_cast<std::size_t>(j)) *
-                                        static_cast<std::size_t>(gd_h.dims[0]) +
-                                    static_cast<std::size_t>(i);
+              const std::size_t c =
+                  (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd_h.dims[1]) +
+                   static_cast<std::size_t>(j)) *
+                      static_cast<std::size_t>(gd_h.dims[0]) +
+                  static_cast<std::size_t>(i);
               const Real d_o = h_old[static_cast<std::size_t>(f_d) * ofs + c];
               const Real te_o = h_old[static_cast<std::size_t>(f_te) * ofs + c];
-              const Real ge_o = (f_ge >= 0) ? h_old[static_cast<std::size_t>(f_ge) * ofs + c] : Real(0.0);
+              const Real ge_o =
+                  (f_ge >= 0) ? h_old[static_cast<std::size_t>(f_ge) * ofs + c] : Real(0.0);
               const Real vx_o = h_old[static_cast<std::size_t>(f_v1) * ofs + c];
-              const Real vy_o = (f_v2 >= 0) ? h_old[static_cast<std::size_t>(f_v2) * ofs + c] : Real(0.0);
-              const Real vz_o = (f_v3 >= 0) ? h_old[static_cast<std::size_t>(f_v3) * ofs + c] : Real(0.0);
+              const Real vy_o =
+                  (f_v2 >= 0) ? h_old[static_cast<std::size_t>(f_v2) * ofs + c] : Real(0.0);
+              const Real vz_o =
+                  (f_v3 >= 0) ? h_old[static_cast<std::size_t>(f_v3) * ofs + c] : Real(0.0);
               if (!enzo::is_finite_bits(d_o) || !enzo::is_finite_bits(te_o) ||
                   !enzo::is_finite_bits(ge_o) || !enzo::is_finite_bits(vx_o) ||
                   !enzo::is_finite_bits(vy_o) || !enzo::is_finite_bits(vz_o)) {
                 ++nan_old;
               } else {
-                if (d_o <= Real(0.0)) ++nonpos_old;
-                if (d_o < min_d_old) min_d_old = d_o;
-                if (d_o > max_d_old) max_d_old = d_o;
+                if (d_o <= Real(0.0))
+                  ++nonpos_old;
+                if (d_o < min_d_old)
+                  min_d_old = d_o;
+                if (d_o > max_d_old)
+                  max_d_old = d_o;
                 const Real vm = enzo::sqrt(vx_o * vx_o + vy_o * vy_o + vz_o * vz_o);
-                if (vm > max_v_old) max_v_old = vm;
-                if (ge_o > max_ge_old) max_ge_old = ge_o;
+                if (vm > max_v_old)
+                  max_v_old = vm;
+                if (ge_o > max_ge_old)
+                  max_ge_old = ge_o;
               }
               if (h_acc != nullptr) {
                 for (int ad = 0; ad < gd_h.rank; ++ad) {
@@ -5469,37 +5503,46 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
 #endif
 
 // Runs one grid on the host CPU solver; on failure reverts OldBaryonField to BaryonField,
-// zeroes attached AMR subgrid flux registers, and retries with zero-order LLF `sp_fb`.
+// zeroes attached AMR subgrid flux registers, and retries with zero-order LLF `sp_fb`
+// (escalating to 2/4/8x conservative substeps if single-step LLF fails positivity).
+int run_cpu_grid_with_substepped_llf(grid *g, const RkStageParams &sp_fb, int stage, int level,
+                                     int nsub, fluxes *const *sf, bool already_reverted) {
+  const bool is_ct = (sp_fb.is_mhd_ct != 0);
+  if (!already_reverted) {
+    revert_grid_for_rk_fallback(g, is_ct, /*on_device=*/false, nsub, sf);
+  }
+  if (run_single_grid_cpu(g, sp_fb, level, nsub, sf) == SUCCESS) {
+    return SUCCESS;
+  }
+  constexpr int kSubstepLadder[3] = {2, 4, 8};
+  for (int n_try : kSubstepLadder) {
+    revert_grid_for_rk_fallback(g, is_ct, /*on_device=*/false, nsub, sf);
+    bool all_ok = true;
+    for (int s = 0; s < n_try; ++s) {
+      const RkStageParams sp_sub = make_substepped_fallback_params(sp_fb, n_try, s);
+      if (run_single_grid_cpu(g, sp_sub, level, nsub, sf) == FAIL) {
+        all_ok = false;
+        break;
+      }
+    }
+    if (all_ok) {
+      enzo::print(stderr,
+                  "SolveRK2_Batch (level={}, stage={}): Recovered grid via "
+                  "{}-substepped zero-order LLF fallback (CPU)\n",
+                  level, stage, n_try);
+      return SUCCESS;
+    }
+  }
+  enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
+  return FAIL;
+}
+
 int run_cpu_grid_with_fallback(grid *g, const RkStageParams &sp, const RkStageParams &sp_fb,
                                int stage, int level, int nsub, fluxes *const *sf) {
   if (run_single_grid_cpu(g, sp, level, nsub, sf) == FAIL) {
     enzo::print(stderr, "SolveRK2_Batch (stage={}): Falling back to zero order\n", stage);
-    revert_grid_for_rk_fallback(g, sp.is_mhd_ct != 0, /*on_device=*/false, nsub, sf);
-    if (run_single_grid_cpu(g, sp_fb, level, nsub, sf) == FAIL) {
-      if (sp.is_mhd_ct == 0) {
-        constexpr int kSubstepLadder[3] = {2, 4, 8};
-        for (int n_try : kSubstepLadder) {
-          revert_grid_for_rk_fallback(g, false, /*on_device=*/false, nsub, sf);
-          bool all_ok = true;
-          for (int s = 0; s < n_try; ++s) {
-            const RkStageParams sp_sub = make_substepped_fallback_params(sp_fb, n_try, s);
-            if (run_single_grid_cpu(g, sp_sub, level, nsub, sf) == FAIL) {
-              all_ok = false;
-              break;
-            }
-          }
-          if (all_ok) {
-            enzo::print(stderr,
-                        "SolveRK2_Batch (level={}, stage={}): Recovered grid via "
-                        "{}-substepped zero-order LLF fallback (CPU)\n",
-                        level, stage, n_try);
-            return SUCCESS;
-          }
-        }
-      }
-      enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
-      return FAIL;
-    }
+    return run_cpu_grid_with_substepped_llf(g, sp_fb, stage, level, nsub, sf,
+                                            /*already_reverted=*/false);
   }
   return SUCCESS;
 }
@@ -5581,8 +5624,8 @@ void grid::FinalizeRK2_BatchStage(grid *const grids[], int num_grids, int stage)
 int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                          const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
                          int region_mode, [[maybe_unused]] std::uint8_t *dep_tok,
-                         [[maybe_unused]] void *session_void, int fallback_mode,
-                         int *failed_flags) {
+                         [[maybe_unused]] void *session_void, int fallback_mode, int *failed_flags,
+                         int fb_substeps, int fb_sub_idx) {
   const auto fb_mode = static_cast<enzo::rk::RkFallbackMode>(fallback_mode);
   const auto mode = static_cast<enzo::rk::RkRegionMode>(region_mode);
   if (fb_mode == enzo::rk::RkFallbackMode::kDefer && failed_flags == nullptr) {
@@ -5675,18 +5718,87 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
                 "SolveRK2_Batch (stage={}): Falling back to zero order ({} grid(s) in CT "
                 "component)\n",
                 stage, fb_grids.size());
-    const int fb_rc = grid::SolveRK2_Batch(
+    int fb_rc = grid::SolveRK2_Batch(
         fb_grids.data(), static_cast<int>(fb_grids.size()), stage, level, fb_nsub.data(),
         fb_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr, nullptr,
-        static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry), nullptr);
+        static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry), nullptr, 1, 0);
+    if (fb_rc == FAIL) {
+      constexpr int kSubstepLadder[3] = {2, 4, 8};
+      for (int n_try : kSubstepLadder) {
+        bool all_ok = true;
+        for (int s = 0; s < n_try; ++s) {
+          if (s > 0) {
+            // Exchange overlapping interior and periodic ghost faces among touching grids in
+            // fb_grids so shared-edge EMFs stay single-valued across substeps.
+            const int nfb = static_cast<int>(fb_grids.size());
+            const int rank = fb_grids[0]->GetGridRank();
+            for (int a = 0; a < nfb; ++a) {
+              for (int b = 0; b < nfb; ++b) {
+                if (a == b) {
+                  continue;
+                }
+                FLOAT zero_off[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+                if (fb_grids[a]->CopyZonesFromGrid(fb_grids[b], zero_off) == FAIL) {
+                  all_ok = false;
+                  break;
+                }
+                for (int d = 0; d < rank; ++d) {
+                  const FLOAT dlen = DomainRightEdge[d] - DomainLeftEdge[d];
+                  if (dlen <= FLOAT(0)) {
+                    continue;
+                  }
+                  for (int sgn = -1; sgn <= 1; sgn += 2) {
+                    FLOAT per_off[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+                    per_off[d] = static_cast<FLOAT>(sgn) * dlen;
+                    if (fb_grids[a]->CopyZonesFromGrid(fb_grids[b], per_off) == FAIL) {
+                      all_ok = false;
+                      break;
+                    }
+                  }
+                  if (!all_ok) {
+                    break;
+                  }
+                }
+                if (!all_ok) {
+                  break;
+                }
+              }
+              if (!all_ok) {
+                break;
+              }
+            }
+            if (!all_ok) {
+              break;
+            }
+          }
+          if (grid::SolveRK2_Batch(
+                  fb_grids.data(), static_cast<int>(fb_grids.size()), stage, level, fb_nsub.data(),
+                  fb_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull), nullptr,
+                  nullptr, static_cast<int>(enzo::rk::RkFallbackMode::kRevertAndRetry), nullptr,
+                  n_try, s) == FAIL) {
+            all_ok = false;
+            break;
+          }
+        }
+        if (all_ok) {
+          enzo::print(stderr,
+                      "SolveRK2_Batch (level={}, stage={}): Recovered {} CT grid(s) via "
+                      "{}-substepped zero-order LLF fallback\n",
+                      level, stage, fb_grids.size(), n_try);
+          fb_rc = SUCCESS;
+          break;
+        }
+      }
+    }
     if (fb_rc == SUCCESS) {
       grid::FinalizeRK2_BatchStage(loc_grids.data(), nloc_all, stage);
     }
     return fb_rc;
   }
 
-  // Revert every grid in the batch back to t^n before forced zero-order LLF fallback retry.
-  if (fb_mode == enzo::rk::RkFallbackMode::kRevertAndRetry) {
+  // Revert every grid in the batch back to t^n before forced zero-order LLF fallback retry
+  // (only on substep 0 so subsequent substeps s = 1..fb_substeps-1 advance from U^{(s)}).
+  if (fb_mode == enzo::rk::RkFallbackMode::kRevertAndRetry && fb_sub_idx == 0) {
     for (int i = 0; i < nloc_all; ++i) {
       enzo::rk::revert_grid_for_rk_fallback(loc_grids[static_cast<std::size_t>(i)], is_mhd_ct,
                                             run_on_gpu, loc_nsub[static_cast<std::size_t>(i)],
@@ -5734,8 +5846,8 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
           enzo::hydro::core_conserved_field_count(HydroMethod, DualEnergyFormalism != 0,
                                                   is_mhd && CRModel != 0) +
           NSpecies + NColor);
-      const std::size_t scratch_fields = ntot * std::size_t(2) +
-                                         (is_mhd_ct ? std::size_t(12) : std::size_t(0));
+      const std::size_t scratch_fields =
+          ntot * std::size_t(2) + (is_mhd_ct ? std::size_t(12) : std::size_t(0));
       int start = 0;
       while (start < b_count) {
         std::size_t used_b = 0;
@@ -5756,11 +5868,15 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
           sub_fail.assign(static_cast<std::size_t>(sub_n), 0);
           sub_fail_ptr = sub_fail.data();
         }
+        // For synchronized multi-grid CT retries (forced_fallback && is_mhd_ct), the outer
+        // caller drives the rank-symmetric 2/4/8x substep ladder so touching grids agree on n_try.
+        const bool allow_gpu_substep = (fb_substeps <= 1) && !(forced_fallback && is_mhd_ct);
         const int rc = enzo::rk::run_gpu_subbatch(
             b_grids + start, b_nsub + start, b_sflux + start, sub_n, level, stage, fb_flag,
-            enzo::rk::RkRegionMode::kFull, nullptr, nullptr, b_recon, sub_fail_ptr);
+            enzo::rk::RkRegionMode::kFull, nullptr, nullptr, b_recon, sub_fail_ptr, fb_substeps,
+            fb_sub_idx, allow_gpu_substep);
         if (rc == FAIL) {
-          if (forced_fallback) {
+          if (forced_fallback && !is_mhd_ct && fb_substeps <= 1) {
             enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
           }
           return FAIL;
@@ -5808,9 +5924,17 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
             }
           }
         } else if (forced_fallback) {
-          rc = enzo::rk::run_single_grid_cpu(b_grids[gi], sp_fb, level, b_nsub[gi], b_sflux[gi]);
-          if (rc == FAIL) {
-            enzo::print(stderr, "SolveRK2_Batch (stage={}): Fallback failed, give up...\n", stage);
+          if (fb_substeps > 1) {
+            const enzo::rk::RkStageParams sp_sub =
+                enzo::rk::make_substepped_fallback_params(sp_fb, fb_substeps, fb_sub_idx);
+            rc = enzo::rk::run_single_grid_cpu(b_grids[gi], sp_sub, level, b_nsub[gi], b_sflux[gi]);
+          } else if (is_mhd_ct) {
+            // Synchronized CT caller drives the rank-symmetric 2/4/8x substep ladder.
+            rc = enzo::rk::run_single_grid_cpu(b_grids[gi], sp_fb, level, b_nsub[gi], b_sflux[gi]);
+          } else {
+            rc = enzo::rk::run_cpu_grid_with_substepped_llf(b_grids[gi], sp_fb, stage, level,
+                                                            b_nsub[gi], b_sflux[gi],
+                                                            /*already_reverted=*/true);
           }
         } else {
           rc = enzo::rk::run_cpu_grid_with_fallback(b_grids[gi], sp, sp_fb, stage, level,
