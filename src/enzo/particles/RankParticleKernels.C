@@ -25,6 +25,7 @@
 #include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
 #include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
@@ -3374,13 +3375,11 @@ bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGr
 
 namespace enzo::graph {
 
-bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
-                               DepPartCacheSnap &out) noexcept {
+bool get_cached_dep_part_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                               [[maybe_unused]] const grid *first_grid, DepPartCacheSnap &out,
+                               [[maybe_unused]] HierarchyEntry *const *grids) noexcept {
   out = DepPartCacheSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
-  (void)level;
-  (void)num_grids;
-  (void)first_grid;
   return false;
 #else
   if (level < 0 || num_grids <= 0 || first_grid == nullptr) {
@@ -3397,39 +3396,187 @@ bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
   const std::uint64_t l_ep = store.grid_topology_epoch();
   const int active_slots =
       enzo::device_pool::vram_cache_max_slots(enzo::particles::kDepPartCacheSlots);
+  auto check_gmfp = [&](const enzo::particles::DepPartLevelCache &c) noexcept -> bool {
+    if (static_cast<int>(c.tg_grids.size()) != num_grids ||
+        static_cast<int>(c.d_gmfp.size()) != num_grids) {
+      return false;
+    }
+    for (int gi = 0; gi < num_grids; ++gi) {
+      grid *g = c.tg_grids[static_cast<std::size_t>(gi)];
+      if (g == nullptr || g->GetGridInstanceID() != c.tg_grid_ids[static_cast<std::size_t>(gi)] ||
+          !g->GetDeviceState().is_device_valid(
+              enzo::target::FieldGroupIndex::kGravMassParticles) ||
+          g->GetDeviceGravitatingMassFieldParticles() != c.d_gmfp[static_cast<std::size_t>(gi)]) {
+        return false;
+      }
+    }
+    return true;
+  };
+  auto fill_out = [&](const enzo::particles::DepPartLevelCache &c) noexcept {
+    const int p_beg = enzo::particles::RankParticleKernelsAccess::level_begin(store, level);
+    const int p_end = store.num_particles();
+    out.valid = true;
+    out.d_zd = c.d_zd;
+    out.d_ztoffs = c.d_ztoffs;
+    out.n_zero_descs = c.n_zero_descs;
+    out.zero_total_tiles = c.zero_total_tiles;
+    out.d_sd = static_cast<enzo::part_dev::DepSourceGridDescPOD *>(c.d_sd_slab);
+    out.g_first = c.g_first;
+    out.num_src_grids = std::max(0, c.g_total - c.g_first);
+    out.p_begin = p_beg;
+    out.n_dep_particles = std::max(0, p_end - p_beg);
+  };
+
+  int stale_slot = -1;
   for (int si = 0; si < active_slots; ++si) {
     const auto &c = enzo::particles::g_dep_part_cache[si];
     if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.level == level &&
         c.start_grid == 0 && c.end_grid == num_grids && c.first_grid == first_grid &&
-        c.first_grid_id == fg_id && c.hier_epoch == h_ep && c.layout_epoch == l_ep) {
-      bool gmfp_ok = (static_cast<int>(c.tg_grids.size()) == num_grids &&
-                      static_cast<int>(c.d_gmfp.size()) == num_grids);
-      for (int gi = 0; gmfp_ok && gi < num_grids; ++gi) {
-        grid *g = c.tg_grids[static_cast<std::size_t>(gi)];
-        if (g == nullptr || g->GetGridInstanceID() != c.tg_grid_ids[static_cast<std::size_t>(gi)] ||
-            !g->GetDeviceState().is_device_valid(
-                enzo::target::FieldGroupIndex::kGravMassParticles) ||
-            g->GetDeviceGravitatingMassFieldParticles() !=
-                c.d_gmfp[static_cast<std::size_t>(gi)]) {
-          gmfp_ok = false;
+        c.first_grid_id == fg_id && c.dep_mode == ParticleSubgridDepositMode &&
+        c.smooth_radius == DepositPositionsParticleSmoothRadius) {
+      if (c.hier_epoch == h_ep && c.layout_epoch == l_ep) {
+        if (!check_gmfp(c)) {
+          continue;
+        }
+        fill_out(c);
+        return true;
+      }
+      if (stale_slot < 0 && grids != nullptr) {
+        stale_slot = si;
+      }
+    }
+  }
+
+  // Lightweight live refresh when `level` itself did NOT rebuild (GMFP slabs & zeroing
+  // descriptors are intact), and only a finer child level (> level) rebuilt.
+  if (stale_slot >= 0 && grids != nullptr && NumberOfProcessors == 1 &&
+      EnabledActiveParticlesCount == 0) {
+    auto &c = enzo::particles::g_dep_part_cache[stale_slot];
+    if (check_gmfp(c)) {
+      const int g_first = enzo::particles::RankParticleKernelsAccess::level_first_grid(store, level);
+      const int g_total = store.num_local_grids();
+      const int num_src_grids = std::max(0, g_total - g_first);
+      std::vector<enzo::part_dev::DepSourceGridDescPOD> h_new(
+          static_cast<std::size_t>(std::max(num_src_grids, 1)));
+      for (auto &sd : h_new) {
+        sd.d_field = nullptr;
+      }
+      std::vector<enzo::particles::DepActiveSrcEntry> new_act;
+      new_act.reserve(static_cast<std::size_t>(num_src_grids));
+      bool refresh_ok = true;
+      std::vector<HierarchyEntry *> stack;
+      stack.reserve(128);
+      auto reg_src = [&](grid *src, grid *tg) noexcept {
+        if (src == nullptr || src->ReturnProcessorNumber() != MyProcessorNumber) {
+          return;
+        }
+        if (src->ReturnNumberOfParticles() > 0 && !src->IsStoreBackedParticleSlice()) {
+          refresh_ok = false;
+          return;
+        }
+        if (!src->IsStoreBackedParticleSlice()) {
+          return;
+        }
+        const int sgidx = src->GetParticleStoreLocalGridIdx();
+        const int rel = sgidx - g_first;
+        if (rel < 0 || rel >= num_src_grids) {
+          return;
+        }
+        const int rank = src->GetGridRank();
+        const FLOAT cell_size = tg->GetCellWidthSafe(0);
+        if (cell_size <= FLOAT(0) || DepositPositionsParticleSmoothRadius > static_cast<Real>(cell_size)) {
+          refresh_ok = false;
+          return;
+        }
+        const FLOAT cloud_size =
+            (ParticleSubgridDepositMode == CIC_DEPOSIT) ? cell_size : src->GetCellWidthSafe(0);
+        Real mass_factor = Real(1.0);
+        if (src != tg) {
+          for (int d = 0; d < rank; ++d) {
+            const FLOAT tg_cw = tg->GetCellWidthSafe(d);
+            if (tg_cw > FLOAT(0)) {
+              mass_factor *= static_cast<Real>(src->GetCellWidthSafe(d) / tg_cw);
+            }
+          }
+        }
+        const int gmf_dim[3] = {tg->ReturnGravitatingMassFieldParticlesDimension(0),
+                                tg->ReturnGravitatingMassFieldParticlesDimension(1),
+                                tg->ReturnGravitatingMassFieldParticlesDimension(2)};
+        const FLOAT gmf_left[3] = {tg->ReturnGravitatingMassFieldParticlesLeftEdge(0),
+                                   tg->ReturnGravitatingMassFieldParticlesLeftEdge(1),
+                                   tg->ReturnGravitatingMassFieldParticlesLeftEdge(2)};
+        const bool use_ngp =
+            (ParticleSubgridDepositMode == NGP_DEPOSIT && cell_size > FLOAT(1.5) * cloud_size);
+        h_new[static_cast<std::size_t>(rel)].d_field = tg->GetDeviceGravitatingMassFieldParticles();
+        h_new[static_cast<std::size_t>(rel)].dp = enzo::cic::make_deposit_params(
+            rank, gmf_dim, gmf_left, cell_size, cloud_size, Real(0.0), mass_factor, false,
+            Real(0.0), use_ngp);
+        new_act.push_back(enzo::particles::DepActiveSrcEntry{rel, src, tg});
+      };
+      for (int g1 = 0; refresh_ok && g1 < num_grids; ++g1) {
+        if (grids[g1] == nullptr || grids[g1]->GridData == nullptr ||
+            grids[g1]->GridData != c.tg_grids[static_cast<std::size_t>(g1)]) {
+          refresh_ok = false;
+          break;
+        }
+        grid *tg = grids[g1]->GridData;
+        reg_src(tg, tg);
+        stack.clear();
+        if (grids[g1]->NextGridNextLevel != nullptr) {
+          stack.push_back(grids[g1]->NextGridNextLevel);
+        }
+        while (refresh_ok && !stack.empty()) {
+          HierarchyEntry *cur = stack.back();
+          stack.pop_back();
+          if (cur == nullptr || cur->GridData == nullptr) {
+            continue;
+          }
+          reg_src(cur->GridData, tg);
+          if (cur->NextGridThisLevel != nullptr) {
+            stack.push_back(cur->NextGridThisLevel);
+          }
+          if (cur->NextGridNextLevel != nullptr) {
+            stack.push_back(cur->NextGridNextLevel);
+          }
         }
       }
-      if (!gmfp_ok) {
-        continue;
+      if (refresh_ok) {
+        const std::size_t sd_bytes =
+            static_cast<std::size_t>(num_src_grids) * sizeof(enzo::part_dev::DepSourceGridDescPOD);
+        if (sd_bytes > 0u) {
+          if (c.d_sd_slab == nullptr || c.sd_slab_bytes < sd_bytes) {
+            if (c.d_sd_slab != nullptr) {
+              enzo::device_pool::free_device_slab(c.d_sd_slab, c.sd_slab_bytes);
+              c.d_sd_slab = nullptr;
+              c.sd_slab_bytes = 0;
+            }
+            c.d_sd_slab = enzo::device_pool::alloc_device_slab(sd_bytes);
+            if (c.d_sd_slab == nullptr) {
+              return false;
+            }
+            c.sd_slab_bytes = sd_bytes;
+          }
+          c.h_descs.assign(h_new.begin(), h_new.begin() + num_src_grids);
+          GpuGraphBackend *be = active_backend();
+          if (enzo::target::unified_memory_compiled()) {
+            std::memcpy(c.d_sd_slab, c.h_descs.data(), sd_bytes);
+          } else if (be == nullptr || !be->is_available() ||
+                     !be->memcpy_h2d_async(c.d_sd_slab, c.h_descs.data(), sd_bytes)) {
+            enzo::device_pool::memcpy_h2d(c.d_sd_slab, c.h_descs.data(), sd_bytes, level,
+                                          enzo::target::FieldGroupIndex::kGravMassParticles);
+          }
+        } else {
+          c.h_descs.clear();
+        }
+        c.active_entries = std::move(new_act);
+        c.hier_epoch = h_ep;
+        c.layout_epoch = l_ep;
+        c.g_first = g_first;
+        c.g_total = g_total;
+        c.last_use = ++enzo::particles::g_dep_part_lru;
+        fill_out(c);
+        return true;
       }
-      const int p_beg = enzo::particles::RankParticleKernelsAccess::level_begin(store, level);
-      const int p_end = store.num_particles();
-      out.valid = true;
-      out.d_zd = c.d_zd;
-      out.d_ztoffs = c.d_ztoffs;
-      out.n_zero_descs = c.n_zero_descs;
-      out.zero_total_tiles = c.zero_total_tiles;
-      out.d_sd = static_cast<enzo::part_dev::DepSourceGridDescPOD *>(c.d_sd_slab);
-      out.g_first = c.g_first;
-      out.num_src_grids = std::max(0, c.g_total - c.g_first);
-      out.p_begin = p_beg;
-      out.n_dep_particles = std::max(0, p_end - p_beg);
-      return true;
     }
   }
   return false;

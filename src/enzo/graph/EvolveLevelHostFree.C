@@ -3626,7 +3626,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     return HfLeafBurstOutcome::kNotEligible;
   }
   if (SelfGravity) {
-    if (!get_cached_dep_part_level(level, NumberOfGrids, fg, dep)) {
+    if (!get_cached_dep_part_level(level, NumberOfGrids, fg, dep, Grids)) {
       rec_rej(5);
       return HfLeafBurstOutcome::kNotEligible;
     }
@@ -4272,7 +4272,7 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
       return HfLeafBurstOutcome::kNotEligible;
     }
     if (SelfGravity) {
-      if (!get_cached_dep_part_level(l, ngl, fg, dep) || !get_cached_pdf_levels(l, ngl, fg, pdf) ||
+      if (!get_cached_dep_part_level(l, ngl, fg, dep, Gl) || !get_cached_pdf_levels(l, ngl, fg, pdf) ||
           !get_cached_mg_level(l, ngl, GetLevelSiblingEpoch(l), mg) ||
           mg.num_light != mg.num_patches || !get_cached_grav_accel_level(l, ngl, fg_hydro, grav) ||
           !get_cached_sbc_parent_level(l, ngl, fg, /*accel=*/true, sab_par) ||

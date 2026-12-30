@@ -553,7 +553,8 @@ struct UfgProjCacheSnap {
 bool get_cached_cfl_level(int level, int num_grids, const grid *first_local,
                           CflCacheSnap &out) noexcept;
 bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
-                               DepPartCacheSnap &out) noexcept;
+                               DepPartCacheSnap &out,
+                               HierarchyEntry *const *grids = nullptr) noexcept;
 bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, PdfCachesSnap &out,
                            std::uint32_t *fail_mask = nullptr) noexcept;
 bool get_cached_mg_level(int level, int num_grids, std::uint64_t level_epoch,
