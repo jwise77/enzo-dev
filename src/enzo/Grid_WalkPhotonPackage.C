@@ -4357,7 +4357,9 @@ struct MorayTransportPhaseAccess {
       *gpu.ifront_dirty_flag = false;
     }
 
-    SyncPrimaryGridPhotonCounts(step);
+    if (!(RadiativeTransferAdaptiveTimestep && !overlay_active && NumberOfProcessors == 1)) {
+      SyncPrimaryGridPhotonCounts(step);
+    }
     gpu.release_temp_slabs();
 
     if (any_err) {

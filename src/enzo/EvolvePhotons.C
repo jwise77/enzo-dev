@@ -939,20 +939,29 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     START_PERF();
     if (RadiativeTransferAdaptiveTimestep) {
-      enzo_omp::ParallelExceptionGuard del_exc;
+      // On single-rank GPU adaptive transport without overlay, EvolvePhotonsSoADDA already
+      // drained and cleared PhotonPackages and zeroed NumberOfPhotonPackages on every local
+      // grid (and FinishedPhotonPackages is unused in adaptive mode).
+      const bool already_cleared_on_gpu =
+          (LoopTime == TRUE && NumberOfProcessors == 1 && !rt_overlay.is_active() &&
+           enzo::level::LevelPipeline::DeviceOffloadActive());
+      if (!already_cleared_on_gpu) {
+        enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(static)
 #endif
-      for (int gi = 0; gi < n_all_loc; gi++) {
-        grid *g_del = AllLocalGrids[gi];
-        if (g_del->ReturnNumberOfPhotonPackages() != 0 || !g_del->ReturnPhotonPackages().empty() ||
-            !g_del->ReturnFinishedPhotonPackages().empty()) {
-          del_exc.run([&]() { return g_del->DeletePhotonPackages(); });
-          g_del->SetNumberOfPhotonPackages(0);
+        for (int gi = 0; gi < n_all_loc; gi++) {
+          grid *g_del = AllLocalGrids[gi];
+          if (g_del->ReturnNumberOfPhotonPackages() != 0 ||
+              !g_del->ReturnPhotonPackages().empty() ||
+              !g_del->ReturnFinishedPhotonPackages().empty()) {
+            del_exc.run([&]() { return g_del->DeletePhotonPackages(); });
+            g_del->SetNumberOfPhotonPackages(0);
+          }
         }
-      }
-      if (del_exc.check_or_rethrow() == FAIL) {
-        ENZO_FAIL("Error in DeletePhotonPackages.\n");
+        if (del_exc.check_or_rethrow() == FAIL) {
+          ENZO_FAIL("Error in DeletePhotonPackages.\n");
+        }
       }
     } else {
       enzo_omp::ParallelExceptionGuard move_exc;
