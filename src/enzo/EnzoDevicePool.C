@@ -1806,6 +1806,9 @@ std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
 std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,
                                            long long env_low_water_mb) noexcept {
   const std::size_t low = compute_evict_low_water_bytes(total_bytes, env_low_water_mb);
+  if (env_low_water_mb >= 0) {
+    return std::min(total_bytes, low * 2u);
+  }
   const std::size_t forty_pct = (total_bytes * 2u) / 5u;
   return std::max(low + (low / 2u), std::min(total_bytes, forty_pct));
 }
@@ -2904,6 +2907,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     enzo::graph::sync_active_backend_if_dirty();
 #endif
     evict_registered_vram_caches();
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);

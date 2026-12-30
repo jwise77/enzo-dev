@@ -200,9 +200,10 @@ void *ensure_flux_arena_device_slab(std::size_t slot, std::size_t need_bytes) {
       return nullptr;
     }
     lock.lock();
-    a.dev_slab = dptr;
-    a.dev_slab_cap = alloc_bytes;
-    a.dev_slab_id = cur_dev;
+    LevelFluxArena &a_rebound = pool.arenas[slot];
+    a_rebound.dev_slab = dptr;
+    a_rebound.dev_slab_cap = alloc_bytes;
+    a_rebound.dev_slab_id = cur_dev;
     const std::uintptr_t lo = reinterpret_cast<std::uintptr_t>(dptr);
     g_flux_arena_ranges[slot].lo.store(lo, std::memory_order_relaxed);
     g_flux_arena_ranges[slot].hi.store(lo + alloc_bytes, std::memory_order_release);
@@ -210,6 +211,7 @@ void *ensure_flux_arena_device_slab(std::size_t slot, std::size_t need_bytes) {
     if (slot + 1u > cur_cnt) {
       g_flux_arena_range_count.store(slot + 1u, std::memory_order_release);
     }
+    return dptr;
   }
   return a.dev_slab;
 }

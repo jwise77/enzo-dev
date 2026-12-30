@@ -929,6 +929,7 @@ static PersistentMGLevelCache g_mg_level_cache[MAX_DEPTH_OF_HIERARCHY];
 static enzo::device_pool::MappedDeviceErrorFlag g_mg_unconv_flag;
 static bool g_mg_uncached_unconv_pending = false;
 static bool g_mg_cache_hooks_registered = false;
+static bool g_mg_persistent_in_use = false;
 
 void flush_persistent_mg_error_slot(PersistentMGLevelCache &c) {
   if (!c.valid || c.calls_since_unconv_check <= 0) {
@@ -971,6 +972,9 @@ void flush_all_persistent_mg_errors() {
 }
 
 void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
+  if (g_mg_persistent_in_use) {
+    return;
+  }
   const int start_l = std::max(0, min_level);
   for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     PersistentMGLevelCache &c = g_mg_level_cache[l];
@@ -994,7 +998,13 @@ void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
 }
 
 void evict_persistent_mg_vram_cache() noexcept {
+  if (g_mg_persistent_in_use) {
+    return;
+  }
   evict_persistent_mg_vram_cache_from_level(0);
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   g_mg_unconv_flag.release();
 }
 
@@ -1292,6 +1302,7 @@ int MultigridSolverPersistentDevice(
   if (nt <= 0) {
     return FAIL;
   }
+  enzo::device_pool::ScopedCacheSlotPin mg_persistent_pin(g_mg_persistent_in_use);
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
   constexpr int kLightTPB = kPersistentMGLightTPB;

@@ -2046,8 +2046,8 @@ struct MorayTransportPhaseAccess {
       // or local/replica grids only on CPU.
       std::atomic<int> ctx_err(0);
       if (need_all_geom) {
-        const int tail_n = total_grids - stable_end;
 #ifdef _OPENMP
+        const int tail_n = total_grids - stable_end;
 #pragma omp parallel for if (rt_max_t > 1 && tail_n >= 32) schedule(static)
 #endif
         for (int fid = stable_end; fid < total_grids; fid++) {
