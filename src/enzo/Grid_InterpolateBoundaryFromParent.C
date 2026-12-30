@@ -4754,7 +4754,11 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
       }
     }
 
-    gpu_ipc_xfer.send(send_slab, level, xfer_grp);
+    bool defer_ipc_flush = false;
+#if defined(ENZO_GPU_GRAPHS)
+    defer_ipc_flush = (!local_grids.empty() && enzo::graph::async_pipeline_enabled());
+#endif
+    gpu_ipc_xfer.send(send_slab, level, xfer_grp, defer_ipc_flush);
   }
 
   // Step 3: Overlap rank-local GPU prolongation while IPC/MPI transfers are in flight.

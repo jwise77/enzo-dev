@@ -98,6 +98,11 @@ void LevelPotentialExchangePlan::clear() {
   recv_ov_buf_off.clear();
   max_recv_shell = 0;
   total_recv_elems = 0;
+  cached_patch_ov.clear();
+  cached_patch_ov_gen = 0u;
+  cached_patch_ov_nloc = -1;
+  cached_patch_ov_first = nullptr;
+  cached_patch_ov_last = nullptr;
 }
 
 /*

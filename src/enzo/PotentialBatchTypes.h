@@ -104,6 +104,11 @@ struct LevelPotentialExchangePlan {
   std::vector<std::size_t> recv_ov_buf_off;
   int max_recv_shell = 0;
   std::size_t total_recv_elems = 0;
+  std::vector<std::uint8_t> cached_patch_ov;
+  std::uint64_t cached_patch_ov_gen = 0u;
+  int cached_patch_ov_nloc = -1;
+  const grid *cached_patch_ov_first = nullptr;
+  const grid *cached_patch_ov_last = nullptr;
   DeviceCache *dev_cache = nullptr;
 
   LevelPotentialExchangePlan() = default;

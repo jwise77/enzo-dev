@@ -897,8 +897,13 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
         });
   }
 
-  // 3) Dispatch direct NVLink GPU IPC sends (or D2H + MPI fallback for inter-node peers).
-  gpu_ipc_xfer.send(send_slab, 0, enzo::target::FieldGroupIndex::kBaryons);
+  // 3) Dispatch direct NVLink GPU IPC sends (or D2H + MPI fallback for inter-node peers),
+  // overlapping NVLink D2D flush with rank-local CopyZonesFromOldGridsBatchDevice.
+  bool defer_ipc_flush = false;
+#if defined(ENZO_GPU_GRAPHS)
+  defer_ipc_flush = (local_count > 0 && local_pairs != NULL && enzo::graph::async_pipeline_enabled());
+#endif
+  gpu_ipc_xfer.send(send_slab, 0, enzo::target::FieldGroupIndex::kBaryons, defer_ipc_flush);
 
   // 4) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
   if (local_count > 0 && local_pairs != NULL) {

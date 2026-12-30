@@ -48,12 +48,25 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 
 namespace {
 int g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+
+struct CoarseGridArrayEntry {
+  std::vector<HierarchyEntry *> arr;
+  LevelHierarchyEntry *head = nullptr;
+  std::uint64_t sib_epoch = 0u;
+  std::uint64_t head_inst = 0u;
+};
+CoarseGridArrayEntry g_coarse_grid_cache[MAX_DEPTH_OF_HIERARCHY];
 }  // namespace
 
 void MarkSubgridMarkerDirtyFromLevel(int level) noexcept {
   const int l = (level < 0) ? 0 : level;
   if (l < g_subgrid_marker_dirty_level) {
     g_subgrid_marker_dirty_level = l;
+  }
+  for (int cl = l; cl < MAX_DEPTH_OF_HIERARCHY; ++cl) {
+    g_coarse_grid_cache[cl].head = nullptr;
+    g_coarse_grid_cache[cl].sib_epoch = 0u;
+    g_coarse_grid_cache[cl].head_inst = 0u;
   }
   enzo_rt::InvalidateSubgridMarkerDeviceCacheFromLevel(l);
 }
@@ -130,14 +143,18 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 
   StartLevel = enzo::max(level, 0);
   bool coarse_grids_loaded = (StartLevel == 0);
+  bool owned_grid_arr[MAX_DEPTH_OF_HIERARCHY];
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     Grids[i] = NULL;
     UpdateMask[i] = NULL;
-    if (i >= StartLevel && LevelArray[i] != NULL)
+    owned_grid_arr[i] = false;
+    if (i >= StartLevel && LevelArray[i] != NULL) {
       NumberOfGrids[i] = GenerateGridArray(LevelArray, i, &Grids[i]);
-    else
+      owned_grid_arr[i] = (Grids[i] != NULL);
+    } else {
       NumberOfGrids[i] = 0;
+    }
   }
 
   // Initialize SubgridMarker only on root grid
@@ -360,8 +377,28 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
       } else {
         if (!coarse_grids_loaded) {
           for (int cl = 0; cl < StartLevel; ++cl) {
-            if (LevelArray[cl] != NULL) {
-              NumberOfGrids[cl] = GenerateGridArray(LevelArray, cl, &Grids[cl]);
+            LevelHierarchyEntry *const head = LevelArray[cl];
+            if (head == NULL) {
+              continue;
+            }
+            const std::uint64_t ep = GetLevelSiblingEpoch(cl);
+            const std::uint64_t h_inst =
+                (head->GridData != NULL) ? head->GridData->GetGridInstanceID() : 0u;
+            CoarseGridArrayEntry &ce = g_coarse_grid_cache[cl];
+            if (ep == 0u || ce.sib_epoch != ep || ce.head != head || ce.head_inst != h_inst ||
+                ce.arr.empty()) {
+              ce.arr.clear();
+              for (LevelHierarchyEntry *tmp = head; tmp != NULL; tmp = tmp->NextGridThisLevel) {
+                ce.arr.push_back(tmp->GridHierarchyEntry);
+              }
+              ce.head = head;
+              ce.sib_epoch = ep;
+              ce.head_inst = h_inst;
+            }
+            if (!ce.arr.empty()) {
+              Grids[cl] = ce.arr.data();
+              NumberOfGrids[cl] = static_cast<int>(ce.arr.size());
+              owned_grid_arr[cl] = false;
             }
           }
           coarse_grids_loaded = true;
@@ -512,7 +549,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   // Step 4: Free temporary arrays and invalidate device SubgridMarker cache.
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
-    if (Grids[i] != NULL)
+    if (Grids[i] != NULL && owned_grid_arr[i])
       delete[] Grids[i];
     if (UpdateMask[i] != NULL)
       delete[] UpdateMask[i];
