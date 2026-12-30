@@ -2019,6 +2019,28 @@ struct DevicePhotonQueue {
 
   static void copy_soa_to_view(const PhotonSoAView &dst, const PhotonPackageSoA &src,
                                std::size_t offset, std::size_t count) noexcept {
+#if defined(_OPENMP) && !defined(ENZO_GPU_GRAPH_DEVICE)
+    if (count >= 16384u) {
+      struct SoaSpan {
+        void *dst;
+        const void *src;
+        std::size_t bytes;
+      };
+      const SoaSpan spans[] = {
+#define ENZO_MORAY_COPY_SPAN(Type, Name) \
+  {static_cast<void *>(dst.Name), static_cast<const void *>(src.Name + offset), \
+   count * sizeof(Type)},
+          ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_COPY_SPAN)
+#undef ENZO_MORAY_COPY_SPAN
+      };
+      constexpr int kNumSpans = static_cast<int>(sizeof(spans) / sizeof(spans[0]));
+#pragma omp parallel for schedule(static)
+      for (int i = 0; i < kNumSpans; ++i) {
+        std::memcpy(spans[i].dst, spans[i].src, spans[i].bytes);
+      }
+      return;
+    }
+#endif
 #define ENZO_MORAY_COPY_H2S(Type, Name) \
   std::memcpy(dst.Name, src.Name + offset, count * sizeof(Type));
     ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_COPY_H2S)
