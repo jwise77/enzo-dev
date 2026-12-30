@@ -981,17 +981,40 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
                                                           : enzo::target::FieldGroupIndex::kBaryons;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  // Fast persistent VRAM epoch cache for single-rank synchronous GPU sibling exchanges:
+  // Fast persistent VRAM epoch cache for single-rank or single-owner consolidated GPU levels:
   // skips SiblingHaloSessionImpl allocation, periodic overlap enumeration, and StagingPack H2D.
   const int nranks_fast = std::max(1, NumberOfProcessors);
   const int ngrids_fast = std::max(0, EndGrid - StartGrid);
+  int single_owner_sib = -1;
+  if (nranks_fast > 1 && StartGrid == 0 && ngrids_fast > 0 && ngrids_fast <= 64 &&
+      Grids[0] != nullptr && Grids[0]->GridData != nullptr) {
+    const int cand = Grids[0]->GridData->ReturnProcessorNumber();
+    if (cand >= 0 && cand < nranks_fast) {
+      bool all_same = true;
+      for (int g1 = 1; g1 < ngrids_fast; ++g1) {
+        if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr ||
+            Grids[g1]->GridData->ReturnProcessorNumber() != cand) {
+          all_same = false;
+          break;
+        }
+      }
+      if (all_same) {
+        single_owner_sib = cand;
+      }
+    }
+  }
+  if (single_owner_sib >= 0 && MyProcessorNumber != single_owner_sib) {
+    return SUCCESS;
+  }
   int sib_cache_slot = -1;
   std::uint64_t sib_sig_cur = 0;
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t cur_sib_epoch =
       (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level) : 0u;
   const bool can_use_sib_cache =
-      (on_dev_fast && StartGrid == 0 && nranks_fast == 1 && !async_local_d2d && ngrids_fast > 0);
+      (on_dev_fast && StartGrid == 0 &&
+       (nranks_fast == 1 || single_owner_sib == MyProcessorNumber) && !async_local_d2d &&
+       ngrids_fast > 0);
   if (can_use_sib_cache) {
     ensure_sib_halo_evictor_registered();
     const int dev = enzo::target::target_device();
@@ -1268,7 +1291,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     }
 
 #ifdef USE_MPI
-    if (nranks > 1) {
+    if (nranks > 1 && single_owner_sib < 0) {
       constexpr int kCoalescedHaloTag = enzo::mpi::Tag::kCoalescedHalo;
       const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
 

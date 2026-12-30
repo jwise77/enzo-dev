@@ -6,6 +6,10 @@
 
 #include "preincludes.h"
 
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -1025,11 +1029,11 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
         continue;
       }
       ++ng;
-      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      const bool owned_here = (g->ReturnProcessorNumber() == MyProcessorNumber);
+      if (!owned_here) {
         rank_local = false;
-        continue;
       }
-      if (g->ReturnNumberOfParticles() > 0) {
+      if (owned_here && g->ReturnNumberOfParticles() > 0) {
         any_particles = true;
       }
       const int rank = g->GetGridRank();
@@ -1044,7 +1048,7 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
       active_cells += act;
       total_cells += tot;
       max_nfields = std::max(max_nfields, g->ReturnNumberOfBaryonFields());
-      if (g->GetDeviceBaryonSlab() == nullptr) {
+      if (owned_here && g->GetDeviceBaryonSlab() == nullptr) {
         all_device_valid = false;
       }
     }
@@ -1066,9 +1070,10 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
       lblk |= kHfBlockBackend;
     }
     // Full-physics Tier A SharedHfGraph clears SelfGravity, Cooling, Particles, Stars,
-    // RT (via pre-step bailout), and SBC_Parent/Sib on single-rank fine levels (L_min..L_max)
-    // whenever grids <= fp_max_grids and AdaptiveHostFreeController's hardware SM/VRAM gates pass
-    // (enabled by default; override via ENZO_HOST_FREE_FULL_PHYSICS=0 / _MIN_LEVEL / _MAX_GRIDS).
+    // RT (via pre-step bailout), and SBC_Parent/Sib on fine levels (L_min..L_max)
+    // whenever grids <= fp_max_grids and AdaptiveHostFreeController's hardware SM/VRAM gates pass.
+    // On multi-rank MPI runs, live single-owner consolidation (all grids + parents on 1 rank) is
+    // verified dynamically at burst entry and synchronized via one compact MPI_Bcast.
     const bool fp_opt_in = (parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS", 1) != 0);
     const int fp_min_level = std::max(1, parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS_MIN_LEVEL", 1));
     const int fp_max_grids =
@@ -1076,9 +1081,12 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
                                                             kHfLeafMaxGrids)));
     const std::size_t max_fp_cells =
         st.cfg.launch_bound_cells_per_sm * static_cast<std::size_t>(num_sms);
+    const bool allow_multirank_fp =
+        (NumberOfProcessors <= 1 && rank_local) ||
+        (NumberOfProcessors > 1 && parse_env_int("ENZO_HOST_FREE_MULTIRANK_SINGLE_OWNER", 1) != 0);
     const bool fp_lvl_ok =
         (fp_opt_in && l >= fp_min_level && l <= l_max && ng > 0 && ng <= fp_max_grids &&
-         active_cells < max_fp_cells && st.cfg.mode != 0 && NumberOfProcessors <= 1 && rank_local &&
+         active_cells < max_fp_cells && st.cfg.mode != 0 && allow_multirank_fp &&
          all_device_valid && be != nullptr && be->supports_conditional_nodes() &&
          !enzo::target::unified_memory_compiled() && (g_block & kHfBlockNonPpmHydro) == 0u &&
          (g_block & kHfBlockBackend) == 0u && MetaData->TopGridRank == 3 &&
@@ -1112,7 +1120,7 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
 
     LevelTelemetry lt{};
     lt.level = l;
-    lt.rank_local = rank_local;
+    lt.rank_local = (rank_local || fp_lvl_ok);
     lt.physics_eligible = (lblk == kHfBlockNone);
     lt.total_active_cells = active_cells;
     lt.est_vram_bytes = est_vram;
@@ -1146,6 +1154,17 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
       elig_mask |= (std::uint64_t(1) << static_cast<unsigned>(l));
     }
   }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    std::uint64_t global_elig_mask = elig_mask;
+    MPI_Allreduce(&elig_mask, &global_elig_mask, 1, MPI_UINT64_T, MPI_BAND, MPI_COMM_WORLD);
+    elig_mask = global_elig_mask;
+    for (int l = 0; l < kMaxGraphHierarchyDepth; ++l) {
+      st.full_physics_level_eligible[l] =
+          (l < 64) && ((elig_mask & (std::uint64_t(1) << static_cast<unsigned>(l))) != 0u);
+    }
+  }
+#endif
   g_hf_eligible_mask.store(elig_mask, std::memory_order_release);
   ++st.summary.eval_count;
 #endif
@@ -3670,36 +3689,84 @@ SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
   return raw;
 }
 
-}  // namespace
-#endif  // ENZO_GPU_GRAPHS
-
-HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
-    [[maybe_unused]] TopGridData *MetaData, [[maybe_unused]] LevelHierarchyEntry *LevelArray[],
-    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] const std::vector<int> &hydro_order,
-    [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int NumberOfSubgrids[],
-    [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
-    [[maybe_unused]] SiblingGridList SiblingList[], [[maybe_unused]] int level,
-    [[maybe_unused]] Real dtLevelAbove, [[maybe_unused]] ExternalBoundary *Exterior,
-    [[maybe_unused]] Real *dtThisLevelSoFar, [[maybe_unused]] Real *dtThisLevel,
-    [[maybe_unused]] int &cycle_io, [[maybe_unused]] int &output_now_io,
-    [[maybe_unused]] bool post_rt_step) {
-#if !defined(ENZO_GPU_GRAPHS)
-  return HfLeafBurstOutcome::kNotEligible;
-#else
-  if (!graphs_enabled() || MetaData == nullptr || LevelArray == nullptr || Grids == nullptr ||
-      NumberOfGrids <= 0 || NumberOfGrids > kHfLeafMaxGrids || level <= 0 ||
-      level >= kMaxGraphHierarchyDepth || dtLevelAbove <= Real(0.0) ||
-      (!post_rt_step && *dtThisLevelSoFar >= dtLevelAbove) ||
-      (post_rt_step &&
-       (*dtThisLevel <= Real(0.0) ||
-        level > parse_env_int("ENZO_HOST_FREE_POST_RT_MAX_LEVEL", 6))) ||
-      NumberOfProcessors > 1 || LoadBalancing != 0 ||
-      OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
-      StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
-      MetaData->FirstTimestepAfterRestart != FALSE) {
-    return HfLeafBurstOutcome::kNotEligible;
+// Returns the unique owning MPI rank if every grid on `level` AND every parent grid on `level-1`
+// resides on that same rank; otherwise returns -1 (zero MPI communication).
+int find_single_owner_for_level(HierarchyEntry *Grids[], int NumberOfGrids) noexcept {
+  if (Grids == nullptr || NumberOfGrids <= 0 || Grids[0] == nullptr ||
+      Grids[0]->GridData == nullptr || Grids[0]->ParentGrid == nullptr ||
+      Grids[0]->ParentGrid->GridData == nullptr) {
+    return -1;
   }
+  const int owner = Grids[0]->GridData->ReturnProcessorNumber();
+  if (owner < 0 || owner >= NumberOfProcessors) {
+    return -1;
+  }
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr ||
+        Grids[g1]->ParentGrid == nullptr || Grids[g1]->ParentGrid->GridData == nullptr) {
+      return -1;
+    }
+    if (Grids[g1]->GridData->ReturnProcessorNumber() != owner ||
+        Grids[g1]->ParentGrid->GridData->ReturnProcessorNumber() != owner) {
+      return -1;
+    }
+  }
+  return owner;
+}
 
+// Returns the unique owning MPI rank if every grid across `[level .. l_max]` AND every parent of
+// `level` on `level-1` resides on that same rank; otherwise returns -1 (zero MPI communication).
+int find_single_owner_for_subtree(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grids[],
+                                  int NumberOfGrids, int level, int l_max) noexcept {
+  const int owner = find_single_owner_for_level(Grids, NumberOfGrids);
+  if (owner < 0) {
+    return -1;
+  }
+  for (int l = level + 1; l <= l_max; ++l) {
+    int count_l = 0;
+    for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+      if (tmp->GridData == nullptr || tmp->GridData->ReturnProcessorNumber() != owner) {
+        return -1;
+      }
+      ++count_l;
+    }
+    if (count_l == 0) {
+      return -1;
+    }
+  }
+  return owner;
+}
+
+struct HfLeafSyncMsg {
+  int outcome = static_cast<int>(HfLeafBurstOutcome::kNotEligible);
+  int k_done = 0;
+  int star_mid_step = 0;
+  int steps_since_rebuild = 0;
+  int level_cycle_count = 0;
+  Coord t_start = Coord(0.0);
+  Coord t_cur = Coord(0.0);
+  Coord old_time = Coord(0.0);
+  Coord dt_so_far = Coord(0.0);
+  Coord next_dt_so_far = Coord(0.0);
+  Real dt_last_completed = Real(0.0);
+  Real dt_cur = Real(0.0);
+};
+
+struct HfWCycleSyncMsg {
+  int outcome = static_cast<int>(HfLeafBurstOutcome::kNotEligible);
+  int l_max = 0;
+  int rebuild_lvl = -1;
+  Coord t_start = Coord(0.0);
+  HfWCycleState out_w{};
+};
+
+HfLeafBurstOutcome try_evolve_level_full_physics_host_free_impl(
+    TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grids[],
+    const std::vector<int> &hydro_order, int NumberOfGrids, int NumberOfSubgrids[],
+    fluxes **SubgridFluxesEstimate[], SiblingGridList SiblingList[], int level, Real dtLevelAbove,
+    ExternalBoundary *Exterior, Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io,
+    int &output_now_io, bool post_rt_step, HfLeafSyncMsg *sync_out,
+    std::vector<int> *star_prev_cnt_out) {
   const bool is_leaf = (LevelArray[level + 1] == nullptr);
   if (!is_leaf && (NumberOfSubgrids == nullptr || SubgridFluxesEstimate == nullptr)) {
     return HfLeafBurstOutcome::kNotEligible;
@@ -4165,6 +4232,16 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       LevelZoneCycleCount[level] += static_cast<double>(tot_act_cells) * static_cast<double>(k_done);
       LevelZoneCycleCountPerProc[level] +=
           static_cast<double>(tot_act_cells) * static_cast<double>(k_done);
+      if (sync_out != nullptr) {
+        sync_out->k_done = k_done;
+        sync_out->steps_since_rebuild = out.steps_since_rebuild;
+        sync_out->level_cycle_count = out.level_cycle_count;
+        sync_out->t_start = t_start;
+        sync_out->t_cur = out.t_cur;
+        sync_out->old_time = out.old_time;
+        sync_out->dt_so_far = out.dt_so_far;
+        sync_out->dt_last_completed = out.dt_last_completed;
+      }
     }
 
     if ((out.bailout_mask & kBailoutNumeric) != 0u) {
@@ -4301,6 +4378,28 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     if (ComovingCoordinates && EOSType == 0 && out.comov_done_in_step == 0) {
       enzo::level::LevelPipeline::ApplyLevelComovingExpansion(Grids, NumberOfGrids);
     }
+    if (is_leaf && sync_out != nullptr) {
+      // Accumulate GPU exterior subfluxes before collective StarParticleFinalize + SBC in wrapper.
+      if (ep.flux_add_tiles > 0 && ep.d_flux_add_descs != nullptr) {
+        const KernelArg afa[] = {
+            KernelArg::from(ep.d_flux_add_descs),
+            KernelArg::from(ep.d_flux_add_toffs),
+            KernelArg::from(ep.n_flux_add),
+            KernelArg::from(ep.flux_add_tiles),
+        };
+        be->launch_kernel(st.leaf_kt.flux_add,
+                          Dim3{static_cast<std::uint32_t>(ep.flux_add_tiles), 1u, 1u},
+                          Dim3{256u, 1u, 1u}, 0u, afa, 4u);
+      }
+      sync_out->star_mid_step = 1;
+      sync_out->t_cur = out.t_cur;
+      sync_out->dt_cur = out.dt_cur;
+      sync_out->next_dt_so_far = out.next_dt_so_far;
+      if (star_prev_cnt_out != nullptr) {
+        *star_prev_cnt_out = std::move(prev_star_cnt);
+      }
+      return HfLeafBurstOutcome::kStarMidStepHandled;
+    }
     StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, prev_star_cnt.data(),
                          output_now_io);
     SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
@@ -4355,39 +4454,14 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
 
   release_nonleaf_fluxes();
   return HfLeafBurstOutcome::kBailoutContinueHost;
-#endif
 }
 
-HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
-    [[maybe_unused]] TopGridData *MetaData, [[maybe_unused]] LevelHierarchyEntry *LevelArray[],
-    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] const std::vector<int> &hydro_order,
-    [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int level,
-    [[maybe_unused]] Real dtLevelAbove, [[maybe_unused]] Real *dtThisLevelSoFar,
-    [[maybe_unused]] Real *dtThisLevel, [[maybe_unused]] int &cycle_io) {
-#if !defined(ENZO_GPU_GRAPHS)
-  return HfLeafBurstOutcome::kNotEligible;
-#else
-  if (parse_env_int("ENZO_HOST_FREE_WCYCLE", 1) == 0 || !graphs_enabled() || MetaData == nullptr ||
-      LevelArray == nullptr || Grids == nullptr || NumberOfGrids <= 0 ||
-      NumberOfGrids > kHfLeafMaxGrids || level <= 0 || level + 1 >= kHfWCycleMaxLevels ||
-      LevelArray[level + 1] == nullptr || ProperNestingBufferZones != 0 ||
-      dtLevelAbove <= Real(0.0) || *dtThisLevelSoFar >= dtLevelAbove || NumberOfProcessors > 1 ||
-      LoadBalancing != 0 || OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
-      StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
-      MetaData->FirstTimestepAfterRestart != FALSE || STARMAKE_METHOD(MBH_PARTICLE)) {
-    return HfLeafBurstOutcome::kNotEligible;
-  }
-
+HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free_impl(
+    TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grids[],
+    const std::vector<int> &hydro_order, int NumberOfGrids, int level, int l_max, Real dtLevelAbove,
+    Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io, HfWCycleSyncMsg *sync_out) {
   std::unique_lock<std::mutex> lock(hf_mutex());
   auto &st = hf_state();
-  int l_max = level;
-  while (l_max + 1 < kHfWCycleMaxLevels && l_max + 1 < MAX_DEPTH_OF_HIERARCHY &&
-         LevelArray[l_max + 1] != nullptr) {
-    ++l_max;
-  }
-  if (l_max <= level || l_max >= kHfWCycleMaxLevels) {
-    return HfLeafBurstOutcome::kNotEligible;
-  }
   for (int l = level; l <= l_max; ++l) {
     if (!st.full_physics_level_eligible[l]) {
       return HfLeafBurstOutcome::kNotEligible;
@@ -4838,11 +4912,268 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
       }
     }
   }
+  if (sync_out != nullptr) {
+    sync_out->outcome = static_cast<int>(ret_rc);
+    sync_out->l_max = l_max;
+    sync_out->rebuild_lvl = rebuild_lvl;
+    sync_out->t_start = t_start;
+    sync_out->out_w = out_w;
+  }
   lock.unlock();
-  if (rebuild_lvl > 0) {
-    RebuildHierarchy(MetaData, LevelArray, rebuild_lvl);
+  return ret_rc;
+}
+
+}  // namespace
+#endif  // ENZO_GPU_GRAPHS
+
+HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
+    [[maybe_unused]] TopGridData *MetaData, [[maybe_unused]] LevelHierarchyEntry *LevelArray[],
+    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] const std::vector<int> &hydro_order,
+    [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int NumberOfSubgrids[],
+    [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
+    [[maybe_unused]] SiblingGridList SiblingList[], [[maybe_unused]] int level,
+    [[maybe_unused]] Real dtLevelAbove, [[maybe_unused]] ExternalBoundary *Exterior,
+    [[maybe_unused]] Real *dtThisLevelSoFar, [[maybe_unused]] Real *dtThisLevel,
+    [[maybe_unused]] int &cycle_io, [[maybe_unused]] int &output_now_io,
+    [[maybe_unused]] bool post_rt_step) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return HfLeafBurstOutcome::kNotEligible;
+#else
+  if (!graphs_enabled() || MetaData == nullptr || LevelArray == nullptr || Grids == nullptr ||
+      NumberOfGrids <= 0 || NumberOfGrids > kHfLeafMaxGrids || level <= 0 ||
+      level >= kMaxGraphHierarchyDepth || dtLevelAbove <= Real(0.0) ||
+      (!post_rt_step && *dtThisLevelSoFar >= dtLevelAbove) ||
+      (post_rt_step &&
+       (*dtThisLevel <= Real(0.0) ||
+        level > parse_env_int("ENZO_HOST_FREE_POST_RT_MAX_LEVEL", 6))) ||
+      OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
+      StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
+      MetaData->FirstTimestepAfterRestart != FALSE) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  if (NumberOfProcessors <= 1) {
+    if (LoadBalancing != 0) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+    return try_evolve_level_full_physics_host_free_impl(
+        MetaData, LevelArray, Grids, hydro_order, NumberOfGrids, NumberOfSubgrids,
+        SubgridFluxesEstimate, SiblingList, level, dtLevelAbove, Exterior, dtThisLevelSoFar,
+        dtThisLevel, cycle_io, output_now_io, post_rt_step, nullptr, nullptr);
+  }
+#ifdef USE_MPI
+  const bool is_leaf = (LevelArray[level + 1] == nullptr);
+  if (!is_leaf || post_rt_step ||
+      parse_env_int("ENZO_HOST_FREE_MULTIRANK_SINGLE_OWNER", 1) == 0) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  const int owner = find_single_owner_for_level(Grids, NumberOfGrids);
+  if (owner < 0) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  if ((StarParticleCreation || StarParticleFeedback) && G_TotalNumberOfStars > 0 &&
+      enzo::particles::RankStarTable::instance().global_summary_dirty()) {
+    enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false);
+  }
+  HfLeafSyncMsg msg{};
+  std::vector<int> prev_star_cnt;
+  if (MyProcessorNumber == owner) {
+    const HfLeafBurstOutcome rc = try_evolve_level_full_physics_host_free_impl(
+        MetaData, LevelArray, Grids, hydro_order, NumberOfGrids, NumberOfSubgrids,
+        SubgridFluxesEstimate, SiblingList, level, dtLevelAbove, Exterior, dtThisLevelSoFar,
+        dtThisLevel, cycle_io, output_now_io, post_rt_step, &msg, &prev_star_cnt);
+    msg.outcome = static_cast<int>(rc);
+  }
+  MPI_Bcast(&msg, static_cast<int>(sizeof(msg)), MPI_BYTE, owner, MPI_COMM_WORLD);
+  if (MyProcessorNumber != owner && msg.k_done > 0) {
+    const Coord dt_elapsed = msg.t_cur - msg.t_start;
+    *dtThisLevelSoFar = static_cast<Real>(msg.dt_so_far);
+    *dtThisLevel = msg.dt_last_completed;
+    TimeSinceRebuildHierarchy[level] += static_cast<Real>(dt_elapsed);
+    StepsSinceRebuildHierarchy[level] = msg.steps_since_rebuild;
+    LevelCycleCount[level] = msg.level_cycle_count;
+    LevelSubCycleCount[level] += msg.k_done;
+    MetaData->SubcycleNumber += msg.k_done;
+    MetaData->MovieTimestepCounter += msg.k_done;
+    cycle_io += msg.k_done;
+    if (G_TotalNumberOfStars > 0) {
+      LastSupernovaTime = msg.t_cur;
+    }
+    int tot_act_cells = 0;
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      grid *g = Grids[g1]->GridData;
+      g->SetOldTime(msg.old_time);
+      g->SetTime(msg.t_cur);
+      g->SetTimeStep(msg.dt_last_completed);
+      tot_act_cells += g->GetActiveSize();
+    }
+    LevelZoneCycleCount[level] +=
+        static_cast<double>(tot_act_cells) * static_cast<double>(msg.k_done);
+  }
+  if (msg.star_mid_step != 0) {
+    if (MyProcessorNumber != owner) {
+      prev_star_cnt.assign(static_cast<std::size_t>(NumberOfGrids), 0);
+      *dtThisLevel = msg.dt_cur;
+      *dtThisLevelSoFar = static_cast<Real>(msg.next_dt_so_far);
+      TimeSinceRebuildHierarchy[level] += msg.dt_cur;
+      for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+        grid *g = Grids[g1]->GridData;
+        g->SetOldTime(msg.t_cur);
+        g->SetTime(msg.t_cur);
+        g->SetTimeStep(msg.dt_cur);
+        g->SetTimeNextTimestep();
+      }
+    }
+    StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, prev_star_cnt.data(),
+                         output_now_io);
+    SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                          LevelArray[level], enzo::amr::BoundaryFieldTarget::Baryons);
+    int tot_act = 0;
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      tot_act += Grids[g1]->GridData->GetActiveSize();
+    }
+    LevelZoneCycleCount[level] += static_cast<double>(tot_act);
+    if (MyProcessorNumber == owner) {
+      LevelZoneCycleCountPerProc[level] += static_cast<double>(tot_act);
+    }
+    MetaData->SubcycleNumber++;
+    MetaData->MovieTimestepCounter++;
+    StepsSinceRebuildHierarchy[level]++;
+    LevelCycleCount[level]++;
+    LevelSubCycleCount[level]++;
+    cycle_io++;
+    if (MyProcessorNumber == owner) {
+      std::lock_guard<std::mutex> lock(hf_mutex());
+      auto &st = hf_state();
+      st.summary.subcycles_total_all++;
+      if (level < kHfSummaryMaxDepth) {
+        st.summary.subcycles_host_lvl[level]++;
+      }
+    }
+    return HfLeafBurstOutcome::kStarMidStepHandled;
+  }
+  return static_cast<HfLeafBurstOutcome>(msg.outcome);
+#else
+  return HfLeafBurstOutcome::kNotEligible;
+#endif
+#endif
+}
+
+HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
+    [[maybe_unused]] TopGridData *MetaData, [[maybe_unused]] LevelHierarchyEntry *LevelArray[],
+    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] const std::vector<int> &hydro_order,
+    [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int level,
+    [[maybe_unused]] Real dtLevelAbove, [[maybe_unused]] Real *dtThisLevelSoFar,
+    [[maybe_unused]] Real *dtThisLevel, [[maybe_unused]] int &cycle_io) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return HfLeafBurstOutcome::kNotEligible;
+#else
+  if (parse_env_int("ENZO_HOST_FREE_WCYCLE", 1) == 0 || !graphs_enabled() || MetaData == nullptr ||
+      LevelArray == nullptr || Grids == nullptr || NumberOfGrids <= 0 ||
+      NumberOfGrids > kHfLeafMaxGrids || level <= 0 || level + 1 >= kHfWCycleMaxLevels ||
+      LevelArray[level + 1] == nullptr || ProperNestingBufferZones != 0 ||
+      dtLevelAbove <= Real(0.0) || *dtThisLevelSoFar >= dtLevelAbove ||
+      OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
+      StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
+      MetaData->FirstTimestepAfterRestart != FALSE || STARMAKE_METHOD(MBH_PARTICLE)) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  int l_max = level;
+  while (l_max + 1 < kHfWCycleMaxLevels && l_max + 1 < MAX_DEPTH_OF_HIERARCHY &&
+         LevelArray[l_max + 1] != nullptr) {
+    ++l_max;
+  }
+  if (l_max <= level || l_max >= kHfWCycleMaxLevels) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+
+  HfWCycleSyncMsg msg{};
+  if (NumberOfProcessors <= 1) {
+    if (LoadBalancing != 0) {
+      return HfLeafBurstOutcome::kNotEligible;
+    }
+    const HfLeafBurstOutcome rc = try_evolve_subtree_full_physics_host_free_impl(
+        MetaData, LevelArray, Grids, hydro_order, NumberOfGrids, level, l_max, dtLevelAbove,
+        dtThisLevelSoFar, dtThisLevel, cycle_io, &msg);
+    if (msg.rebuild_lvl > 0) {
+      RebuildHierarchy(MetaData, LevelArray, msg.rebuild_lvl);
+    }
+    return rc;
+  }
+#ifdef USE_MPI
+  if (parse_env_int("ENZO_HOST_FREE_MULTIRANK_SINGLE_OWNER", 1) == 0) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  const int owner = find_single_owner_for_subtree(LevelArray, Grids, NumberOfGrids, level, l_max);
+  if (owner < 0) {
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  if ((StarParticleCreation || StarParticleFeedback) && G_TotalNumberOfStars > 0 &&
+      enzo::particles::RankStarTable::instance().global_summary_dirty()) {
+    enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false);
+  }
+  if (MyProcessorNumber == owner) {
+    const HfLeafBurstOutcome rc = try_evolve_subtree_full_physics_host_free_impl(
+        MetaData, LevelArray, Grids, hydro_order, NumberOfGrids, level, l_max, dtLevelAbove,
+        dtThisLevelSoFar, dtThisLevel, cycle_io, &msg);
+    msg.outcome = static_cast<int>(rc);
+  }
+  MPI_Bcast(&msg, static_cast<int>(sizeof(msg)), MPI_BYTE, owner, MPI_COMM_WORLD);
+  const auto ret_rc = static_cast<HfLeafBurstOutcome>(msg.outcome);
+  if (MyProcessorNumber != owner &&
+      (ret_rc == HfLeafBurstOutcome::kCompleted ||
+       ret_rc == HfLeafBurstOutcome::kWCycleSubtreeStepDone)) {
+    const HfWCycleState &out_w = msg.out_w;
+    for (int l = level; l <= msg.l_max; ++l) {
+      const int k_l = out_w.subcycles_done[l];
+      if (k_l <= 0) {
+        continue;
+      }
+      const Coord dt_el = out_w.t_cur[l] - msg.t_start;
+      TimeSinceRebuildHierarchy[l] += static_cast<Real>(dt_el);
+      StepsSinceRebuildHierarchy[l] = out_w.steps_since_rebuild[l];
+      LevelCycleCount[l] = out_w.level_cycle_count[l];
+      if (l == level) {
+        LevelSubCycleCount[l] += k_l;
+      } else if (MetaData->StaticHierarchy == 0) {
+        LevelSubCycleCount[l] = 0;
+      } else {
+        LevelSubCycleCount[l] += k_l;
+      }
+      int tot_act = 0;
+      for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+        grid *g = tmp->GridData;
+        if (g == nullptr) {
+          continue;
+        }
+        g->SetOldTime(out_w.old_time[l]);
+        g->SetTime(out_w.t_cur[l]);
+        g->SetTimeStep(out_w.dt_last[l]);
+#ifdef TRANSFER
+        if (l < msg.l_max) {
+          g->MarkRTFieldsDirty();
+          g->MarkKdissH2IDirty();
+        }
+#endif
+        tot_act += g->GetActiveSize();
+      }
+      LevelZoneCycleCount[l] += static_cast<double>(tot_act) * static_cast<double>(k_l);
+    }
+    *dtThisLevelSoFar = static_cast<Real>(out_w.dt_so_far[level]);
+    *dtThisLevel = out_w.dt_last[level];
+    cycle_io += out_w.top_steps_done;
+    MetaData->SubcycleNumber += out_w.subcycles_done[msg.l_max];
+    MetaData->MovieTimestepCounter += out_w.subcycles_done[msg.l_max];
+    if (G_TotalNumberOfStars > 0) {
+      LastSupernovaTime = out_w.t_cur[level];
+    }
+  }
+  if (msg.rebuild_lvl > 0) {
+    RebuildHierarchy(MetaData, LevelArray, msg.rebuild_lvl);
   }
   return ret_rc;
+#else
+  return HfLeafBurstOutcome::kNotEligible;
+#endif
 #endif
 }
 

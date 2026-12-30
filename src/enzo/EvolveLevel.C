@@ -1158,11 +1158,11 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* If cosmology, then compute grav. potential for output if needed. */
 
       /* For each grid, delete the GravitatingMassFieldParticles (overlapped with clean_red).
-         On large-VRAM single-rank GPU runs (outside output steps), retain GMFP device slabs
-         across substeps in the same RebuildHierarchy epoch so DepositRankParticlesToLevel and
+         On large-VRAM GPU runs (outside output steps), retain GMFP device slabs across
+         substeps in the same RebuildHierarchy epoch so DepositRankParticlesToLevel and
          PrepareGMF2aLevelDevice avoid per-substep slab churn and hit persistent VRAM caches. */
       bool retain_gmfp_gpu = false;
-      if (enzo::target::gpu_active() && NumberOfProcessors == 1 && !OutputNow) {
+      if (enzo::target::gpu_active() && !OutputNow) {
         std::size_t vfree = 0, vtot = 0;
         if (enzo::device_pool::query_vram_info_cached(0, &vfree, &vtot) &&
             vtot >= (std::size_t(24) << 30) && vfree >= (std::size_t(8) << 30)) {

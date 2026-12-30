@@ -794,10 +794,52 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   bool any_local_standalone = false;
   const int n_targets = EndGrid - StartGrid;
 
+  int single_owner = -1;
+  if (NumberOfProcessors > 1 && n_targets > 0 && n_targets <= 64 &&
+      Grids[StartGrid] != nullptr && Grids[StartGrid]->GridData != nullptr) {
+    const int cand = Grids[StartGrid]->GridData->ReturnProcessorNumber();
+    if (cand >= 0 && cand < NumberOfProcessors) {
+      bool all_same = true;
+      std::vector<HierarchyEntry *> stk;
+      for (int g1 = StartGrid; g1 < EndGrid && all_same; ++g1) {
+        HierarchyEntry *he = Grids[g1];
+        if (he == nullptr || he->GridData == nullptr ||
+            he->GridData->ReturnProcessorNumber() != cand) {
+          all_same = false;
+          break;
+        }
+        for (HierarchyEntry *ch = he->NextGridNextLevel; ch != nullptr;
+             ch = ch->NextGridThisLevel) {
+          stk.push_back(ch);
+        }
+        while (!stk.empty()) {
+          HierarchyEntry *cur = stk.back();
+          stk.pop_back();
+          if (cur == nullptr || cur->GridData == nullptr ||
+              cur->GridData->ReturnProcessorNumber() != cand) {
+            all_same = false;
+            break;
+          }
+          for (HierarchyEntry *ch = cur->NextGridNextLevel; ch != nullptr;
+               ch = ch->NextGridThisLevel) {
+            stk.push_back(ch);
+          }
+        }
+      }
+      if (all_same) {
+        single_owner = cand;
+      }
+    }
+  }
+  if (single_owner >= 0 && MyProcessorNumber != single_owner) {
+    return true;
+  }
+
   auto &store_fast = RankParticleStore::instance();
   const bool use_gpu_fast = enzo::target::gpu_active();
   const bool can_cache =
-      (NumberOfProcessors == 1 && use_gpu_fast && store_fast.is_initialized() && n_targets > 0);
+      ((NumberOfProcessors == 1 || single_owner == MyProcessorNumber) && use_gpu_fast &&
+       store_fast.is_initialized() && n_targets > 0);
   const int cache_dev = use_gpu_fast ? enzo::target::target_device() : -1;
   const std::uint64_t cur_hier_epoch = GetHierarchySiblingEpoch();
   const std::uint64_t cur_layout_epoch = store_fast.grid_topology_epoch();
@@ -3522,8 +3564,7 @@ bool get_cached_dep_part_level([[maybe_unused]] int level, [[maybe_unused]] int 
 
   // Lightweight live refresh when `level` itself did NOT rebuild (GMFP slabs & zeroing
   // descriptors are intact), and only a finer child level (> level) rebuilt.
-  if (stale_slot >= 0 && grids != nullptr && NumberOfProcessors == 1 &&
-      EnabledActiveParticlesCount == 0) {
+  if (stale_slot >= 0 && grids != nullptr && EnabledActiveParticlesCount == 0) {
     auto &c = enzo::particles::g_dep_part_cache[stale_slot];
     if (check_gmfp(c)) {
       const int g_first = enzo::particles::RankParticleKernelsAccess::level_first_grid(store, level);
