@@ -58,6 +58,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Clock_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HostFreePhysicsMath.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/CosmologyDevice.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
@@ -77,6 +78,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HostFreePhysicsMath.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"

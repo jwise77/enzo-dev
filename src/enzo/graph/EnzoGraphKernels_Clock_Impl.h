@@ -22,6 +22,7 @@
 #include "EnzoTraits.h"
 #include "graph/DeviceSubtreeState.h"
 #include "graph/EnzoGraphKernelCompat.h"
+#include "graph/HostFreePhysicsMath.h"
 
 namespace enzo::graph::clock_detail {
 
@@ -176,18 +177,13 @@ ENZO_GRAPH_GLOBAL void enzo_graph_clock_update_level(
   }
 
   d_state->dt_min_scratch[level] = dt_min;
-  Coord dt_actual = static_cast<Coord>(dt_min);
   const Coord dt_so_far = d_state->dt_so_far[level];
   const Coord dt_parent = d_state->dt_parent[level];
 
   // Exact SetLevelTimeStep.C 1.05x snapping rule (avoids tiny trailing subcycles).
   Coord dt_so_far_next = dt_so_far;
-  if (dt_so_far + dt_actual * Coord(1.05) >= dt_parent) {
-    dt_actual = dt_parent - dt_so_far;
-    dt_so_far_next = dt_parent;
-  } else {
-    dt_so_far_next = dt_so_far + dt_actual;
-  }
+  const Coord dt_actual = enzo::graph::hf_math::compute_snapped_timestep(
+      static_cast<Coord>(dt_min), dt_so_far, dt_parent, dt_so_far_next);
 
   if (!(dt_actual > Coord(0.0))) {
     enzo::graph::clock_detail::clock_mark_numeric_bailout(*d_state, level);
@@ -329,9 +325,11 @@ ENZO_GRAPH_GLOBAL void enzo_graph_comoving_expand_level(
   if (!(a_h > Coord(0.0)) || dadt_h == Coord(0.0)) {
     return;
   }
-  const Real coef_full = static_cast<Real>(dt_l * dadt_h / a_h);
-  const Real vfac = (Real(1.0) - Real(0.5) * coef_full) / (Real(1.0) + Real(0.5) * coef_full);
-  const Real efac = (Real(1.0) - coef_full) / (Real(1.0) + coef_full);
+  const auto pade =
+      enzo::graph::hf_math::compute_comoving_pade_factors(a_h, dadt_h, static_cast<Real>(dt_l));
+  const Real coef_full = pade.c_coef;
+  const Real vfac = pade.vfac;
+  const Real efac = pade.efac;
 
   const enzo::graph::LevelGridDeviceDesc gd = d_grids[g];
   Real *bslab = gd.baryon_slab;

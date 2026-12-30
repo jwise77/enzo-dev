@@ -25,6 +25,7 @@
 #include "graph/DeviceSubtreeState.h"
 #include "graph/EnzoGraphKernelCompat.h"
 #include "graph/HfLevelCacheSnapshots.h"
+#include "graph/HostFreePhysicsMath.h"
 #include "graph/MgDeviceKernels.h"
 #include "ppm/PpmStageHelpers.h"
 
@@ -321,8 +322,8 @@ ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cond_handle), active);
 }
 
-ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond_ind(
-    const enzo::ppm::PpmGraphLiveBind *d_bind, unsigned long long cond_handle) {
+ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond_ind(const enzo::ppm::PpmGraphLiveBind *d_bind,
+                                                       unsigned long long cond_handle) {
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }
@@ -482,12 +483,8 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     enzo::Coord next_so_far = st->dt_so_far;
     if (ok) {
       // Exact SetLevelTimeStep 1.05x snap to parent window.
-      const enzo::Coord dt_c = static_cast<enzo::Coord>(dt);
-      next_so_far = st->dt_so_far + dt_c;
-      if (st->dt_so_far + dt_c * enzo::Coord(1.05) >= st->dt_parent) {
-        dt = static_cast<enzo::Real>(st->dt_parent - st->dt_so_far);
-        next_so_far = st->dt_parent;
-      }
+      dt = static_cast<enzo::Real>(enzo::graph::hf_math::compute_snapped_timestep(
+          static_cast<enzo::Coord>(dt), st->dt_so_far, st->dt_parent, next_so_far));
       if (!(dt > enzo::Real(0.0))) {
         stop_all(enzo::graph::kBailoutDone);
         ok = false;
@@ -568,17 +565,12 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
       }
 
       // 6. Patch KDK particle advance scalars (centered at t + 0.5 * dt).
-      st->part_half_dt = enzo::Real(0.5) * dt;
-      st->part_pos_coef = static_cast<enzo::Real>(static_cast<enzo::Coord>(dt) / a_half);
-      if (st->cosmo.comoving_coordinates != 0) {
-        const enzo::Coord pcoef =
-            enzo::Coord(0.5) * dadt_half / a_half * static_cast<enzo::Coord>(st->part_half_dt);
-        st->part_c1 = enzo::Coord(1.0) - pcoef;
-        st->part_c2 = enzo::Coord(1.0) / (enzo::Coord(1.0) + pcoef);
-      } else {
-        st->part_c1 = enzo::Coord(1.0);
-        st->part_c2 = enzo::Coord(1.0);
-      }
+      const auto kdk = enzo::graph::hf_math::compute_kdk_particle_coefs(
+          a_half, dadt_half, dt, st->cosmo.comoving_coordinates != 0);
+      st->part_half_dt = kdk.half_dt;
+      st->part_pos_coef = kdk.pos_coef;
+      st->part_c1 = kdk.c1;
+      st->part_c2 = kdk.c2;
 
       // 7. Compute RateCool scalars for parallel item patching.
       if (st->d_cool_items != nullptr && st->n_cool_items > 0) {
@@ -627,8 +619,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
                                 5.88234e-4 * opz2 * opz - 5.05576e-6 * opz2 * opz2;
             k31_val = static_cast<enzo::Real>(1.13e8 * enzo::pow(10.0, logJ) * d_utim);
           } else {
-            k31_val =
-                static_cast<enzo::Real>(1.13e8 * static_cast<double>(st->cool_f3) * d_utim);
+            k31_val = static_cast<enzo::Real>(1.13e8 * static_cast<double>(st->cool_f3) * d_utim);
           }
         }
         sh.d_xbase1 = d_xbase1;
@@ -681,13 +672,12 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
 
       // 9. Compute ComovingExpansionTerms Pade factors at t_half.
       if (st->d_comov_descs != nullptr && st->n_comov_descs > 0) {
-        const enzo::Real c_coef =
-            static_cast<enzo::Real>(static_cast<enzo::Coord>(dt) * dadt_half / a_half);
-        sh.c_coef = c_coef;
-        sh.efac = (enzo::Real(1.0) - c_coef) / (enzo::Real(1.0) + c_coef);
-        sh.vfac = (enzo::Real(1.0) - enzo::Real(0.5) * c_coef) /
-                  (enzo::Real(1.0) + enzo::Real(0.5) * c_coef);
-        sh.crfac = (enzo::Real(2.0) - c_coef) / (enzo::Real(2.0) + c_coef);
+        const auto pade =
+            enzo::graph::hf_math::compute_comoving_pade_factors(a_half, dadt_half, dt);
+        sh.c_coef = pade.c_coef;
+        sh.efac = pade.efac;
+        sh.vfac = pade.vfac;
+        sh.crfac = pade.crfac;
         sh.comov_active = 1;
       }
 
@@ -748,8 +738,8 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
         p.k31 = sh.k31_val;
       }
       if (p.n_xe > 1 && p.dlogtem > enzo::Real(0.0)) {
-        const enzo::Real ltc = enzo::min(
-            enzo::max(enzo::log(enzo::max(sh.comp2, sh.tiny_val)), p.logtem0), p.logtem9);
+        const enzo::Real ltc =
+            enzo::min(enzo::max(enzo::log(enzo::max(sh.comp2, sh.tiny_val)), p.logtem0), p.logtem9);
         int tidx = static_cast<int>((ltc - p.logtem0) / p.dlogtem);
         if (tidx < 0) {
           tidx = 0;
@@ -794,10 +784,9 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_star_gate(enzo::graph::HfLeafLiveState *st,
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }
-  const bool num_err =
-      (st->d_ppm_ctrl != nullptr && st->d_ppm_ctrl->err_flag != 0) ||
-      (st->d_mg_ctrl != nullptr && st->d_mg_ctrl->unconverged != 0) ||
-      (st->d_sab_err != nullptr && *st->d_sab_err != 0);
+  const bool num_err = (st->d_ppm_ctrl != nullptr && st->d_ppm_ctrl->err_flag != 0) ||
+                       (st->d_mg_ctrl != nullptr && st->d_mg_ctrl->unconverged != 0) ||
+                       (st->d_sab_err != nullptr && *st->d_sab_err != 0);
   if (num_err) {
     st->bailout_mask |= enzo::graph::kBailoutNumeric;
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
@@ -857,13 +846,10 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_advance_clock(enzo::graph::HfLeafLiveState *
 // Tier A Multi-Level Host-Free W-Cycle Scheduler (`[l_top..l_max]` + On-Device UFG)
 // ---------------------------------------------------------------------------
 
-ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(enzo::graph::HfWCycleState *w,
-                                               unsigned long long while_handle,
-                                               unsigned long long init_handle,
-                                               unsigned long long cfl_handle,
-                                               unsigned long long step_handle,
-                                               unsigned long long tail_handle,
-                                               unsigned long long ufg_handle) {
+ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(
+    enzo::graph::HfWCycleState *w, unsigned long long while_handle, unsigned long long init_handle,
+    unsigned long long cfl_handle, unsigned long long step_handle, unsigned long long tail_handle,
+    unsigned long long ufg_handle) {
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }

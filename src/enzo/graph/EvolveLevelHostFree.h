@@ -39,6 +39,9 @@ struct HierarchyEntry;
 struct SiblingGridList;
 struct fluxes;
 class ExternalBoundary;
+#ifdef TRANSFER
+class ImplicitProblemABC;
+#endif
 
 namespace enzo::graph {
 
@@ -132,6 +135,21 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
     TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grids[],
     const std::vector<int> &hydro_order, int NumberOfGrids, int level, Real dtLevelAbove,
     Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io);
+
+// High-level `EvolveLevel.C` entry facade combining W-cycle subtree dispatch,
+// single-level full-physics burst/pre-step dispatch, and post-W-cycle
+// `RebuildHierarchy` / `OutputFromEvolveLevel` handling.
+HfLeafBurstOutcome try_evolve_level_host_free_entry(
+    TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grids[],
+    const std::vector<int> &hydro_order, int NumberOfGrids, int NumberOfSubgrids[],
+    fluxes **SubgridFluxesEstimate[], SiblingGridList SiblingList[], int level, Real dtLevelAbove,
+    ExternalBoundary *Exterior, Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io,
+    int &output_now_io
+#ifdef TRANSFER
+    ,
+    ImplicitProblemABC *ImplicitSolver = nullptr
+#endif
+);
 
 // Tracks total executed host subcycles across all levels for `[OMP_GPU_GRAPH_HF]` reporting.
 void record_host_subcycle_executed(int level) noexcept;

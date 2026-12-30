@@ -176,6 +176,7 @@ enzo_add_gpu_graph_blob(
     DEPENDS
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler_Impl.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/HostFreePhysicsMath.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceSubtreeState.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDeviceIntrinsics.h"
         "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
@@ -252,6 +253,7 @@ enzo_add_gpu_graph_blob(
     DEPENDS
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Clock_Impl.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/HostFreePhysicsMath.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceSubtreeState.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/CosmologyDevice.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoAccelKernels.h"

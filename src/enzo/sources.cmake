@@ -1013,7 +1013,10 @@ set(ENZO_CORE_SOURCES
     graph/LevelStepGraphBuilder.C
     graph/AdaptiveHostFreeController.C
     graph/HostFreeSubtreeEngine.C
-    graph/EvolveLevelHostFree.C
+    graph/HostFreeController.C
+    graph/HostFreeEpochBuilder.C
+    graph/HostFreeGraphBuilder.C
+    graph/HostFreeExecutor.C
     graph/MorayWavefrontGraph.C
     graph/DirectBlobRegistry.C
     graph/DirectDispatch_SbcGrav.C
