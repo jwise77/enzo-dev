@@ -31,6 +31,7 @@ inline constexpr std::uint32_t kMorayBailoutErr = 1u << 2;          // counter o
 inline constexpr std::uint32_t kMorayBailoutCapacity = 1u << 3;     // queue headroom insufficient
 inline constexpr std::uint32_t kMorayBailoutPausedFlush = 1u << 4;  // eager SuperSource merge
 inline constexpr std::uint32_t kMorayBailoutMaxHops = 1u << 5;      // burst hop ceiling reached
+inline constexpr std::uint32_t kMorayBailoutRemoteFlush = 1u << 6;  // early IPC remote feed
 
 // Mirrors enzo_rt::kCnt* indices (`[0]=next, [1]=remote, [2]=finished, [3]=paused, [4]=err, [5]=need_grid`).
 inline constexpr int kMorayNumCounters = 6;
@@ -52,6 +53,7 @@ struct DeviceMorayState {
   std::uint32_t bailout_mask = kMorayBailoutNone;
   std::int32_t paused_flush_threshold = 1;  // Bail out for SuperSource merge once pau >= threshold
   std::int32_t eager_hop_limit = 0;         // Optional hop interval for multi-rank eager probes
+  std::int32_t remote_flush_threshold = 0;  // Bail out to feed idle IPC peer once rem >= threshold
   std::int32_t ray_cursor = 0;              // Dynamic per-hop warp work-stealing ray cursor
 
   // In-graph single-rank SuperSource frontier merge state (eliminates host round-trips).
@@ -163,6 +165,10 @@ inline bool moray_hop_control_tick_shared(DeviceMorayState &st) noexcept {
         st.bailout_mask |= kMorayBailoutPausedFlush;
         return false;
       }
+    }
+    if (st.remote_flush_threshold > 0 && rem >= st.remote_flush_threshold) {
+      st.bailout_mask |= kMorayBailoutRemoteFlush;
+      return false;
     }
     if (st.hop_count >= st.max_hops) {
       st.bailout_mask |= kMorayBailoutMaxHops;
