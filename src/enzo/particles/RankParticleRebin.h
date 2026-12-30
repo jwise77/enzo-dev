@@ -151,7 +151,14 @@ int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridDat
 int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                               int parent_level, SubgridClassifyState &state,
                               bool keep_local_on_static = false, RebinStats *stats_out = nullptr,
-                              bool sync_remote_counts = true, bool hold_deep_transit = false);
+                              bool sync_remote_counts = true, bool hold_deep_transit = false,
+                              bool defer_star_migrate = false,
+                              bool *host_special_kinematics_synced_out = nullptr);
+
+// Finalizes star and star-chemical tables once after a sequence of deferred single-rank
+// CommitClassifiedParticles calls inside RebuildHierarchy.
+void FinalizeDeferredStarTableMigration(LevelHierarchyEntry *LevelArray[], int min_level,
+                                        bool host_special_kinematics_synced);
 
 // Single coalesced 1-int/grid MPI_Allreduce synchronizing metadata NumberOfParticles on
 // non-owning ranks for levels >= min_level (called once at the end of RebuildHierarchy).

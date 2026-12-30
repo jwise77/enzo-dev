@@ -2903,7 +2903,8 @@ class RankParticleRebinAccess {
   static int commit_classified(RankParticleStore &store, LevelHierarchyEntry *LevelArray[],
                                SubgridClassifyState &state, bool keep_local_on_static,
                                [[maybe_unused]] bool sync_remote_counts, RebinStats *stats_out,
-                               bool hold_deep_transit = false) {
+                               bool hold_deep_transit = false, bool defer_star_migrate = false,
+                               bool *host_special_kinematics_synced_out = nullptr) {
     if (!state.valid) {
       return FAIL;
     }
@@ -3289,12 +3290,18 @@ class RankParticleRebinAccess {
     }
 
     // Step 4: Migrate coupled tables, optionally sync remote counts, and record stats.
+    if (host_special_kinematics_synced_out != nullptr) {
+      *host_special_kinematics_synced_out =
+          use_gpu_inplace_collapse || ctx.gpu_synced_host_special_kinematics;
+    }
     if (!use_gpu_inplace_collapse) {
-      RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl,
-                                                       outgoing_special_to_proc, did_particle_nbx,
-                                                       ctx.gpu_synced_host_special_kinematics);
-      RankStarChemicalTable::instance().migrate_with_particles(outgoing_special_to_proc,
-                                                               did_particle_nbx);
+      if (!defer_star_migrate) {
+        RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl,
+                                                         outgoing_special_to_proc, did_particle_nbx,
+                                                         ctx.gpu_synced_host_special_kinematics);
+        RankStarChemicalTable::instance().migrate_with_particles(outgoing_special_to_proc,
+                                                                 did_particle_nbx);
+      }
       RankActiveParticleTable::instance().rebin_and_migrate(
           LevelArray, state, keep_local_on_static, !keep_local_on_static && NumberOfProcessors > 1);
     }
@@ -3847,7 +3854,9 @@ int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridDat
 int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                               int parent_level, SubgridClassifyState &state,
                               bool keep_local_on_static, RebinStats *stats_out,
-                              bool sync_remote_counts, bool hold_deep_transit) {
+                              bool sync_remote_counts, bool hold_deep_transit,
+                              bool defer_star_migrate,
+                              bool *host_special_kinematics_synced_out) {
   if (!state.valid || state.min_level != parent_level) {
     return FAIL;
   }
@@ -3855,9 +3864,11 @@ int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridDa
   const bool need_static_flush =
       (!keep_local_on_static && state.static_flush_min_level >= 0 &&
        state.static_flush_min_level < parent_level && NumberOfProcessors > 1);
-  if (RankParticleRebinAccess::commit_classified(store, LevelArray, state, keep_local_on_static,
-                                                 sync_remote_counts && !need_static_flush,
-                                                 stats_out, hold_deep_transit) == FAIL) {
+  if (RankParticleRebinAccess::commit_classified(
+          store, LevelArray, state, keep_local_on_static,
+          sync_remote_counts && !need_static_flush, stats_out, hold_deep_transit,
+          defer_star_migrate && !need_static_flush,
+          host_special_kinematics_synced_out) == FAIL) {
     return FAIL;
   }
   if (need_static_flush) {
@@ -3871,6 +3882,16 @@ int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridDa
                                         flush_opts, nullptr);
   }
   return SUCCESS;
+}
+
+void FinalizeDeferredStarTableMigration(LevelHierarchyEntry *LevelArray[], int min_level,
+                                        bool host_special_kinematics_synced) {
+  const std::vector<std::pair<PINT, int>> empty_outgoing;
+  RankStarTable::instance().migrate_with_particles(LevelArray, min_level, empty_outgoing,
+                                                   /*do_mpi_exchange=*/false,
+                                                   host_special_kinematics_synced);
+  RankStarChemicalTable::instance().migrate_with_particles(empty_outgoing,
+                                                           /*do_mpi_exchange=*/false);
 }
 
 // One-shot classify-and-commit rebin + MPI-3 NBX migration over [min_level, max_target].
