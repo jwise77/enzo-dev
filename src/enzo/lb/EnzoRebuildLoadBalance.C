@@ -481,12 +481,9 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
   const auto &star_tbl = enzo::particles::RankStarTable::instance();
   for (const auto &rec : star_tbl.records()) {
     int pre_lvl = rec.level;
-    if (store.has_pre_rebuild_levels()) {
-      const int slot = store.find_special_slot(rec.id);
-      const int snap_lvl = store.pre_rebuild_level_for_slot(slot);
-      if (snap_lvl >= 0) {
-        pre_lvl = snap_lvl;
-      }
+    const int snap_lvl = store.pre_rebuild_level_for_id(rec.id);
+    if (snap_lvl >= 0) {
+      pre_lvl = snap_lvl;
     }
     if (!is_finest_possible && pre_lvl > fine_level) {
       continue;
@@ -1345,11 +1342,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const auto &store = enzo::particles::RankParticleStore::instance();
       for (const auto &rec : enzo::particles::RankStarTable::instance().records()) {
         int pre_lvl = rec.level;
-        if (store.has_pre_rebuild_levels()) {
-          const int snap_lvl = store.pre_rebuild_level_for_slot(store.find_special_slot(rec.id));
-          if (snap_lvl >= 0) {
-            pre_lvl = snap_lvl;
-          }
+        const int snap_lvl = store.pre_rebuild_level_for_id(rec.id);
+        if (snap_lvl >= 0) {
+          pre_lvl = snap_lvl;
         }
         if (!is_finest_lvl && pre_lvl > fine_level) {
           continue;
@@ -2196,8 +2191,32 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       if (SelfGravity) {
         par_fields += 2.0 * face_ghost_cells + active_cells * inv_ref_vol;
       }
-      it.parent_comm_bytes = par_fields * static_cast<double>(sizeof(Real));
-      it.parent_msg_phases = n_hydro_stages + 1 + (FluxCorrection ? 1 : 0) + (SelfGravity ? 2 : 0);
+      double rt_parent_cut_bytes = 0.0;
+      int rt_parent_phases = 0;
+#ifdef TRANSFER
+      if (RadiativeTransfer) {
+        // Cross-rank parent-child cuts force Moray ray wavefronts to pack, synchronize across
+        // MPI/IPC, and relaunch on every RT subcycle; price vertical photon-surface cuts so
+        // CRUX/churn-guard preserves parent-child GPU locality unless compute imbalance is large.
+        static const double kRtParentCutBytesPerFaceCell = []() {
+          const char *env = std::getenv("ENZO_LB5_RT_PARENT_CUT_BYTES");
+          if (env != nullptr && env[0] != '\0') {
+            char *endp = nullptr;
+            const double v = std::strtod(env, &endp);
+            if (endp != env && v >= 0.0) {
+              return v;
+            }
+          }
+          return 4096.0;
+        }();
+        rt_parent_cut_bytes = face_ghost_cells * kRtParentCutBytesPerFaceCell;
+        rt_parent_phases = 4;
+      }
+#endif
+      it.parent_comm_bytes =
+          par_fields * static_cast<double>(sizeof(Real)) + rt_parent_cut_bytes;
+      it.parent_msg_phases =
+          n_hydro_stages + 1 + (FluxCorrection ? 1 : 0) + (SelfGravity ? 2 : 0) + rt_parent_phases;
       it.root_cic_bytes = SelfGravity ? (static_cast<double>(n_leaf_store + n_cic) *
                                          static_cast<double>(3u * sizeof(FLOAT) + sizeof(Real)))
                                       : 0.0;

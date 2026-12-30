@@ -440,6 +440,7 @@ void RankParticleStore::shutdown() noexcept {
   grid_deletion_deltas_.clear();
   grid_input_sources_.clear();
   pre_rebuild_level_.clear();
+  pre_rebuild_special_level_.clear();
   special_id_to_slot_.clear();
   // Release all pool-backed SoA slabs before resetting counters and residency epochs.
   free_all_buffers();
@@ -4713,8 +4714,81 @@ void RankParticleStore::snapshot_pre_rebuild_levels() {
   pre_rebuild_level_.assign(h_level_, h_level_ + num_particles_);
 }
 
+// Snapshots only special (star/non-DM) particle leaf levels keyed by global PINT ID so
+// LB=5 retains exact pre-rebuild star attribution across MPI migrations without populating
+// the full per-particle pre_rebuild_level_ vector (which disables the pure-GPU rebin pipeline).
+void RankParticleStore::snapshot_pre_rebuild_special_levels() {
+  struct SpecialLvlRec {
+    PINT id;
+    std::int32_t level;
+    std::int32_t pad;
+  };
+  std::vector<SpecialLvlRec> local_recs;
+  {
+    std::lock_guard<std::mutex> lock(residency_mtx_);
+    pre_rebuild_level_.clear();
+    pre_rebuild_special_level_.clear();
+    if (initialized_ && num_particles_ > 0 && special_id_to_slot_.live_count > 0) {
+      local_recs.reserve(special_id_to_slot_.live_count);
+      for (std::size_t i = 0; i < special_id_to_slot_.keys.size(); ++i) {
+        if (!special_id_to_slot_.is_live_at(i)) {
+          continue;
+        }
+        const int slot = special_id_to_slot_.slots[i];
+        int lvl = -1;
+        for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          if (slot >= level_offsets_[l] && slot < level_offsets_[l + 1]) {
+            lvl = l;
+            break;
+          }
+        }
+        if (lvl >= 0) {
+          local_recs.push_back(SpecialLvlRec{special_id_to_slot_.keys[i], lvl, 0});
+        }
+      }
+    }
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    const int n_loc = static_cast<int>(local_recs.size());
+    std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&n_loc, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    std::vector<int> byte_counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    std::vector<int> byte_displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    int total_recs = 0;
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      byte_counts[static_cast<std::size_t>(r)] =
+          counts[static_cast<std::size_t>(r)] * static_cast<int>(sizeof(SpecialLvlRec));
+      byte_displs[static_cast<std::size_t>(r)] =
+          total_recs * static_cast<int>(sizeof(SpecialLvlRec));
+      total_recs += counts[static_cast<std::size_t>(r)];
+    }
+    if (total_recs > 0) {
+      std::vector<SpecialLvlRec> all_recs(static_cast<std::size_t>(total_recs));
+      MPI_Allgatherv(local_recs.data(), n_loc * static_cast<int>(sizeof(SpecialLvlRec)), MPI_BYTE,
+                     all_recs.data(), byte_counts.data(), byte_displs.data(), MPI_BYTE,
+                     MPI_COMM_WORLD);
+      std::lock_guard<std::mutex> lock(residency_mtx_);
+      pre_rebuild_special_level_.reserve(all_recs.size());
+      for (const SpecialLvlRec &r : all_recs) {
+        pre_rebuild_special_level_[r.id] = static_cast<std::int8_t>(r.level);
+      }
+    }
+    return;
+  }
+#endif
+  if (!local_recs.empty()) {
+    std::lock_guard<std::mutex> lock(residency_mtx_);
+    pre_rebuild_special_level_.reserve(local_recs.size());
+    for (const SpecialLvlRec &r : local_recs) {
+      pre_rebuild_special_level_[r.id] = static_cast<std::int8_t>(r.level);
+    }
+  }
+}
+
 void RankParticleStore::clear_pre_rebuild_levels() noexcept {
   pre_rebuild_level_.clear();
+  pre_rebuild_special_level_.clear();
 }
 
 // Returns true if any non-empty local_grids_ slot at levels >= min_level points to a

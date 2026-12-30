@@ -524,6 +524,14 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       }
     }
 
+    /* On discrete GPUs, holding LB=5 transit particles populates RankParticleStore::pre_rebuild_level_,
+       which disables the pure-GPU rebin index pipeline (`rebin=1`) and forces CPU Morton sort +
+       OpenMP scatter fallbacks across L1-L7; keep transit hold off on discrete GPUs unless
+       explicitly requested via ENZO_LB5_GPU_TRANSIT_HOLD=1. */
+    const bool gpu_discrete_rh =
+        (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled());
+    const bool allow_lb5_gpu_transit =
+        !gpu_discrete_rh || enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_TRANSIT_HOLD", false);
     if (LoadBalancing == 5 && !single_owner_rh_subtree) {
       enzo::particles::RankActiveParticleTable::instance().snapshot_pre_rebuild_levels(LevelArray,
                                                                                        level);
@@ -538,9 +546,14 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
        except on already single-owner fine subtrees where zero cross-rank transit exists. */
     const bool use_lb5_transit_hold =
         (LoadBalancing == 5 && NumberOfProcessors > 1 && !single_owner_rh_subtree &&
-         EnabledActiveParticlesCount <= 0 && DepositPositionsParticleSmoothRadius <= 0);
+         allow_lb5_gpu_transit && EnabledActiveParticlesCount <= 0 &&
+         DepositPositionsParticleSmoothRadius <= 0);
     if (LoadBalancing == 5 && !single_owner_rh_subtree) {
-      enzo::particles::RankParticleStore::instance().snapshot_pre_rebuild_levels();
+      if (allow_lb5_gpu_transit) {
+        enzo::particles::RankParticleStore::instance().snapshot_pre_rebuild_levels();
+      } else {
+        enzo::particles::RankParticleStore::instance().snapshot_pre_rebuild_special_levels();
+      }
     }
     auto clear_lb5_pre_rebuild = []() noexcept {
       enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
