@@ -2980,8 +2980,14 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
     if (state.objective() >= req_gain_mult * anch_state.objective()) {
       std::copy(anch_state.proc.begin(), anch_state.proc.end(), ws.out_proc);
       if (ws.telemetry_out != nullptr) {
-        populate_telemetry(anch_state, best_M, /*kept_hysteresis=*/true, ws.anch_shed_moves, 0,
-                           *ws.telemetry_out);
+        int anch_occ = 0;
+        for (int p = 0; p < P; ++p) {
+          if (anch_state.rank_grid_count[static_cast<std::size_t>(p)] > 0) {
+            ++anch_occ;
+          }
+        }
+        populate_telemetry(anch_state, std::max(1, anch_occ), /*kept_hysteresis=*/true,
+                           ws.anch_shed_moves, 0, *ws.telemetry_out);
       }
       return;
     }

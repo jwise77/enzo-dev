@@ -148,6 +148,7 @@ class RTLoadBalanceOverlay {
   RTLoadBalanceOverlay &operator=(const RTLoadBalanceOverlay &) = delete;
 
   bool is_active() const noexcept { return active_; }
+  bool is_in_deep_cooldown() const noexcept { return !active_ && gated_off_cooldown_ > 1; }
   bool has_tier1_moves() const noexcept { return active_ && plan_.has_tier1_moves; }
   bool has_tier2_replicas() const noexcept { return active_ && plan_.has_tier2_replicas; }
   const RTLoadBalancePlan &plan() const noexcept { return plan_; }

@@ -1426,7 +1426,15 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   }
 #endif
   comm_model.gamma_stage_sec_per_byte = glb_ov_pair[0];
-  const double sync_overlay_overhead_sec = glb_ov_pair[1];
+  // On discrete GPUs, Tier-1/Tier-2 overlay staging requires D2H/H2D + SubgridMarker teardown
+  // (~0.25-0.35 s). Seed a conservative cold-start floor before the first activation so a single
+  // k_sub=1 restart call does not misfire and degrade coupled-chemistry residency.
+  const double cold_gpu_ov_floor =
+      (gpu_on && !enzo::target::unified_memory_compiled() && !det_lb &&
+       RadiativeTransferLoadBalanceHysteresis > Real(0.0) && glb_ov_pair[1] <= 0.0)
+          ? 0.25
+          : 0.0;
+  const double sync_overlay_overhead_sec = std::max(glb_ov_pair[1], cold_gpu_ov_floor);
 
   RTLoadBalanceConfig cfg{};
   cfg.mode = RadiativeTransferLoadBalance;

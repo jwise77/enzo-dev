@@ -3160,10 +3160,13 @@ struct MorayTransportPhaseAccess {
     }
 
     // Control buffers (counters[6], optional ray_segments[N], grid_touched[N], kdiss_touched[N],
-    // need_grid[N], ss_hist[2*ss_count]). Skip ray_segments tracking on 1-rank non-LB runs when
-    // ray-segment diagnostics are disabled to avoid millions of 64-bit atomics and 300 KiB D2H.
-    const bool track_ray_seg = (NumberOfProcessors > 1 || RadiativeTransferLoadBalance != FALSE ||
-                                RadiativeTransferOutputRaySegments != FALSE);
+    // need_grid[N], ss_hist[2*ss_count]). Track per-grid ray segments only when segment output
+    // is requested or when the ATPHR RT overlay is active / due to re-probe (skips millions of
+    // 64-bit GPU atomics, 300 KiB D2H, and 37k-grid host writebacks during cooldown / LB=0).
+    const bool track_ray_seg =
+        (RadiativeTransferOutputRaySegments != FALSE) ||
+        (RadiativeTransferLoadBalance != FALSE &&
+         (step.overlay_active || !rt_overlay.is_in_deep_cooldown()));
     gpu.track_ray_seg = track_ray_seg;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
     const auto sl_rseg = ctrl_pack.reserve<unsigned long long>(
@@ -4241,6 +4244,8 @@ struct MorayTransportPhaseAccess {
       }
 
 #ifdef USE_MPI
+      bool ipc_peer_paused_known = false;
+      std::int32_t ipc_peer_paused_cnt = 0;
       if (use_gpu_ipc_rt) {
 #if defined(ENZO_GPU_GRAPHS)
         if (!outgoing_remote.empty()) {
@@ -4248,12 +4253,14 @@ struct MorayTransportPhaseAccess {
         }
         g_queue_a.clear();
         const int peer_r = 1 - MyProcessorNumber;
-        std::int32_t send_meta[2] = {ipc_rem_cnt, any_err};
-        std::int32_t recv_meta[2] = {0, 0};
-        MPI_Sendrecv(send_meta, 2, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
-                     recv_meta, 2, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+        std::int32_t send_meta[3] = {ipc_rem_cnt, any_err, gpu_paused_cnt};
+        std::int32_t recv_meta[3] = {0, 0, 0};
+        MPI_Sendrecv(send_meta, 3, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+                     recv_meta, 3, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
                      MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         const std::int32_t peer_rem_cnt = recv_meta[0];
+        ipc_peer_paused_known = true;
+        ipc_peer_paused_cnt = recv_meta[2];
         if (recv_meta[1] != 0 && any_err == 0) {
           any_err = recv_meta[1];
         }
@@ -4395,13 +4402,24 @@ struct MorayTransportPhaseAccess {
       // All active in-flight rays across all ranks have drained; execute global frontier merge
       // directly in GPU VRAM (`MergePausedPhotonsDevice`) with zero ray D2H/H2D!
       int local_merges = 0;
+#ifdef USE_MPI
+      if (ipc_peer_paused_known && gpu_paused_cnt == 0 && ipc_peer_paused_cnt == 0) {
+        break;
+      }
+#endif
       if (RadiativeTransferSourceClustering) {
         drain_recv_paused_grids_to_vram();
         ensure_paused_regridded();
         if (ss_count > 0) {
           bool ran_fused_frontier = false;
 #if defined(ENZO_GPU_GRAPHS)
-          if (NumberOfProcessors == 1 && gpu_paused_cnt > 0 && enzo::graph::graphs_enabled()) {
+          const bool solo_paused_rank =
+              (NumberOfProcessors == 1)
+#ifdef USE_MPI
+              || (ipc_peer_paused_known && ipc_peer_paused_cnt == 0)
+#endif
+              ;
+          if (solo_paused_rank && gpu_paused_cnt > 0 && enzo::graph::graphs_enabled()) {
             std::int32_t merged_vram_cnt = 0;
             ran_fused_frontier = enzo::rt::TryMergeFrontierPausedPhotonsDevice(
                 d_paused_q, gpu_paused_cnt, d_cur_q, 0, merged_vram_cnt, prm.ss_table, d_ss_hist,
@@ -4415,7 +4433,13 @@ struct MorayTransportPhaseAccess {
             }
           }
 #endif
-          if (!ran_fused_frontier) {
+          const bool peer_solo_paused =
+#ifdef USE_MPI
+              (ipc_peer_paused_known && gpu_paused_cnt == 0 && ipc_peer_paused_cnt > 0);
+#else
+              false;
+#endif
+          if (!ran_fused_frontier && !peer_solo_paused) {
             std::memset(h_ss_hist_pinned, 0,
                         static_cast<std::size_t>(ss_count) * sizeof(std::int32_t));
             if (gpu_paused_cnt > 0) {
@@ -4439,7 +4463,7 @@ struct MorayTransportPhaseAccess {
               }
             }
 #ifdef USE_MPI
-            if (NumberOfProcessors > 1) {
+            if (NumberOfProcessors > 1 && !(ipc_peer_paused_known && ipc_peer_paused_cnt == 0)) {
               MPI_Allreduce(MPI_IN_PLACE, h_ss_hist_pinned, ss_count, MPI_INT, MPI_SUM,
                             MPI_COMM_WORLD);
             }
@@ -4474,7 +4498,20 @@ struct MorayTransportPhaseAccess {
 
       int global_merges = local_merges;
       if (NumberOfProcessors > 1 && RadiativeTransferSourceClustering) {
+#ifdef USE_MPI
+        if (ipc_peer_paused_known) {
+          const int peer_r = 1 - MyProcessorNumber;
+          int peer_merges = 0;
+          MPI_Sendrecv(&local_merges, 1, MPI_INT, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+                       &peer_merges, 1, MPI_INT, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+                       MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+          global_merges = std::max(local_merges, peer_merges);
+        } else {
+          global_merges = CommunicationMaxValue(local_merges);
+        }
+#else
         global_merges = CommunicationMaxValue(local_merges);
+#endif
       }
       if (global_merges > 0) {
         last_eager_paused = gpu_paused_cnt;
