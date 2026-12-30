@@ -3910,6 +3910,36 @@ void memcpy_d2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *d_src
 #endif
 }
 
+void record_external_h2d([[maybe_unused]] std::size_t bytes,
+                         [[maybe_unused]] enzo::target::FieldGroupIndex group) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (bytes == 0) {
+    return;
+  }
+  AtomicPoolStats &st = atomic_stats();
+  st.h2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.h2d_calls.fetch_add(1, std::memory_order_relaxed);
+  const std::size_t g = group_slot(group);
+  st.groups[g].h2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.groups[g].h2d_calls.fetch_add(1, std::memory_order_relaxed);
+#endif
+}
+
+void record_external_d2h([[maybe_unused]] std::size_t bytes,
+                         [[maybe_unused]] enzo::target::FieldGroupIndex group) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (bytes == 0) {
+    return;
+  }
+  AtomicPoolStats &st = atomic_stats();
+  st.d2h_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.d2h_calls.fetch_add(1, std::memory_order_relaxed);
+  const std::size_t g = group_slot(group);
+  st.groups[g].d2h_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
+  st.groups[g].d2h_calls.fetch_add(1, std::memory_order_relaxed);
+#endif
+}
+
 // Acquires a reusable host+device staging slot of at least `bytes` bytes for
 // the active target device (host-only pointer aliasing when GPU offload is
 // disabled or compiled with unified memory).

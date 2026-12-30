@@ -2272,6 +2272,8 @@ struct DevicePhotonQueue {
       ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_ASYNC_H2D_FIELD)
 #undef ENZO_MORAY_ASYNC_H2D_FIELD
       if (all_async) {
+        enzo::device_pool::record_external_h2d(pack_l.total_bytes,
+                                               enzo::target::FieldGroupIndex::kRtFields);
         h_stage_busy_epoch = enzo::graph::current_sync_epoch();
         return;
       }
@@ -2392,6 +2394,8 @@ struct DevicePhotonQueue {
       ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_ASYNC_APPEND_FIELD)
 #undef ENZO_MORAY_ASYNC_APPEND_FIELD
       if (all_async) {
+        enzo::device_pool::record_external_h2d(pack_l.total_bytes,
+                                               enzo::target::FieldGroupIndex::kRtFields);
         h_stage_busy_epoch = enzo::graph::current_sync_epoch();
         size = dst_off + count;
         return;
@@ -2458,6 +2462,8 @@ struct DevicePhotonQueue {
         ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_ASYNC_D2H_FIELD)
 #undef ENZO_MORAY_ASYNC_D2H_FIELD
         if (all_ok && be->sync()) {
+          enzo::device_pool::record_external_d2h(pack_l.total_bytes,
+                                                 enzo::target::FieldGroupIndex::kRtFields);
           copy_view_to_soa(dst, hv, count);
           return;
         }
