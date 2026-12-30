@@ -39,8 +39,8 @@
 #include "EnzoProlongationKernels.h"
 #include "EnzoScratchPool.h"
 #include "graph/SbcDeviceKernels.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "mpi/EnzoMpiNodeShmP2P.h"
@@ -86,13 +86,6 @@ extern "C" void FORTRAN_NAME(combine3d)(Real *source1, Real *weight1, Real *sour
                                         int *ddim2, int *ddim3, int *sstart1, int *sstart2,
                                         int *sstart3, int *dstart1, int *dstart2, int *dstart3,
                                         int *ivel_flag, int *irefine);
-
-#if defined(ENZO_GPU_GRAPHS)
-namespace enzo::graph::blobs {
-extern const unsigned char enzo_sbc_blob[];
-extern const std::size_t enzo_sbc_blob_size;
-}  // namespace enzo::graph::blobs
-#endif
 
 /* InterpolateBoundaryFromParent function */
 int MakeFieldConservative(field_type field);
@@ -1585,7 +1578,7 @@ struct SbcParentLevelCache {
   const std::int32_t *d_toffs_f = nullptr;
   Real *d_ov_coefs = nullptr;
 #if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::GraphExecHandle exec_new{};
+  enzo::sbc::runtime::ScopedSbcGraphExec exec_new{};
   std::int32_t *graph_d_err = nullptr;
   int new_hits = 0;
 #endif
@@ -1610,17 +1603,11 @@ static std::uint64_t g_sbc_parent_lru_clock = 0;
 static enzo::device_pool::MappedDeviceErrorFlag g_sbc_err_flag;
 static bool g_sbc_cache_hooks_registered = false;
 
-inline void destroy_sbc_slot_graphs(SbcParentLevelCache &c) noexcept {
+inline void destroy_sbc_slot_graphs([[maybe_unused]] SbcParentLevelCache &c) noexcept {
 #if defined(ENZO_GPU_GRAPHS)
-  auto *gbe = enzo::sbc::runtime::backend_if_ready();
-  if (gbe != nullptr && c.exec_new) {
-    gbe->destroy_exec(c.exec_new);
-  }
-  c.exec_new = enzo::graph::GraphExecHandle{};
+  c.exec_new.reset();
   c.graph_d_err = nullptr;
   c.new_hits = 0;
-#else
-  (void)c;
 #endif
 }
 
@@ -1653,14 +1640,13 @@ inline bool try_launch_sbc_cached_graph(SbcParentLevelCache &c, bool all_only_ne
   // direct stream-ordered launch_kernel avoids both cuGraphInstantiate and H2D overhead.
   if (all_only_new && c.any_de && c.ntiles_de > 0) {
     ++c.new_hits;
-    if (c.exec_new && enzo::sbc::runtime::try_launch_sbc_graph(c.exec_new)) {
+    if (c.exec_new && c.exec_new.launch()) {
       return true;
     }
     if (!c.exec_new && c.new_hits >= 4 &&
-        enzo::sbc::runtime::try_build_sbc_new_graph(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f,
-                                                    c.d_err, c.count, c.ntiles_f, c.ntiles_de,
-                                                    tiny_val, eps_denom, c.exec_new)) {
-      return enzo::sbc::runtime::try_launch_sbc_graph(c.exec_new);
+        c.exec_new.build_new(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f, c.d_err, c.count,
+                             c.ntiles_f, c.ntiles_de, tiny_val, eps_denom)) {
+      return c.exec_new.launch();
     }
   }
   return enzo::sbc::runtime::try_launch_sbc_prolong_r2_direct(
@@ -2606,11 +2592,9 @@ std::int32_t launch_gpu_interp_conservative_4stage(GpuInterpBatchPlan &plan) {
   const InterpFieldMeta *d_metas = pack.device_ptr(s_metas);
   const int dev = enzo::target::target_device();
 
-#if defined(ENZO_GPU_GRAPHS)
   // pack.upload() may enqueue small H2D transfers asynchronously on the graph
   // backend stream; sync before dispatching OpenMP target kernels on stream 0.
-  enzo::graph::sync_active_backend_if_dirty();
-#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
   launch_gpu_conservative_blend_and_mult(d_subs, d_metas, nb, plan.max_ptsz, dev);
   launch_gpu_conservative_soa_corners(d_subs, d_metas, d_err, nb, plan.any_second_order_a,
                                       plan.max_nbf_ncorners, dev);
@@ -4854,14 +4838,12 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 
 namespace enzo::graph {
 
-bool get_cached_sbc_parent_level(int level, int num_grids, const grid *first_child,
-                                 bool accel_target, SbcParentCacheSnap &out) noexcept {
+bool get_cached_sbc_parent_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                                 [[maybe_unused]] const grid *first_child,
+                                 [[maybe_unused]] bool accel_target,
+                                 SbcParentCacheSnap &out) noexcept {
   out = SbcParentCacheSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
-  (void)level;
-  (void)num_grids;
-  (void)first_child;
-  (void)accel_target;
   return false;
 #else
   if (level <= 0 || num_grids <= 0 || first_child == nullptr) {

@@ -454,54 +454,24 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
     bool hf_nonleaf_pre_step_done = false;
-    if (CheckpointRestart == FALSE && level > 0 && dtThisLevelSoFar[level] < dtLevelAbove) {
-      if (LevelArray[level + 1] != NULL) {
-        const enzo::graph::HfLeafBurstOutcome wc_rc =
-            enzo::graph::try_evolve_subtree_full_physics_host_free(
-                MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, level, dtLevelAbove,
-                &dtThisLevelSoFar[level], &dtThisLevel[level], cycle);
-        if (wc_rc == enzo::graph::HfLeafBurstOutcome::kCompleted ||
-            wc_rc == enzo::graph::HfLeafBurstOutcome::kWCycleSubtreeStepDone) {
-          if ((dtThisLevelSoFar[level] < dtLevelAbove) ||
-              (level > 0 && !AncestorWillRebuildHierarchy(level))) {
-            RebuildHierarchy(MetaData, LevelArray, level);
-          }
-          if (OutputNow) {
-            OutputFromEvolveLevel(LevelArray, MetaData, level, Exterior, OutputNow
+    const enzo::graph::HfLeafBurstOutcome hf_rc = enzo::graph::try_evolve_level_host_free_entry(
+        MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, NumberOfSubgrids,
+        SubgridFluxesEstimate, SiblingList, level, dtLevelAbove, Exterior, &dtThisLevelSoFar[level],
+        &dtThisLevel[level], cycle, OutputNow
 #ifdef TRANSFER
-                                  ,
-                                  ImplicitSolver
+        ,
+        ImplicitSolver
 #endif
-            );
-          }
-          if (wc_rc == enzo::graph::HfLeafBurstOutcome::kCompleted) {
-            break;
-          }
-          continue;
-        }
-      }
-      const enzo::graph::HfLeafBurstOutcome hf_rc =
-          enzo::graph::try_evolve_level_full_physics_host_free(
-              MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, NumberOfSubgrids,
-              SubgridFluxesEstimate, SiblingList, level, dtLevelAbove, Exterior,
-              &dtThisLevelSoFar[level], &dtThisLevel[level], cycle, OutputNow);
-      if (hf_rc == enzo::graph::HfLeafBurstOutcome::kCompleted) {
-        break;
-      }
-      if (hf_rc == enzo::graph::HfLeafBurstOutcome::kStarMidStepHandled) {
-        if (OutputNow) {
-          OutputFromEvolveLevel(LevelArray, MetaData, level, Exterior, OutputNow
-#ifdef TRANSFER
-                                ,
-                                ImplicitSolver
-#endif
-          );
-        }
-        continue;
-      }
-      if (hf_rc == enzo::graph::HfLeafBurstOutcome::kNonLeafPreStepDone) {
-        hf_nonleaf_pre_step_done = true;
-      }
+    );
+    if (hf_rc == enzo::graph::HfLeafBurstOutcome::kCompleted) {
+      break;
+    }
+    if (hf_rc == enzo::graph::HfLeafBurstOutcome::kWCycleSubtreeStepDone ||
+        hf_rc == enzo::graph::HfLeafBurstOutcome::kStarMidStepHandled) {
+      continue;
+    }
+    if (hf_rc == enzo::graph::HfLeafBurstOutcome::kNonLeafPreStepDone) {
+      hf_nonleaf_pre_step_done = true;
     }
     const double root_win_t0 = (level == 0) ? ReturnWallTime() : 0.0;
     if (!hf_nonleaf_pre_step_done) {

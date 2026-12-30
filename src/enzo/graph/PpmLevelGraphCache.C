@@ -547,6 +547,8 @@ struct PpmCacheState {
   std::uint64_t lru_tick = 0;
   enzo::device_pool::MappedDeviceErrorFlag err_flag{};
   enzo::device_pool::MappedDeviceErrorFlag fb_flag{};
+  std::uint64_t fb_pending_epoch = 0u;
+  int fb_pending_level = -1;
   // Two-tier shared scratch slabs reused across cached AMR levels (only one PPM
   // graph executes at a time):
   //   - Fine tier (<= 128 MiB): stays warm across L1 VRAM pressure (L4..L8).
@@ -645,6 +647,26 @@ GraphCacheLifecycle &ppm_lifecycle() noexcept {
 bool ppm_cache_alive() noexcept {
   const auto *lc = g_ppm_lc.load(std::memory_order_acquire);
   return lc != nullptr && lc->is_alive();
+}
+
+void drain_async_fb_flag_locked(PpmCacheState &st, bool force_sync) noexcept {
+  if (st.fb_pending_epoch == 0u) {
+    return;
+  }
+  if (force_sync) {
+    sync_active_backend_if_dirty();
+  } else if (has_dirty_stream() && current_sync_epoch() == st.fb_pending_epoch) {
+    return;
+  }
+  const std::int32_t fb_used = st.fb_flag.read_and_clear();
+  if (fb_used != 0) {
+    ++ppm_cache_stats().fallback_triggers;
+    if (st.fb_pending_level >= 0 && st.fb_pending_level < kPpmGraphStatLevels) {
+      ++ppm_cache_stats().lvl_fb[st.fb_pending_level];
+    }
+  }
+  st.fb_pending_epoch = 0u;
+  st.fb_pending_level = -1;
 }
 
 // Computes adaptive per-entry color-workspace cap and aggregate cache VRAM ceiling
@@ -1346,11 +1368,13 @@ void invalidate_ppm_graph_cache() noexcept {
   if (!ppm_cache_alive()) {
     return;
   }
+  sync_active_backend_if_dirty();
   std::lock_guard<std::mutex> lock(ppm_cache_mutex());
   if (!ppm_cache_alive()) {
     return;
   }
   auto &st = cache_state();
+  drain_async_fb_flag_locked(st, /*force_sync=*/false);
   GpuGraphBackend *be = st.kernels.backend;
   for (auto &ep : st.entries) {
     if (ep) {
@@ -1362,6 +1386,8 @@ void invalidate_ppm_graph_cache() noexcept {
   st.release_shared_workspaces();
   st.err_flag.release();
   st.fb_flag.release();
+  st.fb_pending_epoch = 0u;
+  st.fb_pending_level = -1;
   st.kernels.release();
 #endif
 }
@@ -1381,7 +1407,15 @@ bool ppm_graph_eligible([[maybe_unused]] std::size_t active_cells,
 }
 
 PpmGraphCacheStats get_ppm_graph_cache_stats(bool reset) noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+  sync_active_backend_if_dirty();
+#endif
   std::lock_guard<std::mutex> lock(ppm_cache_mutex());
+#if defined(ENZO_GPU_GRAPHS)
+  if (ppm_cache_alive()) {
+    drain_async_fb_flag_locked(cache_state(), /*force_sync=*/false);
+  }
+#endif
   PpmGraphCacheStats out = ppm_cache_stats();
   if (reset) {
     ppm_cache_stats() = PpmGraphCacheStats{};
@@ -1576,10 +1610,14 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   const bool defer_sync = (use_zc_flags && async_pipeline_enabled());
   std::int32_t fb_used = 0;
   if (use_zc_flags) {
+    // Drain any completed async fallback flag before starting the next launch
+    // (syncing first only when switching to a synchronous launch that clears fb_flag).
+    drain_async_fb_flag_locked(st, /*force_sync=*/!defer_sync);
     // Check any sticky error latched by a previous async PPM launch before launching next.
     if (const std::int32_t prev_err = st.err_flag.read_and_clear(); prev_err != 0) {
       out_err = prev_err;
       be->sync();
+      drain_async_fb_flag_locked(st, /*force_sync=*/false);
       if (req.is_chunked) {
         tmp_chunk_entry.release(be);
       }
@@ -1824,8 +1862,19 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
   }
 
   if (use_zc_flags) {
-    out_err = st.err_flag.read_and_clear();
-    fb_used = st.fb_flag.read_and_clear();
+    if (defer_sync && has_dirty_stream()) {
+      // Do not read/clear zero-copy flags while the async graph is still executing on GPU;
+      // fb_flag will be drained safely after the next stream sync or in get_ppm_graph_cache_stats.
+      st.fb_pending_epoch = current_sync_epoch();
+      if (st.fb_pending_level < 0) {
+        st.fb_pending_level = req.level;
+      }
+    } else {
+      out_err = st.err_flag.read_and_clear();
+      fb_used = st.fb_flag.read_and_clear();
+      st.fb_pending_epoch = 0u;
+      st.fb_pending_level = -1;
+    }
   } else {
     const enzo::ppm::PpmStepControl ctrl_out =
         entry->meta_pack.download_scalar(entry->sl_ctrl, 0, enzo::target::FieldGroupIndex::kCount);

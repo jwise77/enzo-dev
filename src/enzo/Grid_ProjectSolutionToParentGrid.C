@@ -44,8 +44,8 @@
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
 #include "graph/UfgDeviceKernels.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "fortran.def"

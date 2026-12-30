@@ -367,7 +367,7 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
 
     // Fast path: when no non-DEF conservative limiter pass is needed (100% of DEF=1 runs),
     // chain async H2D -> K1 -> K2 -> async 4B err D2H into one single stream sync!
-    bool need_non_def_pass = false;
+    [[maybe_unused]] bool need_non_def_pass = false;
     if (!h_tiles2.empty()) {
       for (std::size_t s = 0; s < h_subs.size(); ++s) {
         const IfvSubDesc &sd = h_subs[s];
@@ -378,12 +378,27 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
         }
       }
     }
-    if (!need_non_def_pass &&
-        enzo::sbc::runtime::try_launch_rh_ifv_prolong_direct(
-            pack.device_base(), pack.host_base(), pack.total_bytes(), subs_ptr, metas_ptr,
-            reinterpret_cast<const IfvBatchTilePOD *>(t1_ptr), h_tiles1.size(),
-            reinterpret_cast<const IfvBatchTilePOD *>(t2_ptr), h_tiles2.size(), err_ptr,
-            pack.host_ptr(s_err), static_cast<Real>(tiny_number), static_cast<Real>(1.0e-35))) {
+    bool ran_direct = false;
+    enzo::batch::dispatch_with_staging(
+        pack,
+        [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+            [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+          if (!need_non_def_pass &&
+              enzo::sbc::runtime::try_launch_rh_ifv_prolong_direct(
+                  d_stage, h_stage, h2d_bytes, subs_ptr, metas_ptr,
+                  reinterpret_cast<const IfvBatchTilePOD *>(t1_ptr), h_tiles1.size(),
+                  reinterpret_cast<const IfvBatchTilePOD *>(t2_ptr), h_tiles2.size(), err_ptr,
+                  pack.host_ptr(s_err), static_cast<Real>(tiny_number),
+                  static_cast<Real>(1.0e-35))) {
+            ran_direct = true;
+            return true;
+          }
+#endif
+          return false;
+        },
+        []() {});
+    if (ran_direct) {
       const std::int32_t final_err = *pack.host_ptr(s_err);
       if (final_err != 0) {
         ENZO_VFAIL("P{}: Prolongation error ({}) interpolating field values for Grid ID {}.\n",
@@ -398,8 +413,6 @@ int run_ifv_prolong_batch_exec(const std::vector<IfvSubDesc> &h_subs,
       }
       return SUCCESS;
     }
-
-    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
   }
 
   // Step 2: Kernel 1 prolongates each (field, coarse parent cell) into child tiles.

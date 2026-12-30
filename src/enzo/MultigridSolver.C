@@ -35,6 +35,9 @@
 #include "LevelAdjacencyCache.h"
 #include "PotentialBatchTypes.h"
 #include "graph/GpuGraphBackend.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GraphCacheUtils.h"
+#endif
 #include "graph/GravityLevelGraphCache.h"
 #include "graph/MgDeviceKernels.h"
 
@@ -71,8 +74,9 @@ using namespace enzo::grav;
 template <int kPersistTPB>
 void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int outer_launches,
                                   int skip_last_shell, int light_tpb_stride, int dev,
-                                  Real rhs_scale_mult = Real(1.0), bool allow_wavefront = true,
-                                  bool do_sync = false) {
+                                  Real rhs_scale_mult = Real(1.0),
+                                  [[maybe_unused]] bool allow_wavefront = true,
+                                  [[maybe_unused]] bool do_sync = false) {
 #if defined(ENZO_GPU_GRAPHS)
   if constexpr (kPersistTPB == 1024) {
     if (enzo::graph::try_launch_mg_persistent_schwarz_direct(
@@ -81,11 +85,8 @@ void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int o
       return;
     }
   }
-  enzo::graph::sync_active_backend_if_dirty();
-#else
-  (void)allow_wavefront;
-  (void)do_sync;
 #endif
+  enzo::device_pool::sync_async_stream_if_dirty();
   const int total_threads = n_persist * kPersistTPB;
 #pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kPersistTPB)    \
     thread_limit(kPersistTPB) dist_schedule(static, kPersistTPB) schedule(static, 1) device(dev)  \
@@ -955,9 +956,7 @@ void flush_persistent_mg_error_slot(PersistentMGLevelCache &c) {
 }
 
 void flush_all_persistent_mg_errors() {
-#if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::sync_active_backend_if_dirty();
-#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     flush_persistent_mg_error_slot(g_mg_level_cache[l]);
   }
@@ -1078,9 +1077,7 @@ bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cac
       const std::size_t sc_bytes = static_cast<std::size_t>(num_patches) * sizeof(MGRhsScaleDesc);
       auto *d_sc = static_cast<char *>(c.d_meta) + c.rhs_sc_off;
 #if defined(ENZO_GPU_GRAPHS)
-      if (c.busy_epoch != 0u && c.busy_epoch == enzo::graph::current_sync_epoch()) {
-        enzo::graph::sync_active_backend_if_dirty();
-      }
+      enzo::graph::wait_if_host_epoch_busy(c.busy_epoch);
 #endif
       if (enzo::target::unified_memory_compiled()) {
         std::memcpy(d_sc, h_rhs_scales, sc_bytes);
@@ -2282,13 +2279,11 @@ int MultigridSolverPersistentDevice(
 
   // Step 6: Run either one persistent cooperative-barrier Schwarz launch or the
   // concurrent multi-launch light + heavy outer Schwarz loop.
-#if defined(ENZO_GPU_GRAPHS)
   if (!use_persistent_schwarz) {
     // Drain async direct CUDA stream (including meta_pack.upload and prior PDF kernels)
     // before launching raw `#pragma omp target ... nowait` heavy/light kernels on stream 0.
-    enzo::graph::sync_active_backend_if_dirty();
+    enzo::device_pool::sync_async_stream_if_dirty();
   }
-#endif
   if (num_heavy > 0) {
     launch_heavy_rhs_scale();
   }
@@ -2567,10 +2562,8 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     enzo::device_pool::memcpy_h2d(d_descs, h_descs.data(), desc_bytes, 0,
                                   enzo::target::FieldGroupIndex::kCount);
   }
-#if defined(ENZO_GPU_GRAPHS)
   // Drain async direct CUDA stream before launching raw `#pragma omp target` MG kernels.
-  enzo::graph::sync_active_backend_if_dirty();
-#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
 
   /* Per-depth max interior / full cell count across patches for uniform 2D launch. */
   int max_cells_at_depth[kMaxGpuMGDepth] = {};

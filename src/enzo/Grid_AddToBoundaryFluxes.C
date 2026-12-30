@@ -26,9 +26,9 @@
 #include "EnzoExec.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
+#include "graph/GraphCacheUtils.h"
 #include "graph/PdfDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
-#include "graph/GpuGraphBackend.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "typedefs.h"
@@ -175,84 +175,39 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     return true;
   }
 
-  // Stage descriptors and prefix tile offsets in a 4-slot grow-only ring of persistent
-  // host/device buffers to avoid per-substep pool locks AND avoid stalling the async
-  // GPU stream on back-to-back flux_add calls within the same sync epoch.
-  struct PersistentFluxAddBuf {
-    int dev = -1;
-    std::size_t cap_bytes = 0;
-    void *h_buf = nullptr;
-    void *d_buf = nullptr;
-    std::uint64_t busy_epoch = 0;
-  };
-  static constexpr int kFluxAddRingSlots = 4;
-  static PersistentFluxAddBuf s_bufs[kFluxAddRingSlots];
-  static int s_ring_cursor = 0;
+  // Stage descriptors and prefix tile offsets in a 4-slot persistent pinned staging ring
+  // to avoid per-substep pool locks and async stream stalls on back-to-back flux_add calls.
+  static enzo::graph::AsyncStagingRing<4> s_flux_add_ring;
 
   const std::size_t descs_bytes = ng * sizeof(FluxAddDesc);
   const std::size_t toffs_off = enzo::staging::align128(descs_bytes);
   const std::size_t toffs_bytes = h_toffs.size() * sizeof(std::int32_t);
   const std::size_t total_bytes = enzo::staging::align128(toffs_off + toffs_bytes);
-  const int dev = enzo::target::target_device();
   const bool um = enzo::target::unified_memory_compiled();
 
-#if defined(ENZO_GPU_GRAPHS)
-  const std::uint64_t cur_ep =
-      enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
-#else
-  const std::uint64_t cur_ep = 0u;
-#endif
-  int chosen = -1;
-  for (int k = 0; k < kFluxAddRingSlots; ++k) {
-    const int idx = (s_ring_cursor + k) & (kFluxAddRingSlots - 1);
-    if (cur_ep == 0u || s_bufs[idx].busy_epoch != cur_ep) {
-      chosen = idx;
-      break;
-    }
-  }
-  if (chosen < 0) {
-    chosen = s_ring_cursor;
-#if defined(ENZO_GPU_GRAPHS)
-    enzo::graph::sync_active_backend_if_dirty();
-#endif
-  }
-  s_ring_cursor = (chosen + 1) & (kFluxAddRingSlots - 1);
-  PersistentFluxAddBuf &s_buf = s_bufs[chosen];
-
-  if (s_buf.dev != dev || s_buf.cap_bytes < total_bytes) {
-    if (s_buf.d_buf != nullptr && !um && s_buf.d_buf != s_buf.h_buf) {
-      enzo::device_pool::free_device_slab(s_buf.d_buf, s_buf.cap_bytes);
-    }
-    if (s_buf.h_buf != nullptr) {
-      enzo::device_pool::free_host_slab(s_buf.h_buf, s_buf.cap_bytes);
-    }
-    const std::size_t new_cap =
-        enzo::staging::align128(std::max<std::size_t>(total_bytes, total_bytes * 2u));
-    s_buf.h_buf = enzo::device_pool::alloc_host_slab(new_cap);
-    s_buf.d_buf = um ? s_buf.h_buf : enzo::device_pool::alloc_device_slab(new_cap);
-    s_buf.cap_bytes = new_cap;
-    s_buf.dev = dev;
+  auto *slot = s_flux_add_ring.acquire(total_bytes);
+  if (slot == nullptr || slot->h_buf == nullptr || slot->device_or_host() == nullptr) {
+    return false;
   }
 
-  auto *h_base = static_cast<char *>(s_buf.h_buf);
-  std::memcpy(h_base, h_descs.data(), descs_bytes);
-  std::memcpy(h_base + toffs_off, h_toffs.data(), toffs_bytes);
+  std::memcpy(slot->h_buf, h_descs.data(), descs_bytes);
+  std::memcpy(slot->h_buf + toffs_off, h_toffs.data(), toffs_bytes);
 
-  auto *d_base = static_cast<char *>(s_buf.d_buf);
+  std::uint8_t *d_base = slot->device_or_host();
   const auto *d_descs = reinterpret_cast<const FluxAddDesc *>(d_base);
   const auto *d_toffs = reinterpret_cast<const std::int32_t *>(d_base + toffs_off);
 
 #if defined(ENZO_GPU_GRAPHS)
-  if (enzo::sbc::runtime::try_launch_flux_add_direct(s_buf.d_buf, s_buf.h_buf,
+  if (enzo::sbc::runtime::try_launch_flux_add_direct(d_base, slot->h_buf,
                                                      um ? std::size_t(0) : total_bytes, d_descs,
                                                      d_toffs, ng, total_tiles)) {
-    s_buf.busy_epoch = enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+    enzo::graph::AsyncStagingRing<4>::mark_busy(slot);
     return true;
   }
 #endif
 
   if (!um) {
-    enzo::device_pool::memcpy_h2d(s_buf.d_buf, s_buf.h_buf, total_bytes, 0,
+    enzo::device_pool::memcpy_h2d(d_base, slot->h_buf, total_bytes, 0,
                                   enzo::target::FieldGroupIndex::kCount);
   }
 

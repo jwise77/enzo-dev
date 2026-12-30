@@ -26,9 +26,10 @@
 #include "EnzoTarget.h"
 #include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "LevelAdjacencyCache.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "star/StarFeedbackKernels.h"
@@ -2778,7 +2779,9 @@ struct StarFilterLevelCache {
 
 constexpr int kStarFilterCacheSlots = 16;
 static StarFilterLevelCache g_star_filter_cache[kStarFilterCacheSlots];
+#if defined(ENZO_GPU_GRAPHS)
 static std::uint64_t g_star_filter_lru = 0;
+#endif
 static bool g_star_filter_evictor_reg = false;
 
 void ensure_star_filter_evictor_registered() {
@@ -3081,19 +3084,25 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
         },
         kTile);
     if (!h_tiles.empty()) {
-      auto align128 = [](std::size_t x) noexcept -> std::size_t {
-        return (x + 127u) & ~std::size_t(127u);
-      };
       const std::size_t nb = batch_grids.size();
-      const std::size_t b_grids = nb * sizeof(enzo::star::StarCandidateBatchGrid);
-      const std::size_t off_tiles = align128(b_grids);
-      const std::size_t b_tiles = h_tiles.size() * sizeof(enzo::batch::BatchTile);
-      const std::size_t off_subs = align128(off_tiles + b_tiles);
-      const std::size_t n_subs_alloc = all_subs.empty() ? 1u : all_subs.size();
-      const std::size_t b_subs = n_subs_alloc * sizeof(enzo::star::SubgridBox);
-      const std::size_t off_flags = align128(off_subs + b_subs);
-      const std::size_t tot_bytes = align128(off_flags + nb);
-      const std::size_t h_fl_bytes = align128(nb);
+      enzo::staging::StagingPack init_pack;
+      const auto s_grids = init_pack.reserve<enzo::star::StarCandidateBatchGrid>(batch_grids);
+      const auto s_tiles = init_pack.reserve<enzo::batch::BatchTile>(h_tiles);
+      const auto s_subs = init_pack.reserve<enzo::star::SubgridBox>(
+          all_subs.empty() ? std::size_t(1) : all_subs.size());
+      const auto s_flags = init_pack.reserve<std::uint8_t>(nb);
+      init_pack.allocate();
+      init_pack.copy_in(s_grids, batch_grids);
+      init_pack.copy_in(s_tiles, h_tiles);
+      if (!all_subs.empty()) {
+        init_pack.copy_in(s_subs, all_subs);
+      } else {
+        init_pack.zero_in(s_subs);
+      }
+      init_pack.zero_in(s_flags);
+
+      const std::size_t tot_bytes = init_pack.total_bytes();
+      const std::size_t h_fl_bytes = enzo::staging::align128(nb);
 
       StarFilterLevelCache &c = g_star_filter_cache[cache_slot];
       c.release();
@@ -3106,10 +3115,10 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
         c.slab_bytes = tot_bytes;
         c.h_flags_bytes = h_fl_bytes;
         auto *db = static_cast<std::uint8_t *>(c.d_slab);
-        c.d_grids = reinterpret_cast<enzo::star::StarCandidateBatchGrid *>(db);
-        c.d_tiles = reinterpret_cast<const enzo::batch::BatchTile *>(db + off_tiles);
-        c.d_subs = reinterpret_cast<const enzo::star::SubgridBox *>(db + off_subs);
-        c.d_flags = db + off_flags;
+        c.d_grids = reinterpret_cast<enzo::star::StarCandidateBatchGrid *>(db + s_grids.offset);
+        c.d_tiles = reinterpret_cast<const enzo::batch::BatchTile *>(db + s_tiles.offset);
+        c.d_subs = reinterpret_cast<const enzo::star::SubgridBox *>(db + s_subs.offset);
+        c.d_flags = db + s_flags.offset;
         c.ntiles = h_tiles.size();
         c.h_grids = batch_grids;
         c.batch_gidx = batch_gidx;
@@ -3120,20 +3129,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
           c.grids_ptr[bi] = g;
           c.grid_ids[bi] = g->GetGridInstanceID();
         }
-        // Pack initial upload once into a temporary host buffer and upload asynchronously.
-        enzo::device_pool::ScopedStagingBuffer init_stage(tot_bytes);
-        auto *hb = static_cast<std::uint8_t *>(init_stage.host());
-        std::memcpy(hb, c.h_grids.data(), b_grids);
-        std::memcpy(hb + off_tiles, h_tiles.data(), b_tiles);
-        if (!all_subs.empty()) {
-          std::memcpy(hb + off_subs, all_subs.data(), b_subs);
-        } else {
-          std::memset(hb + off_subs, 0, b_subs);
-        }
-        std::memset(hb + off_flags, 0, nb);
         auto *h_flags = static_cast<std::uint8_t *>(c.h_flags_pinned);
         if (enzo::sbc::runtime::try_launch_star_filter_batch_direct(
-                c.d_slab, hb, tot_bytes,
+                c.d_slab, init_pack.host_base(), tot_bytes,
                 reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(c.d_tiles), c.ntiles,
                 c.d_grids, c.d_subs, c.d_flags, h_flags, nb, /*zero_flags_async=*/false)) {
           c.valid = true;
@@ -3174,13 +3172,11 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
 
 namespace enzo::graph {
 
-bool get_cached_star_filter_level(int level, int num_grids, const grid *first_grid,
+bool get_cached_star_filter_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                                  [[maybe_unused]] const grid *first_grid,
                                   StarFilterCacheSnap &out) noexcept {
   out = StarFilterCacheSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
-  (void)level;
-  (void)num_grids;
-  (void)first_grid;
   return false;
 #else
   if (level < 0 || num_grids <= 0 || first_grid == nullptr) {

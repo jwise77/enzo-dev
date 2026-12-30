@@ -26,12 +26,12 @@
 #include "particles/RankParticleStore.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/GpuGraphBackend.h"
-#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"

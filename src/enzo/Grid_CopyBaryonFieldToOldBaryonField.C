@@ -356,15 +356,11 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     }
 #endif
     enzo::batch::for_each_tile_offsets_batch<256, static_cast<std::int64_t>(kTileElems)>(
-        d_toffs, n_descs, total_tiles, [=](std::int32_t desc_idx, std::int32_t elem_idx) {
-          const D2DCopyDesc desc = d_descs[desc_idx];
-          const std::size_t s0 = static_cast<std::size_t>(elem_idx) & ~std::size_t(255u);
-          const std::size_t end = (desc.count < s0 + kTileElems) ? desc.count : (s0 + kTileElems);
-          enzo::RestrictPtr<Real> dst = desc.dst;
-          enzo::RestrictPtr<const Real> src = desc.src;
-          for (std::size_t i = static_cast<std::size_t>(elem_idx); i < end; i += 256u) {
-            dst[i] = src[i];
-          }
+        d_toffs, n_descs, total_tiles, [d_descs](std::int32_t desc_idx, std::int32_t elem_idx) {
+          const std::int32_t tile_base =
+              static_cast<std::int32_t>(static_cast<std::size_t>(elem_idx) / kTileElems);
+          const std::int32_t lid = elem_idx & 255;
+          enzo::pdf::d2d_copy_batch_item(d_descs, desc_idx, tile_base, lid);
         });
   };
 

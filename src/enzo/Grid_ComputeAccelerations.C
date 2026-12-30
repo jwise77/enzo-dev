@@ -18,8 +18,8 @@
 #include "macros_and_parameters.h"
 #include "phys_constants.h"
 #include "EnzoAccelKernels.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "EnzoBatchExec.h"
@@ -793,13 +793,11 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
 
 namespace enzo::graph {
 
-bool get_cached_grav_accel_level(int level, int num_grids, const grid *first_grid,
+bool get_cached_grav_accel_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                                 [[maybe_unused]] const grid *first_grid,
                                  GravAccelCacheSnap &out) noexcept {
   out = GravAccelCacheSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
-  (void)level;
-  (void)num_grids;
-  (void)first_grid;
   return false;
 #else
   if (level < 0 || num_grids <= 0 || first_grid == nullptr) {

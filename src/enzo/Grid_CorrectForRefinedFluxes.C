@@ -56,8 +56,8 @@
 #include "EnzoMpiTags.h"
 #include "EnzoTarget.h"
 #include "graph/UfgDeviceKernels.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "LevelAdjacencyCache.h"

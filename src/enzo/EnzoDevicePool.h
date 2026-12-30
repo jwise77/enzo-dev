@@ -229,6 +229,26 @@ using BatchZeroLauncherFn = bool (*)(void *d_stage, const void *h_stage, std::si
                                      std::size_t n_slabs, std::size_t total_items);
 void register_batch_zero_launcher(BatchZeroLauncherFn fn) noexcept;
 
+// Optional stream-ordered async driver callbacks registered once by `GpuGraphBackend`
+// at backend initialization so `EnzoDevicePool.C`, `EnzoBatchExec.h`, and `Grid_SlabManagement.C`
+// never include `graph/GpuGraphBackend.h` directly.
+struct DeviceStreamOps {
+  bool (*async_pipeline_enabled)() noexcept = nullptr;
+  bool (*has_dirty_stream)() noexcept = nullptr;
+  std::uint64_t (*current_sync_epoch)() noexcept = nullptr;
+  void (*sync_if_dirty)() noexcept = nullptr;
+  bool (*memcpy_h2d_async)(void *d_dst, const void *h_src, std::size_t bytes) noexcept = nullptr;
+  bool (*memcpy_d2h_async)(void *h_dst, const void *d_src, std::size_t bytes) noexcept = nullptr;
+  bool (*memcpy_d2d_async)(void *d_dst, const void *d_src, std::size_t bytes) noexcept = nullptr;
+  bool (*memset_d8_async)(void *d_dst, std::uint8_t val, std::size_t bytes) noexcept = nullptr;
+  bool (*upload_h2d_ring_async)(void *d_dst, const void *h_src,
+                                std::size_t bytes) noexcept = nullptr;
+};
+
+void register_device_stream_ops(const DeviceStreamOps &ops) noexcept;
+const DeviceStreamOps &device_stream_ops() noexcept;
+void sync_async_stream_if_dirty() noexcept;
+
 void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count);
 
 // Thread-local RAII scope that collects zero_device_slab() calls on discrete GPU

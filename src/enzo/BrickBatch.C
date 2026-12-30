@@ -38,8 +38,8 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "BrickBatch.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "mpi/EnzoMpi.h"
@@ -616,21 +616,22 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
     const std::int32_t *d_toffs = blk_pack.device_ptr(s_toffs);
     // Dispatch tiled GPU kernel over flattened `(field, k, j, i)` elements per block.
     if constexpr (Mode == HaloTransferMode::kLocalD2D) {
+      enzo::batch::dispatch_with_staging(
+          blk_pack,
+          [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+              [[maybe_unused]] std::size_t h2d_bytes) -> bool {
 #if defined(ENZO_GPU_GRAPHS)
-      if (enzo::sbc::runtime::try_upload_staging_async(blk_pack.device_base(), blk_pack.host_base(),
-                                                       blk_pack.total_bytes())) {
-        if (enzo::sbc::runtime::try_launch_sib_d2d_direct(d_blocks, d_toffs, nblk,
-                                                          h_toffs.back())) {
-          return;
-        }
-        enzo::sbc::runtime::sync_direct_stream();
-      } else {
-        blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-      }
-#else
-      blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+            if (enzo::sbc::runtime::try_upload_staging_async(d_stage, h_stage, h2d_bytes)) {
+              if (enzo::sbc::runtime::try_launch_sib_d2d_direct(d_blocks, d_toffs, nblk,
+                                                                h_toffs.back())) {
+                return true;
+              }
+              enzo::sbc::runtime::sync_direct_stream();
+            }
 #endif
-      launch_local_d2d_device(d_blocks, d_toffs, nblk, h_toffs.back());
+            return false;
+          },
+          [&]() { launch_local_d2d_device(d_blocks, d_toffs, nblk, h_toffs.back()); });
     } else {
       blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       // Pack source slabs into `super_buf_ptr` or unpack `super_buf_ptr` into destination slabs.
@@ -792,37 +793,18 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
     thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev) is_device_ptr(d_blocks) \
     firstprivate(num_blocks, total_threads) nowait depend(inout : *dep_tok)
   for (std::int64_t raw_id = 0; raw_id < total_threads; ++raw_id) {
-    const int b = static_cast<int>(raw_id / kHaloTPB);
+    const std::int32_t b = static_cast<std::int32_t>(raw_id / kHaloTPB);
     const std::uint32_t tid =
         static_cast<std::uint32_t>(raw_id - static_cast<std::int64_t>(b) * kHaloTPB);
     if (b >= num_blocks) {
       continue;
     }
     const HaloCopyBlock blk = d_blocks[b];
-    const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
-    const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
-    const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-    const int nf = blk.num_fields;
-    const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
-    const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
-    const Real *src_slab = blk.src_slab;
-    Real *dst_slab = blk.dst_slab;
-    // Cell-strided loop unflattens `(i, j, k)` once and copies all fields with hoisted strides.
-    for (std::uint32_t cell = tid; cell < reg_sz; cell += static_cast<std::uint32_t>(kHaloTPB)) {
-      std::uint32_t i = 0;
-      std::uint32_t j = 0;
-      std::uint32_t k = 0;
-      enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
-      const std::size_t scell = enzo::geo::grid_offset_3d(
-          static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
-          static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
-      const std::size_t dcell = enzo::geo::grid_offset_3d(
-          static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
-          static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
-      for (int f = 0; f < nf; ++f) {
-        dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
-            src_slab[static_cast<std::size_t>(f) * sstride + scell];
-      }
+    const std::uint32_t total =
+        static_cast<std::uint32_t>(blk.dim0) * static_cast<std::uint32_t>(blk.dim1) *
+        static_cast<std::uint32_t>(blk.dim2) * static_cast<std::uint32_t>(blk.num_fields);
+    for (std::uint32_t elem = tid; elem < total; elem += static_cast<std::uint32_t>(kHaloTPB)) {
+      sib_halo_d2d_item(d_blocks, b, static_cast<std::int32_t>(elem));
     }
   }
 }
@@ -2857,14 +2839,11 @@ int ExchangeLevelDenseOutputSlopes(HierarchyEntry *Grids[], int NumberOfGrids,
 
 namespace enzo::graph {
 
-bool get_cached_sib_halo_level(int level, int num_grids, const grid *first_grid,
-                               bool accel_target, SibHaloCacheSnap &out) noexcept {
+bool get_cached_sib_halo_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                               [[maybe_unused]] const grid *first_grid,
+                               [[maybe_unused]] bool accel_target, SibHaloCacheSnap &out) noexcept {
   out = SibHaloCacheSnap{};
 #if !defined(_OPENMP) || !defined(ENZO_OMP_OFFLOAD) || !defined(ENZO_GPU_GRAPHS)
-  (void)level;
-  (void)num_grids;
-  (void)first_grid;
-  (void)accel_target;
   return false;
 #else
   if (level < 0 || num_grids <= 0 || first_grid == nullptr) {

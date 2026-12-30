@@ -40,6 +40,9 @@ struct BackendRegistry {
   std::atomic<int> runtime_mode{-1};  // -1 = env default, 0 = off, 1 = on
 
   ~BackendRegistry() {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::device_pool::register_device_stream_ops(enzo::device_pool::DeviceStreamOps{});
+#endif
     for (auto fn : invalidators) {
       if (fn != nullptr) {
         fn();
@@ -76,11 +79,67 @@ bool env_async_pipeline_enabled() noexcept {
 std::atomic<bool> g_stream_dirty{false};
 std::atomic<std::uint64_t> g_sync_epoch{1u};
 
+#if defined(ENZO_GPU_GRAPHS)
+bool stream_memcpy_h2d_async(void *d_dst, const void *h_src, std::size_t bytes) noexcept {
+  GpuGraphBackend *be = active_backend();
+  return (be != nullptr && be->is_available() && be->memcpy_h2d_async(d_dst, h_src, bytes));
+}
+
+bool stream_memcpy_d2h_async(void *h_dst, const void *d_src, std::size_t bytes) noexcept {
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available() || !be->memcpy_d2h_async(h_dst, d_src, bytes)) {
+    return false;
+  }
+  if (bytes > 0u) {
+    mark_stream_dirty();
+  }
+  return true;
+}
+
+bool stream_memcpy_d2d_async(void *d_dst, const void *d_src, std::size_t bytes) noexcept {
+  GpuGraphBackend *be = active_backend();
+  return (be != nullptr && be->is_available() && be->memcpy_d2d_async(d_dst, d_src, bytes));
+}
+
+bool stream_memset_d8_async(void *d_dst, std::uint8_t val, std::size_t bytes) noexcept {
+  GpuGraphBackend *be = active_backend();
+  return (be != nullptr && be->is_available() && be->memset_d8_async(d_dst, val, bytes));
+}
+
+bool stream_upload_h2d_ring_async(void *d_dst, const void *h_src, std::size_t bytes) noexcept {
+  GpuGraphBackend *be = active_backend();
+  return (be != nullptr && be->is_available() && upload_h2d_ring_async(be, d_dst, h_src, bytes));
+}
+
+void register_stream_ops_with_pool() noexcept {
+  enzo::device_pool::DeviceStreamOps ops{};
+  ops.async_pipeline_enabled = &async_pipeline_enabled;
+  ops.has_dirty_stream = &has_dirty_stream;
+  ops.current_sync_epoch = &current_sync_epoch;
+  ops.sync_if_dirty = &sync_active_backend_if_dirty;
+  ops.memcpy_h2d_async = &stream_memcpy_h2d_async;
+  ops.memcpy_d2h_async = &stream_memcpy_d2h_async;
+  ops.memcpy_d2d_async = &stream_memcpy_d2d_async;
+  ops.memset_d8_async = &stream_memset_d8_async;
+  ops.upload_h2d_ring_async = &stream_upload_h2d_ring_async;
+  enzo::device_pool::register_device_stream_ops(ops);
+}
+
+struct DeviceStreamOpsRegistrar {
+  DeviceStreamOpsRegistrar() noexcept { register_stream_ops_with_pool(); }
+};
+
+DeviceStreamOpsRegistrar g_device_stream_ops_registrar{};
+#endif
+
 }  // namespace
 
 void set_runtime_enabled(int mode) noexcept {
   const int clamped = (mode > 0) ? 1 : ((mode == 0) ? 0 : -1);
   registry().runtime_mode.store(clamped, std::memory_order_release);
+#if defined(ENZO_GPU_GRAPHS)
+  register_stream_ops_with_pool();
+#endif
 }
 
 bool graphs_enabled() noexcept {
@@ -112,12 +171,11 @@ bool has_dirty_stream() noexcept {
 }
 
 void mark_stream_dirty() noexcept {
-  static const bool hooked = []() noexcept {
+  [[maybe_unused]] static const bool hooked = []() noexcept {
     enzo::exec::detail::pre_omp_offload_hook().store(&sync_active_backend_if_dirty,
                                                      std::memory_order_release);
     return true;
   }();
-  (void)hooked;
   g_stream_dirty.store(true, std::memory_order_release);
 }
 
@@ -144,6 +202,7 @@ void sync_active_backend_if_dirty() noexcept {
 #endif
 }
 
+#if defined(ENZO_GPU_GRAPHS)
 namespace {
 
 struct AsyncH2dHostRing {
@@ -165,6 +224,7 @@ AsyncH2dHostRing &h2d_host_ring() noexcept {
 }
 
 }  // namespace
+#endif
 
 bool upload_h2d_ring_async([[maybe_unused]] GpuGraphBackend *be, [[maybe_unused]] void *d_dst,
                            [[maybe_unused]] const void *h_src,
@@ -277,22 +337,36 @@ GpuGraphBackend *active_backend() noexcept {
     return nullptr;
   }
   auto &reg = registry();
-  std::lock_guard<std::mutex> lock(reg.mtx);
-  if (!reg.initialized) {
-    reg.initialized = true;
+  [[maybe_unused]] bool need_register_ops = false;
+  GpuGraphBackend *out = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    if (!reg.initialized) {
+      reg.initialized = true;
 #if defined(ENZO_GPU_GRAPH_LEVEL_ZERO)
-    reg.backend = create_level_zero_graph_backend();
+      reg.backend = create_level_zero_graph_backend();
 #elif defined(ENZO_GPU_GRAPH_CUDA)
-    reg.backend = create_cuda_graph_backend();
+      reg.backend = create_cuda_graph_backend();
 #elif defined(ENZO_GPU_GRAPH_HIP)
-    reg.backend = create_hip_graph_backend();
+      reg.backend = create_hip_graph_backend();
 #endif
+      need_register_ops = (reg.backend != nullptr);
+    }
+    out = reg.backend.get();
   }
-  return reg.backend.get();
+#if defined(ENZO_GPU_GRAPHS)
+  if (need_register_ops) {
+    register_stream_ops_with_pool();
+  }
+#endif
+  return out;
 }
 
 void shutdown_backend() noexcept {
   invalidate_all_graph_caches();
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::device_pool::register_device_stream_ops(enzo::device_pool::DeviceStreamOps{});
+#endif
   auto &reg = registry();
   std::lock_guard<std::mutex> lock(reg.mtx);
   reg.backend.reset();

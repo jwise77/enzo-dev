@@ -2012,7 +2012,7 @@ struct MorayTransportPhaseAccess {
       // or local/replica grids only on CPU.
       std::atomic<int> ctx_err(0);
       if (need_all_geom) {
-        const int tail_n = total_grids - stable_end;
+        [[maybe_unused]] const int tail_n = total_grids - stable_end;
 #ifdef _OPENMP
 #pragma omp parallel for if (rt_max_t > 1 && tail_n >= 32) schedule(static)
 #endif
@@ -2672,17 +2672,7 @@ struct MorayTransportPhaseAccess {
                   const Real nd_p = enzo::eos::apply_floor(nd_base, tiny_v);
                   const Real t_approx =
                       enzo::eos::apply_floor(td.temp_units * pres / (nd_p + nH2), Real(1.0));
-                  Real gh2_inv = Real(2.5);
-                  if (nH2 / nd_p > Real(1e-3)) {
-                    const Real x = Real(6100.0) / t_approx;
-                    if (x < Real(10.0)) {
-                      const Real ex = enzo::exp(x);
-                      const Real denom = (ex - Real(1.0)) * (ex - Real(1.0));
-                      gh2_inv = Real(0.5) * (Real(5.0) + Real(2.0) * x * x * ex / denom);
-                    }
-                  }
-                  const Real g_inv = Real(1.0) / (td.gamma - Real(1.0));
-                  const Real g1 = Real(1.0) + (nH2 + nd_p) / (nH2 * gh2_inv + nd_p * g_inv);
+                  const Real g1 = enzo::eos::compute_h2_gamma_eff(t_approx, nd_p, nH2, td.gamma);
                   pres *= (g1 - Real(1.0)) / (td.gamma - Real(1.0));
                   nd += td.d_baryon_slab[static_cast<std::size_t>(td.f_hm) * st + c] + nH2;
                 }
@@ -2745,7 +2735,7 @@ struct MorayTransportPhaseAccess {
       void Release() noexcept {
 #if defined(ENZO_GPU_GRAPHS)
         if (busy_epoch != 0u && busy_epoch == enzo::graph::current_sync_epoch()) {
-          enzo::graph::sync_active_backend_if_dirty();
+          enzo::device_pool::sync_async_stream_if_dirty();
         }
 #endif
         busy_epoch = 0u;
@@ -2891,7 +2881,7 @@ struct MorayTransportPhaseAccess {
 #if defined(ENZO_GPU_GRAPHS)
       if (g_dctx_cache.busy_epoch != 0u &&
           g_dctx_cache.busy_epoch == enzo::graph::current_sync_epoch()) {
-        enzo::graph::sync_active_backend_if_dirty();
+        enzo::device_pool::sync_async_stream_if_dirty();
       }
 #endif
       const int stable_end = (first_changed_lvl >= MAX_DEPTH_OF_HIERARCHY)
@@ -2940,36 +2930,34 @@ struct MorayTransportPhaseAccess {
           bool patched_async = false;
 #if defined(ENZO_GPU_GRAPHS)
           if (enzo::graph::async_pipeline_enabled()) {
-            auto *be = enzo::graph::active_backend();
-            if (be != nullptr && be->is_available()) {
-              if (static_cast<std::size_t>(dirty_count) * 8u >=
-                  static_cast<std::size_t>(stable_end)) {
-                patched_async = be->memcpy_h2d_async(
-                    dc_dev, hc,
-                    static_cast<std::size_t>(stable_end) * sizeof(enzo_rt::RTDeviceGridCtx));
-              } else {
-                bool ok_all = true;
-                int fid = 0;
-                while (fid < stable_end && ok_all) {
-                  if (dirty_ptr[fid] == 0) {
-                    ++fid;
-                    continue;
-                  }
-                  const int run_beg = fid;
-                  while (fid < stable_end && dirty_ptr[fid] != 0) {
-                    ++fid;
-                  }
-                  ok_all = be->memcpy_h2d_async(
-                      dc_dev + run_beg, hc + run_beg,
-                      static_cast<std::size_t>(fid - run_beg) * sizeof(enzo_rt::RTDeviceGridCtx));
+            auto &mgraph = enzo::graph::global_moray_wavefront_graph();
+            if (static_cast<std::size_t>(dirty_count) * 8u >=
+                static_cast<std::size_t>(stable_end)) {
+              patched_async = mgraph.upload_async(
+                  dc_dev, hc,
+                  static_cast<std::size_t>(stable_end) * sizeof(enzo_rt::RTDeviceGridCtx));
+            } else {
+              bool ok_all = true;
+              int fid = 0;
+              while (fid < stable_end && ok_all) {
+                if (dirty_ptr[fid] == 0) {
+                  ++fid;
+                  continue;
                 }
-                patched_async = ok_all;
+                const int run_beg = fid;
+                while (fid < stable_end && dirty_ptr[fid] != 0) {
+                  ++fid;
+                }
+                ok_all = mgraph.upload_async(
+                    dc_dev + run_beg, hc + run_beg,
+                    static_cast<std::size_t>(fid - run_beg) * sizeof(enzo_rt::RTDeviceGridCtx));
               }
-              if (patched_async) {
-                g_dctx_cache.busy_epoch = enzo::graph::current_sync_epoch();
-              } else {
-                be->sync();
-              }
+              patched_async = ok_all;
+            }
+            if (patched_async) {
+              g_dctx_cache.busy_epoch = enzo::graph::current_sync_epoch();
+            } else {
+              mgraph.sync_stream();
             }
           }
 #endif
@@ -3063,16 +3051,13 @@ struct MorayTransportPhaseAccess {
     {
       bool tail_uploaded_async = false;
 #if defined(ENZO_GPU_GRAPHS)
-      if (gpu.using_cached_dctx && tail_cnt_cached > 0 && enzo::graph::async_pipeline_enabled()) {
-        auto *be = enzo::graph::active_backend();
-        if (be != nullptr && be->is_available() &&
-            be->memcpy_h2d_async(
-                static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab) + stable_end_cached,
-                static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab) + stable_end_cached,
-                static_cast<std::size_t>(tail_cnt_cached) * sizeof(enzo_rt::RTDeviceGridCtx))) {
-          tail_uploaded_async = true;
-          g_dctx_cache.busy_epoch = enzo::graph::current_sync_epoch();
-        }
+      if (gpu.using_cached_dctx && tail_cnt_cached > 0 &&
+          enzo::graph::global_moray_wavefront_graph().upload_async(
+              static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.d_slab) + stable_end_cached,
+              static_cast<enzo_rt::RTDeviceGridCtx *>(g_dctx_cache.h_slab) + stable_end_cached,
+              static_cast<std::size_t>(tail_cnt_cached) * sizeof(enzo_rt::RTDeviceGridCtx))) {
+        tail_uploaded_async = true;
+        g_dctx_cache.busy_epoch = enzo::graph::current_sync_epoch();
       }
 #endif
       if (gpu.using_cached_dctx && tail_cnt_cached > 0 && !tail_uploaded_async) {
@@ -3085,12 +3070,11 @@ struct MorayTransportPhaseAccess {
       }
       bool meta_ctrl_async = false;
 #if defined(ENZO_GPU_GRAPHS)
-      if (enzo::graph::async_pipeline_enabled()) {
-        auto *be = enzo::graph::active_backend();
-        if (be != nullptr && be->is_available() &&
-            be->memcpy_h2d_async(meta_pack.device_base(), meta_pack.host_base(),
-                                 meta_pack.total_bytes()) &&
-            be->memset_d8_async(ctrl_pack.device_base(), 0u, ctrl_pack.total_bytes())) {
+      {
+        auto &mgraph = enzo::graph::global_moray_wavefront_graph();
+        if (mgraph.upload_async(meta_pack.device_base(), meta_pack.host_base(),
+                                meta_pack.total_bytes()) &&
+            mgraph.memset_zero_async(ctrl_pack.device_base(), ctrl_pack.total_bytes())) {
           meta_ctrl_async = true;
         }
       }
@@ -3189,11 +3173,9 @@ struct MorayTransportPhaseAccess {
       }
       bool changed = false;
       if (!grid_dev_ready[fid]) {
-#if defined(ENZO_GPU_GRAPHS)
         if (gpu.using_cached_dctx) {
-          enzo::graph::sync_active_backend_if_dirty();
+          enzo::device_pool::sync_async_stream_if_dirty();
         }
-#endif
         grid *g = grid_ctx[fid].g;
         g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         Real *d_slab = g->GetDeviceBaryonSlab();
@@ -3205,11 +3187,9 @@ struct MorayTransportPhaseAccess {
         }
       }
       if (h_dctx_arr[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
-#if defined(ENZO_GPU_GRAPHS)
         if (gpu.using_cached_dctx) {
-          enzo::graph::sync_active_backend_if_dirty();
+          enzo::device_pool::sync_async_stream_if_dirty();
         }
-#endif
         g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx_arr[fid].all_self_marker,
                               h_dctx_arr[fid].d_subgrid_marker);
         changed = true;
@@ -3229,36 +3209,34 @@ struct MorayTransportPhaseAccess {
         bool uploaded_async = false;
 #if defined(ENZO_GPU_GRAPHS)
         if (enzo::graph::async_pipeline_enabled()) {
-          auto *be = enzo::graph::active_backend();
-          if (be != nullptr && be->is_available()) {
-            if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
-              uploaded_async = be->memcpy_h2d_async(
-                  d_grid_ctx, h_dctx_arr,
-                  static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx));
-            } else {
-              if (dirty_dctx_fids.size() > 1u) {
-                std::sort(dirty_dctx_fids.begin(), dirty_dctx_fids.end());
-                dirty_dctx_fids.erase(std::unique(dirty_dctx_fids.begin(), dirty_dctx_fids.end()),
-                                      dirty_dctx_fids.end());
-              }
-              bool ok_all = true;
-              const std::size_t nd = dirty_dctx_fids.size();
-              std::size_t i = 0;
-              while (i < nd && ok_all) {
-                const int run_beg = dirty_dctx_fids[i];
-                std::size_t j = i + 1u;
-                while (j < nd && dirty_dctx_fids[j] == dirty_dctx_fids[j - 1u] + 1) {
-                  ++j;
-                }
-                ok_all = be->memcpy_h2d_async(d_grid_ctx + run_beg, h_dctx_arr + run_beg,
-                                              (j - i) * sizeof(enzo_rt::RTDeviceGridCtx));
-                i = j;
-              }
-              uploaded_async = ok_all;
+          auto &mgraph = enzo::graph::global_moray_wavefront_graph();
+          if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+            uploaded_async = mgraph.upload_async(
+                d_grid_ctx, h_dctx_arr,
+                static_cast<std::size_t>(total_grids) * sizeof(enzo_rt::RTDeviceGridCtx));
+          } else {
+            if (dirty_dctx_fids.size() > 1u) {
+              std::sort(dirty_dctx_fids.begin(), dirty_dctx_fids.end());
+              dirty_dctx_fids.erase(std::unique(dirty_dctx_fids.begin(), dirty_dctx_fids.end()),
+                                    dirty_dctx_fids.end());
             }
-            if (!uploaded_async) {
-              be->sync();
+            bool ok_all = true;
+            const std::size_t nd = dirty_dctx_fids.size();
+            std::size_t i = 0;
+            while (i < nd && ok_all) {
+              const int run_beg = dirty_dctx_fids[i];
+              std::size_t j = i + 1u;
+              while (j < nd && dirty_dctx_fids[j] == dirty_dctx_fids[j - 1u] + 1) {
+                ++j;
+              }
+              ok_all = mgraph.upload_async(d_grid_ctx + run_beg, h_dctx_arr + run_beg,
+                                           (j - i) * sizeof(enzo_rt::RTDeviceGridCtx));
+              i = j;
             }
+            uploaded_async = ok_all;
+          }
+          if (!uploaded_async) {
+            mgraph.sync_stream();
           }
         }
 #endif
@@ -3761,10 +3739,8 @@ struct MorayTransportPhaseAccess {
               enzo::graph::record_moray_non_hi_skip();
             }
             if (will_try_graph) {
-              auto *gbe = enzo::graph::active_backend();
               auto &mgraph = enzo::graph::global_moray_wavefront_graph();
-              if (gbe != nullptr && gbe->is_available() &&
-                  (mgraph.is_initialized() || mgraph.init(gbe))) {
+              if (mgraph.ensure_ready()) {
                 d_cur_q.grow_and_repack_full_capacity(graph_headroom_cap, n_active);
                 const bool sra = (prm.RadiativeTransferAdaptiveTimestep != 0 &&
                                   accum_rem_cap == 0 && accum_fin_cap == 0);
@@ -4093,9 +4069,7 @@ struct MorayTransportPhaseAccess {
               }
 #endif
               if (!ran_hist) {
-#if defined(ENZO_GPU_GRAPHS)
-                enzo::graph::sync_active_backend_if_dirty();
-#endif
+                enzo::device_pool::sync_async_stream_if_dirty();
                 ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
                 enzo_rt::AccumulateSuperSourceHistDevice(
                     enzo_rt::make_const_view(d_paused_q.d_view), gpu_paused_cnt, ss_count,

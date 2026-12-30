@@ -46,8 +46,8 @@
 #include "EnzoCFLHost.h"
 #include "EnzoScratchPool.h"
 #include "graph/CflDeviceKernels.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "particles/RankParticleKernels.h"
@@ -2287,13 +2287,10 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 
 namespace enzo::graph {
 
-bool get_cached_cfl_level(int level, int num_grids, const grid *first_local,
-                          CflCacheSnap &out) noexcept {
+bool get_cached_cfl_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                          [[maybe_unused]] const grid *first_local, CflCacheSnap &out) noexcept {
   out = CflCacheSnap{};
 #if !defined(_OPENMP) || !defined(ENZO_OMP_OFFLOAD) || !defined(ENZO_GPU_GRAPHS)
-  (void)level;
-  (void)num_grids;
-  (void)first_local;
   return false;
 #else
   if (level < 0 || num_grids <= 0 || first_local == nullptr) {

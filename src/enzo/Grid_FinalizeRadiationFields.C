@@ -609,21 +609,30 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     const auto *d_descs = pack.device_ptr(s_descs);
     const auto *d_toffs = pack.device_ptr(s_toffs);
     auto *d_hi_max = any_max ? pack.device_ptr(s_hi_max) : nullptr;
-    auto *h_hi_max_p = any_max ? pack.host_ptr(s_hi_max) : nullptr;
-    const std::size_t hi_max_bytes = any_max ? (ng * sizeof(Real)) : 0u;
 
-    if (enzo::graph::global_moray_wavefront_graph().try_finalize_rt_slim(
-            pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_hi_max,
-            h_hi_max_p, hi_max_bytes, static_cast<std::int32_t>(ng), h_toffs.back())) {
-      direct_downloaded_hi = any_max;
-    } else {
-      pack.upload();
-      enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
-          d_toffs, ng, h_toffs.back(),
-          [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
-            enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
-          });
-    }
+    enzo::batch::dispatch_with_staging(
+        pack,
+        [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+            [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+          auto *h_hi_max_p = any_max ? pack.host_ptr(s_hi_max) : nullptr;
+          const std::size_t hi_max_bytes = any_max ? (ng * sizeof(Real)) : 0u;
+          if (enzo::graph::global_moray_wavefront_graph().try_finalize_rt_slim(
+                  d_stage, h_stage, h2d_bytes, d_descs, d_toffs, d_hi_max, h_hi_max_p, hi_max_bytes,
+                  static_cast<std::int32_t>(ng), h_toffs.back())) {
+            direct_downloaded_hi = any_max;
+            return true;
+          }
+#endif
+          return false;
+        },
+        [&]() {
+          enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
+              d_toffs, ng, h_toffs.back(),
+              [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+                enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+              });
+        });
   }
 
   // Step 6: Download cached HI densities only when at least one grid tracks an

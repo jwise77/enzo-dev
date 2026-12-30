@@ -1258,12 +1258,15 @@ void RankStarTable::prefetch_local_kinematics_async(int min_level) {
   if (!store.is_initialized() || store.grid_layout_epoch() != last_grid_layout_epoch_) {
     return;
   }
-  const int ml = std::max(0, min_level);
+  const int ml = std::clamp(min_level, 0, MAX_DEPTH_OF_HIERARCHY);
   const std::uint64_t cur_sp_gen = grid::StarParticlesDirtyGen();
   std::uint64_t cur_lvl_epoch[MAX_DEPTH_OF_HIERARCHY] = {};
   bool any_lvl_dirty = false;
   bool lvl_dirty[MAX_DEPTH_OF_HIERARCHY] = {};
-  for (int l = ml; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (l < ml) {
+      continue;
+    }
     cur_lvl_epoch[l] = store.level_kinematics_epoch(l);
     if (cur_lvl_epoch[l] == 0u || cur_lvl_epoch[l] != last_synced_level_epoch_[l] ||
         cur_sp_gen != last_clean_star_dirty_gen_[l]) {
@@ -1286,10 +1289,12 @@ void RankStarTable::prefetch_local_kinematics_async(int min_level) {
       if (cg == nullptr || rec.type == 0 || rec.type == kDeletedParticleType) {
         continue;
       }
-      const bool need_sync = (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
-                             (cur_lvl_epoch[rec.level] == 0u) ||
-                             (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
-                             (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+      bool need_sync = true;
+      if (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY) {
+        need_sync = (cur_lvl_epoch[rec.level] == 0u) ||
+                    (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+                    (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+      }
       if (!need_sync) {
         continue;
       }
@@ -1300,7 +1305,10 @@ void RankStarTable::prefetch_local_kinematics_async(int min_level) {
     }
   };
   if (csr_partition_valid_) {
-    for (int l = ml; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (l < ml) {
+        continue;
+      }
       if (lvl_dirty[l] && level_offsets_[l] < level_offsets_[l + 1]) {
         scan_range(level_offsets_[l], level_offsets_[l + 1]);
       }
@@ -1345,13 +1353,16 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
   const bool store_ok = store.is_initialized();
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
   if (!records_.empty() && store_ok) {
-    const int ml = std::max(0, min_level);
+    const int ml = std::clamp(min_level, 0, MAX_DEPTH_OF_HIERARCHY);
     const std::uint64_t cur_sp_gen = grid::StarParticlesDirtyGen();
     bool synced_lvl[MAX_DEPTH_OF_HIERARCHY] = {};
     bool lvl_dirty[MAX_DEPTH_OF_HIERARCHY] = {};
     std::uint64_t cur_lvl_epoch[MAX_DEPTH_OF_HIERARCHY] = {};
     bool any_lvl_dirty = layout_changed || !csr_partition_valid_;
-    for (int l = ml; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (l < ml) {
+        continue;
+      }
       cur_lvl_epoch[l] = store.level_kinematics_epoch(l);
       if (layout_changed || cur_lvl_epoch[l] == 0u ||
           cur_lvl_epoch[l] != last_synced_level_epoch_[l] ||
@@ -1377,10 +1388,12 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
           }
           rec.grid_id = cg->GetGridID();
           if (rec.type != 0 && rec.type != kDeletedParticleType) {
-            const bool need_sync = (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
-                                   (cur_lvl_epoch[rec.level] == 0u) ||
-                                   (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
-                                   (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+            bool need_sync = true;
+            if (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY) {
+              need_sync = (cur_lvl_epoch[rec.level] == 0u) ||
+                          (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+                          (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+            }
             if (!need_sync) {
               continue;
             }
@@ -1398,7 +1411,10 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         }
       };
       if (csr_partition_valid_) {
-        for (int l = ml; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          if (l < ml) {
+            continue;
+          }
           if (lvl_dirty[l] && level_offsets_[l] < level_offsets_[l + 1]) {
             sync_range(level_offsets_[l], level_offsets_[l + 1]);
           }
@@ -1439,9 +1455,12 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
           invalidate_fast_summary();
         }
       }
-      for (int l = ml; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-        if (synced_lvl[l] || (csr_partition_valid_ && lvl_dirty[l] &&
-                              level_offsets_[l] == level_offsets_[l + 1])) {
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        if (l < ml) {
+          continue;
+        }
+        if (synced_lvl[l] ||
+            (csr_partition_valid_ && lvl_dirty[l] && level_offsets_[l] == level_offsets_[l + 1])) {
           last_synced_level_epoch_[l] = cur_lvl_epoch[l];
         }
       }

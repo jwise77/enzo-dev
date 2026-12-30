@@ -33,8 +33,8 @@
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "graph/PdfDeviceKernels.h"
-#if defined(ENZO_GPU_GRAPHS)
 #include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "LevelAdjacencyCache.h"
@@ -3334,14 +3334,11 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
 
 namespace enzo::graph {
 
-bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, PdfCachesSnap &out,
-                           std::uint32_t *fail_mask) noexcept {
+bool get_cached_pdf_levels([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                           [[maybe_unused]] const grid *first_grid, PdfCachesSnap &out,
+                           [[maybe_unused]] std::uint32_t *fail_mask) noexcept {
   out = PdfCachesSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
-  (void)level;
-  (void)num_grids;
-  (void)first_grid;
-  (void)fail_mask;
   return false;
 #else
   auto fail = [&](unsigned bit) noexcept -> bool {

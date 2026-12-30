@@ -1116,20 +1116,23 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   const auto *d_boxes = pack.device_ptr(s_boxes);
   const auto *d_toffs = pack.device_ptr(s_toffs);
 
+  enzo::batch::dispatch_with_staging(
+      pack,
+      [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+          [[maybe_unused]] std::size_t h2d_bytes) -> bool {
 #if defined(ENZO_GPU_GRAPHS)
-  if (enzo::sbc::runtime::try_launch_rh_copy_zones_direct(pack.device_base(), pack.host_base(),
-                                                          pack.total_bytes(), d_boxes, d_toffs,
-                                                          h_boxes.size(), h_toffs.back())) {
-    return SUCCESS;
-  }
+        return enzo::sbc::runtime::try_launch_rh_copy_zones_direct(
+            d_stage, h_stage, h2d_bytes, d_boxes, d_toffs, h_boxes.size(), h_toffs.back());
+#else
+        return false;
 #endif
-
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-
-  enzo::batch::for_each_tile_offsets_batch<256>(
-      d_toffs, h_boxes.size(), h_toffs.back(),
-      [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
-        enzo::rh_dev::copy_zone_box_item(d_boxes, box_idx, cell_idx_i32);
+      },
+      [&]() {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, h_boxes.size(), h_toffs.back(),
+            [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
+              enzo::rh_dev::copy_zone_box_item(d_boxes, box_idx, cell_idx_i32);
+            });
       });
 
   return SUCCESS;
