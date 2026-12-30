@@ -3100,9 +3100,11 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     }
   }
   gkey.mg_bucket_patches = mg_bkt;
-  gkey.mg_use_nowf = (!SelfGravity || !mg.valid)
-                         ? true
-                         : (mg.is_persistent ? !mg.allow_wavefront : (mg.max_patch_size < 131072));
+  gkey.mg_use_nowf =
+      (!SelfGravity || !mg.valid)
+          ? true
+          : (mg.is_persistent ? !mg.allow_wavefront
+                              : (mg.max_patch_size < enzo::grav::kMgWavefrontMinCells));
   gkey.self_grav = (SelfGravity != 0 && mg.valid);
   gkey.use_cool = use_cool;
   gkey.use_star_filt = (StarParticleCreation != 0);

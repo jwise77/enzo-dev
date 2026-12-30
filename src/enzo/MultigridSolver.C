@@ -2433,7 +2433,7 @@ int MultigridSolverPersistentDevice(
   }
 
   for (int p = 0; p < num_patches; ++p) {
-    if (h_descs[static_cast<std::size_t>(p)].size[0] >= 131072) {
+    if (h_descs[static_cast<std::size_t>(p)].size[0] >= enzo::grav::kMgWavefrontMinCells) {
       any_wf_patch = true;
       break;
     }

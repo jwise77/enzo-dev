@@ -173,7 +173,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
   mg_light_patches_ind_body<true>(d_bind, outer_it, use_shell_list, scr_stride, sh_red);
 }
 
-// Zero-wavefront small-patch (< 131072 cells) specialization eliminating dead wavefront
+// Zero-wavefront L2-resident patch (< kMgWavefrontMinCells) specialization eliminating dead wavefront
 // register pressure / stack spills (STACK 96 -> 40) with on-chip shared-memory reduction.
 __launch_bounds__(1024, 1)
 ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(

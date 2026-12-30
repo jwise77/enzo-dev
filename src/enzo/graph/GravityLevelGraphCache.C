@@ -1153,7 +1153,7 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   // hardware scheduling with zero grid-stride loop and zero extra register spill!
   const std::uint32_t g_light = mg_bucket_blocks_exact(num_light, 8u);
   const std::uint32_t g_shell = mg_bucket_blocks_exact(num_shell_tiles, 32u);
-  const bool allow_wf = (max_patch_size >= 131072);
+  const bool allow_wf = (max_patch_size >= enzo::grav::kMgWavefrontMinCells);
   const int tpb = kGraphMgTpb;
   KernelHandle k_lp =
       (!allow_wf && st.kernels.light_patches_ind_1024_nowf) ? st.kernels.light_patches_ind_1024_nowf
@@ -1285,7 +1285,7 @@ GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCache
   }
   const std::uint32_t g_light = mg_bucket_blocks_exact(num_light, 8u);
   const std::uint32_t g_shell = run_shell ? mg_bucket_blocks_exact(num_shell_tiles, 32u) : 0u;
-  const bool allow_wf = (max_patch_size >= 131072);
+  const bool allow_wf = (max_patch_size >= enzo::grav::kMgWavefrontMinCells);
   const int tpb = kGraphMgTpb;
   KernelHandle k_lp =
       (!allow_wf && st.kernels.light_patches_ind_1024_nowf) ? st.kernels.light_patches_ind_1024_nowf

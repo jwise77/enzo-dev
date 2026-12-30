@@ -143,6 +143,11 @@ inline MGFastDiv make_mg_fdiv(int d_in) noexcept {
 
 ENZO_BEGIN_DECLARE_TARGET
 
+// Minimum fine-level patch cell count to enable the z-plane temporal wavefront RB-GS
+// smoother. Patches under 1M cells (<=8 MiB sol+rhs) stay L2-resident on modern GPUs
+// where full-volume 1D RB-GS (4-6 team syncs vs ~100 z-plane syncs) is 1.6-2.0x faster.
+inline constexpr int kMgWavefrontMinCells = 1048576;
+
 #if defined(__clang__) || defined(__GNUC__)
 #define ENZO_MG_ALWAYS_INLINE [[gnu::always_inline]] ENZO_HD inline
 #else
@@ -955,9 +960,10 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
                                               bool zero_bdy, int tid, int actual_nth, Real &out_sq,
                                               Real &out_mn) noexcept {
   const int bot = static_cast<int>(pd.bottom);
-  const bool use_wf0 = AllowWavefront && (start_dep == 0 && bot > 0 && pd.size[0] >= 131072 &&
-                                          (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 &&
-                                          pd.dims[0][2] >= 12);
+  const bool use_wf0 =
+      AllowWavefront && (start_dep == 0 && bot > 0 && pd.size[0] >= kMgWavefrontMinCells &&
+                         (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 &&
+                         pd.dims[0][2] >= 12);
   Real dummy_sq = Real(0.0);
   Real dummy_mn = Real(0.0);
   ENZO_MG_NO_UNROLL
