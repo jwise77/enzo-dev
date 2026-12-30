@@ -1925,7 +1925,7 @@ int MultigridSolverPersistentDevice(
     hdesc.max_iter = static_cast<int>(max_iter);
     hdesc.outer_launches = outer_launches;
     hdesc.light_tpb = kLightTPB;
-    hdesc.heavy_thresh = eff_heavy_threshold;
+    hdesc.heavy_thresh = heavy_cell_threshold;
     hdesc.has_pot_shell = has_pot_shell;
     hdesc.track_shell_active = track_shell_active;
     hdesc.skip_final_shell_copy = skip_final_shell_copy;
