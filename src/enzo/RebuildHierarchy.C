@@ -505,7 +505,26 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           ActiveParticles on levels >= level onto LevelArray[level] in one pass
           (single-hop SparseExchangeNBX when level > MaximumStaticSubgridLevel). */
 
-    if (LoadBalancing == 5) {
+    bool single_owner_rh_subtree = (NumberOfProcessors == 1);
+    if (!single_owner_rh_subtree && LevelArray[level] != NULL &&
+        LevelArray[level]->GridData != NULL) {
+      const int cand = LevelArray[level]->GridData->ReturnProcessorNumber();
+      if (cand >= 0 && cand < NumberOfProcessors) {
+        single_owner_rh_subtree = true;
+        int checked = 0;
+        for (int rl = level; single_owner_rh_subtree && rl < MAX_DEPTH_OF_HIERARCHY; ++rl) {
+          for (LevelHierarchyEntry *le = LevelArray[rl]; le != NULL; le = le->NextGridThisLevel) {
+            if (++checked > 512 || le->GridData == NULL ||
+                le->GridData->ReturnProcessorNumber() != cand) {
+              single_owner_rh_subtree = false;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (LoadBalancing == 5 && !single_owner_rh_subtree) {
       enzo::particles::RankActiveParticleTable::instance().snapshot_pre_rebuild_levels(LevelArray,
                                                                                        level);
     }
@@ -515,11 +534,12 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       enzo::mctp::RankMCTracerStore::instance().stash_levels_for_rebuild(LevelArray, level + 1);
     }
     /* Hold deep LB=5 transit particles locally across intermediate levels when
-       no active particles or smooth-radius deposition require full visibility. */
+       no active particles or smooth-radius deposition require full visibility,
+       except on already single-owner fine subtrees where zero cross-rank transit exists. */
     const bool use_lb5_transit_hold =
-        (LoadBalancing == 5 && NumberOfProcessors > 1 && EnabledActiveParticlesCount <= 0 &&
-         DepositPositionsParticleSmoothRadius <= 0);
-    if (LoadBalancing == 5) {
+        (LoadBalancing == 5 && NumberOfProcessors > 1 && !single_owner_rh_subtree &&
+         EnabledActiveParticlesCount <= 0 && DepositPositionsParticleSmoothRadius <= 0);
+    if (LoadBalancing == 5 && !single_owner_rh_subtree) {
       enzo::particles::RankParticleStore::instance().snapshot_pre_rebuild_levels();
     }
     auto clear_lb5_pre_rebuild = []() noexcept {
@@ -577,24 +597,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
               DepositPositionsParticleSmoothRadius >= static_cast<Real>(cw0)) {
             base_level_pmff_path_a_ok = false;
             break;
-          }
-        }
-      }
-    }
-    bool single_owner_rh_subtree = (NumberOfProcessors == 1);
-    if (!single_owner_rh_subtree && LevelArray[level] != NULL &&
-        LevelArray[level]->GridData != NULL) {
-      const int cand = LevelArray[level]->GridData->ReturnProcessorNumber();
-      if (cand >= 0 && cand < NumberOfProcessors) {
-        single_owner_rh_subtree = true;
-        int checked = 0;
-        for (int rl = level; single_owner_rh_subtree && rl < MAX_DEPTH_OF_HIERARCHY; ++rl) {
-          for (LevelHierarchyEntry *le = LevelArray[rl]; le != NULL; le = le->NextGridThisLevel) {
-            if (++checked > 512 || le->GridData == NULL ||
-                le->GridData->ReturnProcessorNumber() != cand) {
-              single_owner_rh_subtree = false;
-              break;
-            }
           }
         }
       }

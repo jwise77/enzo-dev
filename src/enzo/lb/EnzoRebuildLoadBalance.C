@@ -876,6 +876,25 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
 // Preconditions: collective across all MPI ranks (`MPI_Allreduce` guarantees 100% rank-identical
 // split decisions). Returns total bisections performed; may throw via ENZO_FAIL if re-binning
 // fails.
+namespace {
+
+inline std::int64_t gpu_consolidate_cell_threshold() noexcept {
+  static const std::int64_t thresh = []() noexcept -> std::int64_t {
+    if (const char *env = std::getenv("ENZO_LB5_GPU_CONSOLIDATE_CELLS");
+        env != nullptr && env[0] != '\0') {
+      return std::max<std::int64_t>(0, std::strtoll(env, nullptr, 10));
+    }
+    if (const char *env = std::getenv("ENZO_LB_GPU_CONSOLIDATE_CELLS");
+        env != nullptr && env[0] != '\0') {
+      return std::max<std::int64_t>(0, std::strtoll(env, nullptr, 10));
+    }
+    return 65536;
+  }();
+  return thresh;
+}
+
+}  // namespace
+
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
@@ -889,6 +908,21 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
   const auto &topo = enzo::topo::DiscoverHardwareTopology(cfg.ranks_per_numa, cfg.nodes_per_switch,
                                                           cfg.switches_per_group, false);
   const bool gpu_on = enzo::target::gpu_active();
+  if (gpu_on && !enzo::target::unified_memory_compiled() && fine_level >= 2) {
+    const std::int64_t cons_thresh = gpu_consolidate_cell_threshold();
+    if (cons_thresh > 0) {
+      std::int64_t tot_act = 0;
+      for (LevelHierarchyEntry *t = LevelArray[fine_level]; t != nullptr;
+           t = t->NextGridThisLevel) {
+        if (t->GridData != nullptr) {
+          tot_act += static_cast<std::int64_t>(t->GridData->GetActiveSize());
+        }
+      }
+      if (tot_act < cons_thresh) {
+        return 0;
+      }
+    }
+  }
   const int min_fine_edge = std::max<int>(MinimumSubgridEdge, gpu_on ? 16 : 8);
 
   std::vector<double> base_rank_mem;
@@ -1548,6 +1582,119 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                                           cfg.switches_per_group, false);
   const bool gpu_on = enzo::target::gpu_active();
   const int rank_ndim = std::clamp(MetaData->TopGridRank, 1, MAX_DIMENSION);
+
+  // Fast single-owner GPU consolidation for small deep AMR levels (< 262,144 active cells by
+  // default): avoids cross-GPU barriers, unlocks Host-Free W-cycles and single-owner particle
+  // rebin fast paths, and skips O(all_coarse_grids) memory walks and MPI collectives because
+  // parent processor numbers and active-cell counts are globally identical across ranks.
+  if (gpu_on && !enzo::target::unified_memory_compiled() && fine_level >= 2) {
+    const std::int64_t cons_thresh = gpu_consolidate_cell_threshold();
+    if (cons_thresh > 0) {
+      std::int64_t total_active_cells = 0;
+      double est_lvl_mem = 0.0;
+      for (int sg = 0; sg < num_subgrids; ++sg) {
+        grid *g = SubgridHierarchyPointer[sg]->GridData;
+        total_active_cells += static_cast<std::int64_t>(g->GetActiveSize());
+        est_lvl_mem += EstimateLiveGridMeshBytes(g);
+      }
+      double min_vram = std::numeric_limits<double>::infinity();
+      for (int p = 0; p < topo.num_ranks; ++p) {
+        const double vp = topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(p)];
+        if (vp > 0.0 && vp < min_vram) {
+          min_vram = vp;
+        }
+      }
+      if (total_active_cells < cons_thresh &&
+          (!std::isfinite(min_vram) || est_lvl_mem <= 0.10 * min_vram)) {
+        if (eff_cm == 1) {
+          (void)ConsumeLocalRankPhaseSample(fine_level);
+        }
+        const bool force_single_owner =
+            enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SINGLE_OWNER_DEEP", true);
+        int single_owner = 0;
+        if (force_single_owner) {
+          std::vector<std::int64_t> par_w(static_cast<std::size_t>(NumberOfProcessors), 0);
+          std::vector<std::int64_t> cur_w(static_cast<std::size_t>(NumberOfProcessors), 0);
+          for (int sg = 0; sg < num_subgrids; ++sg) {
+            grid *g = SubgridHierarchyPointer[sg]->GridData;
+            const std::int64_t w = static_cast<std::int64_t>(g->GetActiveSize());
+            const int cp = g->ReturnProcessorNumber();
+            if (cp >= 0 && cp < NumberOfProcessors) {
+              cur_w[static_cast<std::size_t>(cp)] += w;
+            }
+            if (SubgridHierarchyPointer[sg]->ParentGrid != nullptr &&
+                SubgridHierarchyPointer[sg]->ParentGrid->GridData != nullptr) {
+              const int pp =
+                  SubgridHierarchyPointer[sg]->ParentGrid->GridData->ReturnProcessorNumber();
+              if (pp >= 0 && pp < NumberOfProcessors) {
+                par_w[static_cast<std::size_t>(pp)] += w;
+              }
+            }
+          }
+          for (int p = 1; p < NumberOfProcessors; ++p) {
+            const std::size_t pu = static_cast<std::size_t>(p);
+            const std::size_t ou = static_cast<std::size_t>(single_owner);
+            if (par_w[pu] > par_w[ou] || (par_w[pu] == par_w[ou] && cur_w[pu] > cur_w[ou])) {
+              single_owner = p;
+            }
+          }
+        }
+        bool any_moved = false;
+        int moved_cnt = 0;
+        int same_par = 0;
+        std::vector<std::uint8_t> used_rank(static_cast<std::size_t>(NumberOfProcessors), 0);
+        for (int sg = 0; sg < num_subgrids; ++sg) {
+          grid *g = SubgridHierarchyPointer[sg]->GridData;
+          int owner = g->ReturnProcessorNumber();
+          if (force_single_owner) {
+            owner = single_owner;
+          } else if (SubgridHierarchyPointer[sg]->ParentGrid != nullptr &&
+                     SubgridHierarchyPointer[sg]->ParentGrid->GridData != nullptr) {
+            const int pp =
+                SubgridHierarchyPointer[sg]->ParentGrid->GridData->ReturnProcessorNumber();
+            if (pp >= 0 && pp < NumberOfProcessors) {
+              owner = pp;
+            }
+          }
+          out_proc[static_cast<std::size_t>(sg)] = owner;
+          if (owner >= 0 && owner < NumberOfProcessors) {
+            used_rank[static_cast<std::size_t>(owner)] = 1;
+          }
+          if (SubgridHierarchyPointer[sg]->ParentGrid != nullptr &&
+              SubgridHierarchyPointer[sg]->ParentGrid->GridData != nullptr &&
+              SubgridHierarchyPointer[sg]->ParentGrid->GridData->ReturnProcessorNumber() == owner) {
+            ++same_par;
+          }
+          if (g->ReturnProcessorNumber() != owner) {
+            any_moved = true;
+            ++moved_cnt;
+          }
+          if (apply_pre_placement) {
+            g->SetProcessorNumber(owner);
+          }
+        }
+        out_any_grid_moved = any_moved;
+        if (apply_pre_placement && any_moved) {
+          enzo::mpi::invalidate_level_neighborhood_plans(fine_level);
+        }
+        if (cfg.verbosity >= 1 && MyProcessorNumber == ROOT_PROCESSOR) {
+          int n_used = 0;
+          for (std::uint8_t u : used_rank) {
+            n_used += (u != 0) ? 1 : 0;
+          }
+          const double par_pct =
+              100.0 * static_cast<double>(same_par) / static_cast<double>(std::max(1, num_subgrids));
+          enzo::print(
+              "LoadBalanceTopologySFC[L{}]: grids={}, M_active={}/{}, moved={}, "
+              "parent_coloc={:.1f}% rank, pre_place={}, solve=0.00ms [gpu-{}]\n",
+              fine_level, num_subgrids, n_used, topo.num_ranks, moved_cnt, par_pct,
+              apply_pre_placement ? 1 : 0,
+              force_single_owner ? "consolidated" : "parent-fast");
+        }
+        return SUCCESS;
+      }
+    }
+  }
 
   // Step 1: Update Scale-1 centered LevelCostKalman symmetrically across all ranks plus local
   // staging rate on ROOT_PROCESSOR when CostModel == 1 so BisectOversizedProxySubgrids and

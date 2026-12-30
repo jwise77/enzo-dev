@@ -15,9 +15,14 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <cstdlib>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "EnzoTarget.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
+#include "lb/EnzoLoadBalanceConfig.h"
 #include "cooling/RateCoolTypes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -709,7 +714,18 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     sl.kind = 1;
   }
 
-  const bool collect_warp_stats = on_dev && (LoadBalancing == 5);
+  bool collect_warp_stats =
+      on_dev && (LoadBalancing == 5) && !RTCoupledSolverIntermediateStep &&
+      (enzo::lb::EffectiveLoadBalanceCostModel(enzo::lb::GlobalLoadBalanceConfig()) == 1);
+#if defined(ENZO_GPU_GRAPHS)
+  if (collect_warp_stats && enzo::graph::graphs_enabled() &&
+      enzo::graph::async_pipeline_enabled()) {
+    const char *env = std::getenv("ENZO_LB5_COOL_WARP_STATS");
+    if (env == nullptr || env[0] == '\0' || env[0] == '0') {
+      collect_warp_stats = false;
+    }
+  }
+#endif
   std::size_t out_n = 0;
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     const CoolPrepMeta &sl = meta_p[gi];
