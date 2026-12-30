@@ -634,7 +634,7 @@ ENZO_GRAPH_GLOBAL void enzo_rt_zero_vec16(
   }
 }
 
-ENZO_MORAY_LAUNCH_BOUNDS(256, 6)
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_rt_finalize_slim(
     ENZO_GRAPH_CPTR(enzo::rt::detail::RTFinalizeSlimDesc) d_descs,
     ENZO_GRAPH_CPTR(std::int32_t) d_toffs, ENZO_GRAPH_PTR(enzo::Real) d_hi_max,
