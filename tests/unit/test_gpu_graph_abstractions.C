@@ -71,6 +71,7 @@
 #include "graph/GraphCacheUtils.h"
 #include "graph/GraphLaunchHelpers.h"
 #include "graph/HostFreePhysicsMath.h"
+#include "rt/LwDeviceKernels.h"
 
 namespace {
 
@@ -382,6 +383,7 @@ struct DummyCacheEntry {
 
 struct DummySlotEntry {
   bool valid = false;
+  bool in_use = false;
   int level = -1;
   std::uint64_t epoch_gen = 0;
   std::uint64_t last_use = 0;
@@ -510,7 +512,64 @@ void test_graph_cache_utils() {
     cache.clear_from_level(3);
     CHECK(cache.find_hit(2, [](const DummySlotEntry &e) { return e.tag == 202; }) != nullptr);
     CHECK(cache.find_hit(4, [](const DummySlotEntry &e) { return e.tag == 404; }) == nullptr);
+
+    // Pinned (`in_use`) entries must survive clear_all(), clear_from_level(), and acquire_victim().
+    {
+      auto &e5 = cache.acquire_victim(5);
+      e5.valid = true;
+      e5.tag = 505;
+      {
+        enzo::device_pool::ScopedCacheSlotPin pin_e5(e5.in_use);
+        cache.clear_from_level(0);
+        CHECK(cache.find_hit(5, [](const DummySlotEntry &e) { return e.tag == 505; }) != nullptr);
+        cache.clear_all();
+        CHECK(cache.find_hit(5, [](const DummySlotEntry &e) { return e.tag == 505; }) != nullptr);
+        // Acquiring a victim must not evict the pinned slot.
+        auto &e6 = cache.acquire_victim(6);
+        e6.valid = true;
+        e6.tag = 606;
+        CHECK(&e6 != &e5);
+        CHECK(cache.find_hit(5, [](const DummySlotEntry &e) { return e.tag == 505; }) != nullptr);
+      }
+      // Once unpinned, clear_all() must release the slot cleanly.
+      cache.clear_all();
+      CHECK(cache.find_hit(5, [](const DummySlotEntry &e) { return e.tag == 505; }) == nullptr);
+    }
+
+    // Monotonic VRAM eviction generation advances on full and per-level evictions.
+    const std::uint64_t g0 = enzo::device_pool::vram_eviction_generation();
+    enzo::device_pool::evict_registered_vram_caches();
+    const std::uint64_t g1 = enzo::device_pool::vram_eviction_generation();
+    enzo::device_pool::evict_registered_vram_caches_from_level(2);
+    const std::uint64_t g2 = enzo::device_pool::vram_eviction_generation();
+    CHECK(g1 > g0 && g2 > g1);
+
     cache.clear_all();
+  }
+
+  // Regression check (I1): quad-Montgomery Lyman-Werner reciprocal avoids intermediate
+  // FP32 overflow (small c, large kdr2 -> old `kdr2 / (c0*c1) = 1e40` overflowed to +Inf)
+  // and FTZ underflow (large c, tiny kdr2 -> old `kdr2 / (c0*c1) = 1e-40` flushed to 0).
+  {
+    // p0123 = (9e-8)*(1.6e-7)*(2.5e-7)*(3.6e-7) ~= 1.3e-27 in [1e-30, 1e30]: enters
+    // the quad-Montgomery fast branch directly!
+    enzo::rt::lw_dev::LWGpuRelProxy pr_hi{0.0f, 0.0f, 0.0f, 1.0e26f};
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    enzo::rt::lw_dev::lw_accum_x4_quad_montgomery_step(pr_hi, 3.0e-4f, 0.0f, 0.0f, 1.0e-4f,
+                                                       1.0e-12f, a0, a1, a2, a3);
+    CHECK(std::isfinite(a0) && std::isfinite(a1) && std::isfinite(a2) && std::isfinite(a3));
+    CHECK(std::abs(a0 - (1.0e26f / 9.0e-8f)) / (1.0e26f / 9.0e-8f) < 1e-4f);
+    CHECK(std::abs(a3 - (1.0e26f / 3.6e-7f)) / (1.0e26f / 3.6e-7f) < 1e-4f);
+
+    // p0123 = (9e6)*(1.6e7)*(2.5e7)*(3.6e7) ~= 1.3e29 in [1e-30, 1e30]: enters
+    // the quad-Montgomery fast branch directly!
+    enzo::rt::lw_dev::LWGpuRelProxy pr_lo{0.0f, 0.0f, 0.0f, 1.0e-26f};
+    float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f, b3 = 0.0f;
+    enzo::rt::lw_dev::lw_accum_x4_quad_montgomery_step(pr_lo, 3.0e3f, 0.0f, 0.0f, 1.0e3f, 1.0e-12f,
+                                                       b0, b1, b2, b3);
+    CHECK(std::isfinite(b0) && b0 > 0.0f && std::isfinite(b3) && b3 > 0.0f);
+    CHECK(std::abs(b0 - (1.0e-26f / 9.0e6f)) / (1.0e-26f / 9.0e6f) < 1e-4f);
+    CHECK(std::abs(b3 - (1.0e-26f / 3.6e7f)) / (1.0e-26f / 3.6e7f) < 1e-4f);
   }
 }
 

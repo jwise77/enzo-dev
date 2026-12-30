@@ -1018,6 +1018,13 @@ void ensure_pdf_cache_evictor_registered() {
             g_pgm2a_cache[si].d_slab = nullptr;
             g_pgm2a_cache[si].slab_bytes = 0;
           }
+          g_pgm2a_cache[si].d_bd = nullptr;
+          g_pgm2a_cache[si].d_bt = nullptr;
+          g_pgm2a_cache[si].d_bx = nullptr;
+          g_pgm2a_cache[si].d_ov = nullptr;
+          g_pgm2a_cache[si].d_ot = nullptr;
+          g_pgm2a_cache[si].d_cm = nullptr;
+          g_pgm2a_cache[si].d_ct = nullptr;
           g_pgm2a_cache[si].valid = false;
         }
         if (!g_pgm2b_cache[si].in_use &&
@@ -1060,6 +1067,13 @@ void ensure_pdf_cache_evictor_registered() {
             g_pgm2a_cache[si].d_slab = nullptr;
             g_pgm2a_cache[si].slab_bytes = 0;
           }
+          g_pgm2a_cache[si].d_bd = nullptr;
+          g_pgm2a_cache[si].d_bt = nullptr;
+          g_pgm2a_cache[si].d_bx = nullptr;
+          g_pgm2a_cache[si].d_ov = nullptr;
+          g_pgm2a_cache[si].d_ot = nullptr;
+          g_pgm2a_cache[si].d_cm = nullptr;
+          g_pgm2a_cache[si].d_ct = nullptr;
           g_pgm2a_cache[si].valid = false;
         }
         if (!g_pgm2b_cache[si].in_use) {
@@ -1822,6 +1836,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
       if (hit_i) {
         c.last_use = ++g_pgm2a_lru;
+        enzo::device_pool::ScopedCacheSlotPin pin_2a(c.in_use);
         if (build_cache_only) {
           return true;
         }
@@ -2475,6 +2490,15 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     main_pack.copy_in(s_cm, v_cm);
     main_pack.copy_in(s_ct, v_ct);
     Pgm2aLevelCache &c = g_pgm2a_cache[cache_slot];
+    enzo::device_pool::ScopedCacheSlotPin pin_2a(c.in_use);
+    c.valid = false;
+    c.d_bd = nullptr;
+    c.d_bt = nullptr;
+    c.d_bx = nullptr;
+    c.d_ov = nullptr;
+    c.d_ot = nullptr;
+    c.d_cm = nullptr;
+    c.d_ct = nullptr;
     if (c.d_slab != nullptr) {
       enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
       c.d_slab = nullptr;

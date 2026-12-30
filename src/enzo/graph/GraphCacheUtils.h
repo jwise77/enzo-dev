@@ -422,8 +422,8 @@ inline std::size_t invalidate_entries_from_level(Container &entries, int min_lev
 
 // Unifies Enzo's fixed-capacity associative per-level persistent VRAM caches (32-slot LRU
 // scaled by `vram_cache_max_slots`, keyed by AMR level + epoch generation, with safe
-// full/level invalidation). `Entry` must expose:
-//   - `bool valid` (or `is_valid()`), `int level`, `std::uint64_t epoch_gen`,
+// full/level invalidation and `in_use` pin protection). `Entry` must expose:
+//   - `bool valid`, `bool in_use`, `int level`, `std::uint64_t epoch_gen`,
 //     `std::uint64_t last_use`, `void release() noexcept`.
 template <typename Entry, int kDefaultSlots = 32>
 class LevelEpochSlotCache {
@@ -470,13 +470,17 @@ class LevelEpochSlotCache {
     return nullptr;
   }
 
-  // Selects an unused, stale-epoch, or least-recently-used slot within `active_slot_limit()`,
-  // releasing any previous contents cleanly and stamping `(level, cur_gen, last_use)`.
+  // Selects an unused, stale-epoch, or least-recently-used unpinned slot within
+  // `active_slot_limit()`, releasing any previous contents cleanly and stamping
+  // `(level, cur_gen, last_use)`.
   Entry &acquire_victim(int level) noexcept {
     const int limit = active_slot_limit();
-    int victim = 0;
+    int victim = -1;
     for (int i = 0; i < limit; ++i) {
       const Entry &e = slots_[i];
+      if (e.in_use) {
+        continue;
+      }
       if (!e.valid) {
         victim = i;
         break;
@@ -485,9 +489,20 @@ class LevelEpochSlotCache {
         victim = i;
         break;
       }
-      if (e.last_use < slots_[victim].last_use) {
+      if (victim < 0 || e.last_use < slots_[victim].last_use) {
         victim = i;
       }
+    }
+    if (victim < 0) {
+      for (int i = limit; i < kDefaultSlots; ++i) {
+        if (!slots_[i].in_use) {
+          victim = i;
+          break;
+        }
+      }
+    }
+    if (victim < 0) {
+      victim = 0;
     }
     Entry &out = slots_[victim];
     out.release();
@@ -497,19 +512,20 @@ class LevelEpochSlotCache {
     return out;
   }
 
-  // Releases every slot in the cache.
+  // Releases every unpinned slot in the cache.
   void clear_all() noexcept {
     for (int i = 0; i < kDefaultSlots; ++i) {
-      if (slots_[i].valid) {
+      if (slots_[i].valid && !slots_[i].in_use) {
         slots_[i].release();
       }
     }
   }
 
-  // Releases every slot at AMR level `>= min_level` (or untagged `level < 0`).
+  // Releases every unpinned slot at AMR level `>= min_level` (or untagged `level < 0`).
   void clear_from_level(int min_level) noexcept {
     for (int i = 0; i < kDefaultSlots; ++i) {
-      if (slots_[i].valid && (slots_[i].level < 0 || slots_[i].level >= min_level)) {
+      if (slots_[i].valid && !slots_[i].in_use &&
+          (slots_[i].level < 0 || slots_[i].level >= min_level)) {
         slots_[i].release();
       }
     }

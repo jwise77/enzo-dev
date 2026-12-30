@@ -108,10 +108,15 @@ and host CPU fallbacks. Keeping all three coherent relies on four mechanisms:
    It cycles across four 128-byte-aligned pinned host/device slots, syncing only
    if all slots are still in flight on the current epoch.
 4. **Per-Level Persistent VRAM Caches (``LevelEpochSlotCache``)**:
-   Fixed-capacity per-level descriptor caches scale their active slot limit with
-   GPU VRAM via ``vram_cache_max_slots()``, validate hits in O(1) using
-   ``level_epoch_cache_generation(level)``, and register full and per-level
-   evictors via ``GraphCacheLifecycle`` or ``LevelEpochSlotCache::register_evictors_once``.
+   Fixed-capacity per-level descriptor caches (such as ``StarFilterLevelCache``
+   in ``src/enzo/Grid_StarParticleHandler.C``) scale their active slot limit
+   with GPU VRAM via ``vram_cache_max_slots()``, validate hits in O(1) using
+   ``level_epoch_cache_generation(level)``, protect active slots against
+   re-entrant eviction via ``in_use`` / ``ScopedCacheSlotPin``, advance the
+   monotonic ``enzo::device_pool::vram_eviction_generation()`` counter on every
+   eviction (checked across host-free epoch/graph builds), and register full and
+   per-level evictors via ``GraphCacheLifecycle`` or
+   ``LevelEpochSlotCache::register_evictors_once``.
 
 Recipe 1: Adding a New Direct GPU Kernel
 ----------------------------------------

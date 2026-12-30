@@ -398,6 +398,8 @@ void register_vram_cache_evictor(void (*cb)() noexcept);
 void evict_registered_vram_caches() noexcept;
 void register_vram_cache_level_evictor(void (*cb)(int min_level) noexcept);
 void evict_registered_vram_caches_from_level(int min_level) noexcept;
+// Monotonic generation incremented on every full or per-level VRAM cache eviction.
+std::uint64_t vram_eviction_generation() noexcept;
 
 // RAII pin protecting an active static VRAM cache slot from re-entrant eviction
 // during nested RequireOnDevice() / alloc_device_slab() calls on the call stack.

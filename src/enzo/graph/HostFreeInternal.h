@@ -444,6 +444,7 @@ struct FullPhysicsLevelEpoch {
   std::uint64_t child_sib_ep = 0;
   std::uint64_t part_hier_ep = 0;
   std::uint64_t part_layout_ep = 0;
+  std::uint64_t vram_evict_gen = 0;
   const grid *first_grid = nullptr;
   std::uint64_t first_grid_id = 0;
   std::vector<const Real *> bound_flux_dsts;

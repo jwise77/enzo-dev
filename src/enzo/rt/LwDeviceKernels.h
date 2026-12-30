@@ -237,6 +237,50 @@ ENZO_HD inline void lw_rcp_quad_fp32(float c0, float c1, float c2, float c3, flo
   enzo::device::batch_rcp_quad_f32(c0, c1, c2, c3, i0, i1, i2, i3);
 }
 
+// Accumulates one proxy into 4 X-pencil cells using the quad-Montgomery
+// reciprocal (1 SFU MUFU.RCP per 4 cells) while keeping `i0..i3 = 1/c0..1/c3`
+// scaled before multiplying by `pr.kdr2` to avoid intermediate FP32 overflow
+// or FTZ underflow.
+ENZO_HD inline void lw_accum_x4_quad_montgomery_step(const LWGpuRelProxy &pr, float x0, float y_rel,
+                                                     float z_rel, float cw0_f, float dil_l,
+                                                     float &acc0, float &acc1, float &acc2,
+                                                     float &acc3) noexcept {
+  const float dy = y_rel - pr.ry;
+  const float dz = z_rel - pr.rz;
+  const float yz2 = fmaf(dy, dy, dz * dz);
+  const float dx0 = x0 - pr.rx;
+  const float dx1 = dx0 + cw0_f;
+  const float dx2 = dx1 + cw0_f;
+  const float dx3 = dx2 + cw0_f;
+  const float c0 = fmaxf(fmaf(dx0, dx0, yz2), dil_l);
+  const float c1 = fmaxf(fmaf(dx1, dx1, yz2), dil_l);
+  const float c2 = fmaxf(fmaf(dx2, dx2, yz2), dil_l);
+  const float c3 = fmaxf(fmaf(dx3, dx3, yz2), dil_l);
+  const float p01 = c0 * c1;
+  const float p23 = c2 * c3;
+  const float p0123 = p01 * p23;
+  if (p0123 >= 1.0e-30f && p0123 <= 1.0e30f) {
+    const float inv4 = enzo::device::rcp_approx_f32(p0123);
+    const float inv01 = p23 * inv4;
+    const float inv23 = p01 * inv4;
+    const float i0 = c1 * inv01;
+    const float i1 = c0 * inv01;
+    const float i2 = c3 * inv23;
+    const float i3 = c2 * inv23;
+    acc0 = fmaf(pr.kdr2, i0, acc0);
+    acc1 = fmaf(pr.kdr2, i1, acc1);
+    acc2 = fmaf(pr.kdr2, i2, acc2);
+    acc3 = fmaf(pr.kdr2, i3, acc3);
+  } else {
+    float i0, i1, i2, i3;
+    lw_rcp_quad_fp32(c0, c1, c2, c3, i0, i1, i2, i3);
+    acc0 = fmaf(pr.kdr2, i0, acc0);
+    acc1 = fmaf(pr.kdr2, i1, acc1);
+    acc2 = fmaf(pr.kdr2, i2, acc2);
+    acc3 = fmaf(pr.kdr2, i3, acc3);
+  }
+}
+
 // Accumulates a chunk of `chunk_cnt` wrap-free relative proxies into 4 adjacent
 // X-pencil cells sharing (y_rel, z_rel) and cell spacing cw0_f.
 ENZO_HD inline void lw_accum_x4_chunk_nowrap(const LWGpuRelProxy *rps, std::int32_t chunk_cnt,
@@ -250,37 +294,8 @@ ENZO_HD inline void lw_accum_x4_chunk_nowrap(const LWGpuRelProxy *rps, std::int3
     // by 4x on Hopper's 8:1 FP32:SFU pipeline) with overflow/underflow fallback for star-core
     // cells where p0123 < 1e-30f.
     for (std::int32_t j = 0; j < chunk_cnt; ++j) {
-      const LWGpuRelProxy pr = rps[j];
-      const float dy = y_rel - pr.ry;
-      const float dz = z_rel - pr.rz;
-      const float yz2 = fmaf(dy, dy, dz * dz);
-      const float dx0 = x0 - pr.rx;
-      const float dx1 = dx0 + cw0_f;
-      const float dx2 = dx1 + cw0_f;
-      const float dx3 = dx2 + cw0_f;
-      const float c0 = fmaxf(fmaf(dx0, dx0, yz2), dil_l);
-      const float c1 = fmaxf(fmaf(dx1, dx1, yz2), dil_l);
-      const float c2 = fmaxf(fmaf(dx2, dx2, yz2), dil_l);
-      const float c3 = fmaxf(fmaf(dx3, dx3, yz2), dil_l);
-      const float p01 = c0 * c1;
-      const float p23 = c2 * c3;
-      const float p0123 = p01 * p23;
-      if (p0123 >= 1.0e-30f && p0123 <= 1.0e30f) {
-        const float inv4 = enzo::device::rcp_approx_f32(p0123);
-        const float k01 = pr.kdr2 * (p23 * inv4);
-        const float k23 = pr.kdr2 * (p01 * inv4);
-        acc0 = fmaf(k01, c1, acc0);
-        acc1 = fmaf(k01, c0, acc1);
-        acc2 = fmaf(k23, c3, acc2);
-        acc3 = fmaf(k23, c2, acc3);
-      } else {
-        float i0, i1, i2, i3;
-        lw_rcp_quad_fp32(c0, c1, c2, c3, i0, i1, i2, i3);
-        acc0 = fmaf(pr.kdr2, i0, acc0);
-        acc1 = fmaf(pr.kdr2, i1, acc1);
-        acc2 = fmaf(pr.kdr2, i2, acc2);
-        acc3 = fmaf(pr.kdr2, i3, acc3);
-      }
+      lw_accum_x4_quad_montgomery_step(rps[j], x0, y_rel, z_rel, cw0_f, dil_l, acc0, acc1, acc2,
+                                       acc3);
     }
     return;
 #endif

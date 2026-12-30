@@ -364,9 +364,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   if ((RadiativeTransferFLD) && (RadiativeTransfer == 0))
     RTcoupled = 0;
 
-  static std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
-  static std::vector<grid *> batch_grids;
-  static std::vector<grid *> fallback_grids;
+  thread_local std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
+  thread_local std::vector<grid *> batch_grids;
+  thread_local std::vector<grid *> fallback_grids;
   batch_items.clear();
   batch_grids.clear();
   fallback_grids.clear();
@@ -386,11 +386,12 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     enzo::cooling::RateCoolParams params{};
   };
 
-  static std::vector<RateCoolEpochTemplate> epochs;
+  thread_local std::vector<RateCoolEpochTemplate> epochs;
   epochs.clear();
   epochs.reserve(16);
-  static std::vector<int> grid_epoch;
-  grid_epoch.assign(static_cast<std::size_t>(NumberOfGrids), -1);
+  enzo::ScratchScope scratch_cool;
+  int *const grid_epoch = scratch_cool.alloc<int>(static_cast<std::size_t>(NumberOfGrids));
+  std::fill_n(grid_epoch, static_cast<std::size_t>(NumberOfGrids), -1);
   const int base_metal_cooling = MetalCooling;
   const int use_mhd_int = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
@@ -476,8 +477,8 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     std::uint8_t err = 0;   // 1=phys, 2=species, 3=colour
     std::uint8_t missing_metal = 0;
   };
-  static std::vector<CoolPrepMeta> prep_meta;
-  prep_meta.resize(static_cast<std::size_t>(NumberOfGrids));
+  CoolPrepMeta *const prep_meta =
+      scratch_cool.alloc<CoolPrepMeta>(static_cast<std::size_t>(NumberOfGrids));
   batch_items.resize(static_cast<std::size_t>(NumberOfGrids));
 
   // Pre-resolve common baryon/species/RT/colour layout once from the first local grid so
@@ -552,7 +553,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   [[maybe_unused]] const bool par_prep = (NumberOfGrids >= 64) && (!on_dev || all_dev_ready);
 
   enzo::cooling::RateCoolBatchItem *const items_p = batch_items.data();
-  CoolPrepMeta *const meta_p = prep_meta.data();
+  CoolPrepMeta *const meta_p = prep_meta;
 #ifdef _OPENMP
 #pragma omp parallel for if (par_prep) schedule(static)
 #endif

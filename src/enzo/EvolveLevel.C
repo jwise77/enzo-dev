@@ -248,6 +248,117 @@ namespace enzo::stars {
 void InvalidateStarCache() noexcept;
 }  // namespace enzo::stars
 
+namespace {
+
+#ifdef TRANSFER
+// Re-evaluates the level CFL timestep after EvolvePhotons advances coupled
+// radiation/chemistry or radiation pressure on a leaf level, shrinking
+// dtThisLevel when the new timestep drops below 0.95x and refreshing ghost zones.
+// Preconditions: called collectively after EvolvePhotons on a leaf level.
+template <typename RecordEffGFn>
+void ApplyPostEvolvePhotonsCflShrinkAndRefresh(
+    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
+    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *LevelList,
+    Real dt_so_far_before, Real t_rebuild_before, Real &dtThisLevelRef, Real &dtThisLevelSoFarRef,
+    Real &tSinceRebuildRef, FLOAT &dt0, RecordEffGFn &&record_populated_eff_g) {
+  bool need_bc_refresh = (RadiativeTransferCoupledRateSolver != FALSE);
+  // Allow post-RT CFL shrinks on fine AMR levels and unigrid (MaximumRefinementLevel == 0)
+  // root levels; AMR root levels without active subgrids must not subcycle mid-root-step.
+  if (level > 0 || MaximumRefinementLevel == 0) {
+    Real dt_post_rt = huge_number;
+    if (ComputeLevelMinTimeStep(Grids, NumberOfGrids, level, &dt_post_rt) == FAIL) {
+      ENZO_VFAIL("Error in post-EvolvePhotons ComputeLevelMinTimeStep ({}).\n", level)
+    }
+    if (level == 0 && dt_post_rt < huge_number) {
+      dt_post_rt *= RootGridCourantSafetyNumber;
+      if (MetaData->MaximumTopGridTimeStep > Real(0.0)) {
+        dt_post_rt = enzo::min(dt_post_rt, MetaData->MaximumTopGridTimeStep);
+      }
+    }
+    if (dt_post_rt > Real(0.0) && dt_post_rt < Real(0.95) * dtThisLevelRef) {
+      const Real dt_old = dtThisLevelRef;
+      dtThisLevelRef = dt_post_rt;
+      dtThisLevelSoFarRef = dt_so_far_before + dt_post_rt;
+      tSinceRebuildRef = t_rebuild_before + dt_post_rt;
+      if (level == 0) {
+        TopGridTimeStep = dt_post_rt;
+        dt0 = dt_post_rt;
+      }
+      for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+        Grids[grid1]->GridData->SetTimeStep(dtThisLevelRef);
+      }
+      need_bc_refresh = true;
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr, "EvolveLevel[{}]: post-EvolvePhotons CFL shrink dt {:g} -> {:g}\n",
+                    level, dt_old, dt_post_rt);
+      }
+    }
+  }
+  if (need_bc_refresh) {
+    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              LevelList) == FAIL) {
+      ENZO_VFAIL("Error in SetBoundaryConditions after post-EvolvePhotons update ({}).\n", level)
+    }
+    record_populated_eff_g();
+  }
+}
+#endif /* TRANSFER */
+
+// Accumulates zone-cycle counters and timer metadata across all grids on `level`
+// at the end of one subcycle.
+void AccumulateLevelZoneCycles(HierarchyEntry *Grids[], int NumberOfGrids, int level) {
+  int GridMemory = 0;
+  int NumberOfCells = 0;
+  int CellsTotal = 0;
+  int Particles = 0;
+  Real AxialRatio = Real(0.0);
+  Real GridVolume = Real(0.0);
+  for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+    Grids[grid1]->GridData->CollectGridInformation(GridMemory, GridVolume, NumberOfCells,
+                                                   AxialRatio, CellsTotal, Particles);
+    LevelZoneCycleCount[level] += NumberOfCells;
+    TIMER_ADD_CELLS(level, NumberOfCells);
+    if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
+      LevelZoneCycleCountPerProc[level] += NumberOfCells;
+    }
+  }
+  TIMER_SET_NGRIDS(level, NumberOfGrids);
+}
+
+// Re-populates ghost zones when an HP-order promotion widened EffectiveGhostZones
+// during RebuildHierarchy on any rank. Collective across MPI_COMM_WORLD.
+template <typename EffGhostsFn, typename RecordEffGFn>
+void RefreshHpOrderPromotionHalos(HierarchyEntry *Grids[], int NumberOfGrids,
+                                  SiblingGridList SiblingList[], int level, TopGridData *MetaData,
+                                  ExternalBoundary *Exterior, LevelHierarchyEntry *LevelList,
+                                  const std::vector<int> &populated_eff_g,
+                                  EffGhostsFn &&eff_ghosts_of,
+                                  RecordEffGFn &&record_populated_eff_g) {
+  int need_hp_halo_refresh = 0;
+  for (int grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+    if (eff_ghosts_of(Grids[grid1]->GridData) > populated_eff_g[static_cast<std::size_t>(grid1)]) {
+      need_hp_halo_refresh = 1;
+      break;
+    }
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    int global_need = 0;
+    MPI_Allreduce(&need_hp_halo_refresh, &global_need, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    need_hp_halo_refresh = global_need;
+  }
+#endif
+  if (need_hp_halo_refresh != 0) {
+    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              LevelList) == FAIL) {
+      ENZO_FAIL("Error in SetBoundaryConditions after HP order promotion.\n");
+    }
+    record_populated_eff_g();
+  }
+}
+
+}  // namespace
+
 // Recursively integrates all grids on AMR `level` (and finer descendants) until
 // elapsed level time `dtThisLevelSoFar[level]` catches up to `dtLevelAbove`
 // from the parent level (or executes one root step when `level == 0`).
@@ -581,48 +692,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         EvolvePhotons(MetaData, LevelArray, GridTime, level);
         if (LevelArray[level + 1] == NULL && PhotonTime > photon_time_before &&
             (RadiativeTransferCoupledRateSolver || RadiationPressure)) {
-          bool need_bc_refresh = (RadiativeTransferCoupledRateSolver != FALSE);
-          // Allow post-RT CFL shrinks on fine AMR levels and unigrid (MaximumRefinementLevel == 0)
-          // root levels; AMR root levels without active subgrids must not subcycle mid-root-step.
-          if (level > 0 || MaximumRefinementLevel == 0) {
-            Real dt_post_rt = huge_number;
-            if (ComputeLevelMinTimeStep(Grids, NumberOfGrids, level, &dt_post_rt) == FAIL) {
-              ENZO_VFAIL("Error in post-EvolvePhotons ComputeLevelMinTimeStep ({}).\n", level)
-            }
-            if (level == 0 && dt_post_rt < huge_number) {
-              dt_post_rt *= RootGridCourantSafetyNumber;
-              if (MetaData->MaximumTopGridTimeStep > Real(0.0)) {
-                dt_post_rt = enzo::min(dt_post_rt, MetaData->MaximumTopGridTimeStep);
-              }
-            }
-            if (dt_post_rt > Real(0.0) && dt_post_rt < Real(0.95) * dtThisLevel[level]) {
-              const Real dt_old = dtThisLevel[level];
-              dtThisLevel[level] = dt_post_rt;
-              dtThisLevelSoFar[level] = dt_so_far_before + dt_post_rt;
-              TimeSinceRebuildHierarchy[level] = t_rebuild_before + dt_post_rt;
-              if (level == 0) {
-                TopGridTimeStep = dt_post_rt;
-                dt0 = dt_post_rt;
-              }
-              for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-                Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
-              }
-              need_bc_refresh = true;
-              if (MyProcessorNumber == ROOT_PROCESSOR) {
-                enzo::print(stderr,
-                            "EvolveLevel[{}]: post-EvolvePhotons CFL shrink dt {:g} -> {:g}\n",
-                            level, dt_old, dt_post_rt);
-              }
-            }
-          }
-          if (need_bc_refresh) {
-            if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                      LevelArray[level]) == FAIL) {
-              ENZO_VFAIL("Error in SetBoundaryConditions after post-EvolvePhotons update ({}).\n",
-                         level)
-            }
-            record_populated_eff_g();
-          }
+          ApplyPostEvolvePhotonsCflShrinkAndRefresh(
+              Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, LevelArray[level],
+              dt_so_far_before, t_rebuild_before, dtThisLevel[level], dtThisLevelSoFar[level],
+              TimeSinceRebuildHierarchy[level], dt0, record_populated_eff_g);
         }
         TIMER_START(level_name);
 
@@ -1497,17 +1570,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
     /* Count up number of grids on this level. */
 
-    int GridMemory, NumberOfCells, CellsTotal, Particles;
-    Real AxialRatio, GridVolume;
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      Grids[grid1]->GridData->CollectGridInformation(GridMemory, GridVolume, NumberOfCells,
-                                                     AxialRatio, CellsTotal, Particles);
-      LevelZoneCycleCount[level] += NumberOfCells;
-      TIMER_ADD_CELLS(level, NumberOfCells);
-      if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber())
-        LevelZoneCycleCountPerProc[level] += NumberOfCells;
-    }
-    TIMER_SET_NGRIDS(level, NumberOfGrids);
+    AccumulateLevelZoneCycles(Grids, NumberOfGrids, level);
 
     /* Rebuild the Grids on the next level down.
        Don't bother on the last cycle if a coarser ancestor will rebuild
@@ -1518,28 +1581,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         (level > 0 && !AncestorWillRebuildHierarchy(level))) {
       RebuildHierarchy(MetaData, LevelArray, level);
       if (HPParams.enabled != 0 && dtThisLevelSoFar[level] < dtLevelAbove) {
-        int need_hp_halo_refresh = 0;
-        for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-          if (eff_ghosts_of(Grids[grid1]->GridData) >
-              populated_eff_g[static_cast<std::size_t>(grid1)]) {
-            need_hp_halo_refresh = 1;
-            break;
-          }
-        }
-#ifdef USE_MPI
-        if (NumberOfProcessors > 1) {
-          int global_need = 0;
-          MPI_Allreduce(&need_hp_halo_refresh, &global_need, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-          need_hp_halo_refresh = global_need;
-        }
-#endif
-        if (need_hp_halo_refresh != 0) {
-          if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                    LevelArray[level]) == FAIL) {
-            ENZO_FAIL("Error in SetBoundaryConditions after HP order promotion.\n");
-          }
-          record_populated_eff_g();
-        }
+        RefreshHpOrderPromotionHalos(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                     LevelArray[level], populated_eff_g, eff_ghosts_of,
+                                     record_populated_eff_g);
       }
     }
 

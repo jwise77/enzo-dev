@@ -785,6 +785,7 @@ bool prepare_wcycle_level_epochs(GpuGraphBackend *be, HostFreeRuntimeState &st,
   static const std::vector<int> kEmptyInts;
   bool have_key = false;
 
+  const std::uint64_t evict_gen_start = enzo::device_pool::vram_eviction_generation();
   for (int l = level; l <= l_max; ++l) {
     HierarchyEntry **Gl = lg.arr[l];
     const int ngl = lg.ng[l];
@@ -827,6 +828,13 @@ bool prepare_wcycle_level_epochs(GpuGraphBackend *be, HostFreeRuntimeState &st,
                                          ngl, l, snaps, kEmptyRealPtrs, kEmptyInts, kEmptyInts)) {
         return false;
       }
+    }
+
+    if (enzo::device_pool::vram_eviction_generation() != evict_gen_start) {
+      for (int k = level; k <= l; ++k) {
+        st.wcycle_epochs[k].invalidate_meta();
+      }
+      return false;
     }
 
     if (!have_key) {
@@ -941,6 +949,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free_impl(
     return HfLeafBurstOutcome::kNotEligible;
   }
 
+  const std::uint64_t evict_gen_before = enzo::device_pool::vram_eviction_generation();
   HfSnapshotBundle snaps{};
   int fail_slot = 0;
   if (!collect_hf_level_snapshots(level, NumberOfGrids, Grids, fg, fg_hydro, is_leaf,
@@ -1028,6 +1037,12 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free_impl(
   SharedHfGraph *sg = ensure_shared_hf_graph(be, st.leaf_kt, st.shared_graphs, ep.graph_key,
                                              st.summary.epochs_built);
   if (sg == nullptr) {
+    release_nonleaf_fluxes();
+    rec_rej(11);
+    return HfLeafBurstOutcome::kNotEligible;
+  }
+  if (enzo::device_pool::vram_eviction_generation() != evict_gen_before) {
+    ep.invalidate_meta();
     release_nonleaf_fluxes();
     rec_rej(11);
     return HfLeafBurstOutcome::kNotEligible;
@@ -1254,6 +1269,7 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free_impl(
     return HfLeafBurstOutcome::kNotEligible;
   }
 
+  const std::uint64_t evict_gen_before = enzo::device_pool::vram_eviction_generation();
   SharedHfGraphKey shared_key{};
   if (!prepare_wcycle_level_epochs(be, st, MetaData, LevelArray, lg, level, l_max, t_start,
                                    t_window_end, top_p_time, top_p_old_time, shared_key)) {
@@ -1262,7 +1278,12 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free_impl(
 
   SharedHfWCycleGraph *wg = ensure_shared_hf_wcycle_graph(be, st.leaf_kt, st.shared_wcycle_graphs,
                                                           shared_key, st.summary.epochs_built);
-  if (wg == nullptr) {
+  if (wg == nullptr || enzo::device_pool::vram_eviction_generation() != evict_gen_before) {
+    if (enzo::device_pool::vram_eviction_generation() != evict_gen_before) {
+      for (int l = level; l <= l_max; ++l) {
+        st.wcycle_epochs[l].invalidate_meta();
+      }
+    }
     return HfLeafBurstOutcome::kNotEligible;
   }
 

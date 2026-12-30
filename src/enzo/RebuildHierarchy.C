@@ -162,6 +162,147 @@ int MustCollectParticlesToLevelZero = FALSE;  // Set only in NestedCosmologySimu
 
 #define NO_RH_PERF
 
+namespace {
+
+// Redistributes particles and MC tracers across static hierarchy levels
+// [level .. max_level] and refreshes child ghost zones via 3-phase non-blocking
+// InterpolateBoundaryFromParent. Collective across MPI_COMM_WORLD.
+void RunStaticHierarchyRedistributionAndBC(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                                           int level) {
+  {
+    enzo_omp::ScopedProfile prof_rh_static(enzo_omp::PROF_RH_COLLECT, level);
+    enzo::particles::RebinOptions static_opts;
+    static_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+    static_opts.keep_local_on_static = false;
+    static_opts.sync_remote_counts = false;
+    if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level, static_opts) ==
+        FAIL) {
+      ENZO_FAIL("Error in RebinAndMigrateRankParticles (StaticHierarchy).\n");
+    }
+    if (MCTracerParams.Enabled) {
+      if (enzo::mctp::RankMCTracerStore::instance().redistribute_static_hierarchy(
+              LevelArray, MetaData, level) == FAIL) {
+        ENZO_FAIL("Error in RankMCTracerStore::redistribute_static_hierarchy.\n");
+      }
+    }
+  }
+
+  for (int i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
+    if (LevelArray[i] == NULL)
+      break;
+
+    /* Set boundary conditions (3-phase non-blocking InterpolateBoundaryFromParent). */
+
+    if (LevelArray[i + 1] != NULL) {
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      for (LevelHierarchyEntry *SubTemp = LevelArray[i + 1]; SubTemp != NULL;
+           SubTemp = SubTemp->NextGridThisLevel) {
+        if (SubTemp->GridData->InterpolateBoundaryFromParent(
+                SubTemp->GridHierarchyEntry->ParentGrid->GridData) == FAIL)
+          ENZO_FAIL("Error in grid->InterpolateBoundaryFromParent.");
+      }
+      CommunicationDirection = COMMUNICATION_SEND;
+      for (LevelHierarchyEntry *SubTemp = LevelArray[i + 1]; SubTemp != NULL;
+           SubTemp = SubTemp->NextGridThisLevel) {
+        if (SubTemp->GridData->InterpolateBoundaryFromParent(
+                SubTemp->GridHierarchyEntry->ParentGrid->GridData) == FAIL)
+          ENZO_FAIL("Error in grid->InterpolateBoundaryFromParent.");
+      }
+      if (NumberOfProcessors > 1) {
+        if (CommunicationReceiveHandler() == FAIL) {
+          ENZO_FAIL("CommunicationReceiveHandler() error in StaticHierarchy prolongation.\n");
+        }
+      }
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+    }
+  }
+}
+
+// Assigns sequential grid IDs, refreshes RankParticleStore global IDs and
+// remote particle counts, marks SubgridMarker dirty, updates HP order/impedance,
+// and invalidates stale subling, MPI neighborhood, GPU graph, and VRAM caches.
+void FinalizeRebuildHierarchyMetadataAndCaches(TopGridData *MetaData,
+                                               LevelHierarchyEntry *LevelArray[], int level,
+                                               bool had_old_finer, bool preserved_base_slabs) {
+  for (int i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
+    int j = 0;
+    for (LevelHierarchyEntry *Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel, j++) {
+      Temp->GridData->SetGridID(j);
+    }
+  }
+
+  if (enzo::particles::RankParticleStore::instance().is_initialized()) {
+    enzo::particles::RankParticleStore::instance().refresh_grid_global_ids();
+  }
+  enzo::particles::SyncRemoteGridParticleCounts(LevelArray, level);
+
+#ifdef DEBUG_AP
+  for (int i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
+    int j = 0;
+    for (LevelHierarchyEntry *Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel, j++) {
+      Temp->GridData->DebugActiveParticles(i);
+    }
+  }
+#endif /* DEBUG_AP */
+
+  const bool rebuilt_any_finer =
+      (MetaData->StaticHierarchy != FALSE) ||
+      (level < MaximumRefinementLevel && (had_old_finer || LevelArray[level + 1] != NULL));
+
+#ifdef TRANSFER
+  if (rebuilt_any_finer) {
+    enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, level);
+    MarkSubgridMarkerDirtyFromLevel(level);
+  }
+#endif /* TRANSFER */
+
+  if (G_TotalNumberOfStars > 0) {
+    enzo::stars::InvalidateStarCache();
+  }
+  if (rebuilt_any_finer) {
+    InvalidateCachedSublingLists();
+    enzo::mpi::invalidate_level_neighborhood_plans(level + 1);
+  }
+#if defined(__GLIBC__) && defined(_OPENMP)
+  if (level <= 1 && enzo_omp::max_threads() > 1 && !enzo::target::gpu_active()) {
+    static double last_trim_t = -1.0e30;
+    const double now_t = ReturnWallTime();
+    if (now_t - last_trim_t >= 30.0) {
+      last_trim_t = now_t;
+      [[maybe_unused]] const int trim_rc = malloc_trim(0);
+    }
+  }
+#endif
+  if (HPParams.enabled != 0) {
+    if (ComputeHPOrderAndImpedanceHierarchy(LevelArray, MetaData) == FAIL) {
+      ENZO_FAIL("Error in ComputeHPOrderAndImpedanceHierarchy.\n");
+    }
+    /* Refresh cached MPI neighborhood plans on all levels after any HP
+       EffectiveGhostZones change (bottom-up stencil propagation can widen
+       coarser levels <= `level`). */
+    enzo::mpi::invalidate_level_neighborhood_plans(0);
+  }
+  // Invalidate cached GPU command graphs and VRAM caches for rebuilt finer levels >= level + 1
+  // (when base-level slabs were preserved, `level` itself retains identical grids & VRAM ptrs).
+  if (rebuilt_any_finer) {
+    enzo::graph::invalidate_graph_caches_from_level(level + 1);
+    if (preserved_base_slabs) {
+      if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
+        enzo::device_pool::invalidate_level_epoch_caches(level + 1);
+      }
+    } else {
+      enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
+    }
+    if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
+      enzo::device_pool::evict_registered_vram_caches_from_level(level + 1);
+    }
+  } else if (!preserved_base_slabs) {
+    enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
+  }
+}
+
+}  // namespace
+
 /*
  * RebuildHierarchy
  *
@@ -1416,87 +1557,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     if (SubgridSizeAutoAdjust == TRUE) {
       ncells_red.wait();
     }
-
-    /* Single-pass hierarchical re-binning + single-hop SparseExchangeNBX across
-       static levels [level .. max_level]. */
-    {
-      enzo_omp::ScopedProfile prof_rh_static(enzo_omp::PROF_RH_COLLECT, level);
-      enzo::particles::RebinOptions static_opts;
-      static_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
-      static_opts.keep_local_on_static = false;
-      static_opts.sync_remote_counts = false;
-      if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level, static_opts) ==
-          FAIL) {
-        ENZO_FAIL("Error in RebinAndMigrateRankParticles (StaticHierarchy).\n");
-      }
-      if (MCTracerParams.Enabled) {
-        if (enzo::mctp::RankMCTracerStore::instance().redistribute_static_hierarchy(
-                LevelArray, MetaData, level) == FAIL) {
-          ENZO_FAIL("Error in RankMCTracerStore::redistribute_static_hierarchy.\n");
-        }
-      }
-    }
-
-    for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
-      if (LevelArray[i] == NULL)
-        break;
-
-      /* Set boundary conditions (3-phase non-blocking InterpolateBoundaryFromParent). */
-
-      if (LevelArray[i + 1] != NULL) {
-        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-        for (LevelHierarchyEntry *SubTemp = LevelArray[i + 1]; SubTemp != NULL;
-             SubTemp = SubTemp->NextGridThisLevel) {
-          if (SubTemp->GridData->InterpolateBoundaryFromParent(
-                  SubTemp->GridHierarchyEntry->ParentGrid->GridData) == FAIL)
-            ENZO_FAIL("Error in grid->InterpolateBoundaryFromParent.");
-        }
-        CommunicationDirection = COMMUNICATION_SEND;
-        for (LevelHierarchyEntry *SubTemp = LevelArray[i + 1]; SubTemp != NULL;
-             SubTemp = SubTemp->NextGridThisLevel) {
-          if (SubTemp->GridData->InterpolateBoundaryFromParent(
-                  SubTemp->GridHierarchyEntry->ParentGrid->GridData) == FAIL)
-            ENZO_FAIL("Error in grid->InterpolateBoundaryFromParent.");
-        }
-        if (NumberOfProcessors > 1) {
-          if (CommunicationReceiveHandler() == FAIL) {
-            ENZO_FAIL("CommunicationReceiveHandler() error in StaticHierarchy prolongation.\n");
-          }
-        }
-        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-      }
-    }  // end: loop over levels
+    RunStaticHierarchyRedistributionAndBC(MetaData, LevelArray, level);
   }  // end: if (StaticHierarchy == TRUE)
-
-  /* set grid IDs */
-
-  for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++)
-    for (Temp = LevelArray[i], j = 0; Temp; Temp = Temp->NextGridThisLevel, j++)
-      Temp->GridData->SetGridID(j);
-
-  if (enzo::particles::RankParticleStore::instance().is_initialized()) {
-    enzo::particles::RankParticleStore::instance().refresh_grid_global_ids();
-  }
-  enzo::particles::SyncRemoteGridParticleCounts(LevelArray, level);
-
-#ifdef DEBUG_AP
-  for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++)
-    for (Temp = LevelArray[i], j = 0; Temp; Temp = Temp->NextGridThisLevel, j++)
-      Temp->GridData->DebugActiveParticles(i);
-#endif /* DEBUG_AP */
-
-  /* update all SubgridMarkers */
-
-  const bool rebuilt_any_finer =
-      (MetaData->StaticHierarchy != FALSE) ||
-      (level < MaximumRefinementLevel && (had_old_finer || LevelArray[level + 1] != NULL));
-
-#ifdef TRANSFER
-  if (rebuilt_any_finer) {
-    enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, level);
-    MarkSubgridMarkerDirtyFromLevel(level);
-  }
-#endif /* TRANSFER  */
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();
@@ -1514,49 +1576,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   if (debug)
     fpcol(RHperf, 16, 16, stdout);
 #endif /* RH_PERF */
-  if (G_TotalNumberOfStars > 0) {
-    enzo::stars::InvalidateStarCache();
-  }
-  if (rebuilt_any_finer) {
-    InvalidateCachedSublingLists();
-    enzo::mpi::invalidate_level_neighborhood_plans(level + 1);
-  }
-#if defined(__GLIBC__) && defined(_OPENMP)
-  if (level <= 1 && enzo_omp::max_threads() > 1 && !enzo::target::gpu_active()) {
-    static double last_trim_t = -1.0e30;
-    const double now_t = ReturnWallTime();
-    if (now_t - last_trim_t >= 30.0) {
-      last_trim_t = now_t;
-      [[maybe_unused]] const int trim_rc = malloc_trim(0);
-    }
-  }
-#endif
-  if (HPParams.enabled != 0) {
-    if (ComputeHPOrderAndImpedanceHierarchy(LevelArray, MetaData) == FAIL) {
-      ENZO_FAIL("Error in ComputeHPOrderAndImpedanceHierarchy.\n");
-    }
-    /* Refresh cached MPI neighborhood plans on all levels after any HP
-       EffectiveGhostZones change (bottom-up stencil propagation can widen
-       coarser levels <= `level`). */
-    enzo::mpi::invalidate_level_neighborhood_plans(0);
-  }
-  // Invalidate cached GPU command graphs and VRAM caches for rebuilt finer levels >= level + 1
-  // (when base-level slabs were preserved, `level` itself retains identical grids & VRAM ptrs).
-  if (rebuilt_any_finer) {
-    enzo::graph::invalidate_graph_caches_from_level(level + 1);
-    if (preserved_base_slabs) {
-      if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
-        enzo::device_pool::invalidate_level_epoch_caches(level + 1);
-      }
-    } else {
-      enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
-    }
-    if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
-      enzo::device_pool::evict_registered_vram_caches_from_level(level + 1);
-    }
-  } else if (!preserved_base_slabs) {
-    enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
-  }
+
+  FinalizeRebuildHierarchyMetadataAndCaches(MetaData, LevelArray, level, had_old_finer,
+                                            preserved_base_slabs);
   ReportMemoryUsage("Rebuild pos 4");
   TIMER_STOP("RebuildHierarchy");
   LCAPERF_STOP("RebuildHierarchy");

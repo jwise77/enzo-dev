@@ -25,6 +25,7 @@
 #include "EnzoBoxGeometry.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -316,8 +317,9 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
       std::uint8_t err = 0;
       RTFinalizeSlimDesc d{};
     };
-    static std::vector<SlimPrepSlot> prep_slim;
-    prep_slim.resize(static_cast<std::size_t>(ngrids));
+    enzo::ScratchScope scratch_slim;
+    SlimPrepSlot *const prep_slim =
+        scratch_slim.alloc<SlimPrepSlot>(static_cast<std::size_t>(ngrids));
 
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
@@ -419,8 +421,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     }
 
     constexpr std::int32_t kTile = 256;
-    static std::vector<int> active_src_idx;
-    static std::vector<std::int32_t> h_toffs_slim;
+    thread_local std::vector<int> active_src_idx;
+    thread_local std::vector<std::int32_t> h_toffs_slim;
     active_src_idx.clear();
     active_src_idx.reserve(static_cast<std::size_t>(ngrids));
     h_toffs_slim.clear();
@@ -460,7 +462,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     pack_slim.allocate();
     RTFinalizeSlimDesc *const h_dst = pack_slim.host_ptr(s_descs);
     const int *const src_idx_p = active_src_idx.data();
-    const SlimPrepSlot *const prep_p = prep_slim.data();
+    const SlimPrepSlot *const prep_p = prep_slim;
 #ifdef _OPENMP
 #pragma omp parallel for if (ng_slim >= 256) schedule(static)
 #endif
@@ -521,8 +523,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     std::uint8_t err = 0;
     RTFinalizeGridDesc d{};
   };
-  static std::vector<FinPrepSlot> prep;
-  prep.resize(static_cast<std::size_t>(ngrids));
+  enzo::ScratchScope scratch_fin;
+  FinPrepSlot *const prep = scratch_fin.alloc<FinPrepSlot>(static_cast<std::size_t>(ngrids));
 
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
@@ -678,8 +680,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     sl.active = 1;
   }
 
-  static std::vector<RTFinalizeGridDesc> descs;
-  static std::vector<grid *> active_grids;
+  thread_local std::vector<RTFinalizeGridDesc> descs;
+  thread_local std::vector<grid *> active_grids;
   descs.clear();
   active_grids.clear();
   descs.reserve(static_cast<std::size_t>(ngrids));

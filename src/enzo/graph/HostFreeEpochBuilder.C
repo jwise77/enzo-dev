@@ -1398,6 +1398,9 @@ bool leaf_epoch_pointers_match(const FullPhysicsLevelEpoch &ep, bool is_leaf, bo
       ep.first_grid_id != Grids[0]->GridData->GetGridInstanceID()) {
     return fail_r(1);
   }
+  if (ep.vram_evict_gen != enzo::device_pool::vram_eviction_generation()) {
+    return fail_r(2);
+  }
   if (ep.cfl_d_descs != snaps.cfl.d_descs || ep.dep_d_sd != snaps.dep.d_sd ||
       ep.dep_p_begin != snaps.dep.p_begin || ep.dep_n_particles != snaps.dep.n_dep_particles ||
       ep.pdf_d_pgm1 != snaps.pdf.d_pgm1_descs || ep.pdf_d_bd != snaps.pdf.d_bd ||
@@ -1621,6 +1624,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &e
       (!is_leaf && level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
   ep.part_hier_ep = GetHierarchySiblingEpoch();
   ep.part_layout_ep = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
+  ep.vram_evict_gen = enzo::device_pool::vram_eviction_generation();
   ep.first_grid = fg;
   ep.first_grid_id = fg->GetGridInstanceID();
   ep.cfl_d_descs = snaps.cfl.d_descs;

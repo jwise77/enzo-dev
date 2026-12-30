@@ -213,9 +213,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
   PrintMemoryUsage("Enter EH");
 #ifdef USE_MPI
   if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
-    (void)enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault).ensure_initialized();
-    (void)enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kSecondary)
-        .ensure_initialized();
+    enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
   }
 #endif
 

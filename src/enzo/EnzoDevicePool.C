@@ -4349,6 +4349,7 @@ struct VramCacheEvictorRegistry {
   std::vector<void (*)() noexcept> callbacks;
   std::vector<void (*)(int) noexcept> level_callbacks;
   std::atomic<bool> in_progress{false};
+  std::atomic<std::uint64_t> eviction_gen{0u};
 };
 
 VramCacheEvictorRegistry &vram_cache_evictor_registry() {
@@ -4407,6 +4408,7 @@ void evict_registered_vram_caches() noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+  reg.eviction_gen.fetch_add(1u, std::memory_order_acq_rel);
   sync_async_stream_if_dirty();
   std::vector<void (*)() noexcept> cbs;
   {
@@ -4441,6 +4443,7 @@ void evict_registered_vram_caches_from_level(int min_level) noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+  reg.eviction_gen.fetch_add(1u, std::memory_order_acq_rel);
   sync_async_stream_if_dirty();
   std::vector<void (*)(int) noexcept> cbs;
   {
@@ -4454,6 +4457,10 @@ void evict_registered_vram_caches_from_level(int min_level) noexcept {
     }
   }
   reg.in_progress.store(false, std::memory_order_release);
+}
+
+std::uint64_t vram_eviction_generation() noexcept {
+  return vram_cache_evictor_registry().eviction_gen.load(std::memory_order_acquire);
 }
 
 std::size_t vram_cache_budget_bytes(double fraction, std::size_t max_cap_bytes,

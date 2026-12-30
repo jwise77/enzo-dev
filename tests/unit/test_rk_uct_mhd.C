@@ -37,6 +37,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "units.h"
@@ -4049,6 +4050,11 @@ int main(int argc, char **argv) {
   NumberOfProcessors = 1;
 #endif
   enzo::target::initialize_device_runtime(MyProcessorNumber);
+#ifdef USE_MPI
+  if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
+    enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
+  }
+#endif
   if (MyProcessorNumber == 0) {
     std::printf("=== test_rk_uct_mhd (gpu_active=%d, sizeof(Real)=%zu, np=%d) ===\n",
                 enzo::target::gpu_active() ? 1 : 0, sizeof(Real), NumberOfProcessors);

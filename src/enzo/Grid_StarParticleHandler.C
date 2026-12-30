@@ -28,6 +28,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "LevelAdjacencyCache.h"
+#include "graph/GraphCacheUtils.h"
 #include "graph/HfLevelCacheSnapshots.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
@@ -2731,12 +2732,14 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
 // Non-batched grids (remote, non-3D, null slab) remain 0 so callers still visit them.
 namespace {
 
+#if defined(ENZO_GPU_GRAPHS)
 struct StarFilterLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int num_grids = 0;
-  std::uint64_t lvl_gen = 0;
+  std::uint64_t epoch_gen = 0;
   std::uint64_t child_gen = 0;
   std::uint64_t lvl_sib_ep = 0;
   std::uint64_t child_sib_ep = 0;
@@ -2778,22 +2781,24 @@ struct StarFilterLevelCache {
 };
 
 constexpr int kStarFilterCacheSlots = 16;
-static StarFilterLevelCache g_star_filter_cache[kStarFilterCacheSlots];
-#if defined(ENZO_GPU_GRAPHS)
-static std::uint64_t g_star_filter_lru = 0;
-#endif
-static bool g_star_filter_evictor_reg = false;
+static enzo::graph::LevelEpochSlotCache<StarFilterLevelCache, kStarFilterCacheSlots>
+    g_star_filter_cache;
 
 void ensure_star_filter_evictor_registered() {
-  if (!g_star_filter_evictor_reg) {
-    g_star_filter_evictor_reg = true;
-    enzo::device_pool::register_vram_cache_evictor([]() noexcept {
-      for (int si = 0; si < kStarFilterCacheSlots; ++si) {
-        g_star_filter_cache[si].release();
-      }
-    });
-  }
+  g_star_filter_cache.register_evictors_once(
+      []() noexcept {
+        if (g_star_filter_cache.is_alive()) {
+          g_star_filter_cache.clear_all();
+        }
+      },
+      [](int min_level) noexcept {
+        if (g_star_filter_cache.is_alive()) {
+          // StarFilterLevelCache also embeds child-subgrid boxes from `level + 1`.
+          g_star_filter_cache.clear_from_level(std::max(0, min_level - 1));
+        }
+      });
 }
+#endif  // defined(ENZO_GPU_GRAPHS)
 
 }  // namespace
 
@@ -2818,6 +2823,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   if (!ok)
     return false;
 
+#if defined(ENZO_GPU_GRAPHS)
   const int dev = enzo::target::target_device();
   grid *fg = (Grids[0] != NULL) ? Grids[0]->GridData : NULL;
   const int lvl = (fg != NULL) ? fg->GetLevel() : -1;
@@ -2834,12 +2840,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
     }
   }
   const bool can_cache =
-#if defined(ENZO_GPU_GRAPHS)
       (all_owned_here && fg != NULL && lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
        !enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled());
-#else
-      false;
-#endif
   const std::uint64_t fg_id = (fg != NULL) ? fg->GetGridInstanceID() : 0u;
   const std::uint64_t lvl_gen =
       can_cache ? enzo::device_pool::level_epoch_cache_generation(lvl) : 0u;
@@ -2850,44 +2852,18 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   const std::uint64_t child_sib_ep =
       (can_cache && lvl + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(lvl + 1) : 0u;
 
-  int cache_slot = -1;
   if (can_cache) {
     ensure_star_filter_evictor_registered();
-    const int active_slots = enzo::device_pool::vram_cache_max_slots(kStarFilterCacheSlots);
-    std::uint64_t oldest = ~std::uint64_t(0);
-    int evict = 0;
-    for (int si = 0; si < active_slots; ++si) {
-      const StarFilterLevelCache &cand = g_star_filter_cache[si];
-      const std::uint64_t c_lg = (cand.valid && cand.level >= 0)
-                                     ? enzo::device_pool::level_epoch_cache_generation(cand.level)
-                                     : 0u;
-      const std::uint64_t c_cg =
-          (cand.valid && cand.level >= 0 && cand.level + 1 < MAX_DEPTH_OF_HIERARCHY)
-              ? enzo::device_pool::level_epoch_cache_generation(cand.level + 1)
-              : 0u;
-      if (!cand.valid || cand.lvl_gen != c_lg || cand.child_gen != c_cg) {
-        evict = si;
-        oldest = 0;
-      } else if (cand.last_use < oldest) {
-        oldest = cand.last_use;
-        evict = si;
-      }
-      if (cand.valid && cand.dev == dev && cand.level == lvl && cand.num_grids == NumberOfGrids &&
-          cand.lvl_gen == lvl_gen && cand.child_gen == child_gen && cand.lvl_sib_ep == lvl_sib_ep &&
-          cand.child_sib_ep == child_sib_ep && cand.first_grid == fg &&
-          cand.first_grid_id == fg_id) {
-        cache_slot = si;
-        break;
-      }
-    }
-    if (cache_slot < 0) {
-      cache_slot = evict;
-    }
-#if defined(ENZO_GPU_GRAPHS)
-    StarFilterLevelCache &c = g_star_filter_cache[cache_slot];
-    if (c.valid && c.dev == dev && c.level == lvl && c.num_grids == NumberOfGrids &&
-        c.lvl_gen == lvl_gen && c.child_gen == child_gen && c.lvl_sib_ep == lvl_sib_ep &&
-        c.child_sib_ep == child_sib_ep && c.first_grid == fg && c.first_grid_id == fg_id) {
+    StarFilterLevelCache *hit_c =
+        g_star_filter_cache.find_hit(lvl, [&](const StarFilterLevelCache &cand) noexcept {
+          return cand.dev == dev && cand.num_grids == NumberOfGrids &&
+                 cand.child_gen == child_gen && cand.lvl_sib_ep == lvl_sib_ep &&
+                 cand.child_sib_ep == child_sib_ep && cand.first_grid == fg &&
+                 cand.first_grid_id == fg_id;
+        });
+    if (hit_c != nullptr) {
+      StarFilterLevelCache &c = *hit_c;
+      enzo::device_pool::ScopedCacheSlotPin pin_sf(c.in_use);
       const FLOAT ref_time = fg->ReturnTime();
       Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
            VelocityUnits = 1;
@@ -2930,7 +2906,6 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
         }
       }
       if (hit && c.valid && c.d_slab != nullptr && c.h_flags_pinned != nullptr) {
-        c.last_use = ++g_star_filter_lru;
         if (nb == 0 || c.ntiles == 0) {
           return true;
         }
@@ -2951,8 +2926,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
         }
       }
     }
-#endif
   }
+#endif
 
   // Step 2: Pack owned 3D device baryon slabs and flattened child-subgrid overlap
   // boxes (each grid indexes `all_subs[sub_start .. sub_start + sub_count)`).
@@ -3080,7 +3055,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
 
   // Step 3: Populate persistent StarFilterLevelCache when eligible, or launch one-shot filter.
 #if defined(ENZO_GPU_GRAPHS)
-  if (can_cache && cache_slot >= 0) {
+  if (can_cache) {
     constexpr std::int32_t kTile = 256;
     const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
         batch_grids.size(),
@@ -3113,8 +3088,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
       const std::size_t tot_bytes = init_pack.total_bytes();
       const std::size_t h_fl_bytes = enzo::staging::align128(nb);
 
-      StarFilterLevelCache &c = g_star_filter_cache[cache_slot];
-      c.release();
+      StarFilterLevelCache &c = g_star_filter_cache.acquire_victim(lvl);
+      enzo::device_pool::ScopedCacheSlotPin pin_sf(c.in_use);
       c.d_slab = enzo::device_pool::alloc_device_slab(tot_bytes);
       c.h_flags_pinned = enzo::device_pool::alloc_host_slab(h_fl_bytes);
       if (c.h_flags_pinned != nullptr) {
@@ -3147,13 +3122,12 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
           c.dev = dev;
           c.level = lvl;
           c.num_grids = NumberOfGrids;
-          c.lvl_gen = lvl_gen;
+          c.epoch_gen = lvl_gen;
           c.child_gen = child_gen;
           c.lvl_sib_ep = lvl_sib_ep;
           c.child_sib_ep = child_sib_ep;
           c.first_grid = fg;
           c.first_grid_id = fg_id;
-          c.last_use = ++g_star_filter_lru;
           for (std::size_t bi = 0; bi < nb; ++bi) {
             if (h_flags[bi] == 0) {
               skip_star_out[static_cast<std::size_t>(batch_gidx[bi])] = 1;
@@ -3192,7 +3166,6 @@ bool get_cached_star_filter_level([[maybe_unused]] int level, [[maybe_unused]] i
     return false;
   }
   const int dev = enzo::target::target_device();
-  const std::uint64_t lvl_gen = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t child_gen = (level + 1 < MAX_DEPTH_OF_HIERARCHY)
                                       ? enzo::device_pool::level_epoch_cache_generation(level + 1)
                                       : 0u;
@@ -3200,22 +3173,22 @@ bool get_cached_star_filter_level([[maybe_unused]] int level, [[maybe_unused]] i
   const std::uint64_t child_sib_ep =
       (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
   const std::uint64_t fg_id = first_grid->GetGridInstanceID();
-  const int active_slots = enzo::device_pool::vram_cache_max_slots(kStarFilterCacheSlots);
-  for (int si = 0; si < active_slots; ++si) {
-    const auto &c = g_star_filter_cache[si];
-    if (c.valid && c.dev == dev && c.level == level && c.num_grids == num_grids &&
-        c.lvl_gen == lvl_gen && c.child_gen == child_gen && c.lvl_sib_ep == lvl_sib_ep &&
-        c.child_sib_ep == child_sib_ep && c.first_grid == first_grid && c.first_grid_id == fg_id &&
-        c.d_slab != nullptr) {
-      out.valid = true;
-      out.d_grids = reinterpret_cast<const enzo::part_dev::StarCandidateBatchGridPOD *>(c.d_grids);
-      out.d_tiles = reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(c.d_tiles);
-      out.d_subs = reinterpret_cast<const enzo::part_dev::SubgridBoxPOD *>(c.d_subs);
-      out.d_flags = c.d_flags;
-      out.ntiles = static_cast<std::int32_t>(c.ntiles);
-      out.nb = static_cast<std::int32_t>(c.h_grids.size());
-      return true;
-    }
+  const StarFilterLevelCache *hit_c =
+      g_star_filter_cache.find_hit(level, [&](const StarFilterLevelCache &c) noexcept {
+        return c.dev == dev && c.num_grids == num_grids && c.child_gen == child_gen &&
+               c.lvl_sib_ep == lvl_sib_ep && c.child_sib_ep == child_sib_ep &&
+               c.first_grid == first_grid && c.first_grid_id == fg_id && c.d_slab != nullptr;
+      });
+  if (hit_c != nullptr) {
+    out.valid = true;
+    out.d_grids =
+        reinterpret_cast<const enzo::part_dev::StarCandidateBatchGridPOD *>(hit_c->d_grids);
+    out.d_tiles = reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(hit_c->d_tiles);
+    out.d_subs = reinterpret_cast<const enzo::part_dev::SubgridBoxPOD *>(hit_c->d_subs);
+    out.d_flags = hit_c->d_flags;
+    out.ntiles = static_cast<std::int32_t>(hit_c->ntiles);
+    out.nb = static_cast<std::int32_t>(hit_c->h_grids.size());
+    return true;
   }
   return false;
 #endif

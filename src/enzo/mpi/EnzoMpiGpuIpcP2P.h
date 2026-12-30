@@ -99,13 +99,23 @@ class NodeGpuIpcP2P {
   NodeGpuIpcP2P(const NodeGpuIpcP2P &) = delete;
   NodeGpuIpcP2P &operator=(const NodeGpuIpcP2P &) = delete;
 
-  // Collective over topo.node_comm() on first call. Lazily allocates a
-  // double-buffered VRAM receive slab, exchanges CUipcMemHandles across
-  // intra-node peers, opens remote IPC pointers, and maps a tiny /dev/shm
-  // atomic control page. Safe to call repeatedly; returns whether IPC is active.
-  bool ensure_initialized() noexcept {
+  // Must be called collectively across MPI_COMM_WORLD (or topo.node_comm())
+  // once MPI and the OpenMP GPU device runtime have been initialized.
+  static void init_all_channels_collective() noexcept {
+    (void)get(GpuIpcChannelId::kDefault).ensure_initialized(/*collective_allowed=*/true);
+    (void)get(GpuIpcChannelId::kSecondary).ensure_initialized(/*collective_allowed=*/true);
+  }
+
+  // Collective over topo.node_comm() ONLY when `collective_allowed == true` on
+  // the first call. Non-collective callers (the default) never enter node_comm
+  // collectives and simply query whether collective initialization succeeded,
+  // avoiding rank-divergent deadlocks before EvolveHierarchy or on empty ranks.
+  bool ensure_initialized(bool collective_allowed = false) noexcept {
     if (init_attempted_) {
       return enabled_;
+    }
+    if (!collective_allowed) {
+      return false;
     }
     init_attempted_ = true;
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -424,6 +434,7 @@ class NodeGpuIpcP2P {
     const CUdeviceptr src_base = reinterpret_cast<CUdeviceptr>(d_send_base);
     int dst_nrs[kMaxNodeRanks];
     std::uint64_t next_seqs[kMaxNodeRanks];
+    std::uint8_t peer_queued[kMaxNodeRanks] = {};
     std::size_t n_queued = 0;
     std::uint64_t batch_bytes = 0;
     std::uint64_t total_calls = 0;
@@ -434,6 +445,7 @@ class NodeGpuIpcP2P {
       (void)fn_stream_sync_(ipc_stream_);
       for (std::size_t i = 0; i < n_queued; ++i) {
         ctrl_at(my_node_rank_, dst_nrs[i]).ready_seq.store(next_seqs[i], std::memory_order_release);
+        peer_queued[dst_nrs[i]] = 0;
       }
       total_calls += n_queued;
       n_queued = 0;
@@ -443,14 +455,18 @@ class NodeGpuIpcP2P {
       if (nbytes == 0) {
         continue;
       }
-      if (n_queued >= static_cast<std::size_t>(kMaxNodeRanks)) {
+      const int dst_nr = world_to_node_[static_cast<std::size_t>(sp.peer)];
+      if (n_queued >= static_cast<std::size_t>(kMaxNodeRanks) ||
+          peer_queued[dst_nr] >= static_cast<std::uint8_t>(kNumSlots)) {
         flush_queued();
       }
-      const int dst_nr = world_to_node_[static_cast<std::size_t>(sp.peer)];
       const std::uint64_t next_seq = send_seq_[static_cast<std::size_t>(dst_nr)] + 1u;
       PeerCtrl &c = ctrl_at(my_node_rank_, dst_nr);
       if (next_seq > kNumSlots) {
         const std::uint64_t need_done = next_seq - kNumSlots;
+        if (peer_queued[dst_nr] > 0 && c.done_seq.load(std::memory_order_acquire) < need_done) {
+          flush_queued();
+        }
         unsigned spins = 0;
         while (c.done_seq.load(std::memory_order_acquire) < need_done) {
           pause_or_yield(spins);
@@ -462,6 +478,7 @@ class NodeGpuIpcP2P {
       send_seq_[static_cast<std::size_t>(dst_nr)] = next_seq;
       dst_nrs[n_queued] = dst_nr;
       next_seqs[n_queued] = next_seq;
+      ++peer_queued[dst_nr];
       ++n_queued;
       batch_bytes += nbytes;
     }
@@ -500,8 +517,14 @@ class NodeGpuIpcP2P {
       const std::size_t chunk =
           std::min<std::size_t>(static_cast<std::size_t>(kMaxNodeRanks), n - base);
       std::uint8_t queued_flag[kMaxNodeRanks];
+      std::uint8_t flushed_flag[kMaxNodeRanks];
       int src_nrs[kMaxNodeRanks];
       std::uint64_t want_seqs[kMaxNodeRanks];
+      std::uint64_t next_q_seq[kMaxNodeRanks];
+      std::uint8_t peer_unflushed[kMaxNodeRanks] = {};
+      for (int p = 0; p < node_size_; ++p) {
+        next_q_seq[p] = recv_seq_[static_cast<std::size_t>(p)] + 1u;
+      }
       std::size_t active_n = 0;
       for (std::size_t i = 0; i < chunk; ++i) {
         const std::size_t nbytes = spans[base + i].elem_count * elem_bytes;
@@ -512,11 +535,30 @@ class NodeGpuIpcP2P {
         const std::uint64_t nxt = recv_seq_[static_cast<std::size_t>(src_nr)] + 1u;
         recv_seq_[static_cast<std::size_t>(src_nr)] = nxt;
         queued_flag[active_n] = 0;
+        flushed_flag[active_n] = 0;
         src_nrs[active_n] = src_nr;
         want_seqs[active_n] = nxt;
         total_bytes += nbytes;
         ++active_n;
       }
+
+      std::size_t unflushed_cnt = 0;
+      auto flush_recvs = [&]() {
+        if (unflushed_cnt == 0) {
+          return;
+        }
+        (void)fn_stream_sync_(ipc_stream_);
+        for (std::size_t ai = 0; ai < active_n; ++ai) {
+          if (queued_flag[ai] && !flushed_flag[ai]) {
+            ctrl_at(src_nrs[ai], my_node_rank_)
+                .done_seq.store(want_seqs[ai], std::memory_order_release);
+            flushed_flag[ai] = 1;
+            peer_unflushed[src_nrs[ai]] = 0;
+          }
+        }
+        total_calls += unflushed_cnt;
+        unflushed_cnt = 0;
+      };
 
       std::size_t remaining = active_n;
       unsigned idle_spins = 0;
@@ -528,34 +570,37 @@ class NodeGpuIpcP2P {
           if (nbytes == 0) {
             continue;
           }
-          if (!queued_flag[ai]) {
+          if (!queued_flag[ai] && want_seqs[ai] == next_q_seq[src_nrs[ai]]) {
             PeerCtrl &c = ctrl_at(src_nrs[ai], my_node_rank_);
             if (c.ready_seq.load(std::memory_order_acquire) >= want_seqs[ai]) {
               const CUdeviceptr src_slot = my_slot_dptr(src_nrs[ai], want_seqs[ai]);
               const CUdeviceptr dst_ptr = dst_base + spans[base + i].elem_offset * elem_bytes;
               (void)fn_memcpy_d2d_async_(dst_ptr, src_slot, nbytes, ipc_stream_);
               queued_flag[ai] = 1;
+              ++next_q_seq[src_nrs[ai]];
+              ++peer_unflushed[src_nrs[ai]];
+              ++unflushed_cnt;
               --remaining;
               progressed = true;
+              if (peer_unflushed[src_nrs[ai]] >= static_cast<std::uint8_t>(kNumSlots)) {
+                flush_recvs();
+              }
             }
           }
           ++ai;
         }
         if (!progressed && remaining > 0) {
-          pause_or_yield(idle_spins);
+          if (unflushed_cnt > 0) {
+            flush_recvs();
+          } else {
+            pause_or_yield(idle_spins);
+          }
         } else {
           idle_spins = 0;
         }
       }
 
-      if (active_n > 0) {
-        (void)fn_stream_sync_(ipc_stream_);
-        for (std::size_t ai = 0; ai < active_n; ++ai) {
-          ctrl_at(src_nrs[ai], my_node_rank_)
-              .done_seq.store(want_seqs[ai], std::memory_order_release);
-        }
-        total_calls += active_n;
-      }
+      flush_recvs();
     }
     if (total_calls > 0) {
       const double dt =
