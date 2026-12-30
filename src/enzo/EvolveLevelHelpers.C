@@ -20,6 +20,7 @@
 #include "EvolveLevelHelpers.h"
 #include "global_data.h"
 #include "EnzoHydroConfig.h"
+#include "graph/EvolveLevelHostFree.h"
 
 #ifndef NEW_PROBLEM_TYPES
 void RunEventHooks(const char *, HierarchyEntry *[], TopGridData &) {}
@@ -128,8 +129,13 @@ void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_l
     std::size_t free_bytes = 0, total_bytes = 0;
     if (enzo::device_pool::query_vram_info_cached(0, &free_bytes, &total_bytes) &&
         total_bytes >= (std::size_t(24) << 30)) {
+      // Match EvolveLevel's `retain_gmfp_gpu` (8 GiB floor), and always retain compact
+      // host-free-eligible fine levels (`< 512 MiB` total) whenever >= 4 GiB VRAM is free so
+      // `kOldBaryons`/`kOldAccel`/`kGravMass` stay resident across EvolveLevel re-entries.
       const std::size_t retain_floor =
-          std::max(std::size_t(16) << 30, total_bytes / std::size_t(8));
+          enzo::graph::is_level_host_free_eligible(target_level)
+              ? (std::size_t(4) << 30)
+              : std::min(std::size_t(8) << 30, total_bytes / std::size_t(8));
       if (free_bytes >= retain_floor) {
         return;
       }
