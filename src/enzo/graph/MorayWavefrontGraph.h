@@ -64,6 +64,7 @@ enum class MorayKernelMode : std::uint8_t {
   kIonizingSra = 1,
   kIonizingSraNoSeg = 2,
   kIonizingGeneral = 3,
+  kIonizingMraNoSeg = 4,
 };
 
 struct MorayGraphKey {
@@ -163,6 +164,13 @@ class MorayWavefrontGraph {
                          const enzo_rt::RTDeviceGridCtx *d_grid_ctx, PhotonSoAView paused_v,
                          std::int32_t n_begin, std::int32_t n_end, std::int32_t *d_counters,
                          bool do_sync = true);
+  // Multi-rank adaptive deferred regridding: regrids [n_begin..n_end) in paused_v in place and
+  // routes any paused ray landing on a remote rank directly into remote_v (-1 - dst_fid).
+  bool try_regrid_paused_mra(const enzo_rt::MorayStepParams *d_prm,
+                             const enzo_rt::RTDeviceGridCtx *d_grid_ctx, PhotonSoAView paused_v,
+                             std::int32_t n_begin, std::int32_t n_end, PhotonSoAView remote_v,
+                             std::int32_t remote_cap, std::int32_t cur_rem_cnt,
+                             std::int32_t &out_new_rem_cnt, std::int32_t &out_err);
   bool try_hash_accum_paused(PhotonSoAConstView paused_cv, std::int32_t chunk_beg,
                              std::int32_t chunk_len, std::int32_t hash_mask,
                              std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
@@ -239,6 +247,7 @@ class MorayWavefrontGraph {
   KernelHandle k_hop_hi_only_{};
   KernelHandle k_hop_ion_sra_{};
   KernelHandle k_hop_ion_sra_noseg_{};
+  KernelHandle k_hop_ion_mra_noseg_{};
   KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
   KernelHandle k_ctrl_cond_{};
@@ -246,6 +255,7 @@ class MorayWavefrontGraph {
   KernelHandle k_super_hop_cond_{};
   KernelHandle k_super_merge_cond_{};
   KernelHandle k_regrid_paused_{};
+  KernelHandle k_regrid_paused_mra_{};
   KernelHandle k_hash_accum_paused_{};
   KernelHandle k_compact_merged_{};
   KernelHandle k_compact_merged_ind_{};

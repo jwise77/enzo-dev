@@ -1766,7 +1766,11 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
                      st->send_slab.device_ptr(), on_dev);
     }
-    st->gpu_ipc_xfer.send(st->send_slab, level, st->xfer_grp);
+    bool defer_ipc_flush = false;
+#if defined(ENZO_GPU_GRAPHS)
+    defer_ipc_flush = (!st->local_blocks.empty() && enzo::graph::async_pipeline_enabled());
+#endif
+    st->gpu_ipc_xfer.send(st->send_slab, level, st->xfer_grp, defer_ipc_flush);
   } else {
     const bool use_direct_p2p = (NumberOfProcessors <= 4);
     if (use_direct_p2p) {

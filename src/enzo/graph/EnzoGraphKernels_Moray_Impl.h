@@ -164,7 +164,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_hi_only_hop(
 
 namespace enzo::graph::moray_detail {
 
-template <bool SingleRankAdaptive, bool TrackRaySegs>
+template <bool SingleRankAdaptive, bool TrackRaySegs, bool MultiRankAdaptive = false>
 [[gnu::always_inline]] ENZO_HD inline void moray_wavefront_ionizing_hop_body(
     DeviceMorayState *d_state, const DeviceMorayBindings *d_bind,
     const DeviceMorayViews *d_views) noexcept {
@@ -199,7 +199,7 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
       const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
       const PhotonSoAView &pau_v =
           (d_state->paused_parity == 0) ? d_views->v[4] : d_views->v[5];
-      enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
+      enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs, MultiRankAdaptive>(
           d_prm, d_grid_ctx, ri, cur_cv, nxt_v, d_state->q_cap, d_views->v[2], d_state->remote_cap,
           d_views->v[3], d_state->finished_cap, pau_v, d_state->paused_cap,
           &d_state->counters[0], d_bind->d_grid_touched, d_bind->d_need_grid,
@@ -217,7 +217,7 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
   const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
   const PhotonSoAView &pau_v = (d_state->paused_parity == 0) ? d_views->v[4] : d_views->v[5];
   for (std::int32_t ri = tid; ri < n_active; ri += stride) {
-    enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
+    enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs, MultiRankAdaptive>(
         d_prm, d_grid_ctx, ri, cur_cv, nxt_v, d_state->q_cap, d_views->v[2], d_state->remote_cap,
         d_views->v[3], d_state->finished_cap, pau_v, d_state->paused_cap,
         &d_state->counters[0], d_bind->d_grid_touched, d_bind->d_need_grid,
@@ -248,6 +248,18 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
   enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<true, false>(d_state, d_bind,
                                                                             d_views);
+}
+
+// Multi-species ionizing (HI/HeI/HeII) wavefront hop — MultiRankAdaptive without segment stats.
+// Defers paused-ray HEALPix regridding to `enzo_moray_regrid_paused_mra` and compiles out
+// non-adaptive finished-ray queues and ray-segment atomics to eliminate local-memory spills.
+ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
+ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_noseg_hop(
+    ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
+  enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<false, false, true>(d_state, d_bind,
+                                                                                   d_views);
 }
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — General (multi-rank / non-adaptive).
@@ -284,6 +296,19 @@ ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused(
   const std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   if (k < count) {
     enzo::rt::detail::regrid_paused_ray_item(d_prm, d_grid_ctx, paused_v, n_begin, k, d_counters);
+  }
+}
+
+ENZO_MORAY_LAUNCH_BOUNDS(256, 2)
+ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused_mra(
+    ENZO_GRAPH_CPTR(enzo_rt::MorayStepParams) d_prm,
+    ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx, PhotonSoAView paused_v,
+    std::int32_t n_begin, std::int32_t count, PhotonSoAView remote_v, std::int32_t remote_cap,
+    ENZO_GRAPH_PTR(std::int32_t) d_counters) {
+  const std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (k < count) {
+    enzo::rt::detail::regrid_paused_ray_item<true>(d_prm, d_grid_ctx, paused_v, n_begin, k,
+                                                   d_counters, &remote_v, remote_cap);
   }
 }
 

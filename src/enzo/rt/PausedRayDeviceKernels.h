@@ -130,11 +130,14 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
 #endif
 }
 
+template <bool RouteRemote = false>
 [[gnu::always_inline]] ENZO_HD inline void regrid_paused_ray_item(
     const enzo_rt::MorayStepParams *d_prm,
                                            const enzo_rt::RTDeviceGridCtx *d_grid_ctx,
                                            const PhotonSoAView &paused_v, std::int32_t n_begin,
-                                           std::int32_t k, std::int32_t *d_counters) noexcept {
+                                           std::int32_t k, std::int32_t *d_counters,
+                                           const PhotonSoAView *remote_v = nullptr,
+                                           std::int32_t remote_cap = 0) noexcept {
   const std::size_t ri = static_cast<std::size_t>(n_begin + k);
   if (paused_v.SourcePositionDiff[ri] >= enzo::Real(0.0)) {
     return;
@@ -155,6 +158,23 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
       paused_v.SourcePositionX[ri], paused_v.SourcePositionY[ri], paused_v.SourcePositionZ[ri],
       paused_v.Radius[ri], rd.dir_vec[0], rd.dir_vec[1], rd.dir_vec[2]);
   if (rr.alive && rr.dst_fid >= 0 && rr.dst_fid < prm.total_grids) {
+    if constexpr (RouteRemote) {
+      if (remote_v != nullptr && (!d_grid_ctx[rr.dst_fid].is_local ||
+                                  d_grid_ctx[rr.dst_fid].is_secondary_replica)) {
+        enzo_rt::DevicePushPhotonSlot(*remote_v, remote_cap, d_counters, enzo_rt::kCntRemote, 2,
+                                      paused_v.Photons[ri], rr.radius, rr.sx, rr.sy, rr.sz, rr.ipix,
+                                      rr.level, paused_v.Type[ri], paused_v.Energy[ri],
+                                      paused_v.CrossSection[ri], paused_v.ColumnDensity[ri],
+                                      enzo::Real(0.0), paused_v.EmissionTimeInterval[ri],
+                                      paused_v.EmissionTime[ri], rr.cur_time,
+                                      paused_v.SuperSourceID[ri], -1 - rr.dst_fid);
+        paused_v.Photons[ri] = enzo::Real(0.0);
+        paused_v.SourcePositionDiff[ri] = enzo::Real(0.0);
+        paused_v.GridFlatID[ri] = -1;
+        paused_v.SuperSourceID[ri] = -1;
+        return;
+      }
+    }
     paused_v.Radius[ri] = rr.radius;
     paused_v.SourcePositionX[ri] = rr.sx;
     paused_v.SourcePositionY[ri] = rr.sy;

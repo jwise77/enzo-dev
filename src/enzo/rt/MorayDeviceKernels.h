@@ -1446,7 +1446,7 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
 // I-front flagging, lazy grid-slab deferral, and optional ray-segment tracking.
 // Shared verbatim across OpenMP CPU/GPU (`RunMorayWavefrontGeneralDeviceImpl<true, ...>`)
 // and offline GPU Command Graph kernels (`EnzoGraphKernels_Moray_Impl.h`).
-template <bool SingleRankAdaptive, bool TrackRaySegs>
+template <bool SingleRankAdaptive, bool TrackRaySegs, bool MultiRankAdaptive = false>
 ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
     const MorayStepParams *d_prm, const RTDeviceGridCtx *d_grid_ctx, std::int32_t ri,
     const PhotonSoAConstView &cur_v, const PhotonSoAView &nxt_v, std::int32_t next_cap,
@@ -1459,7 +1459,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
   enzo::Real r_phot = cur_v.Photons[ridx];
   enzo::Coord r_ct = cur_v.CurrentTime[ridx];
   if (r_ct >= prm.TransportEndTime || r_phot <= enzo::Real(0.0)) {
-    if constexpr (!SingleRankAdaptive) {
+    if constexpr (!SingleRankAdaptive && !MultiRankAdaptive) {
       if (r_ct >= prm.TransportEndTime && r_phot > enzo::Real(0.0) &&
           !prm.RadiativeTransferAdaptiveTimestep) {
         DevicePushPhotonSlot(
@@ -1901,7 +1901,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
             break;
           }
           if (s_loc >= s_time_loc) {
-            if constexpr (!SingleRankAdaptive) {
+            if constexpr (!SingleRankAdaptive && !MultiRankAdaptive) {
               if (!prm.RadiativeTransferAdaptiveTimestep) {
                 r_rad += static_cast<enzo::Coord>(s_loc);
                 r_ct = prm.WalkEndTime;
@@ -1988,7 +1988,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
                               r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex, r_col, r_sdiff_ex,
                               r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
     } else if (exit_code == 3) {
-      if constexpr (SingleRankAdaptive) {
+      if constexpr (SingleRankAdaptive || MultiRankAdaptive) {
         DevicePushPhotonSlot(paused_v, paused_cap, d_counters, kCntPaused, 4, r_phot, r_rad, s0, s1,
                              s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex, r_col,
                              enzo::Real(-1.0), r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
@@ -2023,10 +2023,12 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
         DevicePushPhotonSlot(remote_v, remote_cap, d_counters, kCntRemote, 2, r_phot, r_rad, s0, s1,
                              s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex, r_col,
                              r_sdiff_ex, r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
-      } else if (exit_code == 5) {
-        DevicePushPhotonSlot(finished_v, finished_cap, d_counters, kCntFinished, 6, r_phot, r_rad,
-                             s0, s1, s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex,
-                             r_col, r_sdiff_ex, r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
+      } else if constexpr (!MultiRankAdaptive) {
+        if (exit_code == 5) {
+          DevicePushPhotonSlot(finished_v, finished_cap, d_counters, kCntFinished, 6, r_phot, r_rad,
+                               s0, s1, s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex,
+                               r_col, r_sdiff_ex, r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
+        }
       }
     }
   }

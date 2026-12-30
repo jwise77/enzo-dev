@@ -4073,6 +4073,9 @@ struct MorayTransportPhaseAccess {
                 d_cur_q.grow_and_repack_full_capacity(graph_headroom_cap, n_active);
                 const bool sra = (prm.RadiativeTransferAdaptiveTimestep != 0 &&
                                   accum_rem_cap == 0 && accum_fin_cap == 0);
+                const bool mra_noseg = (use_gpu_ipc_rt && !sra &&
+                                        prm.RadiativeTransferAdaptiveTimestep != 0 &&
+                                        accum_fin_cap == 0 && d_grid_ray_seg == nullptr);
                 enzo::graph::MorayGraphLaunchConfig gcfg{};
                 gcfg.d_prm = d_prm;
                 gcfg.d_grid_ctx = d_grid_ctx;
@@ -4089,7 +4092,9 @@ struct MorayTransportPhaseAccess {
                                 : (sra ? ((d_grid_ray_seg == nullptr)
                                               ? enzo::graph::MorayKernelMode::kIonizingSraNoSeg
                                               : enzo::graph::MorayKernelMode::kIonizingSra)
-                                       : enzo::graph::MorayKernelMode::kIonizingGeneral);
+                                       : (mra_noseg
+                                              ? enzo::graph::MorayKernelMode::kIonizingMraNoSeg
+                                              : enzo::graph::MorayKernelMode::kIonizingGeneral));
                 gcfg.burst_hops = 16;
 
                 enzo::graph::DeviceMorayState mst{};
@@ -4395,6 +4400,39 @@ struct MorayTransportPhaseAccess {
         }
         if (any_err == 0) {
           if (use_gpu_ipc_rt) {
+#if defined(ENZO_GPU_GRAPHS)
+            if (RadiativeTransferSourceClustering && gpu_paused_cnt > gpu_paused_regridded) {
+              const std::size_t unreg =
+                  static_cast<std::size_t>(gpu_paused_cnt - gpu_paused_regridded);
+              const std::size_t need_rem = static_cast<std::size_t>(accum_rem_cnt) + unreg;
+              if (d_remote_q.capacity < need_rem || !d_remote_q.is_full_capacity_layout()) {
+                enzo::graph::sync_active_backend_if_dirty();
+                const std::size_t grow_cap =
+                    std::max<std::size_t>(need_rem, std::max<std::size_t>(d_remote_q.capacity * 2u,
+                                                                          4096u));
+                if (accum_rem_cnt > 0) {
+                  d_remote_q.grow_and_repack_full_capacity(
+                      grow_cap, static_cast<std::size_t>(accum_rem_cnt));
+                } else {
+                  d_remote_q.ensure_capacity(grow_cap);
+                  d_remote_q.rebind_full_capacity();
+                }
+                accum_rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
+              }
+              std::int32_t new_rem_cnt = accum_rem_cnt;
+              std::int32_t regrid_err = 0;
+              if (!enzo::graph::global_moray_wavefront_graph().try_regrid_paused_mra(
+                      d_prm, d_grid_ctx, d_paused_q.d_view, gpu_paused_regridded, gpu_paused_cnt,
+                      d_remote_q.d_view, accum_rem_cap, accum_rem_cnt, new_rem_cnt, regrid_err)) {
+                ENZO_FAIL("Moray GPU IPC: try_regrid_paused_mra failed.\n");
+              }
+              accum_rem_cnt = new_rem_cnt;
+              gpu_paused_regridded = gpu_paused_cnt;
+              if (regrid_err != 0) {
+                any_err = regrid_err;
+              }
+            }
+#endif
             ipc_rem_cnt = accum_rem_cnt;
             accum_rem_cnt = 0;
             aux_dirty = false;
