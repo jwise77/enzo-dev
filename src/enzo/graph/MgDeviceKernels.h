@@ -132,6 +132,9 @@ struct MgGraphLiveBind {
   std::int32_t n_persist = 0;
   std::int32_t persist_outer_launches = 1;
   std::int32_t persist_skip_last_shell = 0;
+  std::int32_t num_coop = 0;
+  std::int32_t num_coop_shell = 0;
+  std::int32_t coop_k = 0;
   Real rhs_scale_mult = Real(1.0);
 };
 
@@ -1125,6 +1128,154 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
     }
   }
 }
+
+#if !defined(ENZO_GRAPH_OPENCL_CPP)
+// Multi-SM cooperative straggler patch solver: partitions fine-depth (dep == 0)
+// sweeps, defect, restriction, prolongation, and norm across `coop_k` co-resident
+// thread blocks (`slot` in `[0, 15]`) using a per-patch sense-reversing barrier in
+// `d_ctrl->work_idx[2*slot .. 2*slot+1]` and L2-coherent loads/stores, while `sub_id == 0`
+// executes the small coarse sub-V-cycle (`dep = 1..bot`) with zero cross-SM barriers.
+ENZO_MG_ALWAYS_INLINE void mg_coop_patch_body(MGPersistentCtrl *d_ctrl, int p, int slot,
+                                              int sub_id, int coop_k, int tid, int actual_nth,
+                                              int pit_base, Real rhs_scale_mult, Real *sh_sq,
+                                              Real *sh_mn) noexcept {
+  const std::uint32_t flo = static_cast<std::uint32_t>((sub_id * 32768) / coop_k);
+  const std::uint32_t fhi = static_cast<std::uint32_t>(((sub_id + 1) * 32768) / coop_k);
+  int *const bar_cnt = &d_ctrl->work_idx[2 * slot];
+  int *const bar_epoch = &d_ctrl->work_idx[2 * slot + 1];
+  int epoch = enzo::device::load_coherent(bar_epoch);
+
+  auto patch_barrier = [&]() noexcept {
+    enzo::device::grid_barrier(bar_cnt, bar_epoch, coop_k, tid, epoch);
+  };
+
+  /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
+  if (pit_base == 0 && d_ctrl->rhs_scales != nullptr && d_ctrl->max_rhs_sz > 0) {
+    const MGRhsScaleDesc &sl = d_ctrl->rhs_scales[p];
+    const int sz = static_cast<int>(sl.sz);
+    const int c_lo = mg_frac_idx(sz, flo);
+    const int c_hi = mg_frac_idx(sz, fhi);
+    const Real c_base = (d_ctrl->rhs_c_override != nullptr) ? d_ctrl->rhs_c_override[p] : sl.c;
+    const Real c_eff = c_base * rhs_scale_mult;
+    ENZO_MG_NO_UNROLL
+    for (int cell = c_lo + tid; cell < c_hi; cell += actual_nth) {
+      mg_store_val<true>(&sl.rhs[cell], sl.gmf[cell] * c_eff);
+    }
+    patch_barrier();
+  }
+
+  MGDevicePatchDesc &pd = d_ctrl->descs[p];
+  const int max_it = d_ctrl->max_iter;
+  const int bot = static_cast<int>(pd.bottom);
+  const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
+  const int start_step = (is_single_pass_resolve || pit_base >= 1) ? -1 : 0;
+  Real *const part_base = d_ctrl->nm_part + static_cast<std::size_t>(slot * coop_k * 2);
+  bool converged = false;
+
+  ENZO_MG_NO_UNROLL
+  for (int step = start_step; step < max_it + 200; ++step) {
+    if (step >= 0) {
+      if (step < max_it) {
+        const int nh_pre = 2 * ((bot == 0) ? (3 * PRE_SMOOTH) : PRE_SMOOTH);
+        ENZO_MG_NO_UNROLL
+        for (int hp = 0; hp < nh_pre; ++hp) {
+          mg_relax_1d_slice<true>(pd, 0, hp & 1, flo, fhi, tid, actual_nth);
+          patch_barrier();
+        }
+        if (bot > 0) {
+          mg_defect_1d_slice<true, true>(pd, 0, (pit_base == 0 && step == 0), flo, fhi, tid,
+                                         actual_nth);
+          patch_barrier();
+          mg_restrict_1d_slice<true, true>(pd, 0, flo, fhi, tid, actual_nth);
+          patch_barrier();
+          if (sub_id == 0) {
+            Real dummy_sq = Real(0.0);
+            Real dummy_mn = Real(0.0);
+            if (bot == 1) {
+              mg_team_sub_vcycle<true, false, false>(pd, 1, false, tid, actual_nth, dummy_sq,
+                                                     dummy_mn);
+            } else {
+              // dep = 1 exchanges rhs[1]/sol[1] with all K blocks (L2-coherent);
+              // dep >= 2 is private to sub_id == 0 and stays L1-cached (CoherentL2=false).
+              ENZO_MG_NO_UNROLL
+              for (int hp = 0; hp < 2 * PRE_SMOOTH; ++hp) {
+                mg_relax_1d_slice<true>(pd, 1, hp & 1, 0u, 32768u, tid, actual_nth);
+                mg_team_sync();
+              }
+              mg_defect_1d_slice<true, true>(pd, 1, false, 0u, 32768u, tid, actual_nth);
+              mg_team_sync();
+              mg_restrict_1d_slice<false, true>(pd, 1, 0u, 32768u, tid, actual_nth);
+              mg_team_sync();
+              mg_team_sub_vcycle<false, false, false>(pd, 2, false, tid, actual_nth, dummy_sq,
+                                                      dummy_mn);
+              mg_prolong_1d_slice<true>(pd, 1, 0u, 32768u, tid, actual_nth);
+              mg_team_sync();
+              ENZO_MG_NO_UNROLL
+              for (int hp = 0; hp < 2 * POST_SMOOTH; ++hp) {
+                mg_relax_1d_slice<true>(pd, 1, hp & 1, 0u, 32768u, tid, actual_nth);
+                mg_team_sync();
+              }
+            }
+          }
+          patch_barrier();
+          mg_prolong_1d_slice<true>(pd, 0, flo, fhi, tid, actual_nth);
+          patch_barrier();
+          ENZO_MG_NO_UNROLL
+          for (int hp = 0; hp < 2 * POST_SMOOTH; ++hp) {
+            mg_relax_1d_slice<true>(pd, 0, hp & 1, flo, fhi, tid, actual_nth);
+            patch_barrier();
+          }
+        }
+      } else {
+        for (int hp = 0; hp < 2; ++hp) {
+          mg_relax_1d_slice<true>(pd, 0, hp & 1, flo, fhi, tid, actual_nth);
+          patch_barrier();
+        }
+      }
+    }
+
+    Real loc_sq = Real(0.0);
+    Real loc_mn = Real(0.0);
+    if (step >= 0) {
+      mg_norm_1d_slice<true, true>(pd, flo, fhi, tid, actual_nth, loc_sq, loc_mn);
+    } else {
+      mg_norm_1d_slice<true, false>(pd, flo, fhi, tid, actual_nth, loc_sq, loc_mn);
+    }
+    Real blk_sq = Real(0.0);
+    Real blk_mn = Real(0.0);
+    mg_team_reduce_sq_mn(sh_sq, sh_mn, loc_sq, loc_mn, tid, actual_nth, blk_sq, blk_mn);
+    if (tid == 0) {
+      mg_store_val<true>(&part_base[2 * sub_id], blk_sq);
+      mg_store_val<true>(&part_base[2 * sub_id + 1], blk_mn);
+    }
+    patch_barrier();
+    if (tid == 0) {
+      Real s_sq = Real(0.0);
+      Real s_mn = Real(0.0);
+      for (int k = 0; k < coop_k; ++k) {
+        s_sq += mg_load_val<true>(&part_base[2 * k]);
+        s_mn += mg_load_val<true>(&part_base[2 * k + 1]);
+      }
+      if (sub_id == 0) {
+        d_ctrl->nm[2 * p] = s_sq;
+        d_ctrl->nm[2 * p + 1] = s_mn;
+      }
+      sh_sq[0] = mg_patch_converged(pd, s_sq, s_mn) ? Real(0.0) : Real(1.0);
+    }
+    mg_team_sync();
+    if (sh_sq[0] == Real(0.0)) {
+      converged = true;
+      break;
+    }
+  }
+  if (!converged && sub_id == 0 && tid == 0) {
+    mg_atomic_store_i32(&d_ctrl->unconverged, 1);
+    if (d_ctrl->d_unconv_ext != nullptr) {
+      mg_atomic_store_i32(d_ctrl->d_unconv_ext, 1);
+    }
+  }
+}
+#endif
 
 #endif  // !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 

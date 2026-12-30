@@ -28,7 +28,9 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
                                              std::int32_t outer_it, std::int32_t n_launch,
                                              std::int32_t use_shell_list, std::int32_t scr_stride) {
   const std::int32_t bid = ENZO_GRAPH_BID_X();
-  if (bid >= n_launch) {
+  const std::int32_t coop_off = (use_shell_list >> 4);
+  const std::int32_t idx = coop_off + bid;
+  if (idx >= n_launch) {
     return;
   }
   const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
@@ -36,16 +38,16 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
   const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
   const bool use_sh = ((use_shell_list & 1) != 0);
   const bool gate_active = ((use_shell_list & 2) == 0);
-  const int p = use_sh ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
+  const int p = use_sh ? d_ctrl->light_shell_patches[idx] : d_ctrl->light_patches[idx];
   if (gate_active && eff_it >= 1 && d_ctrl->descs[p].active == 0) {
     return;
   }
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   __shared__ enzo::Real sh_red[64];
-  enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride,
+  enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, idx, lid, bdim, eff_it, scr_stride,
                                              enzo::Real(1.0), sh_red, sh_red + 32);
 #else
-  enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
+  enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, idx, lid, bdim, eff_it, scr_stride);
 #endif
   if (gate_active) {
     enzo::grav::mg_team_sync();
@@ -54,6 +56,39 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
     }
   }
 }
+
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+// Direct multi-SM cooperative straggler patch solver for L1-L5 hybrid/multi-rank solves.
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_coop_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
+                                            std::int32_t outer_it, std::int32_t n_coop,
+                                            std::int32_t use_shell_list, std::int32_t coop_k) {
+  if (coop_k <= 1 || n_coop <= 0) {
+    return;
+  }
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  const std::int32_t slot = bid / coop_k;
+  if (slot >= n_coop || slot >= 16) {
+    return;
+  }
+  const std::int32_t sub_id = bid - slot * coop_k;
+  const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
+  const bool use_sh = ((use_shell_list & 1) != 0);
+  const bool gate_active = ((use_shell_list & 2) == 0);
+  const int p = use_sh ? d_ctrl->light_shell_patches[slot] : d_ctrl->light_patches[slot];
+  if (gate_active && eff_it >= 1 && enzo::device::load_coherent(&d_ctrl->descs[p].active) == 0) {
+    return;
+  }
+  __shared__ enzo::Real sh_red[64];
+  const std::int32_t lid = ENZO_GRAPH_LID_X();
+  const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
+  enzo::grav::mg_coop_patch_body(d_ctrl, p, slot, sub_id, coop_k, lid, bdim, eff_it,
+                                 enzo::Real(1.0), sh_red, sh_red + 32);
+  if (gate_active && sub_id == 0 && lid == 0) {
+    enzo::device::store_coherent(&d_ctrl->descs[p].active, 0);
+  }
+}
+#endif
 
 // Copies or averages overlapping sibling/self potential boundary shells between
 // Schwarz multigrid iterations (CoherentL2=false since the GPU command graph barrier
@@ -126,8 +161,9 @@ ENZO_GRAPH_GLOBAL void enzo_mg_zero_flags_ind(
   d_ctrl->unconverged = 0;
   d_ctrl->any_shell_changed[0] = 0;
   d_ctrl->any_shell_changed[1] = 0;
-  d_ctrl->work_idx[0] = 0;
-  d_ctrl->work_idx[1] = 0;
+  for (int i = 0; i < 32; ++i) {
+    d_ctrl->work_idx[i] = 0;
+  }
 }
 
 template <bool AllowWavefront>
@@ -138,9 +174,12 @@ template <bool AllowWavefront>
     return;
   }
   const std::int32_t bid = ENZO_GRAPH_BID_X();
+  const std::int32_t n_coop =
+      (use_shell_list != 0) ? d_bind->num_coop_shell : d_bind->num_coop;
   const std::int32_t n_launch =
       (use_shell_list != 0) ? d_bind->num_light_shell : d_bind->num_light;
-  if (bid >= n_launch) {
+  const std::int32_t idx = n_coop + bid;
+  if (idx >= n_launch) {
     return;
   }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
@@ -151,15 +190,56 @@ template <bool AllowWavefront>
   const std::int32_t lid = ENZO_GRAPH_LID_X();
   const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
   const int p =
-      (use_shell_list != 0) ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
+      (use_shell_list != 0) ? d_ctrl->light_shell_patches[idx] : d_ctrl->light_patches[idx];
   if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
     return;
   }
   enzo::grav::mg_light_patch_team_body<AllowWavefront>(
-      d_ctrl, p, bid, lid, bdim, eff_it, scr_stride, enzo::Real(1.0), sh_red, sh_red + 32);
+      d_ctrl, p, idx, lid, bdim, eff_it, scr_stride, enzo::Real(1.0), sh_red, sh_red + 32);
   enzo::grav::mg_team_sync();
   if (lid == 0) {
     d_ctrl->descs[p].active = 0;
+  }
+}
+
+// Multi-SM cooperative straggler patch solver for the largest `num_coop` patches
+// (`coop_k` co-resident blocks per patch, `num_coop * coop_k <= num_sms`).
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_coop_patches_ind(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
+    std::int32_t use_shell_list) {
+  if (d_bind->use_persistent != 0) {
+    return;
+  }
+  const std::int32_t coop_k = d_bind->coop_k;
+  const std::int32_t n_coop =
+      (use_shell_list != 0) ? d_bind->num_coop_shell : d_bind->num_coop;
+  if (coop_k <= 1 || n_coop <= 0) {
+    return;
+  }
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  const std::int32_t slot = bid / coop_k;
+  if (slot >= n_coop || slot >= 16) {
+    return;
+  }
+  const std::int32_t sub_id = bid - slot * coop_k;
+  enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
+  const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
+  if (eff_it >= d_ctrl->num_pot_iters) {
+    return;
+  }
+  const int p =
+      (use_shell_list != 0) ? d_ctrl->light_shell_patches[slot] : d_ctrl->light_patches[slot];
+  if (eff_it >= 1 && enzo::device::load_coherent(&d_ctrl->descs[p].active) == 0) {
+    return;
+  }
+  __shared__ enzo::Real sh_red[64];
+  const std::int32_t lid = ENZO_GRAPH_LID_X();
+  const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
+  enzo::grav::mg_coop_patch_body(d_ctrl, p, slot, sub_id, coop_k, lid, bdim, eff_it,
+                                 d_bind->rhs_scale_mult, sh_red, sh_red + 32);
+  if (sub_id == 0 && lid == 0) {
+    enzo::device::store_coherent(&d_ctrl->descs[p].active, 0);
   }
 }
 

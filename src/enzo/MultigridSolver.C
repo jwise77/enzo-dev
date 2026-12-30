@@ -1697,10 +1697,9 @@ int MultigridSolverPersistentDevice(
                                          sizeof(Real))
           : 0;
   const std::size_t team_scr_bytes = light_scr_bytes + heavy_scr_bytes;
-  const std::size_t nm_part_bytes =
-      (num_heavy == 0) ? 0
-                       : enzo::target::align_up_bytes(
-                             static_cast<std::size_t>(2 * num_heavy * norm_tpp) * sizeof(Real));
+  const std::size_t nm_part_bytes = enzo::target::align_up_bytes(
+      std::max<std::size_t>(512u, static_cast<std::size_t>(2 * num_heavy * norm_tpp)) *
+      sizeof(Real));
   const std::size_t nm_bytes =
       enzo::target::align_up_bytes(static_cast<std::size_t>(2 * num_patches) * sizeof(Real));
 
@@ -1932,6 +1931,51 @@ int MultigridSolverPersistentDevice(
     hdesc.n_restrict_tiles = n_res_arr;
     hdesc.num_light = num_light;
     hdesc.num_light_shell = num_light_shell;
+    if (num_heavy == 0 && num_light > 0) {
+      static const int s_l15_coop_k = []() noexcept -> int {
+        const char *env = std::getenv("ENZO_MG_L15_COOP_K");
+        if (env != nullptr && env[0] != '\0') {
+          const long v = std::strtol(env, nullptr, 10);
+          if (v == 0 || v == 1 || v == 2 || v == 4 || v == 8) {
+            return static_cast<int>(v);
+          }
+        }
+        return 8;
+      }();
+      static const int s_l15_coop_min = []() noexcept -> int {
+        const char *env = std::getenv("ENZO_MG_L15_COOP_MIN_CELLS");
+        if (env != nullptr && env[0] != '\0') {
+          const long v = std::strtol(env, nullptr, 10);
+          if (v >= 0) {
+            return static_cast<int>(v);
+          }
+        }
+        return 49152;
+      }();
+      const int max_c =
+          (s_l15_coop_k > 1 && s_l15_coop_min > 0 && nt > 0) ? std::min(16, nt / s_l15_coop_k) : 0;
+      int nc = 0;
+      int nc_sh = 0;
+      for (int i = 0; i < num_light && nc < max_c; ++i) {
+        if (h_descs[static_cast<std::size_t>(h_light_patches[static_cast<std::size_t>(i)])]
+                .size[0] >= s_l15_coop_min) {
+          ++nc;
+        } else {
+          break;
+        }
+      }
+      for (int i = 0; i < num_light_shell && nc_sh < max_c; ++i) {
+        if (h_descs[static_cast<std::size_t>(h_light_shell_patches[static_cast<std::size_t>(i)])]
+                .size[0] >= s_l15_coop_min) {
+          ++nc_sh;
+        } else {
+          break;
+        }
+      }
+      hdesc.coop_k = (nc > 0 || nc_sh > 0) ? s_l15_coop_k : 0;
+      hdesc.num_coop = nc;
+      hdesc.num_coop_shell = nc_sh;
+    }
     hdesc.num_heavy = num_heavy;
     hdesc.num_patches = num_patches;
     hdesc.norm_tpp = norm_tpp;

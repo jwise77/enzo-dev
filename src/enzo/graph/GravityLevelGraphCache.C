@@ -375,11 +375,13 @@ struct MgKernelTable {
   ModuleHandle mod{};
   ModuleHandle mod_cond{};
   KernelHandle light_patches{};
+  KernelHandle coop_patches{};
   KernelHandle pot_shell_copy{};
   KernelHandle schwarz_ctrl_cond{};
   KernelHandle zero_flags_ind{};
   KernelHandle light_patches_ind{};
   KernelHandle light_patches_ind_1024_nowf{};
+  KernelHandle coop_patches_ind{};
   KernelHandle pot_shell_copy_ind{};
   KernelHandle schwarz_ctrl_cond_ind{};
   KernelHandle persistent_schwarz_1024{};
@@ -406,11 +408,13 @@ struct MgKernelTable {
       }
     };
     dk(light_patches);
+    dk(coop_patches);
     dk(pot_shell_copy);
     dk(schwarz_ctrl_cond);
     dk(zero_flags_ind);
     dk(light_patches_ind);
     dk(light_patches_ind_1024_nowf);
+    dk(coop_patches_ind);
     dk(pot_shell_copy_ind);
     dk(schwarz_ctrl_cond_ind);
     dk(persistent_schwarz_1024);
@@ -451,11 +455,13 @@ struct MgKernelTable {
     }
     bool ok = true;
     ok &= be->get_kernel(mod, "enzo_mg_light_patches", light_patches);
+    (void)be->get_kernel(mod, "enzo_mg_coop_patches", coop_patches);
     ok &= be->get_kernel(mod, "enzo_mg_pot_shell_copy", pot_shell_copy);
     if (be->supports_conditional_nodes()) {
       (void)be->get_kernel(mod, "enzo_mg_zero_flags_ind", zero_flags_ind);
       (void)be->get_kernel(mod, "enzo_mg_light_patches_ind", light_patches_ind);
       (void)be->get_kernel(mod, "enzo_mg_light_patches_ind_1024_nowf", light_patches_ind_1024_nowf);
+      (void)be->get_kernel(mod, "enzo_mg_coop_patches_ind", coop_patches_ind);
       (void)be->get_kernel(mod, "enzo_mg_pot_shell_copy_ind", pot_shell_copy_ind);
       if (!be->get_kernel(mod, "enzo_mg_schwarz_ctrl_cond", schwarz_ctrl_cond) &&
           blobs::enzo_sched_blob_size > 0) {
@@ -524,6 +530,9 @@ struct MgGraphCacheEntry {
   int max_patch_size = 0;
   int num_light = 0;
   int num_light_shell = 0;
+  int num_coop = 0;
+  int num_coop_shell = 0;
+  int coop_k = 0;
   int num_shell_tiles = 0;
   int outer_launches = 1;
   bool has_pot_shell = false;
@@ -554,6 +563,7 @@ std::atomic<bool> g_mg_cache_alive{false};
 struct SharedMgWhileGraph {
   std::uint32_t g_light = 0;
   std::uint32_t g_shell = 0;
+  std::uint32_t g_coop = 0;
   int tpb = 1024;
   bool allow_wf = true;
   GraphExecHandle exec{};
@@ -562,6 +572,7 @@ struct SharedMgWhileGraph {
 struct SharedMgSingleGraph {
   std::uint32_t g_light = 0;
   std::uint32_t g_shell = 0;
+  std::uint32_t g_coop = 0;
   int tpb = 1024;
   bool allow_wf = true;
   bool run_shell = false;
@@ -820,18 +831,71 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
   e.has_pot_shell = (e.num_shell_tiles > 0);
   e.outer_launches = e.has_pot_shell ? req.num_pot_iters : 1;
 
+  // Multi-SM cooperative straggler acceleration for large patches (>= coop_min_cells):
+  // splits fine-level sweeps across `coop_k` co-resident SMs (`max_coop * coop_k <= num_sms`).
+  {
+    static const int s_coop_k = []() noexcept -> int {
+      const char *env = std::getenv("ENZO_MG_COOP_K");
+      if (env != nullptr && env[0] != '\0') {
+        const long v = std::strtol(env, nullptr, 10);
+        if (v == 0 || v == 1 || v == 2 || v == 4 || v == 8) {
+          return static_cast<int>(v);
+        }
+      }
+      return 8;
+    }();
+    static const int s_coop_min_cells = []() noexcept -> int {
+      const char *env = std::getenv("ENZO_MG_COOP_MIN_CELLS");
+      if (env != nullptr && env[0] != '\0') {
+        const long v = std::strtol(env, nullptr, 10);
+        if (v >= 0) {
+          return static_cast<int>(v);
+        }
+      }
+      return 24576;
+    }();
+    const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+    const int max_coop =
+        (s_coop_k > 1 && s_coop_min_cells > 0) ? std::min(16, num_sms / s_coop_k) : 0;
+    int nc = 0;
+    int nc_sh = 0;
+    if (max_coop > 0) {
+      for (int i = 0; i < e.num_light && nc < max_coop; ++i) {
+        if (h_descs[static_cast<std::size_t>(h_light[static_cast<std::size_t>(i)])].size[0] >=
+            s_coop_min_cells) {
+          ++nc;
+        } else {
+          break;
+        }
+      }
+      for (int i = 0; i < e.num_light_shell && nc_sh < max_coop; ++i) {
+        if (h_descs[static_cast<std::size_t>(h_light_shell[static_cast<std::size_t>(i)])].size[0] >=
+            s_coop_min_cells) {
+          ++nc_sh;
+        } else {
+          break;
+        }
+      }
+    }
+    e.coop_k = (nc > 0 || nc_sh > 0) ? s_coop_k : 0;
+    e.num_coop = nc;
+    e.num_coop_shell = nc_sh;
+  }
+
   h_ctrl.num_light = e.num_light;
   h_ctrl.num_light_shell = e.num_light_shell;
   h_ctrl.num_heavy = 0;
 
   // Allocate single persistent device workspace slab:
-  //   [owned_rhs_slab (if has_rhs_scales)] + [pyramid] + [team_scr] + [nm (2*np)]
+  //   [owned_rhs_slab (if has_rhs_scales)] + [pyramid] + [team_scr] + [nm (2*np)] + [nm_part]
   const std::size_t scr_elems = enzo::target::align_up_elements(
       static_cast<std::size_t>(e.num_light) * static_cast<std::size_t>(2 * kGraphMgTpb),
       sizeof(Real));
   const std::size_t nm_elems =
       enzo::target::align_up_elements(static_cast<std::size_t>(2 * np), sizeof(Real));
-  const std::size_t total_slab_elems = total_rhs_elems + total_pyr_elems + scr_elems + nm_elems;
+  const std::size_t nm_part_elems = enzo::target::align_up_elements(512u, sizeof(Real));
+  const std::size_t total_slab_elems =
+      total_rhs_elems + total_pyr_elems + scr_elems + nm_elems + nm_part_elems;
   e.slab_bytes = enzo::target::align_up_bytes(total_slab_elems * sizeof(Real));
   const std::size_t vram_budget = query_mg_cache_vram_budget_bytes(mg_cache_state().shared_slab_cap);
   if (vram_budget > 0 && e.slab_bytes > vram_budget / 2) {
@@ -865,6 +929,7 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
   Real *d_pyr = d_rhs_owned + total_rhs_elems;
   Real *d_team_scr = d_pyr + total_pyr_elems;
   e.d_nm = d_team_scr + scr_elems;
+  Real *d_nm_part = e.d_nm + nm_elems;
 
   std::vector<MGRhsScaleDesc> h_rhs_scales_owned;
   std::vector<Real> h_rhs_c;
@@ -920,6 +985,7 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
   h_ctrl.descs = mp.device_ptr(e.sl_descs);
   h_ctrl.team_scr = d_team_scr;
   h_ctrl.nm = e.d_nm;
+  h_ctrl.nm_part = d_nm_part;
   h_ctrl.light_patches = mp.device_ptr(sl_light);
   if (!sl_light_sh.empty()) {
     h_ctrl.light_shell_patches = mp.device_ptr(sl_light_sh);
@@ -1143,7 +1209,7 @@ inline std::uint32_t mg_bucket_blocks_exact(int count, std::uint32_t min_b) noex
 
 GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheState &st,
                                                    int num_light, int num_shell_tiles,
-                                                   int max_patch_size) {
+                                                   int max_patch_size, std::uint32_t g_coop) {
   if (!st.live_bind_pack.has_value()) {
     st.live_bind_pack.emplace();
     st.sl_live_bind = st.live_bind_pack->reserve<enzo::grav::MgGraphLiveBind>(1);
@@ -1160,7 +1226,7 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
                                                             : st.kernels.light_patches_ind;
 
   for (const auto &sg : st.shared_while_graphs) {
-    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.tpb == tpb &&
+    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.g_coop == g_coop && sg.tpb == tpb &&
         sg.allow_wf == allow_wf && sg.exec) {
       return sg.exec;
     }
@@ -1175,7 +1241,7 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   bool ok = true;
   const std::int32_t scr_stride = kGraphMgTpb;
 
-  // Node 0: Zero unconverged and any_shell_changed[0..1] via d_bind->d_ctrl.
+  // Node 0: Zero unconverged and any_shell_changed[0..1] + work_idx[0..31] via d_bind->d_ctrl.
   {
     const KernelArg zargs[] = {KernelArg::from(d_bind)};
     NodeHandle n_zero{};
@@ -1183,7 +1249,22 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
                               zargs, 1, nullptr, 0, n_zero);
     prev = n_zero;
   }
-  // Node 1: Iter 0 light_patches_ind (all light patches).
+  // Optional Node 1a: Iter 0 cooperative multi-SM straggler patches.
+  if (ok && g_coop > 0u && st.kernels.coop_patches_ind) {
+    const std::int32_t it0 = 0;
+    const std::int32_t use_sh0 = 0;
+    const KernelArg args_cp0[] = {
+        KernelArg::from(d_bind),
+        KernelArg::from(it0),
+        KernelArg::from(use_sh0),
+    };
+    NodeHandle n_cp0{};
+    ok &= be->add_kernel_node(graph, st.kernels.coop_patches_ind, Dim3{g_coop, 1, 1},
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_cp0, 3, &prev, 1,
+                              n_cp0);
+    prev = n_cp0;
+  }
+  // Node 1b: Iter 0 light_patches_ind (remaining light patches).
   if (ok) {
     const std::int32_t it0 = 0;
     const std::int32_t use_sh0 = 0;
@@ -1195,8 +1276,8 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
     };
     NodeHandle n_lp0{};
     ok &= be->add_kernel_node(graph, k_lp, Dim3{g_light, 1, 1},
-                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4,
-                              &prev, 1, n_lp0);
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4, &prev, 1,
+                              n_lp0);
     prev = n_lp0;
   }
   // Node 2: Iter 0 pot_shell_copy_ind (do_avg=false).
@@ -1222,7 +1303,7 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
                               0, cargs, 2, &prev, 1, n_gate0);
     prev = n_gate0;
   }
-  // Node 4: WHILE body (light_patches_ind -> pot_shell_copy_ind -> schwarz_ctrl_cond_ind).
+  // Node 4: WHILE body ([coop ->] light_patches_ind -> pot_shell_copy_ind -> schwarz_ctrl_cond_ind).
   if (ok) {
     NodeHandle n_while{};
     GraphHandle body{};
@@ -1231,17 +1312,31 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
       NodeHandle b_tail{};
       const std::int32_t it_dyn = -1;
       const std::int32_t use_sh1 = 1;
-      const KernelArg args_lpw[] = {
-          KernelArg::from(d_bind),
-          KernelArg::from(it_dyn),
-          KernelArg::from(use_sh1),
-          KernelArg::from(scr_stride),
-      };
-      NodeHandle n_lpw{};
-      ok &= be->add_kernel_node(body, k_lp, Dim3{g_light, 1, 1},
-                                Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lpw, 4,
-                                nullptr, 0, n_lpw);
-      b_tail = n_lpw;
+      if (g_coop > 0u && st.kernels.coop_patches_ind) {
+        const KernelArg args_cpw[] = {
+            KernelArg::from(d_bind),
+            KernelArg::from(it_dyn),
+            KernelArg::from(use_sh1),
+        };
+        NodeHandle n_cpw{};
+        ok &= be->add_kernel_node(body, st.kernels.coop_patches_ind, Dim3{g_coop, 1, 1},
+                                  Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_cpw, 3,
+                                  nullptr, 0, n_cpw);
+        b_tail = n_cpw;
+      }
+      if (ok) {
+        const KernelArg args_lpw[] = {
+            KernelArg::from(d_bind),
+            KernelArg::from(it_dyn),
+            KernelArg::from(use_sh1),
+            KernelArg::from(scr_stride),
+        };
+        NodeHandle n_lpw{};
+        ok &= be->add_kernel_node(body, k_lp, Dim3{g_light, 1, 1},
+                                  Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lpw, 4,
+                                  b_tail ? &b_tail : nullptr, b_tail ? 1u : 0u, n_lpw);
+        b_tail = n_lpw;
+      }
 
       if (ok) {
         const std::int32_t wp1 = 1;
@@ -1270,14 +1365,15 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   if (!ok || !exec) {
     return GraphExecHandle{};
   }
-  st.shared_while_graphs.push_back(SharedMgWhileGraph{g_light, g_shell, tpb, allow_wf, exec});
+  st.shared_while_graphs.push_back(SharedMgWhileGraph{g_light, g_shell, g_coop, tpb, allow_wf, exec});
   ++mg_cache_stats().graph_builds;
   return exec;
 }
 
 GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCacheState &st,
                                                     int num_light, int num_shell_tiles,
-                                                    bool run_shell, int max_patch_size) {
+                                                    bool run_shell, int max_patch_size,
+                                                    std::uint32_t g_coop) {
   if (!st.live_bind_pack.has_value()) {
     st.live_bind_pack.emplace();
     st.sl_live_bind = st.live_bind_pack->reserve<enzo::grav::MgGraphLiveBind>(1);
@@ -1292,7 +1388,7 @@ GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCache
                                                             : st.kernels.light_patches_ind;
 
   for (const auto &sg : st.shared_single_graphs) {
-    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.tpb == tpb &&
+    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.g_coop == g_coop && sg.tpb == tpb &&
         sg.allow_wf == allow_wf && sg.run_shell == run_shell && sg.exec) {
       return sg.exec;
     }
@@ -1314,6 +1410,20 @@ GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCache
                               zargs, 1, nullptr, 0, n_zero);
     prev = n_zero;
   }
+  if (ok && g_coop > 0u && st.kernels.coop_patches_ind) {
+    const std::int32_t it0 = 0;
+    const std::int32_t use_sh0 = 0;
+    const KernelArg args_cp0[] = {
+        KernelArg::from(d_bind),
+        KernelArg::from(it0),
+        KernelArg::from(use_sh0),
+    };
+    NodeHandle n_cp0{};
+    ok &= be->add_kernel_node(graph, st.kernels.coop_patches_ind, Dim3{g_coop, 1, 1},
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_cp0, 3, &prev, 1,
+                              n_cp0);
+    prev = n_cp0;
+  }
   if (ok) {
     const std::int32_t it0 = 0;
     const std::int32_t use_sh0 = 0;
@@ -1325,8 +1435,8 @@ GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCache
     };
     NodeHandle n_lp0{};
     ok &= be->add_kernel_node(graph, k_lp, Dim3{g_light, 1, 1},
-                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4,
-                              &prev, 1, n_lp0);
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4, &prev, 1,
+                              n_lp0);
     prev = n_lp0;
   }
   if (ok && run_shell) {
@@ -1348,7 +1458,7 @@ GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCache
     return GraphExecHandle{};
   }
   st.shared_single_graphs.push_back(
-      SharedMgSingleGraph{g_light, g_shell, tpb, allow_wf, run_shell, exec});
+      SharedMgSingleGraph{g_light, g_shell, g_coop, tpb, allow_wf, run_shell, exec});
   ++mg_cache_stats().graph_builds;
   return exec;
 }
@@ -1812,12 +1922,22 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
   }
 
   if (can_use_shared_while || can_use_shared_single) {
+    const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+    const int need_coop =
+        can_use_shared_while ? std::max(entry->num_coop, entry->num_coop_shell) : entry->num_coop;
+    const std::uint32_t g_coop =
+        (st.kernels.coop_patches_ind && entry->coop_k > 1 && need_coop > 0)
+            ? std::min<std::uint32_t>(
+                  static_cast<std::uint32_t>(num_sms),
+                  mg_bucket_blocks_exact(need_coop * entry->coop_k,
+                                         static_cast<std::uint32_t>(entry->coop_k)))
+            : 0u;
     GraphExecHandle shared_exec =
         can_use_shared_while
             ? get_or_build_shared_mg_while_graph(be, st, entry->num_light, entry->num_shell_tiles,
-                                                 entry->max_patch_size)
+                                                 entry->max_patch_size, g_coop)
             : get_or_build_shared_mg_single_graph(be, st, entry->num_light, entry->num_shell_tiles,
-                                                  single_run_shell, entry->max_patch_size);
+                                                  single_run_shell, entry->max_patch_size, g_coop);
     if (!shared_exec) {
       return false;
     }
@@ -1832,6 +1952,11 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
       h_bind.num_light_shell = entry->num_light_shell;
       h_bind.num_shell_tiles = entry->num_shell_tiles;
       h_bind.skip_final_shell_copy = entry->skip_final_shell_copy ? 1 : 0;
+      if (g_coop > 0u) {
+        h_bind.num_coop = entry->num_coop;
+        h_bind.num_coop_shell = entry->num_coop_shell;
+        h_bind.coop_k = entry->coop_k;
+      }
       if (!upload_h2d_ring_async(be, st.live_bind_pack->device_ptr(st.sl_live_bind), &h_bind,
                                  sizeof(h_bind))) {
         if (st.live_bind_busy_epoch != 0u && st.live_bind_busy_epoch == current_sync_epoch()) {
@@ -2129,16 +2254,36 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
   const std::int32_t cb_flag_bit = (desc.between_iters_cb != nullptr) ? 2 : 0;
   for (int outer_it = 0; outer_it < desc.outer_launches; ++outer_it) {
     ++diag_outer_ran;
-    // 3a. Light patches (1 block of 1024 threads per active light patch, __shared__ reduction).
+    // 3a. Optional multi-SM cooperative stragglers + remaining light patches.
     const int active_light = (outer_it == 0) ? desc.num_light : desc.num_light_shell;
-    if (active_light > 0) {
+    const int active_coop =
+        (kt.coop_patches && desc.coop_k > 1 && desc.num_heavy == 0)
+            ? std::min(active_light, (outer_it == 0) ? desc.num_coop : desc.num_coop_shell)
+            : 0;
+    if (active_coop > 0) {
+      const std::int32_t oit32 = static_cast<std::int32_t>(outer_it);
+      const std::int32_t nc32 = static_cast<std::int32_t>(active_coop);
+      const std::int32_t ck32 = static_cast<std::int32_t>(desc.coop_k);
+      const std::int32_t use_sh = ((outer_it > 0) ? 1 : 0) | cb_flag_bit;
+      const KernelArg acp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
+                               KernelArg::from(nc32), KernelArg::from(use_sh),
+                               KernelArg::from(ck32)};
+      if (!be->launch_kernel(kt.coop_patches,
+                             Dim3{static_cast<std::uint32_t>(active_coop * desc.coop_k), 1u, 1u},
+                             Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, acp,
+                             5u)) {
+        return false;
+      }
+    }
+    const int rem_light = active_light - active_coop;
+    if (rem_light > 0) {
       const std::int32_t oit32 = static_cast<std::int32_t>(outer_it);
       const std::int32_t nl32 = static_cast<std::int32_t>(active_light);
-      const std::int32_t use_sh = ((outer_it > 0) ? 1 : 0) | cb_flag_bit;
+      const std::int32_t use_sh = ((outer_it > 0) ? 1 : 0) | cb_flag_bit | (active_coop << 4);
       const KernelArg alp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
                                KernelArg::from(nl32), KernelArg::from(use_sh),
                                KernelArg::from(scr_st)};
-      if (!be->launch_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(nl32), 1u, 1u},
+      if (!be->launch_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(rem_light), 1u, 1u},
                              Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, alp,
                              5u)) {
         return false;
