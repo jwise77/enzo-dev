@@ -86,7 +86,12 @@ ENZO_HD inline std::int32_t paused_atomic_cas_i32(std::int32_t *ptr, std::int32_
 }
 
 ENZO_HD inline std::int32_t paused_atomic_load_i32(const std::int32_t *ptr) noexcept {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
+    (__CUDA_ARCH__ >= 700)
+  std::int32_t val;
+  asm volatile("ld.relaxed.gpu.global.s32 %0, [%1];" : "=r"(val) : "l"(ptr) : "memory");
+  return val;
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   return static_cast<std::int32_t>(
       atomicAdd(reinterpret_cast<int *>(const_cast<std::int32_t *>(ptr)), 0));
 #elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
@@ -180,7 +185,8 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
                                            std::int32_t ss_count, const PhotonSoAView &unready_v,
                                            std::int32_t unready_cap) noexcept {
   const std::int32_t ri = chunk_beg + k;
-  if (paused_cv.Photons[ri] <= enzo::Real(0.0)) {
+  const enzo::Real phot = paused_cv.Photons[ri];
+  if (phot <= enzo::Real(0.0)) {
     return;
   }
   const std::int32_t sid = paused_cv.SuperSourceID[ri];
@@ -219,12 +225,14 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
     }
 
     if (cur == ri || paused_ray_keys_match(paused_cv, cur, ipix, sid, lvl, typ, fid, energy)) {
-      const double w = static_cast<double>(paused_cv.Photons[ri]);
+      const double w = static_cast<double>(phot);
       const double wedti = w * static_cast<double>(paused_cv.EmissionTimeInterval[ri]);
       const double wcol = w * static_cast<double>(paused_cv.ColumnDensity[ri]);
       paused_atomic_add_f64(&d_sum_photons[slot], w);
       paused_atomic_add_f64(&d_sum_w_edti[slot], wedti);
-      paused_atomic_add_f64(&d_sum_w_col[slot], wcol);
+      if (wcol != 0.0) {
+        paused_atomic_add_f64(&d_sum_w_col[slot], wcol);
+      }
       break;
     }
     slot = (slot + 1) & hash_mask;
