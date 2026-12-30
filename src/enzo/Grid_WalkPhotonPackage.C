@@ -811,8 +811,8 @@ struct SubgridMarkerDeviceCache {
     // eliminating mid-wavefront CUDA-graph `need_grid` bailouts and host round-trips on both
     // L0 full rebuilds and fine-level L5..Lmax rebuilds.
     if (total_grids > 1) {
-      constexpr int kEagerMaxGridsPerLevel = 4096;
-      constexpr std::int64_t kEagerMaxCellsPerLevel = 16000000;
+      constexpr int kEagerMaxGridsPerLevel = 16384;
+      constexpr std::int64_t kEagerMaxCellsPerLevel = 128000000;
       std::vector<int> eager_fids;
       for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
         if (!invalidated_level[l]) {
