@@ -1489,10 +1489,24 @@ int MultigridSolverPersistentDevice(
     }
   }
   // When a level already enters the hybrid heavy+light path (e.g. L1 with >8M-cell grids),
-  // promote medium-large stragglers (>512K cells) into the same all-SM tiled heavy batch at
-  // zero extra host launch cost so 1-SM light patches never stall the GPU behind 2-8M-cell grids.
+  // promote large stragglers into the all-SM tiled heavy batch. On high-SM GPUs (>=128 SMs,
+  // e.g. H200 132 SMs) with native CUDA light patches, keep <=4M-cell grids in L1-cached
+  // parallel light teams (1024 TPB, zero V-cycle host syncs) and reserve tiled heavy
+  // dispatch for truly giant (>4M-cell) grids.
+  const int promote_cap = []() noexcept -> int {
+    const char *env = std::getenv("ENZO_MG_HEAVY_PROMOTE_CELLS");
+    if (env != nullptr && env[0] != '\0') {
+      const long v = std::strtol(env, nullptr, 10);
+      if (v >= 65536) {
+        return static_cast<int>(v);
+      }
+    }
+    return -1;
+  }();
+  const int default_promote = (nt >= 128) ? 4194304 : 524288;
   const int eff_heavy_threshold =
-      any_giant_heavy ? std::min(heavy_cell_threshold, 524288) : heavy_cell_threshold;
+      any_giant_heavy ? std::min(heavy_cell_threshold, (promote_cap > 0) ? promote_cap : default_promote)
+                      : heavy_cell_threshold;
   constexpr int kWorkTile = 256;
 
   thread_local std::vector<int> h_light_patches;

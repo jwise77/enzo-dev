@@ -601,6 +601,7 @@ struct HfLeafEpoch {
   std::vector<const Real *> bound_parent_old;
   std::vector<const Real *> bound_parent_acc_new;
   std::vector<const Real *> bound_parent_acc_old;
+  std::vector<int> bound_pstore_rel;
   const enzo::grav::MGPersistentCtrl *mg_d_ctrl = nullptr;
   const enzo::ppm::PpmGridDesc *ppm_d_descs = nullptr;
   const enzo::cfl::CflGridDesc *cfl_d_descs = nullptr;
@@ -1707,12 +1708,10 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
   const std::uint64_t cse =
       (!is_leaf && level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
   auto &pstore = enzo::particles::RankParticleStore::instance();
-  const std::uint64_t ph = GetHierarchySiblingEpoch();
-  const std::uint64_t pl = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
   const enzo::ufg::FluxCorrectMeta *u_meta = (ufg_flux != nullptr) ? ufg_flux->d_meta : nullptr;
   const enzo::ufg::ProjPairDesc *u_proj = (ufg_proj != nullptr) ? ufg_proj->d_pairs : nullptr;
   if (ep.lvl_gen != lg || ep.par_gen != pg || ep.sib_ep != se || ep.child_sib_ep != cse ||
-      ep.part_hier_ep != ph || ep.part_layout_ep != pl || ep.first_grid != Grids[0]->GridData ||
+      ep.first_grid != Grids[0]->GridData ||
       ep.first_grid_id != Grids[0]->GridData->GetGridInstanceID() ||
       ep.cfl_d_descs != cfl.d_descs || ep.dep_d_sd != dep.d_sd ||
       ep.dep_p_begin != dep.p_begin || ep.dep_n_particles != dep.n_dep_particles ||
@@ -1723,6 +1722,43 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
       ep.sbc_sib_d_blocks != sbc_sib.d_blocks || ep.sab_sib_d_blocks != sab_sib.d_blocks ||
       ep.sf_d_tiles != star_filt.d_tiles || ep.ufg_d_meta != u_meta ||
       ep.ufg_proj_d_pairs != u_proj) {
+    return false;
+  }
+  // Verify exact live RankParticleStore slice & device pointers for `level` instead of
+  // invalidating on global GetHierarchySiblingEpoch()/grid_layout_epoch() bumps from finer levels.
+  if (pstore.is_initialized()) {
+    const auto hv = pstore.host_view();
+    const int pbeg = hv.level_offsets[level];
+    const int pcnt = hv.level_offsets[level + 1] - pbeg;
+    const int pgf = pstore.level_first_grid(level);
+    const int png = std::max(0, pstore.level_first_grid(level + 1) - pgf);
+    if (ep.h_bind_template.part_lvl_beg != static_cast<std::int32_t>(pbeg) ||
+        ep.h_bind_template.part_lvl_cnt != static_cast<std::int32_t>(pcnt) ||
+        ep.h_bind_template.part_g_first != static_cast<std::int32_t>(pgf) ||
+        ep.h_bind_template.part_num_lvl_grids != static_cast<std::int32_t>(png)) {
+      return false;
+    }
+    const bool need_dep_p = (dep.valid && dep.n_dep_particles > 0);
+    if (pcnt > 0 || need_dep_p) {
+      const auto pv = pstore.device_view();
+      if (ep.h_bind_template.p_pos[0] != pv.pos[0] || ep.h_bind_template.p_pos[1] != pv.pos[1] ||
+          ep.h_bind_template.p_pos[2] != pv.pos[2] || ep.h_bind_template.p_vel[0] != pv.vel[0] ||
+          ep.h_bind_template.p_vel[1] != pv.vel[1] || ep.h_bind_template.p_vel[2] != pv.vel[2] ||
+          ep.h_bind_template.p_mass != pv.mass || ep.h_bind_template.p_type != pv.type ||
+          ep.h_bind_template.p_gidx != pv.local_grid_idx) {
+        return false;
+      }
+      if (pcnt > 0 && SelfGravity &&
+          (ep.h_bind_template.p_acc[0] != pv.acc[0] || ep.h_bind_template.p_acc[1] != pv.acc[1] ||
+           ep.h_bind_template.p_acc[2] != pv.acc[2])) {
+        return false;
+      }
+    }
+    if (pcnt > 0 && SelfGravity &&
+        static_cast<int>(ep.bound_pstore_rel.size()) != ng) {
+      return false;
+    }
+  } else if (ep.h_bind_template.part_lvl_cnt != 0) {
     return false;
   }
   if (static_cast<int>(ep.bound_baryon_slabs.size()) != ng) {
@@ -1781,6 +1817,11 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
         (par->GetDeviceAccelSlab() != ep.bound_parent_acc_new[static_cast<std::size_t>(li)] ||
          (ep.bound_parent_acc_old[static_cast<std::size_t>(li)] != nullptr &&
           par->GetDeviceOldAccelSlab() != ep.bound_parent_acc_old[static_cast<std::size_t>(li)]))) {
+      return false;
+    }
+    if (!ep.bound_pstore_rel.empty() &&
+        (g->GetParticleStoreLocalGridIdx() - ep.h_bind_template.part_g_first) !=
+            ep.bound_pstore_rel[static_cast<std::size_t>(li)]) {
       return false;
     }
   }
@@ -2007,6 +2048,15 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   ep.bound_parent_old.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_acc_new.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_acc_old.resize(static_cast<std::size_t>(ng), nullptr);
+  ep.bound_pstore_rel.clear();
+  if (SelfGravity && part_lvl_cnt > 0 && part_num_lvl_grids > 0) {
+    ep.bound_pstore_rel.resize(static_cast<std::size_t>(ng), -1);
+    for (int li = 0; li < ng; ++li) {
+      const int g1 = hydro_order[static_cast<std::size_t>(li)];
+      ep.bound_pstore_rel[static_cast<std::size_t>(li)] =
+          Grids[g1]->GridData->GetParticleStoreLocalGridIdx() - part_g_first;
+    }
+  }
 
   struct WcSubfluxSlot {
     grid *parent = nullptr;
@@ -3914,6 +3964,27 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     if (is_leaf && FluxCorrection && g->ReturnBoundaryFluxesPtr() != nullptr) {
       RequireFluxesOnDevice(g->ReturnBoundaryFluxesPtr(), g->GetGridRank(),
                             g->ReturnNumberOfBaryonFields(), enzo::target::AccessMode::kReadWrite);
+    }
+  }
+  {
+    auto &pstore = enzo::particles::RankParticleStore::instance();
+    if (pstore.is_initialized()) {
+      const auto hv = pstore.host_view();
+      const int pcnt = hv.level_offsets[level + 1] - hv.level_offsets[level];
+      if (pcnt > 0) {
+        pstore.require_level_on_device(level, enzo::target::AccessMode::kReadWrite);
+        if (SelfGravity) {
+          pstore.ensure_accel_capacity(/*include_pot=*/false, /*on_device=*/true);
+          pstore.require_accel_level_on_device(level, enzo::target::AccessMode::kReadWrite);
+        }
+      }
+      if (SelfGravity && dep.valid && dep.n_dep_particles > pcnt) {
+        for (int ls = level + 1; ls < MAX_DEPTH_OF_HIERARCHY; ++ls) {
+          if (hv.level_offsets[ls + 1] > hv.level_offsets[ls]) {
+            pstore.require_level_on_device(ls, enzo::target::AccessMode::kReadOnly);
+          }
+        }
+      }
     }
   }
 
