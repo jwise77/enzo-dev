@@ -1768,23 +1768,30 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     part_lvl_cnt = hv.level_offsets[level + 1] - part_lvl_beg;
     part_g_first = pstore.level_first_grid(level);
     part_num_lvl_grids = std::max(0, pstore.level_first_grid(level + 1) - part_g_first);
-    if (part_lvl_cnt > 0) {
-      pstore.require_level_on_device(level, enzo::target::AccessMode::kReadWrite);
-      if (SelfGravity) {
-        pstore.ensure_accel_capacity(/*include_pot=*/false, /*on_device=*/true);
-        pstore.require_accel_level_on_device(level, enzo::target::AccessMode::kReadWrite);
+    const bool need_dep_p = (dep.valid && dep.n_dep_particles > 0);
+    if (part_lvl_cnt > 0 || need_dep_p) {
+      if (part_lvl_cnt > 0) {
+        pstore.require_level_on_device(level, enzo::target::AccessMode::kReadWrite);
+        if (SelfGravity) {
+          pstore.ensure_accel_capacity(/*include_pot=*/false, /*on_device=*/true);
+          pstore.require_accel_level_on_device(level, enzo::target::AccessMode::kReadWrite);
+        }
+      }
+      if (need_dep_p && dep.n_dep_particles > part_lvl_cnt) {
+        for (int ls = level + 1; ls < MAX_DEPTH_OF_HIERARCHY; ++ls) {
+          if (hv.level_offsets[ls + 1] > hv.level_offsets[ls]) {
+            pstore.require_level_on_device(ls, enzo::target::AccessMode::kReadOnly);
+          }
+        }
       }
       pview = pstore.device_view();
       if (pview.pos[0] == nullptr || pview.vel[0] == nullptr || pview.mass == nullptr ||
           pview.type == nullptr || pview.local_grid_idx == nullptr ||
-          (SelfGravity &&
+          (part_lvl_cnt > 0 && SelfGravity &&
            (pview.acc[0] == nullptr || pview.acc[1] == nullptr || pview.acc[2] == nullptr))) {
         ep.release();
         return false;
       }
-    } else if (dep.valid && dep.n_dep_particles > 0) {
-      ep.release();
-      return false;
     }
   }
 
@@ -1935,6 +1942,40 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     int nbf = 0;
   };
   std::vector<WcSubfluxSlot> wc_slots;
+  std::vector<enzo::ppm::PpmSubgridFaceDesc> wc_rebuilt_sf[3];
+  auto append_wc_sf = [&](const fluxes &tmp_f, int rank, int nbf, int li,
+                          const std::int64_t ggs[3]) {
+    if (!ppm.subfaces_stale) {
+      return;
+    }
+    std::size_t dim_off = 0u;
+    for (int d = 0; d < rank; ++d) {
+      int fsz = 1;
+      for (int j = 0; j < rank; ++j) {
+        const int len = static_cast<int>(tmp_f.LeftFluxEndGlobalIndex[d][j] -
+                                         tmp_f.LeftFluxStartGlobalIndex[d][j] + 1);
+        fsz *= (len > 0) ? len : 0;
+      }
+      const int idim = (d == 0) ? 1 : 0;
+      const int jdim = (d == 2) ? 1 : 2;
+      enzo::ppm::PpmSubgridFaceDesc fd{};
+      fd.d_flux_slab = nullptr;
+      fd.h_flux_slab = nullptr;
+      fd.dim_offset = dim_off;
+      fd.face_size = static_cast<std::size_t>(fsz);
+      fd.nfields = nbf;
+      fd.fistart = static_cast<int>(tmp_f.RightFluxStartGlobalIndex[d][idim] - ggs[idim]);
+      fd.fiend = static_cast<int>(tmp_f.RightFluxEndGlobalIndex[d][idim] - ggs[idim]);
+      fd.fjstart = static_cast<int>(tmp_f.RightFluxStartGlobalIndex[d][jdim] - ggs[jdim]);
+      fd.fjend = static_cast<int>(tmp_f.RightFluxEndGlobalIndex[d][jdim] - ggs[jdim]);
+      fd.lface = static_cast<int>(tmp_f.LeftFluxStartGlobalIndex[d][d] - ggs[d]);
+      fd.rface = static_cast<int>(tmp_f.RightFluxStartGlobalIndex[d][d] - ggs[d] + 1);
+      fd.grid_idx = li;
+      fd.dim = d;
+      wc_rebuilt_sf[d].push_back(fd);
+      dim_off += 2u * static_cast<std::size_t>(nbf) * static_cast<std::size_t>(fsz);
+    }
+  };
   auto calc_flux_elems = [](const fluxes &f, int rank, int nbf) -> std::size_t {
     std::size_t tot = 0;
     for (int d = 0; d < rank; ++d) {
@@ -1991,6 +2032,14 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     if (wcycle_mode && !is_leaf) {
       const int rank = g->GetGridRank();
       const int nbf = g->ReturnNumberOfBaryonFields();
+      std::int64_t ggs[3] = {0, 0, 0};
+      if (ppm.subfaces_stale) {
+        for (int d = 0; d < rank; ++d) {
+          ggs[d] = enzo::nint<std::int64_t>((g->GetGridLeftEdge(d) - DomainLeftEdge[d]) /
+                                            g->GetCellWidthSafe(d)) -
+                   g->GetGridStartIndex(d);
+        }
+      }
       int rf[MAX_DIMENSION] = {1, 1, 1};
       for (HierarchyEntry *ch = Grids[g1]->NextGridNextLevel; ch != nullptr;
            ch = ch->NextGridThisLevel) {
@@ -1998,6 +2047,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
         g->ComputeRefinementFactors(ch->GridData, rf);
         ch->GridData->ReturnFluxDims(tmp_f, rf);
         const std::size_t elems = calc_flux_elems(tmp_f, rank, nbf);
+        append_wc_sf(tmp_f, rank, nbf, li, ggs);
         wc_slots.push_back(WcSubfluxSlot{g, ch->GridData, total_sf_elems, elems, li, nbf});
         total_sf_elems += enzo::target::align_up_elements(elems, sizeof(Real));
       }
@@ -2006,6 +2056,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
         g->ComputeRefinementFactors(g, rf);
         g->ReturnFluxDims(tmp_f, rf);
         const std::size_t elems = calc_flux_elems(tmp_f, rank, nbf);
+        append_wc_sf(tmp_f, rank, nbf, li, ggs);
         sf_elem_offsets[static_cast<std::size_t>(li)] = total_sf_elems;
         sf_elem_counts[static_cast<std::size_t>(li)] = elems;
         wc_slots.push_back(WcSubfluxSlot{g, nullptr, total_sf_elems, elems, li, nbf});
@@ -2092,7 +2143,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   std::vector<enzo::ppm::PpmSubgridFaceDesc> h_sf[3];
   bool has_subfaces = false;
   for (int d = 0; d < 3; ++d) {
-    h_sf[d] = ppm.h_subfaces[d];
+    h_sf[d] = (wcycle_mode && !is_leaf && ppm.subfaces_stale) ? wc_rebuilt_sf[d] : ppm.h_subfaces[d];
     if (is_leaf) {
       for (auto &sf : h_sf[d]) {
         if (sf.grid_idx < 0 || sf.grid_idx >= ng || d_sf_base == nullptr) {
@@ -3755,7 +3806,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
                                        sab_par, sab_sib, ppm, star_filt, sbc_par, sbc_sib,
                                        flat_sf_slabs, flat_sf_grid_idx, flat_sf_nfields)) {
       release_nonleaf_fluxes();
-      ++st.summary.leaf_rej[11];
+      rec_rej(11);
       return HfLeafBurstOutcome::kNotEligible;
     }
   }
@@ -3764,7 +3815,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
                                              st.summary.epochs_built);
   if (sg == nullptr) {
     release_nonleaf_fluxes();
-    ++st.summary.leaf_rej[11];
+    rec_rej(11);
     return HfLeafBurstOutcome::kNotEligible;
   }
 
@@ -4214,7 +4265,8 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
     const std::uint64_t child_ep_l =
         (l + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(l + 1) : 0u;
     if (!get_cached_cfl_level(l, ngl, fg, cfl) ||
-        !get_cached_ppm_level(l, ngl, GetLevelSiblingEpoch(l), child_ep_l, ppm) ||
+        !get_cached_ppm_level(l, ngl, GetLevelSiblingEpoch(l), child_ep_l, ppm,
+                              /*allow_stale_subfaces=*/!is_leaf_l) ||
         !get_cached_sbc_parent_level(l, ngl, fg, /*accel=*/false, sbc_par) ||
         (ngl > 1 && !get_cached_sib_halo_level(l, ngl, fg, /*accel=*/false, sbc_sib))) {
       return HfLeafBurstOutcome::kNotEligible;
