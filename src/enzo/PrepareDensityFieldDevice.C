@@ -39,6 +39,7 @@
 #endif
 #include "LevelAdjacencyCache.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -360,9 +361,9 @@ inline void wait_all_mpi_requests(std::vector<MPI_Request> &requests) {
   }
 }
 
-// Reusable cross-rank GPU sub-box staging & MPI exchange state:
-//   pack on GPU -> SendRecvSlabPair D2H -> async P2P or neighborhood collective ->
-//   (overlap local GPU work) -> wait + H2D -> unpack/accumulate on GPU.
+// Reusable cross-rank GPU sub-box staging & NVLink IPC / MPI exchange state:
+//   pack on GPU -> direct NVLink GPU IPC (or SendRecvSlabPair D2H + async MPI fallback) ->
+//   (overlap local GPU work) -> finish IPC/MPI -> unpack/accumulate on GPU.
 struct CrossRankSubBoxExchange {
   std::vector<enzo::grav_xrank::PeerSpan> send_spans;
   std::vector<enzo::grav_xrank::PeerSpan> recv_spans;
@@ -374,6 +375,13 @@ struct CrossRankSubBoxExchange {
   std::size_t total_recv = 0;
   enzo::mpi::SendRecvSlabPair<Real> send_slab;
   enzo::mpi::SendRecvSlabPair<Real> recv_slab;
+  enzo::mpi::GpuIpcChannelId ipc_ch = enzo::mpi::GpuIpcChannelId::kDefault;
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer{enzo::mpi::GpuIpcChannelId::kDefault};
+  bool use_gpu_ipc = false;
+
+  explicit CrossRankSubBoxExchange(
+      enzo::mpi::GpuIpcChannelId ch = enzo::mpi::GpuIpcChannelId::kDefault) noexcept
+      : ipc_ch(ch), gpu_ipc_xfer(ch) {}
 
   void append_pack(const enzo::grav_xrank::SubBoxPackDesc &pd, std::size_t elems) {
     const int pi = static_cast<int>(packs.size());
@@ -392,13 +400,38 @@ struct CrossRankSubBoxExchange {
   }
 
   void allocate_slabs() {
-    send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send, /*on_dev=*/true);
-    recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv, /*on_dev=*/true);
+    auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(ipc_ch);
+    use_gpu_ipc = gipc.ensure_initialized();
+    bool all_ipc_send = use_gpu_ipc;
+    bool all_ipc_recv = use_gpu_ipc;
+    if (use_gpu_ipc) {
+      for (const auto &ss : send_spans) {
+        if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+          all_ipc_send = false;
+          break;
+        }
+      }
+      for (const auto &rs : recv_spans) {
+        if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+          all_ipc_recv = false;
+          break;
+        }
+      }
+    }
+    send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send, /*on_dev=*/true, all_ipc_send);
+    recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv, /*on_dev=*/true, all_ipc_recv);
   }
 
   void post_mpi_async(int tag, std::vector<MPI_Request> &requests,
-                      const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr) {
+                      const enzo::mpi::NeighborhoodPlanKey *collective_key = nullptr,
+                      enzo::target::FieldGroupIndex send_group =
+                          enzo::target::FieldGroupIndex::kGravMass) {
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, tag, MPI_COMM_WORLD);
+      gpu_ipc_xfer.send(send_slab, 0, send_group);
+      return;
+    }
     if (collective_key != nullptr) {
       enzo::mpi::exchange_peer_spans_collective_async(*collective_key, send_slab.mpi_ptr(),
                                                       send_spans, recv_slab.mpi_ptr(), recv_spans,
@@ -415,21 +448,36 @@ struct CrossRankSubBoxExchange {
     allocate_slabs();
     if (!pack_tiles.empty() && send_slab.bytes() > 0) {
       launch_pack_subboxes(packs, pack_tiles, send_slab.device_ptr());
-      send_slab.sync_d2h(0, send_group);
+      if (!use_gpu_ipc) {
+        send_slab.sync_d2h(0, send_group);
+      }
     }
-    post_mpi_async(tag, requests, collective_key);
+    post_mpi_async(tag, requests, collective_key, send_group);
   }
 
   void sync_recv_h2d(enzo::target::FieldGroupIndex recv_group) {
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.finish_recv(send_slab, recv_slab, 0, recv_group);
+      gpu_ipc_xfer.finish_send();
+      return;
+    }
     if (recv_slab.bytes() > 0) {
       recv_slab.sync_h2d(0, recv_group);
     }
   }
 
   void finish_recv_add(enzo::target::FieldGroupIndex recv_group, bool overwrite) {
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.finish_recv(send_slab, recv_slab, 0, recv_group);
+    }
     if (!recv_tiles.empty() && recv_slab.bytes() > 0) {
-      recv_slab.sync_h2d(0, recv_group);
+      if (!use_gpu_ipc) {
+        recv_slab.sync_h2d(0, recv_group);
+      }
       launch_add_subboxes(recv_adds, recv_tiles, recv_slab.device_ptr(), overwrite);
+    }
+    if (use_gpu_ipc) {
+      gpu_ipc_xfer.finish_send();
     }
   }
 };
@@ -1148,14 +1196,66 @@ void discover_sibling_pmf_overlaps_for_grid(
 // Residency & invariants: Parents use kGravMass kReadOnly and children use kWriteOverwrite.
 // Thread-local descriptor buffers reuse capacity across calls, and local GPU work overlaps
 // in-flight cross-rank parent sub-box messages.
+static int find_single_owner_pdf_level(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                                       bool check_parents, bool check_descendants) noexcept {
+  if (NumberOfProcessors <= 1 || Grids == nullptr || EndGrid <= StartGrid ||
+      (EndGrid - StartGrid) > 256) {
+    return -1;
+  }
+  if (Grids[StartGrid] == nullptr || Grids[StartGrid]->GridData == nullptr) {
+    return -1;
+  }
+  const int owner = Grids[StartGrid]->GridData->ReturnProcessorNumber();
+  if (owner < 0 || owner >= NumberOfProcessors) {
+    return -1;
+  }
+  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+    HierarchyEntry *he = Grids[g1];
+    if (he == nullptr || he->GridData == nullptr ||
+        he->GridData->ReturnProcessorNumber() != owner) {
+      return -1;
+    }
+    if (check_parents && he->ParentGrid != nullptr && he->ParentGrid->GridData != nullptr &&
+        he->ParentGrid->GridData->ReturnProcessorNumber() != owner) {
+      return -1;
+    }
+    if (check_descendants && he->NextGridNextLevel != nullptr) {
+      std::vector<HierarchyEntry *> stk;
+      for (HierarchyEntry *ch = he->NextGridNextLevel; ch != nullptr;
+           ch = ch->NextGridThisLevel) {
+        stk.push_back(ch);
+      }
+      while (!stk.empty()) {
+        HierarchyEntry *cur = stk.back();
+        stk.pop_back();
+        if (cur == nullptr || cur->GridData == nullptr ||
+            cur->GridData->ReturnProcessorNumber() != owner) {
+          return -1;
+        }
+        for (HierarchyEntry *ch = cur->NextGridNextLevel; ch != nullptr;
+             ch = ch->NextGridThisLevel) {
+          stk.push_back(ch);
+        }
+      }
+    }
+  }
+  return owner;
+}
+
 bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                         int EndGrid) {
   if (!enzo::target::gpu_active() || Grids == NULL || EndGrid <= StartGrid) {
     return false;
   }
 
-  // Step 1: Validate 3D grids and check single-rank persistent VRAM epoch cache.
+  // Step 1: Validate 3D grids and check single-rank / single-owner persistent VRAM epoch cache.
   const int ng = EndGrid - StartGrid;
+  const int single_owner =
+      find_single_owner_pdf_level(Grids, StartGrid, EndGrid, /*check_parents=*/true,
+                                  /*check_descendants=*/false);
+  if (single_owner >= 0 && MyProcessorNumber != single_owner) {
+    return true;
+  }
   const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
   const int dev = enzo::target::target_device();
   const int pgm1_lvl = (ng > 0 && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
@@ -1163,7 +1263,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
                            : -1;
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(pgm1_lvl);
   const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
-  const bool can_cache = (NumberOfProcessors <= 1 && ng > 0);
+  const bool can_cache = ((NumberOfProcessors <= 1 || single_owner == MyProcessorNumber) && ng > 0);
   int cache_slot = -1;
   if (can_cache) {
     ensure_pdf_cache_evictor_registered();
@@ -1418,10 +1518,12 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
 #ifdef USE_MPI
   // Step 3: Post async MPI parent GMF boxes and overlap local GPU initialization.
   CrossRankSubBoxExchange ex;
-  build_parent_subbox_exchange(send_by_peer, recv_by_peer, /*is_potential=*/false, ex);
   std::vector<MPI_Request> requests;
-  ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMass, enzo::mpi::Tag::kPrepareGmf1,
-                         requests);
+  if (single_owner < 0) {
+    build_parent_subbox_exchange(send_by_peer, recv_by_peer, /*is_potential=*/false, ex);
+    ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMass, enzo::mpi::Tag::kPrepareGmf1,
+                           requests);
+  }
 
   // Overlap local grids while cross-rank parent GMF boxes are in flight.
   const std::size_t pgm1_budget =
@@ -1492,11 +1594,13 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
     launch_pgm1_kernel(h_descs, h_toffs);
   }
 
-  // Step 4: Finalize MPI receives, sync H2D, and translate parent offsets to sub-box space.
-  wait_all_mpi_requests(requests);
+  // Step 4: Finalize IPC/MPI receives and translate parent offsets to sub-box space.
+  if (single_owner < 0) {
+    wait_all_mpi_requests(requests);
+    ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kGravMass);
+  }
   if (ex.recv_slab.bytes() > 0) {
     // Translate parent offsets into received sub-box coordinates and fill boundary halos.
-    ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kGravMass);
     std::vector<Pgm1Desc> r_descs;
     std::vector<std::int32_t> r_toffs;
     r_toffs.push_back(0);
@@ -1571,7 +1675,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
 bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                          int EndGrid, SiblingGridList SiblingList[],
                                                          TopGridData *MetaData, int level,
-                                                         FLOAT When) {
+                                                         FLOAT When, bool build_cache_only) {
   if (!enzo::target::gpu_active() || Grids == NULL || SiblingList == NULL || MetaData == NULL ||
       EndGrid <= StartGrid) {
     return false;
@@ -1590,6 +1694,12 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   }
 
   const int ng = EndGrid - StartGrid;
+  const int single_owner =
+      find_single_owner_pdf_level(Grids, StartGrid, EndGrid, /*check_parents=*/false,
+                                  /*check_descendants=*/true);
+  if (single_owner >= 0 && MyProcessorNumber != single_owner) {
+    return true;
+  }
   const Real avg_dens_early =
       (ProblemType == 50 || ProblemType == 60 || ProblemType == 61) ? Real(0.0) : Real(1.0);
   const int dev = enzo::target::target_device();
@@ -1597,8 +1707,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(gen_lvl);
   const std::uint64_t cur_sib_epoch = enzo::mpi::level_topology_epoch(level);
   const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
-  const bool can_cache = (NumberOfProcessors <= 1 && ng > 0 && StartGrid == 0 && HydroMethod < 3 &&
-                          RK2SecondStepBaryonDeposit == 0);
+  const bool can_cache =
+      ((NumberOfProcessors <= 1 || single_owner == MyProcessorNumber) && ng > 0 && StartGrid == 0 &&
+       HydroMethod < 3 && RK2SecondStepBaryonDeposit == 0);
   int cache_slot = -1;
   std::uint64_t sib_sig_cur = 0u;
   if (can_cache) {
@@ -1693,6 +1804,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
       if (hit_i) {
         c.last_use = ++g_pgm2a_lru;
+        if (build_cache_only) {
+          return true;
+        }
         for (int i = 0; i < ng; ++i) {
           grid *g = c.grids[static_cast<std::size_t>(i)];
           if (g->GetDeviceState().residency(enzo::target::FieldGroupIndex::kGravMass) !=
@@ -2258,31 +2372,41 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     }
     bary_ex.recv_spans.push_back({kv.first, off, bary_ex.total_recv - off});
   }
-  bary_ex.allocate_slabs();
+  if (single_owner < 0) {
+    bary_ex.allocate_slabs();
+  }
 
   // Deposit remote-bound descendant baryons into zeroed device send slab before D2H + MPI.
   std::vector<MPI_Request> requests;
-  if (bary_ex.total_send > 0) {
-    enzo::device_pool::zero_device_slab(bary_ex.send_slab.device_ptr(), bary_ex.send_slab.bytes());
-    const int zero_go[3] = {0, 0, 0};
-    std::size_t off = 0;
-    for (const auto &kv : bary_send_by_peer) {
-      for (const RawBaryRemote &rb : kv.second) {
-        add_baryon_dep(rb.src_he, rb.target, false, bary_ex.send_slab.device_ptr() + off, zero_go,
-                       rb.RegionDim, h_send_bdeps, h_send_btoffs);
-        off += rb.elems;
+  if (single_owner < 0) {
+    if (bary_ex.total_send > 0) {
+      enzo::device_pool::zero_device_slab(bary_ex.send_slab.device_ptr(),
+                                          bary_ex.send_slab.bytes());
+      const int zero_go[3] = {0, 0, 0};
+      std::size_t off = 0;
+      for (const auto &kv : bary_send_by_peer) {
+        for (const RawBaryRemote &rb : kv.second) {
+          add_baryon_dep(rb.src_he, rb.target, false, bary_ex.send_slab.device_ptr() + off, zero_go,
+                         rb.RegionDim, h_send_bdeps, h_send_btoffs);
+          off += rb.elems;
+        }
+      }
+      run_baryon_dep_kernel(h_send_bdeps, h_send_btoffs, h_boxes);
+      if (!bary_ex.use_gpu_ipc) {
+        bary_ex.send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kGravMass);
       }
     }
-    run_baryon_dep_kernel(h_send_bdeps, h_send_btoffs, h_boxes);
-    bary_ex.send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kGravMass);
+    bary_ex.post_mpi_async(enzo::mpi::Tag::kPrepareGmf2aBaryon, requests, nullptr,
+                           enzo::target::FieldGroupIndex::kGravMass);
   }
-  bary_ex.post_mpi_async(enzo::mpi::Tag::kPrepareGmf2aBaryon, requests);
 
-  CrossRankSubBoxExchange sib_ex;
-  build_overlap_subbox_exchange(sib_send_by_peer, sib_recv_by_peer, /*src_is_particles=*/true,
-                                sib_ex);
-  sib_ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMassParticles,
-                             enzo::mpi::Tag::kPrepareGmf2aSibling, requests);
+  CrossRankSubBoxExchange sib_ex(enzo::mpi::GpuIpcChannelId::kSecondary);
+  if (single_owner < 0) {
+    build_overlap_subbox_exchange(sib_send_by_peer, sib_recv_by_peer, /*src_is_particles=*/true,
+                                  sib_ex);
+    sib_ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMassParticles,
+                               enzo::mpi::Tag::kPrepareGmf2aSibling, requests);
+  }
 #endif
 
   // Step 6: Coalesce local baryon deposits, sibling particle-mass overlaps, and
@@ -2394,6 +2518,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     c.bdep_srcs = h_bdep_srcs;
     c.bdep_rho_offs = h_bdep_rho_offs;
     c.bdep_rhos = h_bdep_rhos;
+    if (build_cache_only) {
+      return true;
+    }
 #if defined(ENZO_GPU_GRAPHS)
     if (up_async) {
       bool ok = true;
@@ -2431,6 +2558,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
           });
     }
     return true;
+  }
+  if (build_cache_only) {
+    return false;
   }
 
   main_pack.allocate();
@@ -2504,9 +2634,11 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
 
 #ifdef USE_MPI
   // Step 7: Finalize MPI receives and subtract comoving mean background density on device.
-  wait_all_mpi_requests(requests);
-  bary_ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMass, /*overwrite=*/false);
-  sib_ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMassParticles, /*overwrite=*/false);
+  if (single_owner < 0) {
+    wait_all_mpi_requests(requests);
+    bary_ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMass, /*overwrite=*/false);
+    sib_ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMassParticles, /*overwrite=*/false);
+  }
 #endif
 
   if (run_comov) {
@@ -2557,10 +2689,16 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     return true;
   }
 
-  // Step 1: Check single-rank persistent VRAM epoch cache and validate parent pointers/3D rank.
+  // Step 1: Check single-rank / single-owner persistent VRAM epoch cache and validate parent pointers/3D rank.
   const int ng = EndGrid - StartGrid;
+  const int single_owner =
+      find_single_owner_pdf_level(Grids, StartGrid, EndGrid, /*check_parents=*/true,
+                                  /*check_descendants=*/false);
+  if (single_owner >= 0 && MyProcessorNumber != single_owner) {
+    return true;
+  }
   const int dev = enzo::target::target_device();
-  const bool can_cache = (NumberOfProcessors <= 1 && ng > 0);
+  const bool can_cache = ((NumberOfProcessors <= 1 || single_owner == MyProcessorNumber) && ng > 0);
   int cache_slot = -1;
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
   const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
@@ -2784,10 +2922,12 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
 #ifdef USE_MPI
   // Step 3: Post async MPI parent potential boxes while running local prolongation batch.
   CrossRankSubBoxExchange ex;
-  build_parent_subbox_exchange(send_by_peer, recv_by_peer, /*is_potential=*/true, ex);
   std::vector<MPI_Request> requests;
-  ex.pack_and_post_async(enzo::target::FieldGroupIndex::kPotential, enzo::mpi::Tag::kPrepareGmf2b,
-                         requests);
+  if (single_owner < 0) {
+    build_parent_subbox_exchange(send_by_peer, recv_by_peer, /*is_potential=*/true, ex);
+    ex.pack_and_post_async(enzo::target::FieldGroupIndex::kPotential, enzo::mpi::Tag::kPrepareGmf2b,
+                           requests);
+  }
 
   const std::size_t pgm2b_budget =
       enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
@@ -2852,10 +2992,12 @@ bool enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(HierarchyEntry *Grids[]
     launch_pot_prolong_kernel(h_descs, h_toffs);
   }
 
-  // Step 4: Finalize MPI receives, sync H2D, and prolong remote sub-box-local offsets.
-  wait_all_mpi_requests(requests);
-  if (ex.recv_slab.bytes() > 0) {
+  // Step 4: Finalize IPC/MPI receives and prolong remote sub-box-local offsets.
+  if (single_owner < 0) {
+    wait_all_mpi_requests(requests);
     ex.sync_recv_h2d(enzo::target::FieldGroupIndex::kPotential);
+  }
+  if (ex.recv_slab.bytes() > 0) {
     std::vector<PotProlongDesc> r_descs;
     std::vector<std::int32_t> r_toffs;
     r_toffs.push_back(0);
@@ -2926,14 +3068,21 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
     return false;
   }
 
-  // Step 1: Check single-rank persistent VRAM epoch cache and validate 3D ranks.
+  // Step 1: Check single-rank / single-owner persistent VRAM epoch cache and validate 3D ranks.
   const int ng = EndGrid - StartGrid;
+  const int single_owner =
+      find_single_owner_pdf_level(Grids, StartGrid, EndGrid, /*check_parents=*/false,
+                                  /*check_descendants=*/false);
+  if (single_owner >= 0 && MyProcessorNumber != single_owner) {
+    return true;
+  }
   const int dev = enzo::target::target_device();
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t cur_sib_epoch =
       (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level) : 0u;
   const int active_slots = enzo::device_pool::vram_cache_max_slots(kPdfLevelCacheSlots);
-  const bool can_cache = (NumberOfProcessors <= 1 && StartGrid == 0 && ng > 0);
+  const bool can_cache =
+      ((NumberOfProcessors <= 1 || single_owner == MyProcessorNumber) && StartGrid == 0 && ng > 0);
   int cache_slot = -1;
   std::uint64_t sib_sig_cur = 0;
   if (can_cache) {
@@ -3244,12 +3393,14 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
 #ifdef USE_MPI
   // Step 3: Post persistent MPI neighborhood exchange while running local overwrite batch.
   CrossRankSubBoxExchange ex;
-  build_overlap_subbox_exchange(send_by_peer, recv_by_peer, /*src_is_particles=*/false, ex);
-  const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kCopyOverlappingMass,
-                                              level, 1, 0};
   std::vector<MPI_Request> requests;
-  ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMass,
-                         enzo::mpi::Tag::kCopyOverlappingMass, requests, &nb_key);
+  if (single_owner < 0) {
+    build_overlap_subbox_exchange(send_by_peer, recv_by_peer, /*src_is_particles=*/false, ex);
+    const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kCopyOverlappingMass,
+                                                level, 1, 0};
+    ex.pack_and_post_async(enzo::target::FieldGroupIndex::kGravMass,
+                           enzo::mpi::Tag::kCopyOverlappingMass, requests, &nb_key);
+  }
 #endif
 
   if (can_cache && cache_slot >= 0) {
@@ -3324,8 +3475,10 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
 
 #ifdef USE_MPI
   // Step 4: Finalize MPI receives and overwrite remote sibling GMF boundary boxes.
-  wait_all_mpi_requests(requests);
-  ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMass, /*overwrite=*/true);
+  if (single_owner < 0) {
+    wait_all_mpi_requests(requests);
+    ex.finish_recv_add(enzo::target::FieldGroupIndex::kGravMass, /*overwrite=*/true);
+  }
 #endif
   return true;
 }
@@ -3334,7 +3487,10 @@ namespace enzo::graph {
 
 bool get_cached_pdf_levels([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
                            [[maybe_unused]] const grid *first_grid, PdfCachesSnap &out,
-                           [[maybe_unused]] std::uint32_t *fail_mask) noexcept {
+                           [[maybe_unused]] std::uint32_t *fail_mask,
+                           [[maybe_unused]] HierarchyEntry *Grids[],
+                           [[maybe_unused]] SiblingGridList SiblingList[],
+                           [[maybe_unused]] TopGridData *MetaData) noexcept {
   out = PdfCachesSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
@@ -3369,14 +3525,27 @@ bool get_cached_pdf_levels([[maybe_unused]] int level, [[maybe_unused]] int num_
   if (c1 == nullptr) {
     return fail(0u);
   }
-  const Pgm2aLevelCache *c2a = nullptr;
-  for (int si = 0; si < active_slots; ++si) {
-    const auto &cand = g_pgm2a_cache[si];
-    if (cand.valid && cand.dev == dev && cand.level == level && cand.gen_lvl == gen_lvl_2a &&
-        cand.cache_gen == gen_2a && cand.sib_epoch == topo_ep && cand.ng == num_grids &&
-        cand.first_grid == first_grid && cand.first_grid_id == fg_id) {
-      c2a = &cand;
-      break;
+  auto find_c2a = [&]() noexcept -> const Pgm2aLevelCache * {
+    for (int si = 0; si < active_slots; ++si) {
+      const auto &cand = g_pgm2a_cache[si];
+      if (cand.valid && cand.dev == dev && cand.level == level && cand.gen_lvl == gen_lvl_2a &&
+          cand.cache_gen == gen_2a && cand.sib_epoch == topo_ep && cand.ng == num_grids &&
+          cand.first_grid == first_grid && cand.first_grid_id == fg_id) {
+        return &cand;
+      }
+    }
+    return nullptr;
+  };
+  const Pgm2aLevelCache *c2a = find_c2a();
+  if (c2a == nullptr && NumberOfProcessors <= 1 && Grids != nullptr && SiblingList != nullptr &&
+      MetaData != nullptr) {
+    // When a finer-level RebuildHierarchy invalidated only Pgm2a (descendant baryon
+    // deposit descriptors) while Pgm1/Pgm2b/COMF remain valid, rebuild Pgm2a's cached
+    // descriptor pack asynchronously on demand so host-free execution stays active.
+    if (enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(Grids, 0, num_grids, SiblingList,
+                                                            MetaData, level, FLOAT(0.5),
+                                                            /*build_cache_only=*/true)) {
+      c2a = find_c2a();
     }
   }
   if (c2a == nullptr) {

@@ -265,11 +265,61 @@ bool try_launch_pot_copy_shell_direct([[maybe_unused]] const enzo::grav::PotDest
                                  nd_i32, total_tiles, ov_i32, avg_i32)) {
     return false;
   }
-  if (!enzo::graph::finish_direct_launch(be, false)) {
+  if (!enzo::graph::finish_direct_launch(be, /*force_sync=*/false)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kPotCopyDirect);
   return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_pot_pack_faces_direct([[maybe_unused]] const enzo::grav::PotFacePackDesc *d_faces,
+                                      [[maybe_unused]] const std::int32_t *d_toffs,
+                                      [[maybe_unused]] enzo::Real *out_buf,
+                                      [[maybe_unused]] std::size_t n_faces,
+                                      [[maybe_unused]] std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_faces == 0 || total_tiles <= 0 || out_buf == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nf_i32 = static_cast<std::int32_t>(n_faces);
+  if (!enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kPotPackFaces),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_faces, d_toffs, out_buf,
+                                 nf_i32, total_tiles)) {
+    return false;
+  }
+  return enzo::graph::finish_direct_launch(be, /*force_sync=*/false);
+#else
+  return false;
+#endif
+}
+
+bool try_launch_sbc_pack_parent_boxes_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::sbc::ParentPackDesc *d_descs,
+    [[maybe_unused]] const std::int32_t *d_toffs, [[maybe_unused]] enzo::Real *d_send,
+    [[maybe_unused]] std::size_t n_items, [[maybe_unused]] std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_items == 0 || total_tiles <= 0 || d_send == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes)) {
+    return false;
+  }
+  const std::int32_t ni32 = static_cast<std::int32_t>(n_items);
+  if (!enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kSbcPackParentBoxes),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_descs, d_toffs, d_send,
+                                 ni32, total_tiles)) {
+    return false;
+  }
+  return enzo::graph::finish_direct_launch(be, /*force_sync=*/false);
 #else
   return false;
 #endif

@@ -983,6 +983,19 @@ ENZO_DEV_ALWAYS_INLINE int atomic_load_i32(const int *ptr) noexcept {
 #endif
 }
 
+// Lock-free relaxed global int32 load using PTX `ld.relaxed.gpu.global.s32` on SM >= 70
+// CUDA builds, falling back to `atomic_load_i32` on SM 6.x / OpenMP / host.
+ENZO_DEV_ALWAYS_INLINE int atomic_load_relaxed_i32(const int *ptr) noexcept {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
+    (__CUDA_ARCH__ >= 700)
+  int val = 0;
+  asm volatile("ld.relaxed.gpu.global.s32 %0, [%1];" : "=r"(val) : "l"(ptr) : "memory");
+  return val;
+#else
+  return atomic_load_i32(ptr);
+#endif
+}
+
 // Atomic minimum for strictly positive finite floating-point scalars (`val > 0`).
 // Positive IEEE-754 bit patterns compare identically to floating-point order.
 template <typename T>
@@ -1168,11 +1181,21 @@ ENZO_DEV_ALWAYS_INLINE float fast_pow10_f32(float x) noexcept {
 #endif
 }
 
-// Fast FP32 reciprocal (~23-bit via `rcp.approx.ftz.f32` + 1 NR FMA step on NVPTX).
-ENZO_DEV_ALWAYS_INLINE float fast_rcp_f32(float x) noexcept {
+// Raw approximate FP32 reciprocal (single SFU `rcp.approx.ftz.f32`, ~23-bit FTZ).
+ENZO_DEV_ALWAYS_INLINE float rcp_approx_f32(float x) noexcept {
 #if defined(__NVPTX__)
   float y;
   asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
+  return y;
+#else
+  return 1.0f / x;
+#endif
+}
+
+// Fast FP32 reciprocal (~23-bit via `rcp.approx.ftz.f32` + 1 NR FMA step on NVPTX).
+ENZO_DEV_ALWAYS_INLINE float fast_rcp_f32(float x) noexcept {
+#if defined(__NVPTX__)
+  const float y = rcp_approx_f32(x);
   return y + y * (1.0f - x * y);
 #else
   return 1.0f / x;

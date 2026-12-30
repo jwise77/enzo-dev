@@ -144,7 +144,7 @@ ENZO_GRAPH_GLOBAL void enzo_star_filter_batch_ind(
 
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_cfl_mesh_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
-  if (b->cfl_total_tiles <= 0 || b->cfl_descs == nullptr) {
+  if (b->d_live->fixed_dt_mode != 0 || b->cfl_total_tiles <= 0 || b->cfl_descs == nullptr) {
     return;
   }
   ENZO_GRAPH_SHARED enzo::Real smem[256];
@@ -168,7 +168,8 @@ ENZO_GRAPH_GLOBAL void enzo_cfl_mesh_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind)
 
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_cfl_part_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
-  if (b->part_lvl_cnt <= 0 || b->p_vel[0] == nullptr || b->p_type == nullptr) {
+  if (b->d_live->fixed_dt_mode != 0 || b->part_lvl_cnt <= 0 || b->p_vel[0] == nullptr ||
+      b->p_type == nullptr) {
     return;
   }
   ENZO_GRAPH_SHARED enzo::Real smem[256];
@@ -465,6 +466,24 @@ ENZO_GRAPH_GLOBAL void enzo_star_filter_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBi
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_comoving_h2_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
   if (b->comov_tiles <= 0 || b->comov_descs == nullptr) {
+    return;
+  }
+  enzo::graph_kern::for_each_grid_stride_tile<256>(
+      b->comov_toffs, b->n_comov_descs, b->comov_tiles,
+      [&](std::int32_t seg, std::int32_t local) noexcept {
+        const enzo::pdf::ComovingGridDesc &gd = b->comov_descs[seg];
+        if (local < gd.ncells) {
+          enzo::pdf::apply_comoving_ideal_de_cell<true>(
+              gd, static_cast<std::size_t>(local), b->comov_gamma, b->comov_tiny, b->comov_msup,
+              b->comov_temp_units, b->comov_gterm);
+        }
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_comoving_h2_hf_step(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->d_live == nullptr || b->d_live->comov_done_in_step == 0 || b->comov_tiles <= 0 ||
+      b->comov_descs == nullptr) {
     return;
   }
   enzo::graph_kern::for_each_grid_stride_tile<256>(

@@ -59,6 +59,7 @@
 #include "EnzoMpiTags.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 
 /* function prototypes */
 
@@ -4461,6 +4462,45 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     return false;
   }
 
+  // O(ng) single-owner fast-path for consolidated levels (e.g. L7-L12): skips
+  // partition_host_parent_boundary_items and heap allocations completely on all ranks!
+  if (NumberOfProcessors > 1 && NumberOfGrids > 0 && NumberOfGrids <= 256 &&
+      Grids[0] != nullptr && Grids[0]->GridData != nullptr &&
+      Grids[0]->ParentGrid != nullptr && Grids[0]->ParentGrid->GridData != nullptr) {
+    const int owner = Grids[0]->GridData->ReturnProcessorNumber();
+    if (owner >= 0 && owner < NumberOfProcessors &&
+        Grids[0]->ParentGrid->GridData->ReturnProcessorNumber() == owner) {
+      bool all_same = true;
+      for (int g1 = 1; g1 < NumberOfGrids; ++g1) {
+        if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr ||
+            Grids[g1]->ParentGrid == nullptr || Grids[g1]->ParentGrid->GridData == nullptr ||
+            Grids[g1]->GridData->ReturnProcessorNumber() != owner ||
+            Grids[g1]->ParentGrid->GridData->ReturnProcessorNumber() != owner) {
+          all_same = false;
+          break;
+        }
+      }
+      if (all_same) {
+        if (MyProcessorNumber != owner) {
+          return true;
+        }
+        thread_local std::vector<int> s_all_idx;
+        if (static_cast<int>(s_all_idx.size()) < NumberOfGrids) {
+          const int prev = static_cast<int>(s_all_idx.size());
+          s_all_idx.resize(static_cast<std::size_t>(NumberOfGrids));
+          for (int k = prev; k < NumberOfGrids; ++k) {
+            s_all_idx[static_cast<std::size_t>(k)] = k;
+          }
+        }
+        if (grid::InterpolateBoundaryFromParentBatch(Grids, s_all_idx.data(), NumberOfGrids,
+                                                     target) == FAIL) {
+          ENZO_FAIL("Error in grid::InterpolateBoundaryFromParentBatch (single-owner fast path).");
+        }
+        return true;
+      }
+    }
+  }
+
   std::vector<RemoteParentItem> local_items;
   std::vector<std::vector<RemoteParentItem>> send_by_peer;
   std::vector<std::vector<RemoteParentItem>> recv_by_peer;
@@ -4496,26 +4536,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
   std::sort(send_peers.begin(), send_peers.end());
   std::sort(recv_peers.begin(), recv_peers.end());
 
-  struct ParentPackDesc {
-    const Real *d_pnew = nullptr;
-    const Real *d_pold = nullptr;
-    const Real *d_ps0 = nullptr;
-    const Real *d_ps1 = nullptr;
-    int pnew_stride = 0;
-    int pold_stride = 0;
-    int ps_stride = 0;
-    int pd0 = 1, pd1 = 1;
-    int ps0 = 0, ps1 = 0, ps2 = 0;
-    int ptd0 = 1, ptd1 = 1, ptd2 = 1;
-    int ptplane = 1;
-    int ptsz = 1;
-    int nbf = 0;
-    Real coef1 = Real(0.0);
-    Real coef2 = Real(1.0);
-    std::uint64_t pos_field_mask0 = 0u;
-    std::uint64_t pos_field_mask1 = 0u;
-    std::size_t buf_offset = 0;
-  };
+  using ParentPackDesc = enzo::sbc::ParentPackDesc;
   struct PeerSpan {
     int peer = 0;
     std::size_t offset = 0;
@@ -4552,21 +4573,33 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 
   const enzo::target::FieldGroupIndex xfer_grp =
       accel_mode ? enzo::target::FieldGroupIndex::kAccel : enzo::target::FieldGroupIndex::kBaryons;
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true);
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool ipc_ready = gipc.ensure_initialized();
+  bool all_ipc_send = ipc_ready;
+  bool all_ipc_recv = ipc_ready;
+  if (ipc_ready) {
+    for (const PeerSpan &ss : send_spans) {
+      if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+        all_ipc_send = false;
+        break;
+      }
+    }
+    for (const PeerSpan &rs : recv_spans) {
+      if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+        all_ipc_recv = false;
+        break;
+      }
+    }
+  }
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true, all_ipc_send);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true, all_ipc_recv);
 
-  std::vector<MPI_Request> recv_reqs;
-  std::vector<MPI_Request> send_reqs;
-  recv_reqs.reserve(recv_spans.size());
-  send_reqs.reserve(send_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kParentBoundary;
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
 
-  // Step 1: Pre-post non-blocking receives before GPU pack+D2H.
-  for (const PeerSpan &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer, kTag,
-                           MPI_COMM_WORLD, recv_reqs);
-  }
+  // Step 1: Prepare hybrid NVLink IPC / MPI receives before GPU pack.
+  gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, kTag, MPI_COMM_WORLD);
 
   // Step 2: GPU-pack and time-blend outgoing parent sub-boxes, D2H once, and send.
   if (!flat_sends.empty()) {
@@ -4674,80 +4707,39 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
         },
         256);
 
+    enzo::staging::StagingPack pack;
     if (h_toffs.back() > 0) {
-      enzo::staging::StagingPack pack;
       const auto s_descs = pack.reserve<ParentPackDesc>(h_descs);
       const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
       pack.allocate();
       pack.copy_in(s_descs, h_descs);
       pack.copy_in(s_toffs, h_toffs);
-      pack.upload(level, enzo::target::FieldGroupIndex::kCount);
 
       const ParentPackDesc *d_descs = pack.device_ptr(s_descs);
       const std::int32_t *d_toffs = pack.device_ptr(s_toffs);
       Real *d_send = send_slab.device_ptr();
 
-      // Launch 256-thread tiled pack kernel writing pre-blended parent slices into `d_send`.
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_toffs, h_descs.size(), h_toffs.back(), [=](std::int32_t item_idx, std::int32_t lin) {
-            const ParentPackDesc pd = d_descs[item_idx];
-            const int ptsz = pd.ptsz;
-            if (lin >= pd.nbf * ptsz) {
-              return;
-            }
-            const int f = lin / ptsz;
-            const int cell = lin - f * ptsz;
-            const int k = cell / pd.ptplane;
-            const int rem = cell - k * pd.ptplane;
-            const int j = rem / pd.ptd0;
-            const int i = rem - j * pd.ptd0;
-            Real val = Real(0.0);
-            if (pd.d_pnew != nullptr) {
-              const std::size_t p_idx =
-                  enzo::geo::grid_offset_3d(pd.ps0 + i, pd.ps1 + j, pd.ps2 + k, pd.pd0, pd.pd1);
-              const Real vnew =
-                  pd.d_pnew[static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.pnew_stride) +
-                            p_idx];
-              if (pd.coef1 == Real(0.0)) {
-                val = vnew;
-              } else {
-                // Blend parent cell temporally on GPU (cubic Hermite when slopes are valid).
-                const Real vold = pd.d_pold[static_cast<std::size_t>(f) *
-                                                static_cast<std::size_t>(pd.pold_stride) +
-                                            p_idx];
-                const bool has_sl =
-                    (pd.d_ps0 != nullptr && pd.d_ps1 != nullptr && pd.ps_stride > 0);
-                const Real s0 = has_sl ? pd.d_ps0[static_cast<std::size_t>(f) *
-                                                      static_cast<std::size_t>(pd.ps_stride) +
-                                                  p_idx]
-                                       : Real(0.0);
-                const Real s1 = has_sl ? pd.d_ps1[static_cast<std::size_t>(f) *
-                                                      static_cast<std::size_t>(pd.ps_stride) +
-                                                  p_idx]
-                                       : Real(0.0);
-                const bool is_pos =
-                    (f < 64)
-                        ? (((pd.pos_field_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) !=
-                           0u)
-                        : ((f < 128) && (((pd.pos_field_mask1 >> static_cast<unsigned>(f - 64)) &
-                                          std::uint64_t(1)) != 0u));
-                val = enzo::prolong::eval_temporal_parent_cell(vold, vnew, s0, s1, has_sl, pd.coef1,
-                                                               pd.coef2, is_pos);
-              }
-            }
-            d_send[pd.buf_offset + static_cast<std::size_t>(lin)] = val;
-          });
+      bool launched_native = false;
+#if defined(ENZO_GPU_GRAPHS)
+      launched_native = enzo::sbc::runtime::try_launch_sbc_pack_parent_boxes_direct(
+          pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_send,
+          h_descs.size(), h_toffs.back());
+#endif
+      if (!launched_native) {
+        pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+        // Launch 256-thread tiled pack kernel writing pre-blended parent slices into `d_send`.
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, h_descs.size(), h_toffs.back(),
+            [=](std::int32_t item_idx, std::int32_t lin) {
+              enzo::sbc::pack_parent_box_item(d_descs, d_send, item_idx, lin);
+            });
+      }
     }
 
-    send_slab.sync_d2h(level, xfer_grp);
-    // Post non-blocking MPI sends for each packed peer span from the GPU staging slab.
-    for (const PeerSpan &ss : send_spans) {
-      enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
-                             MPI_COMM_WORLD, send_reqs);
-    }
+    gpu_ipc_xfer.send(send_slab, level, xfer_grp);
   }
 
-  // Step 3: Overlap rank-local GPU prolongation while MPI transfers are in flight.
+  // Step 3: Overlap rank-local GPU prolongation while IPC/MPI transfers are in flight.
   if (!local_grids.empty()) {
     if (grid::InterpolateBoundaryFromParentBatch(
             Grids, local_grids.data(), static_cast<int>(local_grids.size()), target) == FAIL) {
@@ -4755,12 +4747,9 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     }
   }
 
-  // Step 4: Wait on inbound receives first, upload and prolong overlapped with send drain.
-  if (!recv_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // Step 4: Wait on inbound receives (direct NVLink IPC or MPI+H2D) and prolong.
+  gpu_ipc_xfer.finish_recv(send_slab, recv_slab, level, xfer_grp);
   if (!flat_recvs.empty()) {
-    recv_slab.sync_h2d(level, xfer_grp);
     std::vector<InterpPrepInput> remote_preps;
     remote_preps.reserve(flat_recvs.size());
     int cached_dens_f = -1;
@@ -4823,9 +4812,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
       ENZO_FAIL("Error in run_interp_boundary_batch_gpu (remote parent batch).");
     }
   }
-  if (!send_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  gpu_ipc_xfer.finish_send();
 #endif  // USE_MPI
 
   return true;

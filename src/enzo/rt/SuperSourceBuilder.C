@@ -22,6 +22,9 @@
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -2240,8 +2243,6 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
     return d_view_;
   }
 
-  ReleaseDeviceView();
-
   // Compute 128B-aligned SoA offsets within one contiguous device slab.
   const std::size_t ns = static_cast<std::size_t>(current_table_.Count());
   const std::size_t o_px = 0;
@@ -2251,12 +2252,28 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
   const std::size_t o_pi = enzo::staging::align128(o_cr + ns * sizeof(enzo::Real));
   const std::size_t o_va = enzo::staging::align128(o_pi + ns * sizeof(std::int32_t));
   const std::size_t o_rl = enzo::staging::align128(o_va + ns * sizeof(std::uint8_t));
-  d_ss_bytes_ = enzo::staging::align128(o_rl + ns * sizeof(std::uint8_t));
+  const std::size_t need_bytes = enzo::staging::align128(o_rl + ns * sizeof(std::uint8_t));
 
-  // Stage SoA arrays on pooled host memory, deriving default validity/locality flags if absent.
-  d_ss_slab_ = enzo::device_pool::alloc_device_slab(d_ss_bytes_);
-  void *h_ss = enzo::device_pool::alloc_host_slab(d_ss_bytes_);
-  char *hb = static_cast<char *>(h_ss);
+  // Reuse persistent device + pinned host staging slabs across RT substeps when capacity fits
+  // (eliminating per-step pool alloc/free and synchronous memcpy_h2d stalls in zero -> moray).
+  if (d_ss_slab_ == nullptr || h_ss_slab_ == nullptr || d_cached_dev_ != dev ||
+      need_bytes > d_ss_cap_) {
+    ReleaseDeviceView();
+    const std::size_t alloc_bytes = enzo::staging::align128(need_bytes + need_bytes / 2u + 4096u);
+    d_ss_slab_ = enzo::device_pool::alloc_device_slab(alloc_bytes);
+    h_ss_slab_ = enzo::device_pool::alloc_host_slab(alloc_bytes);
+    d_ss_cap_ = alloc_bytes;
+  }
+  d_ss_bytes_ = need_bytes;
+
+#if defined(ENZO_GPU_GRAPHS)
+  if (d_ss_busy_epoch_ != 0u && d_ss_busy_epoch_ == enzo::graph::current_sync_epoch()) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
+#endif
+
+  // Pack SoA arrays into persistent pinned host slab, deriving default validity/locality flags.
+  char *hb = static_cast<char *>(h_ss_slab_);
   std::memcpy(hb + o_px, current_table_.PosX.data(), ns * sizeof(enzo::Coord));
   std::memcpy(hb + o_py, current_table_.PosY.data(), ns * sizeof(enzo::Coord));
   std::memcpy(hb + o_pz, current_table_.PosZ.data(), ns * sizeof(enzo::Coord));
@@ -2276,10 +2293,24 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
     std::memset(hb + o_rl, 0, ns * sizeof(std::uint8_t));
   }
 
-  // Copy packed slab H2D, release host staging, and bind non-owning device view pointers.
-  enzo::device_pool::memcpy_h2d(d_ss_slab_, h_ss, d_ss_bytes_, 0,
-                                enzo::target::FieldGroupIndex::kRtFields);
-  enzo::device_pool::free_host_slab(h_ss, d_ss_bytes_);
+  // Copy packed slab H2D asynchronously onto the active graph stream when available,
+  // avoiding a blocking cuStreamSynchronize between rt_zero and Moray wavefront launch.
+  bool uploaded_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() &&
+        be->memcpy_h2d_async(d_ss_slab_, h_ss_slab_, d_ss_bytes_)) {
+      uploaded_async = true;
+      d_ss_busy_epoch_ = enzo::graph::current_sync_epoch();
+    }
+  }
+#endif
+  if (!uploaded_async) {
+    enzo::device_pool::memcpy_h2d(d_ss_slab_, h_ss_slab_, d_ss_bytes_, 0,
+                                  enzo::target::FieldGroupIndex::kRtFields);
+    d_ss_busy_epoch_ = 0;
+  }
 
   char *db = static_cast<char *>(d_ss_slab_);
   d_view_.PosX = reinterpret_cast<const enzo::Coord *>(db + o_px);
@@ -2299,10 +2330,16 @@ enzo_rt::SuperSourceDeviceView SuperSourceManager::EnsureDeviceView() {
 // generation, device index, and `d_view_` pointers. Host-only, noexcept.
 void SuperSourceManager::ReleaseDeviceView() noexcept {
   if (d_ss_slab_ != nullptr) {
-    enzo::device_pool::free_device_slab(d_ss_slab_, d_ss_bytes_);
+    enzo::device_pool::free_device_slab(d_ss_slab_, d_ss_cap_);
     d_ss_slab_ = nullptr;
   }
+  if (h_ss_slab_ != nullptr) {
+    enzo::device_pool::free_host_slab(h_ss_slab_, d_ss_cap_);
+    h_ss_slab_ = nullptr;
+  }
   d_ss_bytes_ = 0;
+  d_ss_cap_ = 0;
+  d_ss_busy_epoch_ = 0;
   d_cached_gen_ = 0;
   d_cached_dev_ = -1;
   d_view_ = enzo_rt::SuperSourceDeviceView{};

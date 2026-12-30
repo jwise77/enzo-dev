@@ -304,6 +304,61 @@ ENZO_GRAPH_GLOBAL void enzo_moray_hop_control_cond(enzo::graph::DeviceMorayState
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), run ? 1u : 0u);
 }
 
+// Tier A CUDA 12.4+ 1-thread nested-WHILE Moray wavefront + SuperSource merge controllers.
+// Keeps inner wavefront hops in a lean 2-node WHILE loop (0 IF nodes per hop!) while
+// running SuperSource frontier merges inside the outer WHILE with zero host round-trips.
+ENZO_GRAPH_GLOBAL void enzo_moray_super_init_cond(enzo::graph::DeviceMorayState *d_state,
+                                                  unsigned long long outer_while_handle,
+                                                  unsigned long long hop_while_handle,
+                                                  unsigned long long merge_if_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const unsigned int run = enzo::graph::moray_super_init_tick_shared(*d_state) ? 1u : 0u;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), run);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), run);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 0u);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_moray_super_hop_cond(enzo::graph::DeviceMorayState *d_state,
+                                                 const enzo::graph::DeviceMorayBindings *d_bind,
+                                                 unsigned long long outer_while_handle,
+                                                 unsigned long long hop_while_handle,
+                                                 unsigned long long merge_if_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const std::int32_t *const d_mc = (d_bind != nullptr) ? d_bind->d_merge_counts : nullptr;
+  const std::int32_t act = enzo::graph::moray_super_hop_tick_shared(*d_state, d_mc);
+  if (act == enzo::graph::kMorayActionHop) {
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), 1u);
+  } else if (act == enzo::graph::kMorayActionMerge) {
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 1u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), 1u);
+  } else {
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), 0u);
+  }
+}
+
+ENZO_GRAPH_GLOBAL void enzo_moray_super_merge_cond(enzo::graph::DeviceMorayState *d_state,
+                                                   const enzo::graph::DeviceMorayBindings *d_bind,
+                                                   unsigned long long outer_while_handle,
+                                                   unsigned long long hop_while_handle,
+                                                   unsigned long long merge_if_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const std::int32_t *const d_mc = (d_bind != nullptr) ? d_bind->d_merge_counts : nullptr;
+  const unsigned int cont =
+      enzo::graph::moray_super_post_merge_tick_shared(*d_state, d_mc) ? 1u : 0u;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), cont);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), cont);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 0u);
+}
+
 // Tier A CUDA 12.4+ 1-thread PPM Stage 3b IF controller hosted in the RDC scheduler
 // blob so `enzo_ppm_blob` compiles whole-program without `-fgpu-rdc`.
 ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_ctrl,
@@ -454,7 +509,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     if (st->bailout_mask != enzo::graph::kBailoutNone) {
       stop_all(enzo::graph::kBailoutNone);
       ok = false;
-    } else if (st->dt_so_far >= st->dt_parent) {
+    } else if (st->fixed_dt_mode == 0 && st->dt_so_far >= st->dt_parent) {
       stop_all(enzo::graph::kBailoutDone);
       ok = false;
     } else if (st->subcycles_done >= st->max_burst_steps) {
@@ -466,33 +521,42 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     }
 
     enzo::Real dt = st->dt_min_scratch;
-    if (ok && st->cosmo.comoving_coordinates != 0) {
-      enzo::Real dt_exp = st->huge_val;
-      if (!enzo::cosmo::cosmo_compute_expansion_dt(st->cosmo, st->t_cur, dt_exp)) {
+    enzo::Coord next_so_far = st->dt_so_far;
+    if (st->fixed_dt_mode != 0) {
+      dt = st->dt_cur;
+      next_so_far = st->next_dt_so_far;
+      if (ok && (!(dt > enzo::Real(0.0)) || !(dt < st->huge_val * enzo::Real(0.5)))) {
         stop_all(enzo::graph::kBailoutNumeric);
         ok = false;
-      } else if (dt_exp < dt) {
-        dt = dt_exp;
       }
-    }
-    if (ok && (!(dt > enzo::Real(0.0)) || !(dt < st->huge_val * enzo::Real(0.5)))) {
-      stop_all(enzo::graph::kBailoutNumeric);
-      ok = false;
-    }
-
-    enzo::Coord next_so_far = st->dt_so_far;
-    if (ok) {
-      // Exact SetLevelTimeStep 1.05x snap to parent window.
-      dt = static_cast<enzo::Real>(enzo::graph::hf_math::compute_snapped_timestep(
-          static_cast<enzo::Coord>(dt), st->dt_so_far, st->dt_parent, next_so_far));
-      if (!(dt > enzo::Real(0.0))) {
-        stop_all(enzo::graph::kBailoutDone);
+    } else {
+      if (ok && st->cosmo.comoving_coordinates != 0) {
+        enzo::Real dt_exp = st->huge_val;
+        if (!enzo::cosmo::cosmo_compute_expansion_dt(st->cosmo, st->t_cur, dt_exp)) {
+          stop_all(enzo::graph::kBailoutNumeric);
+          ok = false;
+        } else if (dt_exp < dt) {
+          dt = dt_exp;
+        }
+      }
+      if (ok && (!(dt > enzo::Real(0.0)) || !(dt < st->huge_val * enzo::Real(0.5)))) {
+        stop_all(enzo::graph::kBailoutNumeric);
         ok = false;
+      }
+
+      if (ok) {
+        // Exact SetLevelTimeStep 1.05x snap to parent window.
+        dt = static_cast<enzo::Real>(enzo::graph::hf_math::compute_snapped_timestep(
+            static_cast<enzo::Coord>(dt), st->dt_so_far, st->dt_parent, next_so_far));
+        if (!(dt > enzo::Real(0.0))) {
+          stop_all(enzo::graph::kBailoutDone);
+          ok = false;
+        }
       }
     }
 
     const enzo::Coord t_new = st->t_cur + static_cast<enzo::Coord>(dt);
-    if (ok && st->rt_enabled != 0 && t_new > st->photon_time) {
+    if (ok && st->fixed_dt_mode == 0 && st->rt_enabled != 0 && t_new > st->photon_time) {
       // Check RT bailout BEFORE modifying baryon/particle state (matches EvolvePhotons check).
       st->dt_cur = dt;
       stop_all(enzo::graph::kBailoutRT);
@@ -527,6 +591,13 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
       sh.inv_ah = enzo::Real(1.0) / sh.ah;
       sh.tiny_val = st->tiny_val;
       sh.rad_field_type = st->rad_field_type;
+
+      // 3b. Patch persistent Schwarz MG rhs_scale_mult = (raw_c0 / a_half) / base_c0.
+      if (st->d_mg_bind != nullptr && st->d_mg_bind->use_persistent != 0 &&
+          st->mg_persist_rhs_base_c0 != enzo::Real(0.0)) {
+        st->d_mg_bind->rhs_scale_mult =
+            (st->mg_persist_rhs_raw_c0 * sh.inv_ah) / st->mg_persist_rhs_base_c0;
+      }
 
       // 4. Patch SAB/SBC parent temporal interpolation weights.
       auto set_interp_coefs = [&](enzo::Real *d_ov, enzo::Coord t_ch) noexcept {
@@ -784,6 +855,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_star_gate(enzo::graph::HfLeafLiveState *st,
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }
+  st->comov_done_in_step = 0;
   const bool num_err = (st->d_ppm_ctrl != nullptr && st->d_ppm_ctrl->err_flag != 0) ||
                        (st->d_mg_ctrl != nullptr && st->d_mg_ctrl->unconverged != 0) ||
                        (st->d_sab_err != nullptr && *st->d_sab_err != 0);
@@ -803,6 +875,9 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_star_gate(enzo::graph::HfLeafLiveState *st,
     }
   }
   if (star_hit || st->force_star_tail != 0) {
+    if (!star_hit && st->force_star_tail != 0) {
+      st->comov_done_in_step = 1;
+    }
     st->bailout_mask |= enzo::graph::kBailoutStarEvent;
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
@@ -911,6 +986,8 @@ ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(
     // Phase 1 (PRE_STEP): Load level L live/MG/Cool bindings and run CFL -> Step -> Tail.
     enzo::graph::HfLeafLiveState lv = *w->d_lvl_live[L];
     lv.d_ppm_bind = w->d_active_ppm_bind;
+    lv.d_mg_bind = w->d_active_mg_bind;
+    lv.fixed_dt_mode = 0;
     lv.t_cur = w->t_cur[L];
     lv.old_time = w->old_time[L];
     lv.dt_so_far = w->dt_so_far[L];

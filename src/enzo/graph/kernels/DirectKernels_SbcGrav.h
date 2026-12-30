@@ -189,4 +189,39 @@ ENZO_GRAPH_GLOBAL void enzo_cfl_part_uniform_min(
 }
 #endif
 
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pot_pack_faces(ENZO_GRAPH_CPTR(enzo::grav::PotFacePackDesc) d_faces,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                           ENZO_GRAPH_PTR(enzo::Real) out_buf,
+                                           std::int32_t n_faces, std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, n_faces, total_tiles, [&](std::int32_t fi, std::int32_t idx) noexcept {
+        const enzo::grav::PotFacePackDesc fd = d_faces[fi];
+        if (fd.d_src == nullptr) {
+          return;
+        }
+        const std::int32_t tot = fd.d0 * fd.d1 * fd.d2;
+        if (idx >= tot) {
+          return;
+        }
+        int i = 0;
+        int j = 0;
+        int k = 0;
+        enzo::geo::unflatten_3d_plane(idx, fd.d0, fd.d0 * fd.d1, i, j, k);
+        const std::size_t sidx =
+            enzo::geo::grid_offset_3d(i + fd.so0, j + fd.so1, k + fd.so2, fd.odim0, fd.odim1);
+        out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_sbc_pack_parent_boxes(
+    ENZO_GRAPH_CPTR(enzo::sbc::ParentPackDesc) d_descs, ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_PTR(enzo::Real) d_send, std::int32_t n_items, std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, n_items, total_tiles, [&](std::int32_t item_idx, std::int32_t lin) noexcept {
+        enzo::sbc::pack_parent_box_item(d_descs, d_send, item_idx, lin);
+      });
+}
+
 #endif  // ENZO_GRAPH_KERNELS_DIRECT_KERNELS_SBC_GRAV_H_

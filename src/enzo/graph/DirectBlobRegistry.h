@@ -43,6 +43,8 @@ enum class DirectKernelId : std::uint16_t {
   kFluxAdd,
   kD2dCopyBatch,
   kPotCopyShell,
+  kPotPackFaces,
+  kSbcPackParentBoxes,
   kComovingFast,
   kComovingFull,
   kComovingIdealDe,

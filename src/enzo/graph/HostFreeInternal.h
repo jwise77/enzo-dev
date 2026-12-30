@@ -127,6 +127,7 @@ struct HfLeafKernelTable {
   KernelHandle part_adv_hf{};
   KernelHandle star_filter_hf{};
   KernelHandle comoving_h2_hf{};
+  KernelHandle comoving_h2_hf_step{};
   KernelHandle flux_add_hf{};
   KernelHandle zero_bf_hf{};
   KernelHandle ufg_bf_pass_hf{};
@@ -141,6 +142,8 @@ struct HfLeafKernelTable {
   KernelHandle mg_light_ind{};
   KernelHandle mg_pot_shell_ind{};
   KernelHandle mg_step_iter_ind{};
+  KernelHandle mg_persist_1024_ind{};
+  KernelHandle mg_persist_1024_nowf_ind{};
 
   // PPM indirect kernels bound directly into a `PpmGraphKernelTable` so
   // `HostFreeGraphBuilder.C` calls `emit_ppm_shared_indirect_sweep` directly.
@@ -163,7 +166,7 @@ struct HfLeafKernelTable {
     }};
   }
 
-  std::array<KernelBinding, 27> sbc_bindings() noexcept {
+  std::array<KernelBinding, 28> sbc_bindings() noexcept {
     return {{
         {"enzo_cfl_mesh_hf", &cfl_mesh_hf, false, false},
         {"enzo_cfl_part_hf", &cfl_part_hf, false, false},
@@ -185,6 +188,7 @@ struct HfLeafKernelTable {
         {"enzo_part_adv_hf", &part_adv_hf, false, false},
         {"enzo_star_filter_hf", &star_filter_hf, false, false},
         {"enzo_comoving_h2_hf", &comoving_h2_hf, false, false},
+        {"enzo_comoving_h2_hf_step", &comoving_h2_hf_step, false, false},
         {"enzo_flux_add_hf", &flux_add_hf, false, false},
         {"enzo_zero_bf_hf", &zero_bf_hf, false, false},
         {"enzo_ufg_bf_pass_hf", &ufg_bf_pass_hf, false, false},
@@ -195,13 +199,15 @@ struct HfLeafKernelTable {
     }};
   }
 
-  std::array<KernelBinding, 5> mg_bindings() noexcept {
+  std::array<KernelBinding, 7> mg_bindings() noexcept {
     return {{
         {"enzo_mg_zero_flags_ind", &mg_zero_flags_ind, false, false},
         {"enzo_mg_light_patches_ind_1024_nowf", &mg_light_1024_nowf, false, false},
         {"enzo_mg_light_patches_ind", &mg_light_ind, false, false},
         {"enzo_mg_pot_shell_copy_ind", &mg_pot_shell_ind, false, false},
         {"enzo_mg_step_iter_ind", &mg_step_iter_ind, false, false},
+        {"enzo_mg_persistent_schwarz_1024_ind", &mg_persist_1024_ind, false, false},
+        {"enzo_mg_persistent_schwarz_1024_nowf_ind", &mg_persist_1024_nowf_ind, false, false},
     }};
   }
 
@@ -314,6 +320,8 @@ struct SharedHfGraphKey {
   int riemann_solver = 0;
   int mg_outer_launches = 0;
   int mg_bucket_patches = 32;
+  int mg_persist_teams = 0;
+  bool mg_use_persistent = false;
   bool mg_use_nowf = true;
   bool self_grav = false;
   bool use_cool = false;
@@ -326,6 +334,7 @@ struct SharedHfGraphKey {
   bool operator==(const SharedHfGraphKey &o) const noexcept {
     return cool_rslot == o.cool_rslot && riemann_solver == o.riemann_solver &&
            mg_outer_launches == o.mg_outer_launches && mg_bucket_patches == o.mg_bucket_patches &&
+           mg_persist_teams == o.mg_persist_teams && mg_use_persistent == o.mg_use_persistent &&
            mg_use_nowf == o.mg_use_nowf && self_grav == o.self_grav && use_cool == o.use_cool &&
            use_star_filt == o.use_star_filt && use_comov == o.use_comov &&
            ppm_colors == o.ppm_colors && ppm_de == o.ppm_de && ppm_fb == o.ppm_fb;
@@ -447,6 +456,7 @@ struct FullPhysicsLevelEpoch {
   std::vector<const Real *> bound_parent_old;
   std::vector<const Real *> bound_parent_acc_new;
   std::vector<const Real *> bound_parent_acc_old;
+  std::vector<int> bound_pstore_rel;
   const enzo::grav::MGPersistentCtrl *mg_d_ctrl = nullptr;
   const enzo::ppm::PpmGridDesc *ppm_d_descs = nullptr;
   const enzo::cfl::CflGridDesc *cfl_d_descs = nullptr;
@@ -467,6 +477,7 @@ struct FullPhysicsLevelEpoch {
   const enzo::ufg::ProjPairDesc *ufg_proj_d_pairs = nullptr;
 
   std::optional<enzo::staging::StagingPack> pack;
+  enzo::staging::Slice<enzo::ppm::PpmSubgridFaceDesc> sl_sf[3]{};
   HfLeafLiveState h_live_template{};
   HfStepBind h_bind_template{};
   enzo::grav::MgGraphLiveBind h_mg_bind_template{};
@@ -491,6 +502,9 @@ struct FullPhysicsLevelEpoch {
   void invalidate_meta() noexcept {
     valid = false;
     pack.reset();
+    for (int d = 0; d < 3; ++d) {
+      sl_sf[d] = enzo::staging::Slice<enzo::ppm::PpmSubgridFaceDesc>{};
+    }
     d_flux_add_descs = nullptr;
     d_flux_add_toffs = nullptr;
     n_flux_add = 0;
@@ -619,12 +633,16 @@ void ensure_hf_lifecycle_registered() noexcept;
 bool collect_hf_level_snapshots(int level, int ng, HierarchyEntry *Grids[], grid *fg,
                                 grid *fg_hydro, bool is_leaf, bool need_ufg, grid *first_child,
                                 HfSnapshotBundle &out, int *fail_rej_slot = nullptr,
-                                std::uint32_t *pdf_rej_mask = nullptr);
+                                std::uint32_t *pdf_rej_mask = nullptr,
+                                SiblingGridList SiblingList[] = nullptr,
+                                TopGridData *MetaData = nullptr);
 
 bool leaf_epoch_pointers_match(const FullPhysicsLevelEpoch &ep, bool is_leaf, bool wcycle_mode,
                                HierarchyEntry *Grids[], const std::vector<int> &hydro_order, int ng,
                                int level, const HfSnapshotBundle &snaps,
-                               const std::vector<Real *> &flat_sf_slabs) noexcept;
+                               const std::vector<Real *> &flat_sf_slabs,
+                               bool *only_subflux_changed_out = nullptr,
+                               int *fail_rsn_out = nullptr) noexcept;
 
 bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &ep, bool is_leaf,
                                    bool wcycle_mode, TopGridData *MetaData, HierarchyEntry *Grids[],

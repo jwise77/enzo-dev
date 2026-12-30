@@ -25,6 +25,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "EnzoTarget.h"
@@ -86,6 +87,8 @@ struct ParticleWirePOD {
 
 ENZO_END_DECLARE_TARGET
 
+struct AsyncRebinHistState;
+
 struct SubgridClassifyState {
   int min_level = 0;
   int max_level = 0;
@@ -93,9 +96,11 @@ struct SubgridClassifyState {
   int suffix_begin = 0;
   int suffix_count = 0;
   int num_subgrids = 0;
+  int single_owner_proc = -1;
   bool do_morton_sort = false;
   bool defer_channel_permute = false;
   bool did_inplace_collapse = false;
+  bool async_fuse_hist = false;
   bool ran_on_device = false;
   bool valid = false;
 
@@ -119,8 +124,9 @@ struct SubgridClassifyState {
   std::size_t d_morton_bytes = 0;
   void *d_mass_scale_owned = nullptr;
   std::size_t d_mass_scale_bytes = 0;
+  std::unique_ptr<AsyncRebinHistState> async_hist;
 
-  SubgridClassifyState() = default;
+  SubgridClassifyState();
   ~SubgridClassifyState();
   SubgridClassifyState(const SubgridClassifyState &) = delete;
   SubgridClassifyState &operator=(const SubgridClassifyState &) = delete;
@@ -146,12 +152,20 @@ int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGri
 // Split-phase subgrid classification & post-LoadBalancing single-hop commit.
 int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                              int parent_level, SubgridClassifyState &state,
-                             int force_morton_sort = -1, int static_flush_min_level = -1);
+                             int force_morton_sort = -1, int static_flush_min_level = -1,
+                             bool async_fuse_hist = false);
 
 int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                               int parent_level, SubgridClassifyState &state,
                               bool keep_local_on_static = false, RebinStats *stats_out = nullptr,
-                              bool sync_remote_counts = true, bool hold_deep_transit = false);
+                              bool sync_remote_counts = true, bool hold_deep_transit = false,
+                              bool defer_star_migrate = false,
+                              bool *host_special_kinematics_synced_out = nullptr);
+
+// Finalizes star and star-chemical tables once after a sequence of deferred single-rank
+// CommitClassifiedParticles calls inside RebuildHierarchy.
+void FinalizeDeferredStarTableMigration(LevelHierarchyEntry *LevelArray[], int min_level,
+                                        bool host_special_kinematics_synced);
 
 // Single coalesced 1-int/grid MPI_Allreduce synchronizing metadata NumberOfParticles on
 // non-owning ranks for levels >= min_level (called once at the end of RebuildHierarchy).

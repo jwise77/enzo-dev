@@ -154,8 +154,11 @@ struct VramInfoCache {
     const std::uint64_t calls = info_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
     const std::size_t delta = info_alloc_delta.fetch_add(need_bytes, std::memory_order_relaxed);
     const bool ample_headroom = (c_free >= (std::size_t(4) << 30));
-    const std::uint64_t max_calls = ample_headroom ? 2048ull : kMaxCachedCalls;
-    const std::int64_t max_age_ns = ample_headroom ? 500'000'000ll : kMaxAgeNs;
+    const bool large_headroom = (c_free >= (std::size_t(8) << 30));
+    const std::uint64_t max_calls =
+        large_headroom ? 32768ull : (ample_headroom ? 2048ull : kMaxCachedCalls);
+    const std::int64_t max_age_ns =
+        large_headroom ? 2'000'000'000ll : (ample_headroom ? 500'000'000ll : kMaxAgeNs);
     if (c_tot > 0 && calls < max_calls && delta < kMaxAllocDelta &&
         need_bytes < kMaxAllocDelta - delta) {
       if (now_ns - snap_ns < max_age_ns) {
@@ -301,11 +304,52 @@ class ScopedBatchH2D {
   bool active_ = false;
 };
 
+// Thread-local RAII scope that defers free_host_slab / free_device_slab calls during
+// bulk grid teardown (e.g., RebuildHierarchy CleanUp & CopyZonesFromOldGrids deletion),
+// amortizing HostPool/DevPool mutex acquisition into one lock per pool and running
+// over-cap pageable std::free calls in parallel OpenMP outside all pool locks.
+class ScopedBatchSlabFree {
+ public:
+  ScopedBatchSlabFree() noexcept;
+  ~ScopedBatchSlabFree() noexcept;
+
+  ScopedBatchSlabFree(const ScopedBatchSlabFree &) = delete;
+  ScopedBatchSlabFree &operator=(const ScopedBatchSlabFree &) = delete;
+
+  void flush() noexcept;
+  void enqueue_host(void *ptr, std::size_t bytes) noexcept {
+    try {
+      host_items_.emplace_back(ptr, bytes);
+    } catch (...) {
+    }
+  }
+  void enqueue_dev(void *ptr, std::size_t bytes) noexcept {
+    try {
+      dev_items_.emplace_back(ptr, bytes);
+    } catch (...) {
+    }
+  }
+
+ private:
+  std::vector<std::pair<void *, std::size_t>> host_items_;
+  std::vector<std::pair<void *, std::size_t>> dev_items_;
+  ScopedBatchSlabFree *prev_ = nullptr;
+  bool active_ = false;
+};
+
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2d(void *d_dst, const void *d_src, std::size_t bytes);
+// Records H2D/D2H bytes performed directly through the active GPU graph backend stream
+// so device-pool transfer telemetry stays accurate across both pool and async-graph paths.
+void record_external_h2d(
+    std::size_t bytes,
+    enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) noexcept;
+void record_external_d2h(
+    std::size_t bytes,
+    enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) noexcept;
 
 // Reusable, monotonically-growing pinned-host + device staging buffer pair.
 // Thread-safe and reentrant: each live ScopedStagingBuffer checks out a distinct

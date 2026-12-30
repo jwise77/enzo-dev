@@ -62,6 +62,7 @@
 #endif
 #include "LevelAdjacencyCache.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -3024,19 +3025,33 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     recv_spans.push_back({p, p_off, total_recv_elems - p_off});
   }
 
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true);
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool ipc_ready = gipc.ensure_initialized();
+  bool all_ipc_send = ipc_ready;
+  bool all_ipc_recv = ipc_ready;
+  if (ipc_ready) {
+    for (const PeerSpan &ss : send_spans) {
+      if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+        all_ipc_send = false;
+        break;
+      }
+    }
+    for (const PeerSpan &rs : recv_spans) {
+      if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+        all_ipc_recv = false;
+        break;
+      }
+    }
+  }
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true, all_ipc_send);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true, all_ipc_recv);
 
-  std::vector<MPI_Request> reqs;
-  reqs.reserve(send_spans.size() + recv_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kUfgFlux;
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
 
-  // Step 1: Pre-post non-blocking receives before GPU downsampling and D2H.
-  for (const PeerSpan &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer, kTag,
-                           MPI_COMM_WORLD, reqs);
-  }
+  // Step 1: Prepare hybrid NVLink IPC / MPI receives before GPU downsampling.
+  gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, kTag, MPI_COMM_WORLD);
 
   // Step 2: Downsample outbound cross-rank child fluxes on GPU in one launch, D2H once, and send.
   if (!flat_sends.empty()) {
@@ -3120,15 +3135,10 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
           });
     }
 
-    send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kFluxes);
-
-    for (const PeerSpan &ss : send_spans) {
-      enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
-                             MPI_COMM_WORLD, reqs);
-    }
+    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kFluxes);
   }
 
-  // Step 3: Overlap rank-local GPU flux correction while MPI transfers are in flight.
+  // Step 3: Overlap rank-local GPU flux correction while IPC/MPI transfers are in flight.
   if (!local_flux_grids.empty()) {
     if (!UpdateFromFinerGridsFluxLevelDevice(
             Grids, local_flux_grids.data(), static_cast<int>(local_flux_grids.size()),
@@ -3137,15 +3147,11 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     }
   }
 
-  // Step 4: Wait for incoming remote fluxes, upload once, and apply batched GPU wave correction.
-  if (!reqs.empty()) {
-    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // Step 4: Wait for incoming remote fluxes (direct NVLink IPC or MPI+H2D) and apply wave.
+  gpu_ipc_xfer.finish_recv(send_slab, recv_slab, level, enzo::target::FieldGroupIndex::kFluxes);
 
-  // Upload received remote flux slab once, wrap slices as UfgPairEntry items with
-  // remote_flux_dev set, and run wave-coalesced GPU refluxing.
+  // Wrap received device flux slices as UfgPairEntry items and run wave-coalesced GPU refluxing.
   if (!flat_recvs.empty()) {
-    recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kFluxes);
     const Real *d_recv_base = recv_slab.device_ptr();
 
     std::vector<UfgPairEntry> recv_pairs;
@@ -3175,6 +3181,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
       ENZO_FAIL("Error in execute_ufg_flux_pairs_device (remote UFG flux).\n");
     }
   }
+  gpu_ipc_xfer.finish_send();
 #endif  // USE_MPI
 
   return true;

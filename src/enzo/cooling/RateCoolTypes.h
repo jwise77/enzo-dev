@@ -251,6 +251,11 @@ struct RateCoolBatchItem {
   RateCoolParams params{};
 };
 
+struct RcActiveCell {
+  std::int32_t item_idx = 0;
+  std::int32_t aidx = 0;
+};
+
 // Fixed-address device binding for topology-independent host-free cooling graph replay.
 struct CloudyGridCache;
 struct StiffBatchWorkItem;

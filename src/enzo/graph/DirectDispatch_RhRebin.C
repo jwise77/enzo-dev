@@ -218,13 +218,13 @@ bool try_launch_rh_pmff_flag_direct(
     [[maybe_unused]] std::int32_t *h_any_out, [[maybe_unused]] std::size_t n_descs,
     [[maybe_unused]] int lvl_begin, [[maybe_unused]] int n_lvl, [[maybe_unused]] int g_first,
     [[maybe_unused]] int num_store_lvl_grids, [[maybe_unused]] int deleted_type,
-    [[maybe_unused]] Real thresh4) {
+    [[maybe_unused]] Real thresh4, [[maybe_unused]] bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   using detail::DirectKernelId;
   enzo::graph::GpuGraphBackend *be = nullptr;
   if (d_pmff_base == nullptr || pmff_bytes == 0u || d_descs == nullptr || d_wt == nullptr ||
-      n_wtiles == 0u || d_any == nullptr || h_any_out == nullptr || n_descs == 0u || n_lvl <= 0 ||
-      !detail::acquire_runtime(be)) {
+      n_wtiles == 0u || d_any == nullptr || (do_sync && h_any_out == nullptr) || n_descs == 0u ||
+      n_lvl <= 0 || !detail::acquire_runtime(be)) {
     return false;
   }
   if (!be->memset_d8_async(d_pmff_base, 0u, pmff_bytes)) {
@@ -251,11 +251,13 @@ bool try_launch_rh_pmff_flag_direct(
                                  thresh4)) {
     return false;
   }
-  if (!detail::stage_d2h(be, h_any_out, d_any, n_descs * sizeof(std::int32_t))) {
-    be->sync();
-    return false;
+  if (do_sync) {
+    if (!detail::stage_d2h(be, h_any_out, d_any, n_descs * sizeof(std::int32_t))) {
+      be->sync();
+      return false;
+    }
   }
-  if (!enzo::graph::finish_direct_launch(be, true)) {
+  if (!enzo::graph::finish_direct_launch(be, /*force_sync=*/do_sync)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kRhPmffDirect);
@@ -471,7 +473,7 @@ bool try_launch_rebin_classify_direct(
     [[maybe_unused]] std::size_t stage_bytes,
     [[maybe_unused]] const enzo::rebin_dev::RebinClassifyArgs &args,
     [[maybe_unused]] void *h_dl_dst, [[maybe_unused]] const void *d_dl_src,
-    [[maybe_unused]] std::size_t dl_bytes) {
+    [[maybe_unused]] std::size_t dl_bytes, [[maybe_unused]] bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   enzo::graph::GpuGraphBackend *be = nullptr;
   if (args.n_cls_blocks <= 0 || args.n_suf <= 0 || !detail::acquire_runtime(be)) {
@@ -494,7 +496,7 @@ bool try_launch_rebin_classify_direct(
     be->sync();
     return false;
   }
-  if (!enzo::graph::finish_direct_launch(be, true)) {
+  if (!enzo::graph::finish_direct_launch(be, /*force_sync=*/do_sync)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kRebinClsDirect);
@@ -549,7 +551,7 @@ bool try_launch_rebin_histogram_direct(
     [[maybe_unused]] int my_proc, [[maybe_unused]] const int *d_dst,
     [[maybe_unused]] const int *d_gprocs, [[maybe_unused]] int *d_bhist,
     [[maybe_unused]] int *d_gcnts, [[maybe_unused]] int *d_brem, [[maybe_unused]] int *h_gcnts_out,
-    [[maybe_unused]] int *h_brem_out) {
+    [[maybe_unused]] int *h_brem_out, [[maybe_unused]] bool do_sync) {
 #if defined(ENZO_GPU_GRAPHS)
   using detail::DirectKernelId;
   enzo::graph::GpuGraphBackend *be = nullptr;
@@ -604,7 +606,7 @@ bool try_launch_rebin_histogram_direct(
     be->sync();
     return false;
   }
-  if (!enzo::graph::finish_direct_launch(be, true)) {
+  if (!enzo::graph::finish_direct_launch(be, /*force_sync=*/do_sync)) {
     return false;
   }
   detail::record_stat(detail::DirectStatId::kRebinHistDirect);

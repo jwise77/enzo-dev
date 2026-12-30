@@ -33,9 +33,14 @@ namespace enzo::graph::hf_internal {
 
 namespace {
 
-inline std::uint32_t hf_indirect_grid_blocks() noexcept {
+inline std::uint32_t hf_indirect_grid_blocks_256() noexcept {
   const int hw_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
-  return static_cast<std::uint32_t>(std::max(128, std::min(512, 2 * hw_sms)));
+  return static_cast<std::uint32_t>(std::max(128, std::min(1024, 4 * hw_sms)));
+}
+
+inline std::uint32_t hf_indirect_grid_blocks_128() noexcept {
+  const int hw_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+  return static_cast<std::uint32_t>(std::max(256, std::min(2048, 8 * hw_sms)));
 }
 
 void record_hf_cfl_body(GraphRecorder &rec, const HfLeafKernelTable &kt, HfLeafLiveState *d_live,
@@ -59,7 +64,8 @@ void record_hf_step_body(GraphRecorder &rec, const HfLeafKernelTable &kt,
                          const HfStepBind *d_bind, const enzo::grav::MgGraphLiveBind *d_mg_bind,
                          const enzo::ppm::PpmGraphLiveBind *d_ppm_bind,
                          const enzo::cooling::HfCoolBind *d_cool_bind, CondHandle wh, CondHandle th,
-                         std::uint32_t g256, std::uint32_t g128) noexcept {
+                         std::uint32_t g256, std::uint32_t g128,
+                         bool wcycle_hybrid_mg) noexcept {
   const Dim3 grid256{g256, 1u, 1u};
   const Dim3 grid128{g128, 1u, 1u};
   constexpr Dim3 kBlk256{256u, 1u, 1u};
@@ -80,17 +86,26 @@ void record_hf_step_body(GraphRecorder &rec, const HfLeafKernelTable &kt,
 
     if (rec.ok() && key.mg_outer_launches > 0) {
       rec.add_kernel(kt.mg_zero_flags_ind, kOne, kOne, 0u, d_mg_bind);
-      const KernelHandle mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
       constexpr std::int32_t kScrSt = 1024;
-      const Dim3 mg_grid{static_cast<std::uint32_t>(key.mg_bucket_patches), 1u, 1u};
-      for (int it = 0; rec.ok() && it < key.mg_outer_launches; ++it) {
-        const std::int32_t it_arg = (it == 0) ? 0 : -1;
-        const std::int32_t use_sh = (it == 0) ? 0 : 1;
-        const std::int32_t wp = (it == 0) ? 0 : 1;
-        rec.add_kernel(mg_lp_k, mg_grid, kBlk1024, 0u, d_mg_bind, it_arg, use_sh, kScrSt);
-        rec.add_kernel(kt.mg_pot_shell_ind, grid256, kBlk256, 0u, d_mg_bind, wp);
-        if (it + 1 < key.mg_outer_launches) {
-          rec.add_kernel(kt.mg_step_iter_ind, kOne, kOne, 0u, d_mg_bind);
+      const bool emit_persist = (key.mg_use_persistent && key.mg_persist_teams > 0);
+      if (emit_persist) {
+        const KernelHandle mg_pk =
+            key.mg_use_nowf ? kt.mg_persist_1024_nowf_ind : kt.mg_persist_1024_ind;
+        const Dim3 pers_grid{static_cast<std::uint32_t>(key.mg_persist_teams), 1u, 1u};
+        rec.add_kernel(mg_pk, pers_grid, kBlk1024, 0u, d_mg_bind, kScrSt);
+      }
+      if (!emit_persist || wcycle_hybrid_mg) {
+        const KernelHandle mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
+        const Dim3 mg_grid{static_cast<std::uint32_t>(key.mg_bucket_patches), 1u, 1u};
+        for (int it = 0; rec.ok() && it < key.mg_outer_launches; ++it) {
+          const std::int32_t it_arg = (it == 0) ? 0 : -1;
+          const std::int32_t use_sh = (it == 0) ? 0 : 1;
+          const std::int32_t wp = (it == 0) ? 0 : 1;
+          rec.add_kernel(mg_lp_k, mg_grid, kBlk1024, 0u, d_mg_bind, it_arg, use_sh, kScrSt);
+          rec.add_kernel(kt.mg_pot_shell_ind, grid256, kBlk256, 0u, d_mg_bind, wp);
+          if (it + 1 < key.mg_outer_launches) {
+            rec.add_kernel(kt.mg_step_iter_ind, kOne, kOne, 0u, d_mg_bind);
+          }
         }
       }
     }
@@ -130,6 +145,9 @@ void record_hf_step_body(GraphRecorder &rec, const HfLeafKernelTable &kt,
   const std::uint64_t wh_v = wh.value;
   const std::uint64_t th_v = th.value;
   rec.add_kernel(kt.star_gate, kOne, kOne, 0u, d_live, wh_v, th_v);
+  if (!wcycle_hybrid_mg && key.use_comov) {
+    rec.add_kernel(kt.comoving_h2_hf_step, grid256, kBlk256, 0u, d_bind);
+  }
 }
 
 void record_hf_tail_body(GraphRecorder &rec, const HfLeafKernelTable &kt,
@@ -187,8 +205,8 @@ SharedHfGraph *ensure_shared_hf_graph(GpuGraphBackend *be, const HfLeafKernelTab
             be->create_conditional_handle(root, 0u, sh) &&
             be->create_conditional_handle(root, 0u, th);
 
-  const std::uint32_t g256 = hf_indirect_grid_blocks();
-  const std::uint32_t g128 = g256;
+  const std::uint32_t g256 = hf_indirect_grid_blocks_256();
+  const std::uint32_t g128 = hf_indirect_grid_blocks_128();
   constexpr Dim3 kOne{1u, 1u, 1u};
 
   if (ok) {
@@ -199,7 +217,7 @@ SharedHfGraph *ensure_shared_hf_graph(GpuGraphBackend *be, const HfLeafKernelTab
     // Sibling IF(step_handle): PDF -> MG -> Grav/SAB -> PPM -> PartAdv -> Cool -> StarFilter.
     GraphRecorder s_rec = w_rec.add_if_node(sh);
     record_hf_step_body(s_rec, kt, key, sg->d_live, sg->d_bind, sg->d_mg_bind, sg->d_ppm_bind,
-                        sg->d_cool_bind, wh, th, g256, g128);
+                        sg->d_cool_bind, wh, th, g256, g128, /*wcycle_hybrid_mg=*/false);
     if (!s_rec.ok()) {
       w_rec.fail();
     }
@@ -279,8 +297,8 @@ SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
             be->create_conditional_handle(root, 0u, tail_h) &&
             be->create_conditional_handle(root, 0u, ufg_h);
 
-  const std::uint32_t g256 = hf_indirect_grid_blocks();
-  const std::uint32_t g128 = g256;
+  const std::uint32_t g256 = hf_indirect_grid_blocks_256();
+  const std::uint32_t g128 = hf_indirect_grid_blocks_128();
   const Dim3 grid256{g256, 1u, 1u};
   const Dim3 grid128{g128, 1u, 1u};
   constexpr Dim3 kBlk256{256u, 1u, 1u};
@@ -322,7 +340,7 @@ SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
     // Sibling 3: IF(step_h) -> Full physics step body.
     GraphRecorder s_rec = w_rec.add_if_node(step_h);
     record_hf_step_body(s_rec, kt, key, wg->d_live, wg->d_bind, wg->d_mg_bind, wg->d_ppm_bind,
-                        wg->d_cool_bind, wh, tail_h, g256, g128);
+                        wg->d_cool_bind, wh, tail_h, g256, g128, /*wcycle_hybrid_mg=*/true);
     if (!s_rec.ok()) {
       w_rec.fail();
     }

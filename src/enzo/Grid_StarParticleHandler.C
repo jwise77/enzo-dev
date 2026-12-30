@@ -2821,9 +2821,21 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   const int dev = enzo::target::target_device();
   grid *fg = (Grids[0] != NULL) ? Grids[0]->GridData : NULL;
   const int lvl = (fg != NULL) ? fg->GetLevel() : -1;
+  bool all_owned_here = (NumberOfProcessors <= 1);
+  if (!all_owned_here && NumberOfGrids > 0 && NumberOfGrids <= 256 && fg != NULL &&
+      fg->ReturnProcessorNumber() == MyProcessorNumber) {
+    all_owned_here = true;
+    for (int g1 = 1; g1 < NumberOfGrids; ++g1) {
+      if (Grids[g1] == NULL || Grids[g1]->GridData == NULL ||
+          Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+        all_owned_here = false;
+        break;
+      }
+    }
+  }
   const bool can_cache =
 #if defined(ENZO_GPU_GRAPHS)
-      (NumberOfProcessors <= 1 && fg != NULL && lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
+      (all_owned_here && fg != NULL && lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
        !enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled());
 #else
       false;

@@ -62,6 +62,8 @@ constexpr KernelSpec kKernelSpecs[] = {
     {DirectKernelId::kFluxAdd, "enzo_flux_add", false},
     {DirectKernelId::kD2dCopyBatch, "enzo_d2d_copy_batch", false},
     {DirectKernelId::kPotCopyShell, "enzo_pot_copy_shell", false},
+    {DirectKernelId::kPotPackFaces, "enzo_pot_pack_faces", false},
+    {DirectKernelId::kSbcPackParentBoxes, "enzo_sbc_pack_parent_boxes", false},
     {DirectKernelId::kComovingFast, "enzo_comoving_fast", false},
     {DirectKernelId::kComovingFull, "enzo_comoving_full", false},
     {DirectKernelId::kComovingIdealDe, "enzo_comoving_ideal_de", true},

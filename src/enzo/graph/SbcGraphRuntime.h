@@ -201,6 +201,18 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
                                       std::int32_t total_tiles, bool override_do_avg,
                                       bool do_avg_override);
 
+// Direct stream-ordered launch of outbound multi-rank potential boundary face packing.
+bool try_launch_pot_pack_faces_direct(const enzo::grav::PotFacePackDesc *d_faces,
+                                      const std::int32_t *d_toffs, enzo::Real *out_buf,
+                                      std::size_t n_faces, std::int32_t total_tiles);
+
+// Direct stream-ordered async upload + pack/time-blend of outbound cross-rank parent boxes.
+bool try_launch_sbc_pack_parent_boxes_direct(void *d_stage, const void *h_stage,
+                                             std::size_t h2d_bytes,
+                                             const enzo::sbc::ParentPackDesc *d_descs,
+                                             const std::int32_t *d_toffs, enzo::Real *d_send,
+                                             std::size_t n_items, std::int32_t total_tiles);
+
 // Direct stream-ordered launch of fast-path comoving Hubble expansion (optional async H2D + sync).
 bool try_launch_comoving_fast_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                                      const enzo::pdf::ComovingFastGridDesc *d_descs,
@@ -331,14 +343,14 @@ bool try_launch_dse_source_subbricks_direct(
     std::uint8_t p1, std::uint8_t p2, int overlap_mode);
 
 // Direct stream-ordered chained RH particle-mass flagging (async memset + H2D + CIC deposit
-// + bitmask threshold + D2H of per-grid hit flags + single sync).
+// + bitmask threshold + optional D2H of per-grid hit flags & sync when do_sync == true).
 bool try_launch_rh_pmff_flag_direct(
     void *d_pmff_base, std::size_t pmff_bytes, void *d_pack, const void *h_pack,
     std::size_t pack_bytes, const Coord *px, const Coord *py, const Coord *pz, const Real *pm,
     const int *ptype, const int *pgidx, const enzo::part_dev::PmffRankGridDescPOD *d_descs,
     const enzo::part_dev::StarFilterTilePOD *d_wt, std::size_t n_wtiles, std::int32_t *d_any,
     std::int32_t *h_any_out, std::size_t n_descs, int lvl_begin, int n_lvl, int g_first,
-    int num_store_lvl_grids, int deleted_type, Real thresh4);
+    int num_store_lvl_grids, int deleted_type, Real thresh4, bool do_sync = true);
 
 // Direct stream-ordered chained FindSubgrids flagging pipeline:
 // async memset(d_act) + H2D(h2d_pack) + K1 + optional legacy 3D dilation (X->Y->Z) + K2
@@ -375,11 +387,12 @@ bool try_launch_rh_proto_box_sig_direct(void *d_in_dst, const void *h_in_src, st
                                         void *h_sigs_dst, std::size_t sig_bytes);
 
 // Direct stream-ordered warp-aggregated particle classification (async H2D + launch
-// + optional async D2H of compact tallies + single sync).
+// + optional async D2H of compact tallies + optional sync).
 bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src,
                                       std::size_t stage_bytes,
                                       const enzo::rebin_dev::RebinClassifyArgs &args,
-                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes);
+                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes,
+                                      bool do_sync = true);
 
 // Direct stream-ordered zero-permute in-place collapse (async H2D + launch + optional D2H + sync).
 bool try_launch_rebin_inplace_collapse_direct(void *d_stage_dst, const void *h_stage_src,
@@ -389,12 +402,12 @@ bool try_launch_rebin_inplace_collapse_direct(void *d_stage_dst, const void *h_s
                                               std::size_t dl_bytes);
 
 // Direct stream-ordered particle rebinning warp-histogram + column scan (optional async H2D
-// + 1-block fused or 2-kernel launch + async D2H of gcnts [+ brem] + single sync).
+// + 1-block fused or 2-kernel launch + async D2H of gcnts [+ brem] + optional sync).
 bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_src,
                                        std::size_t gprocs_bytes, int beff, int n_in, int clen,
                                        int G, int check_remote, int my_proc, const int *d_dst,
                                        const int *d_gprocs, int *d_bhist, int *d_gcnts, int *d_brem,
-                                       int *h_gcnts_out, int *h_brem_out);
+                                       int *h_gcnts_out, int *h_brem_out, bool do_sync = true);
 
 // Direct stream-ordered Stage-A scatter + 2-tier Morton radix sort (async H2D of cstage
 // + Stage-A + optional medium/big radix sort; leave `do_sync=false` to chain directly into

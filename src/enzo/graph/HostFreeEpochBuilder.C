@@ -380,6 +380,15 @@ bool prepare_hf_ppm_and_subfluxes(FullPhysicsLevelEpoch &ep, bool is_leaf, bool 
   ep.bound_parent_old.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_acc_new.resize(static_cast<std::size_t>(ng), nullptr);
   ep.bound_parent_acc_old.resize(static_cast<std::size_t>(ng), nullptr);
+  ep.bound_pstore_rel.clear();
+  if (SelfGravity && sc.part_lvl_cnt > 0 && sc.part_num_lvl_grids > 0) {
+    ep.bound_pstore_rel.resize(static_cast<std::size_t>(ng), -1);
+    for (int li = 0; li < ng; ++li) {
+      const int g1 = hydro_order[static_cast<std::size_t>(li)];
+      ep.bound_pstore_rel[static_cast<std::size_t>(li)] =
+          Grids[g1]->GridData->GetParticleStoreLocalGridIdx() - sc.part_g_first;
+    }
+  }
 
   std::vector<enzo::ppm::PpmSubgridFaceDesc> wc_rebuilt_sf[3];
   for (int li = 0; li < ng; ++li) {
@@ -821,7 +830,7 @@ void reserve_hf_epoch_slices(enzo::staging::StagingPack &pk, const HfSnapshotBun
     sl.loga = pk.reserve<Coord>(static_cast<std::size_t>(CosmologyTableNumberOfBins));
     sl.logt = pk.reserve<Coord>(static_cast<std::size_t>(CosmologyTableNumberOfBins));
   }
-  if (SelfGravity && snaps.mg.valid && !sc.h_mg_rhs_base.empty()) {
+  if (SelfGravity && snaps.mg.valid && !snaps.mg.is_persistent && !sc.h_mg_rhs_base.empty()) {
     sl.mg_rhs_base = pk.reserve(sc.h_mg_rhs_base);
   }
   if (!sc.h_acc_gather.empty()) {
@@ -1017,8 +1026,18 @@ void bind_hf_pdf_and_mg(enzo::staging::StagingPack &pk, const HfSnapshotBundle &
     h_mb.num_light_shell = mg.num_light_shell;
     h_mb.num_shell_tiles = mg.has_pot_shell ? mg.num_shell_tiles : 0;
     h_mb.skip_final_shell_copy = mg.skip_final_shell_copy ? 1 : 0;
+    h_mb.use_persistent = mg.is_persistent ? 1 : 0;
+    h_mb.n_persist = mg.is_persistent ? mg.n_persist : 0;
+    h_mb.persist_outer_launches = mg.is_persistent ? mg.outer_launches : 1;
+    h_mb.persist_skip_last_shell = (mg.is_persistent && mg.skip_final_shell_copy) ? 1 : 0;
+    h_mb.rhs_scale_mult = Real(1.0);
     h_live.d_mg_ctrl = mg.d_ctrl;
-    if (!sc.sl.mg_rhs_base.empty() && mg.d_rhs_c != nullptr) {
+    if (mg.is_persistent) {
+      if (!sc.h_mg_rhs_base.empty() && mg.rhs_base_c0 != Real(0.0)) {
+        h_live.mg_persist_rhs_raw_c0 = sc.h_mg_rhs_base[0];
+        h_live.mg_persist_rhs_base_c0 = mg.rhs_base_c0;
+      }
+    } else if (!sc.sl.mg_rhs_base.empty() && mg.d_rhs_c != nullptr) {
       pk.copy_in(sc.sl.mg_rhs_base, sc.h_mg_rhs_base);
       h_live.d_mg_rhs_c = mg.d_rhs_c;
       h_live.d_mg_rhs_c_base = pk.device_ptr(sc.sl.mg_rhs_base);
@@ -1063,11 +1082,12 @@ void bind_hf_pdf_and_mg(enzo::staging::StagingPack &pk, const HfSnapshotBundle &
   }
 }
 
-void bind_hf_ppm_stage(enzo::staging::StagingPack &pk, bool is_leaf, const HfSnapshotBundle &snaps,
-                       const EpochBuildScratch &sc, HfLeafLiveState &h_live,
-                       enzo::ppm::PpmGraphLiveBind &out_perm0) {
+void bind_hf_ppm_stage(enzo::staging::StagingPack &pk, FullPhysicsLevelEpoch &ep, bool is_leaf,
+                       const HfSnapshotBundle &snaps, const EpochBuildScratch &sc,
+                       HfLeafLiveState &h_live, enzo::ppm::PpmGraphLiveBind &out_perm0) {
   const auto &ppm = snaps.ppm;
   for (int d = 0; d < 3; ++d) {
+    ep.sl_sf[d] = sc.sl.sf[d];
     if (!sc.sl.sf[d].empty()) {
       pk.copy_in(sc.sl.sf[d], sc.h_sf[d]);
     }
@@ -1288,7 +1308,8 @@ void bind_hf_ufg_and_sbc_stage(enzo::staging::StagingPack &pk, FullPhysicsLevelE
 bool collect_hf_level_snapshots(int level, int ng, HierarchyEntry *Grids[], grid *fg,
                                 grid *fg_hydro, bool is_leaf, bool need_ufg, grid *first_child,
                                 HfSnapshotBundle &out, int *fail_rej_slot,
-                                std::uint32_t *pdf_rej_mask) {
+                                std::uint32_t *pdf_rej_mask, SiblingGridList SiblingList[],
+                                TopGridData *MetaData) {
   auto fail = [&](int slot) noexcept -> bool {
     if (fail_rej_slot != nullptr) {
       *fail_rej_slot = slot;
@@ -1313,10 +1334,13 @@ bool collect_hf_level_snapshots(int level, int ng, HierarchyEntry *Grids[], grid
     if (!get_cached_dep_part_level(level, ng, fg, out.dep, Grids)) {
       return fail(5);
     }
-    if (!get_cached_pdf_levels(level, ng, fg, out.pdf, pdf_rej_mask)) {
+    if (!get_cached_pdf_levels(level, ng, fg, out.pdf, pdf_rej_mask, Grids, SiblingList,
+                               MetaData)) {
       return fail(6);
     }
-    if (!get_cached_mg_level(level, ng, GetLevelSiblingEpoch(level), out.mg) ||
+    const std::uint64_t mg_ep = GetLevelSiblingEpoch(level);
+    if ((!get_cached_mg_level(level, ng, mg_ep, out.mg) &&
+         !get_cached_persistent_mg_level(level, ng, mg_ep, out.mg)) ||
         out.mg.num_light != out.mg.num_patches) {
       return fail(7);
     }
@@ -1346,10 +1370,20 @@ bool collect_hf_level_snapshots(int level, int ng, HierarchyEntry *Grids[], grid
 bool leaf_epoch_pointers_match(const FullPhysicsLevelEpoch &ep, bool is_leaf, bool wcycle_mode,
                                HierarchyEntry *Grids[], const std::vector<int> &hydro_order, int ng,
                                int level, const HfSnapshotBundle &snaps,
-                               const std::vector<Real *> &flat_sf_slabs) noexcept {
+                               const std::vector<Real *> &flat_sf_slabs,
+                               bool *only_subflux_changed_out, int *fail_rsn_out) noexcept {
+  auto fail_r = [&](int r) noexcept -> bool {
+    if (fail_rsn_out != nullptr) {
+      *fail_rsn_out = r;
+    }
+    return false;
+  };
+  if (only_subflux_changed_out != nullptr) {
+    *only_subflux_changed_out = false;
+  }
   if (!ep.valid || ep.is_leaf != is_leaf || ep.wcycle_mode != wcycle_mode || ep.level != level ||
       ep.ng != ng) {
-    return false;
+    return fail_r(0);
   }
   const std::uint64_t lg = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t pg = enzo::device_pool::level_epoch_cache_generation(level - 1);
@@ -1357,14 +1391,14 @@ bool leaf_epoch_pointers_match(const FullPhysicsLevelEpoch &ep, bool is_leaf, bo
   const std::uint64_t cse =
       (!is_leaf && level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
   auto &pstore = enzo::particles::RankParticleStore::instance();
-  const std::uint64_t ph = GetHierarchySiblingEpoch();
-  const std::uint64_t pl = pstore.is_initialized() ? pstore.grid_layout_epoch() : 0u;
   const enzo::ufg::FluxCorrectMeta *u_meta = snaps.has_ufg ? snaps.ufg_flux.d_meta : nullptr;
   const enzo::ufg::ProjPairDesc *u_proj = snaps.has_ufg ? snaps.ufg_proj.d_pairs : nullptr;
   if (ep.lvl_gen != lg || ep.par_gen != pg || ep.sib_ep != se || ep.child_sib_ep != cse ||
-      ep.part_hier_ep != ph || ep.part_layout_ep != pl || ep.first_grid != Grids[0]->GridData ||
-      ep.first_grid_id != Grids[0]->GridData->GetGridInstanceID() ||
-      ep.cfl_d_descs != snaps.cfl.d_descs || ep.dep_d_sd != snaps.dep.d_sd ||
+      ep.first_grid != Grids[0]->GridData ||
+      ep.first_grid_id != Grids[0]->GridData->GetGridInstanceID()) {
+    return fail_r(1);
+  }
+  if (ep.cfl_d_descs != snaps.cfl.d_descs || ep.dep_d_sd != snaps.dep.d_sd ||
       ep.dep_p_begin != snaps.dep.p_begin || ep.dep_n_particles != snaps.dep.n_dep_particles ||
       ep.pdf_d_pgm1 != snaps.pdf.d_pgm1_descs || ep.pdf_d_bd != snaps.pdf.d_bd ||
       ep.pdf_d_ov != snaps.pdf.d_ov || ep.pdf_d_comf != snaps.pdf.d_comf_boxes ||
@@ -1373,18 +1407,60 @@ bool leaf_epoch_pointers_match(const FullPhysicsLevelEpoch &ep, bool is_leaf, bo
       ep.sab_d_subs != snaps.sab_par.d_subs || ep.sbc_sib_d_blocks != snaps.sbc_sib.d_blocks ||
       ep.sab_sib_d_blocks != snaps.sab_sib.d_blocks || ep.sf_d_tiles != snaps.star_filt.d_tiles ||
       ep.ufg_d_meta != u_meta || ep.ufg_proj_d_pairs != u_proj) {
-    return false;
+    return fail_r(2);
+  }
+  // Verify exact live RankParticleStore slice & device pointers for `level` instead of
+  // invalidating on global GetHierarchySiblingEpoch()/grid_layout_epoch() bumps from finer levels.
+  if (pstore.is_initialized()) {
+    const auto hv = pstore.host_view();
+    const int pbeg = hv.level_offsets[level];
+    const int pcnt = hv.level_offsets[level + 1] - pbeg;
+    const int pgf = pstore.level_first_grid(level);
+    const int png = std::max(0, pstore.level_first_grid(level + 1) - pgf);
+    if (ep.h_bind_template.part_lvl_beg != static_cast<std::int32_t>(pbeg) ||
+        ep.h_bind_template.part_lvl_cnt != static_cast<std::int32_t>(pcnt) ||
+        ep.h_bind_template.part_g_first != static_cast<std::int32_t>(pgf) ||
+        ep.h_bind_template.part_num_lvl_grids != static_cast<std::int32_t>(png)) {
+      return fail_r(3);
+    }
+    const bool need_dep_p = (snaps.dep.valid && snaps.dep.n_dep_particles > 0);
+    if (pcnt > 0 || need_dep_p) {
+      const auto pv = pstore.device_view();
+      if (ep.h_bind_template.p_pos[0] != pv.pos[0] || ep.h_bind_template.p_pos[1] != pv.pos[1] ||
+          ep.h_bind_template.p_pos[2] != pv.pos[2] || ep.h_bind_template.p_vel[0] != pv.vel[0] ||
+          ep.h_bind_template.p_vel[1] != pv.vel[1] || ep.h_bind_template.p_vel[2] != pv.vel[2] ||
+          ep.h_bind_template.p_mass != pv.mass || ep.h_bind_template.p_type != pv.type ||
+          ep.h_bind_template.p_gidx != pv.local_grid_idx) {
+        return fail_r(3);
+      }
+      if (pcnt > 0 && SelfGravity &&
+          (ep.h_bind_template.p_acc[0] != pv.acc[0] || ep.h_bind_template.p_acc[1] != pv.acc[1] ||
+           ep.h_bind_template.p_acc[2] != pv.acc[2])) {
+        return fail_r(3);
+      }
+    }
+    if (pcnt > 0 && SelfGravity && static_cast<int>(ep.bound_pstore_rel.size()) != ng) {
+      return fail_r(3);
+    }
+  } else if (ep.h_bind_template.part_lvl_cnt != 0) {
+    return fail_r(3);
   }
   if (static_cast<int>(ep.bound_baryon_slabs.size()) != ng) {
-    return false;
+    return fail_r(5);
   }
+  bool subflux_changed = false;
   if (!is_leaf && !wcycle_mode) {
     if (ep.bound_subflux_slabs.size() != flat_sf_slabs.size()) {
-      return false;
+      return fail_r(4);
     }
     for (std::size_t i = 0; i < flat_sf_slabs.size(); ++i) {
       if (ep.bound_subflux_slabs[i] != flat_sf_slabs[i]) {
-        return false;
+        if (only_subflux_changed_out == nullptr || snaps.ppm.subfaces_stale ||
+            !ep.pack.has_value()) {
+          return fail_r(4);
+        }
+        subflux_changed = true;
+        break;
       }
     }
   }
@@ -1393,41 +1469,49 @@ bool leaf_epoch_pointers_match(const FullPhysicsLevelEpoch &ep, bool is_leaf, bo
     grid *g = Grids[g1]->GridData;
     grid *par = (Grids[g1]->ParentGrid != nullptr) ? Grids[g1]->ParentGrid->GridData : nullptr;
     if (g == nullptr || par == nullptr) {
-      return false;
+      return fail_r(5);
     }
     if (g->GetDeviceBaryonSlab() != ep.bound_baryon_slabs[static_cast<std::size_t>(li)]) {
-      return false;
+      return fail_r(5);
     }
     if (!is_leaf) {
       if (g->GetDeviceOldBaryonSlab() != ep.bound_old_baryon_slabs[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
       if (SelfGravity &&
           g->GetDeviceOldAccelSlab() != ep.bound_old_accel_slabs[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
       if (wcycle_mode && SelfGravity &&
           g->GetDevicePotentialField() != ep.bound_pot_slabs[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
     }
     if (is_leaf || wcycle_mode) {
       const fluxes *bf = g->ReturnBoundaryFluxesPtr();
       const Real *bf_d = (bf != nullptr) ? bf->FluxDeviceSlab : nullptr;
       if (bf_d != ep.bound_flux_dsts[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
     }
     if (par->GetDeviceBaryonSlab() != ep.bound_parent_new[static_cast<std::size_t>(li)] ||
         par->GetDeviceOldBaryonSlab() != ep.bound_parent_old[static_cast<std::size_t>(li)]) {
-      return false;
+      return fail_r(5);
     }
     if (SelfGravity &&
         (par->GetDeviceAccelSlab() != ep.bound_parent_acc_new[static_cast<std::size_t>(li)] ||
          (ep.bound_parent_acc_old[static_cast<std::size_t>(li)] != nullptr &&
           par->GetDeviceOldAccelSlab() != ep.bound_parent_acc_old[static_cast<std::size_t>(li)]))) {
-      return false;
+      return fail_r(5);
     }
+    if (!ep.bound_pstore_rel.empty() &&
+        (g->GetParticleStoreLocalGridIdx() - ep.h_bind_template.part_g_first) !=
+            ep.bound_pstore_rel[static_cast<std::size_t>(li)]) {
+      return fail_r(3);
+    }
+  }
+  if (subflux_changed && only_subflux_changed_out != nullptr) {
+    *only_subflux_changed_out = true;
   }
   return true;
 }
@@ -1481,7 +1565,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &e
 
   bind_hf_cfl_and_particles(pk, fg, snaps, sc, h_live, h_bind);
   bind_hf_pdf_and_mg(pk, snaps, sc, h_live, h_bind, h_mb);
-  bind_hf_ppm_stage(pk, is_leaf, snaps, sc, h_live, h_perm0);
+  bind_hf_ppm_stage(pk, ep, is_leaf, snaps, sc, h_live, h_perm0);
   bind_hf_cooling_stage(pk, ep, sc, h_live, h_cb);
   bind_hf_star_and_comoving_stage(pk, ep, snaps, sc, h_live, h_bind);
   bind_hf_ufg_and_sbc_stage(pk, ep, is_leaf, wcycle_mode, snaps, sc, h_live, h_bind);
@@ -1494,8 +1578,10 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &e
   gkey.cool_rslot = sc.cool_rslot;
   gkey.riemann_solver = snaps.ppm.riemann_solver;
   gkey.mg_outer_launches = (SelfGravity && snaps.mg.valid) ? snaps.mg.outer_launches : 0;
+  gkey.mg_use_persistent = (SelfGravity && snaps.mg.valid && snaps.mg.is_persistent);
+  gkey.mg_persist_teams = gkey.mg_use_persistent ? snaps.mg.n_persist : 0;
   int mg_bkt = 32;
-  if (SelfGravity && snaps.mg.valid) {
+  if (SelfGravity && snaps.mg.valid && !snaps.mg.is_persistent) {
     while (mg_bkt < snaps.mg.num_light && mg_bkt < 1024) {
       mg_bkt <<= 1;
     }
@@ -1504,7 +1590,11 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &e
     }
   }
   gkey.mg_bucket_patches = mg_bkt;
-  gkey.mg_use_nowf = (!SelfGravity || !snaps.mg.valid || snaps.mg.max_patch_size < 131072);
+  gkey.mg_use_nowf =
+      (!SelfGravity || !snaps.mg.valid)
+          ? true
+          : (snaps.mg.is_persistent ? !snaps.mg.allow_wavefront
+                                    : (snaps.mg.max_patch_size < 131072));
   gkey.self_grav = (SelfGravity != 0 && snaps.mg.valid);
   gkey.use_cool = sc.use_cool;
   gkey.use_star_filt = (StarParticleCreation != 0);

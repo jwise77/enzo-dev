@@ -349,9 +349,18 @@ struct MgKernelTable {
   KernelHandle schwarz_ctrl_cond_ind{};
   KernelHandle persistent_schwarz_1024{};
   KernelHandle persistent_schwarz_1024_nowf{};
+  KernelHandle heavy_rhs_scale{};
+  KernelHandle heavy_fine_relax{};
+  KernelHandle heavy_fine_defect{};
+  KernelHandle heavy_fine_restrict{};
+  KernelHandle heavy_fine_prolong_add{};
+  KernelHandle heavy_coarse_vcycle{};
+  KernelHandle heavy_norm_part{};
+  KernelHandle heavy_norm_finalize{};
+  KernelHandle heavy_pot_shell_track{};
   bool loaded = false;
 
-  std::array<KernelBinding, 10> bindings() noexcept {
+  std::array<KernelBinding, 19> bindings() noexcept {
     return {{
         {"enzo_mg_light_patches", &light_patches, false, false},
         {"enzo_mg_pot_shell_copy", &pot_shell_copy, false, false},
@@ -363,6 +372,15 @@ struct MgKernelTable {
         {"enzo_mg_schwarz_ctrl_cond_ind", &schwarz_ctrl_cond_ind, true, true},
         {"enzo_mg_persistent_schwarz_1024", &persistent_schwarz_1024, true, false},
         {"enzo_mg_persistent_schwarz_1024_nowf", &persistent_schwarz_1024_nowf, true, false},
+        {"enzo_mg_heavy_rhs_scale", &heavy_rhs_scale, true, false},
+        {"enzo_mg_heavy_fine_relax", &heavy_fine_relax, true, false},
+        {"enzo_mg_heavy_fine_defect", &heavy_fine_defect, true, false},
+        {"enzo_mg_heavy_fine_restrict", &heavy_fine_restrict, true, false},
+        {"enzo_mg_heavy_fine_prolong_add", &heavy_fine_prolong_add, true, false},
+        {"enzo_mg_heavy_coarse_vcycle", &heavy_coarse_vcycle, true, false},
+        {"enzo_mg_heavy_norm_part", &heavy_norm_part, true, false},
+        {"enzo_mg_heavy_norm_finalize", &heavy_norm_finalize, true, false},
+        {"enzo_mg_heavy_pot_shell_track", &heavy_pot_shell_track, true, false},
     }};
   }
 
@@ -398,6 +416,12 @@ struct MgKernelTable {
     }
     loaded = true;
     return true;
+  }
+
+  bool supports_hybrid_heavy() const noexcept {
+    return light_patches && heavy_rhs_scale && heavy_fine_relax && heavy_fine_defect &&
+           heavy_fine_restrict && heavy_fine_prolong_add && heavy_coarse_vcycle &&
+           heavy_norm_part && heavy_norm_finalize && heavy_pot_shell_track;
   }
 
   bool supports_bucket_while() const noexcept {
@@ -463,16 +487,28 @@ struct SharedMgWhileGraph {
   GraphExecHandle exec{};
 };
 
+struct SharedMgSingleGraph {
+  std::uint32_t g_light = 0;
+  std::uint32_t g_shell = 0;
+  int tpb = 1024;
+  bool allow_wf = true;
+  bool run_shell = false;
+  GraphExecHandle exec{};
+};
+
 struct MgCacheState {
   MgKernelTable kernels;
   std::vector<std::unique_ptr<MgGraphCacheEntry>> entries;
   std::optional<enzo::staging::StagingPack> live_bind_pack;
   enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_live_bind{};
   std::vector<SharedMgWhileGraph> shared_while_graphs;
+  std::vector<SharedMgSingleGraph> shared_single_graphs;
   const MgGraphCacheEntry *last_bound_entry = nullptr;
   std::uint64_t live_bind_busy_epoch = 0;
   std::uint64_t lru_tick = 0;
   enzo::device_pool::MappedDeviceErrorFlag unconv_flag{};
+  enzo::device_pool::MappedDeviceErrorFlag heavy_any_flag{};
+  enzo::device_pool::MappedDeviceErrorFlag heavy_shell_flag{};
   Real *shared_slab = nullptr;
   std::size_t shared_slab_cap = 0;
 
@@ -488,8 +524,15 @@ struct MgCacheState {
           sg.exec = GraphExecHandle{};
         }
       }
+      for (auto &sg : shared_single_graphs) {
+        if (sg.exec) {
+          be->destroy_exec(sg.exec);
+          sg.exec = GraphExecHandle{};
+        }
+      }
     }
     shared_while_graphs.clear();
+    shared_single_graphs.clear();
     live_bind_pack.reset();
     last_bound_entry = nullptr;
   }
@@ -514,6 +557,8 @@ struct MgCacheState {
     release_shared_while_graphs();
     release_shared_slab();
     unconv_flag.release();
+    heavy_any_flag.release();
+    heavy_shell_flag.release();
     kernels.release();
   }
 };
@@ -1032,6 +1077,84 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   return exec;
 }
 
+GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCacheState &st,
+                                                    int num_light, int num_shell_tiles,
+                                                    bool run_shell, int max_patch_size) {
+  if (!st.live_bind_pack.has_value()) {
+    st.live_bind_pack.emplace();
+    st.sl_live_bind = st.live_bind_pack->reserve<enzo::grav::MgGraphLiveBind>(1);
+    st.live_bind_pack->allocate();
+  }
+  const std::uint32_t g_light = mg_bucket_blocks_exact(num_light, 8u);
+  const std::uint32_t g_shell = run_shell ? mg_bucket_blocks_exact(num_shell_tiles, 32u) : 0u;
+  const bool allow_wf = (max_patch_size >= 131072);
+  const int tpb = kGraphMgTpb;
+  KernelHandle k_lp =
+      (!allow_wf && st.kernels.light_patches_ind_1024_nowf) ? st.kernels.light_patches_ind_1024_nowf
+                                                            : st.kernels.light_patches_ind;
+
+  for (const auto &sg : st.shared_single_graphs) {
+    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.tpb == tpb &&
+        sg.allow_wf == allow_wf && sg.run_shell == run_shell && sg.exec) {
+      return sg.exec;
+    }
+  }
+
+  const auto *d_bind = st.live_bind_pack->device_ptr(st.sl_live_bind);
+  GraphHandle graph{};
+  if (!be->create_graph(graph)) {
+    return GraphExecHandle{};
+  }
+  NodeHandle prev{};
+  bool ok = true;
+  const std::int32_t scr_stride = kGraphMgTpb;
+
+  {
+    const KernelArg zargs[] = {KernelArg::from(d_bind)};
+    NodeHandle n_zero{};
+    ok &= be->add_kernel_node(graph, st.kernels.zero_flags_ind, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
+                              zargs, 1, nullptr, 0, n_zero);
+    prev = n_zero;
+  }
+  if (ok) {
+    const std::int32_t it0 = 0;
+    const std::int32_t use_sh0 = 0;
+    const KernelArg args_lp0[] = {
+        KernelArg::from(d_bind),
+        KernelArg::from(it0),
+        KernelArg::from(use_sh0),
+        KernelArg::from(scr_stride),
+    };
+    NodeHandle n_lp0{};
+    ok &= be->add_kernel_node(graph, k_lp, Dim3{g_light, 1, 1},
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4,
+                              &prev, 1, n_lp0);
+    prev = n_lp0;
+  }
+  if (ok && run_shell) {
+    const std::int32_t wp0 = 0;
+    const KernelArg args_sh0[] = {KernelArg::from(d_bind), KernelArg::from(wp0)};
+    NodeHandle n_sh0{};
+    ok &= be->add_kernel_node(graph, st.kernels.pot_shell_copy_ind, Dim3{g_shell, 1, 1},
+                              Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0, args_sh0,
+                              2, &prev, 1, n_sh0);
+    prev = n_sh0;
+  }
+
+  GraphExecHandle exec{};
+  if (ok) {
+    ok = be->instantiate(graph, exec);
+  }
+  be->destroy_graph(graph);
+  if (!ok || !exec) {
+    return GraphExecHandle{};
+  }
+  st.shared_single_graphs.push_back(
+      SharedMgSingleGraph{g_light, g_shell, tpb, allow_wf, run_shell, exec});
+  ++mg_cache_stats().graph_builds;
+  return exec;
+}
+
 bool execute_mg_direct(GpuGraphBackend *be, const MgKernelTable &kt, const MgGraphCacheEntry &e) {
   auto *d_flags = reinterpret_cast<int *>(reinterpret_cast<std::uint8_t *>(e.d_ctrl) +
                                           offsetof(enzo::grav::MGPersistentCtrl, unconverged));
@@ -1219,6 +1342,8 @@ void invalidate_mg_graph_cache() noexcept {
   st.release_shared_while_graphs();
   st.release_shared_slab();
   st.unconv_flag.release();
+  st.heavy_any_flag.release();
+  st.heavy_shell_flag.release();
   st.kernels.release();
 #endif
 }
@@ -1423,6 +1548,13 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
   const bool can_use_shared_while =
       (entry->outer_launches > 1 && entry->has_pot_shell && entry->num_light_shell > 0 &&
        be->supports_conditional_nodes() && st.kernels.supports_bucket_while());
+  const bool single_run_shell =
+      (entry->has_pot_shell && !entry->skip_final_shell_copy && entry->num_shell_tiles > 0);
+  const bool can_use_shared_single =
+      (!can_use_shared_while && entry->outer_launches == 1 && entry->num_light > 0 &&
+       static_cast<bool>(st.kernels.zero_flags_ind) &&
+       static_cast<bool>(st.kernels.light_patches_ind) &&
+       (!single_run_shell || static_cast<bool>(st.kernels.pot_shell_copy_ind)));
 
   const bool defer_sync =
       (out_norms == nullptr && out_means == nullptr && use_zc_unconv && async_pipeline_enabled());
@@ -1435,9 +1567,13 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     }
   }
 
-  if (can_use_shared_while) {
-    GraphExecHandle shared_exec = get_or_build_shared_mg_while_graph(
-        be, st, entry->num_light, entry->num_shell_tiles, entry->max_patch_size);
+  if (can_use_shared_while || can_use_shared_single) {
+    GraphExecHandle shared_exec =
+        can_use_shared_while
+            ? get_or_build_shared_mg_while_graph(be, st, entry->num_light, entry->num_shell_tiles,
+                                                 entry->max_patch_size)
+            : get_or_build_shared_mg_single_graph(be, st, entry->num_light, entry->num_shell_tiles,
+                                                  single_run_shell, entry->max_patch_size);
     if (!shared_exec) {
       return false;
     }
@@ -1566,6 +1702,309 @@ bool try_launch_mg_persistent_schwarz_direct(
     return false;
   }
   ++mg_cache_stats().direct_launches;
+  return true;
+#endif
+}
+
+bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int &out_unconverged,
+                                       bool *out_cb_failed) {
+  out_unconverged = 0;
+  if (out_cb_failed != nullptr) {
+    *out_cb_failed = false;
+  }
+#if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
+  (void)desc;
+  return false;
+#else
+  if (!graphs_enabled() || desc.d_ctrl == nullptr || desc.d_descs == nullptr ||
+      (desc.num_heavy <= 0 && desc.num_light <= 0) ||
+      (desc.num_heavy > 0 && (desc.d_active == nullptr || desc.d_heavy_patches == nullptr)) ||
+      desc.outer_launches <= 0 || desc.max_iter <= 0) {
+    return false;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available()) {
+    return false;
+  }
+  // Light-only multi-rank path relies on CUDA __shared__ reduction in `enzo_mg_light_patches`.
+  if (desc.between_iters_cb != nullptr && desc.num_light > 0 && !be->supports_conditional_nodes()) {
+    return false;
+  }
+  MgKernelTable kt{};
+  int *d_zc_any = nullptr;
+  int *d_zc_shell = nullptr;
+  enzo::device_pool::MappedDeviceErrorFlag *p_any_flag = nullptr;
+  enzo::device_pool::MappedDeviceErrorFlag *p_shell_flag = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mg_cache_mutex());
+    auto &st = mg_cache_state();
+    if (!st.registered_invalidator) {
+      st.registered_invalidator = true;
+      register_cache_invalidator(&invalidate_mg_graph_cache);
+      register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
+      enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
+      enzo_omp::register_profile_reporter(&print_mg_graph_profile);
+    }
+    if (!st.kernels.ensure_loaded(be) ||
+        (desc.num_heavy > 0 && !st.kernels.supports_hybrid_heavy()) ||
+        (desc.num_light > 0 && !st.kernels.light_patches)) {
+      return false;
+    }
+    kt = st.kernels;
+    if (desc.num_heavy > 0 || desc.track_shell_active) {
+      const int cur_dev = enzo::target::target_device();
+      st.heavy_any_flag.ensure(cur_dev);
+      st.heavy_shell_flag.ensure(cur_dev);
+      if (!st.heavy_any_flag.is_zero_copy() || !st.heavy_shell_flag.is_zero_copy()) {
+        return false;
+      }
+      d_zc_any = reinterpret_cast<int *>(st.heavy_any_flag.device_ptr());
+      d_zc_shell = reinterpret_cast<int *>(st.heavy_shell_flag.device_ptr());
+      p_any_flag = &st.heavy_any_flag;
+      p_shell_flag = &st.heavy_shell_flag;
+    }
+  }
+
+  // Step 1: Upload metadata pack asynchronously on the active CUDA stream (0 cross-stream sync!).
+  if (desc.d_meta_dst != nullptr && desc.h_meta_src != nullptr && desc.meta_bytes > 0) {
+    if (!be->memcpy_h2d_async(desc.d_meta_dst, desc.h_meta_src, desc.meta_bytes)) {
+      return false;
+    }
+  }
+
+  const Real coef3 = Real(1.0) / Real(6.0);
+
+  // Step 2: Fused heavy RHS scaling.
+  if (desc.d_rhs_scales != nullptr && desc.d_heavy_rhs_tiles != nullptr &&
+      desc.num_heavy_rhs_tiles > 0) {
+    const std::int32_t nt_rhs = static_cast<std::int32_t>(desc.num_heavy_rhs_tiles);
+    const KernelArg args[] = {KernelArg::from(desc.d_rhs_scales),
+                              KernelArg::from(desc.d_heavy_rhs_tiles), KernelArg::from(nt_rhs)};
+    if (!be->launch_kernel(kt.heavy_rhs_scale, Dim3{static_cast<std::uint32_t>(nt_rhs), 1u, 1u},
+                           Dim3{256u, 1u, 1u}, 0u, args, 3u)) {
+      return false;
+    }
+  }
+
+  auto launch_relax = [&](int dep) -> bool {
+    if (desc.d_relax_tiles == nullptr || desc.n_relax_tiles == nullptr) {
+      return true;
+    }
+    const int ntiles = desc.n_relax_tiles[dep];
+    const enzo::grav::MGWorkTile *d_t = desc.d_relax_tiles[dep];
+    if (ntiles <= 0 || d_t == nullptr) {
+      return true;
+    }
+    const std::int32_t nt32 = static_cast<std::int32_t>(ntiles);
+    const std::int32_t dep32 = static_cast<std::int32_t>(dep);
+    for (std::int32_t ipass = 0; ipass < 2; ++ipass) {
+      const KernelArg args[] = {
+          KernelArg::from(desc.d_descs), KernelArg::from(desc.d_active), KernelArg::from(d_t),
+          KernelArg::from(nt32),         KernelArg::from(dep32),         KernelArg::from(ipass),
+          KernelArg::from(coef3),
+      };
+      if (!be->launch_kernel(kt.heavy_fine_relax, Dim3{static_cast<std::uint32_t>(nt32), 1u, 1u},
+                             Dim3{256u, 1u, 1u}, 0u, args, 7u)) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  auto launch_cell_op = [&](const KernelHandle &k, const enzo::grav::MGWorkTile *const *tarr,
+                            const int *narr, int dep) -> bool {
+    if (tarr == nullptr || narr == nullptr) {
+      return true;
+    }
+    const int ntiles = narr[dep];
+    const enzo::grav::MGWorkTile *d_t = tarr[dep];
+    if (ntiles <= 0 || d_t == nullptr) {
+      return true;
+    }
+    const std::int32_t nt32 = static_cast<std::int32_t>(ntiles);
+    const std::int32_t dep32 = static_cast<std::int32_t>(dep);
+    const KernelArg args[] = {
+        KernelArg::from(desc.d_descs), KernelArg::from(desc.d_active), KernelArg::from(d_t),
+        KernelArg::from(nt32),         KernelArg::from(dep32),
+    };
+    return be->launch_kernel(k, Dim3{static_cast<std::uint32_t>(nt32), 1u, 1u}, Dim3{256u, 1u, 1u},
+                             0u, args, 5u);
+  };
+
+  auto eval_heavy_norm = [&](bool &any_act_out) -> bool {
+    const std::int32_t nh32 = static_cast<std::int32_t>(desc.num_heavy);
+    const std::int32_t tpp32 = static_cast<std::int32_t>(desc.norm_tpp);
+    const std::uint32_t nteams = static_cast<std::uint32_t>(nh32 * tpp32);
+    const KernelArg ap[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(desc.d_active),
+                            KernelArg::from(nh32), KernelArg::from(tpp32)};
+    if (!be->launch_kernel(kt.heavy_norm_part, Dim3{nteams, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, ap,
+                           4u)) {
+      return false;
+    }
+    const KernelArg af[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(desc.d_active),
+                            KernelArg::from(nh32), KernelArg::from(tpp32),
+                            KernelArg::from(d_zc_any)};
+    if (!be->launch_kernel(kt.heavy_norm_finalize, Dim3{1u, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, af,
+                           5u)) {
+      return false;
+    }
+    if (!be->sync()) {
+      return false;
+    }
+    any_act_out = (p_any_flag->read_and_clear() != 0);
+    return true;
+  };
+
+  // Step 3: Outer Schwarz loop on CudaGraphBackend::stream_.
+  bool run_heavy_this_iter = (desc.num_heavy > 0);
+  int diag_outer_ran = 0;
+  int diag_vcycles = 0;
+  int diag_repeats = 0;
+  const std::int32_t nh32 = static_cast<std::int32_t>(desc.num_heavy);
+  const std::int32_t scr_st = static_cast<std::int32_t>(desc.light_tpb);
+  const std::int32_t cb_flag_bit = (desc.between_iters_cb != nullptr) ? 2 : 0;
+  for (int outer_it = 0; outer_it < desc.outer_launches; ++outer_it) {
+    ++diag_outer_ran;
+    // 3a. Light patches (1 block of 1024 threads per active light patch, __shared__ reduction).
+    const int active_light = (outer_it == 0) ? desc.num_light : desc.num_light_shell;
+    if (active_light > 0) {
+      const std::int32_t oit32 = static_cast<std::int32_t>(outer_it);
+      const std::int32_t nl32 = static_cast<std::int32_t>(active_light);
+      const std::int32_t use_sh = ((outer_it > 0) ? 1 : 0) | cb_flag_bit;
+      const KernelArg alp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
+                               KernelArg::from(nl32), KernelArg::from(use_sh),
+                               KernelArg::from(scr_st)};
+      if (!be->launch_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(nl32), 1u, 1u},
+                             Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, alp,
+                             5u)) {
+        return false;
+      }
+    }
+
+    // 3b. Heavy patches: compact tiled all-SM fine depths + 1-team-per-patch coarse sub-V-cycle.
+    if (run_heavy_this_iter && (outer_it == 0 || desc.any_heavy_has_shell)) {
+      bool any_act = true;
+      for (int iter = 0; iter < desc.max_iter && any_act; ++iter) {
+        ++diag_vcycles;
+        for (int dep = 0; dep < desc.max_heavy_fine_bottom; ++dep) {
+          for (int sm = 0; sm < PRE_SMOOTH; ++sm) {
+            if (!launch_relax(dep)) {
+              return false;
+            }
+          }
+          if (!launch_cell_op(kt.heavy_fine_defect, desc.d_cell_tiles, desc.n_cell_tiles, dep) ||
+              !launch_cell_op(kt.heavy_fine_restrict, desc.d_restrict_tiles, desc.n_restrict_tiles,
+                              dep)) {
+            return false;
+          }
+        }
+        {
+          const KernelArg ac[] = {KernelArg::from(desc.d_descs), KernelArg::from(desc.d_active),
+                                  KernelArg::from(desc.d_heavy_patches), KernelArg::from(nh32)};
+          if (!be->launch_kernel(kt.heavy_coarse_vcycle,
+                                 Dim3{static_cast<std::uint32_t>(nh32), 1u, 1u},
+                                 Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, ac,
+                                 4u)) {
+            return false;
+          }
+        }
+        for (int dep = desc.max_heavy_fine_bottom - 1; dep >= 0; --dep) {
+          if (!launch_cell_op(kt.heavy_fine_prolong_add, desc.d_cell_tiles, desc.n_cell_tiles,
+                              dep)) {
+            return false;
+          }
+          for (int sm = 0; sm < POST_SMOOTH; ++sm) {
+            if (!launch_relax(dep)) {
+              return false;
+            }
+          }
+        }
+        if (!eval_heavy_norm(any_act)) {
+          return false;
+        }
+      }
+      for (int repeat = 0; repeat < 200 && any_act; ++repeat) {
+        ++diag_repeats;
+        if (!launch_relax(0) || !eval_heavy_norm(any_act)) {
+          return false;
+        }
+      }
+      if (any_act) {
+        out_unconverged = 1;
+      }
+    }
+
+    // 3c. Potential boundary shell exchange + per-patch active tracking (or multi-rank callback).
+    if (!desc.skip_final_shell_copy || outer_it + 1 < desc.outer_launches) {
+      if (desc.between_iters_cb != nullptr) {
+        if (desc.between_iters_cb(desc.between_iters_ctx, outer_it) == 0) {
+          if (out_cb_failed != nullptr) {
+            *out_cb_failed = true;
+          }
+          return false;
+        }
+        if (desc.num_heavy > 0 && desc.any_heavy_has_shell &&
+            outer_it + 1 < desc.outer_launches && desc.h_active_shell != nullptr &&
+            desc.num_patches > 0) {
+          if (!be->memcpy_h2d_async(desc.d_active, desc.h_active_shell,
+                                    static_cast<std::size_t>(desc.num_patches) * sizeof(int))) {
+            return false;
+          }
+        }
+      } else if (desc.has_pot_shell && desc.num_shell_tiles > 0 && desc.d_pot_dests != nullptr &&
+                 desc.d_pot_overlaps != nullptr && desc.d_shell_tiles != nullptr) {
+        p_shell_flag->clear();
+        const std::int32_t nst = static_cast<std::int32_t>(desc.num_shell_tiles);
+        const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
+        const std::int32_t track_i =
+            desc.track_shell_active ? static_cast<std::int32_t>(outer_it + 1) : 0;
+        const std::int32_t hth = static_cast<std::int32_t>(desc.heavy_thresh);
+        const std::int32_t rst_h = (!desc.track_shell_active && desc.num_heavy > 0) ? nh32 : 0;
+        const KernelArg ash[] = {
+            KernelArg::from(desc.d_pot_dests),    KernelArg::from(desc.d_pot_overlaps),
+            KernelArg::from(desc.d_shell_tiles),  KernelArg::from(desc.d_dest_to_patch),
+            KernelArg::from(desc.d_ctrl),         KernelArg::from(desc.d_active),
+            KernelArg::from(nst),                 KernelArg::from(do_avg),
+            KernelArg::from(track_i),             KernelArg::from(hth),
+            KernelArg::from(rst_h),               KernelArg::from(d_zc_shell),
+        };
+        if (!be->launch_kernel(kt.heavy_pot_shell_track,
+                               Dim3{static_cast<std::uint32_t>(nst), 1u, 1u}, Dim3{256u, 1u, 1u},
+                               0u, ash, 12u)) {
+          return false;
+        }
+        if (desc.track_shell_active) {
+          if (!be->sync()) {
+            return false;
+          }
+          const std::int32_t sh_mask = p_shell_flag->read_and_clear();
+          const int any_ch = (sh_mask & 1) ? 1 : 0;
+          const int any_h_ch = (sh_mask & 2) ? 1 : 0;
+          run_heavy_this_iter = (any_h_ch != 0);
+          if (outer_it >= 1 && any_ch == 0) {
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Ensure all kernels complete before MultigridSolverPersistentDevice frees d_slab/meta_pack.
+  if (!be->sync()) {
+    return false;
+  }
+  if (std::getenv("ENZO_MG_HYBRID_LOG") != nullptr) {
+    std::printf(
+        "[MG_HYBRID_CUDA] nh=%d nl=%d nl_sh=%d fb=%d tpp=%d outer=%d/%d vcyc=%d rep=%d "
+        "hth=%d\n",
+        desc.num_heavy, desc.num_light, desc.num_light_shell, desc.max_heavy_fine_bottom,
+        desc.norm_tpp, diag_outer_ran, desc.outer_launches, diag_vcycles, diag_repeats,
+        desc.heavy_thresh);
+  }
+  {
+    std::lock_guard<std::mutex> lock(mg_cache_mutex());
+    ++mg_cache_stats().direct_launches;
+  }
   return true;
 #endif
 }

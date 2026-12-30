@@ -176,11 +176,15 @@ void create_subgrids_from_tree(std::vector<HostSplitNode> &nodes, const std::vec
   // Step 1: Linearize tree leaves in exact serial ProtoSubgrid in-place queue
   // order (child 0 replaces slot qi; children 1..n-1 append to tail).
   const int nflag = static_cast<int>(flagged_idx.size());
-  std::vector<int> flat_leaf_nodes;
+  static thread_local std::vector<int> flat_leaf_nodes;
+  static thread_local std::vector<int> parent_leaf_offs;
+  static thread_local std::vector<int> serial_q;
+  flat_leaf_nodes.clear();
   flat_leaf_nodes.reserve(nodes.size());
-  std::vector<int> parent_leaf_offs(static_cast<std::size_t>(nflag) + 1u, 0);
-  std::vector<int> serial_q;
-  serial_q.reserve(256);
+  parent_leaf_offs.assign(static_cast<std::size_t>(nflag) + 1u, 0);
+  if (serial_q.capacity() < 256u) {
+    serial_q.reserve(256);
+  }
 
   for (int k = 0; k < nflag; ++k) {
     serial_q.assign(1u, k);
@@ -272,7 +276,13 @@ void create_subgrids_from_tree(std::vector<HostSplitNode> &nodes, const std::vec
   if (total_subgrids <= 0) {
     return;
   }
-  std::vector<HierarchyEntry *> created_entries(static_cast<std::size_t>(total_subgrids), nullptr);
+  static thread_local std::vector<HierarchyEntry *> created_entries;
+  created_entries.assign(static_cast<std::size_t>(total_subgrids), nullptr);
+  HierarchyEntry **created_entries_ptr = created_entries.data();
+  const int *flat_leaf_nodes_ptr = flat_leaf_nodes.data();
+  const HostSplitNode *nodes_ptr = nodes.data();
+  const int *flagged_idx_ptr = flagged_idx.data();
+  HierarchyEntry *const *local_entries_ptr = local_entries.data();
   enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (total_subgrids >= 16) schedule(static)
@@ -280,9 +290,9 @@ void create_subgrids_from_tree(std::vector<HostSplitNode> &nodes, const std::vec
   for (int si = 0; si < total_subgrids; ++si) {
     exc_guard.run([&]() -> int {
       const HostSplitNode &leaf =
-          nodes[static_cast<std::size_t>(flat_leaf_nodes[static_cast<std::size_t>(si)])];
-      const int gi = flagged_idx[static_cast<std::size_t>(leaf.parent_k)];
-      HierarchyEntry *ParentHE = local_entries[static_cast<std::size_t>(gi)];
+          nodes_ptr[static_cast<std::size_t>(flat_leaf_nodes_ptr[static_cast<std::size_t>(si)])];
+      const int gi = flagged_idx_ptr[static_cast<std::size_t>(leaf.parent_k)];
+      HierarchyEntry *ParentHE = local_entries_ptr[static_cast<std::size_t>(gi)];
       grid *ParentGrid = ParentHE->GridData;
       const int rank = ParentGrid->GetGridRank();
 
@@ -304,7 +314,7 @@ void create_subgrids_from_tree(std::vector<HostSplitNode> &nodes, const std::vec
       ThisGrid->GridData->InheritProperties(ParentGrid);
       ThisGrid->GridData->PrepareGrid(rank, refined_dims, left_edge, right_edge, 0);
       ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
-      created_entries[static_cast<std::size_t>(si)] = ThisGrid;
+      created_entries_ptr[static_cast<std::size_t>(si)] = ThisGrid;
       return SUCCESS;
     });
   }
@@ -380,11 +390,14 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
   }
 
   // Step 1: Seed one root HostSplitNode per flagged grid.
-  std::vector<HostSplitNode> nodes;
+  static thread_local std::vector<HostSplitNode> nodes;
+  static thread_local std::vector<int> child_ids;
+  static thread_local std::vector<int> frontier;
+  nodes.clear();
   nodes.reserve(static_cast<std::size_t>(nflag) * 8u);
-  std::vector<int> child_ids;
+  child_ids.clear();
   child_ids.reserve(static_cast<std::size_t>(nflag) * 8u);
-  std::vector<int> frontier(static_cast<std::size_t>(nflag));
+  frontier.resize(static_cast<std::size_t>(nflag));
 
   for (int k = 0; k < nflag; ++k) {
     const int gi = flagged_idx[static_cast<std::size_t>(k)];
@@ -414,13 +427,24 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
   prm.num_procs = NumberOfProcessors;
   prm.min_subgrid_edge = MinimumSubgridEdge;
 
-  std::vector<GpuProtoBoxDesc> h_boxes;
-  std::vector<std::int32_t> h_team_offs;
-  std::vector<GpuSubtreeNode> h_sub_roots;
-  std::vector<int> next_frontier;
-  std::vector<int> d2_buf(512, 0);
-  std::vector<int> zr_s(512, 0);
-  std::vector<int> zr_e(512, 0);
+  static thread_local std::vector<GpuProtoBoxDesc> h_boxes;
+  static thread_local std::vector<std::int32_t> h_team_offs;
+  static thread_local std::vector<GpuSubtreeNode> h_sub_roots;
+  static thread_local std::vector<int> next_frontier;
+  static thread_local std::vector<int> d2_buf;
+  static thread_local std::vector<int> zr_s;
+  static thread_local std::vector<int> zr_e;
+  h_boxes.clear();
+  h_team_offs.clear();
+  h_sub_roots.clear();
+  next_frontier.clear();
+  if (d2_buf.size() < 512u) {
+    d2_buf.assign(512u, 0);
+  }
+  if (zr_s.size() < 512u) {
+    zr_s.assign(512u, 0);
+    zr_e.assign(512u, 0);
+  }
 
   std::optional<enzo::device_pool::ScopedStagingBuffer> wave_in_buf;
   std::size_t wave_in_cap = 0;

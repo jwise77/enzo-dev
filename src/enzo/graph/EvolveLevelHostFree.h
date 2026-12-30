@@ -77,6 +77,9 @@ struct HostFreeEvalSummary {
   std::uint32_t global_blockers = kHfBlockNone;
   std::uint64_t eval_count = 0;
   std::uint64_t epochs_built = 0;
+  std::uint64_t epoch_rebuilds = 0;
+  std::uint64_t subflux_patches = 0;
+  std::uint64_t ep_reb_rsn[8] = {};
   std::uint64_t subtrees_completed = 0;
   std::uint64_t subtrees_bailed = 0;
   std::uint64_t subcycles_gpu = 0;
@@ -122,7 +125,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     const std::vector<int> &hydro_order, int NumberOfGrids, int NumberOfSubgrids[],
     fluxes **SubgridFluxesEstimate[], SiblingGridList SiblingList[], int level, Real dtLevelAbove,
     ExternalBoundary *Exterior, Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io,
-    int &output_now_io);
+    int &output_now_io, bool post_rt_step = false);
 
 // Attempts to execute an entire multi-level AMR W-cycle `[level..l_max]` inside ONE
 // device-driven Tier A CUDA WHILE graph (`SharedHfWCycleGraph`), running on-device Step-2

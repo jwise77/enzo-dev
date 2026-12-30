@@ -60,6 +60,7 @@
 #include "EnzoTarget.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/MorayWavefrontGraph.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
@@ -673,8 +674,47 @@ struct SubgridMarkerDeviceCache {
   int fid_start[MAX_DEPTH_OF_HIERARCHY] = {};
   int total_grids_cached = 0;
   std::uint64_t step_sig = 0;
+  void *h_stage_pinned = nullptr;
+  std::size_t h_stage_bytes = 0;
+  std::uint64_t h_stage_busy_epoch = 0;
+
+  void *ensure_stage_pinned(std::size_t need_bytes) {
+#if defined(ENZO_GPU_GRAPHS)
+    if (h_stage_busy_epoch != 0u && h_stage_busy_epoch == enzo::graph::current_sync_epoch()) {
+      enzo::graph::sync_active_backend_if_dirty();
+      h_stage_busy_epoch = 0u;
+    }
+#endif
+    if (need_bytes <= h_stage_bytes && h_stage_pinned != nullptr) {
+      return h_stage_pinned;
+    }
+    if (h_stage_pinned != nullptr) {
+      enzo::device_pool::free_host_slab(h_stage_pinned, h_stage_bytes);
+      h_stage_pinned = nullptr;
+      h_stage_bytes = 0;
+    }
+    const std::size_t alloc_b =
+        std::max<std::size_t>(enzo::staging::align128(need_bytes), h_stage_bytes * 2u);
+    h_stage_pinned = enzo::device_pool::alloc_host_slab(alloc_b);
+    if (h_stage_pinned != nullptr) {
+      h_stage_bytes = alloc_b;
+      enzo::device_pool::pin_host_slab(h_stage_pinned);
+    }
+    return h_stage_pinned;
+  }
 
   void Release() noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+    if (h_stage_busy_epoch != 0u && h_stage_busy_epoch == enzo::graph::current_sync_epoch()) {
+      enzo::graph::sync_active_backend_if_dirty();
+      h_stage_busy_epoch = 0u;
+    }
+#endif
+    if (h_stage_pinned != nullptr) {
+      enzo::device_pool::free_host_slab(h_stage_pinned, h_stage_bytes);
+      h_stage_pinned = nullptr;
+      h_stage_bytes = 0;
+    }
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l)
       levels[l].Release();
   }
@@ -768,9 +808,9 @@ struct SubgridMarkerDeviceCache {
       invalidated_level[l] = true;
     }
 
-    // Eagerly pre-materialize lightweight invalidated levels (typically fine levels L5..Lmax
-    // rebuilt between RT substeps) in one parallel scan + 1 coalesced H2D per level, eliminating
-    // hundreds of mid-wavefront CUDA-graph `need_grid` bailouts and host round-trips.
+    // Eagerly pre-materialize invalidated levels in one parallel scan + async H2D per level,
+    // eliminating mid-wavefront CUDA-graph `need_grid` bailouts and host round-trips on both
+    // L0 full rebuilds and fine-level L5..Lmax rebuilds.
     if (total_grids > 1) {
       constexpr int kEagerMaxGridsPerLevel = 4096;
       constexpr std::int64_t kEagerMaxCellsPerLevel = 16000000;
@@ -927,12 +967,22 @@ struct SubgridMarkerDeviceCache {
 
     struct StagedSmLevel {
       int level = 0;
-      void *h_slab = nullptr;
+      void *h_ptr = nullptr;
       void *d_slab = nullptr;
       std::size_t total_bytes = 0;
     };
     StagedSmLevel staged[MAX_DEPTH_OF_HIERARCHY];
     int n_staged = 0;
+    std::size_t sum_stage_bytes = 0;
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (!by_level[l].empty()) {
+        sum_stage_bytes = enzo::staging::align128(sum_stage_bytes) +
+                          enzo::staging::align128(level_bytes[l]);
+      }
+    }
+    char *const h_stage_base =
+        (sum_stage_bytes > 0u) ? static_cast<char *>(ensure_stage_pinned(sum_stage_bytes)) : nullptr;
+    std::size_t stage_cursor = 0;
 
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       const auto &items = by_level[l];
@@ -940,7 +990,11 @@ struct SubgridMarkerDeviceCache {
         continue;
       }
       const std::size_t total_bytes = enzo::staging::align128(level_bytes[l]);
-      auto *h_slab = static_cast<char *>(enzo::device_pool::alloc_host_slab(total_bytes));
+      const std::size_t cur_off = enzo::staging::align128(stage_cursor);
+      stage_cursor = cur_off + total_bytes;
+      char *const h_slab = (h_stage_base != nullptr)
+                               ? (h_stage_base + cur_off)
+                               : static_cast<char *>(enzo::device_pool::alloc_host_slab(total_bytes));
       const int ni = static_cast<int>(items.size());
 #ifdef _OPENMP
 #pragma omp parallel for if (ni >= 8) schedule(dynamic, 4)
@@ -977,16 +1031,39 @@ struct SubgridMarkerDeviceCache {
       }
     }
     if (n_staged > 0) {
-      {
-        enzo::device_pool::ScopedBatchH2D batch_sm;
-        for (int si = 0; si < n_staged; ++si) {
-          enzo::device_pool::memcpy_h2d(staged[si].d_slab, staged[si].h_slab,
-                                        staged[si].total_bytes, staged[si].level,
-                                        enzo::target::FieldGroupIndex::kRtFields);
+      bool uploaded_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (h_stage_base != nullptr && enzo::graph::async_pipeline_enabled()) {
+        auto *be = enzo::graph::active_backend();
+        if (be != nullptr && be->is_available()) {
+          bool ok_all = true;
+          for (int si = 0; si < n_staged && ok_all; ++si) {
+            ok_all = be->memcpy_h2d_async(staged[si].d_slab, staged[si].h_ptr,
+                                          staged[si].total_bytes);
+          }
+          if (ok_all) {
+            h_stage_busy_epoch = enzo::graph::current_sync_epoch();
+            uploaded_async = true;
+          } else {
+            be->sync();
+          }
         }
       }
-      for (int si = 0; si < n_staged; ++si) {
-        enzo::device_pool::free_host_slab(staged[si].h_slab, staged[si].total_bytes);
+#endif
+      if (!uploaded_async) {
+        {
+          enzo::device_pool::ScopedBatchH2D batch_sm;
+          for (int si = 0; si < n_staged; ++si) {
+            enzo::device_pool::memcpy_h2d(staged[si].d_slab, staged[si].h_ptr,
+                                          staged[si].total_bytes, staged[si].level,
+                                          enzo::target::FieldGroupIndex::kRtFields);
+          }
+        }
+        if (h_stage_base == nullptr) {
+          for (int si = 0; si < n_staged; ++si) {
+            enzo::device_pool::free_host_slab(staged[si].h_ptr, staged[si].total_bytes);
+          }
+        }
       }
     }
   }
@@ -1081,10 +1158,10 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
       return;
     }
     const double t_start = enzo_omp::profile_wtime();
-    const double max_wait = session.using_shm_ring() ? 1.5e-5 : 5.0e-5;
-    const double idle_wait = session.using_shm_ring() ? 8.0e-6 : 2.5e-5;
+    const double max_wait = session.using_shm_ring() ? 6.0e-5 : 1.0e-4;
+    const double idle_wait = session.using_shm_ring() ? 2.0e-5 : 4.0e-5;
     int idle_polls = 0;
-    while (cnt < min_coalesce_batch && idle_polls < 8) {
+    while (cnt < min_coalesce_batch && idle_polls < 64) {
       session.reap_sends();
       const std::size_t got = session.poll_incoming(unpack_pkt);
       cnt = active_count();
@@ -3341,6 +3418,42 @@ struct MorayTransportPhaseAccess {
     // touching device_pool at process exit, matching SubgridMarkerDeviceCache).
     struct PersistentMorayQueues {
       enzo_rt::DevicePhotonQueue cur_q, nxt_q, remote_q, finished_q, paused_q;
+      void *ipc_send_buf = nullptr;
+      std::size_t ipc_send_cap = 0;
+      void *ipc_recv_buf = nullptr;
+      std::size_t ipc_recv_cap = 0;
+      void *ensure_ipc_send(std::size_t bytes) {
+        if (bytes == 0) {
+          return ipc_send_buf;
+        }
+        if (ipc_send_buf == nullptr || ipc_send_cap < bytes) {
+          if (ipc_send_buf != nullptr) {
+            enzo::device_pool::free_device_slab(ipc_send_buf, ipc_send_cap);
+          }
+          const std::size_t alloc_b =
+              std::max<std::size_t>(enzo::staging::align128(bytes),
+                                    std::max<std::size_t>(ipc_send_cap * 2u, 4u * 1024u * 1024u));
+          ipc_send_buf = enzo::device_pool::alloc_device_slab(alloc_b);
+          ipc_send_cap = alloc_b;
+        }
+        return ipc_send_buf;
+      }
+      void *ensure_ipc_recv(std::size_t bytes) {
+        if (bytes == 0) {
+          return ipc_recv_buf;
+        }
+        if (ipc_recv_buf == nullptr || ipc_recv_cap < bytes) {
+          if (ipc_recv_buf != nullptr) {
+            enzo::device_pool::free_device_slab(ipc_recv_buf, ipc_recv_cap);
+          }
+          const std::size_t alloc_b =
+              std::max<std::size_t>(enzo::staging::align128(bytes),
+                                    std::max<std::size_t>(ipc_recv_cap * 2u, 4u * 1024u * 1024u));
+          ipc_recv_buf = enzo::device_pool::alloc_device_slab(alloc_b);
+          ipc_recv_cap = alloc_b;
+        }
+        return ipc_recv_buf;
+      }
       ~PersistentMorayQueues() = default;
     };
     static PersistentMorayQueues s_moray_q;
@@ -3357,6 +3470,7 @@ struct MorayTransportPhaseAccess {
     // `gpu_recv_paused_host` and upload directly onto the tail of `d_paused_q`.
     std::int32_t gpu_paused_cnt = 0;
     std::int32_t gpu_paused_regridded = 0;
+    std::int32_t last_eager_paused = 0;
     bool d_cur_has_vram_rays = false;
     std::size_t vram_cur_count = 0;
     bool hi_only_step = (RadiativeTransferHydrogenOnly == TRUE);
@@ -3396,7 +3510,22 @@ struct MorayTransportPhaseAccess {
 
     // Step 2: Main MPI-hop + in-VRAM source-clustering loop on GPU.
 #ifdef USE_MPI
-    const bool use_async_rt_gpu = (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
+    bool use_gpu_ipc_rt = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (NumberOfProcessors == 2 && RadiativeTransferAdaptiveTimestep != FALSE &&
+        enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+        enzo::graph::graphs_enabled() && kMaxRaysPerLaunch >= 4000000u &&
+        enzo::mpi::env_flag_enabled("ENZO_RT_GPU_IPC", true)) {
+      auto &gipc_rt = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+      const int peer_r = 1 - MyProcessorNumber;
+      int loc_ok = (gipc_rt.ensure_initialized() && gipc_rt.is_intra_node_peer(peer_r)) ? 1 : 0;
+      int all_ok = 0;
+      MPI_Allreduce(&loc_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+      use_gpu_ipc_rt = (all_ok != 0);
+    }
+#endif
+    const bool use_async_rt_gpu =
+        !use_gpu_ipc_rt && (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
     std::unique_ptr<enzo::mpi::PhotonAsyncSession> rt_gpu_session;
     if (use_async_rt_gpu) {
       rt_gpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
@@ -3404,9 +3533,12 @@ struct MorayTransportPhaseAccess {
     auto unpack_gpu_async_pkt = [&](const GroupPhotonList &gp) {
       UnpackAsyncRemotePacket(step, gp);
     };
+#else
+    const bool use_gpu_ipc_rt = false;
 #endif
     // Outer MPI-hop loop: append incoming rays to VRAM queue or sort host queue.
     for (;;) {
+      std::int32_t ipc_rem_cnt = 0;
       std::size_t n_active = 0;
       if (d_cur_has_vram_rays) {
         if (!g_queue_a.empty()) {
@@ -3445,17 +3577,16 @@ struct MorayTransportPhaseAccess {
       if (n_active > 0) {
         if (!d_cur_has_vram_rays) {
           bool pre_activated = false;
+          int prev_fid = -1;
           for (std::size_t ri = 0; ri < n_active; ri++) {
             const int fid = g_queue_a.GridFlatID[ri];
-            if (activate_grid_on_device(fid)) {
-              pre_activated = true;
+            if (fid != prev_fid) {
+              prev_fid = fid;
+              if (activate_grid_on_device(fid)) {
+                pre_activated = true;
+              }
             }
-          }
-          if (pre_activated) {
-            sync_activated_dctx();
-          }
-          if (hi_only_step || ionizing_only_step) {
-            for (std::size_t ri = 0; ri < n_active; ri++) {
+            if (hi_only_step || ionizing_only_step) {
               const std::int32_t rtype = g_queue_a.Type[ri];
               if (rtype != iHI) {
                 hi_only_step = false;
@@ -3463,10 +3594,10 @@ struct MorayTransportPhaseAccess {
               if (rtype < iHI || rtype > iHeII) {
                 ionizing_only_step = false;
               }
-              if (!hi_only_step && !ionizing_only_step) {
-                break;
-              }
             }
+          }
+          if (pre_activated) {
+            sync_activated_dctx();
           }
         }
         const bool hi_only_rays = hi_only_step;
@@ -3666,11 +3797,11 @@ struct MorayTransportPhaseAccess {
         };
 
         // Ensure next-hop/aux VRAM queues have headroom before each local wavefront launch.
-        int wf_hop_idx = 0;
-        std::int32_t last_eager_paused = 0;
+        if (gpu_paused_cnt < last_eager_paused) {
+          last_eager_paused = gpu_paused_cnt;
+        }
         bool ctrl_pack_counters_stale = false;
         while (n_active > 0) {
-          ++wf_hop_idx;
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
             const bool graph_fast_hi = hi_only_rays && prm.RadiativeTransferHydrogenOnly &&
                                        !prm.RadiativeTransferSourceClustering &&
@@ -3706,17 +3837,33 @@ struct MorayTransportPhaseAccess {
                   (accum_fin_cap > 0 && static_cast<std::size_t>(accum_fin_cnt) + n_active >
                                             static_cast<std::size_t>(accum_fin_cap));
               if (rem_full || fin_full) {
-                if (aux_dirty) {
-                  flush_accumulated_outputs();
-                } else if (!will_try_graph) {
-                  reset_aux_counters();
-                }
-                const std::size_t need_aux = std::min<std::size_t>(
-                    kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
-                ensure_aux_capacities(will_try_graph ? std::max(need_aux, pau_need) : need_aux,
-                                      accum_rem_cap, accum_fin_cap, accum_pau_cap);
-                if (will_try_graph) {
-                  ctrl_pack_counters_stale = true;
+                if (use_gpu_ipc_rt && rem_full && !fin_full) {
+#if defined(ENZO_GPU_GRAPHS)
+                  enzo::graph::sync_active_backend_if_dirty();
+#endif
+                  const std::size_t grow_cap =
+                      std::max<std::size_t>(static_cast<std::size_t>(accum_rem_cnt) + n_active,
+                                            std::max<std::size_t>(d_remote_q.capacity * 2u, 262144u));
+                  d_remote_q.grow_and_repack_full_capacity(grow_cap,
+                                                           static_cast<std::size_t>(accum_rem_cnt));
+                  accum_rem_cap = static_cast<std::int32_t>(d_remote_q.capacity);
+                  accum_pau_cap = ensure_paused_vram_capacity(pau_need);
+                  if (will_try_graph) {
+                    ctrl_pack_counters_stale = true;
+                  }
+                } else {
+                  if (aux_dirty) {
+                    flush_accumulated_outputs();
+                  } else if (!will_try_graph) {
+                    reset_aux_counters();
+                  }
+                  const std::size_t need_aux = std::min<std::size_t>(
+                      kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
+                  ensure_aux_capacities(will_try_graph ? std::max(need_aux, pau_need) : need_aux,
+                                        accum_rem_cap, accum_fin_cap, accum_pau_cap);
+                  if (will_try_graph) {
+                    ctrl_pack_counters_stale = true;
+                  }
                 }
               } else {
                 accum_pau_cap = ensure_paused_vram_capacity(pau_need);
@@ -3770,22 +3917,55 @@ struct MorayTransportPhaseAccess {
                 mst.finished_cap = accum_fin_cap;
                 mst.paused_cap = accum_pau_cap;
                 mst.source_clustering = RadiativeTransferSourceClustering ? 1 : 0;
-                mst.paused_flush_threshold = (NumberOfProcessors > 1)
-                                                 ? (last_eager_paused + 131072)
-                                                 : (last_eager_paused + 2097152);
-                mst.eager_hop_limit = (NumberOfProcessors > 1) ? 8 : 0;
+                mst.paused_flush_threshold = last_eager_paused + 2097152;
+                mst.eager_hop_limit = 0;
+                mst.paused_parity = 0;
+                mst.paused_regridded = gpu_paused_regridded;
                 mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
                 mst.counters[enzo_rt::kCntFinished] = accum_fin_cnt;
                 mst.counters[enzo_rt::kCntPaused] = gpu_paused_cnt;
 
+                // Single-rank CUDA conditional graph: fold the entire SuperSource
+                // regrid/hist/frontier/hash/compact loop inside the WHILE graph so all
+                // frontier merges execute with zero host sync round-trips!
+#if !defined(BITWISE_IDENTICALITY)
+                if (NumberOfProcessors == 1 && RadiativeTransferSourceClustering && sra &&
+                    ss_count > 0 && d_ss_hist != nullptr && prm.ss_table.ParentID != nullptr &&
+                    prm.ss_table.Valid != nullptr && gbe->supports_conditional_nodes()) {
+                  enzo::rt::InGraphMergeWorkspaceView ig_ws{};
+                  if (enzo::rt::PrepareInGraphSuperSourceMergeWorkspace(accum_pau_cap, ss_count,
+                                                                        ig_ws)) {
+                    gcfg.in_graph_merge = true;
+                    gcfg.paused_unready_view = ig_ws.unready_view;
+                    gcfg.d_ss_hist = d_ss_hist;
+                    gcfg.d_ready_mask = ig_ws.d_ready_mask;
+                    gcfg.d_ss_parent = prm.ss_table.ParentID;
+                    gcfg.d_ss_valid = prm.ss_table.Valid;
+                    gcfg.d_head_ray = ig_ws.d_head_ray;
+                    gcfg.d_touched_slots = ig_ws.d_touched_slots;
+                    gcfg.d_sum_photons = ig_ws.d_sum_photons;
+                    gcfg.d_sum_w_edti = ig_ws.d_sum_w_edti;
+                    gcfg.d_sum_w_col = ig_ws.d_sum_w_col;
+                    gcfg.d_merge_counts = ig_ws.d_counts;
+                    mst.in_graph_merge_enabled = 1;
+                    mst.max_hops = 1024;
+                    mst.paused_flush_threshold = ig_ws.chunk_cap;
+                    mst.unready_cap = ig_ws.unready_cap;
+                    mst.merge_chunk_cap = ig_ws.chunk_cap;
+                    mst.hash_cap = ig_ws.hash_cap;
+                    mst.ss_count = ss_count;
+                  }
+                }
+#endif
+
                 const auto gres = mgraph.run_wavefront_hops(gcfg, mst, /*max_launches=*/16);
                 if (gres.ok) {
                   ran_moray_graph = true;
-                  if (gres.hops_executed > 1) {
-                    wf_hop_idx += (gres.hops_executed - 1);
-                  }
                   if (mst.parity != 0) {
                     d_cur_q.swap_with(d_nxt_q);
+                  }
+                  if (mst.paused_parity != 0) {
+                    enzo::rt::SwapInGraphUnreadyPausedQueue(d_paused_q);
                   }
                   if (mst.counters[enzo_rt::kCntErr] != 0) {
                     any_err = mst.counters[enzo_rt::kCntErr];
@@ -3794,6 +3974,10 @@ struct MorayTransportPhaseAccess {
                   accum_rem_cnt = mst.counters[enzo_rt::kCntRemote];
                   accum_fin_cnt = mst.counters[enzo_rt::kCntFinished];
                   gpu_paused_cnt = mst.counters[enzo_rt::kCntPaused];
+                  gpu_paused_regridded = mst.paused_regridded;
+                  if (gres.merges_executed > 0) {
+                    last_eager_paused = gpu_paused_cnt;
+                  }
                   h_cnt_pinned[enzo_rt::kCntRemote] = accum_rem_cnt;
                   h_cnt_pinned[enzo_rt::kCntFinished] = accum_fin_cnt;
                   h_cnt_pinned[enzo_rt::kCntPaused] = gpu_paused_cnt;
@@ -3867,9 +4051,7 @@ struct MorayTransportPhaseAccess {
             // SuperSource nodes in one coalesced VRAM pass, so only trigger an eager flush as
             // a 2M-ray VRAM safety valve (eliminates ~4.7k hist probes & ~6k tiny merges/cyc).
             const bool eager_due =
-                (NumberOfProcessors > 1)
-                    ? ((wf_hop_idx & 7) == 0 || gpu_paused_cnt >= last_eager_paused + 131072)
-                    : (gpu_paused_cnt >= last_eager_paused + 2097152);
+                (!use_gpu_ipc_rt && gpu_paused_cnt >= last_eager_paused + 2097152);
             if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
                 ss_count > 0 && eager_due) {
               last_eager_paused = gpu_paused_cnt;
@@ -3978,21 +4160,136 @@ struct MorayTransportPhaseAccess {
           }
         }
         if (any_err == 0) {
-          flush_accumulated_outputs();
+          if (use_gpu_ipc_rt) {
+            ipc_rem_cnt = accum_rem_cnt;
+            accum_rem_cnt = 0;
+            aux_dirty = false;
+          } else {
+            flush_accumulated_outputs();
+          }
         }
       }
 
       // Precombine outgoing paused packets before entering async or blocking MPI exchange.
-      if (RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
+      if (!use_gpu_ipc_rt && RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
         enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
       }
 
 #ifdef USE_MPI
-      if (use_async_rt_gpu) {
+      if (use_gpu_ipc_rt) {
+#if defined(ENZO_GPU_GRAPHS)
+        if (!outgoing_remote.empty()) {
+          ENZO_FAIL("ExecuteMorayGpuWavefrontTransport: unexpected host outgoing_remote in GPU IPC mode.\n");
+        }
+        g_queue_a.clear();
+        const int peer_r = 1 - MyProcessorNumber;
+        std::int32_t send_meta[2] = {ipc_rem_cnt, any_err};
+        std::int32_t recv_meta[2] = {0, 0};
+        MPI_Sendrecv(send_meta, 2, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+                     recv_meta, 2, MPI_INT32_T, peer_r, enzo::mpi::Tag::kRtAsyncLeaderTerm,
+                     MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        const std::int32_t peer_rem_cnt = recv_meta[0];
+        if (recv_meta[1] != 0 && any_err == 0) {
+          any_err = recv_meta[1];
+        }
+        if (any_err != 0) {
+          break;
+        }
+        if (ipc_rem_cnt > 0 || peer_rem_cnt > 0) {
+          auto &mgraph = enzo::graph::global_moray_wavefront_graph();
+          auto *gbe = enzo::graph::active_backend();
+          const enzo_rt::DevicePhotonQueue::FieldLayout send_l =
+              (ipc_rem_cnt > 0) ? enzo_rt::DevicePhotonQueue::ComputeLayout(
+                                      static_cast<std::size_t>(ipc_rem_cnt))
+                                : enzo_rt::DevicePhotonQueue::FieldLayout{};
+          const enzo_rt::DevicePhotonQueue::FieldLayout recv_l =
+              (peer_rem_cnt > 0) ? enzo_rt::DevicePhotonQueue::ComputeLayout(
+                                       static_cast<std::size_t>(peer_rem_cnt))
+                                 : enzo_rt::DevicePhotonQueue::FieldLayout{};
+          void *d_send_buf = (send_l.total_bytes > 0) ? s_moray_q.ensure_ipc_send(send_l.total_bytes)
+                                                      : nullptr;
+          void *d_recv_buf = (recv_l.total_bytes > 0) ? s_moray_q.ensure_ipc_recv(recv_l.total_bytes)
+                                                      : nullptr;
+          if (ipc_rem_cnt > 0) {
+            const PhotonSoAView dst_v =
+                enzo_rt::DevicePhotonQueue::BindView(d_send_buf, send_l);
+            if (!mgraph.try_copy_slots(dst_v, 0, enzo_rt::make_const_view(d_remote_q.d_view),
+                                       ipc_rem_cnt, /*do_sync=*/false)) {
+              ENZO_FAIL("Moray GPU IPC: try_copy_slots failed for outgoing remote rays.\n");
+            }
+          }
+          if (gbe != nullptr) {
+            (void)gbe->sync();
+          }
+          std::vector<enzo::mpi::GpuIpcPeerSpan> send_spans;
+          std::vector<enzo::mpi::GpuIpcPeerSpan> recv_spans;
+          if (send_l.total_bytes > 0) {
+            send_spans.push_back({peer_r, 0u, send_l.total_bytes});
+          }
+          if (recv_l.total_bytes > 0) {
+            recv_spans.push_back({peer_r, 0u, recv_l.total_bytes});
+          }
+          auto &gipc_rt = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+          gipc_rt.exchange_device_spans_bulk(send_spans, d_send_buf, recv_spans, d_recv_buf, 1u);
+
+          if (peer_rem_cnt > 0) {
+            const std::size_t need_cur =
+                std::max<std::size_t>(4u * static_cast<std::size_t>(peer_rem_cnt), 1024u);
+            d_cur_q.ensure_capacity(need_cur);
+            d_cur_q.rebind_full_capacity();
+            if (RadiativeTransferSourceClustering) {
+              const std::size_t need_pau =
+                  static_cast<std::size_t>(gpu_paused_cnt) +
+                  std::max<std::size_t>(static_cast<std::size_t>(peer_rem_cnt), 1024u);
+              if (d_paused_q.capacity < need_pau ||
+                  (gpu_paused_cnt > 0 && !d_paused_q.is_full_capacity_layout())) {
+                if (gpu_paused_cnt > 0) {
+                  d_paused_q.grow_and_repack_full_capacity(
+                      std::max<std::size_t>(need_pau, d_paused_q.capacity * 2u),
+                      static_cast<std::size_t>(gpu_paused_cnt));
+                } else {
+                  d_paused_q.ensure_capacity(need_pau);
+                  d_paused_q.rebind_full_capacity();
+                }
+              } else {
+                d_paused_q.rebind_full_capacity();
+              }
+            }
+            const PhotonSoAConstView src_v =
+                enzo_rt::make_const_view(enzo_rt::DevicePhotonQueue::BindView(d_recv_buf, recv_l));
+            std::int32_t out_cnts[5] = {0, 0, 0, 0, 0};
+            if (!mgraph.try_unpack_ipc_rays(src_v, peer_rem_cnt, d_cur_q.d_view, 0,
+                                            d_paused_q.d_view, gpu_paused_cnt, d_grid_ctx,
+                                            d_need_grid, total_grids, iHI, iHeII, out_cnts)) {
+              ENZO_FAIL("Moray GPU IPC: try_unpack_ipc_rays failed.\n");
+            }
+            if (out_cnts[2] != 0) {
+              hi_only_step = false;
+            }
+            if (out_cnts[3] != 0) {
+              ionizing_only_step = false;
+            }
+            gpu_paused_cnt += out_cnts[1];
+            if (out_cnts[0] > 0) {
+              d_cur_has_vram_rays = true;
+              vram_cur_count = static_cast<std::size_t>(out_cnts[0]);
+            }
+            if (out_cnts[4] != 0) {
+              if (!service_needed_grids()) {
+                any_err = 9;
+                break;
+              }
+            }
+          }
+          continue;
+        }
+#endif
+      } else if (use_async_rt_gpu) {
         g_queue_a.clear();
         const bool active_drained = drain_async_rt_active_rays(
             *rt_gpu_session, outgoing_remote, any_err, unpack_gpu_async_pkt,
-            [&]() -> std::size_t { return g_queue_a.size() + (d_cur_has_vram_rays ? 1024u : 0u); });
+            [&]() -> std::size_t { return g_queue_a.size() + (d_cur_has_vram_rays ? 1024u : 0u); },
+            /*min_coalesce_batch=*/8192u);
         if (!active_drained) {
           continue;
         }
@@ -4113,6 +4410,7 @@ struct MorayTransportPhaseAccess {
         global_merges = CommunicationMaxValue(local_merges);
       }
       if (global_merges > 0) {
+        last_eager_paused = gpu_paused_cnt;
 #ifdef USE_MPI
         if (use_async_rt_gpu) {
           rt_gpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
@@ -4211,7 +4509,9 @@ struct MorayTransportPhaseAccess {
       *gpu.ifront_dirty_flag = false;
     }
 
-    SyncPrimaryGridPhotonCounts(step);
+    if (!(RadiativeTransferAdaptiveTimestep && !overlay_active && NumberOfProcessors == 1)) {
+      SyncPrimaryGridPhotonCounts(step);
+    }
     gpu.release_temp_slabs();
 
     if (any_err) {

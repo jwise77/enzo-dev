@@ -538,20 +538,72 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     TempLevelArray[level] = LevelArray[level];
 
     /* On single-rank discrete-VRAM GPU runs without active/tracer particles,
-       method-8 flagging, or smooth deposition, defer permuting particle
-       channels until CommitClassifiedParticles folds the sort into new subgrids. */
+       method-8 flagging, or active particle smoothing at `level`, defer permuting
+       particle channels until CommitClassifiedParticles folds the sort into new
+       subgrids (using `enzo_rebin_inplace_collapse` in Step 1). Verify that
+       `DepositRankParticleFlaggingLevel` Path A will run on `level` so particles
+       do not need per-grid CSR ordering before flagging. */
     bool has_method8_flagging = false;
+    bool has_method4_flagging = false;
+    bool flag_methods_gpu_ok = true;
     for (int m = 0; m < MAX_FLAGGING_METHODS; m++) {
-      if (CellFlaggingMethod[m] == 8) {
+      const int cm = CellFlaggingMethod[m];
+      if (cm == 8) {
         has_method8_flagging = true;
-        break;
+      } else if (cm == 4) {
+        has_method4_flagging = true;
+      } else if (cm != INT_UNDEFINED && cm != 0 && cm != 2 && cm != 6) {
+        flag_methods_gpu_ok = false;
+      }
+    }
+    bool base_level_pmff_path_a_ok = true;
+    if (has_method4_flagging) {
+      if ((level < MustRefineParticlesRefineToLevel && MustRefineParticlesCreateParticles > 0) ||
+          MultiRefineRegionGeometry[0] >= 0 || ProblemType == 60 || ProblemType == 61 ||
+          ProblemType == 7 || ProblemType == 28 || ProblemType == 31 || EOSType != 0 ||
+          GadgetEquilibriumCooling || CRModel || HydroMethod == Zeus_Hydro ||
+          enzo::hydro::is_mhd(HydroMethod) || NumberOfBufferZones < 0 || !flag_methods_gpu_ok) {
+        base_level_pmff_path_a_ok = false;
+      } else {
+        for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+          grid *bg = Temp->GridData;
+          if (bg == NULL || bg->GetGridRank() != 3 || bg->ReturnNumberOfBaryonFields() <= 0) {
+            base_level_pmff_path_a_ok = false;
+            break;
+          }
+          const FLOAT cw0 = bg->GetCellWidthSafe(0);
+          if (cw0 <= FLOAT(0) || bg->GetCellWidthSafe(1) != cw0 ||
+              bg->GetCellWidthSafe(2) != cw0 ||
+              DepositPositionsParticleSmoothRadius >= static_cast<Real>(cw0)) {
+            base_level_pmff_path_a_ok = false;
+            break;
+          }
+        }
+      }
+    }
+    bool single_owner_rh_subtree = (NumberOfProcessors == 1);
+    if (!single_owner_rh_subtree && LevelArray[level] != NULL &&
+        LevelArray[level]->GridData != NULL) {
+      const int cand = LevelArray[level]->GridData->ReturnProcessorNumber();
+      if (cand >= 0 && cand < NumberOfProcessors) {
+        single_owner_rh_subtree = true;
+        int checked = 0;
+        for (int rl = level; single_owner_rh_subtree && rl < MAX_DEPTH_OF_HIERARCHY; ++rl) {
+          for (LevelHierarchyEntry *le = LevelArray[rl]; le != NULL; le = le->NextGridThisLevel) {
+            if (++checked > 512 || le->GridData == NULL ||
+                le->GridData->ReturnProcessorNumber() != cand) {
+              single_owner_rh_subtree = false;
+              break;
+            }
+          }
+        }
       }
     }
     const bool deferred_top_permute =
         (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
-         NumberOfProcessors == 1 && !use_lb5_transit_hold && EnabledActiveParticlesCount == 0 &&
-         !MCTracerParams.Enabled && !has_method8_flagging && level < MAX_DEPTH_OF_HIERARCHY - 1 &&
-         !(DepositPositionsParticleSmoothRadius > 0));
+         single_owner_rh_subtree && !use_lb5_transit_hold && EnabledActiveParticlesCount == 0 &&
+         !MCTracerParams.Enabled && !has_method8_flagging && level < MaximumRefinementLevel &&
+         level < MAX_DEPTH_OF_HIERARCHY - 1 && base_level_pmff_path_a_ok);
 
     tt0 = ReturnWallTime();
     {
@@ -580,8 +632,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     {
       enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, level);
-      std::vector<grid *> cleanup_grids;
-      cleanup_grids.reserve(256);
+      static thread_local std::vector<grid *> cleanup_grids;
+      static thread_local std::vector<HierarchyEntry *> old_he_to_delete;
+      cleanup_grids.clear();
+      old_he_to_delete.clear();
 
       // Keep fine host-free-eligible base-level GPU slabs (OldBaryon, GMF, GMFP, OldAccel)
       // resident across child rebuilds so per-level VRAM descriptor caches remain valid.
@@ -597,24 +651,39 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
               cleanup_grids.push_back(Temp->GridData);
             }
           }
-          if (i > level)
-            delete Temp->GridHierarchyEntry;
+          if (i > level && Temp->GridHierarchyEntry != NULL) {
+            old_he_to_delete.push_back(Temp->GridHierarchyEntry);
+          }
           Temp = Temp->NextGridThisLevel;
         }
       }
       const int n_clean = static_cast<int>(cleanup_grids.size());
-#ifdef _OPENMP
-      const bool clean_use_omp = (n_clean >= 16 && !enzo::target::gpu_active());
-#endif
+      const int n_he = static_cast<int>(old_he_to_delete.size());
+      grid **cleanup_ptr = cleanup_grids.data();
+      HierarchyEntry **he_ptr = old_he_to_delete.data();
+      [[maybe_unused]] const bool clean_use_omp =
+          ((n_clean + n_he) >= 32 && enzo_omp::max_threads() > 1);
       enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-#pragma omp parallel for if (clean_use_omp) schedule(dynamic, 8)
+#pragma omp parallel if (clean_use_omp)
 #endif
-      for (int ci = 0; ci < n_clean; ci++) {
-        exc_guard.run([&]() -> int {
-          cleanup_grids[ci]->CleanUp();
-          return SUCCESS;
-        });
+      {
+        enzo::device_pool::ScopedBatchSlabFree batch_free;
+#ifdef _OPENMP
+#pragma omp for schedule(static) nowait
+#endif
+        for (int hi = 0; hi < n_he; hi++) {
+          delete he_ptr[hi];
+        }
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
+#endif
+        for (int ci = 0; ci < n_clean; ci++) {
+          exc_guard.run([&]() -> int {
+            cleanup_ptr[ci]->CleanUp();
+            return SUCCESS;
+          });
+        }
       }
       if (exc_guard.check_or_rethrow() == FAIL) {
         return FAIL;
@@ -632,6 +701,16 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     bool flushed_static_proxies = (level > MaximumStaticSubgridLevel);
     int deepest_built_level = level;
+    // On single-rank non-LB5 runs without method-8 individual-star must-refine flagging,
+    // defer RankStarTable / RankStarChemicalTable migration until after the level loop so
+    // intermediate level commits do not repeatedly scan/re-sort star tables.
+    const bool can_defer_star_table_migrate =
+        (NumberOfProcessors == 1 && LoadBalancing != 5 && !use_lb5_transit_hold &&
+         !has_method8_flagging && EnabledActiveParticlesCount == 0);
+    bool deferred_star_table_dirty = false;
+    bool deferred_star_kin_synced = true;
+    // Reuse SubgridClassifyState across levels so host vector capacities stay warm.
+    enzo::particles::SubgridClassifyState subgrid_classify_state;
 
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       /* If there are no grids on this level, exit. */
@@ -768,13 +847,22 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel ||
            (deferred_top_permute && i == level));
       const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
-      enzo::particles::SubgridClassifyState subgrid_classify_state;
+      const bool lb5_active = (LoadBalancing == 5 && LevelArray[i + 1] != NULL &&
+                               i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
+      // On single-rank non-LB5 discrete GPU runs, chain classify + histogram + async D2H(gcnts)
+      // with zero host sync so it overlaps with FastSiblingLocator, IFV prolongation, and CopyZones.
+      const bool async_fuse_hist =
+          (NumberOfProcessors == 1 && !lb5_active && enzo::target::gpu_active() &&
+           !enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled() &&
+           enzo::graph::async_pipeline_enabled());
       if (need_subgrid_rebin) {
         tt0 = ReturnWallTime();
         {
           enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, i);
-          if (enzo::particles::ClassifySubgridParticles(
-                  LevelArray, MetaData, i, subgrid_classify_state, -1, static_flush_min) == FAIL) {
+          if (enzo::particles::ClassifySubgridParticles(LevelArray, MetaData, i,
+                                                        subgrid_classify_state, -1,
+                                                        static_flush_min,
+                                                        async_fuse_hist) == FAIL) {
             clear_lb5_pre_rebuild();
             ENZO_FAIL("Error in ClassifySubgridParticles.\n");
           }
@@ -783,8 +871,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         RHperf[7] += tt1 - tt0;
       }
 
-      const bool lb5_active = (LoadBalancing == 5 && LevelArray[i + 1] != NULL &&
-                               i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
       if (lb5_active && NumberOfProcessors > 1) {
         tt0 = ReturnWallTime();
         {
@@ -1200,12 +1286,19 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         {
           enzo_omp::ScopedProfile prof_rh_commit(enzo_omp::PROF_RH_COLLECT, i + 1);
           const bool keep_static_local = (i < MaximumStaticSubgridLevel);
+          bool commit_kin_synced = false;
           if (enzo::particles::CommitClassifiedParticles(
                   LevelArray, MetaData, i, subgrid_classify_state, keep_static_local, nullptr,
                   /*sync_remote_counts=*/false,
-                  /*hold_deep_transit=*/use_lb5_transit_hold) == FAIL) {
+                  /*hold_deep_transit=*/use_lb5_transit_hold,
+                  /*defer_star_migrate=*/can_defer_star_table_migrate,
+                  &commit_kin_synced) == FAIL) {
             clear_lb5_pre_rebuild();
             ENZO_FAIL("Error in CommitClassifiedParticles.\n");
+          }
+          if (can_defer_star_table_migrate) {
+            deferred_star_table_dirty = true;
+            deferred_star_kin_synced = deferred_star_kin_synced && commit_kin_synced;
           }
           if (i == MaximumStaticSubgridLevel) {
             flushed_static_proxies = true;
@@ -1294,6 +1387,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       }
       tt1 = ReturnWallTime();
       RHperf[14] += tt1 - tt0;
+      deferred_star_table_dirty = false;
+    }
+
+    if (deferred_star_table_dirty) {
+      enzo_omp::ScopedProfile prof_rh_star(enzo_omp::PROF_RH_COLLECT, level);
+      enzo::particles::FinalizeDeferredStarTableMigration(LevelArray, level,
+                                                          deferred_star_kin_synced);
     }
 
     if (LoadBalancing == 5) {
@@ -1424,7 +1524,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     enzo::mpi::invalidate_level_neighborhood_plans(level + 1);
   }
 #if defined(__GLIBC__) && defined(_OPENMP)
-  if (level <= 1 && enzo_omp::max_threads() > 1) {
+  if (level <= 1 && enzo_omp::max_threads() > 1 && !enzo::target::gpu_active()) {
     static double last_trim_t = -1.0e30;
     const double now_t = ReturnWallTime();
     if (now_t - last_trim_t >= 30.0) {

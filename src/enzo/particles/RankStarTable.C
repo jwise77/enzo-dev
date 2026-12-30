@@ -1633,6 +1633,187 @@ void RankStarTable::migrate_with_particles(
     LevelHierarchyEntry *LevelArray[], int min_level,
     const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
     [[maybe_unused]] bool do_mpi_exchange, bool host_special_kinematics_synced) {
+  // Fast suffix-only update for single-rank / no-MPI fine-level rebuilds (min_level > 0):
+  // avoids copying all 30k+ local_grids_ pointers and touching prefix grids [0, prefix_grids)
+  // that were untouched by RebuildHierarchy(min_level).
+  {
+    auto &store = RankParticleStore::instance();
+    const int min_l = std::max(0, min_level);
+    const bool no_mpi_xfer = !(do_mpi_exchange && NumberOfProcessors > 1);
+    if (store.is_initialized() && no_mpi_xfer && outgoing_special_to_proc.empty() && min_l > 0 &&
+        min_l < MAX_DEPTH_OF_HIERARCHY && csr_partition_valid_ && !records_.empty()) {
+      const int prefix_grids = store.level_first_grid(min_l);
+      const int prefix_stars = level_offsets_[min_l];
+      const auto &store_grids = store.local_grids();
+      if (prefix_grids > 0 && prefix_grids <= static_cast<int>(local_grids_.size()) &&
+          prefix_grids <= static_cast<int>(store_grids.size()) &&
+          prefix_grids + 1 <= static_cast<int>(grid_offsets_.size()) && prefix_stars >= 0 &&
+          prefix_stars <= static_cast<int>(records_.size()) &&
+          grid_offsets_[static_cast<std::size_t>(prefix_grids)] == prefix_stars &&
+          local_grids_[0] == store_grids[0] &&
+          local_grids_[static_cast<std::size_t>(prefix_grids - 1)] ==
+              store_grids[static_cast<std::size_t>(prefix_grids - 1)]) {
+        const RankParticleSoAView hv = store.host_view();
+        bool prefix_ok = true;
+        for (int i = 0; i < prefix_stars; ++i) {
+          const StarRecordPOD &r = records_[static_cast<std::size_t>(i)];
+          const int slot = store.find_special_slot(r.id);
+          if (slot < 0 || r.level >= min_l || r.local_grid_idx < 0 ||
+              r.local_grid_idx >= prefix_grids ||
+              static_cast<int>(hv.level[slot]) != r.level ||
+              hv.local_grid_idx[slot] != r.local_grid_idx ||
+              local_grids_[static_cast<std::size_t>(r.local_grid_idx)] !=
+                  store_grids[static_cast<std::size_t>(r.local_grid_idx)]) {
+            prefix_ok = false;
+            break;
+          }
+        }
+        if (prefix_ok) {
+          // Verify all suffix stars remain in [min_l, MAX_DEPTH) and [prefix_grids, new_ng).
+          const int new_ng = static_cast<int>(store_grids.size());
+          const int n_suf_stars = static_cast<int>(records_.size()) - prefix_stars;
+          bool suffix_ok = true;
+          std::vector<int> suf_slots(static_cast<std::size_t>(n_suf_stars), -1);
+          for (int k = 0; k < n_suf_stars; ++k) {
+            const StarRecordPOD &r = records_[static_cast<std::size_t>(prefix_stars + k)];
+            const int slot = store.find_special_slot(r.id);
+            if (slot < 0) {
+              suffix_ok = false;
+              break;
+            }
+            const int nl = static_cast<int>(hv.level[slot]);
+            const int nlgi = hv.local_grid_idx[slot];
+            if (nl < min_l || nl >= MAX_DEPTH_OF_HIERARCHY || nlgi < prefix_grids ||
+                nlgi >= new_ng) {
+              suffix_ok = false;
+              break;
+            }
+            suf_slots[static_cast<std::size_t>(k)] = slot;
+          }
+          if (suffix_ok) {
+            // Update local_grids_ suffix in-place (O(suffix_grids) instead of O(30k)).
+            local_grids_.resize(static_cast<std::size_t>(prefix_grids));
+            local_grids_.insert(local_grids_.end(), store_grids.begin() + prefix_grids,
+                                store_grids.end());
+            grid_to_local_idx_.clear();
+            num_local_grids_ = new_ng;
+            last_grid_layout_epoch_ = store.grid_layout_epoch();
+            for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+              last_clean_new_star_gen_[l] = 0u;
+              last_clean_star_dirty_gen_[l] = 0u;
+            }
+
+            // Re-anchor suffix stars only and batch-fetch device kinematics if needed.
+            std::vector<int> batch_k;
+            std::vector<int> batch_slots;
+            for (int k = 0; k < n_suf_stars; ++k) {
+              StarRecordPOD &rec = records_[static_cast<std::size_t>(prefix_stars + k)];
+              const int slot = suf_slots[static_cast<std::size_t>(k)];
+              rec.level = static_cast<int>(hv.level[slot]);
+              rec.local_grid_idx = hv.local_grid_idx[slot];
+              grid *cg = local_grids_[static_cast<std::size_t>(rec.local_grid_idx)];
+              if (cg != nullptr) {
+                rec.grid_id = cg->GetGridID();
+              }
+              if (host_special_kinematics_synced ||
+                  store.level_residency(rec.level) != enzo::target::Residency::kDeviceValid) {
+                for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+                  rec.pos[d] = hv.pos[d][slot];
+                  rec.vel[d] = hv.vel[d][slot];
+                }
+              } else if (cg != nullptr) {
+                batch_k.push_back(k);
+                batch_slots.push_back(slot);
+              }
+            }
+            if (!batch_slots.empty()) {
+              const int nb = static_cast<int>(batch_slots.size());
+              std::vector<RankParticleStore::SpecialStarStatePOD> states(
+                  static_cast<std::size_t>(nb));
+              store.read_special_star_states_batch(batch_slots.data(), nb, states.data());
+              for (int bi = 0; bi < nb; ++bi) {
+                const auto &st = states[static_cast<std::size_t>(bi)];
+                if (!st.valid) {
+                  continue;
+                }
+                StarRecordPOD &rec =
+                    records_[static_cast<std::size_t>(prefix_stars + batch_k[bi])];
+                for (int d = 0; d < 3; ++d) {
+                  rec.pos[d] = st.pos[d];
+                  rec.vel[d] = st.vel[d];
+                }
+              }
+            }
+
+            // Sort suffix records and update suffix id_to_idx_, level_offsets_, grid_offsets_.
+            if (n_suf_stars > 1) {
+              std::sort(records_.begin() + prefix_stars, records_.end(),
+                        [](const StarRecordPOD &a, const StarRecordPOD &b) {
+                          if (a.level != b.level) {
+                            return a.level < b.level;
+                          }
+                          if (a.local_grid_idx != b.local_grid_idx) {
+                            return a.local_grid_idx < b.local_grid_idx;
+                          }
+                          return a.id < b.id;
+                        });
+            }
+            for (int l = min_l + 1; l <= MAX_DEPTH_OF_HIERARCHY; ++l) {
+              level_offsets_[l] = 0;
+            }
+            grid_offsets_.resize(static_cast<std::size_t>(new_ng + 1));
+            std::fill(grid_offsets_.begin() + prefix_grids + 1, grid_offsets_.end(), 0);
+            for (int i = prefix_stars; i < static_cast<int>(records_.size()); ++i) {
+              const StarRecordPOD &r = records_[static_cast<std::size_t>(i)];
+              id_to_idx_[r.id] = i;
+              ++level_offsets_[r.level + 1];
+              ++grid_offsets_[static_cast<std::size_t>(r.local_grid_idx + 1)];
+            }
+            for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+              level_offsets_[l + 1] += level_offsets_[l];
+            }
+            for (int g = prefix_grids; g < new_ng; ++g) {
+              const int cnt = grid_offsets_[static_cast<std::size_t>(g + 1)];
+              grid_offsets_[static_cast<std::size_t>(g + 1)] =
+                  grid_offsets_[static_cast<std::size_t>(g)] + cnt;
+              if (local_grids_[static_cast<std::size_t>(g)] != nullptr) {
+                local_grids_[static_cast<std::size_t>(g)]->SetNumberOfStars(cnt);
+              }
+            }
+            invalidate_fast_summary();
+
+            // Preserve pending unborn/new-star dirty flags identically to the full path.
+            const std::uint64_t cur_mut_gen_pre = grid::NewStarMutationGen();
+            bool any_pending_new_star_scan = false;
+            for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+              if (level_has_unborn_scan_pending_[l] ||
+                  last_clean_mutation_gen_[l] != cur_mut_gen_pre) {
+                any_pending_new_star_scan = true;
+                break;
+              }
+            }
+            if (initial_discovery_done_) {
+              if (!any_pending_new_star_scan) {
+                for (int gi = prefix_grids; gi < new_ng; ++gi) {
+                  grid *g = local_grids_[static_cast<std::size_t>(gi)];
+                  if (g != nullptr) {
+                    g->ClearNewStarScanDirty();
+                    g->ClearStarParticlesDirty();
+                  }
+                }
+              } else {
+                for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+                  level_has_unborn_scan_pending_[l] = true;
+                }
+              }
+            }
+            return;
+          }
+        }
+      }
+    }
+  }
+
   collect_local_grids(LevelArray);
 
   std::map<int, std::vector<StarRecordPOD>> peer_sends;

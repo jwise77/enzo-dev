@@ -32,9 +32,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
   const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
   const std::int32_t lid = ENZO_GRAPH_LID_X();
   const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
-  const int p =
-      (use_shell_list != 0) ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
-  if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
+  const bool use_sh = ((use_shell_list & 1) != 0);
+  const bool gate_active = ((use_shell_list & 2) == 0);
+  const int p = use_sh ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
+  if (gate_active && eff_it >= 1 && d_ctrl->descs[p].active == 0) {
     return;
   }
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
@@ -44,9 +45,11 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
 #else
   enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
 #endif
-  enzo::grav::mg_team_sync();
-  if (lid == 0) {
-    d_ctrl->descs[p].active = 0;
+  if (gate_active) {
+    enzo::grav::mg_team_sync();
+    if (lid == 0) {
+      d_ctrl->descs[p].active = 0;
+    }
   }
 }
 
@@ -114,15 +117,23 @@ ENZO_GRAPH_GLOBAL void enzo_mg_zero_flags_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGrap
     return;
   }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
+  if (d_ctrl == nullptr) {
+    return;
+  }
   d_ctrl->unconverged = 0;
   d_ctrl->any_shell_changed[0] = 0;
   d_ctrl->any_shell_changed[1] = 0;
+  d_ctrl->work_idx[0] = 0;
+  d_ctrl->work_idx[1] = 0;
 }
 
 template <bool AllowWavefront>
 [[gnu::always_inline]] __device__ inline void mg_light_patches_ind_body(
     const enzo::grav::MgGraphLiveBind *d_bind, std::int32_t outer_it, std::int32_t use_shell_list,
     std::int32_t scr_stride, enzo::Real *sh_red) noexcept {
+  if (d_bind->use_persistent != 0) {
+    return;
+  }
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   const std::int32_t n_launch = (use_shell_list != 0) ? d_bind->num_light_shell : d_bind->num_light;
   if (bid >= n_launch) {
@@ -175,6 +186,9 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(
 ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind)
                                                       d_bind,
                                                   std::int32_t is_while_pass) {
+  if (d_bind->use_persistent != 0) {
+    return;
+  }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
   if (is_while_pass != 0 && d_ctrl != nullptr &&
       d_ctrl->any_shell_changed[1] >= d_ctrl->num_pot_iters) {
@@ -209,7 +223,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(ENZO_GRAPH_CPTR(enzo::grav::Mg
 // Non-RDC 1-thread Schwarz iteration advancer for unrolled host-free MG loops
 // (avoids depth-3 nested WHILE while early-exiting converged iterations in 1 check).
 ENZO_GRAPH_GLOBAL void enzo_mg_step_iter_ind(ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind) {
-  if (ENZO_GRAPH_GID_X() != 0) {
+  if (ENZO_GRAPH_GID_X() != 0 || d_bind->use_persistent != 0) {
     return;
   }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
@@ -363,6 +377,313 @@ ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf(
   __shared__ int sh_cur_k;
   mg_persistent_schwarz_body<false>(d_ctrl, n_persist, outer_launches, skip_last_shell,
                                     light_tpb_stride, rhs_scale_mult, sh_red, sh_cur_k);
+}
+
+// Indirect persistent cooperative Schwarz wrappers for SharedHfGraph / SharedHfWCycleGraph
+// (unlocking L5 ~2881-grid host-free execution with zero duplicate pyramid VRAM).
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_ind(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t light_tpb_stride) {
+  if (d_bind->use_persistent == 0 || d_bind->d_ctrl == nullptr || d_bind->n_persist <= 0) {
+    return;
+  }
+  __shared__ enzo::Real sh_red[64];
+  __shared__ int sh_cur_k;
+  mg_persistent_schwarz_body<true>(d_bind->d_ctrl, d_bind->n_persist,
+                                   d_bind->persist_outer_launches,
+                                   d_bind->persist_skip_last_shell, light_tpb_stride,
+                                   d_bind->rhs_scale_mult, sh_red, sh_cur_k);
+}
+
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf_ind(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t light_tpb_stride) {
+  if (d_bind->use_persistent == 0 || d_bind->d_ctrl == nullptr || d_bind->n_persist <= 0) {
+    return;
+  }
+  __shared__ enzo::Real sh_red[64];
+  __shared__ int sh_cur_k;
+  mg_persistent_schwarz_body<false>(d_bind->d_ctrl, d_bind->n_persist,
+                                    d_bind->persist_outer_launches,
+                                    d_bind->persist_skip_last_shell, light_tpb_stride,
+                                    d_bind->rhs_scale_mult, sh_red, sh_cur_k);
+}
+
+// ---------------------------------------------------------------------------
+// Native Async CUDA Heavy-Patch Multigrid Kernels (L1 hybrid heavy+light)
+// ---------------------------------------------------------------------------
+// Eliminates OpenMP target offload launches, cross-stream syncs, and global
+// team_scr reduction traffic for giant L1 grids (>512K cells) on CudaGraphBackend::stream_.
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_rhs_scale(
+    ENZO_GRAPH_CPTR(enzo::grav::MGRhsScaleDesc) d_rhs_scales,
+    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= n_tiles) {
+    return;
+  }
+  const enzo::grav::MGWorkTile tile = d_tiles[bid];
+  const int cell = tile.start_idx + ENZO_GRAPH_LID_X();
+  const enzo::grav::MGRhsScaleDesc sl = d_rhs_scales[tile.patch_idx];
+  if (cell < static_cast<int>(sl.sz)) {
+    sl.rhs[cell] = sl.gmf[cell] * sl.c;
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_relax(
+    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
+    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep,
+    std::int32_t ipass, enzo::Real coef3) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= n_tiles) {
+    return;
+  }
+  const enzo::grav::MGWorkTile tile = d_tiles[bid];
+  if (d_active[tile.patch_idx] == 0) {
+    return;
+  }
+  const enzo::grav::MGDevicePatchDesc &pd = d_descs[tile.patch_idx];
+  const int c = tile.start_idx + ENZO_GRAPH_LID_X();
+  if (c >= pd.nhalf[dep]) {
+    return;
+  }
+  enzo::grav::mg_relax_gs_point_fdiv_3d<false>(pd, static_cast<int>(dep), static_cast<int>(ipass),
+                                               c, coef3);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_defect(
+    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
+    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= n_tiles) {
+    return;
+  }
+  const enzo::grav::MGWorkTile tile = d_tiles[bid];
+  if (d_active[tile.patch_idx] == 0) {
+    return;
+  }
+  const enzo::grav::MGDevicePatchDesc &pd = d_descs[tile.patch_idx];
+  const int idx = tile.start_idx + ENZO_GRAPH_LID_X();
+  if (idx >= static_cast<int>(pd.size[dep])) {
+    return;
+  }
+  enzo::grav::mg_defect_cell_fdiv_3d<false>(pd, static_cast<int>(dep), idx);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_restrict(
+    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
+    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= n_tiles) {
+    return;
+  }
+  const enzo::grav::MGWorkTile tile = d_tiles[bid];
+  if (d_active[tile.patch_idx] == 0) {
+    return;
+  }
+  const enzo::grav::MGDevicePatchDesc &pd = d_descs[tile.patch_idx];
+  const int c = tile.start_idx + ENZO_GRAPH_LID_X();
+  if (c >= static_cast<int>(pd.size[dep + 1])) {
+    return;
+  }
+  enzo::grav::mg_restrict_cell_fdiv_3d<false>(pd, static_cast<int>(dep), c);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_fine_prolong_add(
+    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
+    ENZO_GRAPH_CPTR(enzo::grav::MGWorkTile) d_tiles, std::int32_t n_tiles, std::int32_t dep) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= n_tiles) {
+    return;
+  }
+  const enzo::grav::MGWorkTile tile = d_tiles[bid];
+  if (d_active[tile.patch_idx] == 0) {
+    return;
+  }
+  const enzo::grav::MGDevicePatchDesc &pd = d_descs[tile.patch_idx];
+  const int c = tile.start_idx + ENZO_GRAPH_LID_X();
+  if (c >= static_cast<int>(pd.size[dep])) {
+    return;
+  }
+  enzo::grav::mg_prolong_add_cell_fdiv_3d<false>(pd, static_cast<int>(dep), c);
+}
+
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_coarse_vcycle(
+    ENZO_GRAPH_CPTR(enzo::grav::MGDevicePatchDesc) d_descs, ENZO_GRAPH_CPTR(int) d_active,
+    ENZO_GRAPH_CPTR(int) d_heavy_patches, std::int32_t num_heavy) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= num_heavy) {
+    return;
+  }
+  const int p = d_heavy_patches[bid];
+  if (d_active[p] == 0) {
+    return;
+  }
+  const enzo::grav::MGDevicePatchDesc &pd = d_descs[p];
+  enzo::Real dummy_sq = enzo::Real(0.0);
+  enzo::Real dummy_mn = enzo::Real(0.0);
+  (void)enzo::grav::mg_team_sub_vcycle<false, false, false>(
+      pd, static_cast<int>(pd.fine_bottom), true, ENZO_GRAPH_LID_X(), ENZO_GRAPH_BDIM_X(),
+      dummy_sq, dummy_mn);
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_norm_part(
+    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, ENZO_GRAPH_CPTR(int) d_active,
+    std::int32_t num_heavy, std::int32_t norm_tpp) {
+  const std::int32_t team_id = ENZO_GRAPH_BID_X();
+  const std::int32_t nteams = num_heavy * norm_tpp;
+  if (team_id >= nteams) {
+    return;
+  }
+  const int hp = static_cast<int>(team_id / norm_tpp);
+  const int t = static_cast<int>(team_id - hp * norm_tpp);
+  const int p = d_ctrl->heavy_patches[hp];
+  if (d_active[p] == 0) {
+    return;
+  }
+  const enzo::grav::MGDevicePatchDesc &pd = d_ctrl->descs[p];
+  const std::uint32_t flo = d_ctrl->team_frac[t];
+  const std::uint32_t fhi = d_ctrl->team_frac[t + 1];
+  const int tid = ENZO_GRAPH_LID_X();
+  const int bdim = ENZO_GRAPH_BDIM_X();
+  enzo::Real loc_sq = enzo::Real(0.0);
+  enzo::Real loc_mn = enzo::Real(0.0);
+  enzo::grav::mg_norm_1d_slice<false>(pd, flo, fhi, tid, bdim, loc_sq, loc_mn);
+  __shared__ enzo::Real sh_red[64];
+  enzo::Real s_sq = enzo::Real(0.0);
+  enzo::Real s_mn = enzo::Real(0.0);
+  enzo::grav::mg_team_reduce_sq_mn(sh_red, sh_red + 32, loc_sq, loc_mn, tid, bdim, s_sq, s_mn);
+  if (tid == 0) {
+    enzo::Real *nm_part = d_ctrl->nm_part;
+    nm_part[(2 * hp) * norm_tpp + t] = s_sq;
+    nm_part[(2 * hp + 1) * norm_tpp + t] = s_mn;
+  }
+}
+
+__launch_bounds__(256, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_norm_finalize(
+    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, ENZO_GRAPH_PTR(int) d_active,
+    std::int32_t num_heavy, std::int32_t norm_tpp, ENZO_GRAPH_PTR(int) d_any_active_zc) {
+  const int tid = ENZO_GRAPH_LID_X();
+  const int bdim = ENZO_GRAPH_BDIM_X();
+  __shared__ int sh_any;
+  if (tid == 0) {
+    sh_any = 0;
+  }
+  enzo::grav::mg_team_sync();
+  int loc_any = 0;
+  for (int hp = tid; hp < static_cast<int>(num_heavy); hp += bdim) {
+    const int p = d_ctrl->heavy_patches[hp];
+    if (d_active[p] == 0) {
+      continue;
+    }
+    const enzo::grav::MGDevicePatchDesc &pd = d_ctrl->descs[p];
+    const enzo::Real *sq_base = d_ctrl->nm_part + (2 * hp) * norm_tpp;
+    const enzo::Real *mn_base = d_ctrl->nm_part + (2 * hp + 1) * norm_tpp;
+    enzo::Real s_sq = enzo::Real(0.0);
+    enzo::Real s_mn = enzo::Real(0.0);
+    for (int t = 0; t < static_cast<int>(norm_tpp); ++t) {
+      s_sq += sq_base[t];
+      s_mn += mn_base[t];
+    }
+    d_ctrl->nm[2 * p] = s_sq;
+    d_ctrl->nm[2 * p + 1] = s_mn;
+    if (enzo::grav::mg_patch_converged(pd, s_sq, s_mn)) {
+      d_active[p] = 0;
+    } else {
+      d_active[p] = 1;
+      loc_any = 1;
+    }
+  }
+  if (loc_any != 0) {
+    sh_any = 1;
+  }
+  enzo::grav::mg_team_sync();
+  if (tid == 0) {
+    d_ctrl->any_active = sh_any;
+    if (d_any_active_zc != nullptr) {
+      *d_any_active_zc = sh_any;
+    }
+  }
+}
+
+__launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_mg_heavy_pot_shell_track(
+    ENZO_GRAPH_CPTR(enzo::grav::PotDestDesc) d_pot_dests,
+    ENZO_GRAPH_CPTR(enzo::grav::PotOverlapDesc) d_pot_overlaps,
+    ENZO_GRAPH_CPTR(enzo::grav::PotShellTile) d_shell_tiles,
+    ENZO_GRAPH_CPTR(int) d_dest_to_patch, ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
+    ENZO_GRAPH_PTR(int) d_active, std::int32_t n_tiles, std::int32_t do_avg,
+    std::int32_t track_active, std::int32_t heavy_thresh, std::int32_t reset_heavy,
+    ENZO_GRAPH_PTR(int) d_shell_flags_zc) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  if (bid >= n_tiles) {
+    return;
+  }
+  const int tid = ENZO_GRAPH_LID_X();
+  __shared__ int sh_ch;
+  __shared__ int sh_hch;
+  if (tid == 0) {
+    sh_ch = 0;
+    sh_hch = 0;
+  }
+  enzo::grav::mg_team_sync();
+
+  const enzo::grav::PotShellTile tile = d_shell_tiles[bid];
+  const enzo::grav::PotDestDesc dd = d_pot_dests[tile.dest_idx];
+  const int sh = tile.start_sh + tid;
+  if (sh < dd.n_shell) {
+    if (track_active != 0 && d_dest_to_patch != nullptr) {
+      if (enzo::grav::apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true,
+                                                           do_avg != 0)) {
+        sh_ch = 1;
+        const int p = d_dest_to_patch[tile.dest_idx];
+        if (p >= 0) {
+          d_ctrl->descs[p].active = 1;
+          if (d_ctrl->descs[p].size[0] > heavy_thresh && d_ctrl->descs[p].fine_bottom > 0) {
+            d_active[p] = 1;
+            sh_hch = 1;
+          }
+        }
+      }
+    } else {
+      enzo::grav::apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg != 0);
+    }
+  }
+  if (reset_heavy > 0) {
+    const std::int32_t gid = bid * ENZO_GRAPH_BDIM_X() + tid;
+    const std::int32_t stride = n_tiles * ENZO_GRAPH_BDIM_X();
+    for (std::int32_t hp = gid; hp < reset_heavy; hp += stride) {
+      const int p = d_ctrl->heavy_patches[hp];
+      d_active[p] = (d_ctrl->descs[p].has_shell_overlap != 0) ? 1 : 0;
+    }
+  }
+  enzo::grav::mg_team_sync();
+  if (tid == 0 && track_active != 0) {
+    // Deduplicate PCIe zero-copy atomics via L2 device-memory token (`track_active` = outer_it+1):
+    // at most 2 blocks per Schwarz iteration touch `d_shell_flags_zc` instead of O(100K) blocks.
+    int zc_mask = 0;
+    if (sh_ch != 0 && d_ctrl->any_shell_changed[0] != track_active) {
+      if (atomicExch(&d_ctrl->any_shell_changed[0], track_active) != track_active) {
+        zc_mask |= 1;
+      }
+    }
+    if (sh_hch != 0 && d_ctrl->any_shell_changed[1] != track_active) {
+      if (atomicExch(&d_ctrl->any_shell_changed[1], track_active) != track_active) {
+        zc_mask |= 2;
+      }
+    }
+    if (zc_mask != 0 && d_shell_flags_zc != nullptr) {
+      atomicOr(d_shell_flags_zc, zc_mask);
+    }
+  }
 }
 #endif
 

@@ -37,6 +37,32 @@ void ResetActiveSubgridMarkerToSelf() noexcept {
     }
   }
 };
+void PrepareSubgridMarkerSelf(bool zero_ghosts) {
+  if (MyProcessorNumber != ProcessorNumber) {
+    return;
+  }
+  std::size_t sz = 1u;
+  for (int dim = 0; dim < GridRank; ++dim) {
+    sz *= static_cast<std::size_t>(GridDimension[dim]);
+  }
+  if (SubgridMarker == NULL) {
+    SubgridMarker = new grid *[sz];
+  }
+  if (zero_ghosts) {
+    std::fill_n(SubgridMarker, sz, static_cast<grid *>(NULL));
+  }
+  ResetActiveSubgridMarkerToSelf();
+};
+bool CanSelfWrapSubgridMarker() const noexcept {
+  for (int dim = 0; dim < GridRank; ++dim) {
+    const FLOAT dw = DomainRightEdge[dim] - DomainLeftEdge[dim];
+    const FLOAT span = static_cast<FLOAT>(GridDimension[dim]) * CellWidth[dim][0];
+    if (span >= dw - CellWidth[dim][0]) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /* Identify radiation pressure fields */
 

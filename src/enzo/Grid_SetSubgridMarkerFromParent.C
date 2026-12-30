@@ -87,46 +87,93 @@ int grid::SetSubgridMarkerFromParent(grid *Parent, int level) {
      pre-existing pointers that were set from the siblings. */
 
   if (ProcessorNumber == Parent->ProcessorNumber) {
-    for (dim = 0; dim < 3; dim++) {
-      // Left face
-      for (i = 0; i < 3; i++) {
-        GZStart[i] = 0;
-        GZEnd[i] = (i == dim) ? GridStartIndex[i] - 1 : GridDimension[i] - 1;
-      }
+    const int d0 = GridDimension[0];
+    const int d1 = GridDimension[1];
+    const int d2 = GridDimension[2];
+    const int gs0 = GridStartIndex[0];
+    const int ge0 = GridEndIndex[0];
+    const int gs1 = GridStartIndex[1];
+    const int ge1 = GridEndIndex[1];
+    const int gs2 = GridStartIndex[2];
+    const int ge2 = GridEndIndex[2];
+    const int pd0 = Parent->GridDimension[0];
+    const int pd1 = Parent->GridDimension[1];
+    grid *const *const p_sm = Parent->SubgridMarker;
 
-      for (k = GZStart[2]; k <= GZEnd[2]; k++) {
-        pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
-        for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-          pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
-          index = (k * GridDimension[1] + j) * GridDimension[0] + GZStart[0];
-          for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
-            pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
-            pindex = pi + Parent->GridDimension[0] * (pj + pk * Parent->GridDimension[1]);
-            SubgridMarker[index] = Parent->SubgridMarker[pindex];
+    // Fast path for standard 3D RefineBy=2 non-negative offsets: partition the 6 ghost slabs
+    // into disjoint regions (no duplicate edge/corner writes) and replace integer divisions
+    // with bitshifts plus hoisted parent row pointers.
+    if (GridRank == 3 && Refinement[0] == 2 && Refinement[1] == 2 && Refinement[2] == 2 &&
+        CellOffset[0] >= 0 && CellOffset[1] >= 0 && CellOffset[2] >= 0) {
+      const int ps0 = ParentStart[0];
+      const int ps1 = ParentStart[1];
+      const int ps2 = ParentStart[2];
+      const int co0 = CellOffset[0];
+      const int co1 = CellOffset[1];
+      const int co2 = CellOffset[2];
+      auto fill_slab = [&](int x0, int x1, int y0, int y1, int z0, int z1) noexcept {
+        for (int kk = z0; kk <= z1; ++kk) {
+          const int pk_base = (ps2 + ((kk + co2) >> 1)) * pd1;
+          for (int jj = y0; jj <= y1; ++jj) {
+            const grid *const *const p_row = p_sm + (pk_base + ps1 + ((jj + co1) >> 1)) * pd0 + ps0;
+            grid **const dst = SubgridMarker + (kk * d1 + jj) * d0;
+            for (int ii = x0; ii <= x1; ++ii) {
+              dst[ii] = const_cast<grid *>(p_row[(ii + co0) >> 1]);
+            }
           }
         }
-      }
+      };
+      // X faces cover all Y and Z.
+      fill_slab(0, gs0 - 1, 0, d1 - 1, 0, d2 - 1);
+      fill_slab(ge0 + 1, d0 - 1, 0, d1 - 1, 0, d2 - 1);
+      // Y faces cover interior X and all Z.
+      fill_slab(gs0, ge0, 0, gs1 - 1, 0, d2 - 1);
+      fill_slab(gs0, ge0, ge1 + 1, d1 - 1, 0, d2 - 1);
+      // Z faces cover interior X and interior Y.
+      fill_slab(gs0, ge0, gs1, ge1, 0, gs2 - 1);
+      fill_slab(gs0, ge0, gs1, ge1, ge2 + 1, d2 - 1);
+    } else {
+      for (dim = 0; dim < 3; dim++) {
+        // Left face
+        for (i = 0; i < 3; i++) {
+          GZStart[i] = 0;
+          GZEnd[i] = (i == dim) ? GridStartIndex[i] - 1 : GridDimension[i] - 1;
+        }
 
-      // Right face
-      for (i = 0; i < 3; i++) {
-        GZStart[i] = (i == dim) ? GridEndIndex[i] + 1 : 0;
-        GZEnd[i] = GridDimension[i] - 1;
-      }
-
-      for (k = GZStart[2]; k <= GZEnd[2]; k++) {
-        pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
-        for (j = GZStart[1]; j <= GZEnd[1]; j++) {
-          pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
-          index = (k * GridDimension[1] + j) * GridDimension[0] + GZStart[0];
-          for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
-            pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
-            pindex = pi + Parent->GridDimension[0] * (pj + pk * Parent->GridDimension[1]);
-            SubgridMarker[index] = Parent->SubgridMarker[pindex];
+        for (k = GZStart[2]; k <= GZEnd[2]; k++) {
+          pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
+          for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+            pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
+            index = (k * d1 + j) * d0 + GZStart[0];
+            for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
+              pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
+              pindex = pi + pd0 * (pj + pk * pd1);
+              SubgridMarker[index] = p_sm[pindex];
+            }
           }
         }
-      }
 
-    }  // ENDFOR dim
+        // Right face
+        for (i = 0; i < 3; i++) {
+          GZStart[i] = (i == dim) ? GridEndIndex[i] + 1 : 0;
+          GZEnd[i] = GridDimension[i] - 1;
+        }
+
+        for (k = GZStart[2]; k <= GZEnd[2]; k++) {
+          pk = ParentStart[2] + (k + CellOffset[2]) / Refinement[2];
+          for (j = GZStart[1]; j <= GZEnd[1]; j++) {
+            pj = ParentStart[1] + (j + CellOffset[1]) / Refinement[1];
+            index = (k * d1 + j) * d0 + GZStart[0];
+            for (i = GZStart[0]; i <= GZEnd[0]; i++, index++) {
+              pi = ParentStart[0] + (i + CellOffset[0]) / Refinement[0];
+              pindex = pi + pd0 * (pj + pk * pd1);
+              SubgridMarker[index] = p_sm[pindex];
+            }
+          }
+        }
+
+      }  // ENDFOR dim
+    }
 
   }  // ENDIF same processor
 #ifdef USE_MPI

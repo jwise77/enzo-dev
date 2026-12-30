@@ -53,6 +53,7 @@ extern "C" {
 #include "GroupPhotonList.h"
 #include "Hierarchy.h"
 #include "HilbertCurve3D.h"
+#include "LevelAdjacencyCache.h"
 #include "LevelHierarchy.h"
 #include "PhotonPackage.h"
 #include "RadiativeTransferRayTables.h"
@@ -820,6 +821,28 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
 
   FinishPendingKalmanAllgather();
 
+  // Rank-symmetric cooldown when the ATPHR hysteresis gate recently rejected activation on a
+  // stable AMR hierarchy (<5% grid-count change) and expected substep count (avoids re-running
+  // 32k-grid segment prediction and CSR flux planning on every single L12 RT substep).
+  int cur_exp_substeps = 1;
+  if (loop_time && dtPhoton > Real(0.0) && grid_time > PhotonTime) {
+    const double raw_k =
+        std::ceil(static_cast<double>(grid_time - PhotonTime) / static_cast<double>(dtPhoton));
+    cur_exp_substeps = std::clamp(static_cast<int>(raw_k), 1, 64);
+  }
+  const bool det_lb_early = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
+  const bool grid_cnt_stable =
+      (gated_off_total_grids_ > 0 &&
+       std::abs(total_grids_ - gated_off_total_grids_) * 20 <= gated_off_total_grids_);
+  if (!det_lb_early && gated_off_cooldown_ > 0 && grid_cnt_stable &&
+      cur_exp_substeps <= gated_off_expected_substeps_) {
+    --gated_off_cooldown_;
+    canonical_schema_cached_ = false;
+    canonical_nbf_ = 0;
+    out_local_emitters = std::move(home_emitters);
+    return SUCCESS;
+  }
+
   // Step 2: Gather per-grid observed scalar segment counts + HasRadiation flags across all
   // ranks using sparse `(fid, pack_val)` Allgatherv (only ~5-10% of grids carry nonzero RT
   // activity, cutting 168 KB x P dense Allreduce traffic by >10x on large AMR hierarchies).
@@ -1470,11 +1493,19 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       measured_overlay_overhead_sec_ =
           std::max(kDefaultMinHysteresisBenefitSec, measured_overlay_overhead_sec_ * 0.99);
     }
+    if (!det_lb_early && plan_.hysteresis_gated_off) {
+      gated_off_cooldown_ = 16;
+      gated_off_total_grids_ = total_grids_;
+      gated_off_expected_substeps_ = cur_exp_substeps;
+    } else {
+      gated_off_cooldown_ = 0;
+    }
     canonical_schema_cached_ = false;
     canonical_nbf_ = 0;
     out_local_emitters = std::move(home_emitters);
     return SUCCESS;
   }
+  gated_off_cooldown_ = 0;
 
   // Step 8: Activate the overlay, stage Tier-1 grids, and allocate Tier-2 replica buffers.
   active_ = true;

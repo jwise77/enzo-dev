@@ -1786,6 +1786,7 @@ iveParticles;
   }
   void ResetCost(int i) { ObservedCost[i] = 0.0; }
   Real ReturnCost(int i) { return ObservedCost[i]; }
+  void SetCost(Real a, int i) { ObservedCost[i] = a; }
   Real ReturnEstimatedCost(int i) { return EstimatedCost[i]; }
   void SetEstimatedCost(Real a, int i) { EstimatedCost[i] = a; }
   void AddToCost(int i, double a) {

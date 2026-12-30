@@ -13,6 +13,10 @@
 
 #include "preincludes.h"
 
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -134,13 +138,22 @@ void print_host_free_profile() noexcept {
           : 0.0;
   std::printf(
       "[OMP_GPU_GRAPH_HF] mode=%d l_max=%d active_l_crit=%d rec_l_cut=%d "
-      "free_vram=%.1fMiB SMs=%d evals=%llu epochs=%llu done=%llu bailed=%llu "
-      "gpu_subcyc=%llu tot_subcyc=%llu hf_pct=%.2f%% bursts=%llu wcycle=%llu(sc=%llu) "
+      "free_vram=%.1fMiB SMs=%d evals=%llu epochs=%llu "
+      "ep_reb=%llu(v=%llu,g=%llu,c=%llu,p=%llu,s=%llu,b=%llu) sf_patch=%llu done=%llu "
+      "bailed=%llu gpu_subcyc=%llu tot_subcyc=%llu hf_pct=%.2f%% bursts=%llu wcycle=%llu(sc=%llu) "
       "rt_bail=%llu star_bail=%llu blockers=[%s]\n",
       st.summary.mode, st.summary.l_max, st.summary.active_l_crit, st.summary.rec_l_cut,
       static_cast<double>(st.last_free_vram) / (1024.0 * 1024.0), st.last_num_sms,
       static_cast<unsigned long long>(st.summary.eval_count),
       static_cast<unsigned long long>(st.summary.epochs_built),
+      static_cast<unsigned long long>(st.summary.epoch_rebuilds),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[0]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[1]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[2]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[3]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[4]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[5]),
+      static_cast<unsigned long long>(st.summary.subflux_patches),
       static_cast<unsigned long long>(st.summary.subtrees_completed),
       static_cast<unsigned long long>(st.summary.subtrees_bailed),
       static_cast<unsigned long long>(st.summary.subcycles_gpu),
@@ -588,7 +601,8 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
   const bool fp_opt_in = (parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS", 1) != 0);
   const int fp_min_level = std::max(1, parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS_MIN_LEVEL", 1));
   const int fp_max_grids = std::min(
-      kHfLeafMaxGrids, std::max(1, parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS_MAX_GRIDS", 1024)));
+      kHfLeafMaxGrids,
+      std::max(1, parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS_MAX_GRIDS", kHfLeafMaxGrids)));
   const std::size_t max_fp_cells =
       st.cfg.launch_bound_cells_per_sm * static_cast<std::size_t>(num_sms);
 
@@ -606,11 +620,11 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
         continue;
       }
       ++ng;
-      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      const bool owned_here = (g->ReturnProcessorNumber() == MyProcessorNumber);
+      if (!owned_here) {
         rank_local = false;
-        continue;
       }
-      if (g->ReturnNumberOfParticles() > 0) {
+      if (owned_here && g->ReturnNumberOfParticles() > 0) {
         any_particles = true;
       }
       const int rank = g->GetGridRank();
@@ -624,7 +638,7 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
       }
       active_cells += act;
       total_cells += tot;
-      if (g->GetDeviceBaryonSlab() == nullptr) {
+      if (owned_here && g->GetDeviceBaryonSlab() == nullptr) {
         all_device_valid = false;
       }
     }
@@ -643,11 +657,16 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
       lblk |= kHfBlockBackend;
     }
     // Full-physics Tier A SharedHfGraph clears SelfGravity, Cooling, Particles, Stars,
-    // RT (via pre-step bailout), and SBC_Parent/Sib on single-rank fine levels (L_min..L_max)
+    // RT (via pre-step bailout), and SBC_Parent/Sib on fine levels (L_min..L_max)
     // whenever grids <= fp_max_grids and AdaptiveHostFreeController's hardware SM/VRAM gates pass.
+    // On multi-rank MPI runs, live single-owner consolidation (all grids + parents on 1 rank) is
+    // verified dynamically at burst entry and synchronized via one compact MPI_Bcast.
+    const bool allow_multirank_fp =
+        (NumberOfProcessors <= 1 && rank_local) ||
+        (NumberOfProcessors > 1 && parse_env_int("ENZO_HOST_FREE_MULTIRANK_SINGLE_OWNER", 1) != 0);
     const bool fp_lvl_ok =
         (fp_opt_in && l >= fp_min_level && l <= l_max && ng > 0 && ng <= fp_max_grids &&
-         active_cells < max_fp_cells && st.cfg.mode != 0 && NumberOfProcessors <= 1 && rank_local &&
+         active_cells < max_fp_cells && st.cfg.mode != 0 && allow_multirank_fp &&
          all_device_valid && be != nullptr && be->supports_conditional_nodes() &&
          !enzo::target::unified_memory_compiled() && (g_block & kHfBlockNonPpmHydro) == 0u &&
          (g_block & kHfBlockBackend) == 0u && MetaData->TopGridRank == 3 &&
@@ -677,7 +696,7 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
 
     LevelTelemetry lt{};
     lt.level = l;
-    lt.rank_local = rank_local;
+    lt.rank_local = (rank_local || fp_lvl_ok);
     lt.physics_eligible = (lblk == kHfBlockNone);
     lt.total_active_cells = active_cells;
     lt.est_vram_bytes = est_vram;
@@ -711,6 +730,17 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
       elig_mask |= (std::uint64_t(1) << static_cast<unsigned>(l));
     }
   }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    std::uint64_t global_elig_mask = elig_mask;
+    MPI_Allreduce(&elig_mask, &global_elig_mask, 1, MPI_UINT64_T, MPI_BAND, MPI_COMM_WORLD);
+    elig_mask = global_elig_mask;
+    for (int l = 0; l < kMaxGraphHierarchyDepth; ++l) {
+      st.full_physics_level_eligible[l] =
+          (l < 64) && ((elig_mask & (std::uint64_t(1) << static_cast<unsigned>(l))) != 0u);
+    }
+  }
+#endif
   hf_eligible_mask().store(elig_mask, std::memory_order_release);
   ++st.summary.eval_count;
 #endif

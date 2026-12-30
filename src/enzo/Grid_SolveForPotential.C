@@ -29,6 +29,9 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -502,7 +505,7 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
         use_persistent ? 0 : enzo::target::align_up_bytes(slot_raw_bytes);
     const std::size_t total_slab_bytes = rhs_data_bytes + slot_bytes;
     const std::size_t rhs_cache_budget =
-        enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(512) * 1024u * 1024u);
+        enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(1024) * 1024u * 1024u);
     const bool use_cached_rhs_slab =
         (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
          total_slab_bytes <= rhs_cache_budget);
@@ -790,10 +793,34 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
       return SUCCESS;
     }
 
-    // Step 3: Allocate aligned device RHS slab, ensure residency, and run persistent multigrid.
+    // Step 3: Reuse per-level cached device RHS slab, ensure residency, and run persistent MG.
     const std::size_t rhs_data_bytes = enzo::target::align_up_bytes(total_rhs_elems * sizeof(Real));
-    auto *d_slab_raw =
-        static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(rhs_data_bytes));
+    const std::size_t rhs_cache_budget =
+        enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(1024) * 1024u * 1024u);
+    const bool use_cached_rhs_slab =
+        (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
+         rhs_data_bytes <= rhs_cache_budget);
+    std::uint8_t *d_slab_raw = nullptr;
+    if (use_cached_rhs_slab) {
+      ensure_level_rhs_evictor_registered();
+      const int dev = enzo::target::target_device();
+      LevelRhsSlabCache &rc = g_level_rhs_cache[level];
+      if (rc.d_slab != nullptr && (rc.bytes != rhs_data_bytes || rc.dev != dev)) {
+        enzo::device_pool::free_device_slab(rc.d_slab, rc.bytes);
+        rc.d_slab = nullptr;
+        rc.bytes = 0;
+        rc.dev = -1;
+      }
+      if (rc.d_slab == nullptr) {
+        rc.d_slab = enzo::device_pool::alloc_device_slab(rhs_data_bytes);
+        rc.bytes = rhs_data_bytes;
+        rc.dev = dev;
+      }
+      d_slab_raw = static_cast<std::uint8_t *>(rc.d_slab);
+    } else {
+      d_slab_raw =
+          static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(rhs_data_bytes));
+    }
     Real *d_rhs_all = reinterpret_cast<Real *>(d_slab_raw);
 
     std::vector<MGRhsScaleDesc> scale_slots(static_cast<std::size_t>(nb));
@@ -820,12 +847,41 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
       off += enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
-    const int ret = MultigridSolverPersistentDevice(
-        nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
-        reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(), MAX_ITERATION,
-        NumIterations, scale_slots.data(), nullptr, 0, nullptr, 0, 0, nullptr, nullptr,
-        between_iters_cb, between_iters_ctx, active_ov.data());
-    enzo::device_pool::free_device_slab(d_slab_raw, rhs_data_bytes);
+    int ret = SUCCESS;
+#if defined(ENZO_GPU_GRAPHS)
+    // When GPU graphs are active on small/medium levels (nb <= 512, e.g. L6+), drive each
+    // outer Schwarz iteration through the cached single-iter SharedMgSingleGraph instead of
+    // the uncached OpenMP offload callback path; larger levels (L1-L5) retain their single-launch
+    // active_ov-pruned persistent multi-iter path.
+    if (between_iters_cb != nullptr && enzo::graph::graphs_enabled() && nb <= 512) {
+      for (int it = 0; it < NumIterations; ++it) {
+        ret = MultigridSolverPersistentDevice(
+            nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
+            reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
+            MAX_ITERATION, /*num_pot_iters=*/1, scale_slots.data(), nullptr, 0, nullptr, 0, 0,
+            nullptr, nullptr, nullptr, nullptr, nullptr, /*skip_final_shell_copy=*/true,
+            use_cached_rhs_slab ? level : -1);
+        if (ret == FAIL) {
+          break;
+        }
+        enzo::graph::sync_active_backend_if_dirty();
+        if (between_iters_cb(between_iters_ctx, it) == FAIL) {
+          ret = FAIL;
+          break;
+        }
+      }
+    } else
+#endif
+    {
+      ret = MultigridSolverPersistentDevice(
+          nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
+          reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
+          MAX_ITERATION, NumIterations, scale_slots.data(), nullptr, 0, nullptr, 0, 0, nullptr,
+          nullptr, between_iters_cb, between_iters_ctx, active_ov.data());
+    }
+    if (!use_cached_rhs_slab) {
+      enzo::device_pool::free_device_slab(d_slab_raw, rhs_data_bytes);
+    }
     return ret;
   }
 #endif
