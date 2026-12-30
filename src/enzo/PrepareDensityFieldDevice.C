@@ -3442,13 +3442,24 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, Pdf
     const Real *g_gmf = g->GetDeviceGravitatingMassField();
     const Real *g_pmf = g->GetDeviceGravitatingMassFieldParticles();
     const Real *g_pot = g->GetDevicePotentialField();
-    if (!gds.is_device_valid(enzo::target::FieldGroupIndex::kGravMass) ||
-        !gds.is_device_valid(enzo::target::FieldGroupIndex::kGravMassParticles) ||
-        !gds.is_device_valid(enzo::target::FieldGroupIndex::kPotential) ||
-        g_gmf == nullptr || g_pmf == nullptr || g_pot == nullptr ||
-        g_gmf != c1->h_descs[iu].d_dst || g_gmf != c2a->grid_gmfs[iu] || g_gmf != ccf->dsts[iu] ||
-        g_pmf != c2a->grid_pmfs[iu] || g_pot != c2b->h_descs[iu].d_dst) {
+    if (!gds.is_device_valid(enzo::target::FieldGroupIndex::kGravMass)) {
       return fail(5u);
+    }
+    if (!gds.is_device_valid(enzo::target::FieldGroupIndex::kGravMassParticles)) {
+      return fail(8u);
+    }
+    if (!gds.is_device_valid(enzo::target::FieldGroupIndex::kPotential)) {
+      return fail(9u);
+    }
+    if (g_gmf == nullptr || g_gmf != c1->h_descs[iu].d_dst || g_gmf != c2a->grid_gmfs[iu] ||
+        g_gmf != ccf->dsts[iu]) {
+      return fail(10u);
+    }
+    if (g_pmf == nullptr || g_pmf != c2a->grid_pmfs[iu]) {
+      return fail(11u);
+    }
+    if (g_pot == nullptr || g_pot != c2b->h_descs[iu].d_dst) {
+      return fail(12u);
     }
     if (p != nullptr) {
       if (p != c2b->parents[iu] || p->GetGridInstanceID() != c1->parent_ids[iu] ||

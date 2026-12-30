@@ -72,6 +72,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
@@ -108,6 +109,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/CflDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/ParticleStarDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
