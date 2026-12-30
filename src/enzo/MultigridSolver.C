@@ -2383,6 +2383,7 @@ int MultigridSolverPersistentDevice(
   const bool defer_persist_miss_unconv =
       (use_persistent_schwarz && g_mg_unconv_flag.is_zero_copy() && out_norms == nullptr &&
        out_means == nullptr);
+  bool any_wf_patch = false;
   if (!ran_native_hybrid_heavy) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!use_persistent_schwarz) {
@@ -2395,7 +2396,6 @@ int MultigridSolverPersistentDevice(
     launch_heavy_rhs_scale();
   }
 
-  bool any_wf_patch = false;
   for (int p = 0; p < num_patches; ++p) {
     if (h_descs[static_cast<std::size_t>(p)].size[0] >= 131072) {
       any_wf_patch = true;

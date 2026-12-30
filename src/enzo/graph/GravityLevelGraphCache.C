@@ -570,6 +570,8 @@ struct MgCacheState {
   std::uint64_t lru_tick = 0;
   bool registered_invalidator = false;
   enzo::device_pool::MappedDeviceErrorFlag unconv_flag{};
+  enzo::device_pool::MappedDeviceErrorFlag heavy_any_flag{};
+  enzo::device_pool::MappedDeviceErrorFlag heavy_shell_flag{};
   Real *shared_slab = nullptr;
   std::size_t shared_slab_cap = 0;
 
@@ -612,6 +614,8 @@ struct MgCacheState {
     release_shared_while_graphs();
     release_shared_slab();
     unconv_flag.release();
+    heavy_any_flag.release();
+    heavy_shell_flag.release();
     kernels.release();
   }
 };
@@ -1484,6 +1488,8 @@ void invalidate_mg_graph_cache() noexcept {
   st.release_shared_while_graphs();
   st.release_shared_slab();
   st.unconv_flag.release();
+  st.heavy_any_flag.release();
+  st.heavy_shell_flag.release();
   st.kernels.release();
 #endif
 }
@@ -1886,35 +1892,14 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     return false;
   }
 
-  // Zero-copy mapped pinned host flags (3 ints: [0]=any_active, [1]=any_shell_ch, [2]=any_heavy_ch)
-  // eliminate D2H memcpy latency inside the heavy V-cycle & outer Schwarz convergence loops.
-  struct HeavyZcFlags {
-    void *h_ptr = nullptr;
-    void *d_ptr = nullptr;
-    bool initialized = false;
-    void ensure() noexcept {
-      if (initialized) {
-        return;
-      }
-      initialized = true;
-      (void)enzo::device_pool::alloc_zero_copy_host(16u, &h_ptr, &d_ptr);
-    }
-    ~HeavyZcFlags() {
-      if (h_ptr != nullptr) {
-        enzo::device_pool::free_zero_copy_host(h_ptr);
-        h_ptr = nullptr;
-        d_ptr = nullptr;
-      }
-    }
-  };
-  static HeavyZcFlags s_zc;
-  s_zc.ensure();
-  if (s_zc.h_ptr == nullptr || s_zc.d_ptr == nullptr) {
+  const int cur_dev = enzo::target::target_device();
+  st.heavy_any_flag.ensure(cur_dev);
+  st.heavy_shell_flag.ensure(cur_dev);
+  if (!st.heavy_any_flag.is_zero_copy() || !st.heavy_shell_flag.is_zero_copy()) {
     return false;
   }
-  volatile int *h_zc = static_cast<volatile int *>(s_zc.h_ptr);
-  int *d_zc_any = static_cast<int *>(s_zc.d_ptr);
-  int *d_zc_shell = d_zc_any + 1;
+  int *d_zc_any = reinterpret_cast<int *>(st.heavy_any_flag.device_ptr());
+  int *d_zc_shell = reinterpret_cast<int *>(st.heavy_shell_flag.device_ptr());
 
   // Step 1: Upload metadata pack asynchronously on the active CUDA stream (0 cross-stream sync!).
   if (desc.d_meta_dst != nullptr && desc.h_meta_src != nullptr && desc.meta_bytes > 0) {
@@ -2003,7 +1988,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     if (!be->sync()) {
       return false;
     }
-    any_act_out = (h_zc[0] != 0);
+    any_act_out = (st.heavy_any_flag.read_and_clear() != 0);
     return true;
   };
 
@@ -2083,8 +2068,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     if ((!desc.skip_final_shell_copy || outer_it + 1 < desc.outer_launches) && desc.has_pot_shell &&
         desc.num_shell_tiles > 0 && desc.d_pot_dests != nullptr && desc.d_pot_overlaps != nullptr &&
         desc.d_shell_tiles != nullptr) {
-      h_zc[1] = 0;
-      h_zc[2] = 0;
+      st.heavy_shell_flag.clear();
       const std::int32_t nst = static_cast<std::int32_t>(desc.num_shell_tiles);
       const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
       const std::int32_t track_i = desc.track_shell_active ? 1 : 0;
@@ -2107,8 +2091,9 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
         if (!be->sync()) {
           return false;
         }
-        const int any_ch = h_zc[1];
-        const int any_h_ch = h_zc[2];
+        const std::int32_t sh_mask = st.heavy_shell_flag.read_and_clear();
+        const int any_ch = (sh_mask & 1) ? 1 : 0;
+        const int any_h_ch = (sh_mask & 2) ? 1 : 0;
         run_heavy_this_iter = (any_h_ch != 0);
         if (outer_it >= 1 && any_ch == 0) {
           break;

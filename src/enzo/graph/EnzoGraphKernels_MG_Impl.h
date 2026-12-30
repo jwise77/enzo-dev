@@ -666,17 +666,17 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_pot_shell_track(
   }
   enzo::grav::mg_team_sync();
   if (tid == 0 && track_active != 0) {
+    int mask = 0;
     if (sh_ch != 0) {
       d_ctrl->any_shell_changed[0] = 1;
-      if (d_shell_flags_zc != nullptr) {
-        d_shell_flags_zc[0] = 1;
-      }
+      mask |= 1;
     }
     if (sh_hch != 0) {
       d_ctrl->any_shell_changed[1] = 1;
-      if (d_shell_flags_zc != nullptr) {
-        d_shell_flags_zc[1] = 1;
-      }
+      mask |= 2;
+    }
+    if (mask != 0 && d_shell_flags_zc != nullptr) {
+      atomicOr(d_shell_flags_zc, mask);
     }
   }
 }
