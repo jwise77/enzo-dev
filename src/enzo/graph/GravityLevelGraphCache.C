@@ -559,12 +559,22 @@ struct SharedMgWhileGraph {
   GraphExecHandle exec{};
 };
 
+struct SharedMgSingleGraph {
+  std::uint32_t g_light = 0;
+  std::uint32_t g_shell = 0;
+  int tpb = 1024;
+  bool allow_wf = true;
+  bool run_shell = false;
+  GraphExecHandle exec{};
+};
+
 struct MgCacheState {
   MgKernelTable kernels;
   std::vector<std::unique_ptr<MgGraphCacheEntry>> entries;
   std::optional<enzo::staging::StagingPack> live_bind_pack;
   enzo::staging::Slice<enzo::grav::MgGraphLiveBind> sl_live_bind{};
   std::vector<SharedMgWhileGraph> shared_while_graphs;
+  std::vector<SharedMgSingleGraph> shared_single_graphs;
   const MgGraphCacheEntry *last_bound_entry = nullptr;
   std::uint64_t live_bind_busy_epoch = 0;
   std::uint64_t lru_tick = 0;
@@ -587,8 +597,15 @@ struct MgCacheState {
           sg.exec = GraphExecHandle{};
         }
       }
+      for (auto &sg : shared_single_graphs) {
+        if (sg.exec) {
+          be->destroy_exec(sg.exec);
+          sg.exec = GraphExecHandle{};
+        }
+      }
     }
     shared_while_graphs.clear();
+    shared_single_graphs.clear();
     live_bind_pack.reset();
     last_bound_entry = nullptr;
   }
@@ -1258,6 +1275,84 @@ GraphExecHandle get_or_build_shared_mg_while_graph(GpuGraphBackend *be, MgCacheS
   return exec;
 }
 
+GraphExecHandle get_or_build_shared_mg_single_graph(GpuGraphBackend *be, MgCacheState &st,
+                                                    int num_light, int num_shell_tiles,
+                                                    bool run_shell, int max_patch_size) {
+  if (!st.live_bind_pack.has_value()) {
+    st.live_bind_pack.emplace();
+    st.sl_live_bind = st.live_bind_pack->reserve<enzo::grav::MgGraphLiveBind>(1);
+    st.live_bind_pack->allocate();
+  }
+  const std::uint32_t g_light = mg_bucket_blocks_exact(num_light, 8u);
+  const std::uint32_t g_shell = run_shell ? mg_bucket_blocks_exact(num_shell_tiles, 32u) : 0u;
+  const bool allow_wf = (max_patch_size >= 131072);
+  const int tpb = kGraphMgTpb;
+  KernelHandle k_lp =
+      (!allow_wf && st.kernels.light_patches_ind_1024_nowf) ? st.kernels.light_patches_ind_1024_nowf
+                                                            : st.kernels.light_patches_ind;
+
+  for (const auto &sg : st.shared_single_graphs) {
+    if (sg.g_light == g_light && sg.g_shell == g_shell && sg.tpb == tpb &&
+        sg.allow_wf == allow_wf && sg.run_shell == run_shell && sg.exec) {
+      return sg.exec;
+    }
+  }
+
+  const auto *d_bind = st.live_bind_pack->device_ptr(st.sl_live_bind);
+  GraphHandle graph{};
+  if (!be->create_graph(graph)) {
+    return GraphExecHandle{};
+  }
+  NodeHandle prev{};
+  bool ok = true;
+  const std::int32_t scr_stride = kGraphMgTpb;
+
+  {
+    const KernelArg zargs[] = {KernelArg::from(d_bind)};
+    NodeHandle n_zero{};
+    ok &= be->add_kernel_node(graph, st.kernels.zero_flags_ind, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
+                              zargs, 1, nullptr, 0, n_zero);
+    prev = n_zero;
+  }
+  if (ok) {
+    const std::int32_t it0 = 0;
+    const std::int32_t use_sh0 = 0;
+    const KernelArg args_lp0[] = {
+        KernelArg::from(d_bind),
+        KernelArg::from(it0),
+        KernelArg::from(use_sh0),
+        KernelArg::from(scr_stride),
+    };
+    NodeHandle n_lp0{};
+    ok &= be->add_kernel_node(graph, k_lp, Dim3{g_light, 1, 1},
+                              Dim3{static_cast<std::uint32_t>(tpb), 1, 1}, 0, args_lp0, 4,
+                              &prev, 1, n_lp0);
+    prev = n_lp0;
+  }
+  if (ok && run_shell) {
+    const std::int32_t wp0 = 0;
+    const KernelArg args_sh0[] = {KernelArg::from(d_bind), KernelArg::from(wp0)};
+    NodeHandle n_sh0{};
+    ok &= be->add_kernel_node(graph, st.kernels.pot_shell_copy_ind, Dim3{g_shell, 1, 1},
+                              Dim3{static_cast<std::uint32_t>(kGraphShellTile), 1, 1}, 0, args_sh0,
+                              2, &prev, 1, n_sh0);
+    prev = n_sh0;
+  }
+
+  GraphExecHandle exec{};
+  if (ok) {
+    ok = be->instantiate(graph, exec);
+  }
+  be->destroy_graph(graph);
+  if (!ok || !exec) {
+    return GraphExecHandle{};
+  }
+  st.shared_single_graphs.push_back(
+      SharedMgSingleGraph{g_light, g_shell, tpb, allow_wf, run_shell, exec});
+  ++mg_cache_stats().graph_builds;
+  return exec;
+}
+
 bool execute_mg_direct(GpuGraphBackend *be, const MgKernelTable &kt, const MgGraphCacheEntry &e) {
   auto *d_flags = reinterpret_cast<int *>(reinterpret_cast<std::uint8_t *>(e.d_ctrl) +
                                           offsetof(enzo::grav::MGPersistentCtrl, unconverged));
@@ -1697,6 +1792,13 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
   const bool can_use_shared_while =
       (entry->outer_launches > 1 && entry->has_pot_shell && entry->num_light_shell > 0 &&
        be->supports_conditional_nodes() && st.kernels.supports_bucket_while());
+  const bool single_run_shell =
+      (entry->has_pot_shell && !entry->skip_final_shell_copy && entry->num_shell_tiles > 0);
+  const bool can_use_shared_single =
+      (!can_use_shared_while && entry->outer_launches == 1 && entry->num_light > 0 &&
+       static_cast<bool>(st.kernels.zero_flags_ind) &&
+       static_cast<bool>(st.kernels.light_patches_ind) &&
+       (!single_run_shell || static_cast<bool>(st.kernels.pot_shell_copy_ind)));
 
   const bool defer_sync = (out_norms == nullptr && out_means == nullptr && use_zc_unconv &&
                            async_pipeline_enabled());
@@ -1709,9 +1811,13 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
     }
   }
 
-  if (can_use_shared_while) {
-    GraphExecHandle shared_exec = get_or_build_shared_mg_while_graph(
-        be, st, entry->num_light, entry->num_shell_tiles, entry->max_patch_size);
+  if (can_use_shared_while || can_use_shared_single) {
+    GraphExecHandle shared_exec =
+        can_use_shared_while
+            ? get_or_build_shared_mg_while_graph(be, st, entry->num_light, entry->num_shell_tiles,
+                                                 entry->max_patch_size)
+            : get_or_build_shared_mg_single_graph(be, st, entry->num_light, entry->num_shell_tiles,
+                                                  single_run_shell, entry->max_patch_size);
     if (!shared_exec) {
       return false;
     }

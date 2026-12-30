@@ -190,6 +190,56 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   CommunicationSumValues(GridWork, NumberOfGrids);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
+    bool consolidated_small_gpu_level = false;
+    if (enzo::target::gpu_active() && level >= 2) {
+      std::int64_t consolidate_thresh = 65536;
+      if (const char *env = std::getenv("ENZO_LB_GPU_CONSOLIDATE_CELLS");
+          env != nullptr && env[0] != '\0') {
+        consolidate_thresh = std::max<std::int64_t>(0, std::strtoll(env, nullptr, 10));
+      }
+      if (consolidate_thresh > 0) {
+        std::int64_t total_active_cells = 0;
+        for (i = 0; i < NumberOfGrids; ++i) {
+          total_active_cells +=
+              static_cast<std::int64_t>(GridHierarchyPointer[i]->GridData->GetActiveSize());
+        }
+        if (total_active_cells < consolidate_thresh) {
+          std::vector<std::int64_t> par_weight(static_cast<std::size_t>(NumberOfProcessors), 0);
+          std::vector<std::int64_t> cur_weight(static_cast<std::size_t>(NumberOfProcessors), 0);
+          for (i = 0; i < NumberOfGrids; ++i) {
+            const std::int64_t w =
+                static_cast<std::int64_t>(GridHierarchyPointer[i]->GridData->GetActiveSize());
+            const int cp = GridHierarchyPointer[i]->GridData->ReturnProcessorNumber();
+            if (cp >= 0 && cp < NumberOfProcessors) {
+              cur_weight[static_cast<std::size_t>(cp)] += w;
+            }
+            if (GridHierarchyPointer[i]->ParentGrid != nullptr &&
+                GridHierarchyPointer[i]->ParentGrid->GridData != nullptr) {
+              const int pp =
+                  GridHierarchyPointer[i]->ParentGrid->GridData->ReturnProcessorNumber();
+              if (pp >= 0 && pp < NumberOfProcessors) {
+                par_weight[static_cast<std::size_t>(pp)] += w;
+              }
+            }
+          }
+          int owner = 0;
+          for (int p = 1; p < NumberOfProcessors; ++p) {
+            const std::size_t pu = static_cast<std::size_t>(p);
+            const std::size_t ou = static_cast<std::size_t>(owner);
+            if (par_weight[pu] > par_weight[ou] ||
+                (par_weight[pu] == par_weight[ou] && cur_weight[pu] > cur_weight[ou])) {
+              owner = p;
+            }
+          }
+          for (i = 0; i < NumberOfGrids; ++i) {
+            NewProcessorNumber[i] = owner;
+          }
+          consolidated_small_gpu_level = true;
+        }
+      }
+    }
+
+    if (!consolidated_small_gpu_level) {
     int *BlockDivisions = new int[NumberOfProcessors];
     Real *ProcessorWork = new Real[NumberOfProcessors];
 
@@ -368,6 +418,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
     delete[] ProcessorWork;
     delete[] BlockDivisions;
+    }  // ENDIF !consolidated_small_gpu_level
   }  // ENDIF ROOT processor
 
   delete[] HilbertData;
