@@ -1503,7 +1503,7 @@ int MultigridSolverPersistentDevice(
     }
     return -1;
   }();
-  const int default_promote = (nt >= 128) ? 4194304 : 524288;
+  const int default_promote = 524288;
   const int eff_heavy_threshold =
       any_giant_heavy ? std::min(heavy_cell_threshold, (promote_cap > 0) ? promote_cap : default_promote)
                       : heavy_cell_threshold;

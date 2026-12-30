@@ -1994,9 +1994,13 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
 
   // Step 3: Outer Schwarz loop on CudaGraphBackend::stream_.
   bool run_heavy_this_iter = (desc.num_heavy > 0);
+  int diag_outer_ran = 0;
+  int diag_vcycles = 0;
+  int diag_repeats = 0;
   const std::int32_t nh32 = static_cast<std::int32_t>(desc.num_heavy);
   const std::int32_t scr_st = static_cast<std::int32_t>(desc.light_tpb);
   for (int outer_it = 0; outer_it < desc.outer_launches; ++outer_it) {
+    ++diag_outer_ran;
     // 3a. Light patches (1 block of 1024 threads per active light patch, __shared__ reduction).
     const int active_light = (outer_it == 0) ? desc.num_light : desc.num_light_shell;
     if (active_light > 0) {
@@ -2017,6 +2021,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     if (run_heavy_this_iter && (outer_it == 0 || desc.any_heavy_has_shell)) {
       bool any_act = true;
       for (int iter = 0; iter < desc.max_iter && any_act; ++iter) {
+        ++diag_vcycles;
         for (int dep = 0; dep < desc.max_heavy_fine_bottom; ++dep) {
           for (int sm = 0; sm < PRE_SMOOTH; ++sm) {
             if (!launch_relax(dep)) {
@@ -2055,6 +2060,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
         }
       }
       for (int repeat = 0; repeat < 200 && any_act; ++repeat) {
+        ++diag_repeats;
         if (!launch_relax(0) || !eval_heavy_norm(any_act)) {
           return false;
         }
@@ -2105,6 +2111,14 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
   // Ensure all kernels complete before MultigridSolverPersistentDevice frees d_slab/meta_pack.
   if (!be->sync()) {
     return false;
+  }
+  if (enzo_omp::profile_enabled()) {
+    std::printf(
+        "[MG_HYBRID_CUDA] nh=%d nl=%d nl_sh=%d fb=%d tpp=%d outer=%d/%d vcyc=%d rep=%d "
+        "hth=%d\n",
+        desc.num_heavy, desc.num_light, desc.num_light_shell, desc.max_heavy_fine_bottom,
+        desc.norm_tpp, diag_outer_ran, desc.outer_launches, diag_vcycles, diag_repeats,
+        desc.heavy_thresh);
   }
   ++mg_cache_stats().direct_launches;
   return true;

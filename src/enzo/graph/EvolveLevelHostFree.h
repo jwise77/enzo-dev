@@ -76,6 +76,7 @@ struct HostFreeEvalSummary {
   std::uint64_t epochs_built = 0;
   std::uint64_t epoch_rebuilds = 0;
   std::uint64_t subflux_patches = 0;
+  std::uint64_t ep_reb_rsn[8] = {};
   std::uint64_t subtrees_completed = 0;
   std::uint64_t subtrees_bailed = 0;
   std::uint64_t subcycles_gpu = 0;

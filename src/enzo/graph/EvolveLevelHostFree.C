@@ -789,7 +789,8 @@ void print_host_free_profile() noexcept {
                    : 0.0;
   std::printf(
       "[OMP_GPU_GRAPH_HF] mode=%d l_max=%d active_l_crit=%d rec_l_cut=%d "
-      "free_vram=%.1fMiB SMs=%d evals=%llu epochs=%llu ep_reb=%llu sf_patch=%llu done=%llu "
+      "free_vram=%.1fMiB SMs=%d evals=%llu epochs=%llu ep_reb=%llu(v=%llu,g=%llu,c=%llu,p=%llu,s=%llu,b=%llu) "
+      "sf_patch=%llu done=%llu "
       "bailed=%llu gpu_subcyc=%llu tot_subcyc=%llu hf_pct=%.2f%% bursts=%llu wcycle=%llu(sc=%llu) "
       "rt_bail=%llu star_bail=%llu blockers=[%s]\n",
       st.summary.mode, st.summary.l_max, st.summary.active_l_crit, st.summary.rec_l_cut,
@@ -797,6 +798,12 @@ void print_host_free_profile() noexcept {
       static_cast<unsigned long long>(st.summary.eval_count),
       static_cast<unsigned long long>(st.summary.epochs_built),
       static_cast<unsigned long long>(st.summary.epoch_rebuilds),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[0]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[1]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[2]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[3]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[4]),
+      static_cast<unsigned long long>(st.summary.ep_reb_rsn[5]),
       static_cast<unsigned long long>(st.summary.subflux_patches),
       static_cast<unsigned long long>(st.summary.subtrees_completed),
       static_cast<unsigned long long>(st.summary.subtrees_bailed),
@@ -1694,13 +1701,20 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
                                const std::vector<Real *> &flat_sf_slabs,
                                const UfgFluxCacheSnap *ufg_flux = nullptr,
                                const UfgProjCacheSnap *ufg_proj = nullptr,
-                               bool *only_subflux_changed_out = nullptr) noexcept {
+                               bool *only_subflux_changed_out = nullptr,
+                               int *fail_rsn_out = nullptr) noexcept {
+  auto fail_r = [&](int r) noexcept -> bool {
+    if (fail_rsn_out != nullptr) {
+      *fail_rsn_out = r;
+    }
+    return false;
+  };
   if (only_subflux_changed_out != nullptr) {
     *only_subflux_changed_out = false;
   }
   if (!ep.valid || ep.is_leaf != is_leaf || ep.wcycle_mode != wcycle_mode || ep.level != level ||
       ep.ng != ng) {
-    return false;
+    return fail_r(0);
   }
   const std::uint64_t lg = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t pg = enzo::device_pool::level_epoch_cache_generation(level - 1);
@@ -1712,8 +1726,10 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
   const enzo::ufg::ProjPairDesc *u_proj = (ufg_proj != nullptr) ? ufg_proj->d_pairs : nullptr;
   if (ep.lvl_gen != lg || ep.par_gen != pg || ep.sib_ep != se || ep.child_sib_ep != cse ||
       ep.first_grid != Grids[0]->GridData ||
-      ep.first_grid_id != Grids[0]->GridData->GetGridInstanceID() ||
-      ep.cfl_d_descs != cfl.d_descs || ep.dep_d_sd != dep.d_sd ||
+      ep.first_grid_id != Grids[0]->GridData->GetGridInstanceID()) {
+    return fail_r(1);
+  }
+  if (ep.cfl_d_descs != cfl.d_descs || ep.dep_d_sd != dep.d_sd ||
       ep.dep_p_begin != dep.p_begin || ep.dep_n_particles != dep.n_dep_particles ||
       ep.pdf_d_pgm1 != pdf.d_pgm1_descs || ep.pdf_d_bd != pdf.d_bd || ep.pdf_d_ov != pdf.d_ov ||
       ep.pdf_d_comf != pdf.d_comf_boxes || ep.mg_d_ctrl != mg.d_ctrl ||
@@ -1722,7 +1738,7 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
       ep.sbc_sib_d_blocks != sbc_sib.d_blocks || ep.sab_sib_d_blocks != sab_sib.d_blocks ||
       ep.sf_d_tiles != star_filt.d_tiles || ep.ufg_d_meta != u_meta ||
       ep.ufg_proj_d_pairs != u_proj) {
-    return false;
+    return fail_r(2);
   }
   // Verify exact live RankParticleStore slice & device pointers for `level` instead of
   // invalidating on global GetHierarchySiblingEpoch()/grid_layout_epoch() bumps from finer levels.
@@ -1736,7 +1752,7 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
         ep.h_bind_template.part_lvl_cnt != static_cast<std::int32_t>(pcnt) ||
         ep.h_bind_template.part_g_first != static_cast<std::int32_t>(pgf) ||
         ep.h_bind_template.part_num_lvl_grids != static_cast<std::int32_t>(png)) {
-      return false;
+      return fail_r(3);
     }
     const bool need_dep_p = (dep.valid && dep.n_dep_particles > 0);
     if (pcnt > 0 || need_dep_p) {
@@ -1746,33 +1762,33 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
           ep.h_bind_template.p_vel[1] != pv.vel[1] || ep.h_bind_template.p_vel[2] != pv.vel[2] ||
           ep.h_bind_template.p_mass != pv.mass || ep.h_bind_template.p_type != pv.type ||
           ep.h_bind_template.p_gidx != pv.local_grid_idx) {
-        return false;
+        return fail_r(3);
       }
       if (pcnt > 0 && SelfGravity &&
           (ep.h_bind_template.p_acc[0] != pv.acc[0] || ep.h_bind_template.p_acc[1] != pv.acc[1] ||
            ep.h_bind_template.p_acc[2] != pv.acc[2])) {
-        return false;
+        return fail_r(3);
       }
     }
     if (pcnt > 0 && SelfGravity &&
         static_cast<int>(ep.bound_pstore_rel.size()) != ng) {
-      return false;
+      return fail_r(3);
     }
   } else if (ep.h_bind_template.part_lvl_cnt != 0) {
-    return false;
+    return fail_r(3);
   }
   if (static_cast<int>(ep.bound_baryon_slabs.size()) != ng) {
-    return false;
+    return fail_r(5);
   }
   bool subflux_changed = false;
   if (!is_leaf && !wcycle_mode) {
     if (ep.bound_subflux_slabs.size() != flat_sf_slabs.size()) {
-      return false;
+      return fail_r(4);
     }
     for (std::size_t i = 0; i < flat_sf_slabs.size(); ++i) {
       if (ep.bound_subflux_slabs[i] != flat_sf_slabs[i]) {
         if (only_subflux_changed_out == nullptr || ppm.subfaces_stale || !ep.pack.has_value()) {
-          return false;
+          return fail_r(4);
         }
         subflux_changed = true;
         break;
@@ -1784,45 +1800,45 @@ bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_
     grid *g = Grids[g1]->GridData;
     grid *par = (Grids[g1]->ParentGrid != nullptr) ? Grids[g1]->ParentGrid->GridData : nullptr;
     if (g == nullptr || par == nullptr) {
-      return false;
+      return fail_r(5);
     }
     if (g->GetDeviceBaryonSlab() != ep.bound_baryon_slabs[static_cast<std::size_t>(li)]) {
-      return false;
+      return fail_r(5);
     }
     if (!is_leaf) {
       if (g->GetDeviceOldBaryonSlab() != ep.bound_old_baryon_slabs[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
       if (SelfGravity &&
           g->GetDeviceOldAccelSlab() != ep.bound_old_accel_slabs[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
       if (wcycle_mode && SelfGravity &&
           g->GetDevicePotentialField() != ep.bound_pot_slabs[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
     }
     if (is_leaf || wcycle_mode) {
       const fluxes *bf = g->ReturnBoundaryFluxesPtr();
       const Real *bf_d = (bf != nullptr) ? bf->FluxDeviceSlab : nullptr;
       if (bf_d != ep.bound_flux_dsts[static_cast<std::size_t>(li)]) {
-        return false;
+        return fail_r(5);
       }
     }
     if (par->GetDeviceBaryonSlab() != ep.bound_parent_new[static_cast<std::size_t>(li)] ||
         par->GetDeviceOldBaryonSlab() != ep.bound_parent_old[static_cast<std::size_t>(li)]) {
-      return false;
+      return fail_r(5);
     }
     if (SelfGravity &&
         (par->GetDeviceAccelSlab() != ep.bound_parent_acc_new[static_cast<std::size_t>(li)] ||
          (ep.bound_parent_acc_old[static_cast<std::size_t>(li)] != nullptr &&
           par->GetDeviceOldAccelSlab() != ep.bound_parent_acc_old[static_cast<std::size_t>(li)]))) {
-      return false;
+      return fail_r(5);
     }
     if (!ep.bound_pstore_rel.empty() &&
         (g->GetParticleStoreLocalGridIdx() - ep.h_bind_template.part_g_first) !=
             ep.bound_pstore_rel[static_cast<std::size_t>(li)]) {
-      return false;
+      return fail_r(3);
     }
   }
   if (subflux_changed && only_subflux_changed_out != nullptr) {
@@ -3990,11 +4006,15 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
 
   auto &ep = st.level_epochs[level];
   bool only_sf_changed = false;
+  int ep_fail_rsn = 0;
   if (!leaf_epoch_pointers_match(ep, is_leaf, /*wcycle_mode=*/false, Grids, hydro_order,
                                  NumberOfGrids, level, cfl, dep, pdf, mg, grav, ppm, sbc_par,
                                  sbc_sib, sab_par, sab_sib, star_filt, flat_sf_slabs, nullptr,
-                                 nullptr, &only_sf_changed)) {
+                                 nullptr, &only_sf_changed, &ep_fail_rsn)) {
     ++st.summary.epoch_rebuilds;
+    if (ep_fail_rsn >= 0 && ep_fail_rsn < 8) {
+      ++st.summary.ep_reb_rsn[ep_fail_rsn];
+    }
     if (!build_full_physics_leaf_epoch(be, ep, is_leaf, /*wcycle_mode=*/false, MetaData, Grids,
                                        hydro_order, NumberOfGrids, level, cfl, dep, pdf, mg, grav,
                                        sab_par, sab_sib, ppm, star_filt, sbc_par, sbc_sib,
