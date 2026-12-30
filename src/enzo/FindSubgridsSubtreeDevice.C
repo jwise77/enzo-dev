@@ -455,8 +455,12 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
 
   // Step 2: Advance BFS frontier via 1-warp subtree completion or multi-team wave signatures.
   while (!frontier.empty()) {
-    const int nb = static_cast<int>(frontier.size());
-    bool all_fit_gpu_subtree = allow_gpu_subtree && (nb <= 2048);
+    const std::size_t nb_u = frontier.size();
+    const int nb = static_cast<int>(nb_u);
+    if (nb <= 0) {
+      break;
+    }
+    bool all_fit_gpu_subtree = allow_gpu_subtree && (nb_u <= 2048u);
     for (int bi = 0; bi < nb && all_fit_gpu_subtree; ++bi) {
       const HostSplitNode &u =
           nodes[static_cast<std::size_t>(frontier[static_cast<std::size_t>(bi)])];
@@ -472,7 +476,7 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
 
     if (all_fit_gpu_subtree) {
       // Fast path: pack all compact frontier boxes and upload via wave_in_buf.
-      h_sub_roots.resize(static_cast<std::size_t>(nb));
+      h_sub_roots.resize(nb_u);
       for (int bi = 0; bi < nb; ++bi) {
         const HostSplitNode &u =
             nodes[static_cast<std::size_t>(frontier[static_cast<std::size_t>(bi)])];
@@ -492,28 +496,24 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
           rn.right[d] = u.right[d];
         }
       }
-      const std::size_t roots_bytes =
-          enzo::staging::align128(static_cast<std::size_t>(nb) * sizeof(GpuSubtreeNode));
+      const std::size_t roots_copy_bytes = nb_u * sizeof(GpuSubtreeNode);
+      const std::size_t roots_bytes = enzo::staging::align128(roots_copy_bytes);
       if (roots_bytes > wave_in_cap) {
         wave_in_cap = std::max(roots_bytes, wave_in_cap * 2u);
         wave_in_buf.emplace(wave_in_cap);
       }
-      std::memcpy(wave_in_buf->host(), h_sub_roots.data(),
-                  static_cast<std::size_t>(nb) * sizeof(GpuSubtreeNode));
+      std::memcpy(wave_in_buf->host(), h_sub_roots.data(), roots_copy_bytes);
 
       // Lay out 128B-aligned output/scratch slices (out_cnt + q_all downloaded;
       // sig_all + d2_all device-only) and launch 1-warp subtree completion.
-      const std::size_t off_q = enzo::staging::align128(static_cast<std::size_t>(nb) * sizeof(int));
-      const std::size_t dl_bytes = off_q + static_cast<std::size_t>(nb) *
-                                               static_cast<std::size_t>(kMaxGpuSubtreeNodes) *
-                                               sizeof(GpuSubtreeNode);
+      const std::size_t off_q = enzo::staging::align128(nb_u * sizeof(int));
+      const std::size_t dl_bytes =
+          off_q + nb_u * static_cast<std::size_t>(kMaxGpuSubtreeNodes) * sizeof(GpuSubtreeNode);
       const std::size_t off_sig = enzo::staging::align128(dl_bytes);
       const std::size_t off_d2 = enzo::staging::align128(
-          off_sig + static_cast<std::size_t>(nb) * static_cast<std::size_t>(kMaxGpuSubtreeSigInts) *
-                        sizeof(int));
+          off_sig + nb_u * static_cast<std::size_t>(kMaxGpuSubtreeSigInts) * sizeof(int));
       const std::size_t tot_out_bytes = enzo::staging::align128(
-          off_d2 + static_cast<std::size_t>(nb) * static_cast<std::size_t>(kMaxGpuSubtreeAxisDim) *
-                       sizeof(int));
+          off_d2 + nb_u * static_cast<std::size_t>(kMaxGpuSubtreeAxisDim) * sizeof(int));
       if (tot_out_bytes > wave_sig_cap) {
         wave_sig_cap = std::max(tot_out_bytes, wave_sig_cap * 2u);
         wave_sig_buf.emplace(wave_sig_cap);
@@ -630,9 +630,9 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
     // Stage box descriptors + team prefix offsets in wave_in_buf, zero d_sigs
     // when multi-team/large boxes use atomic adds, project on GPU, and download 1D sigs.
     const int total_teams = h_team_offs.back();
-    const std::size_t bytes_boxes = static_cast<std::size_t>(nb) * sizeof(GpuProtoBoxDesc);
+    const std::size_t bytes_boxes = nb_u * sizeof(GpuProtoBoxDesc);
     const std::size_t off_toffs = enzo::staging::align128(bytes_boxes);
-    const std::size_t bytes_toffs = (static_cast<std::size_t>(nb) + 1u) * sizeof(std::int32_t);
+    const std::size_t bytes_toffs = (nb_u + 1u) * sizeof(std::int32_t);
     const std::size_t in_bytes = enzo::staging::align128(off_toffs + bytes_toffs);
     if (in_bytes > wave_in_cap) {
       wave_in_cap = std::max(in_bytes, wave_in_cap * 2u);
