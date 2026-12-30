@@ -128,6 +128,11 @@ struct MgGraphLiveBind {
   std::int32_t num_light_shell = 0;
   std::int32_t num_shell_tiles = 0;
   std::int32_t skip_final_shell_copy = 0;
+  std::int32_t use_persistent = 0;
+  std::int32_t n_persist = 0;
+  std::int32_t persist_outer_launches = 1;
+  std::int32_t persist_skip_last_shell = 0;
+  Real rhs_scale_mult = Real(1.0);
 };
 
 #if !defined(ENZO_GPU_GRAPH_DEVICE)

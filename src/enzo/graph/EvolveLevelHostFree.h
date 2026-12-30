@@ -119,7 +119,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     const std::vector<int> &hydro_order, int NumberOfGrids, int NumberOfSubgrids[],
     fluxes **SubgridFluxesEstimate[], SiblingGridList SiblingList[], int level, Real dtLevelAbove,
     ExternalBoundary *Exterior, Real *dtThisLevelSoFar, Real *dtThisLevel, int &cycle_io,
-    int &output_now_io);
+    int &output_now_io, bool post_rt_step = false);
 
 // Attempts to execute an entire multi-level AMR W-cycle `[level..l_max]` inside ONE
 // device-driven Tier A CUDA WHILE graph (`SharedHfWCycleGraph`), running on-device Step-2

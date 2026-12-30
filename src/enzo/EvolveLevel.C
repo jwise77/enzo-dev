@@ -600,6 +600,40 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
 #endif /* TRANSFER */
 
+      if (level > 0 && !diag_on && LoadBalancing == 0 &&
+          enzo::graph::is_level_host_free_eligible(level)) {
+        const enzo::graph::HfLeafBurstOutcome prt_rc =
+            enzo::graph::try_evolve_level_full_physics_host_free(
+                MetaData, LevelArray, Grids, HydroGridOrder, NumberOfGrids, NumberOfSubgrids,
+                SubgridFluxesEstimate, SiblingList, level, dtLevelAbove, Exterior,
+                &dtThisLevelSoFar[level], &dtThisLevel[level], cycle, OutputNow,
+                /*post_rt_step=*/true);
+        if (prt_rc == enzo::graph::HfLeafBurstOutcome::kStarMidStepHandled) {
+          TIMER_STOP(level_name);
+          MetaData->FirstTimestepAfterRestart = FALSE;
+          if (OutputNow) {
+            OutputFromEvolveLevel(LevelArray, MetaData, level, Exterior, OutputNow
+#ifdef TRANSFER
+                                  ,
+                                  ImplicitSolver
+#endif
+            );
+          }
+          if ((dtThisLevelSoFar[level] < dtLevelAbove) ||
+              (level > 0 && !AncestorWillRebuildHierarchy(level))) {
+            RebuildHierarchy(MetaData, LevelArray, level);
+          }
+          enzo::device_pool::flush_deferred_gpu_error_checks();
+          continue;
+        }
+        if (prt_rc == enzo::graph::HfLeafBurstOutcome::kNonLeafPreStepDone) {
+          hf_nonleaf_pre_step_done = true;
+          TIMER_STOP(level_name);
+          MetaData->FirstTimestepAfterRestart = FALSE;
+        }
+      }
+
+      if (!hf_nonleaf_pre_step_done) {
       /* trying to clear Emissivity here after FLD uses it, doesn't work */
 
       {
@@ -1235,6 +1269,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       // restores per-grid `dtFixed` directly from `dtThisLevel[level]`.
       TIMER_STOP(level_name);
       MetaData->FirstTimestepAfterRestart = FALSE;
+      }  // end if (!hf_nonleaf_pre_step_done) after post-RT entry
 
     } else {  // CheckpointRestart
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)

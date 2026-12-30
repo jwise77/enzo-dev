@@ -1573,7 +1573,7 @@ bool enzo::level::LevelPipeline::PrepareGMF1LevelDevice(HierarchyEntry *Grids[],
 bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                          int EndGrid, SiblingGridList SiblingList[],
                                                          TopGridData *MetaData, int level,
-                                                         FLOAT When) {
+                                                         FLOAT When, bool build_cache_only) {
   if (!enzo::target::gpu_active() || Grids == NULL || SiblingList == NULL || MetaData == NULL ||
       EndGrid <= StartGrid) {
     return false;
@@ -1695,6 +1695,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
       }
       if (hit_i) {
         c.last_use = ++g_pgm2a_lru;
+        if (build_cache_only) {
+          return true;
+        }
         for (int i = 0; i < ng; ++i) {
           grid *g = c.grids[static_cast<std::size_t>(i)];
           if (g->GetDeviceState().residency(enzo::target::FieldGroupIndex::kGravMass) !=
@@ -2396,6 +2399,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     c.bdep_srcs = h_bdep_srcs;
     c.bdep_rho_offs = h_bdep_rho_offs;
     c.bdep_rhos = h_bdep_rhos;
+    if (build_cache_only) {
+      return true;
+    }
 #if defined(ENZO_GPU_GRAPHS)
     if (up_async) {
       bool ok = true;
@@ -2433,6 +2439,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
           });
     }
     return true;
+  }
+  if (build_cache_only) {
+    return false;
   }
 
   main_pack.allocate();
@@ -3335,13 +3344,17 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
 namespace enzo::graph {
 
 bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, PdfCachesSnap &out,
-                           std::uint32_t *fail_mask) noexcept {
+                           std::uint32_t *fail_mask, HierarchyEntry *Grids[],
+                           SiblingGridList SiblingList[], TopGridData *MetaData) noexcept {
   out = PdfCachesSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
   (void)level;
   (void)num_grids;
   (void)first_grid;
   (void)fail_mask;
+  (void)Grids;
+  (void)SiblingList;
+  (void)MetaData;
   return false;
 #else
   auto fail = [&](unsigned bit) noexcept -> bool {
@@ -3374,14 +3387,26 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, Pdf
   if (c1 == nullptr) {
     return fail(0u);
   }
-  const Pgm2aLevelCache *c2a = nullptr;
-  for (int si = 0; si < active_slots; ++si) {
-    const auto &cand = g_pgm2a_cache[si];
-    if (cand.valid && cand.dev == dev && cand.level == level && cand.gen_lvl == gen_lvl_2a &&
-        cand.cache_gen == gen_2a && cand.sib_epoch == topo_ep && cand.ng == num_grids &&
-        cand.first_grid == first_grid && cand.first_grid_id == fg_id) {
-      c2a = &cand;
-      break;
+  auto find_c2a = [&]() noexcept -> const Pgm2aLevelCache * {
+    for (int si = 0; si < active_slots; ++si) {
+      const auto &cand = g_pgm2a_cache[si];
+      if (cand.valid && cand.dev == dev && cand.level == level && cand.gen_lvl == gen_lvl_2a &&
+          cand.cache_gen == gen_2a && cand.sib_epoch == topo_ep && cand.ng == num_grids &&
+          cand.first_grid == first_grid && cand.first_grid_id == fg_id) {
+        return &cand;
+      }
+    }
+    return nullptr;
+  };
+  const Pgm2aLevelCache *c2a = find_c2a();
+  if (c2a == nullptr && Grids != nullptr && SiblingList != nullptr && MetaData != nullptr) {
+    // When a finer-level RebuildHierarchy invalidated only Pgm2a (descendant baryon
+    // deposit descriptors) while Pgm1/Pgm2b/COMF remain valid, rebuild Pgm2a's cached
+    // descriptor pack asynchronously on demand so host-free execution stays active.
+    if (enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(Grids, 0, num_grids, SiblingList,
+                                                            MetaData, level, FLOAT(0.5),
+                                                            /*build_cache_only=*/true)) {
+      c2a = find_c2a();
     }
   }
   if (c2a == nullptr) {

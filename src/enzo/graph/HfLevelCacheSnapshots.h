@@ -37,6 +37,8 @@
 
 class grid;
 struct HierarchyEntry;
+struct SiblingGridList;
+struct TopGridData;
 
 namespace enzo::cooling {
 struct CloudyGridCache;
@@ -90,6 +92,7 @@ struct HfLeafLiveState {
   std::int32_t subcycles_done = 0;
   std::int32_t max_burst_steps = 64;
   std::int32_t force_star_tail = 0;
+  std::int32_t fixed_dt_mode = 0;
   std::uint32_t bailout_mask = 0u;
 
   // Live per-substep scalars written by init_cfl / clock_and_patch and read by _ind kernels.
@@ -111,6 +114,9 @@ struct HfLeafLiveState {
   const Real *d_mg_rhs_c_base = nullptr;
   std::int32_t n_mg_patches = 0;
   enzo::grav::MGPersistentCtrl *d_mg_ctrl = nullptr;
+  enzo::grav::MgGraphLiveBind *d_mg_bind = nullptr;
+  Real mg_persist_rhs_raw_c0 = Real(0.0);
+  Real mg_persist_rhs_base_c0 = Real(0.0);
 
   enzo::part_dev::AccGatherGridDescPOD *d_acc_gather = nullptr;
   std::int32_t n_acc_gather = 0;
@@ -441,6 +447,10 @@ struct MgCacheSnap {
   bool has_pot_shell = false;
   bool has_rhs_scales = false;
   bool skip_final_shell_copy = false;
+  bool is_persistent = false;
+  std::int32_t n_persist = 0;
+  bool allow_wavefront = true;
+  Real rhs_base_c0 = Real(0.0);
 };
 
 struct GravAccelCacheSnap {
@@ -556,9 +566,13 @@ bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
                                DepPartCacheSnap &out,
                                HierarchyEntry *const *grids = nullptr) noexcept;
 bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, PdfCachesSnap &out,
-                           std::uint32_t *fail_mask = nullptr) noexcept;
+                           std::uint32_t *fail_mask = nullptr, HierarchyEntry *Grids[] = nullptr,
+                           SiblingGridList SiblingList[] = nullptr,
+                           TopGridData *MetaData = nullptr) noexcept;
 bool get_cached_mg_level(int level, int num_grids, std::uint64_t level_epoch,
                          MgCacheSnap &out) noexcept;
+bool get_cached_persistent_mg_level(int level, int num_grids, std::uint64_t level_epoch,
+                                    MgCacheSnap &out) noexcept;
 bool get_cached_grav_accel_level(int level, int num_grids, const grid *first_grid,
                                  GravAccelCacheSnap &out) noexcept;
 bool get_cached_sbc_parent_level(int level, int num_grids, const grid *first_child,

@@ -36,6 +36,7 @@
 #include "PotentialBatchTypes.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/GravityLevelGraphCache.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/MgDeviceKernels.h"
 
 /* function prototypes */
@@ -1193,6 +1194,45 @@ void store_persistent_mg_cache(
 }
 
 }  // namespace
+
+bool query_cached_persistent_mg_level(int level, int num_grids, std::uint64_t level_epoch,
+                                      enzo::graph::MgCacheSnap &out) noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+  if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY || num_grids <= 0) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t cur_rebind = GetCachedLevelPotentialRebindGeneration(level, /*use_gpu=*/true);
+  const auto &c = g_mg_level_cache[level];
+  if (!c.valid || c.dev != dev || c.cache_gen != cur_gen || c.lvl_epoch != level_epoch ||
+      c.pot_rebind_gen != cur_rebind || c.num_patches != num_grids || c.d_ctrl == nullptr ||
+      c.d_slab == nullptr || c.n_persist <= 0 || !c.has_rhs_scales || c.base_c.empty() ||
+      c.base_c[0] == Real(0.0)) {
+    return false;
+  }
+  out.valid = true;
+  out.d_ctrl = c.d_ctrl;
+  out.num_patches = c.num_patches;
+  out.num_light = c.num_patches;
+  out.num_light_shell = c.num_patches;
+  out.outer_launches = c.cached_outer_launches;
+  out.has_pot_shell = (c.num_pot_overlaps > 0);
+  out.has_rhs_scales = c.has_rhs_scales;
+  out.skip_final_shell_copy = c.cached_skip_last_shell;
+  out.is_persistent = true;
+  out.n_persist = c.n_persist;
+  out.allow_wavefront = c.allow_wavefront;
+  out.rhs_base_c0 = c.base_c[0];
+  return true;
+#else
+  (void)level;
+  (void)num_grids;
+  (void)level_epoch;
+  (void)out;
+  return false;
+#endif
+}
 #endif  // defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && ...
 
 // Purpose:
@@ -2460,6 +2500,22 @@ int MultigridSolverPersistentDevice(
 }
 
 }  // namespace enzo::grav
+
+namespace enzo::graph {
+
+bool get_cached_persistent_mg_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                                    [[maybe_unused]] std::uint64_t level_epoch,
+                                    MgCacheSnap &out) noexcept {
+  out = MgCacheSnap{};
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && \
+    defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  return enzo::grav::query_cached_persistent_mg_level(level, num_grids, level_epoch, out);
+#else
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph
 
 int MultigridSolverBatchDevice(int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
                                const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],

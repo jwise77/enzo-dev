@@ -1380,7 +1380,7 @@ ENZO_GRAPH_GLOBAL void enzo_star_filter_batch_ind(
 
 __launch_bounds__(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_cfl_mesh_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
-  if (b->cfl_total_tiles <= 0 || b->cfl_descs == nullptr) {
+  if (b->d_live->fixed_dt_mode != 0 || b->cfl_total_tiles <= 0 || b->cfl_descs == nullptr) {
     return;
   }
   __shared__ enzo::Real smem[256];
@@ -1407,7 +1407,8 @@ ENZO_GRAPH_GLOBAL void enzo_cfl_mesh_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind)
 
 __launch_bounds__(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_cfl_part_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
-  if (b->part_lvl_cnt <= 0 || b->p_vel[0] == nullptr || b->p_type == nullptr) {
+  if (b->d_live->fixed_dt_mode != 0 || b->part_lvl_cnt <= 0 || b->p_vel[0] == nullptr ||
+      b->p_type == nullptr) {
     return;
   }
   __shared__ enzo::Real smem[256];

@@ -259,6 +259,8 @@ struct HfLeafKernelTable {
   KernelHandle mg_light_ind{};
   KernelHandle mg_pot_shell_ind{};
   KernelHandle mg_step_iter_ind{};
+  KernelHandle mg_persist_1024_ind{};
+  KernelHandle mg_persist_1024_nowf_ind{};
 
   // PPM indirect kernels (non-RDC)
   KernelHandle ppm_copy_old_ind{};
@@ -328,6 +330,8 @@ struct HfLeafKernelTable {
     dk(mg_light_ind);
     dk(mg_pot_shell_ind);
     dk(mg_step_iter_ind);
+    dk(mg_persist_1024_ind);
+    dk(mg_persist_1024_nowf_ind);
     dk(ppm_copy_old_ind);
     dk(ppm_init_p_ind);
     dk(ppm_s2_unif_ind);
@@ -422,6 +426,9 @@ struct HfLeafKernelTable {
     ok &= be->get_kernel(mod_mg, "enzo_mg_light_patches_ind", mg_light_ind);
     ok &= be->get_kernel(mod_mg, "enzo_mg_pot_shell_copy_ind", mg_pot_shell_ind);
     ok &= be->get_kernel(mod_mg, "enzo_mg_step_iter_ind", mg_step_iter_ind);
+    ok &= be->get_kernel(mod_mg, "enzo_mg_persistent_schwarz_1024_ind", mg_persist_1024_ind);
+    ok &= be->get_kernel(mod_mg, "enzo_mg_persistent_schwarz_1024_nowf_ind",
+                         mg_persist_1024_nowf_ind);
 
     ok &= be->get_kernel(mod_ppm, "enzo_ppm_copy_old_ind", ppm_copy_old_ind);
     ok &= be->get_kernel(mod_ppm, "enzo_ppm_init_pressure_ind", ppm_init_p_ind);
@@ -458,6 +465,8 @@ struct SharedHfGraphKey {
   int riemann_solver = 0;
   int mg_outer_launches = 0;
   int mg_bucket_patches = 32;
+  int mg_persist_teams = 0;
+  bool mg_use_persistent = false;
   bool mg_use_nowf = true;
   bool self_grav = false;
   bool use_cool = false;
@@ -470,6 +479,7 @@ struct SharedHfGraphKey {
   bool operator==(const SharedHfGraphKey &o) const noexcept {
     return cool_rslot == o.cool_rslot && riemann_solver == o.riemann_solver &&
            mg_outer_launches == o.mg_outer_launches && mg_bucket_patches == o.mg_bucket_patches &&
+           mg_persist_teams == o.mg_persist_teams && mg_use_persistent == o.mg_use_persistent &&
            mg_use_nowf == o.mg_use_nowf && self_grav == o.self_grav && use_cool == o.use_cool &&
            use_star_filt == o.use_star_filt && use_comov == o.use_comov &&
            ppm_colors == o.ppm_colors && ppm_de == o.ppm_de && ppm_fb == o.ppm_fb;
@@ -1046,7 +1056,7 @@ void evaluate_host_free_subtree_controller([[maybe_unused]] LevelHierarchyEntry 
     const int fp_min_level = std::max(1, parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS_MIN_LEVEL", 1));
     const int fp_max_grids =
         std::min(kHfLeafMaxGrids, std::max(1, parse_env_int("ENZO_HOST_FREE_FULL_PHYSICS_MAX_GRIDS",
-                                                            1024)));
+                                                            kHfLeafMaxGrids)));
     const std::size_t max_fp_cells =
         st.cfg.launch_bound_cells_per_sm * static_cast<std::size_t>(num_sms);
     const bool fp_lvl_ok =
@@ -1461,7 +1471,8 @@ enum class StarQuietMode : std::uint8_t {
 
 StarQuietMode classify_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int level,
                                               Coord t_start, Coord t_end,
-                                              std::uint32_t &mask_out) {
+                                              std::uint32_t &mask_out,
+                                              bool post_rt_step = false) {
   if (!(StarParticleCreation || StarParticleFeedback) || G_TotalNumberOfStars <= 0) {
     return StarQuietMode::kCompletelyQuiet;
   }
@@ -1478,13 +1489,14 @@ StarQuietMode classify_star_feedback_on_level(LevelHierarchyEntry *LevelArray[],
       return StarQuietMode::kBlocked;
     }
   }
-  if (NextParticleID != table.last_merge_checked_next_id() ||
-      (MBHCombineRadius > static_cast<Real>(0) && table.global_mbh_count() > 1)) {
+  if (!post_rt_step &&
+      (NextParticleID != table.last_merge_checked_next_id() ||
+       (MBHCombineRadius > static_cast<Real>(0) && table.global_mbh_count() > 1))) {
     mask_out |= 1u << 1;
     return StarQuietMode::kBlocked;
   }
   const auto &fs = table.ensure_fast_summary();
-  if (fs.any_dirty_to_particle) {
+  if (!post_rt_step && fs.any_dirty_to_particle) {
     mask_out |= 1u << 6;
     return StarQuietMode::kBlocked;
   }
@@ -1580,7 +1592,7 @@ StarQuietMode classify_star_feedback_on_level(LevelHierarchyEntry *LevelArray[],
       mask_out |= 1u << 2;
       return StarQuietMode::kBlocked;
     }
-    if (expected_init_flag(rec) != rec.feedback_flag) {
+    if (!post_rt_step && expected_init_flag(rec) != rec.feedback_flag) {
       mask_out |= 1u << 10;
       return StarQuietMode::kBlocked;
     }
@@ -2496,7 +2508,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     sl_logt = pk.reserve<Coord>(static_cast<std::size_t>(CosmologyTableNumberOfBins));
   }
   enzo::staging::Slice<Real> sl_mg_rhs_base{};
-  if (SelfGravity && mg.valid && !h_mg_rhs_base.empty()) {
+  if (SelfGravity && mg.valid && !mg.is_persistent && !h_mg_rhs_base.empty()) {
     sl_mg_rhs_base = pk.reserve(h_mg_rhs_base);
   }
   enzo::staging::Slice<enzo::part_dev::AccGatherGridDescPOD> sl_acc_g{};
@@ -2705,8 +2717,19 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
       h_mb.num_light_shell = mg.num_light_shell;
       h_mb.num_shell_tiles = mg.has_pot_shell ? mg.num_shell_tiles : 0;
       h_mb.skip_final_shell_copy = mg.skip_final_shell_copy ? 1 : 0;
+      h_mb.use_persistent = mg.is_persistent ? 1 : 0;
+      h_mb.n_persist = mg.is_persistent ? mg.n_persist : 0;
+      h_mb.persist_outer_launches = mg.is_persistent ? mg.outer_launches : 1;
+      h_mb.persist_skip_last_shell =
+          (mg.is_persistent && mg.skip_final_shell_copy) ? 1 : 0;
+      h_mb.rhs_scale_mult = Real(1.0);
       h_live.d_mg_ctrl = mg.d_ctrl;
-      if (!sl_mg_rhs_base.empty() && mg.d_rhs_c != nullptr) {
+      if (mg.is_persistent) {
+        if (!h_mg_rhs_base.empty() && mg.rhs_base_c0 != Real(0.0)) {
+          h_live.mg_persist_rhs_raw_c0 = h_mg_rhs_base[0];
+          h_live.mg_persist_rhs_base_c0 = mg.rhs_base_c0;
+        }
+      } else if (!sl_mg_rhs_base.empty() && mg.d_rhs_c != nullptr) {
         pk.copy_in(sl_mg_rhs_base, h_mg_rhs_base);
         h_live.d_mg_rhs_c = mg.d_rhs_c;
         h_live.d_mg_rhs_c_base = pk.device_ptr(sl_mg_rhs_base);
@@ -2957,8 +2980,10 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   gkey.cool_rslot = cool_rslot;
   gkey.riemann_solver = ppm.riemann_solver;
   gkey.mg_outer_launches = (SelfGravity && mg.valid) ? mg.outer_launches : 0;
+  gkey.mg_use_persistent = (SelfGravity && mg.valid && mg.is_persistent);
+  gkey.mg_persist_teams = gkey.mg_use_persistent ? mg.n_persist : 0;
   int mg_bkt = 32;
-  if (SelfGravity && mg.valid) {
+  if (SelfGravity && mg.valid && !mg.is_persistent) {
     while (mg_bkt < mg.num_light && mg_bkt < 1024) {
       mg_bkt <<= 1;
     }
@@ -2967,7 +2992,9 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
     }
   }
   gkey.mg_bucket_patches = mg_bkt;
-  gkey.mg_use_nowf = (!SelfGravity || !mg.valid || mg.max_patch_size < 131072);
+  gkey.mg_use_nowf = (!SelfGravity || !mg.valid)
+                         ? true
+                         : (mg.is_persistent ? !mg.allow_wavefront : (mg.max_patch_size < 131072));
   gkey.self_grav = (SelfGravity != 0 && mg.valid);
   gkey.use_cool = use_cool;
   gkey.use_star_filt = (StarParticleCreation != 0);
@@ -3117,23 +3144,31 @@ SharedHfGraph *ensure_shared_hf_graph(GpuGraphBackend *be, const HfLeafKernelTab
     if (ok && key.mg_outer_launches > 0) {
       const KernelArg amz[] = {KernelArg::from(sg->d_mg_bind)};
       ok &= add_node(sbody, kt.mg_zero_flags_ind, 1u, 1u, amz, 1u, s_tail);
-      const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
       const std::int32_t scr_st = 1024;
-      const std::uint32_t mg_gx = static_cast<std::uint32_t>(key.mg_bucket_patches);
-      for (int it = 0; ok && it < key.mg_outer_launches; ++it) {
-        const std::int32_t it_arg = (it == 0) ? 0 : -1;
-        const std::int32_t use_sh = (it == 0) ? 0 : 1;
-        const KernelArg alp[] = {KernelArg::from(sg->d_mg_bind), KernelArg::from(it_arg),
-                                 KernelArg::from(use_sh), KernelArg::from(scr_st)};
-        ok &= add_node(sbody, mg_lp_k, mg_gx, 1024u, alp, 4u, s_tail);
-        if (ok) {
-          const std::int32_t wp = (it == 0) ? 0 : 1;
-          const KernelArg ash[] = {KernelArg::from(sg->d_mg_bind), KernelArg::from(wp)};
-          ok &= add_node(sbody, kt.mg_pot_shell_ind, kGrid256, 256u, ash, 2u, s_tail);
-        }
-        if (ok && it + 1 < key.mg_outer_launches) {
-          const KernelArg ast[] = {KernelArg::from(sg->d_mg_bind)};
-          ok &= add_node(sbody, kt.mg_step_iter_ind, 1u, 1u, ast, 1u, s_tail);
+      if (key.mg_use_persistent && key.mg_persist_teams > 0) {
+        const KernelHandle &mg_pk =
+            key.mg_use_nowf ? kt.mg_persist_1024_nowf_ind : kt.mg_persist_1024_ind;
+        const KernelArg aps[] = {KernelArg::from(sg->d_mg_bind), KernelArg::from(scr_st)};
+        ok &= add_node(sbody, mg_pk, static_cast<std::uint32_t>(key.mg_persist_teams), 1024u, aps,
+                       2u, s_tail);
+      } else {
+        const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
+        const std::uint32_t mg_gx = static_cast<std::uint32_t>(key.mg_bucket_patches);
+        for (int it = 0; ok && it < key.mg_outer_launches; ++it) {
+          const std::int32_t it_arg = (it == 0) ? 0 : -1;
+          const std::int32_t use_sh = (it == 0) ? 0 : 1;
+          const KernelArg alp[] = {KernelArg::from(sg->d_mg_bind), KernelArg::from(it_arg),
+                                   KernelArg::from(use_sh), KernelArg::from(scr_st)};
+          ok &= add_node(sbody, mg_lp_k, mg_gx, 1024u, alp, 4u, s_tail);
+          if (ok) {
+            const std::int32_t wp = (it == 0) ? 0 : 1;
+            const KernelArg ash[] = {KernelArg::from(sg->d_mg_bind), KernelArg::from(wp)};
+            ok &= add_node(sbody, kt.mg_pot_shell_ind, kGrid256, 256u, ash, 2u, s_tail);
+          }
+          if (ok && it + 1 < key.mg_outer_launches) {
+            const KernelArg ast[] = {KernelArg::from(sg->d_mg_bind)};
+            ok &= add_node(sbody, kt.mg_step_iter_ind, 1u, 1u, ast, 1u, s_tail);
+          }
         }
       }
     }
@@ -3394,8 +3429,15 @@ SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
     if (ok && key.mg_outer_launches > 0) {
       const KernelArg amz[] = {KernelArg::from(wg->d_mg_bind)};
       ok &= add_node(sbody, kt.mg_zero_flags_ind, 1u, 1u, amz, 1u, s_tail);
-      const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
       const std::int32_t scr_st = 1024;
+      if (ok && key.mg_use_persistent && key.mg_persist_teams > 0) {
+        const KernelHandle &mg_pk =
+            key.mg_use_nowf ? kt.mg_persist_1024_nowf_ind : kt.mg_persist_1024_ind;
+        const KernelArg aps[] = {KernelArg::from(wg->d_mg_bind), KernelArg::from(scr_st)};
+        ok &= add_node(sbody, mg_pk, static_cast<std::uint32_t>(key.mg_persist_teams), 1024u, aps,
+                       2u, s_tail);
+      }
+      const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
       const std::uint32_t mg_gx = static_cast<std::uint32_t>(key.mg_bucket_patches);
       for (int it = 0; ok && it < key.mg_outer_launches; ++it) {
         const std::int32_t it_arg = (it == 0) ? 0 : -1;
@@ -3545,14 +3587,16 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     [[maybe_unused]] SiblingGridList SiblingList[], [[maybe_unused]] int level,
     [[maybe_unused]] Real dtLevelAbove, [[maybe_unused]] ExternalBoundary *Exterior,
     [[maybe_unused]] Real *dtThisLevelSoFar, [[maybe_unused]] Real *dtThisLevel,
-    [[maybe_unused]] int &cycle_io, [[maybe_unused]] int &output_now_io) {
+    [[maybe_unused]] int &cycle_io, [[maybe_unused]] int &output_now_io,
+    [[maybe_unused]] bool post_rt_step) {
 #if !defined(ENZO_GPU_GRAPHS)
   return HfLeafBurstOutcome::kNotEligible;
 #else
   if (!graphs_enabled() || MetaData == nullptr || LevelArray == nullptr || Grids == nullptr ||
       NumberOfGrids <= 0 || NumberOfGrids > kHfLeafMaxGrids || level <= 0 ||
       level >= kMaxGraphHierarchyDepth || dtLevelAbove <= Real(0.0) ||
-      *dtThisLevelSoFar >= dtLevelAbove || NumberOfProcessors > 1 || LoadBalancing != 0 ||
+      (!post_rt_step && *dtThisLevelSoFar >= dtLevelAbove) ||
+      (post_rt_step && *dtThisLevel <= Real(0.0)) || NumberOfProcessors > 1 || LoadBalancing != 0 ||
       OutputOnDensity != 0 || StopFirstTimeAtDensity > 0.0 ||
       StopFirstTimeAtMetalEnrichedDensity > 0.0 || DrivenFlowProfile != 0 ||
       MetaData->FirstTimestepAfterRestart != FALSE) {
@@ -3595,14 +3639,17 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
   }
 
   const Coord t_start = fg->ReturnTime();
-  const Coord dt_rem = static_cast<Coord>(dtLevelAbove) - static_cast<Coord>(*dtThisLevelSoFar);
+  const Coord dt_rem = post_rt_step
+                           ? static_cast<Coord>(*dtThisLevel)
+                           : (static_cast<Coord>(dtLevelAbove) - static_cast<Coord>(*dtThisLevelSoFar));
   if (dt_rem <= Coord(0.0)) {
-    return is_leaf ? HfLeafBurstOutcome::kCompleted : HfLeafBurstOutcome::kNotEligible;
+    return (is_leaf && !post_rt_step) ? HfLeafBurstOutcome::kCompleted
+                                      : HfLeafBurstOutcome::kNotEligible;
   }
 #ifdef TRANSFER
   // Fast O(1) RT pre-check: if PhotonTime is already reached at t_start, OR the next step
   // will clearly cross PhotonTime, skip CreateFluxes + doomed 0-subcycle SharedHfGraph launch.
-  if (RadiativeTransfer != 0) {
+  if (!post_rt_step && RadiativeTransfer != 0) {
     if (t_start >= PhotonTime) {
       return HfLeafBurstOutcome::kNotEligible;
     }
@@ -3629,10 +3676,11 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     }
   }
   const StarQuietMode star_mode = classify_star_feedback_on_level(
-      LevelArray, level, t_start, t_window_end, st.summary.star_rej_mask);
-  const bool need_host_star_tail = (!is_leaf && star_mode == StarQuietMode::kHostStarTail);
+      LevelArray, level, t_start, t_window_end, st.summary.star_rej_mask, post_rt_step);
+  const bool need_host_star_tail =
+      ((!is_leaf || post_rt_step) && star_mode == StarQuietMode::kHostStarTail);
   if (star_mode == StarQuietMode::kBlocked ||
-      (is_leaf && star_mode != StarQuietMode::kCompletelyQuiet)) {
+      (is_leaf && !post_rt_step && star_mode != StarQuietMode::kCompletelyQuiet)) {
     rec_rej(1);
     return HfLeafBurstOutcome::kNotEligible;
   }
@@ -3674,11 +3722,14 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       rec_rej(5);
       return HfLeafBurstOutcome::kNotEligible;
     }
-    if (!get_cached_pdf_levels(level, NumberOfGrids, fg, pdf, &st.summary.pdf_rej_mask)) {
+    if (!get_cached_pdf_levels(level, NumberOfGrids, fg, pdf, &st.summary.pdf_rej_mask, Grids,
+                               SiblingList, MetaData)) {
       rec_rej(6);
       return HfLeafBurstOutcome::kNotEligible;
     }
-    if (!get_cached_mg_level(level, NumberOfGrids, GetLevelSiblingEpoch(level), mg) ||
+    const std::uint64_t mg_ep = GetLevelSiblingEpoch(level);
+    if ((!get_cached_mg_level(level, NumberOfGrids, mg_ep, mg) &&
+         !get_cached_persistent_mg_level(level, NumberOfGrids, mg_ep, mg)) ||
         mg.num_light != mg.num_patches) {
       rec_rej(7);
       return HfLeafBurstOutcome::kNotEligible;
@@ -3865,26 +3916,37 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
 
   HfLeafLiveState h_live = ep.h_live_template;
   h_live.d_ppm_bind = sg->d_ppm_bind;
+  h_live.d_mg_bind = sg->d_mg_bind;
   h_live.t_cur = t_start;
   h_live.old_time = fg->ReturnOldTime();
-  h_live.dt_so_far = static_cast<Coord>(*dtThisLevelSoFar);
-  h_live.next_dt_so_far = h_live.dt_so_far;
+  if (post_rt_step) {
+    h_live.fixed_dt_mode = 1;
+    h_live.dt_cur = *dtThisLevel;
+    h_live.next_dt_so_far = static_cast<Coord>(*dtThisLevelSoFar);
+    h_live.dt_so_far = h_live.next_dt_so_far - static_cast<Coord>(*dtThisLevel);
+    h_live.rt_enabled = 0;
+    h_live.photon_time = Coord(1.0e20);
+  } else {
+    h_live.fixed_dt_mode = 0;
+    h_live.dt_so_far = static_cast<Coord>(*dtThisLevelSoFar);
+    h_live.next_dt_so_far = h_live.dt_so_far;
+#ifdef TRANSFER
+    h_live.rt_enabled = (RadiativeTransfer != 0) ? 1 : 0;
+    h_live.photon_time = PhotonTime;
+#else
+    h_live.rt_enabled = 0;
+    h_live.photon_time = Coord(1.0e20);
+#endif
+  }
   h_live.dt_parent = static_cast<Coord>(dtLevelAbove);
   h_live.parent_time = p_time;
   h_live.parent_old_time = p_old_time;
-#ifdef TRANSFER
-  h_live.rt_enabled = (RadiativeTransfer != 0) ? 1 : 0;
-  h_live.photon_time = PhotonTime;
-#else
-  h_live.rt_enabled = 0;
-  h_live.photon_time = Coord(1.0e20);
-#endif
   h_live.stop_time = MetaData->StopTime;
   h_live.level_cycle_count = LevelCycleCount[level];
   h_live.steps_since_rebuild = StepsSinceRebuildHierarchy[level];
   h_live.subcycles_done = 0;
   h_live.max_burst_steps =
-      is_leaf ? std::max(1, parse_env_int("ENZO_HOST_FREE_BURST_TICKS", 64)) : 1;
+      (is_leaf && !post_rt_step) ? std::max(1, parse_env_int("ENZO_HOST_FREE_BURST_TICKS", 64)) : 1;
   h_live.force_star_tail = need_host_star_tail ? 1 : 0;
   h_live.bailout_mask = kBailoutNone;
 
@@ -3920,9 +3982,11 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     // Sync clocks, counters, and accounting for all `k = out.subcycles_done` completed leaf steps.
     if (k_done > 0) {
       const Coord dt_elapsed = out.t_cur - t_start;
-      *dtThisLevelSoFar = static_cast<Real>(out.dt_so_far);
-      *dtThisLevel = out.dt_last_completed;
-      TimeSinceRebuildHierarchy[level] += static_cast<Real>(dt_elapsed);
+      if (!post_rt_step) {
+        *dtThisLevelSoFar = static_cast<Real>(out.dt_so_far);
+        *dtThisLevel = out.dt_last_completed;
+        TimeSinceRebuildHierarchy[level] += static_cast<Real>(dt_elapsed);
+      }
       StepsSinceRebuildHierarchy[level] = out.steps_since_rebuild;
       LevelCycleCount[level] = out.level_cycle_count;
       LevelSubCycleCount[level] += k_done;
@@ -3957,6 +4021,12 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       ++st.summary.subtrees_bailed;
       return HfLeafBurstOutcome::kBailoutContinueHost;
     }
+    if (post_rt_step && k_done == 1 && (out.bailout_mask & kBailoutStarEvent) == 0u) {
+      if ((out.bailout_mask & kBailoutDone) != 0u) {
+        ++st.summary.subtrees_completed;
+      }
+      return HfLeafBurstOutcome::kStarMidStepHandled;
+    }
     if ((out.bailout_mask & kBailoutDone) != 0u) {
       ++st.summary.subtrees_completed;
       return HfLeafBurstOutcome::kCompleted;
@@ -3979,9 +4049,11 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       return HfLeafBurstOutcome::kBailoutContinueHost;
     }
     if (k_done == 1 && (out.bailout_mask & kBailoutStarEvent) == 0u) {
-      *dtThisLevelSoFar = static_cast<Real>(out.dt_so_far);
-      *dtThisLevel = out.dt_last_completed;
-      TimeSinceRebuildHierarchy[level] += out.dt_last_completed;
+      if (!post_rt_step) {
+        *dtThisLevelSoFar = static_cast<Real>(out.dt_so_far);
+        *dtThisLevel = out.dt_last_completed;
+        TimeSinceRebuildHierarchy[level] += out.dt_last_completed;
+      }
       st.summary.subcycles_gpu += 1u;
       if (level < kHfSummaryMaxDepth) {
         st.summary.subcycles_gpu_lvl[level] += 1u;
@@ -4030,9 +4102,11 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       ++st.summary.leaf_star_bailouts;
     }
 
-    *dtThisLevel = out.dt_cur;
-    *dtThisLevelSoFar = static_cast<Real>(out.next_dt_so_far);
-    TimeSinceRebuildHierarchy[level] += out.dt_cur;
+    if (!post_rt_step) {
+      *dtThisLevel = out.dt_cur;
+      *dtThisLevelSoFar = static_cast<Real>(out.next_dt_so_far);
+      TimeSinceRebuildHierarchy[level] += out.dt_cur;
+    }
     enzo::particles::RankParticleStore::instance().mark_level_device_dirty(level);
     for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
       grid *g = Grids[g1]->GridData;
@@ -4316,8 +4390,11 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
       return HfLeafBurstOutcome::kNotEligible;
     }
     if (SelfGravity) {
-      if (!get_cached_dep_part_level(l, ngl, fg, dep, Gl) || !get_cached_pdf_levels(l, ngl, fg, pdf) ||
-          !get_cached_mg_level(l, ngl, GetLevelSiblingEpoch(l), mg) ||
+      const std::uint64_t mg_ep_l = GetLevelSiblingEpoch(l);
+      if (!get_cached_dep_part_level(l, ngl, fg, dep, Gl) ||
+          !get_cached_pdf_levels(l, ngl, fg, pdf) ||
+          (!get_cached_mg_level(l, ngl, mg_ep_l, mg) &&
+           !get_cached_persistent_mg_level(l, ngl, mg_ep_l, mg)) ||
           mg.num_light != mg.num_patches || !get_cached_grav_accel_level(l, ngl, fg_hydro, grav) ||
           !get_cached_sbc_parent_level(l, ngl, fg, /*accel=*/true, sab_par) ||
           (ngl > 1 && !get_cached_sib_halo_level(l, ngl, fg, /*accel=*/true, sab_sib))) {
@@ -4397,8 +4474,20 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
     } else {
       SharedHfGraphKey cmp = ep.graph_key;
       const int max_bkt = std::max(shared_key.mg_bucket_patches, cmp.mg_bucket_patches);
+      const int max_ol = std::max(shared_key.mg_outer_launches, cmp.mg_outer_launches);
+      const bool any_pers = shared_key.mg_use_persistent || cmp.mg_use_persistent;
+      const int max_pt = std::max(shared_key.mg_persist_teams, cmp.mg_persist_teams);
+      const bool all_nowf = shared_key.mg_use_nowf && cmp.mg_use_nowf;
       shared_key.mg_bucket_patches = max_bkt;
+      shared_key.mg_outer_launches = max_ol;
+      shared_key.mg_use_persistent = any_pers;
+      shared_key.mg_persist_teams = max_pt;
+      shared_key.mg_use_nowf = all_nowf;
       cmp.mg_bucket_patches = max_bkt;
+      cmp.mg_outer_launches = max_ol;
+      cmp.mg_use_persistent = any_pers;
+      cmp.mg_persist_teams = max_pt;
+      cmp.mg_use_nowf = all_nowf;
       if (!(shared_key == cmp)) {
         return HfLeafBurstOutcome::kNotEligible;
       }

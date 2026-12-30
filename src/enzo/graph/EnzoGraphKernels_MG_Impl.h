@@ -117,15 +117,23 @@ ENZO_GRAPH_GLOBAL void enzo_mg_zero_flags_ind(
     return;
   }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
+  if (d_ctrl == nullptr) {
+    return;
+  }
   d_ctrl->unconverged = 0;
   d_ctrl->any_shell_changed[0] = 0;
   d_ctrl->any_shell_changed[1] = 0;
+  d_ctrl->work_idx[0] = 0;
+  d_ctrl->work_idx[1] = 0;
 }
 
 template <bool AllowWavefront>
 [[gnu::always_inline]] __device__ inline void mg_light_patches_ind_body(
     const enzo::grav::MgGraphLiveBind *d_bind, std::int32_t outer_it, std::int32_t use_shell_list,
     std::int32_t scr_stride, enzo::Real *sh_red) noexcept {
+  if (d_bind->use_persistent != 0) {
+    return;
+  }
   const std::int32_t bid = ENZO_GRAPH_BID_X();
   const std::int32_t n_launch =
       (use_shell_list != 0) ? d_bind->num_light_shell : d_bind->num_light;
@@ -177,6 +185,9 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(
 // `is_while_pass != 0` -> iter >= 1 (do_avg=true, honoring `d_bind->skip_final_shell_copy`).
 ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
     ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t is_while_pass) {
+  if (d_bind->use_persistent != 0) {
+    return;
+  }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
   if (is_while_pass != 0 && d_ctrl != nullptr &&
       d_ctrl->any_shell_changed[1] >= d_ctrl->num_pot_iters) {
@@ -212,7 +223,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_pot_shell_copy_ind(
 // (avoids depth-3 nested WHILE while early-exiting converged iterations in 1 check).
 ENZO_GRAPH_GLOBAL void enzo_mg_step_iter_ind(
     ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind) {
-  if (ENZO_GRAPH_GID_X() != 0) {
+  if (ENZO_GRAPH_GID_X() != 0 || d_bind->use_persistent != 0) {
     return;
   }
   enzo::grav::MGPersistentCtrl *const d_ctrl = d_bind->d_ctrl;
@@ -365,6 +376,36 @@ ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf(
   __shared__ int sh_cur_k;
   mg_persistent_schwarz_body<false>(d_ctrl, n_persist, outer_launches, skip_last_shell,
                                     light_tpb_stride, rhs_scale_mult, sh_red, sh_cur_k);
+}
+
+// Indirect persistent cooperative Schwarz wrappers for SharedHfGraph / SharedHfWCycleGraph
+// (unlocking L5 ~2881-grid host-free execution with zero duplicate pyramid VRAM).
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_ind(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t light_tpb_stride) {
+  if (d_bind->use_persistent == 0 || d_bind->d_ctrl == nullptr || d_bind->n_persist <= 0) {
+    return;
+  }
+  __shared__ enzo::Real sh_red[64];
+  __shared__ int sh_cur_k;
+  mg_persistent_schwarz_body<true>(d_bind->d_ctrl, d_bind->n_persist,
+                                   d_bind->persist_outer_launches,
+                                   d_bind->persist_skip_last_shell, light_tpb_stride,
+                                   d_bind->rhs_scale_mult, sh_red, sh_cur_k);
+}
+
+__launch_bounds__(1024, 1)
+ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf_ind(
+    ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t light_tpb_stride) {
+  if (d_bind->use_persistent == 0 || d_bind->d_ctrl == nullptr || d_bind->n_persist <= 0) {
+    return;
+  }
+  __shared__ enzo::Real sh_red[64];
+  __shared__ int sh_cur_k;
+  mg_persistent_schwarz_body<false>(d_bind->d_ctrl, d_bind->n_persist,
+                                    d_bind->persist_outer_launches,
+                                    d_bind->persist_skip_last_shell, light_tpb_stride,
+                                    d_bind->rhs_scale_mult, sh_red, sh_cur_k);
 }
 #endif
 

@@ -507,7 +507,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     if (st->bailout_mask != enzo::graph::kBailoutNone) {
       stop_all(enzo::graph::kBailoutNone);
       ok = false;
-    } else if (st->dt_so_far >= st->dt_parent) {
+    } else if (st->fixed_dt_mode == 0 && st->dt_so_far >= st->dt_parent) {
       stop_all(enzo::graph::kBailoutDone);
       ok = false;
     } else if (st->subcycles_done >= st->max_burst_steps) {
@@ -519,37 +519,46 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     }
 
     enzo::Real dt = st->dt_min_scratch;
-    if (ok && st->cosmo.comoving_coordinates != 0) {
-      enzo::Real dt_exp = st->huge_val;
-      if (!enzo::cosmo::cosmo_compute_expansion_dt(st->cosmo, st->t_cur, dt_exp)) {
+    enzo::Coord next_so_far = st->dt_so_far;
+    if (st->fixed_dt_mode != 0) {
+      dt = st->dt_cur;
+      next_so_far = st->next_dt_so_far;
+      if (ok && (!(dt > enzo::Real(0.0)) || !(dt < st->huge_val * enzo::Real(0.5)))) {
         stop_all(enzo::graph::kBailoutNumeric);
         ok = false;
-      } else if (dt_exp < dt) {
-        dt = dt_exp;
       }
-    }
-    if (ok && (!(dt > enzo::Real(0.0)) || !(dt < st->huge_val * enzo::Real(0.5)))) {
-      stop_all(enzo::graph::kBailoutNumeric);
-      ok = false;
-    }
-
-    enzo::Coord next_so_far = st->dt_so_far;
-    if (ok) {
-      // Exact SetLevelTimeStep 1.05x snap to parent window.
-      const enzo::Coord dt_c = static_cast<enzo::Coord>(dt);
-      next_so_far = st->dt_so_far + dt_c;
-      if (st->dt_so_far + dt_c * enzo::Coord(1.05) >= st->dt_parent) {
-        dt = static_cast<enzo::Real>(st->dt_parent - st->dt_so_far);
-        next_so_far = st->dt_parent;
+    } else {
+      if (ok && st->cosmo.comoving_coordinates != 0) {
+        enzo::Real dt_exp = st->huge_val;
+        if (!enzo::cosmo::cosmo_compute_expansion_dt(st->cosmo, st->t_cur, dt_exp)) {
+          stop_all(enzo::graph::kBailoutNumeric);
+          ok = false;
+        } else if (dt_exp < dt) {
+          dt = dt_exp;
+        }
       }
-      if (!(dt > enzo::Real(0.0))) {
-        stop_all(enzo::graph::kBailoutDone);
+      if (ok && (!(dt > enzo::Real(0.0)) || !(dt < st->huge_val * enzo::Real(0.5)))) {
+        stop_all(enzo::graph::kBailoutNumeric);
         ok = false;
+      }
+
+      if (ok) {
+        // Exact SetLevelTimeStep 1.05x snap to parent window.
+        const enzo::Coord dt_c = static_cast<enzo::Coord>(dt);
+        next_so_far = st->dt_so_far + dt_c;
+        if (st->dt_so_far + dt_c * enzo::Coord(1.05) >= st->dt_parent) {
+          dt = static_cast<enzo::Real>(st->dt_parent - st->dt_so_far);
+          next_so_far = st->dt_parent;
+        }
+        if (!(dt > enzo::Real(0.0))) {
+          stop_all(enzo::graph::kBailoutDone);
+          ok = false;
+        }
       }
     }
 
     const enzo::Coord t_new = st->t_cur + static_cast<enzo::Coord>(dt);
-    if (ok && st->rt_enabled != 0 && t_new > st->photon_time) {
+    if (ok && st->fixed_dt_mode == 0 && st->rt_enabled != 0 && t_new > st->photon_time) {
       // Check RT bailout BEFORE modifying baryon/particle state (matches EvolvePhotons check).
       st->dt_cur = dt;
       stop_all(enzo::graph::kBailoutRT);
@@ -584,6 +593,13 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
       sh.inv_ah = enzo::Real(1.0) / sh.ah;
       sh.tiny_val = st->tiny_val;
       sh.rad_field_type = st->rad_field_type;
+
+      // 3b. Patch persistent Schwarz MG rhs_scale_mult = (raw_c0 / a_half) / base_c0.
+      if (st->d_mg_bind != nullptr && st->d_mg_bind->use_persistent != 0 &&
+          st->mg_persist_rhs_base_c0 != enzo::Real(0.0)) {
+        st->d_mg_bind->rhs_scale_mult =
+            (st->mg_persist_rhs_raw_c0 * sh.inv_ah) / st->mg_persist_rhs_base_c0;
+      }
 
       // 4. Patch SAB/SBC parent temporal interpolation weights.
       auto set_interp_coefs = [&](enzo::Real *d_ov, enzo::Coord t_ch) noexcept {
@@ -979,6 +995,8 @@ ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(enzo::graph::HfWCycleState *w,
     // Phase 1 (PRE_STEP): Load level L live/MG/Cool bindings and run CFL -> Step -> Tail.
     enzo::graph::HfLeafLiveState lv = *w->d_lvl_live[L];
     lv.d_ppm_bind = w->d_active_ppm_bind;
+    lv.d_mg_bind = w->d_active_mg_bind;
+    lv.fixed_dt_mode = 0;
     lv.t_cur = w->t_cur[L];
     lv.old_time = w->old_time[L];
     lv.dt_so_far = w->dt_so_far[L];
