@@ -63,6 +63,7 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_sra_hop", k_hop_ion_sra_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_sra_noseg_hop",
                              k_hop_ion_sra_noseg_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_mra_hop", k_hop_ion_mra_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_mra_noseg_hop",
                              k_hop_ion_mra_noseg_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_wavefront_ionizing_hop", k_hop_ion_gen_);
@@ -115,10 +116,16 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
 }
 
 void MorayWavefrontGraph::invalidate() noexcept {
-  if (backend_ != nullptr && exec_) {
-    backend_->destroy_exec(exec_);
-    exec_ = GraphExecHandle{};
+  if (backend_ != nullptr) {
+    for (std::size_t i = 0; i < kMaxCachedExecs; ++i) {
+      if (cached_execs_[i].valid && cached_execs_[i].exec) {
+        backend_->destroy_exec(cached_execs_[i].exec);
+      }
+      cached_execs_[i] = CachedExecEntry{};
+    }
   }
+  exec_ = GraphExecHandle{};
+  next_evict_slot_ = 0;
   graph_ready_ = false;
   key_ = MorayGraphKey{};
   pack_opt_.reset();
@@ -139,6 +146,10 @@ void MorayWavefrontGraph::shutdown() noexcept {
     if (k_hop_ion_sra_noseg_) {
       backend_->destroy_kernel(k_hop_ion_sra_noseg_);
       k_hop_ion_sra_noseg_ = KernelHandle{};
+    }
+    if (k_hop_ion_mra_) {
+      backend_->destroy_kernel(k_hop_ion_mra_);
+      k_hop_ion_mra_ = KernelHandle{};
     }
     if (k_hop_ion_mra_noseg_) {
       backend_->destroy_kernel(k_hop_ion_mra_noseg_);
@@ -209,6 +220,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
   const int default_blocks =
       (cfg.mode == MorayKernelMode::kIonizingGeneral ||
+       cfg.mode == MorayKernelMode::kIonizingMra ||
        cfg.mode == MorayKernelMode::kIonizingMraNoSeg ||
        cfg.mode == MorayKernelMode::kIonizingSra ||
        cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
@@ -232,29 +244,38 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   want.cuda_while_blocks = while_blocks;
   want.in_graph_merge = use_in_graph_merge;
 
-  if (graph_ready_ && key_ == want && exec_) {
-    std::lock_guard<std::mutex> lock(moray_stats_mutex());
-    ++moray_stats().hits;
-    return true;
+  if (pack_opt_.has_value()) {
+    for (std::size_t i = 0; i < kMaxCachedExecs; ++i) {
+      if (cached_execs_[i].valid && cached_execs_[i].key == want && cached_execs_[i].exec) {
+        exec_ = cached_execs_[i].exec;
+        key_ = want;
+        graph_ready_ = true;
+        std::lock_guard<std::mutex> lock(moray_stats_mutex());
+        ++moray_stats().hits;
+        return true;
+      }
+    }
   }
 
   {
     std::lock_guard<std::mutex> lock(moray_stats_mutex());
     ++moray_stats().misses;
   }
-  invalidate();
 
-  auto &pk = pack_opt_.emplace();
-  sl_state_ = pk.reserve<DeviceMorayState>(1);
-  sl_bind_ = pk.reserve<DeviceMorayBindings>(1);
-  sl_views_ = pk.reserve<DeviceMorayViews>(1);
-  sl_gc_ = pk.reserve<IndirectGroupCount>(1);
-  pk.allocate();
-  pk.zero_in(sl_state_);
-  pk.zero_in(sl_bind_);
-  pk.zero_in(sl_views_);
-  pk.zero_in(sl_gc_);
-  pk.upload(0, enzo::target::FieldGroupIndex::kCount);
+  if (!pack_opt_.has_value()) {
+    auto &pk = pack_opt_.emplace();
+    sl_state_ = pk.reserve<DeviceMorayState>(1);
+    sl_bind_ = pk.reserve<DeviceMorayBindings>(1);
+    sl_views_ = pk.reserve<DeviceMorayViews>(1);
+    sl_gc_ = pk.reserve<IndirectGroupCount>(1);
+    pk.allocate();
+    pk.zero_in(sl_state_);
+    pk.zero_in(sl_bind_);
+    pk.zero_in(sl_views_);
+    pk.zero_in(sl_gc_);
+    pk.upload(0, enzo::target::FieldGroupIndex::kCount);
+  }
+  auto &pk = *pack_opt_;
 
   DeviceMorayState *d_state = pk.device_ptr(sl_state_);
   const DeviceMorayBindings *d_bind = pk.device_ptr(sl_bind_);
@@ -268,6 +289,9 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     hop_blk = 64u;
   } else if (cfg.mode == MorayKernelMode::kIonizingSraNoSeg) {
     k_hop = k_hop_ion_sra_noseg_;
+    hop_blk = 64u;
+  } else if (cfg.mode == MorayKernelMode::kIonizingMra) {
+    k_hop = k_hop_ion_mra_;
     hop_blk = 64u;
   } else if (cfg.mode == MorayKernelMode::kIonizingMraNoSeg) {
     k_hop = k_hop_ion_mra_noseg_;
@@ -433,15 +457,31 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     }
   }
 
+  GraphExecHandle built_exec{};
   if (ok) {
-    ok = backend_->instantiate(graph, exec_);
+    ok = backend_->instantiate(graph, built_exec);
   }
   backend_->destroy_graph(graph);
-  if (!ok) {
-    invalidate();
+  if (!ok || !built_exec) {
     return false;
   }
 
+  std::size_t slot = kMaxCachedExecs;
+  for (std::size_t i = 0; i < kMaxCachedExecs; ++i) {
+    if (!cached_execs_[i].valid) {
+      slot = i;
+      break;
+    }
+  }
+  if (slot == kMaxCachedExecs) {
+    slot = next_evict_slot_ % kMaxCachedExecs;
+    next_evict_slot_ = (slot + 1u) % kMaxCachedExecs;
+    if (cached_execs_[slot].valid && cached_execs_[slot].exec) {
+      backend_->destroy_exec(cached_execs_[slot].exec);
+    }
+  }
+  cached_execs_[slot] = CachedExecEntry{true, want, built_exec};
+  exec_ = built_exec;
   key_ = want;
   graph_ready_ = true;
   return true;

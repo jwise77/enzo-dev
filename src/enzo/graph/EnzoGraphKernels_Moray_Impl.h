@@ -250,6 +250,18 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
                                                                             d_views);
 }
 
+// Multi-species ionizing (HI/HeI/HeII) wavefront hop — MultiRankAdaptive with ray-segment stats.
+// Used on ATPHR breakout-check steps so they keep deferred paused-ray regridding and avoid
+// falling back to the heavier General kernel.
+ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
+ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_hop(
+    ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
+  enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<false, true, true>(d_state, d_bind,
+                                                                                  d_views);
+}
+
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — MultiRankAdaptive without segment stats.
 // Defers paused-ray HEALPix regridding to `enzo_moray_regrid_paused_mra` and compiles out
 // non-adaptive finished-ray queues and ray-segment atomics to eliminate local-memory spills.

@@ -3638,9 +3638,6 @@ struct MorayTransportPhaseAccess {
           ENZO_FAIL("Moray GPU IPC: try_copy_slots failed for outgoing remote rays.\n");
         }
       }
-      if (gbe != nullptr) {
-        (void)gbe->sync();
-      }
       std::vector<enzo::mpi::GpuIpcPeerSpan> send_spans;
       std::vector<enzo::mpi::GpuIpcPeerSpan> recv_spans;
       if (send_l.total_bytes > 0) {
@@ -3650,7 +3647,25 @@ struct MorayTransportPhaseAccess {
         recv_spans.push_back({peer_r, 0u, recv_l.total_bytes});
       }
       auto &gipc_rt = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
-      gipc_rt.exchange_device_spans_bulk(send_spans, d_send_buf, recv_spans, d_recv_buf, 1u);
+      static const bool rt_ipc_direct_slot =
+          enzo::mpi::env_flag_enabled("ENZO_RT_IPC_DIRECT_SLOT", true);
+      const bool use_direct_slot =
+          rt_ipc_direct_slot && !gipc_rt.mpi_cuda_active() &&
+          (send_l.total_bytes == 0 || gipc_rt.can_send_single_shot(peer_r, send_l.total_bytes)) &&
+          (recv_l.total_bytes == 0 || gipc_rt.can_send_single_shot(peer_r, recv_l.total_bytes));
+      if (use_direct_slot) {
+        if (!send_spans.empty()) {
+          gipc_rt.send_device_spans_single(send_spans, d_send_buf, 1u, /*defer_flush=*/false);
+        }
+        if (!recv_spans.empty()) {
+          gipc_rt.wait_and_copy_device_recvs_single(recv_spans, d_recv_buf, 1u);
+        }
+      } else {
+        if (gbe != nullptr) {
+          (void)gbe->sync();
+        }
+        gipc_rt.exchange_device_spans_bulk(send_spans, d_send_buf, recv_spans, d_recv_buf, 1u);
+      }
 
       if (peer_rem_cnt > 0) {
         const std::size_t need_cur =
@@ -4073,9 +4088,8 @@ struct MorayTransportPhaseAccess {
                 d_cur_q.grow_and_repack_full_capacity(graph_headroom_cap, n_active);
                 const bool sra = (prm.RadiativeTransferAdaptiveTimestep != 0 &&
                                   accum_rem_cap == 0 && accum_fin_cap == 0);
-                const bool mra_noseg = (use_gpu_ipc_rt && !sra &&
-                                        prm.RadiativeTransferAdaptiveTimestep != 0 &&
-                                        accum_fin_cap == 0 && d_grid_ray_seg == nullptr);
+                const bool mra = (use_gpu_ipc_rt && !sra &&
+                                  prm.RadiativeTransferAdaptiveTimestep != 0 && accum_fin_cap == 0);
                 enzo::graph::MorayGraphLaunchConfig gcfg{};
                 gcfg.d_prm = d_prm;
                 gcfg.d_grid_ctx = d_grid_ctx;
@@ -4087,14 +4101,16 @@ struct MorayTransportPhaseAccess {
                 gcfg.d_grid_touched = d_grid_touched;
                 gcfg.d_need_grid = d_need_grid;
                 gcfg.d_grid_ray_segments = d_grid_ray_seg;
-                gcfg.mode = graph_fast_hi
-                                ? enzo::graph::MorayKernelMode::kHiOnly
-                                : (sra ? ((d_grid_ray_seg == nullptr)
-                                              ? enzo::graph::MorayKernelMode::kIonizingSraNoSeg
-                                              : enzo::graph::MorayKernelMode::kIonizingSra)
-                                       : (mra_noseg
-                                              ? enzo::graph::MorayKernelMode::kIonizingMraNoSeg
-                                              : enzo::graph::MorayKernelMode::kIonizingGeneral));
+                gcfg.mode =
+                    graph_fast_hi
+                        ? enzo::graph::MorayKernelMode::kHiOnly
+                        : (sra ? ((d_grid_ray_seg == nullptr)
+                                      ? enzo::graph::MorayKernelMode::kIonizingSraNoSeg
+                                      : enzo::graph::MorayKernelMode::kIonizingSra)
+                               : (mra ? ((d_grid_ray_seg == nullptr)
+                                             ? enzo::graph::MorayKernelMode::kIonizingMraNoSeg
+                                             : enzo::graph::MorayKernelMode::kIonizingMra)
+                                      : enzo::graph::MorayKernelMode::kIonizingGeneral));
                 gcfg.burst_hops = 16;
 
                 enzo::graph::DeviceMorayState mst{};

@@ -65,6 +65,7 @@ enum class MorayKernelMode : std::uint8_t {
   kIonizingSraNoSeg = 2,
   kIonizingGeneral = 3,
   kIonizingMraNoSeg = 4,
+  kIonizingMra = 5,
 };
 
 struct MorayGraphKey {
@@ -247,6 +248,7 @@ class MorayWavefrontGraph {
   KernelHandle k_hop_hi_only_{};
   KernelHandle k_hop_ion_sra_{};
   KernelHandle k_hop_ion_sra_noseg_{};
+  KernelHandle k_hop_ion_mra_{};
   KernelHandle k_hop_ion_mra_noseg_{};
   KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
@@ -275,6 +277,13 @@ class MorayWavefrontGraph {
   KernelHandle k_lw_octree_walk_{};
   KernelHandle k_lw_eval_rel_x4_{};
 
+  struct CachedExecEntry {
+    bool valid = false;
+    MorayGraphKey key{};
+    GraphExecHandle exec{};
+  };
+  static constexpr std::size_t kMaxCachedExecs = 4;
+
   bool initialized_ = false;
   bool graph_ready_ = false;
   MorayGraphKey key_{};
@@ -287,6 +296,8 @@ class MorayWavefrontGraph {
   enzo::staging::Slice<DeviceMorayViews> sl_views_{};
   enzo::staging::Slice<IndirectGroupCount> sl_gc_{};
   GraphExecHandle exec_{};
+  CachedExecEntry cached_execs_[kMaxCachedExecs]{};
+  std::size_t next_evict_slot_ = 0;
 };
 
 struct MorayGraphStats {
