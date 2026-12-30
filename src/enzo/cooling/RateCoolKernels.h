@@ -2574,13 +2574,24 @@ ENZO_HD inline std::size_t rc_active_dims(const RateCoolParams &p, int &ax, int 
 
 ENZO_HD inline std::size_t rc_active_cell_coords(std::size_t aidx, const RateCoolParams &p, int ax,
                                                  int ay, int &ix, int &iy, int &iz) noexcept {
-  const std::size_t uax = static_cast<std::size_t>(ax);
-  const std::size_t uay = static_cast<std::size_t>(ay);
-  const std::size_t rem_y = aidx / uax;
-  ix = p.start[0] + static_cast<int>(aidx - rem_y * uax);
-  const std::size_t uiz = rem_y / uay;
-  iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
-  iz = p.start[2] + static_cast<int>(uiz);
+  if (aidx <= 0xFFFFFFFFu) {
+    const std::uint32_t u = static_cast<std::uint32_t>(aidx);
+    const std::uint32_t uax = static_cast<std::uint32_t>(ax);
+    const std::uint32_t uay = static_cast<std::uint32_t>(ay);
+    const std::uint32_t rem_y = u / uax;
+    ix = p.start[0] + static_cast<int>(u - rem_y * uax);
+    const std::uint32_t uiz = rem_y / uay;
+    iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
+    iz = p.start[2] + static_cast<int>(uiz);
+  } else {
+    const std::size_t uax = static_cast<std::size_t>(ax);
+    const std::size_t uay = static_cast<std::size_t>(ay);
+    const std::size_t rem_y = aidx / uax;
+    ix = p.start[0] + static_cast<int>(aidx - rem_y * uax);
+    const std::size_t uiz = rem_y / uay;
+    iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
+    iz = p.start[2] + static_cast<int>(uiz);
+  }
   return (static_cast<std::size_t>(iz) * static_cast<std::size_t>(p.dims[1]) +
           static_cast<std::size_t>(iy)) *
              static_cast<std::size_t>(p.dims[0]) +
