@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <atomic>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -41,35 +42,37 @@ void WriteListOfInts(FILE *fptr, int N, int nums[]);
 // unconditionally frees MHD-CT slabs and prolongation buffers even if UseMHDCT was toggled off.
 // Host-side teardown (Release*Slab() also releases any associated device allocations).
 namespace {
-thread_local int g_defer_grid_dtor_inv_depth = 0;
-thread_local bool g_defer_grid_dtor_inv_all = false;
-thread_local int g_defer_grid_dtor_inv_min_level = MAX_DEPTH_OF_HIERARCHY;
+std::atomic<int> g_defer_grid_dtor_inv_depth{0};
+std::atomic<bool> g_defer_grid_dtor_inv_all{false};
+std::atomic<int> g_defer_grid_dtor_inv_min_level{MAX_DEPTH_OF_HIERARCHY};
 }  // namespace
 
 void BeginDeferredGridDestructorInvalidation() noexcept {
-  if (g_defer_grid_dtor_inv_depth == 0) {
-    g_defer_grid_dtor_inv_all = false;
-    g_defer_grid_dtor_inv_min_level = MAX_DEPTH_OF_HIERARCHY;
+  const int prev = g_defer_grid_dtor_inv_depth.fetch_add(1, std::memory_order_acq_rel);
+  if (prev == 0) {
+    g_defer_grid_dtor_inv_all.store(false, std::memory_order_relaxed);
+    g_defer_grid_dtor_inv_min_level.store(MAX_DEPTH_OF_HIERARCHY, std::memory_order_relaxed);
   }
-  ++g_defer_grid_dtor_inv_depth;
 }
 
 void EndDeferredGridDestructorInvalidation() noexcept {
-  if (g_defer_grid_dtor_inv_depth <= 0) {
+  const int cur = g_defer_grid_dtor_inv_depth.load(std::memory_order_acquire);
+  if (cur <= 0) {
     return;
   }
-  --g_defer_grid_dtor_inv_depth;
-  if (g_defer_grid_dtor_inv_depth > 0) {
+  if (g_defer_grid_dtor_inv_depth.fetch_sub(1, std::memory_order_acq_rel) > 1) {
     return;
   }
-  if (g_defer_grid_dtor_inv_all) {
+  const bool inv_all = g_defer_grid_dtor_inv_all.exchange(false, std::memory_order_acq_rel);
+  const int min_l =
+      g_defer_grid_dtor_inv_min_level.exchange(MAX_DEPTH_OF_HIERARCHY, std::memory_order_acq_rel);
+  if (inv_all) {
     enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
     InvalidateCachedSiblingLists();
     InvalidateCachedSublingLists();
     InvalidateCachedHostPotentialPlans();
     enzo::device_pool::invalidate_level_epoch_caches(0);
-  } else if (g_defer_grid_dtor_inv_min_level < MAX_DEPTH_OF_HIERARCHY) {
-    const int min_l = g_defer_grid_dtor_inv_min_level;
+  } else if (min_l < MAX_DEPTH_OF_HIERARCHY) {
     for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       enzo::particles::HierarchyAABBIndex::instance().invalidate_level(l);
       InvalidateCachedSiblingList(l);
@@ -80,8 +83,6 @@ void EndDeferredGridDestructorInvalidation() noexcept {
     // track child level generations (`min_l`), preserving parent single-level caches.
     enzo::device_pool::invalidate_level_epoch_caches(min_l);
   }
-  g_defer_grid_dtor_inv_all = false;
-  g_defer_grid_dtor_inv_min_level = MAX_DEPTH_OF_HIERARCHY;
 }
 
 grid::~grid() {
@@ -94,13 +95,15 @@ grid::~grid() {
       (ID > 0 || GridDimension[0] > 1 || NumberOfBaryonFields > 0 || GravitatingMassField != NULL ||
        PotentialField != NULL);
   if (is_hierarchy_or_data_grid) {
-    if (g_defer_grid_dtor_inv_depth > 0) {
+    if (g_defer_grid_dtor_inv_depth.load(std::memory_order_acquire) > 0) {
       if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
-        if (GridLevel < g_defer_grid_dtor_inv_min_level) {
-          g_defer_grid_dtor_inv_min_level = GridLevel;
+        int prev_min = g_defer_grid_dtor_inv_min_level.load(std::memory_order_relaxed);
+        while (GridLevel < prev_min &&
+               !g_defer_grid_dtor_inv_min_level.compare_exchange_weak(
+                   prev_min, GridLevel, std::memory_order_relaxed, std::memory_order_relaxed)) {
         }
       } else {
-        g_defer_grid_dtor_inv_all = true;
+        g_defer_grid_dtor_inv_all.store(true, std::memory_order_relaxed);
       }
     } else if (GridLevel > 0 && GridLevel < MAX_DEPTH_OF_HIERARCHY) {
       enzo::particles::HierarchyAABBIndex::instance().invalidate_level(GridLevel);
@@ -196,7 +199,9 @@ grid::~grid() {
   this->ReleaseFlaggingSlab();
   delete[] MassFlaggingField;
   delete[] ParticleMassFlaggingField;
-  enzo::mctp::RankMCTracerStore::instance().detach_destroyed_grid(this);
+  if (MCTracerParams.Enabled) {
+    enzo::mctp::RankMCTracerStore::instance().detach_destroyed_grid(this);
+  }
 
 #ifdef TRANSFER
   this->DeletePhotonPackages(TRUE);

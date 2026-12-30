@@ -614,8 +614,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     {
       enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, level);
-      std::vector<grid *> cleanup_grids;
-      cleanup_grids.reserve(256);
+      static thread_local std::vector<grid *> cleanup_grids;
+      static thread_local std::vector<HierarchyEntry *> old_he_to_delete;
+      cleanup_grids.clear();
+      old_he_to_delete.clear();
 
       // Keep fine host-free-eligible base-level GPU slabs (OldBaryon, GMF, GMFP, OldAccel)
       // resident across child rebuilds so per-level VRAM descriptor caches remain valid.
@@ -631,22 +633,36 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
               cleanup_grids.push_back(Temp->GridData);
             }
           }
-          if (i > level)
-            delete Temp->GridHierarchyEntry;
+          if (i > level && Temp->GridHierarchyEntry != NULL) {
+            old_he_to_delete.push_back(Temp->GridHierarchyEntry);
+          }
           Temp = Temp->NextGridThisLevel;
         }
       }
       const int n_clean = static_cast<int>(cleanup_grids.size());
-      const bool clean_use_omp = (n_clean >= 16 && !enzo::target::gpu_active());
+      const int n_he = static_cast<int>(old_he_to_delete.size());
+      grid **cleanup_ptr = cleanup_grids.data();
+      HierarchyEntry **he_ptr = old_he_to_delete.data();
+      [[maybe_unused]] const bool clean_use_omp =
+          ((n_clean + n_he) >= 32 && enzo_omp::max_threads() > 1);
       enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel if (clean_use_omp)
+#endif
       {
         enzo::device_pool::ScopedBatchSlabFree batch_free;
 #ifdef _OPENMP
-#pragma omp parallel for if (clean_use_omp) schedule(dynamic, 8)
+#pragma omp for schedule(static) nowait
+#endif
+        for (int hi = 0; hi < n_he; hi++) {
+          delete he_ptr[hi];
+        }
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
 #endif
         for (int ci = 0; ci < n_clean; ci++) {
           exc_guard.run([&]() -> int {
-            cleanup_grids[ci]->CleanUp();
+            cleanup_ptr[ci]->CleanUp();
             return SUCCESS;
           });
         }

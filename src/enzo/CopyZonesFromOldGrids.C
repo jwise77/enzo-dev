@@ -427,14 +427,32 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
   }
 
-  // Step 5: Delete old grid wrappers with coalesced per-level cache invalidation and
-  // batched HostPool/DevPool slab freeing (1 lock per pool + parallel over-cap std::free).
+  // Step 5: Delete old grid wrappers in parallel with coalesced per-level cache invalidation
+  // and per-thread batched HostPool/DevPool slab freeing (1 lock per thread per pool).
   {
-    ScopedDeferredGridDestructorInvalidation defer_inv;
-    enzo::device_pool::ScopedBatchSlabFree batch_free;
+    static thread_local std::vector<grid *> del_grids;
+    del_grids.clear();
     for (Temp = OldGrids; Temp; Temp = Temp->NextGridThisLevel) {
-      delete Temp->GridData;
-      Temp->GridData = NULL;
+      if (Temp->GridData != NULL) {
+        del_grids.push_back(Temp->GridData);
+        Temp->GridData = NULL;
+      }
+    }
+    const int n_del = static_cast<int>(del_grids.size());
+    grid **del_ptr = del_grids.data();
+    [[maybe_unused]] const bool del_use_omp = (n_del >= 32 && enzo_omp::max_threads() > 1);
+    ScopedDeferredGridDestructorInvalidation defer_inv;
+#ifdef _OPENMP
+#pragma omp parallel if (del_use_omp)
+#endif
+    {
+      enzo::device_pool::ScopedBatchSlabFree batch_free;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
+#endif
+      for (int di = 0; di < n_del; ++di) {
+        delete del_ptr[di];
+      }
     }
   }
 

@@ -3788,12 +3788,21 @@ void ScopedBatchSlabFree::flush() noexcept {
     std::vector<void *> native_to_free;
     if (!native_recs.empty()) {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
+      DevArenaChunk *last_ch = nullptr;
       for (const auto &r : native_recs) {
         if (r.from_arena) {
-          if (DevArenaChunk *ch = DevicePoolState::find_arena_chunk(pool.arena_chunks, r.ptr)) {
-            if (ch->live_count > 0) {
-              ch->live_count--;
-            }
+          DevArenaChunk *ch = nullptr;
+          if (last_ch != nullptr &&
+              static_cast<const char *>(r.ptr) >= static_cast<const char *>(last_ch->base) &&
+              static_cast<const char *>(r.ptr) <
+                  static_cast<const char *>(last_ch->base) + last_ch->size) {
+            ch = last_ch;
+          } else {
+            ch = DevicePoolState::find_arena_chunk(pool.arena_chunks, r.ptr);
+            last_ch = ch;
+          }
+          if (ch != nullptr && ch->live_count > 0) {
+            ch->live_count--;
           }
         }
         if (r.from_arena || (max_cached > 0 && r.bin <= max_cached / 2 &&
@@ -3959,11 +3968,16 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
       if (chosen < 0) {
         // Scale async staging-slot ceiling hardware-agnostically with GPU VRAM so deep
         // multi-stage async subcycles never hit mid-pipeline sync stalls on large-VRAM GPUs.
-        const std::size_t soft_slot_cap = []() noexcept -> std::size_t {
-          std::size_t free_b = 0;
+        static const std::size_t soft_slot_cap = []() noexcept -> std::size_t {
           std::size_t total_b = 0;
-          if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
-            return 32u;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+          total_b = g_initial_vram_total_bytes.load(std::memory_order_acquire);
+#endif
+          if (total_b == 0u) {
+            std::size_t free_b = 0;
+            if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
+              return 32u;
+            }
           }
           constexpr std::size_t k16GiB = std::size_t(16) * 1024u * 1024u * 1024u;
           constexpr std::size_t k32GiB = std::size_t(32) * 1024u * 1024u * 1024u;
@@ -4472,10 +4486,15 @@ int vram_cache_max_slots(int default_slots) noexcept {
   if (default_slots <= 1) {
     return default_slots;
   }
-  std::size_t free_b = 0u;
   std::size_t total_b = 0u;
-  if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
-    return default_slots;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
+  total_b = g_initial_vram_total_bytes.load(std::memory_order_acquire);
+#endif
+  if (total_b == 0u) {
+    std::size_t free_b = 0u;
+    if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
+      return default_slots;
+    }
   }
   constexpr std::size_t k4GiB = std::size_t(4) * 1024u * 1024u * 1024u;
   constexpr std::size_t k16GiB = std::size_t(16) * 1024u * 1024u * 1024u;

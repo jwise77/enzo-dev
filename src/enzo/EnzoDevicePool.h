@@ -154,8 +154,11 @@ struct VramInfoCache {
     const std::uint64_t calls = info_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
     const std::size_t delta = info_alloc_delta.fetch_add(need_bytes, std::memory_order_relaxed);
     const bool ample_headroom = (c_free >= (std::size_t(4) << 30));
-    const std::uint64_t max_calls = ample_headroom ? 2048ull : kMaxCachedCalls;
-    const std::int64_t max_age_ns = ample_headroom ? 500'000'000ll : kMaxAgeNs;
+    const bool large_headroom = (c_free >= (std::size_t(8) << 30));
+    const std::uint64_t max_calls =
+        large_headroom ? 32768ull : (ample_headroom ? 2048ull : kMaxCachedCalls);
+    const std::int64_t max_age_ns =
+        large_headroom ? 2'000'000'000ll : (ample_headroom ? 500'000'000ll : kMaxAgeNs);
     if (c_tot > 0 && calls < max_calls && delta < kMaxAllocDelta &&
         need_bytes < kMaxAllocDelta - delta) {
       if (now_ns - snap_ns < max_age_ns) {
