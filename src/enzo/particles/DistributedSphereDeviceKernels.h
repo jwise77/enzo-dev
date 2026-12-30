@@ -45,6 +45,51 @@ namespace enzo::particles {
 ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kMaxDseBaryons = __max_baryons;
 inline constexpr int kNumColourChannels = enzo::subgrid::kNumColourChannels;
+inline constexpr int kMaxRadialBins = 16;
+
+struct RadialShellHistogram {
+  double vol_code[kMaxRadialBins] = {};
+  double mass_msun[kMaxRadialBins] = {};
+  double cold_mass_msun[kMaxRadialBins] = {};
+  double metal_z2_msun[kMaxRadialBins] = {};
+  double colour_z3_msun[kMaxRadialBins] = {};
+  double colour_mass_msun[kNumColourChannels][kMaxRadialBins] = {};
+  double mom_msun_codevel[3][kMaxRadialBins] = {};
+  double inv_r2_sum[kMaxRadialBins] = {};
+};
+
+struct RadialCoverBoxPOD {
+  int lo[3];
+  int hi[3];
+};
+
+struct GpuRadialTaskPOD {
+  const Real *d_slab;
+  std::int64_t stride;
+  int dims[3];
+  int start_index[3];
+  int ilo[3];
+  int ext[3];
+  int ext01;
+  int n_cells;
+  int q_slot;
+  int num_bins;
+  int need_inv_r2;
+  int cover_off;
+  int n_cover;
+  std::int16_t dens_f;
+  std::int16_t ge_f;
+  std::int16_t vel_f[3];
+  std::int16_t col_f[kNumColourChannels];
+  Coord left_edge[3];
+  Coord dx[3];
+  Coord q_pos[3];
+  double edge_sq[kMaxRadialBins + 1];
+  double cell_vol_code;
+  double mass_conv;
+  double inv_r2_cap;
+  Real cold_thresh;
+};
 
 enum class DistributedSourceMode : std::int32_t {
   kSupernova = 0,         // SUPERNOVA or CONT_SUPERNOVA
@@ -1218,6 +1263,150 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   }
 }
 
+ENZO_DSE_FORCEINLINE void dse_atomic_add_f64(double *dst, double val) noexcept {
+#if defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
+    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
+  auto *ap = reinterpret_cast<volatile global atomic_ulong *>(to_global(dst));
+  std::uint64_t expected = atomic_load_explicit(ap, memory_order_relaxed);
+  for (;;) {
+    const double next_d = as_double(expected) + val;
+    const std::uint64_t desired = as_ulong(next_d);
+    if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
+                                              memory_order_relaxed)) {
+      break;
+    }
+  }
+#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+  asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(val) : "memory");
+#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
+  asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(val) : "memory");
+#else
+  atomicAdd(dst, val);
+#endif
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+  atomicAdd(dst, val);
+#else
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *dst += val;
+#endif
+}
+
+ENZO_DSE_FORCEINLINE void dse_radial_shell_item(const GpuRadialTaskPOD *d_tasks,
+                                                const RadialCoverBoxPOD *d_covers,
+                                                RadialShellHistogram *d_hists, int ndim, Coord dw0,
+                                                Coord dw1, Coord dw2, int p0, int p1, int p2,
+                                                std::int32_t t_idx, std::int32_t loc_i32) noexcept {
+  const GpuRadialTaskPOD &tk = d_tasks[t_idx];
+  const int loc = static_cast<int>(loc_i32);
+  if (loc >= tk.n_cells) {
+    return;
+  }
+  const int lk = loc / tk.ext01;
+  const int lrem = loc - lk * tk.ext01;
+  const int lj = lrem / tk.ext[0];
+  const int li = lrem - lj * tk.ext[0];
+  const int i = tk.ilo[0] + li;
+  const int j = tk.ilo[1] + lj;
+  const int k = tk.ilo[2] + lk;
+
+  for (int cb = 0; cb < tk.n_cover; ++cb) {
+    const RadialCoverBoxPOD &box = d_covers[tk.cover_off + cb];
+    if (i >= box.lo[0] && i <= box.hi[0] && j >= box.lo[1] && j <= box.hi[1] && k >= box.lo[2] &&
+        k <= box.hi[2]) {
+      return;
+    }
+  }
+
+  Coord dx = tk.left_edge[0] +
+             (static_cast<Coord>(i - tk.start_index[0]) + static_cast<Coord>(0.5)) * tk.dx[0] -
+             tk.q_pos[0];
+  if (dx < static_cast<Coord>(0)) {
+    dx = -dx;
+  }
+  if (p0 != 0 && dw0 - dx < dx) {
+    dx = dw0 - dx;
+  }
+  Coord dy = static_cast<Coord>(0);
+  if (ndim > 1) {
+    dy = tk.left_edge[1] +
+         (static_cast<Coord>(j - tk.start_index[1]) + static_cast<Coord>(0.5)) * tk.dx[1] -
+         tk.q_pos[1];
+    if (dy < static_cast<Coord>(0)) {
+      dy = -dy;
+    }
+    if (p1 != 0 && dw1 - dy < dy) {
+      dy = dw1 - dy;
+    }
+  }
+  Coord dz = static_cast<Coord>(0);
+  if (ndim > 2) {
+    dz = tk.left_edge[2] +
+         (static_cast<Coord>(k - tk.start_index[2]) + static_cast<Coord>(0.5)) * tk.dx[2] -
+         tk.q_pos[2];
+    if (dz < static_cast<Coord>(0)) {
+      dz = -dz;
+    }
+    if (p2 != 0 && dw2 - dz < dz) {
+      dz = dw2 - dz;
+    }
+  }
+  const double dr2 =
+      static_cast<double>(dx * dx) + static_cast<double>(dy * dy) + static_cast<double>(dz * dz);
+  const int nb = tk.num_bins;
+  if (dr2 < tk.edge_sq[0] || dr2 >= tk.edge_sq[nb]) {
+    return;
+  }
+
+  int b = 0;
+  if (nb > 1) {
+    int lo = 0;
+    int hi = nb - 1;
+    while (lo < hi) {
+      const int mid = lo + (hi - lo + 1) / 2;
+      if (tk.edge_sq[mid] <= dr2) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    b = lo;
+  }
+
+  const std::int64_t idx = (static_cast<std::int64_t>(k) * tk.dims[1] + j) * tk.dims[0] + i;
+  const Real *bslab = tk.d_slab;
+  const std::int64_t fs = tk.stride;
+  const double gmass =
+      static_cast<double>(bslab[static_cast<std::int64_t>(tk.dens_f) * fs + idx]) * tk.mass_conv;
+  RadialShellHistogram &h = d_hists[tk.q_slot];
+  dse_atomic_add_f64(&h.vol_code[b], tk.cell_vol_code);
+  dse_atomic_add_f64(&h.mass_msun[b], gmass);
+  if (bslab[static_cast<std::int64_t>(tk.ge_f) * fs + idx] < tk.cold_thresh) {
+    dse_atomic_add_f64(&h.cold_mass_msun[b], gmass);
+  }
+  for (int d = 0; d < ndim; ++d) {
+    if (tk.vel_f[d] >= 0) {
+      const double mv =
+          static_cast<double>(bslab[static_cast<std::int64_t>(tk.vel_f[d]) * fs + idx]) * gmass;
+      dse_atomic_add_f64(&h.mom_msun_codevel[d][b], mv);
+    }
+  }
+  for (int c = 0; c < kNumColourChannels; ++c) {
+    if (tk.col_f[c] >= 0) {
+      const double cm =
+          static_cast<double>(bslab[static_cast<std::int64_t>(tk.col_f[c]) * fs + idx]) *
+          tk.mass_conv;
+      dse_atomic_add_f64(&h.colour_mass_msun[c][b], cm);
+    }
+  }
+  if (tk.need_inv_r2 != 0) {
+    const double ir2 =
+        (dr2 > 0.0) ? ((1.0 / dr2 < tk.inv_r2_cap) ? (1.0 / dr2) : tk.inv_r2_cap) : tk.inv_r2_cap;
+    dse_atomic_add_f64(&h.inv_r2_sum[b], ir2);
+  }
+}
 
 }  // namespace dse_detail
 

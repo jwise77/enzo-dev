@@ -180,6 +180,40 @@ ENZO_GRAPH_GLOBAL void enzo_sbc_sib_d2d(ENZO_GRAPH_CPTR(enzo::amr::HaloCopyBlock
 #if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(256, 4)
 #endif
+ENZO_GRAPH_GLOBAL void enzo_sbc_sib_pack(ENZO_GRAPH_CPTR(enzo::amr::HaloCopyBlock) d_blocks,
+                                         ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                         ENZO_GRAPH_PTR(enzo::Real) sbuf, std::int32_t nblk,
+                                         std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t b = enzo::sbc::graph_detail::find_sub_idx(d_toffs, nblk, tile_id);
+  const std::int32_t elem =
+      (tile_id - d_toffs[b]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::amr::sib_halo_pack_item(d_blocks, sbuf, b, elem);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_sbc_sib_unpack(ENZO_GRAPH_CPTR(enzo::amr::HaloCopyBlock) d_blocks,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                           ENZO_GRAPH_CPTR(enzo::Real) sbuf, std::int32_t nblk,
+                                           std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t b = enzo::sbc::graph_detail::find_sub_idx(d_toffs, nblk, tile_id);
+  const std::int32_t elem =
+      (tile_id - d_toffs[b]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::amr::sib_halo_unpack_item(d_blocks, sbuf, b, elem);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
 ENZO_GRAPH_GLOBAL void enzo_grav_pot_grad(ENZO_GRAPH_CPTR(enzo::accel::GravPotAccelGridDesc) d_pg,
                                           ENZO_GRAPH_CPTR(std::int32_t) d_pt, std::int32_t n_pg,
                                           std::int32_t pt_tiles, enzo::Real a_scale) {
@@ -1107,6 +1141,43 @@ ENZO_GRAPH_GLOBAL void enzo_dse_source_subbricks(
         d_tiles, num_tiles, d_grids, d_csr_indices, d_proxies, d_proxy_yields, tid, ndim, dw0, dw1,
         dw2, p0 != 0U, p1 != 0U, p2 != 0U, overlap_mode);
   }
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ufg_pack_flux(ENZO_GRAPH_CPTR(enzo::ufg::UfgFluxPackTask) d_pt,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_po, std::int32_t n_tasks,
+                                          std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t tidx = enzo::sbc::graph_detail::find_sub_idx(d_po, n_tasks, tile_id);
+  const std::int32_t lin =
+      (tile_id - d_po[tidx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::ufg::ufg_pack_flux_item(d_pt, tidx, lin);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(128, 8)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_dse_radial_shell(
+    ENZO_GRAPH_CPTR(enzo::particles::GpuRadialTaskPOD) d_tasks,
+    ENZO_GRAPH_CPTR(enzo::particles::RadialCoverBoxPOD) d_covers,
+    ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_PTR(enzo::particles::RadialShellHistogram) d_hists, std::int32_t n_tasks,
+    std::int32_t total_tiles, std::int32_t ndim, enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2,
+    std::int32_t p0, std::int32_t p1, std::int32_t p2) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t t_idx = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_tasks, tile_id);
+  const std::int32_t loc =
+      (tile_id - d_toffs[t_idx]) * 128 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::particles::dse_detail::dse_radial_shell_item(d_tasks, d_covers, d_hists, ndim, dw0, dw1,
+                                                     dw2, p0, p1, p2, t_idx, loc);
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)

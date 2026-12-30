@@ -83,33 +83,12 @@ namespace {
 using enzo::ufg::eval_ufg_potential_work_delta;
 using enzo::ufg::FluxCorrectMeta;
 using enzo::ufg::sync_ufg_dual_energy_cell;
+using enzo::ufg::ufg_pack_flux_item;
 using enzo::ufg::ufg_project_flux;
 using enzo::ufg::UfgBfTask;
 using enzo::ufg::UfgCellTask;
+using enzo::ufg::UfgFluxPackTask;
 using enzo::ufg::UfgWaveScalarParams;
-
-ENZO_BEGIN_DECLARE_TARGET
-
-struct UfgFluxPackTask {
-  const Real *d_src;
-  Real *d_dst;
-  std::size_t src_dim_off;
-  std::size_t src_face;
-  std::size_t dst_off;
-  std::size_t dst_face;
-  int nbf;
-  int d0;
-  int d1;
-  int p0;
-  int p1;
-  int p2;
-  int rx;
-  int ry;
-  int rz;
-  Real dArea;
-};
-
-ENZO_END_DECLARE_TARGET
 
 struct UfgPotInfo {
   const Real *d_pot = nullptr;
@@ -3109,36 +3088,27 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
       pack.allocate();
       pack.copy_in(s_pt, h_ptasks);
       pack.copy_in(s_po, h_ptoffs);
-      pack.upload(level, enzo::target::FieldGroupIndex::kCount);
-
       const UfgFluxPackTask *d_pt = pack.device_ptr(s_pt);
       const std::int32_t *d_po = pack.device_ptr(s_po);
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_po, h_ptasks.size(), h_ptoffs.back(), [=](std::int32_t tidx, std::int32_t lin) {
-            const UfgFluxPackTask &pt = d_pt[tidx];
-            const int pf = static_cast<int>(pt.dst_face);
-            if (lin >= 2 * pt.nbf * pf) {
-              return;
-            }
-            const int sf = lin / pf;
-            const int pcell = lin - sf * pf;
-            const int side = sf / pt.nbf;
-            const int fld = sf - side * pt.nbf;
-            const int pplane = pt.p0 * pt.p1;
-            const int pk = pcell / pplane;
-            const int rem = pcell - pk * pplane;
-            const int pj = rem / pt.p0;
-            const int pi = rem - pj * pt.p0;
-            const Real val =
-                (pt.d_src != nullptr)
-                    ? ufg_project_flux(pt.d_src, pt.src_dim_off, pt.src_face, pt.nbf, side, fld, pi,
-                                       pj, pk, pt.d0, pt.d1, pt.rx, pt.ry, pt.rz, pt.dArea)
-                    : Real(0.0);
-            pt.d_dst[pt.dst_off + static_cast<std::size_t>(lin)] = val;
-          });
+      bool direct_ok = false;
+#if defined(ENZO_GPU_GRAPHS)
+      direct_ok = enzo::sbc::runtime::try_launch_ufg_pack_flux_direct(
+          pack.device_base(), pack.host_base(), pack.total_bytes(), d_pt, d_po, h_ptasks.size(),
+          h_ptoffs.back(), /*do_sync=*/false);
+#endif
+      if (!direct_ok) {
+        pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_po, h_ptasks.size(), h_ptoffs.back(),
+            [=](std::int32_t tidx, std::int32_t lin) { ufg_pack_flux_item(d_pt, tidx, lin); });
+      }
     }
 
-    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kFluxes);
+    bool defer_ipc_flush = false;
+#if defined(ENZO_GPU_GRAPHS)
+    defer_ipc_flush = (!local_flux_grids.empty() && enzo::graph::async_pipeline_enabled());
+#endif
+    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kFluxes, defer_ipc_flush);
   }
 
   // Step 3: Overlap rank-local GPU flux correction while IPC/MPI transfers are in flight.

@@ -280,39 +280,6 @@ struct RadialReplyWirePOD {
   RadialShellHistogram hist;
 };
 
-struct RadialCoverBoxPOD {
-  int lo[3];
-  int hi[3];
-};
-
-struct GpuRadialTaskPOD {
-  const Real *d_slab;
-  std::int64_t stride;
-  int dims[3];
-  int start_index[3];
-  int ilo[3];
-  int ext[3];
-  int ext01;
-  int n_cells;
-  int q_slot;
-  int num_bins;
-  int need_inv_r2;
-  int cover_off;
-  int n_cover;
-  std::int16_t dens_f;
-  std::int16_t ge_f;
-  std::int16_t vel_f[3];
-  std::int16_t col_f[kNumColourChannels];
-  Coord left_edge[3];
-  Coord dx[3];
-  Coord q_pos[3];
-  double edge_sq[kMaxRadialBins + 1];
-  double cell_vol_code;
-  double mass_conv;
-  double inv_r2_cap;
-  Real cold_thresh;
-};
-
 // Evaluates all radial shell queries mapped to local grid `g` and accumulates uncovered
 // active-cell histograms into `accum_out` (indexed by query slot `qi`).
 //
@@ -1062,7 +1029,6 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
         }
         pack.copy_in(s_toffs, h_toffs);
         pack.zero_in(s_hists);
-        pack.upload(std::max(0, call_level), enzo::target::FieldGroupIndex::kCount);
 
         const GpuRadialTaskPOD *d_tasks = pack.device_ptr(s_tasks);
         const RadialCoverBoxPOD *d_covers = pack.device_ptr(s_covers);
@@ -1071,139 +1037,24 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
         const Coord dw0 = dom_w[0], dw1 = dom_w[1], dw2 = dom_w[2];
         const int p0 = per[0] ? 1 : 0, p1 = per[1] ? 1 : 0, p2 = per[2] ? 1 : 0;
 
-        enzo::batch::for_each_tile_offsets_batch<128>(
-            d_toffs, h_tasks.size(), h_toffs.back(),
-            [=](std::int32_t t_idx, std::int32_t loc_i32) noexcept {
-              const GpuRadialTaskPOD &tk = d_tasks[t_idx];
-              const int loc = static_cast<int>(loc_i32);
-              if (loc >= tk.n_cells) {
-                return;
-              }
-              const int lk = loc / tk.ext01;
-              const int lrem = loc - lk * tk.ext01;
-              const int lj = lrem / tk.ext[0];
-              const int li = lrem - lj * tk.ext[0];
-              const int i = tk.ilo[0] + li;
-              const int j = tk.ilo[1] + lj;
-              const int k = tk.ilo[2] + lk;
-
-              for (int cb = 0; cb < tk.n_cover; ++cb) {
-                const RadialCoverBoxPOD &box = d_covers[tk.cover_off + cb];
-                if (i >= box.lo[0] && i <= box.hi[0] && j >= box.lo[1] && j <= box.hi[1] &&
-                    k >= box.lo[2] && k <= box.hi[2]) {
-                  return;
-                }
-              }
-
-              Coord dx =
-                  std::fabs(tk.left_edge[0] +
-                            (static_cast<Coord>(i - tk.start_index[0]) + static_cast<Coord>(0.5)) *
-                                tk.dx[0] -
-                            tk.q_pos[0]);
-              if (p0 != 0 && dw0 - dx < dx) {
-                dx = dw0 - dx;
-              }
-              Coord dy = static_cast<Coord>(0);
-              if (ndim > 1) {
-                dy = std::fabs(
-                    tk.left_edge[1] +
-                    (static_cast<Coord>(j - tk.start_index[1]) + static_cast<Coord>(0.5)) *
-                        tk.dx[1] -
-                    tk.q_pos[1]);
-                if (p1 != 0 && dw1 - dy < dy) {
-                  dy = dw1 - dy;
-                }
-              }
-              Coord dz = static_cast<Coord>(0);
-              if (ndim > 2) {
-                dz = std::fabs(
-                    tk.left_edge[2] +
-                    (static_cast<Coord>(k - tk.start_index[2]) + static_cast<Coord>(0.5)) *
-                        tk.dx[2] -
-                    tk.q_pos[2]);
-                if (p2 != 0 && dw2 - dz < dz) {
-                  dz = dw2 - dz;
-                }
-              }
-              const double dr2 = static_cast<double>(dx * dx) + static_cast<double>(dy * dy) +
-                                 static_cast<double>(dz * dz);
-              const int nb = tk.num_bins;
-              if (dr2 < tk.edge_sq[0] || dr2 >= tk.edge_sq[nb]) {
-                return;
-              }
-
-              int b = 0;
-              if (nb > 1) {
-                int lo = 0;
-                int hi = nb - 1;
-                while (lo < hi) {
-                  const int mid = lo + (hi - lo + 1) / 2;
-                  if (tk.edge_sq[mid] <= dr2) {
-                    lo = mid;
-                  } else {
-                    hi = mid - 1;
-                  }
-                }
-                b = lo;
-              }
-
-              const std::int64_t idx =
-                  (static_cast<std::int64_t>(k) * tk.dims[1] + j) * tk.dims[0] + i;
-              const Real *bslab = tk.d_slab;
-              const std::int64_t fs = tk.stride;
-              const double gmass =
-                  static_cast<double>(bslab[static_cast<std::int64_t>(tk.dens_f) * fs + idx]) *
-                  tk.mass_conv;
-              RadialShellHistogram &h = d_hists[tk.q_slot];
-#ifdef _OPENMP
-#pragma omp atomic update
+        bool direct_ok = false;
+#if defined(ENZO_GPU_GRAPHS)
+        direct_ok = enzo::sbc::runtime::try_launch_dse_radial_shell_direct(
+            pack.device_base(), pack.host_base(), pack.total_bytes(), d_tasks, d_covers, d_toffs,
+            d_hists, pack.host_ptr(s_hists), s_hists.bytes, h_tasks.size(), h_toffs.back(), ndim,
+            dw0, dw1, dw2, p0, p1, p2);
 #endif
-              h.vol_code[b] += tk.cell_vol_code;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-              h.mass_msun[b] += gmass;
-              if (bslab[static_cast<std::int64_t>(tk.ge_f) * fs + idx] < tk.cold_thresh) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-                h.cold_mass_msun[b] += gmass;
-              }
-              for (int d = 0; d < ndim; ++d) {
-                if (tk.vel_f[d] >= 0) {
-                  const double mv =
-                      static_cast<double>(bslab[static_cast<std::int64_t>(tk.vel_f[d]) * fs + idx]) *
-                      gmass;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-                  h.mom_msun_codevel[d][b] += mv;
-                }
-              }
-              for (int c = 0; c < kNumColourChannels; ++c) {
-                if (tk.col_f[c] >= 0) {
-                  const double cm =
-                      static_cast<double>(bslab[static_cast<std::int64_t>(tk.col_f[c]) * fs + idx]) *
-                      tk.mass_conv;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-                  h.colour_mass_msun[c][b] += cm;
-                }
-              }
-              if (tk.need_inv_r2 != 0) {
-                const double ir2 = (dr2 > 0.0) ? ((1.0 / dr2 < tk.inv_r2_cap) ? (1.0 / dr2)
-                                                                              : tk.inv_r2_cap)
-                                               : tk.inv_r2_cap;
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-                h.inv_r2_sum[b] += ir2;
-              }
-            });
-
-        pack.download_slice(s_hists, std::max(0, call_level),
-                            enzo::target::FieldGroupIndex::kCount);
+        if (!direct_ok) {
+          pack.upload(std::max(0, call_level), enzo::target::FieldGroupIndex::kCount);
+          enzo::batch::for_each_tile_offsets_batch<128>(
+              d_toffs, h_tasks.size(), h_toffs.back(),
+              [=](std::int32_t t_idx, std::int32_t loc_i32) noexcept {
+                dse_detail::dse_radial_shell_item(d_tasks, d_covers, d_hists, ndim, dw0, dw1, dw2,
+                                                  p0, p1, p2, t_idx, loc_i32);
+              });
+          pack.download_slice(s_hists, std::max(0, call_level),
+                              enzo::target::FieldGroupIndex::kCount);
+        }
         const RadialShellHistogram *gpu_hists = pack.host_ptr(s_hists);
         for (std::size_t qi = 0; qi < nq; ++qi) {
           const int nb = std::min<int>(eval_queries[qi].num_bins, kMaxRadialBins);

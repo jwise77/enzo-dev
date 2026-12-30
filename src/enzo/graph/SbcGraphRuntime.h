@@ -79,6 +79,30 @@ bool try_launch_sib_d2d_direct(const enzo::amr::HaloCopyBlock *d_blocks,
                                const std::int32_t *d_toffs, std::size_t nblk,
                                std::int32_t total_tiles);
 
+// Direct stream-ordered launch of batched cross-rank sibling halo pack/unpack.
+bool try_launch_sib_pack_direct(const enzo::amr::HaloCopyBlock *d_blocks,
+                                const std::int32_t *d_toffs, Real *sbuf, std::size_t nblk,
+                                std::int32_t total_tiles, bool do_sync = false);
+bool try_launch_sib_unpack_direct(const enzo::amr::HaloCopyBlock *d_blocks,
+                                  const std::int32_t *d_toffs, const Real *sbuf, std::size_t nblk,
+                                  std::int32_t total_tiles, bool do_sync = true);
+
+// Direct stream-ordered launch of cross-rank UFG flux downsampling pack (async H2D + optional sync).
+bool try_launch_ufg_pack_flux_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                     const enzo::ufg::UfgFluxPackTask *d_pt,
+                                     const std::int32_t *d_po, std::size_t n_tasks,
+                                     std::int32_t total_tiles, bool do_sync = false);
+
+// Direct stream-ordered launch of batched radial shell histogram gather (async H2D + launch
+// + async D2H of histograms + single sync).
+bool try_launch_dse_radial_shell_direct(
+    void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+    const enzo::particles::GpuRadialTaskPOD *d_tasks,
+    const enzo::particles::RadialCoverBoxPOD *d_covers, const std::int32_t *d_toffs,
+    enzo::particles::RadialShellHistogram *d_hists, void *h_hists_out, std::size_t dl_bytes,
+    std::size_t n_tasks, std::int32_t total_tiles, int ndim, Coord dw0, Coord dw1, Coord dw2,
+    int p0, int p1, int p2);
+
 // Direct stream-ordered launch of batched gravitational potential-gradient acceleration
 // (2nd-order stencil) with optional stream synchronization.
 bool try_launch_grav_pot_grad_direct(const enzo::accel::GravPotAccelGridDesc *d_pg,

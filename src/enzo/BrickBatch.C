@@ -633,41 +633,38 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
 #endif
       launch_local_d2d_device(d_blocks, d_toffs, nblk, h_toffs.back());
     } else {
-      blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       // Pack source slabs into `super_buf_ptr` or unpack `super_buf_ptr` into destination slabs.
       Real *sbuf = super_buf_ptr;
+#if defined(ENZO_GPU_GRAPHS)
+      if (enzo::sbc::runtime::try_upload_staging_async(blk_pack.device_base(), blk_pack.host_base(),
+                                                       blk_pack.total_bytes())) {
+        bool launched = false;
+        if constexpr (Mode == HaloTransferMode::kPack) {
+          launched = enzo::sbc::runtime::try_launch_sib_pack_direct(d_blocks, d_toffs, sbuf, nblk,
+                                                                    h_toffs.back(),
+                                                                    /*do_sync=*/false);
+        } else {
+          launched = enzo::sbc::runtime::try_launch_sib_unpack_direct(d_blocks, d_toffs, sbuf, nblk,
+                                                                      h_toffs.back(),
+                                                                      /*do_sync=*/true);
+        }
+        if (launched) {
+          return;
+        }
+        enzo::sbc::runtime::sync_direct_stream();
+      } else {
+        blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      }
+#else
+      blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+#endif
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_toffs, nblk, h_toffs.back(),
           [d_blocks, sbuf](std::int32_t b, std::int32_t elem_i32) noexcept {
-            const HaloCopyBlock blk = d_blocks[b];
-            const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
-            const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
-            const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-            const std::uint32_t total = reg_sz * static_cast<std::uint32_t>(blk.num_fields);
-            const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
-            if (elem >= total) {
-              return;
-            }
-            const std::uint32_t f = elem / reg_sz;
-            const std::uint32_t cell = elem - f * reg_sz;
-            std::uint32_t i = 0;
-            std::uint32_t j = 0;
-            std::uint32_t k = 0;
-            enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
             if constexpr (Mode == HaloTransferMode::kPack) {
-              const std::size_t scell = enzo::geo::grid_offset_3d(
-                  static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
-                  static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
-              const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
-              sbuf[blk.buf_offset + static_cast<std::size_t>(elem)] =
-                  blk.src_slab[static_cast<std::size_t>(f) * sstride + scell];
+              enzo::amr::sib_halo_pack_item(d_blocks, sbuf, b, elem_i32);
             } else {
-              const std::size_t dcell = enzo::geo::grid_offset_3d(
-                  static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
-                  static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
-              const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
-              blk.dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
-                  sbuf[blk.buf_offset + static_cast<std::size_t>(elem)];
+              enzo::amr::sib_halo_unpack_item(d_blocks, sbuf, b, elem_i32);
             }
           });
     }

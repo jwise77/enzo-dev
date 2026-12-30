@@ -44,8 +44,6 @@ struct TopGridData;
 
 namespace enzo::particles {
 
-inline constexpr int kMaxRadialBins = 16;
-
 // =====================================================================
 // Protocol 1A: Batched K-Bin Radial Shell Histogram Gather
 // =====================================================================
@@ -58,17 +56,6 @@ struct RadialShellRequest {
   int num_bins = 0;  // 1 .. kMaxRadialBins; bin b covers [bin_edges[b], bin_edges[b+1])
   Real bin_edges[kMaxRadialBins + 1] = {};
   bool need_inv_r2 = true;  // set false when caller does not read inv_r2_sum[]
-};
-
-struct RadialShellHistogram {
-  double vol_code[kMaxRadialBins] = {};
-  double mass_msun[kMaxRadialBins] = {};
-  double cold_mass_msun[kMaxRadialBins] = {};
-  double metal_z2_msun[kMaxRadialBins] = {};
-  double colour_z3_msun[kMaxRadialBins] = {};
-  double colour_mass_msun[kNumColourChannels][kMaxRadialBins] = {};
-  double mom_msun_codevel[3][kMaxRadialBins] = {};
-  double inv_r2_sum[kMaxRadialBins] = {};
 };
 
 // Evaluates `local_requests` (which may differ in count across ranks, including 0 on some ranks)
