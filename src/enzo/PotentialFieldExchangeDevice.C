@@ -894,24 +894,31 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     const PotFacePackDesc *d_faces = cache.d_send_faces;
     const std::int32_t *d_toffs = cache.d_send_toffs;
     Real *out_buf = send_slab.device_ptr();
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, cache.n_send_faces, cache.send_tiles, [=](std::int32_t fi, std::int32_t idx) {
-          const PotFacePackDesc fd = d_faces[fi];
-          if (fd.d_src == nullptr) {
-            return;
-          }
-          const int tot = fd.d0 * fd.d1 * fd.d2;
-          if (idx >= tot) {
-            return;
-          }
-          int i = 0;
-          int j = 0;
-          int k = 0;
-          enzo::geo::unflatten_3d_plane(idx, fd.d0, fd.d0 * fd.d1, i, j, k);
-          const std::size_t sidx =
-              enzo::geo::grid_offset_3d(i + fd.so0, j + fd.so1, k + fd.so2, fd.odim0, fd.odim1);
-          out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
-        });
+    bool launched_pack = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_pack = enzo::sbc::runtime::try_launch_pot_pack_faces_direct(
+        d_faces, d_toffs, out_buf, cache.n_send_faces, cache.send_tiles);
+#endif
+    if (!launched_pack) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, cache.n_send_faces, cache.send_tiles, [=](std::int32_t fi, std::int32_t idx) {
+            const PotFacePackDesc fd = d_faces[fi];
+            if (fd.d_src == nullptr) {
+              return;
+            }
+            const int tot = fd.d0 * fd.d1 * fd.d2;
+            if (idx >= tot) {
+              return;
+            }
+            int i = 0;
+            int j = 0;
+            int k = 0;
+            enzo::geo::unflatten_3d_plane(idx, fd.d0, fd.d0 * fd.d1, i, j, k);
+            const std::size_t sidx =
+                enzo::geo::grid_offset_3d(i + fd.so0, j + fd.so1, k + fd.so2, fd.odim0, fd.odim1);
+            out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
+          });
+    }
     if (!use_gpu_ipc) {
       send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kPotential);
     }

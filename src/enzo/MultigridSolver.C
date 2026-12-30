@@ -1885,8 +1885,12 @@ int MultigridSolverPersistentDevice(
   int h_unconverged = 0;
   bool ran_native_hybrid_heavy = false;
 #if defined(ENZO_GPU_GRAPHS)
-  if (num_heavy > 0 && !use_persistent_schwarz && between_iters_cb == nullptr &&
-      (outer_launches == 1 || track_shell_active) && enzo::graph::graphs_enabled()) {
+  const bool try_native_direct_mg =
+      (!use_persistent_schwarz && enzo::graph::graphs_enabled() &&
+       ((num_heavy > 0 && between_iters_cb == nullptr &&
+         (outer_launches == 1 || track_shell_active)) ||
+        (between_iters_cb != nullptr && (num_light > 0 || num_heavy > 0))));
+  if (try_native_direct_mg) {
     int n_rel_arr[kMaxGpuMGDepth] = {};
     int n_cel_arr[kMaxGpuMGDepth] = {};
     int n_res_arr[kMaxGpuMGDepth] = {};
@@ -1894,6 +1898,14 @@ int MultigridSolverPersistentDevice(
       n_rel_arr[dep] = static_cast<int>(h_relax_tiles[dep].size());
       n_cel_arr[dep] = static_cast<int>(h_cell_tiles[dep].size());
       n_res_arr[dep] = static_cast<int>(h_restrict_tiles[dep].size());
+    }
+    thread_local std::vector<int> h_active_shell_vec;
+    if (between_iters_cb != nullptr && num_heavy > 0 && any_heavy_has_shell) {
+      h_active_shell_vec.resize(static_cast<std::size_t>(num_patches));
+      for (int p = 0; p < num_patches; ++p) {
+        h_active_shell_vec[static_cast<std::size_t>(p)] =
+            (h_descs[static_cast<std::size_t>(p)].has_shell_overlap != 0) ? 1 : 0;
+      }
     }
     enzo::graph::MgHybridHeavyLaunchDesc hdesc{};
     hdesc.d_meta_dst = (d_cached_meta != nullptr) ? d_cached_meta : meta_pack.device_base();
@@ -1921,6 +1933,7 @@ int MultigridSolverPersistentDevice(
     hdesc.num_light = num_light;
     hdesc.num_light_shell = num_light_shell;
     hdesc.num_heavy = num_heavy;
+    hdesc.num_patches = num_patches;
     hdesc.norm_tpp = norm_tpp;
     hdesc.max_iter = static_cast<int>(max_iter);
     hdesc.outer_launches = outer_launches;
@@ -1930,8 +1943,18 @@ int MultigridSolverPersistentDevice(
     hdesc.track_shell_active = track_shell_active;
     hdesc.skip_final_shell_copy = skip_final_shell_copy;
     hdesc.any_heavy_has_shell = any_heavy_has_shell;
-    if (enzo::graph::try_launch_mg_hybrid_heavy_direct(hdesc, h_unconverged)) {
+    hdesc.h_active_shell =
+        (between_iters_cb != nullptr && num_heavy > 0 && any_heavy_has_shell)
+            ? h_active_shell_vec.data()
+            : nullptr;
+    hdesc.between_iters_cb = between_iters_cb;
+    hdesc.between_iters_ctx = between_iters_ctx;
+    bool cb_failed = false;
+    if (enzo::graph::try_launch_mg_hybrid_heavy_direct(hdesc, h_unconverged, &cb_failed)) {
       ran_native_hybrid_heavy = true;
+    } else if (cb_failed) {
+      enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+      return FAIL;
     }
   }
 #endif

@@ -445,6 +445,37 @@ ENZO_GRAPH_GLOBAL void enzo_pot_copy_shell(ENZO_GRAPH_CPTR(enzo::grav::PotDestDe
 #if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(256, 4)
 #endif
+ENZO_GRAPH_GLOBAL void enzo_pot_pack_faces(ENZO_GRAPH_CPTR(enzo::grav::PotFacePackDesc) d_faces,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                           ENZO_GRAPH_PTR(enzo::Real) out_buf,
+                                           std::int32_t n_faces, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t fi = enzo::sbc::graph_detail::find_sub_idx(d_toffs, n_faces, tile_id);
+  const std::int32_t idx =
+      (tile_id - d_toffs[fi]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const enzo::grav::PotFacePackDesc fd = d_faces[fi];
+  if (fd.d_src == nullptr) {
+    return;
+  }
+  const std::int32_t tot = fd.d0 * fd.d1 * fd.d2;
+  if (idx >= tot) {
+    return;
+  }
+  int i = 0;
+  int j = 0;
+  int k = 0;
+  enzo::geo::unflatten_3d_plane(idx, fd.d0, fd.d0 * fd.d1, i, j, k);
+  const std::size_t sidx =
+      enzo::geo::grid_offset_3d(i + fd.so0, j + fd.so1, k + fd.so2, fd.odim0, fd.odim1);
+  out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
 ENZO_GRAPH_GLOBAL void enzo_comoving_fast(ENZO_GRAPH_CPTR(enzo::pdf::ComovingFastGridDesc) d_descs,
                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs, std::int32_t ng,
                                           std::int32_t total_tiles, std::int32_t idual_l,

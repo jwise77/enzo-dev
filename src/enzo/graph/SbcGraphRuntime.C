@@ -92,6 +92,7 @@ struct SbcRuntimeModule {
   enzo::graph::KernelHandle k_flux_add{};
   enzo::graph::KernelHandle k_d2d_copy_batch{};
   enzo::graph::KernelHandle k_pot_copy_shell{};
+  enzo::graph::KernelHandle k_pot_pack_faces{};
   enzo::graph::KernelHandle k_comoving_fast{};
   enzo::graph::KernelHandle k_comoving_full{};
   enzo::graph::KernelHandle k_comoving_ideal_de{};
@@ -174,6 +175,7 @@ struct SbcRuntimeModule {
       destroy_k(k_flux_add);
       destroy_k(k_d2d_copy_batch);
       destroy_k(k_pot_copy_shell);
+      destroy_k(k_pot_pack_faces);
       destroy_k(k_comoving_fast);
       destroy_k(k_comoving_full);
       destroy_k(k_comoving_ideal_de);
@@ -353,6 +355,7 @@ bool SbcRuntimeModule::ensure_init() {
   ok &= backend->get_kernel(mod, "enzo_flux_add", k_flux_add);
   ok &= backend->get_kernel(mod, "enzo_d2d_copy_batch", k_d2d_copy_batch);
   ok &= backend->get_kernel(mod, "enzo_pot_copy_shell", k_pot_copy_shell);
+  ok &= backend->get_kernel(mod, "enzo_pot_pack_faces", k_pot_pack_faces);
   ok &= backend->get_kernel(mod, "enzo_comoving_fast", k_comoving_fast);
   ok &= backend->get_kernel(mod, "enzo_comoving_full", k_comoving_full);
   (void)backend->get_kernel(mod, "enzo_comoving_ideal_de", k_comoving_ideal_de);
@@ -1290,6 +1293,44 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
   (void)total_tiles;
   (void)override_do_avg;
   (void)do_avg_override;
+  return false;
+#endif
+}
+
+bool try_launch_pot_pack_faces_direct(const enzo::grav::PotFacePackDesc *d_faces,
+                                      const std::int32_t *d_toffs, enzo::Real *out_buf,
+                                      std::size_t n_faces, std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (!enzo::graph::graphs_enabled() || n_faces == 0 || total_tiles <= 0 || out_buf == nullptr) {
+    return false;
+  }
+  auto &m = runtime_mod();
+  if (!m.ensure_init() || m.backend == nullptr) {
+    return false;
+  }
+  const std::int32_t nf_i32 = static_cast<std::int32_t>(n_faces);
+  const enzo::graph::KernelArg args[] = {
+      enzo::graph::KernelArg::from(d_faces),
+      enzo::graph::KernelArg::from(d_toffs),
+      enzo::graph::KernelArg::from(out_buf),
+      enzo::graph::KernelArg::from(nf_i32),
+      enzo::graph::KernelArg::from(total_tiles),
+  };
+  if (!m.backend->launch_kernel(
+          m.k_pot_pack_faces, enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
+    return false;
+  }
+  if (!enzo::graph::async_pipeline_enabled() && !m.backend->sync()) {
+    return false;
+  }
+  return true;
+#else
+  (void)d_faces;
+  (void)d_toffs;
+  (void)out_buf;
+  (void)n_faces;
+  (void)total_tiles;
   return false;
 #endif
 }

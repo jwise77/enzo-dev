@@ -156,6 +156,11 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
                                       std::int32_t total_tiles, bool override_do_avg,
                                       bool do_avg_override);
 
+// Direct stream-ordered launch of outbound multi-rank potential boundary face packing.
+bool try_launch_pot_pack_faces_direct(const enzo::grav::PotFacePackDesc *d_faces,
+                                      const std::int32_t *d_toffs, enzo::Real *out_buf,
+                                      std::size_t n_faces, std::int32_t total_tiles);
+
 // Direct stream-ordered launch of fast-path comoving Hubble expansion (optional async H2D + sync).
 bool try_launch_comoving_fast_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                                      const enzo::pdf::ComovingFastGridDesc *d_descs,

@@ -1970,14 +1970,19 @@ bool try_launch_mg_persistent_schwarz_direct(enzo::grav::MGPersistentCtrl *d_ctr
 #endif
 }
 
-bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int &out_unconverged) {
+bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int &out_unconverged,
+                                       bool *out_cb_failed) {
   out_unconverged = 0;
+  if (out_cb_failed != nullptr) {
+    *out_cb_failed = false;
+  }
 #if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
   (void)desc;
   return false;
 #else
   if (!graphs_enabled() || desc.d_ctrl == nullptr || desc.d_descs == nullptr ||
-      desc.d_active == nullptr || desc.d_heavy_patches == nullptr || desc.num_heavy <= 0 ||
+      (desc.num_heavy <= 0 && desc.num_light <= 0) ||
+      (desc.num_heavy > 0 && (desc.d_active == nullptr || desc.d_heavy_patches == nullptr)) ||
       desc.outer_launches <= 0 || desc.max_iter <= 0) {
     return false;
   }
@@ -1985,27 +1990,44 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
   if (be == nullptr || !be->is_available()) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(mg_cache_mutex());
-  auto &st = mg_cache_state();
-  if (!st.registered_invalidator) {
-    st.registered_invalidator = true;
-    register_cache_invalidator(&invalidate_mg_graph_cache);
-    register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
-    enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
-    enzo_omp::register_profile_reporter(&print_mg_graph_profile);
-  }
-  if (!st.kernels.ensure_loaded(be) || !st.kernels.supports_hybrid_heavy()) {
+  // Light-only multi-rank path relies on CUDA __shared__ reduction in `enzo_mg_light_patches`.
+  if (desc.between_iters_cb != nullptr && desc.num_light > 0 && !be->supports_conditional_nodes()) {
     return false;
   }
-
-  const int cur_dev = enzo::target::target_device();
-  st.heavy_any_flag.ensure(cur_dev);
-  st.heavy_shell_flag.ensure(cur_dev);
-  if (!st.heavy_any_flag.is_zero_copy() || !st.heavy_shell_flag.is_zero_copy()) {
-    return false;
+  MgKernelTable kt{};
+  int *d_zc_any = nullptr;
+  int *d_zc_shell = nullptr;
+  enzo::device_pool::MappedDeviceErrorFlag *p_any_flag = nullptr;
+  enzo::device_pool::MappedDeviceErrorFlag *p_shell_flag = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mg_cache_mutex());
+    auto &st = mg_cache_state();
+    if (!st.registered_invalidator) {
+      st.registered_invalidator = true;
+      register_cache_invalidator(&invalidate_mg_graph_cache);
+      register_level_cache_invalidator(&invalidate_mg_graph_cache_from_level);
+      enzo::device_pool::register_vram_cache_evictor(&evict_mg_graph_cache_entries);
+      enzo_omp::register_profile_reporter(&print_mg_graph_profile);
+    }
+    if (!st.kernels.ensure_loaded(be) ||
+        (desc.num_heavy > 0 && !st.kernels.supports_hybrid_heavy()) ||
+        (desc.num_light > 0 && !st.kernels.light_patches)) {
+      return false;
+    }
+    kt = st.kernels;
+    if (desc.num_heavy > 0 || desc.track_shell_active) {
+      const int cur_dev = enzo::target::target_device();
+      st.heavy_any_flag.ensure(cur_dev);
+      st.heavy_shell_flag.ensure(cur_dev);
+      if (!st.heavy_any_flag.is_zero_copy() || !st.heavy_shell_flag.is_zero_copy()) {
+        return false;
+      }
+      d_zc_any = reinterpret_cast<int *>(st.heavy_any_flag.device_ptr());
+      d_zc_shell = reinterpret_cast<int *>(st.heavy_shell_flag.device_ptr());
+      p_any_flag = &st.heavy_any_flag;
+      p_shell_flag = &st.heavy_shell_flag;
+    }
   }
-  int *d_zc_any = reinterpret_cast<int *>(st.heavy_any_flag.device_ptr());
-  int *d_zc_shell = reinterpret_cast<int *>(st.heavy_shell_flag.device_ptr());
 
   // Step 1: Upload metadata pack asynchronously on the active CUDA stream (0 cross-stream sync!).
   if (desc.d_meta_dst != nullptr && desc.h_meta_src != nullptr && desc.meta_bytes > 0) {
@@ -2014,7 +2036,6 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     }
   }
 
-  const auto &kt = st.kernels;
   const Real coef3 = Real(1.0) / Real(6.0);
 
   // Step 2: Fused heavy RHS scaling.
@@ -2094,7 +2115,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     if (!be->sync()) {
       return false;
     }
-    any_act_out = (st.heavy_any_flag.read_and_clear() != 0);
+    any_act_out = (p_any_flag->read_and_clear() != 0);
     return true;
   };
 
@@ -2105,6 +2126,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
   int diag_repeats = 0;
   const std::int32_t nh32 = static_cast<std::int32_t>(desc.num_heavy);
   const std::int32_t scr_st = static_cast<std::int32_t>(desc.light_tpb);
+  const std::int32_t cb_flag_bit = (desc.between_iters_cb != nullptr) ? 2 : 0;
   for (int outer_it = 0; outer_it < desc.outer_launches; ++outer_it) {
     ++diag_outer_ran;
     // 3a. Light patches (1 block of 1024 threads per active light patch, __shared__ reduction).
@@ -2112,7 +2134,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     if (active_light > 0) {
       const std::int32_t oit32 = static_cast<std::int32_t>(outer_it);
       const std::int32_t nl32 = static_cast<std::int32_t>(active_light);
-      const std::int32_t use_sh = (outer_it > 0) ? 1 : 0;
+      const std::int32_t use_sh = ((outer_it > 0) ? 1 : 0) | cb_flag_bit;
       const KernelArg alp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
                                KernelArg::from(nl32), KernelArg::from(use_sh),
                                KernelArg::from(scr_st)};
@@ -2176,40 +2198,56 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
       }
     }
 
-    // 3c. Potential boundary shell exchange + per-patch active tracking.
-    if ((!desc.skip_final_shell_copy || outer_it + 1 < desc.outer_launches) && desc.has_pot_shell &&
-        desc.num_shell_tiles > 0 && desc.d_pot_dests != nullptr && desc.d_pot_overlaps != nullptr &&
-        desc.d_shell_tiles != nullptr) {
-      st.heavy_shell_flag.clear();
-      const std::int32_t nst = static_cast<std::int32_t>(desc.num_shell_tiles);
-      const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
-      const std::int32_t track_i =
-          desc.track_shell_active ? static_cast<std::int32_t>(outer_it + 1) : 0;
-      const std::int32_t hth = static_cast<std::int32_t>(desc.heavy_thresh);
-      const std::int32_t rst_h = (!desc.track_shell_active && desc.num_heavy > 0) ? nh32 : 0;
-      const KernelArg ash[] = {
-          KernelArg::from(desc.d_pot_dests),    KernelArg::from(desc.d_pot_overlaps),
-          KernelArg::from(desc.d_shell_tiles),  KernelArg::from(desc.d_dest_to_patch),
-          KernelArg::from(desc.d_ctrl),         KernelArg::from(desc.d_active),
-          KernelArg::from(nst),                 KernelArg::from(do_avg),
-          KernelArg::from(track_i),             KernelArg::from(hth),
-          KernelArg::from(rst_h),               KernelArg::from(d_zc_shell),
-      };
-      if (!be->launch_kernel(kt.heavy_pot_shell_track,
-                             Dim3{static_cast<std::uint32_t>(nst), 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
-                             ash, 12u)) {
-        return false;
-      }
-      if (desc.track_shell_active) {
-        if (!be->sync()) {
+    // 3c. Potential boundary shell exchange + per-patch active tracking (or multi-rank callback).
+    if (!desc.skip_final_shell_copy || outer_it + 1 < desc.outer_launches) {
+      if (desc.between_iters_cb != nullptr) {
+        if (desc.between_iters_cb(desc.between_iters_ctx, outer_it) == 0) {
+          if (out_cb_failed != nullptr) {
+            *out_cb_failed = true;
+          }
           return false;
         }
-        const std::int32_t sh_mask = st.heavy_shell_flag.read_and_clear();
-        const int any_ch = (sh_mask & 1) ? 1 : 0;
-        const int any_h_ch = (sh_mask & 2) ? 1 : 0;
-        run_heavy_this_iter = (any_h_ch != 0);
-        if (outer_it >= 1 && any_ch == 0) {
-          break;
+        if (desc.num_heavy > 0 && desc.any_heavy_has_shell &&
+            outer_it + 1 < desc.outer_launches && desc.h_active_shell != nullptr &&
+            desc.num_patches > 0) {
+          if (!be->memcpy_h2d_async(desc.d_active, desc.h_active_shell,
+                                    static_cast<std::size_t>(desc.num_patches) * sizeof(int))) {
+            return false;
+          }
+        }
+      } else if (desc.has_pot_shell && desc.num_shell_tiles > 0 && desc.d_pot_dests != nullptr &&
+                 desc.d_pot_overlaps != nullptr && desc.d_shell_tiles != nullptr) {
+        p_shell_flag->clear();
+        const std::int32_t nst = static_cast<std::int32_t>(desc.num_shell_tiles);
+        const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
+        const std::int32_t track_i =
+            desc.track_shell_active ? static_cast<std::int32_t>(outer_it + 1) : 0;
+        const std::int32_t hth = static_cast<std::int32_t>(desc.heavy_thresh);
+        const std::int32_t rst_h = (!desc.track_shell_active && desc.num_heavy > 0) ? nh32 : 0;
+        const KernelArg ash[] = {
+            KernelArg::from(desc.d_pot_dests),    KernelArg::from(desc.d_pot_overlaps),
+            KernelArg::from(desc.d_shell_tiles),  KernelArg::from(desc.d_dest_to_patch),
+            KernelArg::from(desc.d_ctrl),         KernelArg::from(desc.d_active),
+            KernelArg::from(nst),                 KernelArg::from(do_avg),
+            KernelArg::from(track_i),             KernelArg::from(hth),
+            KernelArg::from(rst_h),               KernelArg::from(d_zc_shell),
+        };
+        if (!be->launch_kernel(kt.heavy_pot_shell_track,
+                               Dim3{static_cast<std::uint32_t>(nst), 1u, 1u}, Dim3{256u, 1u, 1u},
+                               0u, ash, 12u)) {
+          return false;
+        }
+        if (desc.track_shell_active) {
+          if (!be->sync()) {
+            return false;
+          }
+          const std::int32_t sh_mask = p_shell_flag->read_and_clear();
+          const int any_ch = (sh_mask & 1) ? 1 : 0;
+          const int any_h_ch = (sh_mask & 2) ? 1 : 0;
+          run_heavy_this_iter = (any_h_ch != 0);
+          if (outer_it >= 1 && any_ch == 0) {
+            break;
+          }
         }
       }
     }
@@ -2227,7 +2265,10 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
         desc.norm_tpp, diag_outer_ran, desc.outer_launches, diag_vcycles, diag_repeats,
         desc.heavy_thresh);
   }
-  ++mg_cache_stats().direct_launches;
+  {
+    std::lock_guard<std::mutex> lock(mg_cache_mutex());
+    ++mg_cache_stats().direct_launches;
+  }
   return true;
 #endif
 }

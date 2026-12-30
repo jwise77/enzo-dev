@@ -34,9 +34,10 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
   const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
   const std::int32_t lid = ENZO_GRAPH_LID_X();
   const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
-  const int p =
-      (use_shell_list != 0) ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
-  if (eff_it >= 1 && d_ctrl->descs[p].active == 0) {
+  const bool use_sh = ((use_shell_list & 1) != 0);
+  const bool gate_active = ((use_shell_list & 2) == 0);
+  const int p = use_sh ? d_ctrl->light_shell_patches[bid] : d_ctrl->light_patches[bid];
+  if (gate_active && eff_it >= 1 && d_ctrl->descs[p].active == 0) {
     return;
   }
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
@@ -46,9 +47,11 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
 #else
   enzo::grav::mg_light_patch_team_body<true>(d_ctrl, p, bid, lid, bdim, eff_it, scr_stride);
 #endif
-  enzo::grav::mg_team_sync();
-  if (lid == 0) {
-    d_ctrl->descs[p].active = 0;
+  if (gate_active) {
+    enzo::grav::mg_team_sync();
+    if (lid == 0) {
+      d_ctrl->descs[p].active = 0;
+    }
   }
 }
 

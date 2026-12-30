@@ -116,6 +116,7 @@ struct MgHybridHeavyLaunchDesc {
   int num_light = 0;
   int num_light_shell = 0;
   int num_heavy = 0;
+  int num_patches = 0;
   int norm_tpp = 32;
   int max_iter = 0;
   int outer_launches = 1;
@@ -125,12 +126,16 @@ struct MgHybridHeavyLaunchDesc {
   bool track_shell_active = false;
   bool skip_final_shell_copy = false;
   bool any_heavy_has_shell = false;
+  const int *h_active_shell = nullptr;
+  int (*between_iters_cb)(void *, int) = nullptr;
+  void *between_iters_ctx = nullptr;
 };
 
-// Executes the hybrid heavy+light 3D multigrid Schwarz solve natively on
-// `CudaGraphBackend::stream_` (zero OpenMP target offload, zero inter-stream
-// sync before L1 MG, on-chip shared-memory reductions, zero-copy convergence flags).
-bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int &out_unconverged);
+// Executes the hybrid heavy+light (or multi-rank callback-coupled light/heavy) 3D multigrid
+// Schwarz solve natively on `CudaGraphBackend::stream_` (zero OpenMP target offload, zero
+// inter-stream sync, on-chip shared-memory reductions, zero-copy convergence flags).
+bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int &out_unconverged,
+                                       bool *out_cb_failed = nullptr);
 
 // Releases all cached Multigrid GraphExecHandles and pooled device workspaces.
 void invalidate_mg_graph_cache() noexcept;

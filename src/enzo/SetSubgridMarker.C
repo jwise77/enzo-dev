@@ -180,20 +180,30 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     if (nlev == 0)
       continue;
 
-    // Step 3: On single-rank incremental rebuilds from StartLevel > 0, grids on
-    // StartLevel itself were NOT modified (only StartLevel+1..Lmax were rebuilt).
-    // If every StartLevel grid already owns a populated SubgridMarker, its parent
-    // and sibling ghost zones are invariant: reset active cells to `this` and
-    // restamp child subgrids in one fused OpenMP pass, skipping Pass 2 & Pass 4.
-    bool start_level_active_only = (i == StartLevel && StartLevel > 0 && nlev > 1 &&
-                                    NumberOfProcessors == 1 && !UpdateReplicatedGridsOnly);
+    // Step 3: On incremental rebuilds from StartLevel > 0, grids on StartLevel itself
+    // were NOT modified (only StartLevel+1..Lmax were rebuilt). If every owned StartLevel
+    // grid across all ranks already holds a populated SubgridMarker, its parent and sibling
+    // ghost zones are invariant: reset active cells to `this` and restamp child subgrids in
+    // one fused OpenMP pass, skipping Pass 2 (MPI parent GZ) & Pass 4 (siblings).
+    bool start_level_active_only =
+        (i == StartLevel && StartLevel > 0 && nlev > 1 && !UpdateReplicatedGridsOnly);
     if (start_level_active_only) {
+      int loc_ok = 1;
       for (grid1 = 0; grid1 < nlev; grid1++) {
-        if (!Grids[i][grid1]->GridData->HasSubgridMarker()) {
-          start_level_active_only = false;
+        grid *const g = Grids[i][grid1]->GridData;
+        if (g->ReturnProcessorNumber() == MyProcessorNumber && !g->HasSubgridMarker()) {
+          loc_ok = 0;
           break;
         }
       }
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        int glb_ok = loc_ok;
+        MPI_Allreduce(&loc_ok, &glb_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+        loc_ok = glb_ok;
+      }
+#endif
+      start_level_active_only = (loc_ok != 0);
     }
     if (start_level_active_only) {
 #ifdef _OPENMP
@@ -202,6 +212,9 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 #endif
       for (grid1 = 0; grid1 < nlev; grid1++) {
         grid *const g = Grids[i][grid1]->GridData;
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
         g->ResetActiveSubgridMarkerToSelf();
         Subgrid = Grids[i][grid1]->NextGridNextLevel;
         while (Subgrid != NULL) {
@@ -216,11 +229,25 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     // CSR sibling table on full-level updates instead of building a throwaway ChainingMesh.
     const bool use_cached_siblings = (!UpdateReplicatedGridsOnly);
 
-    // Single-rank fused 4-pass fast path: every grid on level `i` writes exclusively to
-    // its own SubgridMarker while reading only immutable level-(i-1) parent markers and
-    // child/sibling bounding boxes. Fusing Passes 1-4 keeps each grid's SubgridMarker
-    // hot in L1/L2 cache instead of streaming ~2.4 GB through DRAM 4 separate times.
-    if (NumberOfProcessors == 1 && use_cached_siblings) {
+    // Fused 4-pass fast path (single-rank or any rank-symmetric multi-rank level with zero
+    // cross-rank parent-child pairs, e.g. consolidated fine levels): every owned grid on
+    // level `i` writes exclusively to its own SubgridMarker while reading only immutable
+    // local level-(i-1) parent markers and child/sibling bounding boxes, keeping markers hot
+    // in L1/L2 cache instead of streaming DRAM 4 separate times.
+    bool all_parents_local = (NumberOfProcessors == 1);
+    if (!all_parents_local && use_cached_siblings) {
+      all_parents_local = true;
+      if (i > 0) {
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (Grids[i][grid1]->GridData->ReturnProcessorNumber() !=
+              Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber()) {
+            all_parents_local = false;
+            break;
+          }
+        }
+      }
+    }
+    if (all_parents_local && use_cached_siblings) {
       std::vector<SiblingGridList> sib_arr(static_cast<std::size_t>(nlev));
       CreateSiblingList(Grids[i], nlev, sib_arr.data(), /*StaticLevelZero=*/0, &MetaData, i);
       if (i > 0) {
@@ -232,6 +259,9 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 #endif
       for (grid1 = 0; grid1 < nlev; grid1++) {
         grid *const g = Grids[i][grid1]->GridData;
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
         // 1. Self (+ allocate without wasted ghost zero-fill on i > 0 when non-self-wrapping).
         if (i > 0 && !g->CanSelfWrapSubgridMarker()) {
           g->PrepareSubgridMarkerSelf(/*zero_ghosts=*/false);
