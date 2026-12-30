@@ -21,9 +21,7 @@
 // each light patch using 1 workgroup per patch (L1-resident, zero cross-SM spinlock).
 // When `outer_it < 0`, reads the live Schwarz iteration index from `d_ctrl->any_shell_changed[1]`
 // (used inside Tier A CUDA 12.4+ WHILE graphs).
-#if defined(ENZO_GPU_GRAPH_CUDA)
-__launch_bounds__(1024, 1)
-#endif
+ENZO_GRAPH_LAUNCH_BOUNDS(1024, 1)
 ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl,
                                              std::int32_t outer_it, std::int32_t n_launch,
                                              std::int32_t use_shell_list, std::int32_t scr_stride) {
@@ -154,7 +152,7 @@ template <bool AllowWavefront>
 
 // Indirect 1-block-per-patch light-patch Schwarz solver reading live entry pointers and
 // counts from `d_bind` (bucket gridDim.x >= num_light, so zero grid-stride loop / zero spill).
-__launch_bounds__(1024, 1)
+ENZO_GRAPH_LAUNCH_BOUNDS(1024, 1)
 ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
     ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
     std::int32_t use_shell_list, std::int32_t scr_stride) {
@@ -164,7 +162,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind(
 
 // Zero-wavefront small-patch (< 131072 cells) specialization eliminating dead wavefront
 // register pressure / stack spills (STACK 96 -> 40) with on-chip shared-memory reduction.
-__launch_bounds__(1024, 1)
+ENZO_GRAPH_LAUNCH_BOUNDS(1024, 1)
 ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_ind_1024_nowf(
     ENZO_GRAPH_CPTR(enzo::grav::MgGraphLiveBind) d_bind, std::int32_t outer_it,
     std::int32_t use_shell_list, std::int32_t scr_stride) {
@@ -345,7 +343,7 @@ template <bool AllowWavefront>
   }
 }
 
-__launch_bounds__(1024, 1)
+ENZO_GRAPH_LAUNCH_BOUNDS(1024, 1)
 ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024(
     ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, std::int32_t n_persist,
     std::int32_t outer_launches, std::int32_t skip_last_shell, std::int32_t light_tpb_stride,
@@ -356,7 +354,7 @@ ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024(
                                    light_tpb_stride, rhs_scale_mult, sh_red, sh_cur_k);
 }
 
-__launch_bounds__(1024, 1)
+ENZO_GRAPH_LAUNCH_BOUNDS(1024, 1)
 ENZO_GRAPH_GLOBAL void enzo_mg_persistent_schwarz_1024_nowf(
     ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, std::int32_t n_persist,
     std::int32_t outer_launches, std::int32_t skip_last_shell, std::int32_t light_tpb_stride,

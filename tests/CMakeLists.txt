@@ -177,19 +177,23 @@ enzo_add_gpu_graph_blob(
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Scheduler_Impl.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceSubtreeState.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDeviceIntrinsics.h"
         "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
 )
 
 enzo_add_gpu_graph_blob(
+    NO_RDC
     OUT_SRC _enzo_test_ppm_graph_blob_src
     SYMBOL enzo_ppm_blob
     INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_PPM.clcpp"
     CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_PPM.cu"
     DEPENDS
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/GraphKernelUtils.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_PPM_Impl.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/ppm/PpmStageHelpers.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/ppm/PpmKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDeviceIntrinsics.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoEOS.h"
         "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
 )
@@ -240,6 +244,7 @@ enzo_add_unit_test(test_gravity_gpu_graph_parity
 target_link_libraries(test_gravity_gpu_graph_parity PRIVATE dl)
 
 enzo_add_gpu_graph_blob(
+    NO_RDC
     OUT_SRC _enzo_test_clock_graph_blob_src
     SYMBOL enzo_clock_blob
     INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Clock.clcpp"
@@ -250,6 +255,7 @@ enzo_add_gpu_graph_blob(
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceSubtreeState.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/CosmologyDevice.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoAccelKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoBoxGeometry.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoEOS.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDeviceIntrinsics.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/ppm/PpmStageHelpers.h"
@@ -290,15 +296,21 @@ enzo_add_unit_test(test_host_free_subtree_amr_parity
 target_link_libraries(test_host_free_subtree_amr_parity PRIVATE dl)
 
 enzo_add_gpu_graph_blob(
+    NO_RDC
     OUT_SRC _enzo_test_moray_graph_blob_src
     SYMBOL enzo_moray_blob
     INTEL_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Moray.clcpp"
     CUDA_HIP_SRC "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Moray.cu"
     DEPENDS
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernelCompat.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/graph/GraphKernelUtils.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/EnzoGraphKernels_Moray_Impl.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/graph/DeviceMorayState.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/rt/LwDeviceKernels.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/rt/MorayDeviceKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/rt/PausedRayDeviceKernels.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoBoxGeometry.h"
+        "${CMAKE_SOURCE_DIR}/src/enzo/EnzoDeviceIntrinsics.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/RadiativeTransferRayTables.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/PhotonPackage.h"
         "${CMAKE_SOURCE_DIR}/src/enzo/PhotonPackageFields.def"

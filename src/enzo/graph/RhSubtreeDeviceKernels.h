@@ -73,18 +73,7 @@ ENZO_HD inline int rh_abs_i32(int x) noexcept {
 }
 
 ENZO_HD inline int rh_popcount_u32(std::uint32_t mask) noexcept {
-#if defined(__CUDA_ARCH__)
-  return static_cast<int>(__popc(mask));
-#elif defined(__GNUC__) || defined(__clang__)
-  return __builtin_popcount(mask);
-#else
-  int c = 0;
-  while (mask != 0u) {
-    mask &= (mask - 1u);
-    ++c;
-  }
-  return c;
-#endif
+  return enzo::device::popcount_u32(mask);
 }
 
 // Accumulates axis-projected flagged counts for one team's row slice of a

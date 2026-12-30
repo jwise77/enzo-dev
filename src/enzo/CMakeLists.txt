@@ -22,9 +22,11 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM.cu"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_PPM_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )
@@ -37,6 +39,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG.cu"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_MG_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
@@ -71,6 +74,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler.cu"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Scheduler_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceSubtreeState.h"
@@ -78,6 +82,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/MgDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/ppm/PpmStageHelpers.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
             "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
     )
     list(APPEND ENZO_ALL_LIB_SOURCES "${_enzo_sched_graph_blob_src}")
@@ -89,6 +94,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray.cu"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/rt/MorayDeviceKernels.h"
@@ -108,7 +114,13 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.cu"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_SbcGrav.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_PdfUfg.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_ParticleStar.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_RhRebin.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/kernels/DirectKernels_HostFree.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/HfLevelCacheSnapshots.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/CflDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/ParticleStarDeviceKernels.h"
@@ -116,12 +128,14 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhSubtreeDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/RebinDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/particles/DistributedSphereDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/particles/EnzoMorton3D.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoCICPrimitives.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHaloCopyBlock.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoProlongationKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
@@ -138,6 +152,7 @@ if (ENZO_GPU_GRAPHS_ENABLED)
         CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.cu"
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/GraphKernelUtils.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolKernels.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolTypes.h"

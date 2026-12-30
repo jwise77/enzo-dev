@@ -26,6 +26,7 @@
 #include <vector>
 #endif
 
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoGraphDeviceStd.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
@@ -130,50 +131,31 @@ ENZO_RT_INLINE T RtSin(T x) noexcept {
 #endif
 }
 
-// Inline Newton-Raphson FP64 reciprocal/division/sqrt on CUDA eliminating libdevice
-// CALL.REL.NOINC ($__cuda_sm20_div_rn_f64_full / dblrcp / dsqrt) ABI stack frames
-// while preserving full 53-bit IEEE double accuracy (< 1 ULP) for normal operands.
+// Inline Newton-Raphson FP64 reciprocal/division/sqrt routed through EnzoDeviceIntrinsics.h
+// (eliminates libdevice ABI stack frames on CUDA while preserving full 53-bit IEEE double
+// accuracy and exact host/OpenMP/128-bit fallback behavior).
 template <typename T>
 ENZO_RT_INLINE T RtRcp(T a) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
   if constexpr (sizeof(T) == 8) {
-    const double ad = static_cast<double>(a);
-    double y;
-    asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(ad));
-    y = fma(y, fma(-ad, y, 1.0), y);
-    y = fma(y, fma(-ad, y, 1.0), y);
-    return static_cast<T>(y);
+    return static_cast<T>(enzo::device::fast_rcp_f64(static_cast<double>(a)));
   }
-#endif
   return static_cast<T>(1.0) / a;
 }
 
 template <typename T>
 ENZO_RT_INLINE T RtDiv(T num, T den) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
   if constexpr (sizeof(T) == 8) {
-    return num * RtRcp(den);
+    return static_cast<T>(
+        enzo::device::fast_div_f64(static_cast<double>(num), static_cast<double>(den)));
   }
-#endif
   return num / den;
 }
 
 template <typename T>
 ENZO_RT_INLINE T RtSqrt(T x) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
   if constexpr (sizeof(T) == 8) {
-    const double xd = static_cast<double>(x);
-    if (!(xd > 0.0)) {
-      return static_cast<T>(0.0);
-    }
-    double r;
-    asm("rsqrt.approx.ftz.f64 %0, %1;" : "=d"(r) : "d"(xd));
-    const double hx = 0.5 * xd;
-    r = r * fma(-hx * r, r, 1.5);
-    r = r * fma(-hx * r, r, 1.5);
-    return static_cast<T>(xd * r);
+    return static_cast<T>(enzo::device::fast_sqrt_f64(static_cast<double>(x)));
   }
-#endif
   return enzo::sqrt(x);
 }
 
@@ -207,13 +189,9 @@ ENZO_RT_INLINE constexpr enzo::Real RealEps() noexcept {
 
 // Fast 1-NR FP32 reciprocal on NVPTX (< 1 ULP IEEE FP32, zero div slowpath calls).
 ENZO_RT_INLINE enzo::Real FastRecipReal(enzo::Real x) noexcept {
-#if defined(__NVPTX__)
   if constexpr (sizeof(enzo::Real) == 4) {
-    float y;
-    asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
-    return fmaf(y, fmaf(-x, y, 1.0f), y);
+    return static_cast<enzo::Real>(enzo::device::fast_rcp_f32(static_cast<float>(x)));
   }
-#endif
   return enzo::Real(1.0) / x;
 }
 
@@ -373,7 +351,7 @@ ENZO_RT_INLINE std::int64_t HealpixSpreadBits64(int v) noexcept {
 ENZO_RT_INLINE Vec3d Pix2VecNest64Inline(std::int64_t nside, std::int64_t pix) noexcept {
   const std::int64_t npface = nside * nside;
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
-  const int shift_npf = __ffsll(static_cast<unsigned long long>(npface)) - 1;
+  const int shift_npf = enzo::device::ctz_u64(static_cast<std::uint64_t>(npface));
   const int face_num = static_cast<int>(static_cast<std::uint64_t>(pix) >> shift_npf);
 #else
   const int face_num = static_cast<int>(pix / npface);
@@ -602,14 +580,10 @@ ENZO_RT_INLINE enzo::Real FastOneMinusExpNeg(enzo::Real tau) noexcept {
   if (tau >= kTauThickLimit)
     return enzo::Real(1.0);
   if constexpr (sizeof(enzo::Real) == 4) {
-#if defined(__NVPTX__) || defined(__CUDA_ARCH__)
-    // Single hardware SFU ex2 instruction on NVPTX (tau in (0.25, 20) -> 1-exp(-tau) in [0.22, 1],
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+    // Single hardware SFU ex2 instruction on CUDA (tau in (0.25, 20) -> 1-exp(-tau) in [0.22, 1],
     // zero Cody-Waite / polynomial register pressure inside hot Moray DDA loop).
-    float ex = 0.0f;
-    asm("ex2.approx.ftz.f32 %0, %1;"
-        : "=f"(ex)
-        : "f"(-static_cast<float>(tau) * 1.4426950408889634f));
-    return static_cast<enzo::Real>(1.0f - ex);
+    return static_cast<enzo::Real>(1.0f - enzo::device::fast_exp_f32(-static_cast<float>(tau)));
 #else
     const float z = -static_cast<float>(tau);
     // z in (-20.0, -0.25) -> k in [-29, 0], |r| <= 0.5*ln(2), 127 + k in [98, 127] (normal).

@@ -18,10 +18,9 @@
 #include <cstring>
 #endif
 
-#include "EnzoDeviceIntrinsics.h"
-#include "EnzoTarget.h"
 #include "EnzoBoxGeometry.h"
 #include "EnzoDeviceIntrinsics.h"
+#include "EnzoTarget.h"
 #include "EnzoTypes.h"
 #include "PhotonPackage.h"
 #include "rt/MorayDeviceKernels.h"
@@ -68,61 +67,17 @@ ENZO_HD inline bool paused_ray_keys_match(const PhotonSoAConstView &v, std::int3
 
 ENZO_HD inline std::int32_t paused_atomic_cas_i32(std::int32_t *ptr, std::int32_t expected,
                                                   std::int32_t desired) noexcept {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   return static_cast<std::int32_t>(
-      atomicCAS(reinterpret_cast<int *>(ptr), static_cast<int>(expected), static_cast<int>(desired)));
-#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  auto *ap = reinterpret_cast<volatile global atomic_int *>(to_global(ptr));
-  int exp_i = static_cast<int>(expected);
-  atomic_compare_exchange_strong_explicit(ap, &exp_i, static_cast<int>(desired),
-                                          memory_order_relaxed, memory_order_relaxed);
-  return static_cast<std::int32_t>(exp_i);
-#else
-  std::int32_t exp_v = expected;
-  __atomic_compare_exchange_n(ptr, &exp_v, desired, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
-  return exp_v;
-#endif
+      enzo::device::atomic_cas_i32(reinterpret_cast<int *>(ptr), expected, desired));
 }
 
 ENZO_HD inline std::int32_t paused_atomic_load_i32(const std::int32_t *ptr) noexcept {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   return static_cast<std::int32_t>(
-      atomicAdd(reinterpret_cast<int *>(const_cast<std::int32_t *>(ptr)), 0));
-#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  auto *ap = reinterpret_cast<volatile global atomic_int *>(
-      to_global(const_cast<std::int32_t *>(ptr)));
-  return static_cast<std::int32_t>(atomic_load_explicit(ap, memory_order_relaxed));
-#else
-  return __atomic_load_n(ptr, __ATOMIC_RELAXED);
-#endif
+      enzo::device::atomic_load_i32(reinterpret_cast<const int *>(ptr)));
 }
 
 ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
-    (__CUDA_ARCH__ >= 700)
-  asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(ptr), "d"(val) : "memory");
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicAdd(ptr, val);
-#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  auto *ap = reinterpret_cast<volatile global atomic_ulong *>(to_global(ptr));
-  std::uint64_t expected = atomic_load_explicit(ap, memory_order_relaxed);
-  for (;;) {
-    const double next_d = as_double(expected) + val;
-    const std::uint64_t desired = as_ulong(next_d);
-    if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
-                                              memory_order_relaxed)) {
-      break;
-    }
-  }
-#else
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-  *ptr += val;
-#endif
+  enzo::device::atomic_add_real(ptr, val);
 }
 
 [[gnu::always_inline]] ENZO_HD inline void regrid_paused_ray_item(
@@ -232,16 +187,7 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
 }
 
 ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
-  double y;
-  asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(b));
-  y = fma(y, fma(-b, y, 1.0), y);
-  y = fma(y, fma(-b, y, 1.0), y);
-  const double q = a * y;
-  return fma(fma(-b, q, a), y, q);
-#else
-  return a / b;
-#endif
+  return enzo::device::fast_div_f64(a, b);
 }
 
 [[gnu::always_inline]] ENZO_HD inline void compact_merged_item(
@@ -299,18 +245,7 @@ struct alignas(16) RTZeroVec16 {
 };
 
 ENZO_HD inline int ctz64_rt(std::uint64_t x) noexcept {
-#if defined(__CUDA_ARCH__)
-  return __ffsll(static_cast<long long>(x)) - 1;
-#elif defined(__GNUC__) || defined(__clang__)
-  return __builtin_ctzll(x);
-#else
-  int c = 0;
-  while ((x & 1ull) == 0ull) {
-    x >>= 1;
-    ++c;
-  }
-  return c;
-#endif
+  return enzo::device::ctz_u64(x);
 }
 
 [[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item(const RTZeroGridJob *d_jobs,

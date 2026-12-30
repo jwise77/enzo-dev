@@ -19,6 +19,7 @@
 #ifndef ENZO_GRAPH_KERNELS_SCHEDULER_IMPL_H_
 #define ENZO_GRAPH_KERNELS_SCHEDULER_IMPL_H_
 
+#include "EnzoDeviceIntrinsics.h"
 #include "cooling/RateCoolKernels.h"
 #include "graph/DeviceMorayState.h"
 #include "graph/DeviceSubtreeState.h"
@@ -432,7 +433,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     enzo::Real vfac;
     enzo::Real crfac;
   };
-  __shared__ ClockPatchSh sh;
+  ENZO_GRAPH_SHARED ClockPatchSh sh;
 
   const std::int32_t tid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   const std::int32_t bdim = static_cast<std::int32_t>(ENZO_GRAPH_BDIM_X());
@@ -693,7 +694,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
       sh.proceed = 1;
     }
   }
-  __syncthreads();
+  enzo::device::team_barrier();
   if (sh.proceed == 0) {
     return;
   }
@@ -776,7 +777,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     }
   }
 
-  __syncthreads();
+  enzo::device::team_barrier();
   if (tid == 0) {
     if (sh.cool_active != 0 && st->d_cool_tv != nullptr && st->d_cool_gc != nullptr) {
       *st->d_cool_gc =

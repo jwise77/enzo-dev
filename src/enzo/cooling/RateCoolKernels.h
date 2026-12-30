@@ -102,25 +102,16 @@ struct CoolStepOut {
 ENZO_BEGIN_DECLARE_TARGET
 
 ENZO_HD inline Real rc_fast_ln(Real x) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
-    float lg2_val;
-    asm("lg2.approx.ftz.f32 %0, %1;" : "=f"(lg2_val) : "f"(static_cast<float>(x)));
-    return static_cast<Real>(lg2_val * 0.6931471805599453f);
+    return static_cast<Real>(enzo::device::fast_ln_f32(static_cast<float>(x)));
   }
-#endif
   return enzo::log(x);
 }
 
 ENZO_HD inline Real rc_fast_exp(Real x) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
-    float ex2_val;
-    const float arg = static_cast<float>(x) * 1.4426950408889634f;
-    asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(ex2_val) : "f"(arg));
-    return static_cast<Real>(ex2_val);
+    return static_cast<Real>(enzo::device::fast_exp_f32(static_cast<float>(x)));
   }
-#endif
   return enzo::exp(x);
 }
 
@@ -365,26 +356,17 @@ ENZO_RC_ALWAYS_INLINE CloudyAxisPair rc_cloudy_axis_bisect(Real val, const Real 
 }
 
 ENZO_HD inline Real rc_pow10(Real x) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
-    float ex2_val;
-    const float arg = static_cast<float>(x) * 3.3219280948873623f;
-    asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(ex2_val) : "f"(arg));
-    return static_cast<Real>(ex2_val);
+    return static_cast<Real>(enzo::device::fast_pow10_f32(static_cast<float>(x)));
   }
-#endif
   constexpr Real kLn10 = static_cast<Real>(2.30258509299404568402);
   return enzo::exp(x * kLn10);
 }
 
 ENZO_HD inline Real rc_log10(Real x) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
   if constexpr (sizeof(Real) == 4) {
-    float lg2_val;
-    asm("lg2.approx.ftz.f32 %0, %1;" : "=f"(lg2_val) : "f"(static_cast<float>(x)));
-    return static_cast<Real>(lg2_val * 0.3010299956639812f);
+    return static_cast<Real>(enzo::device::fast_log10_f32(static_cast<float>(x)));
   }
-#endif
   constexpr Real kInvLn10 = static_cast<Real>(0.43429448190325182765);
   return enzo::log(x) * kInvLn10;
 }
@@ -735,43 +717,19 @@ ENZO_NOINLINE ENZO_HD inline Real rc_cloudy_edot(
   }
 }
 
-/* Inline Newton-Raphson FP64 reciprocal/division/sqrt on CUDA eliminating libdevice
-   CALL.REL.NOINC ($__cuda_sm20_div_rn_f64_full / dblrcp / dsqrt) ABI stack frames
-   while preserving full 53-bit IEEE double accuracy (< 1 ULP) for normal operands. */
+/* Inline Newton-Raphson FP64 reciprocal/division/sqrt routed through EnzoDeviceIntrinsics.h
+   (eliminates libdevice ABI stack frames on CUDA while preserving full 53-bit IEEE double
+   accuracy). */
 ENZO_RC_ALWAYS_INLINE double rc_rcp_f64(double a) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
-  double y;
-  asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(a));
-  y = fma(y, fma(-a, y, 1.0), y);
-  y = fma(y, fma(-a, y, 1.0), y);
-  return y;
-#else
-  return 1.0 / a;
-#endif
+  return enzo::device::fast_rcp_f64(a);
 }
 
 ENZO_RC_ALWAYS_INLINE double rc_div_f64(double num, double den) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
-  return num * rc_rcp_f64(den);
-#else
-  return num / den;
-#endif
+  return enzo::device::fast_div_f64(num, den);
 }
 
 ENZO_RC_ALWAYS_INLINE double rc_sqrt_f64(double x) noexcept {
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__)
-  if (!(x > 0.0)) {
-    return 0.0;
-  }
-  double r;
-  asm("rsqrt.approx.ftz.f64 %0, %1;" : "=d"(r) : "d"(x));
-  const double hx = 0.5 * x;
-  r = r * fma(-hx * r, r, 1.5);
-  r = r * fma(-hx * r, r, 1.5);
-  return x * r;
-#else
-  return enzo::sqrt(x);
-#endif
+  return enzo::device::fast_sqrt_f64(x);
 }
 
 /* Exponential depletion average (1 - exp(-x))/x for HeI/HeII photoheating decoupling. */
@@ -2716,6 +2674,71 @@ ENZO_RC_ALWAYS_INLINE bool rc_run_rate_cool_cell(const RateCoolTableView &tv,
     rc_store_rate_cool_state(bslab, fstride, fidx, p, st);
   }
   return conv;
+}
+
+// Compact stiff cells after 4 subcycles in batched two-regime cooling so 31 converged warp
+// lanes never stall waiting on 1 moderately stiff cell; unconverged cells resume bit-identically
+// in compacted Regime 2.
+inline constexpr int kBatchFastMaxIters = 4;
+
+// Single-source Regime 1 cell-work wrapper shared between OpenMP offload batching
+// (`RateCoolDeviceTables.C`) and offline GPU graph blobs (`EnzoGraphKernels_Cool_Impl.h`).
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void rc_exec_r1_cell_item(
+    const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items, const CloudyGridCache *d_gc,
+    bool gc_uniform, std::int32_t li, std::int32_t aidx_i32, StiffBatchWorkItem *d_queue,
+    std::int32_t *d_stiff_cnt, std::uint32_t *d_wsub = nullptr) noexcept {
+  const RateCoolBatchItem &it = d_items[li];
+  const RateCoolParams &dp = it.params;
+  const CloudyGridCache *gc_ptr = (d_gc != nullptr) ? (gc_uniform ? &d_gc[0] : &d_gc[li]) : nullptr;
+  int ax = 0, ay = 0, az = 0;
+  const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
+  std::uint32_t lane_iters = 0u;
+  if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
+    StiffCellWorkItem st{};
+    st.cell =
+        rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix, st.iy, st.iz);
+    const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
+        *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kBatchFastMaxIters, gc_ptr);
+    lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+    if (!conv) {
+      const std::int32_t slot = enzo::device::atomic_fetch_add_i32(d_stiff_cnt, 1);
+      d_queue[slot].item_idx = li;
+      d_queue[slot].st = st;
+    }
+  }
+  if (d_wsub != nullptr) {
+    rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
+  }
+}
+
+// Single-source Regime 2 compacted stiff-cell work wrapper shared between OpenMP offload
+// batching (`RateCoolDeviceTables.C`) and offline GPU graph blobs (`EnzoGraphKernels_Cool_Impl.h`).
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void rc_exec_r2_stiff_cell_item(const RateCoolTableView *d_tv,
+                                                      const RateCoolBatchItem *d_items,
+                                                      const CloudyGridCache *d_gc, bool gc_uniform,
+                                                      StiffBatchWorkItem *d_queue,
+                                                      std::uint32_t *d_wsub, std::int32_t sidx,
+                                                      std::int32_t n_stiff) noexcept {
+  std::int32_t li = -1;
+  std::uint32_t extra_iters = 0u;
+  if (sidx < n_stiff) {
+    li = d_queue[sidx].item_idx;
+    const RateCoolBatchItem &it = d_items[li];
+    const CloudyGridCache *gc_ptr =
+        (d_gc != nullptr) ? (gc_uniform ? &d_gc[0] : &d_gc[li]) : nullptr;
+    StiffCellWorkItem st = d_queue[sidx].st;
+    rc_run_rate_cool_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st,
+                                           false, kBatchFastMaxIters + 1, kMaxSubcycleIters,
+                                           gc_ptr);
+    if (st.iter > kBatchFastMaxIters) {
+      extra_iters = static_cast<std::uint32_t>(st.iter - kBatchFastMaxIters);
+    }
+  }
+  if (d_wsub != nullptr) {
+    rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
+  }
 }
 
 ENZO_END_DECLARE_TARGET

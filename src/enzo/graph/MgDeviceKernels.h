@@ -151,16 +151,7 @@ ENZO_BEGIN_DECLARE_TARGET
 #endif
 
 ENZO_MG_ALWAYS_INLINE void mg_atomic_store_i32(int *ptr, int val) noexcept {
-#if defined(ENZO_GRAPH_OPENCL_CPP)
-  atomic_store_explicit(reinterpret_cast<volatile atomic_int *>(ptr), val, memory_order_relaxed);
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicExch(ptr, val);
-#elif defined(_OPENMP)
-#pragma omp atomic write
-  *ptr = val;
-#else
-  *ptr = val;
-#endif
+  enzo::device::atomic_store_i32_relaxed(ptr, val);
 }
 
 template <bool CoherentL2, typename T>

@@ -34,6 +34,7 @@
 #endif
 #endif
 
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoGraphDeviceStd.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
@@ -295,102 +296,20 @@ ENZO_MORAY_INLINE std::int32_t DeviceSubgridMarkerAt(const RTDeviceGridCtx &ctx,
 // Atomically accumulate val into *dst when non-zero (avoids redundant atomic traffic on GPU).
 // Used for photoionization, heating, dissociation, ray segments, and radiation pressure.
 ENZO_MORAY_INLINE void DeviceAtomicAdd(enzo::Real *dst, enzo::Real val) noexcept {
-  if (val == enzo::Real(0.0))
+  if (val == enzo::Real(0.0)) {
     return;
-#if defined(ENZO_GRAPH_OPENCL_CPP)
-  if constexpr (sizeof(enzo::Real) == 4) {
-    volatile global unsigned int *ap =
-        reinterpret_cast<volatile global unsigned int *>(to_global(dst));
-    unsigned int old_u = *ap;
-    for (;;) {
-      const unsigned int desired = as_uint(as_float(old_u) + static_cast<float>(val));
-      const unsigned int prev = atomic_cmpxchg(ap, old_u, desired);
-      if (prev == old_u) {
-        break;
-      }
-      old_u = prev;
-    }
-  } else {
-    volatile atomic_ulong *ap = reinterpret_cast<volatile atomic_ulong *>(dst);
-    std::uint64_t expected = atomic_load_explicit(ap, memory_order_relaxed);
-    for (;;) {
-      const double next_d = as_double(expected) + static_cast<double>(val);
-      const std::uint64_t desired = as_ulong(next_d);
-      if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
-                                                memory_order_relaxed)) {
-        break;
-      }
-    }
   }
-#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
-  if constexpr (sizeof(enzo::Real) == 4) {
-    const float fv = static_cast<float>(val);
-#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
-    asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
-#else
-    asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
-#endif
-  } else {
-    const double dv = static_cast<double>(val);
-#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
-    asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
-#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
-    asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
-#else
-    atomicAdd(dst, val);
-#endif
-  }
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicAdd(dst, val);
-#else
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-  *dst += val;
-#endif
+  enzo::device::atomic_add_real(dst, val);
 }
 
 ENZO_MORAY_INLINE std::int32_t DeviceAtomicFetchAddInt(std::int32_t *dst,
                                                        std::int32_t delta) noexcept {
-#if defined(ENZO_GRAPH_OPENCL_CPP)
-  return atomic_add(reinterpret_cast<volatile global int *>(to_global(dst)), delta);
-#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
-    (__CUDA_ARCH__ >= 700)
-  std::int32_t prev = 0;
-  asm volatile("atom.relaxed.gpu.global.add.s32 %0, [%1], %2;"
-               : "=r"(prev)
-               : "l"(dst), "r"(delta)
-               : "memory");
-  return prev;
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  return atomicAdd(dst, delta);
-#else
-  std::int32_t prev = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-  {
-    prev = *dst;
-    *dst += delta;
-  }
-  return prev;
-#endif
+  return static_cast<std::int32_t>(
+      enzo::device::atomic_fetch_add_i32_relaxed(reinterpret_cast<int *>(dst), delta));
 }
 
 ENZO_MORAY_INLINE void DeviceAtomicWriteInt(std::int32_t *dst, std::int32_t val) noexcept {
-#if defined(ENZO_GRAPH_OPENCL_CPP)
-  atomic_xchg(reinterpret_cast<volatile global int *>(to_global(dst)), val);
-#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
-    (__CUDA_ARCH__ >= 700)
-  asm volatile("st.relaxed.gpu.global.s32 [%0], %1;" : : "l"(dst), "r"(val) : "memory");
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicExch(dst, val);
-#else
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-  *dst = val;
-#endif
+  enzo::device::atomic_store_i32_relaxed(reinterpret_cast<int *>(dst), val);
 }
 
 ENZO_MORAY_INLINE void DeviceAtomicAddU64(unsigned long long *dst,
@@ -407,13 +326,9 @@ ENZO_MORAY_INLINE void DeviceAtomicAddU64(unsigned long long *dst,
   if (hi_add + carry != 0u) {
     atomic_add(&words[1], hi_add + carry);
   }
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicAdd(dst, delta);
 #else
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-  *dst += delta;
+  enzo::device::atomic_add_u64(reinterpret_cast<std::uint64_t *>(dst),
+                               static_cast<std::uint64_t>(delta));
 #endif
 }
 

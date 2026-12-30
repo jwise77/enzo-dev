@@ -161,33 +161,11 @@ struct RebinInplaceCollapseArgs {
 };
 
 ENZO_HD inline int rebin_popc(std::uint32_t mask) noexcept {
-#if defined(__CUDA_ARCH__)
-  return static_cast<int>(__popc(mask));
-#elif defined(__GNUC__) || defined(__clang__)
-  return __builtin_popcount(mask);
-#else
-  int c = 0;
-  while (mask != 0u) {
-    mask &= (mask - 1u);
-    ++c;
-  }
-  return c;
-#endif
+  return enzo::device::popcount_u32(mask);
 }
 
 ENZO_HD inline int rebin_ctz(std::uint32_t mask) noexcept {
-#if defined(__CUDA_ARCH__)
-  return static_cast<int>(__ffs(static_cast<int>(mask)) - 1);
-#elif defined(__GNUC__) || defined(__clang__)
-  return __builtin_ctz(mask);
-#else
-  int c = 0;
-  while ((mask & 1u) == 0u && c < 32) {
-    mask >>= 1u;
-    ++c;
-  }
-  return c;
-#endif
+  return enzo::device::ctz_u32(mask);
 }
 
 ENZO_HD inline Coord rebin_floor(Coord x) noexcept {
@@ -577,6 +555,40 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
     }
   }
   enzo::device::team_barrier();
+}
+
+// Team-per-grid exclusive column scan over warps and 1024 radix bins using shared
+// scratch buffers `s_bkt_tot[1024]` and `s_warp_sum[32]`. Shared verbatim between
+// OpenMP offload (`RankParticleRebinDevice.C`) and direct CUDA (`enzo_rebin_big_scan`).
+[[gnu::always_inline]] ENZO_HD inline void rebin_big_scan_team_body(
+    int bi, int tid, int num_big, int shift, const BigSortGridDescPOD *d_bd, int *d_rhist,
+    int *s_bkt_tot, int *s_warp_sum) noexcept {
+  if (bi >= num_big) {
+    return;
+  }
+  const BigSortGridDescPOD bd = d_bd[bi];
+  const int w_cnt = (shift <= bd.max_shift) ? bd.warp_cnt : 0;
+  if (w_cnt <= 0) {
+    return;
+  }
+  int *const g_hist = d_rhist + static_cast<std::size_t>(bd.warp_beg) * 1024u;
+  for (int b = tid; b < 1024; b += 256) {
+    int run = 0;
+    for (int m = 0; m < w_cnt; ++m) {
+      const int c = g_hist[m * 1024 + b];
+      g_hist[m * 1024 + b] = run;
+      run += c;
+    }
+    s_bkt_tot[b] = run;
+  }
+  enzo::device::team_barrier();
+  radix10_exclusive_scan_shared(tid, s_bkt_tot, s_warp_sum);
+  for (int b = tid; b < 1024; b += 256) {
+    const int gbase = s_bkt_tot[b];
+    for (int m = 0; m < w_cnt; ++m) {
+      g_hist[m * 1024 + b] += gbase;
+    }
+  }
 }
 
 [[gnu::always_inline]] ENZO_HD inline void classify_warp_team_body(

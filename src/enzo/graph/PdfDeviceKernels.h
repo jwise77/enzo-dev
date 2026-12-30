@@ -19,6 +19,7 @@
 #endif
 
 #include "EnzoBoxGeometry.h"
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoEOS.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
@@ -146,57 +147,7 @@ struct ComovingGridDesc {
 ENZO_BEGIN_DECLARE_TARGET
 
 ENZO_HD inline void pdf_atomic_add(Real *dst, Real val) noexcept {
-#if defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  if constexpr (sizeof(Real) == 4) {
-    auto *ap = reinterpret_cast<volatile global atomic_uint *>(to_global(dst));
-    std::uint32_t expected = atomic_load_explicit(ap, memory_order_relaxed);
-    for (;;) {
-      const float next_f = as_float(expected) + static_cast<float>(val);
-      const std::uint32_t desired = as_uint(next_f);
-      if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
-                                                memory_order_relaxed)) {
-        break;
-      }
-    }
-  } else {
-    auto *ap = reinterpret_cast<volatile global atomic_ulong *>(to_global(dst));
-    std::uint64_t expected = atomic_load_explicit(ap, memory_order_relaxed);
-    for (;;) {
-      const double next_d = as_double(expected) + static_cast<double>(val);
-      const std::uint64_t desired = as_ulong(next_d);
-      if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
-                                                memory_order_relaxed)) {
-        break;
-      }
-    }
-  }
-#elif defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
-  if constexpr (sizeof(Real) == 4) {
-    const float fv = static_cast<float>(val);
-#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
-    asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
-#else
-    asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
-#endif
-  } else {
-    const double dv = static_cast<double>(val);
-#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
-    asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
-#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
-    asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
-#else
-    atomicAdd(dst, val);
-#endif
-  }
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicAdd(dst, val);
-#else
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-  *dst += val;
-#endif
+  enzo::device::atomic_add_real(dst, val);
 }
 
 ENZO_HD inline bool is_cell_covered_by_subbox(int ci, int cj, int ck, int box_start, int box_end,

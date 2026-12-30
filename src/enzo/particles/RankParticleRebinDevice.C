@@ -29,6 +29,7 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "graph/ParticleStarDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
@@ -55,7 +56,7 @@ inline void wire_attr_set([[maybe_unused]] ParticleWirePOD &w, [[maybe_unused]] 
   }
 }
 
-using enzo::rebin_dev::radix10_exclusive_scan_shared;
+using enzo::rebin_dev::rebin_big_scan_team_body;
 
 // Appends a non-DM particle to the compact inline metadata array on device.
 inline void record_non_dm_particle_device(int dst, int tp, PINT id, Coord px, Coord py, Coord pz,
@@ -64,11 +65,7 @@ inline void record_non_dm_particle_device(int dst, int tp, PINT id, Coord px, Co
   if (tp == PARTICLE_TYPE_DARK_MATTER) {
     return;
   }
-  int slot_out = 0;
-#ifdef _OPENMP
-#pragma omp atomic capture
-#endif
-  slot_out = (*d_non_dm_cnt)++;
+  const int slot_out = enzo::device::atomic_fetch_add_i32(d_non_dm_cnt, 1);
   if (slot_out < kInlineNonDmCap) {
     NonDmSlotPOD e{};
     e.pos[0] = px;
@@ -286,31 +283,10 @@ void run_gpu_stage_b_morton_sort([[maybe_unused]] const GpuRebinLaunchParams &pr
       for (int bi = 0; bi < num_big; ++bi) {
         int s_bkt_tot[1024];
         int s_warp_sum[32];
-        const BigSortGridDescPOD bd = d_bd[bi];
-        int *const g_hist = d_rhist + static_cast<std::size_t>(bd.warp_beg) * 1024u;
-        const int w_cnt = (shift <= bd.max_shift) ? bd.warp_cnt : 0;
 #pragma omp parallel num_threads(256)
         {
-          if (w_cnt > 0) {
-            const int tid = omp_get_thread_num();
-            for (int b = tid; b < 1024; b += 256) {
-              int run = 0;
-              for (int m = 0; m < w_cnt; ++m) {
-                const int c = g_hist[m * 1024 + b];
-                g_hist[m * 1024 + b] = run;
-                run += c;
-              }
-              s_bkt_tot[b] = run;
-            }
-#pragma omp barrier
-            radix10_exclusive_scan_shared(tid, s_bkt_tot, s_warp_sum);
-            for (int b = tid; b < 1024; b += 256) {
-              const int gbase = s_bkt_tot[b];
-              for (int m = 0; m < w_cnt; ++m) {
-                g_hist[m * 1024 + b] += gbase;
-              }
-            }
-          }
+          rebin_big_scan_team_body(bi, omp_get_thread_num(), num_big, shift, d_bd, d_rhist,
+                                   s_bkt_tot, s_warp_sum);
         }
       }
 
@@ -453,182 +429,129 @@ bool run_gpu_gather_permute_channels(
       off += real_stride;
     auto *t_a6 = (nattr > 6) ? reinterpret_cast<Real *>(base + off) : nullptr;
 
-#if defined(ENZO_GPU_GRAPHS)
     static_assert(sizeof(NonDmSlotPOD) == sizeof(enzo::part_dev::RebinNonDmSlotPOD),
                   "NonDmSlotPOD must match RebinNonDmSlotPOD");
+    enzo::part_dev::RebinPermuteArgs pargs{};
+    pargs.d_stage_a = d_stage_a;
+    pargs.d_ms = d_ms;
+    pargs.d_px = d_px;
+    pargs.d_py = d_py;
+    pargs.d_pz = d_pz;
+    pargs.d_id = d_id;
+    pargs.d_vx = d_vx;
+    pargs.d_vy = d_vy;
+    pargs.d_vz = d_vz;
+    pargs.d_m = d_m;
+    pargs.d_tp = d_tp;
+    pargs.d_a0 = d_a0;
+    pargs.d_a1 = d_a1;
+    pargs.d_a2 = d_a2;
+    pargs.d_a3 = d_a3;
+    pargs.d_a4 = d_a4;
+    pargs.d_a5 = d_a5;
+    pargs.d_a6 = d_a6;
+    pargs.t_px = t_px;
+    pargs.t_py = t_py;
+    pargs.t_pz = t_pz;
+    pargs.t_id = t_id;
+    pargs.t_vx = t_vx;
+    pargs.t_vy = t_vy;
+    pargs.t_vz = t_vz;
+    pargs.t_m = t_m;
+    pargs.t_tp = t_tp;
+    pargs.t_a0 = t_a0;
+    pargs.t_a1 = t_a1;
+    pargs.t_a2 = t_a2;
+    pargs.t_a3 = t_a3;
+    pargs.t_a4 = t_a4;
+    pargs.t_a5 = t_a5;
+    pargs.t_a6 = t_a6;
+    pargs.d_ndm_cnt = d_ndm_cnt;
+    pargs.d_ndm_inl = reinterpret_cast<enzo::part_dev::RebinNonDmSlotPOD *>(d_ndm_inl);
+    pargs.d_ro = d_ro;
+    pargs.d_gl = d_gl;
+    pargs.d_lg_dst = d_lg_dst;
+    pargs.d_lv_dst = d_lv_dst;
+    pargs.n_new = n_new_in;
+    pargs.ndim = ndim;
+    pargs.nattr = nattr;
+    pargs.ng_suf = ng_suf;
+    pargs.pref_g = pref_g;
+    pargs.dm_type = PARTICLE_TYPE_DARK_MATTER;
+    pargs.ndm_cap = kInlineNonDmCap;
+
+#if defined(ENZO_GPU_GRAPHS)
     if (d_rw == nullptr && n_new_in == n_old_in && enzo::graph::graphs_enabled()) {
-      enzo::part_dev::RebinPermuteArgs pargs{};
-      pargs.d_stage_a = d_stage_a;
-      pargs.d_ms = d_ms;
-      pargs.d_px = d_px;
-      pargs.d_py = d_py;
-      pargs.d_pz = d_pz;
-      pargs.d_id = d_id;
-      pargs.d_vx = d_vx;
-      pargs.d_vy = d_vy;
-      pargs.d_vz = d_vz;
-      pargs.d_m = d_m;
-      pargs.d_tp = d_tp;
-      pargs.d_a0 = d_a0;
-      pargs.d_a1 = d_a1;
-      pargs.d_a2 = d_a2;
-      pargs.d_a3 = d_a3;
-      pargs.d_a4 = d_a4;
-      pargs.d_a5 = d_a5;
-      pargs.d_a6 = d_a6;
-      pargs.t_px = t_px;
-      pargs.t_py = t_py;
-      pargs.t_pz = t_pz;
-      pargs.t_id = t_id;
-      pargs.t_vx = t_vx;
-      pargs.t_vy = t_vy;
-      pargs.t_vz = t_vz;
-      pargs.t_m = t_m;
-      pargs.t_tp = t_tp;
-      pargs.t_a0 = t_a0;
-      pargs.t_a1 = t_a1;
-      pargs.t_a2 = t_a2;
-      pargs.t_a3 = t_a3;
-      pargs.t_a4 = t_a4;
-      pargs.t_a5 = t_a5;
-      pargs.t_a6 = t_a6;
-      pargs.d_ndm_cnt = d_ndm_cnt;
-      pargs.d_ndm_inl = reinterpret_cast<enzo::part_dev::RebinNonDmSlotPOD *>(d_ndm_inl);
-      pargs.d_ro = d_ro;
-      pargs.d_gl = d_gl;
-      pargs.d_lg_dst = d_lg_dst;
-      pargs.d_lv_dst = d_lv_dst;
-      pargs.n_new = n_new_in;
-      pargs.ndim = ndim;
-      pargs.nattr = nattr;
-      pargs.ng_suf = ng_suf;
-      pargs.pref_g = pref_g;
-      pargs.dm_type = PARTICLE_TYPE_DARK_MATTER;
-      pargs.ndm_cap = kInlineNonDmCap;
       if (enzo::sbc::runtime::try_launch_rebin_permute_direct(pargs, h_dl_dst, d_dl_src,
                                                               dl_bytes)) {
         return (dl_bytes > 0u && h_dl_dst != nullptr && d_dl_src != nullptr);
       }
     }
-#endif
-
-#if defined(ENZO_GPU_GRAPHS)
     enzo::sbc::runtime::sync_direct_stream();
 #endif
     // Launch 1: Gather local (item < n_old_in) and received wire items into aligned temp slab.
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                    \
-    is_device_ptr(d_stage_a, d_ms, d_rw, d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp,     \
-                      d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx,     \
-                      t_vy, t_vz, t_m, t_tp, t_a0, t_a1, t_a2, t_a3, t_a4, t_a5, t_a6, d_ndm_cnt, \
-                      d_ndm_inl) firstprivate(n_new_in, n_old_in, ndim, nattr)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rw, d_ndm_cnt, d_ndm_inl) firstprivate(pargs, n_new_in, n_old_in, ndim, nattr)
     for (int dst = 0; dst < n_new_in; ++dst) {
-      const int item = d_stage_a[dst];
-      PINT id_v = 0;
-      int tp_v = PARTICLE_TYPE_DARK_MATTER;
-      Coord px_v = Coord(0), py_v = Coord(0), pz_v = Coord(0);
-      Real vx_v = Real(0), vy_v = Real(0), vz_v = Real(0);
+      const int item = pargs.d_stage_a[dst];
       if (item < n_old_in) {
-        px_v = d_px[item];
-        t_px[dst] = px_v;
-        if (ndim > 1 && d_py != nullptr)
-          t_py[dst] = (py_v = d_py[item]);
-        if (ndim > 2 && d_pz != nullptr)
-          t_pz[dst] = (pz_v = d_pz[item]);
-        t_id[dst] = (id_v = d_id[item]);
-        t_vx[dst] = (vx_v = d_vx[item]);
-        if (ndim > 1 && d_vy != nullptr)
-          t_vy[dst] = (vy_v = d_vy[item]);
-        if (ndim > 2 && d_vz != nullptr)
-          t_vz[dst] = (vz_v = d_vz[item]);
-        t_m[dst] = d_m[item] * d_ms[item];
-        t_tp[dst] = (tp_v = d_tp[item]);
-        if (nattr > 0 && d_a0 != nullptr)
-          t_a0[dst] = d_a0[item];
-        if (nattr > 1 && d_a1 != nullptr)
-          t_a1[dst] = d_a1[item];
-        if (nattr > 2 && d_a2 != nullptr)
-          t_a2[dst] = d_a2[item];
-        if (nattr > 3 && d_a3 != nullptr)
-          t_a3[dst] = d_a3[item];
-        if (nattr > 4 && d_a4 != nullptr)
-          t_a4[dst] = d_a4[item];
-        if (nattr > 5 && d_a5 != nullptr)
-          t_a5[dst] = d_a5[item];
-        if (nattr > 6 && d_a6 != nullptr)
-          t_a6[dst] = d_a6[item];
+        enzo::part_dev::rebin_gather_local_item(pargs, dst);
       } else {
         // Unpack NBX-received wire record (mass already scaled at source rank).
         const ParticleWirePOD &w = d_rw[item - n_old_in];
-        t_px[dst] = (px_v = w.pos[0]);
-        if (ndim > 1 && t_py != nullptr)
-          t_py[dst] = (py_v = w.pos[1]);
-        if (ndim > 2 && t_pz != nullptr)
-          t_pz[dst] = (pz_v = w.pos[2]);
-        t_id[dst] = (id_v = w.id);
-        t_vx[dst] = (vx_v = w.vel[0]);
-        if (ndim > 1 && t_vy != nullptr)
-          t_vy[dst] = (vy_v = w.vel[1]);
-        if (ndim > 2 && t_vz != nullptr)
-          t_vz[dst] = (vz_v = w.vel[2]);
-        t_m[dst] = w.mass;
-        t_tp[dst] = (tp_v = w.type);
-        if (nattr > 0 && t_a0 != nullptr)
-          t_a0[dst] = wire_attr_get<0>(w);
-        if (nattr > 1 && t_a1 != nullptr)
-          t_a1[dst] = wire_attr_get<1>(w);
-        if (nattr > 2 && t_a2 != nullptr)
-          t_a2[dst] = wire_attr_get<2>(w);
-        if (nattr > 3 && t_a3 != nullptr)
-          t_a3[dst] = wire_attr_get<3>(w);
-        if (nattr > 4 && t_a4 != nullptr)
-          t_a4[dst] = wire_attr_get<4>(w);
-        if (nattr > 5 && t_a5 != nullptr)
-          t_a5[dst] = wire_attr_get<5>(w);
-        if (nattr > 6 && t_a6 != nullptr)
-          t_a6[dst] = wire_attr_get<6>(w);
+        const Coord px_v = w.pos[0];
+        Coord py_v = Coord(0), pz_v = Coord(0);
+        Real vx_v = w.vel[0], vy_v = Real(0), vz_v = Real(0);
+        pargs.t_px[dst] = px_v;
+        if (ndim > 1 && pargs.t_py != nullptr) {
+          pargs.t_py[dst] = (py_v = w.pos[1]);
+        }
+        if (ndim > 2 && pargs.t_pz != nullptr) {
+          pargs.t_pz[dst] = (pz_v = w.pos[2]);
+        }
+        const PINT id_v = w.id;
+        pargs.t_id[dst] = id_v;
+        pargs.t_vx[dst] = vx_v;
+        if (ndim > 1 && pargs.t_vy != nullptr) {
+          pargs.t_vy[dst] = (vy_v = w.vel[1]);
+        }
+        if (ndim > 2 && pargs.t_vz != nullptr) {
+          pargs.t_vz[dst] = (vz_v = w.vel[2]);
+        }
+        pargs.t_m[dst] = w.mass;
+        const int tp_v = w.type;
+        pargs.t_tp[dst] = tp_v;
+        if (nattr > 0 && pargs.t_a0 != nullptr) {
+          pargs.t_a0[dst] = wire_attr_get<0>(w);
+        }
+        if (nattr > 1 && pargs.t_a1 != nullptr) {
+          pargs.t_a1[dst] = wire_attr_get<1>(w);
+        }
+        if (nattr > 2 && pargs.t_a2 != nullptr) {
+          pargs.t_a2[dst] = wire_attr_get<2>(w);
+        }
+        if (nattr > 3 && pargs.t_a3 != nullptr) {
+          pargs.t_a3[dst] = wire_attr_get<3>(w);
+        }
+        if (nattr > 4 && pargs.t_a4 != nullptr) {
+          pargs.t_a4[dst] = wire_attr_get<4>(w);
+        }
+        if (nattr > 5 && pargs.t_a5 != nullptr) {
+          pargs.t_a5[dst] = wire_attr_get<5>(w);
+        }
+        if (nattr > 6 && pargs.t_a6 != nullptr) {
+          pargs.t_a6[dst] = wire_attr_get<6>(w);
+        }
+        record_non_dm_particle_device(dst, tp_v, id_v, px_v, py_v, pz_v, vx_v, vy_v, vz_v,
+                                      d_ndm_cnt, d_ndm_inl);
       }
-      record_non_dm_particle_device(dst, tp_v, id_v, px_v, py_v, pz_v, vx_v, vy_v, vz_v, d_ndm_cnt,
-                                    d_ndm_inl);
     }
 
     // Launch 2: Copy permuted channels back into SoA slabs and populate grid/level metadata.
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                     \
-    is_device_ptr(d_px, d_py, d_pz, d_id, d_vx, d_vy, d_vz, d_m, d_tp, d_a0, d_a1, d_a2, d_a3,     \
-                      d_a4, d_a5, d_a6, t_px, t_py, t_pz, t_id, t_vx, t_vy, t_vz, t_m, t_tp, t_a0, \
-                      t_a1, t_a2, t_a3, t_a4, t_a5, t_a6, d_ro, d_gl, d_lg_dst, d_lv_dst)          \
-    firstprivate(n_new_in, ndim, nattr, ng_suf, pref_g)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    firstprivate(pargs, n_new_in)
     for (int i = 0; i < n_new_in; ++i) {
-      d_px[i] = t_px[i];
-      if (ndim > 1 && d_py != nullptr)
-        d_py[i] = t_py[i];
-      if (ndim > 2 && d_pz != nullptr)
-        d_pz[i] = t_pz[i];
-      d_id[i] = t_id[i];
-      d_vx[i] = t_vx[i];
-      if (ndim > 1 && d_vy != nullptr)
-        d_vy[i] = t_vy[i];
-      if (ndim > 2 && d_vz != nullptr)
-        d_vz[i] = t_vz[i];
-      d_m[i] = t_m[i];
-      d_tp[i] = t_tp[i];
-      if (nattr > 0 && d_a0 != nullptr)
-        d_a0[i] = t_a0[i];
-      if (nattr > 1 && d_a1 != nullptr)
-        d_a1[i] = t_a1[i];
-      if (nattr > 2 && d_a2 != nullptr)
-        d_a2[i] = t_a2[i];
-      if (nattr > 3 && d_a3 != nullptr)
-        d_a3[i] = t_a3[i];
-      if (nattr > 4 && d_a4 != nullptr)
-        d_a4[i] = t_a4[i];
-      if (nattr > 5 && d_a5 != nullptr)
-        d_a5[i] = t_a5[i];
-      if (nattr > 6 && d_a6 != nullptr)
-        d_a6[i] = t_a6[i];
-      const int rg = static_cast<int>(
-          enzo::batch::upper_bound_segment(d_ro, static_cast<std::size_t>(ng_suf), i));
-      d_lg_dst[i] = pref_g + rg;
-      d_lv_dst[i] = d_gl[rg];
+      enzo::part_dev::rebin_writeback_item(pargs, i);
     }
     return downloaded_fast_dl;
   }

@@ -15,6 +15,7 @@
 /
 ************************************************************************/
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -33,8 +34,10 @@
 #include "cooling/RateCoolKernels.h"
 #include "global_data.h"
 #if defined(ENZO_GPU_GRAPHS)
-#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/GraphCacheUtils.h"
+#include "graph/GraphLaunchHelpers.h"
+#include "graph/HfLevelCacheSnapshots.h"
 namespace enzo::graph::blobs {
 extern const unsigned char enzo_cool_blob[];
 extern const std::size_t enzo_cool_blob_size;
@@ -1593,7 +1596,7 @@ namespace {
 #if defined(ENZO_GPU_GRAPHS)
 struct CoolDirectRuntime {
   enzo::graph::GpuGraphBackend *backend = nullptr;
-  enzo::graph::ModuleHandle mod{};
+  enzo::graph::BlobModuleLoader loader{};
   enzo::graph::KernelHandle r1[4]{};  // idx: 0->rank0, 1->rank3, 2->rank4, 3->rank5
   enzo::graph::KernelHandle r2[4]{};
   enzo::graph::KernelHandle r2_ind[4]{};
@@ -1616,27 +1619,26 @@ struct CoolDirectRuntime {
     }
   }
 
+  std::array<enzo::graph::KernelBinding, 12> bindings() noexcept {
+    return {{
+        {"enzo_rc_r1_rank0", &r1[0], false, false},
+        {"enzo_rc_r1_rank3", &r1[1], false, false},
+        {"enzo_rc_r1_rank4", &r1[2], false, false},
+        {"enzo_rc_r1_rank5", &r1[3], false, false},
+        {"enzo_rc_r2_rank0", &r2[0], false, false},
+        {"enzo_rc_r2_rank3", &r2[1], false, false},
+        {"enzo_rc_r2_rank4", &r2[2], false, false},
+        {"enzo_rc_r2_rank5", &r2[3], false, false},
+        {"enzo_rc_r2_ind_rank0", &r2_ind[0], false, false},
+        {"enzo_rc_r2_ind_rank3", &r2_ind[1], false, false},
+        {"enzo_rc_r2_ind_rank4", &r2_ind[2], false, false},
+        {"enzo_rc_r2_ind_rank5", &r2_ind[3], false, false},
+    }};
+  }
+
   void shutdown() noexcept {
-    if (backend != nullptr) {
-      for (int i = 0; i < 4; ++i) {
-        if (r1[i]) {
-          backend->destroy_kernel(r1[i]);
-          r1[i] = enzo::graph::KernelHandle{};
-        }
-        if (r2[i]) {
-          backend->destroy_kernel(r2[i]);
-          r2[i] = enzo::graph::KernelHandle{};
-        }
-        if (r2_ind[i]) {
-          backend->destroy_kernel(r2_ind[i]);
-          r2_ind[i] = enzo::graph::KernelHandle{};
-        }
-      }
-      if (mod) {
-        backend->unload_module(mod);
-        mod = enzo::graph::ModuleHandle{};
-      }
-    }
+    const auto b = bindings();
+    loader.unload(backend, b.data(), b.size());
     backend = nullptr;
     ready = false;
     attempted = false;
@@ -1645,24 +1647,33 @@ struct CoolDirectRuntime {
   ~CoolDirectRuntime() { shutdown(); }
 };
 
-std::atomic<bool> g_cool_rt_alive{false};
-
 CoolDirectRuntime &cool_direct_rt() noexcept {
-  static CoolDirectRuntime inst = []() {
-    g_cool_rt_alive.store(true, std::memory_order_release);
-    return CoolDirectRuntime{};
-  }();
+  static CoolDirectRuntime inst;
   return inst;
 }
 
+std::atomic<enzo::graph::GraphCacheLifecycle *> g_cool_rt_lc{nullptr};
+
+enzo::graph::GraphCacheLifecycle &cool_direct_lifecycle() noexcept {
+  cool_direct_rt();  // Constructed first => destroyed AFTER lifecycle sets alive=false.
+  static enzo::graph::GraphCacheLifecycle lc;
+  g_cool_rt_lc.store(&lc, std::memory_order_release);
+  return lc;
+}
+
+bool cool_direct_alive() noexcept {
+  const auto *lc = g_cool_rt_lc.load(std::memory_order_acquire);
+  return lc != nullptr && lc->is_alive();
+}
+
 void invalidate_cool_direct_rt() noexcept {
-  if (g_cool_rt_alive.load(std::memory_order_acquire)) {
+  if (cool_direct_alive()) {
     cool_direct_rt().shutdown();
   }
 }
 
 void print_cool_direct_profile() noexcept {
-  if (!g_cool_rt_alive.load(std::memory_order_acquire)) {
+  if (!cool_direct_alive()) {
     return;
   }
   const auto &rt = cool_direct_rt();
@@ -1693,35 +1704,15 @@ bool ensure_cool_direct_rt() {
     return false;
   }
   rt.backend = gbe;
-  if (!rt.backend->load_module(enzo::graph::blobs::enzo_cool_blob,
-                               enzo::graph::blobs::enzo_cool_blob_size, rt.mod)) {
+  const auto b = rt.bindings();
+  if (!rt.loader.load(gbe, enzo::graph::blobs::enzo_cool_blob,
+                      enzo::graph::blobs::enzo_cool_blob_size, b.data(), b.size())) {
     rt.shutdown();
     rt.attempted = true;
     return false;
   }
-  bool ok = true;
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank0", rt.r1[0]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank3", rt.r1[1]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank4", rt.r1[2]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank5", rt.r1[3]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank0", rt.r2[0]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank3", rt.r2[1]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank4", rt.r2[2]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank5", rt.r2[3]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank0", rt.r2_ind[0]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank3", rt.r2_ind[1]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank4", rt.r2_ind[2]);
-  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank5", rt.r2_ind[3]);
-  if (!ok) {
-    rt.shutdown();
-    rt.attempted = true;
-    return false;
-  }
-  [[maybe_unused]] static const bool s_reg = []() {
-    enzo::graph::register_cache_invalidator(&invalidate_cool_direct_rt);
-    enzo_omp::register_profile_reporter(&print_cool_direct_profile);
-    return true;
-  }();
+  cool_direct_lifecycle().register_once(&invalidate_cool_direct_rt, nullptr, nullptr,
+                                        &print_cool_direct_profile);
   rt.ready = true;
   return true;
 }
@@ -1737,25 +1728,17 @@ bool try_dispatch_rate_cool_batch_direct(
   }
   auto &rt = cool_direct_rt();
   auto *be = rt.backend;
-  if (!enzo::target::unified_memory_compiled() && meta_pack.total_bytes() > 0) {
-    if (!be->memcpy_h2d_async(meta_pack.device_base(), meta_pack.host_base(),
-                              meta_pack.total_bytes())) {
-      return false;
-    }
+  if (!enzo::graph::stage_h2d_if_needed(be, meta_pack.device_base(), meta_pack.host_base(),
+                                        meta_pack.total_bytes())) {
+    return false;
   }
   const int rslot = CoolDirectRuntime::rank_slot(cloudy_9species_rank);
   const std::int32_t gc_unif_i32 = gc_uniform ? 1 : 0;
   const std::int32_t cn_i32 = static_cast<std::int32_t>(chunk_n);
-  const enzo::graph::KernelArg args1[] = {
-      enzo::graph::KernelArg::from(d_tv),       enzo::graph::KernelArg::from(d_items),
-      enzo::graph::KernelArg::from(d_gc),       enzo::graph::KernelArg::from(gc_unif_i32),
-      enzo::graph::KernelArg::from(d_toffs),    enzo::graph::KernelArg::from(cn_i32),
-      enzo::graph::KernelArg::from(ntiles),     enzo::graph::KernelArg::from(d_queue),
-      enzo::graph::KernelArg::from(d_stiff_cnt), enzo::graph::KernelArg::from(d_wsub),
-  };
-  if (!be->launch_kernel(rt.r1[rslot],
-                         enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles), 1u, 1u},
-                         enzo::graph::Dim3{128u, 1u, 1u}, 0u, args1, 10u)) {
+  if (!enzo::graph::launch_typed(
+          be, rt.r1[rslot], enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles), 1u, 1u},
+          enzo::graph::Dim3{128u, 1u, 1u}, 0u, d_tv, d_items, d_gc, gc_unif_i32, d_toffs, cn_i32,
+          ntiles, d_queue, d_stiff_cnt, d_wsub)) {
     be->sync();
     return false;
   }
@@ -1770,43 +1753,32 @@ bool try_dispatch_rate_cool_batch_direct(
     const std::uint32_t max_r2_blocks = static_cast<std::uint32_t>(num_sms) * 2u;
     const std::uint32_t r2_blocks =
         enzo::min<std::uint32_t>(static_cast<std::uint32_t>(ntiles), max_r2_blocks);
-    const enzo::graph::KernelArg args2_ind[] = {
-        enzo::graph::KernelArg::from(d_tv),    enzo::graph::KernelArg::from(d_items),
-        enzo::graph::KernelArg::from(d_gc),    enzo::graph::KernelArg::from(gc_unif_i32),
-        enzo::graph::KernelArg::from(d_queue), enzo::graph::KernelArg::from(d_wsub),
-        enzo::graph::KernelArg::from(d_stiff_cnt),
-    };
-    if (!be->launch_kernel(rt.r2_ind[rslot], enzo::graph::Dim3{r2_blocks, 1u, 1u},
-                           enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2_ind, 7u)) {
+    if (!enzo::graph::launch_typed(be, rt.r2_ind[rslot], enzo::graph::Dim3{r2_blocks, 1u, 1u},
+                                   enzo::graph::Dim3{128u, 1u, 1u}, 0u, d_tv, d_items, d_gc,
+                                   gc_unif_i32, d_queue, d_wsub, d_stiff_cnt)) {
       be->sync();
       return false;
     }
     ++rt.r2_ind_launches;
     if (warp_substeps_dst != nullptr) {
       const std::size_t wb = chunk_n * sizeof(std::uint32_t);
-      if (!enzo::target::unified_memory_compiled()) {
-        if (!be->memcpy_d2h_async(meta_pack.host_ptr(sl_wsub), d_wsub, wb) || !be->sync()) {
-          return false;
-        }
-        std::memcpy(warp_substeps_dst, meta_pack.host_ptr(sl_wsub), wb);
-      } else {
-        if (!be->sync()) {
-          return false;
-        }
-        std::memcpy(warp_substeps_dst, d_wsub, wb);
+      if (!enzo::graph::stage_d2h_if_needed(be, meta_pack.host_ptr(sl_wsub), d_wsub, wb) ||
+          !enzo::graph::finish_direct_launch(be, /*do_sync=*/true)) {
+        return false;
       }
+      const void *src = enzo::target::unified_memory_compiled()
+                            ? static_cast<const void *>(d_wsub)
+                            : static_cast<const void *>(meta_pack.host_ptr(sl_wsub));
+      std::memcpy(warp_substeps_dst, src, wb);
+      return true;
     }
-    return true;
+    return enzo::graph::finish_direct_launch(be, /*do_sync=*/false);
   }
 
   std::int32_t n_stiff = 0;
-  if (!enzo::target::unified_memory_compiled()) {
-    if (!be->memcpy_d2h_async(&n_stiff, d_stiff_cnt, sizeof(std::int32_t))) {
-      be->sync();
-      return false;
-    }
-  }
-  if (!be->sync()) {
+  if (!enzo::graph::stage_d2h_if_needed(be, &n_stiff, d_stiff_cnt, sizeof(std::int32_t)) ||
+      !be->sync()) {
+    be->sync();
     return false;
   }
   if (enzo::target::unified_memory_compiled()) {
@@ -1816,14 +1788,9 @@ bool try_dispatch_rate_cool_batch_direct(
   if (n_stiff > 0) {
     const std::int32_t ns_padded = ((n_stiff + 31) / 32) * 32;
     const std::uint32_t n_teams_stiff = static_cast<std::uint32_t>((ns_padded + 127) / 128);
-    const enzo::graph::KernelArg args2[] = {
-        enzo::graph::KernelArg::from(d_tv),       enzo::graph::KernelArg::from(d_items),
-        enzo::graph::KernelArg::from(d_gc),       enzo::graph::KernelArg::from(gc_unif_i32),
-        enzo::graph::KernelArg::from(d_queue),    enzo::graph::KernelArg::from(d_wsub),
-        enzo::graph::KernelArg::from(n_stiff),    enzo::graph::KernelArg::from(ns_padded),
-    };
-    if (!be->launch_kernel(rt.r2[rslot], enzo::graph::Dim3{n_teams_stiff, 1u, 1u},
-                           enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2, 8u)) {
+    if (!enzo::graph::launch_typed(be, rt.r2[rslot], enzo::graph::Dim3{n_teams_stiff, 1u, 1u},
+                                   enzo::graph::Dim3{128u, 1u, 1u}, 0u, d_tv, d_items, d_gc,
+                                   gc_unif_i32, d_queue, d_wsub, n_stiff, ns_padded)) {
       be->sync();
       return false;
     }
@@ -1832,21 +1799,19 @@ bool try_dispatch_rate_cool_batch_direct(
 
   if (warp_substeps_dst != nullptr) {
     const std::size_t wb = chunk_n * sizeof(std::uint32_t);
-    if (!enzo::target::unified_memory_compiled()) {
-      if (!be->memcpy_d2h_async(meta_pack.host_ptr(sl_wsub), d_wsub, wb) || !be->sync()) {
-        return false;
-      }
-      std::memcpy(warp_substeps_dst, meta_pack.host_ptr(sl_wsub), wb);
-    } else {
-      if (n_stiff > 0 && !be->sync()) {
-        return false;
-      }
-      std::memcpy(warp_substeps_dst, d_wsub, wb);
-    }
-  } else if (n_stiff > 0 && !enzo::graph::async_pipeline_enabled()) {
-    if (!be->sync()) {
+    if (!enzo::graph::stage_d2h_if_needed(be, meta_pack.host_ptr(sl_wsub), d_wsub, wb)) {
       return false;
     }
+    if ((!enzo::target::unified_memory_compiled() || n_stiff > 0) &&
+        !enzo::graph::finish_direct_launch(be, /*do_sync=*/true)) {
+      return false;
+    }
+    const void *src = enzo::target::unified_memory_compiled()
+                          ? static_cast<const void *>(d_wsub)
+                          : static_cast<const void *>(meta_pack.host_ptr(sl_wsub));
+    std::memcpy(warp_substeps_dst, src, wb);
+  } else if (n_stiff > 0) {
+    return enzo::graph::finish_direct_launch(be, /*do_sync=*/false);
   }
   return true;
 }
@@ -1854,11 +1819,11 @@ bool try_dispatch_rate_cool_batch_direct(
 
 // Launches the batched two-regime GPU solve_rate_cool kernels for one VRAM
 // chunk of grids using 128-cell tiles (kTile = 128) and Cloudy specialization
-// kSpecCloudyRank in {0, 3, 4, 5}. Regime 1 runs up to kFastMaxIters = 16
+// kSpecCloudyRank in {0, 3, 4, 5}. Regime 1 runs up to kBatchFastMaxIters = 4
 // subcycles across all tiled active cells, atomically compacts unconverged
 // items into d_queue, and records warp-max Regime 1 iterations in d_wsub.
 // After downloading n_stiff, Regime 2 launches only when n_stiff > 0 with
-// 32-thread warp padding (ns_padded) to finish subcycles [17, kMaxSubcycleIters]
+// 32-thread warp padding (ns_padded) to finish subcycles [5, kMaxSubcycleIters]
 // and accumulate warp-max excess iterations into d_wsub.
 template <int kSpecCloudyRank>
 [[gnu::noinline]] void dispatch_rate_cool_batch_regimes(
@@ -1868,10 +1833,6 @@ template <int kSpecCloudyRank>
     enzo::staging::StagingPack &meta_pack, const enzo::staging::Slice<std::int32_t> &sl_cnt,
     [[maybe_unused]] int launch_nth_stiff = 128) {
   constexpr std::int32_t kTile = 128;
-  // Compact stiff cells after 4 subcycles instead of 16 so 31 converged threads in a warp
-  // do not stall for 12 idle Cloudy/BDF iterations waiting on 1 moderately stiff cell;
-  // unconverged cells resume bit-identically in compacted Regime 2.
-  constexpr int kBatchFastMaxIters = 4;
   /* Regime 1: up to kBatchFastMaxIters = 4 subcycles over all tiled active cells;
      thread_limit(384) caps REG <= 168 for 3 blocks/SM (+50% occupancy on Hopper). */
   enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 384>(
@@ -1886,29 +1847,8 @@ template <int kSpecCloudyRank>
           noexcept
 #endif
       {
-        const RateCoolBatchItem &it = d_items[li];
-        const RateCoolParams &dp = it.params;
-        const CloudyGridCache *gc_ptr =
-            (d_gc != nullptr) ? (gc_uniform ? &d_gc[0] : &d_gc[li]) : nullptr;
-        int ax = 0, ay = 0, az = 0;
-        const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
-        std::uint32_t lane_iters = 0u;
-        if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
-          StiffCellWorkItem st{};
-          st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
-                                          st.iy, st.iz);
-          const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
-              *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kBatchFastMaxIters, gc_ptr);
-          lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
-          if (!conv) {
-            const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
-            d_queue[slot].item_idx = li;
-            d_queue[slot].st = st;
-          }
-        }
-        if (d_wsub != nullptr) {
-          rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
-        }
+        rc_exec_r1_cell_item<kSpecCloudyRank>(d_tv, d_items, d_gc, gc_uniform, li, aidx_i32,
+                                              d_queue, d_stiff_cnt, d_wsub);
       });
 
   const std::int32_t n_stiff =
@@ -1922,27 +1862,11 @@ template <int kSpecCloudyRank>
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for num_teams(n_teams_stiff) \
     num_threads(launch_nth_stiff) thread_limit(384)                       \
-    is_device_ptr(d_tv, d_items, d_gc, d_queue, d_wsub) firstprivate(gc_uniform)
+    is_device_ptr(d_tv, d_items, d_gc, d_queue, d_wsub) firstprivate(gc_uniform, n_stiff)
 #endif
     for (std::size_t sidx = 0; sidx < ns_padded; ++sidx) {
-      std::int32_t li = -1;
-      std::uint32_t extra_iters = 0u;
-      if (sidx < ns) {
-        li = d_queue[sidx].item_idx;
-        const RateCoolBatchItem &it = d_items[li];
-        const CloudyGridCache *gc_ptr =
-            (d_gc != nullptr) ? (gc_uniform ? &d_gc[0] : &d_gc[li]) : nullptr;
-        StiffCellWorkItem st = d_queue[sidx].st;
-        rc_run_rate_cool_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st,
-                                               false, kBatchFastMaxIters + 1, kMaxSubcycleIters,
-                                               gc_ptr);
-        if (st.iter > kBatchFastMaxIters) {
-          extra_iters = static_cast<std::uint32_t>(st.iter - kBatchFastMaxIters);
-        }
-      }
-      if (d_wsub != nullptr) {
-        rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
-      }
+      rc_exec_r2_stiff_cell_item<kSpecCloudyRank>(d_tv, d_items, d_gc, gc_uniform, d_queue, d_wsub,
+                                                  static_cast<std::int32_t>(sidx), n_stiff);
     }
   }
 }
