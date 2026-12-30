@@ -1931,16 +1931,17 @@ int MultigridSolverPersistentDevice(
     hdesc.n_restrict_tiles = n_res_arr;
     hdesc.num_light = num_light;
     hdesc.num_light_shell = num_light_shell;
-    if (num_heavy == 0 && num_light > 0) {
-      static const int s_l15_coop_k = []() noexcept -> int {
+    if (num_light > 0) {
+      const int default_l15_k = (nt >= 64) ? 16 : 8;
+      static const int s_l15_coop_k = [default_l15_k]() noexcept -> int {
         const char *env = std::getenv("ENZO_MG_L15_COOP_K");
         if (env != nullptr && env[0] != '\0') {
           const long v = std::strtol(env, nullptr, 10);
-          if (v == 0 || v == 1 || v == 2 || v == 4 || v == 8) {
+          if (v == 0 || v == 1 || v == 2 || v == 4 || v == 8 || v == 16) {
             return static_cast<int>(v);
           }
         }
-        return 8;
+        return default_l15_k;
       }();
       static const int s_l15_coop_min = []() noexcept -> int {
         const char *env = std::getenv("ENZO_MG_L15_COOP_MIN_CELLS");

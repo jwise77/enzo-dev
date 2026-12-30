@@ -834,15 +834,17 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
   // Multi-SM cooperative straggler acceleration for large patches (>= coop_min_cells):
   // splits fine-level sweeps across `coop_k` co-resident SMs (`max_coop * coop_k <= num_sms`).
   {
-    static const int s_coop_k = []() noexcept -> int {
+    const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+    const int default_coop_k = (num_sms >= 64) ? 16 : 8;
+    static const int s_coop_k = [default_coop_k]() noexcept -> int {
       const char *env = std::getenv("ENZO_MG_COOP_K");
       if (env != nullptr && env[0] != '\0') {
         const long v = std::strtol(env, nullptr, 10);
-        if (v == 0 || v == 1 || v == 2 || v == 4 || v == 8) {
+        if (v == 0 || v == 1 || v == 2 || v == 4 || v == 8 || v == 16) {
           return static_cast<int>(v);
         }
       }
-      return 8;
+      return default_coop_k;
     }();
     static const int s_coop_min_cells = []() noexcept -> int {
       const char *env = std::getenv("ENZO_MG_COOP_MIN_CELLS");
@@ -854,7 +856,6 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
       }
       return 24576;
     }();
-    const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
     const int max_coop =
         (s_coop_k > 1 && s_coop_min_cells > 0) ? std::min(16, num_sms / s_coop_k) : 0;
     int nc = 0;
@@ -2257,7 +2258,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     // 3a. Optional multi-SM cooperative stragglers + remaining light patches.
     const int active_light = (outer_it == 0) ? desc.num_light : desc.num_light_shell;
     const int active_coop =
-        (kt.coop_patches && desc.coop_k > 1 && desc.num_heavy == 0)
+        (kt.coop_patches && desc.coop_k > 1)
             ? std::min(active_light, (outer_it == 0) ? desc.num_coop : desc.num_coop_shell)
             : 0;
     if (active_coop > 0) {
