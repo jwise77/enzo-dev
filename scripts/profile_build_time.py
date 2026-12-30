@@ -38,7 +38,8 @@ def classify_target(target: str) -> str:
         if base.endswith(".a"):
             return "link"
         return "enzo_core"
-    if "/enzo_omp_offload_objs.dir/" in t or "/enzo_omp_offload_lib.dir/" in t:
+    if ("/enzo_omp_offload_objs.dir/" in t or "/enzo_omp_offload_lib.dir/" in t
+            or "/enzo_graph_offload_objs.dir/" in t):
         return "offload_cxx"
     if base.endswith((".a", ".so")) or (
         base in {"enzo", "inits", "enzohop", "ring", "anyl", "P-GroupFinder"}
