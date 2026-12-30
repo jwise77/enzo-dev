@@ -423,9 +423,10 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     }
   }
 
-  // Accumulate per-brick active cells across AMR levels (L1..L5+), memory, and
-  // per-brick boundary-face touch counts predicting cross-rank halo cuts.
-  constexpr int kBuckets = 5;  // L1, L2, L3, L4, L5+
+  // Accumulate per-brick active cells across AMR levels (L1..L6+, subcycle-weighted on
+  // deep levels L6+), memory, and per-brick boundary-face touch counts predicting
+  // cross-rank halo cuts.
+  constexpr int kBuckets = 6;  // L1, L2, L3, L4, L5, L6+
   std::vector<std::array<double, kBuckets>> b_work(static_cast<std::size_t>(n_bricks),
                                                    std::array<double, kBuckets>{});
   std::array<double, kBuckets> tot_work{};
@@ -453,8 +454,11 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         act *= static_cast<double>(std::max<int>(1, rg.dims[d] - 2 * NumberOfGhostZones));
       }
       const int bk = std::min(l - 1, kBuckets - 1);
-      b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)] += act;
-      tot_work[static_cast<std::size_t>(bk)] += act;
+      // Weight deep levels (L6+) by capped subcycle multiplicity so dense multi-halo
+      // cores and ionizing sources distribute evenly across GPUs without breaking L1..L5.
+      const double sub_mult = (l >= 6) ? static_cast<double>(1 << std::min(l - 6, 4)) : 1.0;
+      b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)] += act * sub_mult;
+      tot_work[static_cast<std::size_t>(bk)] += act * sub_mult;
 
       if (rg.has_left && rg.has_right) {
         const int ix[3] = {b % layout[0], (b / layout[0]) % layout[1], b / (layout[0] * layout[1])};
@@ -486,7 +490,9 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
     return false;
   }
 
-  constexpr double kWeights[kBuckets] = {2.00, 0.25, 0.15, 0.12, 0.10};
+  // Subcycle-aware level balance weights (L4..L6+ dominate GPU step time due to 20-400x
+  // subcycling and RT ray-tracing; L1 runs once per root step).
+  constexpr double kWeights[kBuckets] = {0.35, 0.35, 0.45, 0.70, 0.85, 1.00};
   const bool per_axis[3] = {
       IsDomainPeriodicAxis(0),
       IsDomainPeriodicAxis(1),
@@ -517,7 +523,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
   // Step 4: Partition target bricks across MPI ranks minimizing multi-level
   // work imbalance and cross-rank boundary cuts.
   std::vector<int> brick_proc(static_cast<std::size_t>(n_bricks), 0);
-  double best_imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
+  double best_imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
   int best_cuts = 0;
 
   if (NumberOfProcessors == 2 && n_bricks <= 16 && (n_bricks % 2) == 0) {
@@ -532,7 +538,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         continue;
       }
       double score = 0.0;
-      double imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0};
+      double imb[kBuckets] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
       for (int bk = 0; bk < kBuckets; ++bk) {
         if (tot_work[static_cast<std::size_t>(bk)] <= 0.0) {
           continue;
@@ -547,10 +553,10 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         imb[bk] = std::max(s0, s1) / (0.5 * tot_work[static_cast<std::size_t>(bk)]);
         score += kWeights[bk] * imb[bk];
       }
-      // Penalize cross-rank brick cut faces, weighted more strongly on deeper
-      // AMR levels where halo-exchange latency dominates step cost.
+      // Smoothly penalize cross-rank brick cut faces and level-weighted boundary touches
+      // without discontinuous step cliffs that trap multi-halo workloads onto one GPU.
       int cut_faces = 0;
-      int cut_touch[kBuckets] = {0, 0, 0, 0, 0};
+      int cut_touch[kBuckets] = {0, 0, 0, 0, 0, 0};
       for (int b = 0; b < n_bricks; ++b) {
         if ((mask & (1u << static_cast<unsigned>(b))) == 0u) {
           continue;
@@ -567,9 +573,10 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         }
       }
       const double comm_pen =
-          0.010 * static_cast<double>(cut_faces) + 0.00003 * static_cast<double>(cut_touch[0]) +
-          0.0003 * static_cast<double>(cut_touch[1]) + 0.0015 * static_cast<double>(cut_touch[2]) +
-          ((cut_touch[3] > 0) ? 0.15 : 0.0) + ((cut_touch[4] > 0) ? 0.20 : 0.0);
+          0.015 * static_cast<double>(cut_faces) + 0.00003 * static_cast<double>(cut_touch[0]) +
+          0.00010 * static_cast<double>(cut_touch[1]) + 0.00030 * static_cast<double>(cut_touch[2]) +
+          0.00060 * static_cast<double>(cut_touch[3]) + 0.00100 * static_cast<double>(cut_touch[4]) +
+          0.00200 * static_cast<double>(cut_touch[5]);
       score += comm_pen;
       if (score < best_score) {
         best_score = score;
@@ -720,11 +727,11 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
   const double inv_gib = 1.0 / (1024.0 * 1024.0 * 1024.0);
   enzo::print(
       "InitialLoadBalanceHierarchy(brick-aligned {}x{}x{}): redistributed {} grids across {} ranks "
-      "(est mem {:.2f}..{:.2f} GiB, parent-child cuts 0%, L1..L5+ imb "
-      "{:.3f}/{:.3f}/{:.3f}/{:.3f}/{:.3f}, cut_faces={}).\n",
+      "(est mem {:.2f}..{:.2f} GiB, parent-child cuts 0%, L1..L6+ imb "
+      "{:.3f}/{:.3f}/{:.3f}/{:.3f}/{:.3f}/{:.3f}, cut_faces={}).\n",
       layout[0], layout[1], layout[2], n_present, NumberOfProcessors, min_rmem * inv_gib,
       max_rmem * inv_gib, best_imb[0], best_imb[1], best_imb[2], best_imb[3], best_imb[4],
-      best_cuts);
+      best_imb[5], best_cuts);
   return true;
 }
 

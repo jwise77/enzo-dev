@@ -796,12 +796,17 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     [[maybe_unused]] enzo::Coord grid_time, [[maybe_unused]] int loop_time,
     std::vector<CoalescedEmitter> &out_local_emitters) {
 #ifdef TRANSFER
-  // Step 1: Register finalize cleanup, clear stale state, flatten hierarchy, and coalesce.
+  // Step 1: Register finalize cleanup, clear stale state, and compute total grid count.
   const double t_ov_setup0 = enzo_omp::profile_wtime();
   register_rt_overlay_mpi_cleanup_once();
   TeardownIfActive();
-  FlattenHierarchy(Grids, nGrids);
-  grid_replicated_flag_.assign(static_cast<std::size_t>(std::max(0, total_grids_)), 0);
+
+  int level_base[MAX_DEPTH_OF_HIERARCHY] = {};
+  int tot_grids_fast = 0;
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    level_base[l] = tot_grids_fast;
+    tot_grids_fast += nGrids[l];
+  }
 
   // Always run ramped sub-cell birth coalescing even when RT load balancing is disabled (Model B)!
   std::vector<CoalescedEmitter> home_emitters;
@@ -810,11 +815,12 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   for (CoalescedEmitter &em : home_emitters) {
     if (em.host_level >= 0 && em.host_level < MAX_DEPTH_OF_HIERARCHY && em.host_grid_id >= 0 &&
         em.host_grid_id < nGrids[em.host_level]) {
-      em.host_flat_id = Grids[em.host_level][em.host_grid_id]->GridData->GetRTGridFlatID();
+      em.host_flat_id = level_base[em.host_level] + em.host_grid_id;
     }
   }
 
-  if (RadiativeTransferLoadBalance <= 0 || NumberOfProcessors <= 1 || total_grids_ <= 0) {
+  if (RadiativeTransferLoadBalance <= 0 || NumberOfProcessors <= 1 || tot_grids_fast <= 0) {
+    total_grids_ = tot_grids_fast;
     out_local_emitters = std::move(home_emitters);
     return SUCCESS;
   }
@@ -822,8 +828,8 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   FinishPendingKalmanAllgather();
 
   // Rank-symmetric cooldown when the ATPHR hysteresis gate recently rejected activation on a
-  // stable AMR hierarchy (<5% grid-count change) and expected substep count (avoids re-running
-  // 32k-grid segment prediction and CSR flux planning on every single L12 RT substep).
+  // stable AMR hierarchy (<5% grid-count change) and expected substep count (checked BEFORE
+  // FlattenHierarchy to avoid O(total_grids) host vector churn on every L12 RT substep).
   int cur_exp_substeps = 1;
   if (loop_time && dtPhoton > Real(0.0) && grid_time > PhotonTime) {
     const double raw_k =
@@ -833,15 +839,19 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   const bool det_lb_early = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
   const bool grid_cnt_stable =
       (gated_off_total_grids_ > 0 &&
-       std::abs(total_grids_ - gated_off_total_grids_) * 20 <= gated_off_total_grids_);
+       std::abs(tot_grids_fast - gated_off_total_grids_) * 20 <= gated_off_total_grids_);
   if (!det_lb_early && gated_off_cooldown_ > 0 && grid_cnt_stable &&
       cur_exp_substeps <= gated_off_expected_substeps_) {
     --gated_off_cooldown_;
+    total_grids_ = tot_grids_fast;
     canonical_schema_cached_ = false;
     canonical_nbf_ = 0;
     out_local_emitters = std::move(home_emitters);
     return SUCCESS;
   }
+
+  FlattenHierarchy(Grids, nGrids);
+  grid_replicated_flag_.assign(static_cast<std::size_t>(std::max(0, total_grids_)), 0);
 
   // Step 2: Gather per-grid observed scalar segment counts + HasRadiation flags across all
   // ranks using sparse `(fid, pack_val)` Allgatherv (only ~5-10% of grids carry nonzero RT
