@@ -3801,9 +3801,43 @@ struct MorayTransportPhaseAccess {
                                                  ? (last_eager_paused + 131072)
                                                  : (last_eager_paused + 2097152);
                 mst.eager_hop_limit = (NumberOfProcessors > 1) ? 8 : 0;
+                mst.paused_parity = 0;
+                mst.paused_regridded = gpu_paused_regridded;
                 mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
                 mst.counters[enzo_rt::kCntFinished] = accum_fin_cnt;
                 mst.counters[enzo_rt::kCntPaused] = gpu_paused_cnt;
+
+                // Single-rank CUDA conditional graph: fold the entire SuperSource
+                // regrid/hist/frontier/hash/compact loop inside the WHILE graph so all
+                // frontier merges execute with zero host sync round-trips!
+#if !defined(BITWISE_IDENTICALITY)
+                if (NumberOfProcessors == 1 && RadiativeTransferSourceClustering && sra &&
+                    ss_count > 0 && d_ss_hist != nullptr && prm.ss_table.ParentID != nullptr &&
+                    prm.ss_table.Valid != nullptr && gbe->supports_conditional_nodes()) {
+                  enzo::rt::InGraphMergeWorkspaceView ig_ws{};
+                  if (enzo::rt::PrepareInGraphSuperSourceMergeWorkspace(accum_pau_cap, ss_count,
+                                                                        ig_ws)) {
+                    gcfg.in_graph_merge = true;
+                    gcfg.paused_unready_view = ig_ws.unready_view;
+                    gcfg.d_ss_hist = d_ss_hist;
+                    gcfg.d_ready_mask = ig_ws.d_ready_mask;
+                    gcfg.d_ss_parent = prm.ss_table.ParentID;
+                    gcfg.d_ss_valid = prm.ss_table.Valid;
+                    gcfg.d_head_ray = ig_ws.d_head_ray;
+                    gcfg.d_touched_slots = ig_ws.d_touched_slots;
+                    gcfg.d_sum_photons = ig_ws.d_sum_photons;
+                    gcfg.d_sum_w_edti = ig_ws.d_sum_w_edti;
+                    gcfg.d_sum_w_col = ig_ws.d_sum_w_col;
+                    gcfg.d_merge_counts = ig_ws.d_counts;
+                    mst.in_graph_merge_enabled = 1;
+                    mst.max_hops = 1024;
+                    mst.unready_cap = ig_ws.unready_cap;
+                    mst.merge_chunk_cap = ig_ws.chunk_cap;
+                    mst.hash_cap = ig_ws.hash_cap;
+                    mst.ss_count = ss_count;
+                  }
+                }
+#endif
 
                 const auto gres = mgraph.run_wavefront_hops(gcfg, mst, /*max_launches=*/16);
                 if (gres.ok) {
@@ -3814,6 +3848,9 @@ struct MorayTransportPhaseAccess {
                   if (mst.parity != 0) {
                     d_cur_q.swap_with(d_nxt_q);
                   }
+                  if (mst.paused_parity != 0) {
+                    enzo::rt::SwapInGraphUnreadyPausedQueue(d_paused_q);
+                  }
                   if (mst.counters[enzo_rt::kCntErr] != 0) {
                     any_err = mst.counters[enzo_rt::kCntErr];
                     break;
@@ -3821,6 +3858,10 @@ struct MorayTransportPhaseAccess {
                   accum_rem_cnt = mst.counters[enzo_rt::kCntRemote];
                   accum_fin_cnt = mst.counters[enzo_rt::kCntFinished];
                   gpu_paused_cnt = mst.counters[enzo_rt::kCntPaused];
+                  gpu_paused_regridded = mst.paused_regridded;
+                  if (gres.merges_executed > 0) {
+                    last_eager_paused = gpu_paused_cnt;
+                  }
                   h_cnt_pinned[enzo_rt::kCntRemote] = accum_rem_cnt;
                   h_cnt_pinned[enzo_rt::kCntFinished] = accum_fin_cnt;
                   h_cnt_pinned[enzo_rt::kCntPaused] = gpu_paused_cnt;

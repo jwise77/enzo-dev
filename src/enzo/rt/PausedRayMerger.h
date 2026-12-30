@@ -132,6 +132,27 @@ bool TryMergeFrontierPausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q,
                                          const enzo_rt::SuperSourceDeviceView &d_ss_view,
                                          std::int32_t *d_ss_hist, int &out_merged);
 
+// Device pointers & capacities exported from PersistentDeviceMergeWorkspace so
+// MorayWavefrontGraph can execute SuperSource frontier merges completely inside
+// the CUDA conditional WHILE graph without host round-trips.
+struct InGraphMergeWorkspaceView {
+  std::int32_t *d_head_ray = nullptr;
+  std::int32_t *d_touched_slots = nullptr;
+  double *d_sum_photons = nullptr;
+  double *d_sum_w_edti = nullptr;
+  double *d_sum_w_col = nullptr;
+  std::int32_t *d_counts = nullptr;
+  std::uint8_t *d_ready_mask = nullptr;
+  PhotonSoAView unready_view{};
+  std::int32_t unready_cap = 0;
+  std::int32_t hash_cap = 0;
+  std::int32_t chunk_cap = 0;
+};
+
+bool PrepareInGraphSuperSourceMergeWorkspace(std::int32_t min_paused_cap, std::int32_t ss_count,
+                                             InGraphMergeWorkspaceView &out);
+void SwapInGraphUnreadyPausedQueue(enzo_rt::DevicePhotonQueue &d_paused_q) noexcept;
+
 void ReleasePausedRayMergerDeviceCache() noexcept;
 
 }  // namespace enzo::rt

@@ -302,6 +302,26 @@ ENZO_GRAPH_GLOBAL void enzo_moray_hop_control_cond(enzo::graph::DeviceMorayState
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), run ? 1u : 0u);
 }
 
+// Tier A CUDA 12.4+ 1-thread unified Moray wavefront + SuperSource frontier merge controller.
+// Drives outer CU_GRAPH_COND_TYPE_WHILE plus mutually exclusive IF(hop) and IF(merge) bodies.
+ENZO_GRAPH_GLOBAL void enzo_moray_super_ctrl_cond(enzo::graph::DeviceMorayState *d_state,
+                                                  const enzo::graph::DeviceMorayBindings *d_bind,
+                                                  unsigned long long while_handle,
+                                                  unsigned long long hop_handle,
+                                                  unsigned long long merge_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const std::int32_t *const d_mc = (d_bind != nullptr) ? d_bind->d_merge_counts : nullptr;
+  const std::int32_t act = enzo::graph::moray_super_control_tick_shared(*d_state, d_mc);
+  const unsigned int do_while = (act != enzo::graph::kMorayActionStop) ? 1u : 0u;
+  const unsigned int do_hop = (act == enzo::graph::kMorayActionHop) ? 1u : 0u;
+  const unsigned int do_merge = (act == enzo::graph::kMorayActionMerge) ? 1u : 0u;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), do_while);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_handle), do_hop);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_handle), do_merge);
+}
+
 // Tier A CUDA 12.4+ 1-thread PPM Stage 3b IF controller hosted in the RDC scheduler
 // blob so `enzo_ppm_blob` compiles whole-program without `-fgpu-rdc`.
 ENZO_GRAPH_GLOBAL void enzo_ppm_gate_fallback_cond(enzo::ppm::PpmStepControl *d_ctrl,

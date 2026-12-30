@@ -80,6 +80,7 @@ struct MorayGraphKey {
   MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
   int cuda_while_blocks = 256;
+  bool in_graph_merge = false;
 
   bool operator==(const MorayGraphKey &o) const noexcept {
     return d_prm == o.d_prm && d_grid_ctx == o.d_grid_ctx &&
@@ -89,7 +90,8 @@ struct MorayGraphKey {
            photon_soa_view_equal(paused_view, o.paused_view) &&
            d_grid_touched == o.d_grid_touched && d_need_grid == o.d_need_grid &&
            d_grid_ray_segments == o.d_grid_ray_segments && mode == o.mode &&
-           burst_hops == o.burst_hops && cuda_while_blocks == o.cuda_while_blocks;
+           burst_hops == o.burst_hops && cuda_while_blocks == o.cuda_while_blocks &&
+           in_graph_merge == o.in_graph_merge;
   }
 };
 
@@ -101,18 +103,33 @@ struct MorayGraphLaunchConfig {
   PhotonSoAView remote_view{};
   PhotonSoAView finished_view{};
   PhotonSoAView paused_view{};
+  PhotonSoAView paused_unready_view{};
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
   MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
   int cuda_while_blocks = 0;  // 0 => auto SM-scaled grid-stride block count
+  bool in_graph_merge = false;
+
+  // Optional in-graph SuperSource frontier merge scratch pointers (when `in_graph_merge == true`).
+  std::int32_t *d_ss_hist = nullptr;
+  std::uint8_t *d_ready_mask = nullptr;
+  const std::int32_t *d_ss_parent = nullptr;
+  const std::uint8_t *d_ss_valid = nullptr;
+  std::int32_t *d_head_ray = nullptr;
+  std::int32_t *d_touched_slots = nullptr;
+  double *d_sum_photons = nullptr;
+  double *d_sum_w_edti = nullptr;
+  double *d_sum_w_col = nullptr;
+  std::int32_t *d_merge_counts = nullptr;
 };
 
 struct MorayGraphRunResult {
   bool ok = false;
   std::uint32_t bailout_mask = kMorayBailoutNone;
   int hops_executed = 0;
+  int merges_executed = 0;
   int graph_launches = 0;
 };
 
@@ -217,6 +234,7 @@ class MorayWavefrontGraph {
   KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
   KernelHandle k_ctrl_cond_{};
+  KernelHandle k_super_ctrl_cond_{};
   KernelHandle k_regrid_paused_{};
   KernelHandle k_hash_accum_paused_{};
   KernelHandle k_compact_merged_{};
@@ -224,6 +242,12 @@ class MorayWavefrontGraph {
   KernelHandle k_ss_hist_{};
   KernelHandle k_ss_hist_pair_{};
   KernelHandle k_frontier_ready_{};
+  KernelHandle k_regrid_paused_ind_{};
+  KernelHandle k_zero_merge_scratch_{};
+  KernelHandle k_ss_hist_ind_{};
+  KernelHandle k_frontier_ready_ind_{};
+  KernelHandle k_hash_accum_paused_ind_{};
+  KernelHandle k_compact_merged_ind_state_{};
   KernelHandle k_copy_slots_{};
   KernelHandle k_rt_zero_vec16_{};
   KernelHandle k_rt_finalize_slim_{};
@@ -247,6 +271,7 @@ struct MorayGraphStats {
   std::uint64_t misses = 0;
   std::uint64_t launches = 0;
   std::uint64_t hops = 0;
+  std::uint64_t in_graph_merges = 0;
   std::uint64_t non_hi_skips = 0;
   std::uint64_t vram_evictions = 0;
   std::uint64_t bail_done = 0;

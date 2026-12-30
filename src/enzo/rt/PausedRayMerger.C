@@ -1311,6 +1311,50 @@ bool TryMergeFrontierPausedPhotonsDevice(
 #endif
 }
 
+bool PrepareInGraphSuperSourceMergeWorkspace(
+    [[maybe_unused]] std::int32_t min_paused_cap, [[maybe_unused]] std::int32_t ss_count,
+    InGraphMergeWorkspaceView &out) {
+  out = InGraphMergeWorkspaceView{};
+#if defined(BITWISE_IDENTICALITY) || !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (ss_count <= 0 || min_paused_cap <= 0 || !enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  const std::int32_t chunk_cap = resolve_gpu_merge_chunk_rays();
+  PersistentDeviceMergeWorkspace &ws = device_merge_ws();
+  const std::int32_t want_rays = std::min<std::int32_t>(
+      chunk_cap, std::max<std::int32_t>(min_paused_cap, ws.hash_cap / 2));
+  const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
+      static_cast<std::size_t>(kMaxGpuHashSlotsCap),
+      next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(want_rays)))));
+  ws.Ensure(hcap, static_cast<std::size_t>(std::max(1, ss_count)));
+  if (ws.host_backed_slab) {
+    return false;
+  }
+  ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(min_paused_cap));
+  ws.unready_tmp_q.rebind_full_capacity();
+  out.d_head_ray = ws.d_head_ray;
+  out.d_touched_slots = ws.d_touched_slots;
+  out.d_sum_photons = ws.d_sum_photons;
+  out.d_sum_w_edti = ws.d_sum_w_edti;
+  out.d_sum_w_col = ws.d_sum_w_col;
+  out.d_counts = ws.d_counts;
+  out.d_ready_mask = ws.d_ready_mask;
+  out.unready_view = ws.unready_tmp_q.d_view;
+  out.unready_cap = static_cast<std::int32_t>(ws.unready_tmp_q.capacity);
+  out.hash_cap = ws.hash_cap;
+  out.chunk_cap = chunk_cap;
+  return true;
+#endif
+}
+
+void SwapInGraphUnreadyPausedQueue(enzo_rt::DevicePhotonQueue &d_paused_q) noexcept {
+  PersistentDeviceMergeWorkspace &ws = device_merge_ws();
+  d_paused_q.swap_with(ws.unready_tmp_q);
+  d_paused_q.rebind_full_capacity();
+}
+
 void ReleasePausedRayMergerDeviceCache() noexcept {
   device_merge_ws().Release();
 }

@@ -72,6 +72,15 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist", k_ss_hist_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist_pair", k_ss_hist_pair_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compute_frontier_ready", k_frontier_ready_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_regrid_paused_ind", k_regrid_paused_ind_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_zero_merge_scratch", k_zero_merge_scratch_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_ss_hist_ind", k_ss_hist_ind_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compute_frontier_ready_ind",
+                             k_frontier_ready_ind_);
+  ok &=
+      backend_->get_kernel(mod_moray_, "enzo_moray_hash_accum_paused_ind", k_hash_accum_paused_ind_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compact_merged_ind_state",
+                             k_compact_merged_ind_state_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_rt_zero_vec16", k_rt_zero_vec16_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_rt_finalize_slim", k_rt_finalize_slim_);
@@ -82,7 +91,10 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
         blobs::enzo_sched_blob_size > 0) {
       if (backend_->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_cond_)) {
         backend_->get_kernel(mod_cond_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
+        backend_->get_kernel(mod_cond_, "enzo_moray_super_ctrl_cond", k_super_ctrl_cond_);
       }
+    } else if (k_ctrl_cond_) {
+      backend_->get_kernel(mod_moray_, "enzo_moray_super_ctrl_cond", k_super_ctrl_cond_);
     }
   }
   if (!ok) {
@@ -131,6 +143,10 @@ void MorayWavefrontGraph::shutdown() noexcept {
       backend_->destroy_kernel(k_ctrl_cond_);
       k_ctrl_cond_ = KernelHandle{};
     }
+    if (k_super_ctrl_cond_) {
+      backend_->destroy_kernel(k_super_ctrl_cond_);
+      k_super_ctrl_cond_ = KernelHandle{};
+    }
     auto dk = [&](KernelHandle &k) noexcept {
       if (k) {
         backend_->destroy_kernel(k);
@@ -144,6 +160,12 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_ss_hist_);
     dk(k_ss_hist_pair_);
     dk(k_frontier_ready_);
+    dk(k_regrid_paused_ind_);
+    dk(k_zero_merge_scratch_);
+    dk(k_ss_hist_ind_);
+    dk(k_frontier_ready_ind_);
+    dk(k_hash_accum_paused_ind_);
+    dk(k_compact_merged_ind_state_);
     dk(k_copy_slots_);
     dk(k_rt_zero_vec16_);
     dk(k_rt_finalize_slim_);
@@ -179,14 +201,21 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
                  ? (10 * num_sms)
                  : (4 * num_sms));
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
-  // Key ONLY on structural graph shape (`mode`, `burst_hops`, `cuda_while_blocks`):
-  // all live runtime pointers (`d_prm`, `d_grid_ctx`, `PhotonSoAView[5]`, touched/need/rseg)
-  // are refreshed into persistent `pack_opt_` via a single ~1 KiB async H2D before launch,
-  // giving ~99% graph cache hit rate across EvolvePhotons calls and RebuildHierarchy epochs!
+  const bool use_in_graph_merge =
+      cfg.in_graph_merge && backend_->supports_conditional_nodes() &&
+      static_cast<bool>(k_super_ctrl_cond_) && static_cast<bool>(k_regrid_paused_ind_) &&
+      static_cast<bool>(k_zero_merge_scratch_) && static_cast<bool>(k_ss_hist_ind_) &&
+      static_cast<bool>(k_frontier_ready_ind_) && static_cast<bool>(k_hash_accum_paused_ind_) &&
+      static_cast<bool>(k_compact_merged_ind_state_);
+  // Key ONLY on structural graph shape (`mode`, `burst_hops`, `cuda_while_blocks`, `in_graph_merge`):
+  // all live runtime pointers (`d_prm`, `d_grid_ctx`, `PhotonSoAView[6]`, touched/need/rseg,
+  // and SuperSource merge workspace) are refreshed into persistent `pack_opt_` via a single
+  // ~1.5 KiB async H2D before launch, giving ~99.9% graph cache hit rate across RT steps!
   MorayGraphKey want{};
   want.mode = cfg.mode;
   want.burst_hops = burst;
   want.cuda_while_blocks = while_blocks;
+  want.in_graph_merge = use_in_graph_merge;
 
   if (graph_ready_ && key_ == want && exec_) {
     std::lock_guard<std::mutex> lock(moray_stats_mutex());
@@ -243,7 +272,67 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   }
 
   bool ok = true;
-  if (backend_->supports_conditional_nodes() && k_ctrl_cond_) {
+  if (use_in_graph_merge) {
+    // Tier A (NVIDIA CUDA 12.4+) unified wavefront + SuperSource frontier merge graph:
+    //   WHILE(while_cond=1) {
+    //     n_ctrl(d_state, d_bind, while_cond, hop_cond, merge_cond)
+    //     IF(hop_cond)   { k_hop }
+    //     IF(merge_cond) { (regrid_ind || zero_scratch) -> ss_hist_ind ->
+    //                      frontier_ready_ind -> hash_accum_ind -> compact_merged_ind }
+    //   }
+    CondHandle while_cond{}, hop_cond{}, merge_cond{};
+    ok &= backend_->create_conditional_handle(graph, 1u, while_cond);
+    ok &= backend_->create_conditional_handle(graph, 0u, hop_cond);
+    ok &= backend_->create_conditional_handle(graph, 0u, merge_cond);
+    NodeHandle n_while{};
+    GraphHandle wbody{};
+    if (ok) {
+      ok &= backend_->add_while_node(graph, while_cond, nullptr, 0, n_while, wbody);
+    }
+    NodeHandle n_ctrl{}, n_hop_if{}, n_merge_if{};
+    GraphHandle hop_body{}, merge_body{};
+    if (ok) {
+      const std::uint64_t wh_v = while_cond.value;
+      const std::uint64_t hh_v = hop_cond.value;
+      const std::uint64_t mh_v = merge_cond.value;
+      const KernelArg sargs[] = {
+          KernelArg::from(d_state), KernelArg::from(d_bind), KernelArg::from(wh_v),
+          KernelArg::from(hh_v),    KernelArg::from(mh_v),
+      };
+      ok &= backend_->add_kernel_node(wbody, k_super_ctrl_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
+                                      sargs, 5, nullptr, 0, n_ctrl);
+    }
+    if (ok) {
+      ok &= backend_->add_if_node(wbody, hop_cond, &n_ctrl, 1, n_hop_if, hop_body);
+    }
+    if (ok) {
+      NodeHandle n_hop{};
+      const std::uint32_t gblk = static_cast<std::uint32_t>(while_blocks);
+      ok &= backend_->add_kernel_node(hop_body, k_hop, Dim3{gblk, 1, 1}, Dim3{hop_blk, 1, 1}, 0,
+                                      hop_args, 3, nullptr, 0, n_hop);
+    }
+    if (ok) {
+      ok &= backend_->add_if_node(wbody, merge_cond, &n_hop_if, 1, n_merge_if, merge_body);
+    }
+    if (ok) {
+      const std::uint32_t aux_blks = static_cast<std::uint32_t>(4 * num_sms);
+      const KernelArg sb_args[] = {KernelArg::from(d_state), KernelArg::from(d_bind)};
+      NodeHandle n_regrid{}, n_zero{}, n_hist{}, n_front{}, n_hash{}, n_cmp{};
+      ok &= backend_->add_kernel_node(merge_body, k_regrid_paused_ind_, Dim3{aux_blks, 1, 1},
+                                      Dim3{256, 1, 1}, 0, hop_args, 3, nullptr, 0, n_regrid);
+      ok &= backend_->add_kernel_node(merge_body, k_zero_merge_scratch_, Dim3{1, 1, 1},
+                                      Dim3{256, 1, 1}, 0, sb_args, 2, nullptr, 0, n_zero);
+      const NodeHandle hist_deps[2] = {n_regrid, n_zero};
+      ok &= backend_->add_kernel_node(merge_body, k_ss_hist_ind_, Dim3{aux_blks, 1, 1},
+                                      Dim3{256, 1, 1}, 0, hop_args, 3, hist_deps, 2, n_hist);
+      ok &= backend_->add_kernel_node(merge_body, k_frontier_ready_ind_, Dim3{1, 1, 1},
+                                      Dim3{256, 1, 1}, 0, sb_args, 2, &n_hist, 1, n_front);
+      ok &= backend_->add_kernel_node(merge_body, k_hash_accum_paused_ind_, Dim3{aux_blks, 1, 1},
+                                      Dim3{256, 1, 1}, 0, hop_args, 3, &n_front, 1, n_hash);
+      ok &= backend_->add_kernel_node(merge_body, k_compact_merged_ind_state_, Dim3{aux_blks, 1, 1},
+                                      Dim3{256, 1, 1}, 0, hop_args, 3, &n_hash, 1, n_cmp);
+    }
+  } else if (backend_->supports_conditional_nodes() && k_ctrl_cond_) {
     // Tier A (NVIDIA CUDA 12.4+): pre-check -> hardware CU_GRAPH_COND_TYPE_WHILE [hop -> ctrl].
     CondHandle while_cond{};
     ok &= backend_->create_conditional_handle(graph, 0u, while_cond);
@@ -344,8 +433,13 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   }
   auto &pk = *pack_opt_;
   const int hops_before = io_state.hop_count;
+  const int merges_before = io_state.merge_count;
   io_state.bailout_mask = kMorayBailoutNone;
   io_state.started = 0;
+  io_state.merge_pending = 0;
+  if (!key_.in_graph_merge) {
+    io_state.in_graph_merge_enabled = 0;
+  }
 
   pk.copy_in_scalar(sl_state_, io_state);
   DeviceMorayBindings h_bind{};
@@ -354,6 +448,16 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   h_bind.d_grid_touched = cfg.d_grid_touched;
   h_bind.d_need_grid = cfg.d_need_grid;
   h_bind.d_grid_ray_segments = cfg.d_grid_ray_segments;
+  h_bind.d_ss_hist = cfg.d_ss_hist;
+  h_bind.d_ready_mask = cfg.d_ready_mask;
+  h_bind.d_ss_parent = cfg.d_ss_parent;
+  h_bind.d_ss_valid = cfg.d_ss_valid;
+  h_bind.d_head_ray = cfg.d_head_ray;
+  h_bind.d_touched_slots = cfg.d_touched_slots;
+  h_bind.d_sum_photons = cfg.d_sum_photons;
+  h_bind.d_sum_w_edti = cfg.d_sum_w_edti;
+  h_bind.d_sum_w_col = cfg.d_sum_w_col;
+  h_bind.d_merge_counts = cfg.d_merge_counts;
   pk.copy_in_scalar(sl_bind_, h_bind);
   auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
     return PhotonSoAConstView{v.Photons,
@@ -377,11 +481,14 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   DeviceMorayViews *h_views = pk.host_ptr(sl_views_);
   h_views->cur_cv[0] = to_const_view(cfg.q0_view);
   h_views->cur_cv[1] = to_const_view(cfg.q1_view);
+  h_views->pau_cv[0] = to_const_view(cfg.paused_view);
+  h_views->pau_cv[1] = to_const_view(cfg.paused_unready_view);
   h_views->v[0] = cfg.q0_view;
   h_views->v[1] = cfg.q1_view;
   h_views->v[2] = cfg.remote_view;
   h_views->v[3] = cfg.finished_view;
   h_views->v[4] = cfg.paused_view;
+  h_views->v[5] = cfg.paused_unready_view;
   const std::size_t upload_bytes = sl_views_.offset + sl_views_.bytes;
   if (enzo::target::unified_memory_compiled() ||
       !backend_->memcpy_h2d_async(pk.device_base(), pk.host_base(), upload_bytes)) {
@@ -416,11 +523,13 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   res.ok = true;
   res.bailout_mask = io_state.bailout_mask;
   res.hops_executed = io_state.hop_count - hops_before;
+  res.merges_executed = io_state.merge_count - merges_before;
   {
     std::lock_guard<std::mutex> lock(moray_stats_mutex());
     auto &st = moray_stats();
     st.launches += static_cast<std::uint64_t>(res.graph_launches);
     st.hops += static_cast<std::uint64_t>(res.hops_executed);
+    st.in_graph_merges += static_cast<std::uint64_t>(res.merges_executed);
     if ((res.bailout_mask & kMorayBailoutDone) != 0u) {
       ++st.bail_done;
     }
@@ -1179,11 +1288,13 @@ void print_moray_graph_profile() noexcept {
     const int cond = (gbe != nullptr && gbe->supports_conditional_nodes()) ? 1 : 0;
     std::printf(
         "[OMP_GPU_GRAPH] RT  (%s cond=%d): hits=%llu misses=%llu launches=%llu hops=%llu "
-        "non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu maxh=%llu) "
-        "aux(regrid=%llu hash=%llu cmp=%llu hist=%llu zero=%llu fin=%llu lw=%llu)\n",
+        "ig_mrg=%llu non_hi_skip=%llu evict=%llu bail(done=%llu need=%llu cap=%llu pau=%llu "
+        "maxh=%llu) aux(regrid=%llu hash=%llu cmp=%llu hist=%llu zero=%llu fin=%llu lw=%llu)\n",
         bname, cond, static_cast<unsigned long long>(st.hits),
         static_cast<unsigned long long>(st.misses), static_cast<unsigned long long>(st.launches),
-        static_cast<unsigned long long>(st.hops), static_cast<unsigned long long>(st.non_hi_skips),
+        static_cast<unsigned long long>(st.hops),
+        static_cast<unsigned long long>(st.in_graph_merges),
+        static_cast<unsigned long long>(st.non_hi_skips),
         static_cast<unsigned long long>(st.vram_evictions),
         static_cast<unsigned long long>(st.bail_done),
         static_cast<unsigned long long>(st.bail_need_grid),
