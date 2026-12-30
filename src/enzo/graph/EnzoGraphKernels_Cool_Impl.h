@@ -249,6 +249,9 @@ ENZO_RC_ALWAYS_INLINE void run_r1_compact(
 // Ultra-lightweight RT_Coupled active-cell compaction pass: scans kphHI > 0 across
 // all 128-cell tiles (2 tiles per 256-thread block) and emits a dense RcActiveCell list
 // so REG:168 Regime-1 cooling executes at 100% warp utilization with zero skipped cells.
+// Computes tile lookup, kphHI pointer, and FastDiv32 multipliers once per 128-cell tile
+// in shared memory (eliminating 4x redundant binary searches, 128x d_items loads, and
+// 2x integer divisions per cell).
 ENZO_COOL_COMPACT_LAUNCH_BOUNDS
 ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
     ENZO_GRAPH_CPTR(enzo::cooling::RateCoolBatchItem) d_items,
@@ -256,7 +259,102 @@ ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
     ENZO_GRAPH_PTR(enzo::cooling::RcActiveCell) d_active_cells,
     ENZO_GRAPH_PTR(std::int32_t) d_active_cnt) {
   const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
-  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()) * 2 + (lid >> 7);
+  const std::int32_t half = lid >> 7;
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X()) * 2 + half;
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  struct CompactTileMeta {
+    const enzo::Real *d_kph;
+    std::int32_t li;
+    std::int32_t base_aidx;
+    std::int32_t n_act;
+    std::int32_t ax;
+    std::int32_t nxy;
+    std::int32_t d0;
+    std::int32_t d01;
+    std::int32_t base_off;
+    std::uint32_t ax_mag;
+    std::uint32_t ax_sh;
+    std::uint32_t nxy_mag;
+    std::uint32_t nxy_sh;
+  };
+  __shared__ CompactTileMeta sh_meta[2];
+  if ((lid & 127) == 0) {
+    CompactTileMeta &m = sh_meta[half];
+    if (tile_id < ntiles) {
+      std::int32_t lo = 0;
+      std::int32_t hi = chunk_n;
+      while (lo + 1 < hi) {
+        const std::int32_t mid = lo + ((hi - lo) >> 1);
+        if (d_toffs[mid] <= tile_id) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      const enzo::cooling::RateCoolBatchItem &it = d_items[lo];
+      const enzo::cooling::RateCoolParams &dp = it.params;
+      int ax = 0, ay = 0, az = 0;
+      const std::size_t n_act = enzo::cooling::rc_active_dims(dp, ax, ay, az);
+      const std::int32_t nxy = ax * ay;
+      auto make_fd_dev = [](std::int32_t d_in, std::uint32_t &mag_out,
+                            std::uint32_t &sh_out) noexcept {
+        const std::uint32_t d = (d_in > 1) ? static_cast<std::uint32_t>(d_in) : 1u;
+        const std::uint32_t sh =
+            (d <= 1u) ? 0u : static_cast<std::uint32_t>(32 - __clz(static_cast<int>(d - 1u)));
+        if ((1u << sh) == d) {
+          mag_out = 0u;
+          sh_out = sh;
+        } else {
+          const std::uint64_t mag = ((1ULL << (32u + sh - 1u)) / d) + 1ULL;
+          mag_out = static_cast<std::uint32_t>(mag);
+          sh_out = sh - 1u;
+        }
+      };
+      m.d_kph = (it.fidx.kphHI >= 0)
+                    ? (it.bslab + static_cast<std::size_t>(it.fidx.kphHI) * it.fstride)
+                    : nullptr;
+      m.li = lo;
+      m.base_aidx = (tile_id - d_toffs[lo]) * 128;
+      m.n_act = static_cast<std::int32_t>(n_act);
+      m.ax = ax;
+      m.nxy = nxy;
+      m.d0 = dp.dims[0];
+      m.d01 = dp.dims[0] * dp.dims[1];
+      m.base_off = dp.start[2] * m.d01 + dp.start[1] * dp.dims[0] + dp.start[0];
+      make_fd_dev(ax, m.ax_mag, m.ax_sh);
+      make_fd_dev(nxy, m.nxy_mag, m.nxy_sh);
+    } else {
+      m.d_kph = nullptr;
+      m.n_act = 0;
+    }
+  }
+  __syncthreads();
+  const CompactTileMeta &m = sh_meta[half];
+  const std::int32_t aidx_i32 = m.base_aidx + (lid & 127);
+  bool hit = false;
+  if (m.d_kph != nullptr && aidx_i32 >= 0 && aidx_i32 < m.n_act) {
+    int ii = 0, jj = 0, kk = 0;
+    const enzo::device::FastDiv32 fd_ax{m.ax_mag, m.ax_sh};
+    const enzo::device::FastDiv32 fd_nxy{m.nxy_mag, m.nxy_sh};
+    enzo::device::unflatten_3d_fast(aidx_i32, m.ax, m.nxy, fd_ax, fd_nxy, ii, jj, kk);
+    const std::size_t cell = static_cast<std::size_t>(m.base_off + kk * m.d01 + jj * m.d0 + ii);
+    hit = (m.d_kph[cell] > enzo::Real(0.0));
+  }
+  const unsigned int mask = __ballot_sync(0xffffffffu, hit ? 1 : 0);
+  if (mask != 0u) {
+    const int lane = lid & 31;
+    const int leader = __ffs(static_cast<int>(mask)) - 1;
+    const int rank = __popc(mask & ((1u << lane) - 1u));
+    std::int32_t base = 0;
+    if (lane == leader) {
+      base = enzo::device::atomic_fetch_add_i32(d_active_cnt, __popc(mask));
+    }
+    base = __shfl_sync(0xffffffffu, base, leader);
+    if (hit) {
+      d_active_cells[base + rank] = enzo::cooling::RcActiveCell{m.li, aidx_i32};
+    }
+  }
+#else
   if (tile_id >= ntiles) {
     return;
   }
@@ -275,22 +373,6 @@ ENZO_GRAPH_GLOBAL void enzo_rc_compact_kph_pos(
         it.bslab[static_cast<std::size_t>(it.fidx.kphHI) * it.fstride + cell];
     hit = (kph > enzo::Real(0.0));
   }
-#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
-  const unsigned int mask = __ballot_sync(0xffffffffu, hit ? 1 : 0);
-  if (mask != 0u) {
-    const int lane = lid & 31;
-    const int leader = __ffs(static_cast<int>(mask)) - 1;
-    const int rank = __popc(mask & ((1u << lane) - 1u));
-    std::int32_t base = 0;
-    if (lane == leader) {
-      base = enzo::device::atomic_fetch_add_i32(d_active_cnt, __popc(mask));
-    }
-    base = __shfl_sync(0xffffffffu, base, leader);
-    if (hit) {
-      d_active_cells[base + rank] = enzo::cooling::RcActiveCell{li, aidx_i32};
-    }
-  }
-#else
   if (hit) {
     const std::int32_t pos = enzo::device::atomic_fetch_add_i32(d_active_cnt, 1);
     d_active_cells[pos] = enzo::cooling::RcActiveCell{li, aidx_i32};

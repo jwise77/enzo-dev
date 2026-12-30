@@ -722,7 +722,7 @@ ENZO_GRAPH_GLOBAL void enzo_lw_octree_walk(
                                             theta_sq);
 }
 
-ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_MORAY_LAUNCH_BOUNDS(256, 5)
 ENZO_GRAPH_GLOBAL void enzo_lw_eval_rel_x4(
     ENZO_GRAPH_CPTR(enzo::rt::lw_dev::LWGridDesc) d_grids,
     ENZO_GRAPH_CPTR(std::int32_t) d_toffs_x4, ENZO_GRAPH_CPTR(std::uint8_t) d_ow,

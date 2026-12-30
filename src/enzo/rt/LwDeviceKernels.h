@@ -368,12 +368,12 @@ ENZO_HD inline void lw_accum_x4_chunk_nowrap(
       if (p0123 >= 1.0e-30f && p0123 <= 1.0e30f) {
         float inv4;
         asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv4) : "f"(p0123));
-        const float inv01 = p23 * inv4;
-        const float inv23 = p01 * inv4;
-        acc0 = fmaf(pr.kdr2, c1 * inv01, acc0);
-        acc1 = fmaf(pr.kdr2, c0 * inv01, acc1);
-        acc2 = fmaf(pr.kdr2, c3 * inv23, acc2);
-        acc3 = fmaf(pr.kdr2, c2 * inv23, acc3);
+        const float k01 = pr.kdr2 * (p23 * inv4);
+        const float k23 = pr.kdr2 * (p01 * inv4);
+        acc0 = fmaf(k01, c1, acc0);
+        acc1 = fmaf(k01, c0, acc1);
+        acc2 = fmaf(k23, c3, acc2);
+        acc3 = fmaf(k23, c2, acc3);
       } else {
         float i0, i1, i2, i3;
         lw_rcp_quad_fp32(c0, c1, c2, c3, i0, i1, i2, i3);
