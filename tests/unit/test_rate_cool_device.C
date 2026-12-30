@@ -2180,9 +2180,17 @@ void test_case17_stiff_h2_dissociation_and_parity() {
   const int saved_rt_honly = RadiativeTransferHydrogenOnly;
   const int saved_rad_cool = RadiativeCooling;
   const int saved_coupled = RadiativeTransferCoupledRateSolver;
+  const Real saved_k31 = RateData.k31;
+#ifdef TRANSFER
   RadiativeTransfer = TRUE;
   RadiativeTransferHydrogenOnly = FALSE;
   RadiativeTransferCoupledRateSolver = TRUE;
+#else
+  RadiativeTransfer = FALSE;
+  RadiativeTransferHydrogenOnly = FALSE;
+  RadiativeTransferCoupledRateSolver = FALSE;
+  RateData.k31 = Real(1.0e6);
+#endif
 
   auto build_stiff_h2_grid = [](Real dt_val, bool row_uniform) -> CoolGridBundle {
     CoolGridBundle b;
@@ -2362,6 +2370,7 @@ void test_case17_stiff_h2_dissociation_and_parity() {
   RadiativeTransferHydrogenOnly = saved_rt_honly;
   RadiativeCooling = saved_rad_cool;
   RadiativeTransferCoupledRateSolver = saved_coupled;
+  RateData.k31 = saved_k31;
 }
 
 }  // namespace
