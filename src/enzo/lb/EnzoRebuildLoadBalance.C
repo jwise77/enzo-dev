@@ -158,9 +158,17 @@ double EstimateLiveGridMeshBytes(grid *g) noexcept {
 void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coarse_level,
                                  const enzo::topo::TopologyInfo &topo,
                                  std::vector<double> &out_rank_mem,
-                                 std::vector<double> &out_node_mem) {
+                                 std::vector<double> &out_node_mem,
+                                 CoarseMemoryCache *mem_cache = nullptr) {
   const int P = std::max<int>(1, topo.num_ranks);
   const int N_nodes = std::max<int>(1, topo.num_nodes);
+  if (mem_cache != nullptr && mem_cache->last_parent_level == max_coarse_level &&
+      static_cast<int>(mem_cache->rank_mem.size()) == P &&
+      static_cast<int>(mem_cache->node_mem.size()) == N_nodes) {
+    out_rank_mem = mem_cache->rank_mem;
+    out_node_mem = mem_cache->node_mem;
+    return;
+  }
   out_rank_mem.assign(static_cast<std::size_t>(P), 0.0);
   out_node_mem.assign(static_cast<std::size_t>(N_nodes), 0.0);
   if (max_coarse_level < 0 || LevelArray == nullptr) {
@@ -168,20 +176,34 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
   }
 
   // Sum live mesh and particle memory across locally owned grids on coarse levels 0..max_coarse_level.
-  // Computed directly each call (zero function-static cache) so particle migration, star formation,
-  // and on-demand field allocations are always reflected accurately.
+  // When a per-RebuildHierarchy CoarseMemoryCache is provided, levels strictly below
+  // `mem_cache->base_level` are immutable during this RebuildHierarchy call and summed once.
   const double part_bytes = static_cast<double>(PerParticleStoreBytes());
-  double my_mem = 0.0;
-  for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
-      grid *g = tmp->GridData;
-      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
-        continue;
+  auto sum_level_range = [&](int l_beg, int l_end) -> double {
+    double acc = 0.0;
+    for (int l = l_beg; l <= l_end && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+        grid *g = tmp->GridData;
+        if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        acc += EstimateLiveGridMeshBytes(g);
+        const int np = std::max<int>(0, g->ReturnNumberOfParticles());
+        acc += static_cast<double>(np) * part_bytes;
       }
-      my_mem += EstimateLiveGridMeshBytes(g);
-      const int np = std::max<int>(0, g->ReturnNumberOfParticles());
-      my_mem += static_cast<double>(np) * part_bytes;
     }
+    return acc;
+  };
+  double my_mem = 0.0;
+  if (mem_cache != nullptr && mem_cache->base_level > 0 &&
+      max_coarse_level >= mem_cache->base_level) {
+    if (!mem_cache->base_valid) {
+      mem_cache->base_my_mem = sum_level_range(0, mem_cache->base_level - 1);
+      mem_cache->base_valid = true;
+    }
+    my_mem = mem_cache->base_my_mem + sum_level_range(mem_cache->base_level, max_coarse_level);
+  } else {
+    my_mem = sum_level_range(0, max_coarse_level);
   }
   // Symmetrically exchange rank byte totals and sum them into node-level totals.
 #ifdef USE_MPI
@@ -199,6 +221,11 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
     if (nid >= 0 && nid < N_nodes) {
       out_node_mem[static_cast<std::size_t>(nid)] += out_rank_mem[static_cast<std::size_t>(p)];
     }
+  }
+  if (mem_cache != nullptr) {
+    mem_cache->last_parent_level = max_coarse_level;
+    mem_cache->rank_mem = out_rank_mem;
+    mem_cache->node_mem = out_node_mem;
   }
 }
 
@@ -898,7 +925,8 @@ inline std::int64_t gpu_consolidate_cell_threshold() noexcept {
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
-                                 enzo::particles::SubgridClassifyState &classify_state) {
+                                 enzo::particles::SubgridClassifyState &classify_state,
+                                 CoarseMemoryCache *mem_cache) {
   const int fine_level = parent_level + 1;
   if (NumberOfProcessors <= 1 || LevelArray == nullptr || LevelArray[fine_level] == nullptr) {
     return 0;
@@ -927,7 +955,8 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 
   std::vector<double> base_rank_mem;
   std::vector<double> base_node_mem;
-  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
+  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem,
+                              mem_cache);
   const double sum_base_mem = std::accumulate(base_rank_mem.begin(), base_rank_mem.end(), 0.0);
 
   int total_splits = 0;
@@ -1564,7 +1593,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                   int parent_level, ChainingMeshStructure &chaining_mesh,
                                   const enzo::particles::SubgridClassifyState &classify_state,
                                   bool apply_pre_placement, std::vector<int> &out_proc,
-                                  bool &out_any_grid_moved) {
+                                  bool &out_any_grid_moved, CoarseMemoryCache *mem_cache) {
   const int fine_level = parent_level + 1;
   out_any_grid_moved = false;
   out_proc.resize(static_cast<std::size_t>(std::max<int>(0, num_subgrids)));
@@ -1780,7 +1809,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
 
   std::vector<double> base_rank_mem;
   std::vector<double> base_node_mem;
-  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
+  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem,
+                              mem_cache);
 
   // Step 2: Build local SubgridDynamicReducePOD array combining leaf/deep-transit CIC counts from
   // ClassifySubgridParticles, live star/AP counts, and OldFineLevel overlap/stiffness moments.

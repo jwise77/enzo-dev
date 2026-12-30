@@ -68,7 +68,20 @@ enum class GpuCommMode : int {
   kIpc = 0,
   kMpiCuda = 1,
   kHost = 2,
+  kHybrid = 3,
 };
+
+inline bool mpi_runtime_cuda_aware() noexcept {
+#if defined(__linux__) && defined(USE_MPI)
+  using FnQueryCuda = int (*)();
+  void *sym = dlsym(RTLD_DEFAULT, "MPIX_Query_cuda_support");
+  if (sym != nullptr) {
+    auto fn = reinterpret_cast<FnQueryCuda>(sym);
+    return fn() != 0;
+  }
+#endif
+  return false;
+}
 
 inline GpuCommMode gpu_comm_mode() noexcept {
   static const GpuCommMode mode = []() noexcept -> GpuCommMode {
@@ -76,6 +89,9 @@ inline GpuCommMode gpu_comm_mode() noexcept {
     if (env != nullptr && env[0] != '\0') {
       if (std::strcmp(env, "mpi_cuda") == 0 || std::strcmp(env, "cuda_mpi") == 0) {
         return GpuCommMode::kMpiCuda;
+      }
+      if (std::strcmp(env, "hybrid") == 0) {
+        return GpuCommMode::kHybrid;
       }
       if (std::strcmp(env, "host") == 0 || std::strcmp(env, "staged") == 0) {
         return GpuCommMode::kHost;
@@ -87,7 +103,7 @@ inline GpuCommMode gpu_comm_mode() noexcept {
     if (!env_flag_enabled("ENZO_GPU_IPC_P2P", true)) {
       return GpuCommMode::kHost;
     }
-    return GpuCommMode::kIpc;
+    return mpi_runtime_cuda_aware() ? GpuCommMode::kHybrid : GpuCommMode::kIpc;
   }();
   return mode;
 }
@@ -669,7 +685,7 @@ class NodeGpuIpcP2P {
 #if defined(ENZO_GPU_GRAPHS)
     enzo::graph::sync_active_backend_if_dirty();
 #endif
-    if (mpi_cuda_active_) {
+    if (mpi_cuda_active_ || gpu_comm_mode() == GpuCommMode::kHybrid) {
       std::vector<MPI_Request> reqs;
       reqs.reserve(send_spans.size() + recv_spans.size());
       std::uint64_t total_rb = 0;

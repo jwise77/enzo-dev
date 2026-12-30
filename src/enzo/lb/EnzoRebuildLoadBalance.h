@@ -67,13 +67,27 @@ SubgridDynamicReducePOD ReduceSubgridDynamicPair(const SubgridDynamicReducePOD &
 void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
                                   SubgridDynamicReducePOD *out_buf, int count, bool all_ranks);
 
+// Per-RebuildHierarchy coarse memory cache avoiding repeated O(N_coarse_grids)
+// linked-list traversals and duplicate MPI_Allgathers across BisectOversizedProxySubgrids
+// and SolveTopologyLoadBalanceLevel on levels 0..base_level-1 (which never mutate during
+// a fine-level rebuild).
+struct CoarseMemoryCache {
+  int base_level = -1;
+  bool base_valid = false;
+  double base_my_mem = 0.0;
+  int last_parent_level = -1;
+  std::vector<double> rank_mem;
+  std::vector<double> node_mem;
+};
+
 // Work- & VRAM-driven proxy bisection of oversized empty subgrid shells on LevelArray[fine_level]
 // before field allocation or prolongation. Re-runs ClassifySubgridParticles if any empty
 // proxy shell is bisected, returning the number of proxy bisections performed.
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
-                                 enzo::particles::SubgridClassifyState &classify_state);
+                                 enzo::particles::SubgridClassifyState &classify_state,
+                                 CoarseMemoryCache *mem_cache = nullptr);
 
 // Computes LoadBalancing = 5 processor assignment & inherited stiffness (eta, P) for
 // SubgridHierarchyPointer[0..num_subgrids-1] on `fine_level = parent_level + 1` using the
@@ -87,7 +101,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                   int parent_level, ChainingMeshStructure &chaining_mesh,
                                   const enzo::particles::SubgridClassifyState &classify_state,
                                   bool apply_pre_placement, std::vector<int> &out_proc,
-                                  bool &out_any_grid_moved);
+                                  bool &out_any_grid_moved,
+                                  CoarseMemoryCache *mem_cache = nullptr);
 
 // Post-copy fallback migration (used when LoadBalancingPrePlaceRebuild == 0, MHD-CT, or
 // RandomForcing) transferring populated grids to `target_procs[0..num_subgrids-1]`.

@@ -714,6 +714,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     // Reuse SubgridClassifyState across levels so host vector capacities stay warm.
     enzo::particles::SubgridClassifyState subgrid_classify_state;
 
+    enzo::lb::CoarseMemoryCache lb5_mem_cache;
+    lb5_mem_cache.base_level = level;
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       /* If there are no grids on this level, exit. */
 
@@ -878,7 +880,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         {
           enzo_omp::ScopedProfile prof_rh_bis(enzo_omp::PROF_RH_LB, i + 1);
           enzo::lb::BisectOversizedProxySubgrids(LevelArray, MetaData, i, static_flush_min,
-                                                 need_subgrid_rebin, subgrid_classify_state);
+                                                 need_subgrid_rebin, subgrid_classify_state,
+                                                 &lb5_mem_cache);
         }
         tt1 = ReturnWallTime();
         RHperf[13] += tt1 - tt0;
@@ -939,7 +942,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           if (enzo::lb::SolveTopologyLoadBalanceLevel(
                   LevelArray, TempLevelArray[i + 1], MetaData, SubgridHierarchyPointer, subgrids, i,
                   ChainingMesh, subgrid_classify_state, lb5_pre_place, lb5_target_procs,
-                  lb5_any_moved) == FAIL) {
+                  lb5_any_moved, &lb5_mem_cache) == FAIL) {
             FastSiblingLocatorFinalize(&ChainingMesh);
             clear_lb5_pre_rebuild();
             return FAIL;
@@ -1441,6 +1444,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       }
     }
 
+    enzo::lb::CoarseMemoryCache lb5_mem_cache;
+    lb5_mem_cache.base_level = level;
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       if (LevelArray[i] == NULL)
         break;

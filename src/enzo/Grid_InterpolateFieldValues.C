@@ -1024,6 +1024,18 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     }
   }
 
+  // Fast path: when all subgrids are parent-colocated on device with zero cross-rank
+  // bricks or fallback grids, delegate directly to `InterpolateFieldValuesBatch`
+  // (deduplicated IfvFieldMeta + strict-residency fast path).
+  if (on_dev && send_by_peer.empty() && recv_by_peer.empty() && fallback_sgs.empty()) {
+    if (local_batch_sgs.empty()) {
+      return SUCCESS;
+    }
+    return grid::InterpolateFieldValuesBatch(Subgrids, local_batch_sgs.data(),
+                                             static_cast<int>(local_batch_sgs.size()),
+                                             OldFineLevel, MetaData);
+  }
+
   // Step 2: Pack outgoing coarse sub-bricks directly on GPU (zero full-parent D2H) or
   // OpenMP host, and launch non-blocking MPI_Irecv / MPI_Isend spans.
   std::size_t total_send_elems = 0;
@@ -1235,7 +1247,9 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
       compute_ifv_subgrid_geometry(child, parent, Ref, Off, PStart, PTempDim, GSize);
 
       if (on_dev) {
-        parent->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        if (!parent->IsBaryonsStrictlyDeviceResident()) {
+          parent->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        }
         if (child->BaryonSlab_ == NULL) {
           child->AllocateBaryonSlab(nbf, GSize, false);
         }
