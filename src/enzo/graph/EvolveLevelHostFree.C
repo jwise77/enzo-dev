@@ -245,6 +245,7 @@ struct HfLeafKernelTable {
   KernelHandle part_adv_hf{};
   KernelHandle star_filter_hf{};
   KernelHandle comoving_h2_hf{};
+  KernelHandle comoving_h2_hf_step{};
   KernelHandle flux_add_hf{};
   KernelHandle zero_bf_hf{};
   KernelHandle ufg_bf_pass_hf{};
@@ -318,6 +319,7 @@ struct HfLeafKernelTable {
     dk(part_adv_hf);
     dk(star_filter_hf);
     dk(comoving_h2_hf);
+    dk(comoving_h2_hf_step);
     dk(flux_add_hf);
     dk(zero_bf_hf);
     dk(ufg_bf_pass_hf);
@@ -413,6 +415,7 @@ struct HfLeafKernelTable {
     ok &= be->get_kernel(mod_sbc, "enzo_part_adv_hf", part_adv_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_star_filter_hf", star_filter_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_comoving_h2_hf", comoving_h2_hf);
+    ok &= be->get_kernel(mod_sbc, "enzo_comoving_h2_hf_step", comoving_h2_hf_step);
     ok &= be->get_kernel(mod_sbc, "enzo_flux_add_hf", flux_add_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_zero_bf_hf", zero_bf_hf);
     ok &= be->get_kernel(mod_sbc, "enzo_ufg_bf_pass_hf", ufg_bf_pass_hf);
@@ -3324,6 +3327,9 @@ SharedHfGraph *ensure_shared_hf_graph(GpuGraphBackend *be, const HfLeafKernelTab
     const KernelArg asg[] = {KernelArg::from(sg->d_live), KernelArg::from(wh_v),
                              KernelArg::from(th_v)};
     ok &= add_node(sbody, kt.star_gate, 1u, 1u, asg, 3u, s_tail);
+    if (ok && key.use_comov) {
+      ok &= add_node(sbody, kt.comoving_h2_hf_step, kGrid256, 256u, abind, 1u, s_tail);
+    }
   }
 
   // Sibling IF(tail_handle): Comoving -> SBC_Parent -> RestoreDE -> SBC_Sib -> FluxAdd -> AdvanceClock.
@@ -4229,17 +4235,21 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
   // CFL + PDF + MG + Grav/SAB + PPM + PartAdv + Cool + StarFilter already finished on GPU
   // inside SharedHfGraph; finish any candidate StarParticleHandler + Comov + StarFinalize + SBC.
   if ((out.bailout_mask & kBailoutStarEvent) != 0u) {
-    std::vector<std::uint8_t> h_sflags(static_cast<std::size_t>(std::max(1, ep.n_star_grids)), 1u);
-    if (ep.d_star_flags != nullptr && ep.n_star_grids > 0) {
-      enzo::device_pool::memcpy_d2h(h_sflags.data(), ep.d_star_flags,
-                                    static_cast<std::size_t>(ep.n_star_grids), 0,
-                                    enzo::target::FieldGroupIndex::kCount);
-    }
     bool any_star_cand = false;
-    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
-      if (g1 >= static_cast<int>(h_sflags.size()) || h_sflags[static_cast<std::size_t>(g1)] != 0u) {
-        any_star_cand = true;
-        break;
+    std::vector<std::uint8_t> h_sflags;
+    if (out.comov_done_in_step == 0) {
+      h_sflags.assign(static_cast<std::size_t>(std::max(1, ep.n_star_grids)), 1u);
+      if (ep.d_star_flags != nullptr && ep.n_star_grids > 0) {
+        enzo::device_pool::memcpy_d2h(h_sflags.data(), ep.d_star_flags,
+                                      static_cast<std::size_t>(ep.n_star_grids), 0,
+                                      enzo::target::FieldGroupIndex::kCount);
+      }
+      for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+        if (g1 >= static_cast<int>(h_sflags.size()) ||
+            h_sflags[static_cast<std::size_t>(g1)] != 0u) {
+          any_star_cand = true;
+          break;
+        }
       }
     }
     if (!need_host_star_tail || any_star_cand) {
@@ -4288,7 +4298,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
         }
       }
     }
-    if (ComovingCoordinates && EOSType == 0) {
+    if (ComovingCoordinates && EOSType == 0 && out.comov_done_in_step == 0) {
       enzo::level::LevelPipeline::ApplyLevelComovingExpansion(Grids, NumberOfGrids);
     }
     StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, prev_star_cnt.data(),

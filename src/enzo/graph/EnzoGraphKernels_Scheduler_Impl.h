@@ -864,6 +864,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_star_gate(enzo::graph::HfLeafLiveState *st,
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }
+  st->comov_done_in_step = 0;
   const bool num_err =
       (st->d_ppm_ctrl != nullptr && st->d_ppm_ctrl->err_flag != 0) ||
       (st->d_mg_ctrl != nullptr && st->d_mg_ctrl->unconverged != 0) ||
@@ -884,6 +885,9 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_star_gate(enzo::graph::HfLeafLiveState *st,
     }
   }
   if (star_hit || st->force_star_tail != 0) {
+    if (!star_hit && st->force_star_tail != 0) {
+      st->comov_done_in_step = 1;
+    }
     st->bailout_mask |= enzo::graph::kBailoutStarEvent;
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);

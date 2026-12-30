@@ -144,6 +144,7 @@ struct HfLeafLiveState {
   Real *d_sbc_ov_coefs = nullptr;
   std::int32_t *d_sbc_err = nullptr;
   std::int32_t *d_sab_err = nullptr;
+  std::int32_t comov_done_in_step = 0;
 };
 
 // Fixed-address device binding struct for topology-independent `SharedHfGraph` replay

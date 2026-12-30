@@ -1778,6 +1778,28 @@ ENZO_GRAPH_GLOBAL void enzo_comoving_h2_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBi
 }
 
 __launch_bounds__(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_comoving_h2_hf_step(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b) {
+  if (b->d_live == nullptr || b->d_live->comov_done_in_step == 0 || b->comov_tiles <= 0 ||
+      b->comov_descs == nullptr) {
+    return;
+  }
+  const std::int32_t lid = static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  const std::int32_t gdim = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X());
+  for (std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+       tile_id < b->comov_tiles; tile_id += gdim) {
+    const std::int32_t seg =
+        enzo::sbc::graph_detail::find_sub_idx(b->comov_toffs, b->n_comov_descs, tile_id);
+    const std::int32_t local = (tile_id - b->comov_toffs[seg]) * 256 + lid;
+    const enzo::pdf::ComovingGridDesc &gd = b->comov_descs[seg];
+    if (local < gd.ncells) {
+      enzo::pdf::apply_comoving_ideal_de_cell<true>(gd, static_cast<std::size_t>(local),
+                                                    b->comov_gamma, b->comov_tiny, b->comov_msup,
+                                                    b->comov_temp_units, b->comov_gterm);
+    }
+  }
+}
+
+__launch_bounds__(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_flux_add_hf(ENZO_GRAPH_CPTR(enzo::graph::HfStepBind) b,
                                         std::int32_t is_ufg_phase) {
   if (b->flux_add_tiles <= 0 || b->flux_add_descs == nullptr ||

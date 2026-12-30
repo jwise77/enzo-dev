@@ -1617,12 +1617,11 @@ int MultigridSolverPersistentDevice(
     }
   }
   // Precompute Q15 (2^15 = 32768) slice boundaries splitting heavy norm reductions.
-  // Scale norm teams per heavy patch to SM count (up to 128/patch for <=4 giant grids;
-  // team_frac[129] holds <=128) so 1-3 giant L1 patches saturate all 132 H200 SMs.
-  const int norm_tpp = (num_heavy <= 4)
+  // Scale norm teams per heavy patch to SM count (up to 128/patch for <=24 heavy grids;
+  // team_frac[129] holds <=128) so even 1 remaining active L1 patch saturates all 132 H200 SMs.
+  const int norm_tpp = (num_heavy <= 24)
                            ? std::min(128, std::max(kNormTeams, nt))
-                           : ((num_heavy <= 32) ? std::min(64, std::max(kNormTeams, nt / 2))
-                                                : ((num_heavy <= 64) ? 16 : 8));
+                           : ((num_heavy <= 64) ? 16 : 8);
   h_ctrl.num_light = num_light;
   h_ctrl.num_light_shell = num_light_shell;
   h_ctrl.num_heavy = num_heavy;
