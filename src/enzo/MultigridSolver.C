@@ -2447,12 +2447,8 @@ int MultigridSolverPersistentDevice(
       /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
       if (!skip_final_shell_copy || outer_it + 1 < outer_launches) {
         if (between_iters_cb != nullptr) {
-  }  // end if (!ran_native_hybrid_heavy)
-
 #if !defined(__INTEL_LLVM_COMPILER)
-  if (!ran_native_hybrid_heavy) {
 #pragma omp taskwait
-  }
 #endif
           if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
             enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
@@ -2463,12 +2459,8 @@ int MultigridSolverPersistentDevice(
           int any_heavy_ch = 1;
           if (num_heavy > 0) {
           /* Join both Light and Heavy streams before updating shared boundary shells. */
-  }  // end if (!ran_native_hybrid_heavy)
-
 #if !defined(__INTEL_LLVM_COMPILER)
-  if (!ran_native_hybrid_heavy) {
 #pragma omp taskwait
-  }
 #endif
             launch_copy_pot_shell(outer_it, true, any_shell_ch, any_heavy_ch);
             if (track_shell_active) {
