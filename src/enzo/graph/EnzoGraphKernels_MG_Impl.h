@@ -666,17 +666,21 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_pot_shell_track(
   }
   enzo::grav::mg_team_sync();
   if (tid == 0 && track_active != 0) {
-    int mask = 0;
-    if (sh_ch != 0) {
-      d_ctrl->any_shell_changed[0] = 1;
-      mask |= 1;
+    // Deduplicate PCIe zero-copy atomics via L2 device-memory token (`track_active` = outer_it+1):
+    // at most 2 blocks per Schwarz iteration touch `d_shell_flags_zc` instead of O(100K) blocks.
+    int zc_mask = 0;
+    if (sh_ch != 0 && d_ctrl->any_shell_changed[0] != track_active) {
+      if (atomicExch(&d_ctrl->any_shell_changed[0], track_active) != track_active) {
+        zc_mask |= 1;
+      }
     }
-    if (sh_hch != 0) {
-      d_ctrl->any_shell_changed[1] = 1;
-      mask |= 2;
+    if (sh_hch != 0 && d_ctrl->any_shell_changed[1] != track_active) {
+      if (atomicExch(&d_ctrl->any_shell_changed[1], track_active) != track_active) {
+        zc_mask |= 2;
+      }
     }
-    if (mask != 0 && d_shell_flags_zc != nullptr) {
-      atomicOr(d_shell_flags_zc, mask);
+    if (zc_mask != 0 && d_shell_flags_zc != nullptr) {
+      atomicOr(d_shell_flags_zc, zc_mask);
     }
   }
 }

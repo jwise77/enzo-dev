@@ -502,7 +502,7 @@ int SolveForPotentialIterativeBatchImpl(grid *Grids[], int NumberOfGrids, int le
         use_persistent ? 0 : enzo::target::align_up_bytes(slot_raw_bytes);
     const std::size_t total_slab_bytes = rhs_data_bytes + slot_bytes;
     const std::size_t rhs_cache_budget =
-        enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(512) * 1024u * 1024u);
+        enzo::device_pool::vram_cache_budget_bytes(0.04, std::size_t(1024) * 1024u * 1024u);
     const bool use_cached_rhs_slab =
         (use_persistent && level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && rhs_cache_budget > 0u &&
          total_slab_bytes <= rhs_cache_budget);

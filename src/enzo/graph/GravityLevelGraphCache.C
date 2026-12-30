@@ -2077,7 +2077,8 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
       st.heavy_shell_flag.clear();
       const std::int32_t nst = static_cast<std::int32_t>(desc.num_shell_tiles);
       const std::int32_t do_avg = (outer_it > 0) ? 1 : 0;
-      const std::int32_t track_i = desc.track_shell_active ? 1 : 0;
+      const std::int32_t track_i =
+          desc.track_shell_active ? static_cast<std::int32_t>(outer_it + 1) : 0;
       const std::int32_t hth = static_cast<std::int32_t>(desc.heavy_thresh);
       const std::int32_t rst_h = (!desc.track_shell_active && desc.num_heavy > 0) ? nh32 : 0;
       const KernelArg ash[] = {
