@@ -1003,11 +1003,17 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 
     // Count local active stars/APs only for dirty (uncached) subgrids.
     const int n_dirty = static_cast<int>(dirty_sgs.size());
+    std::vector<std::int64_t> pass0_loc_stars;
+    std::vector<std::int64_t> pass0_loc_aps;
     if (n_dirty > 0) {
       std::vector<std::int64_t> loc_stars, loc_aps;
       if (n_dirty == n_sub) {
         CountLocalActiveRecordsInBoxes(rank_ndim_bisect, bis_le, bis_re, n_sub, fine_level, nullptr,
                                        nullptr, loc_stars, loc_aps);
+        if (pass == 0) {
+          pass0_loc_stars = loc_stars;
+          pass0_loc_aps = loc_aps;
+        }
       } else {
         std::vector<FLOAT> dirty_le(static_cast<std::size_t>(n_dirty) * MAX_DIMENSION,
                                     static_cast<FLOAT>(0));
@@ -1210,6 +1216,14 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     }
 
     if (to_split.empty()) {
+      if (pass == 0 && mem_cache != nullptr &&
+          static_cast<int>(pass0_loc_stars.size()) == n_sub &&
+          static_cast<int>(pass0_loc_aps.size()) == n_sub) {
+        mem_cache->cached_active_fine_level = fine_level;
+        mem_cache->cached_active_num_subgrids = n_sub;
+        mem_cache->cached_local_stars = std::move(pass0_loc_stars);
+        mem_cache->cached_local_aps = std::move(pass0_loc_aps);
+      }
       break;
     }
 
@@ -1259,9 +1273,22 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const auto h_view = store.host_view();
       const int sub_loc_base = classify_state.level_grid_begin[fine_level];
       const int n_suf = classify_state.suffix_count;
+      std::vector<int> dst_fallback;
+      const int *dst_idx_ptr = nullptr;
+      if (static_cast<int>(classify_state.dst_loc_idx.size()) >= n_suf) {
+        dst_idx_ptr = classify_state.dst_loc_idx.data();
+      } else if (classify_state.d_dst_owned != nullptr) {
+        dst_fallback.resize(static_cast<std::size_t>(n_suf));
+        enzo::device_pool::memcpy_d2h(dst_fallback.data(), classify_state.d_dst_owned,
+                                      static_cast<std::size_t>(n_suf) * sizeof(int),
+                                      classify_state.min_level,
+                                      enzo::target::FieldGroupIndex::kParticles);
+        dst_idx_ptr = dst_fallback.data();
+      }
       const int n_hbins = static_cast<int>(hist_bins.size());
       const int max_t = enzo_omp::max_threads();
-      if (max_t > 1 && n_suf >= 16384 && n_hbins > 0 && n_hbins <= 65536) {
+      if (dst_idx_ptr != nullptr && max_t > 1 && n_suf >= 16384 && n_hbins > 0 &&
+          n_hbins <= 65536) {
         enzo::ScratchScope hist_scratch;
         double *thr_hists = hist_scratch.alloc_zeroed<double>(static_cast<std::size_t>(max_t) *
                                                               static_cast<std::size_t>(n_hbins));
@@ -1280,7 +1307,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 #endif
           // Map each suffix particle inside a pending split box into its thread-local bin.
           for (int rel = 0; rel < n_suf; ++rel) {
-            const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
+            const int sg = dst_idx_ptr[rel] - sub_loc_base;
             if (sg < 0 || sg >= n_sub) {
               continue;
             }
@@ -1315,9 +1342,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
             hist_bins[static_cast<std::size_t>(b)] += my_hist[b];
           }
         }
-      } else {
+      } else if (dst_idx_ptr != nullptr) {
         for (int rel = 0; rel < n_suf; ++rel) {
-          const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
+          const int sg = dst_idx_ptr[rel] - sub_loc_base;
           if (sg < 0 || sg >= n_sub) {
             continue;
           }
@@ -1835,10 +1862,21 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     }
   }
 
-  // Tally local active star/AP records via `chaining_mesh` and seed per-subgrid particle counts.
+  // Tally local active star/AP records via `chaining_mesh` (or reuse exact counts already
+  // collected on the identical proxy subgrids in `BisectOversizedProxySubgrids`).
   std::vector<std::int64_t> local_leaf_stars, local_leaf_aps;
-  CountLocalActiveRecordsInBoxes(rank_ndim, sg_le, sg_re, num_subgrids, fine_level, &chaining_mesh,
-                                 &ptr_to_sg, local_leaf_stars, local_leaf_aps);
+  if (mem_cache != nullptr && mem_cache->cached_active_fine_level == fine_level &&
+      mem_cache->cached_active_num_subgrids == num_subgrids &&
+      static_cast<int>(mem_cache->cached_local_stars.size()) == num_subgrids &&
+      static_cast<int>(mem_cache->cached_local_aps.size()) == num_subgrids) {
+    local_leaf_stars = std::move(mem_cache->cached_local_stars);
+    local_leaf_aps = std::move(mem_cache->cached_local_aps);
+    mem_cache->cached_active_fine_level = -1;
+    mem_cache->cached_active_num_subgrids = 0;
+  } else {
+    CountLocalActiveRecordsInBoxes(rank_ndim, sg_le, sg_re, num_subgrids, fine_level,
+                                   &chaining_mesh, &ptr_to_sg, local_leaf_stars, local_leaf_aps);
+  }
 
   std::vector<SubgridDynamicReducePOD> local_dyn(static_cast<std::size_t>(num_subgrids));
   const bool has_leaf_counts =

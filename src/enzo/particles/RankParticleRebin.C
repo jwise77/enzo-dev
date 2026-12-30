@@ -2130,8 +2130,13 @@ class RankParticleRebinAccess {
         !enzo::target::unified_memory_compiled()) {
       auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
       const int peer = 1 - MyProcessorNumber;
+      static const bool kEnableGpuDirectWire = []() {
+        const char *e = std::getenv("ENZO_REBIN_GPU_DIRECT_WIRE");
+        return (e == nullptr || e[0] == '\0' || e[0] != '0');
+      }();
       const bool loc_gpu_direct =
-          (ctx.use_gpu_index_pipeline && gipc.ensure_initialized() && gipc.is_intra_node_peer(peer));
+          (kEnableGpuDirectWire && ctx.use_gpu_index_pipeline && gipc.ensure_initialized() &&
+           gipc.is_intra_node_peer(peer));
       int loc_n_rem = 0;
       std::vector<int> h_rem_offs;
       if (loc_gpu_direct && ctx.remote_send_cnt > 0) {

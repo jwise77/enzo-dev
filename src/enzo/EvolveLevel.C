@@ -856,7 +856,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
              phys_batch.batched_update_particles && defer_comoving_to_level && !ShockMethod &&
              !IsotropicConduction && !AnisotropicConduction && !CRModel &&
              !UseMagneticSupernovaFeedback && EnabledActiveParticlesCount == 0 && !diag_on &&
-             LoadBalancing == 0);
+             (LoadBalancing == 0 || LoadBalancing == 4 || LoadBalancing == 5));
 
         if (gpu_phys_fast_path) {
           // Fast GPU-batched physics tail: bypass PhysicsGridOrder sort, WorkPartition,
@@ -866,11 +866,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           star_work_grids.clear();
           const bool have_skip = !phys_batch.skip_star_handler.empty();
           for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
-            if (!have_skip || phys_batch.skip_star_handler[static_cast<std::size_t>(g1)] == 0) {
+            if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+                (!have_skip || phys_batch.skip_star_handler[static_cast<std::size_t>(g1)] == 0)) {
               star_work_grids.push_back(g1);
             }
           }
           const int nstar_g = static_cast<int>(star_work_grids.size());
+          const enzo::lb::WallTimer lb_fast_star_timer(LoadBalancing == 5 && nstar_g > 0);
           if (nstar_g == 1) {
             const int g1 = star_work_grids[0];
             Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
@@ -895,6 +897,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
             if (star_exc.check_or_rethrow() == FAIL) {
               loop_status = FAIL;
             }
+          }
+          if (lb_fast_star_timer.active()) {
+            t_lb_phys_ap_sec += lb_fast_star_timer.elapsed();
           }
           if (loop_status == SUCCESS) {
             for (int g1 = 0; g1 < NumberOfGrids; ++g1) {

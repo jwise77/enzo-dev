@@ -1119,12 +1119,7 @@ void launch_gpu_pack_remote_wire(
         if (track_spec != 0 && w.id >= 0 && w.id != INT_UNDEFINED &&
             w.type != enzo::particles::kDeletedParticleType &&
             w.type != PARTICLE_TYPE_DARK_MATTER && w.type != PARTICLE_TYPE_TRACER) {
-          int slot = 0;
-#pragma omp atomic capture
-          {
-            slot = d_spec_cnt[0];
-            d_spec_cnt[0] = slot + 1;
-          }
+          const int slot = enzo::device::atomic_fetch_add_i32(d_spec_cnt, 1);
           if (slot < max_spec_ids) {
             d_spec_ids[slot] = w.id;
           }
