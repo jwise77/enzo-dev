@@ -89,6 +89,7 @@ struct HfLeafLiveState {
   std::int32_t steps_since_rebuild = 0;
   std::int32_t subcycles_done = 0;
   std::int32_t max_burst_steps = 64;
+  std::int32_t force_star_tail = 0;
   std::uint32_t bailout_mask = 0u;
 
   // Live per-substep scalars written by init_cfl / clock_and_patch and read by _ind kernels.
@@ -552,8 +553,8 @@ bool get_cached_cfl_level(int level, int num_grids, const grid *first_local,
                           CflCacheSnap &out) noexcept;
 bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
                                DepPartCacheSnap &out) noexcept;
-bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
-                           PdfCachesSnap &out) noexcept;
+bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, PdfCachesSnap &out,
+                           std::uint32_t *fail_mask = nullptr) noexcept;
 bool get_cached_mg_level(int level, int num_grids, std::uint64_t level_epoch,
                          MgCacheSnap &out) noexcept;
 bool get_cached_grav_accel_level(int level, int num_grids, const grid *first_grid,

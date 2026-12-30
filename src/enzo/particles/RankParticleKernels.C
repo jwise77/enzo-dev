@@ -777,7 +777,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       (NumberOfProcessors == 1 && use_gpu_fast && store_fast.is_initialized() && n_targets > 0);
   const int cache_dev = use_gpu_fast ? enzo::target::target_device() : -1;
   const std::uint64_t cur_hier_epoch = GetHierarchySiblingEpoch();
-  const std::uint64_t cur_layout_epoch = store_fast.grid_layout_epoch();
+  const std::uint64_t cur_layout_epoch = store_fast.grid_topology_epoch();
   const int fast_g_first =
       can_cache ? RankParticleKernelsAccess::level_first_grid(store_fast, level) : 0;
   const int fast_g_total = can_cache ? store_fast.num_local_grids() : 0;
@@ -1310,7 +1310,7 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
   const bool store_in_cache =
       (can_cache && cache_slot >= 0 && dep_cache_budget > 0u && !any_local_standalone &&
        !any_cross_rank_descendant && total_send_patch_elems == 0 &&
-       store.grid_layout_epoch() == cur_layout_epoch);
+       store.grid_topology_epoch() == cur_layout_epoch);
   if (store_in_cache) {
     DepPartLevelCache &c = g_dep_part_cache[cache_slot];
     if (c.d_zero_slab != nullptr) {
@@ -3394,7 +3394,7 @@ bool get_cached_dep_part_level(int level, int num_grids, const grid *first_grid,
   const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t fg_id = first_grid->GetGridInstanceID();
   const std::uint64_t h_ep = GetHierarchySiblingEpoch();
-  const std::uint64_t l_ep = store.grid_layout_epoch();
+  const std::uint64_t l_ep = store.grid_topology_epoch();
   const int active_slots =
       enzo::device_pool::vram_cache_max_slots(enzo::particles::kDepPartCacheSlots);
   for (int si = 0; si < active_slots; ++si) {

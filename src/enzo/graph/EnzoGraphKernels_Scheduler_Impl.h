@@ -747,7 +747,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_star_gate(enzo::graph::HfLeafLiveState *st,
       }
     }
   }
-  if (star_hit) {
+  if (star_hit || st->force_star_tail != 0) {
     st->bailout_mask |= enzo::graph::kBailoutStarEvent;
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);

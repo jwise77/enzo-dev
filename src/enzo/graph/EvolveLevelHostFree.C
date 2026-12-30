@@ -791,14 +791,14 @@ void print_host_free_profile() noexcept {
       static_cast<unsigned long long>(st.summary.leaf_star_bailouts), blk.c_str());
   std::printf(
       "[OMP_GPU_GRAPH_HF_REJ] gate=%llu star=%llu(0x%x) cfl=%llu ppm=%llu sbc=%llu dep=%llu "
-      "pdf=%llu mg=%llu grav=%llu sab=%llu sf=%llu bld=%llu\n",
+      "pdf=%llu(0x%x) mg=%llu grav=%llu sab=%llu sf=%llu bld=%llu\n",
       static_cast<unsigned long long>(st.summary.leaf_rej[0]),
       static_cast<unsigned long long>(st.summary.leaf_rej[1]), st.summary.star_rej_mask,
       static_cast<unsigned long long>(st.summary.leaf_rej[2]),
       static_cast<unsigned long long>(st.summary.leaf_rej[3]),
       static_cast<unsigned long long>(st.summary.leaf_rej[4]),
       static_cast<unsigned long long>(st.summary.leaf_rej[5]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[6]),
+      static_cast<unsigned long long>(st.summary.leaf_rej[6]), st.summary.pdf_rej_mask,
       static_cast<unsigned long long>(st.summary.leaf_rej[7]),
       static_cast<unsigned long long>(st.summary.leaf_rej[8]),
       static_cast<unsigned long long>(st.summary.leaf_rej[9]),
@@ -1452,27 +1452,34 @@ bool try_evolve_level_host_free([[maybe_unused]] TopGridData *MetaData,
 #if defined(ENZO_GPU_GRAPHS)
 namespace {
 
-bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int level, Coord t_start,
-                                     Coord t_end, std::uint32_t &mask_out) {
+enum class StarQuietMode : std::uint8_t {
+  kBlocked = 0,
+  kSteadyContSnOnly = 1,
+  kCompletelyQuiet = 2,
+};
+
+StarQuietMode classify_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int level,
+                                              Coord t_start, Coord t_end,
+                                              std::uint32_t &mask_out) {
   if (!(StarParticleCreation || StarParticleFeedback) || G_TotalNumberOfStars <= 0) {
-    return true;
+    return StarQuietMode::kCompletelyQuiet;
   }
   if (STARMAKE_METHOD(SINK_PARTICLE) || STARMAKE_METHOD(MBH_PARTICLE) || MBHFeedback != 0 ||
       MBHAccretion > 0 || StarFormationOncePerRootGridTimeStep) {
     mask_out |= 1u << 0;
-    return false;
+    return StarQuietMode::kBlocked;
   }
   auto &table = enzo::particles::RankStarTable::instance();
   if (table.global_summary_dirty()) {
     if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false) ==
         FAIL) {
       mask_out |= 1u << 1;
-      return false;
+      return StarQuietMode::kBlocked;
     }
   }
   if (NextParticleID != table.last_merge_checked_next_id()) {
     mask_out |= 1u << 1;
-    return false;
+    return StarQuietMode::kBlocked;
   }
   const auto &fs = table.ensure_fast_summary();
   if (fs.any_accrete_any_level || fs.any_accrete_finest || fs.any_finalize_step6 ||
@@ -1481,18 +1488,18 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
     if (fs.any_accrete_finest) mask_out |= 1u << 4;
     if (fs.any_finalize_step6) mask_out |= 1u << 5;
     if (fs.any_dirty_to_particle) mask_out |= 1u << 6;
-    return false;
+    return StarQuietMode::kBlocked;
   }
   if (level >= 0 && level < 64 &&
       ((fs.normal_star_level_mask & (std::uint64_t(1) << static_cast<unsigned>(level))) != 0u)) {
     mask_out |= 1u << 8;
-    return false;
+    return StarQuietMode::kBlocked;
   }
 
   Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
   if (GetUnits(&du, &lu, &tu, &time_u, &vu, t_start) == FAIL) {
     mask_out |= 1u << 9;
-    return false;
+    return StarQuietMode::kBlocked;
   }
   const double inv_myr_d = static_cast<double>(time_u) / Myr_s;
   const double sn_start_dt = static_cast<double>(enzo::star::kStarClusterSNeStartMyr) / inv_myr_d;
@@ -1524,31 +1531,33 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
     return v_l1 * dt_win + 1.0e-9;
   };
 
+  bool need_steady_cont_sn = false;
   for (const auto &rec : table.records()) {
     const int abs_t = enzo::abs(static_cast<int>(rec.type));
     if (rec.indiv_sidecar_idx >= 0 ||
         !(abs_t == PopII || abs_t == PopIII || abs_t == BlackHole || abs_t == SimpleSource ||
           abs_t == PopIII_CF)) {
       mask_out |= 1u << 2;
-      return false;
+      return StarQuietMode::kBlocked;
     }
-    // Any star living directly on `level` needs host star lifecycle checks unless it is
-    // strictly inside its PopII CONT_SUPERNOVA window and its feedback sphere is provably
-    // NOT deposited on `level` (either spills outside `level` or is contained in `level + 1`).
+    const bool is_steady_cont_sn =
+        (abs_t == PopII && !StarClusterUnresolvedModel && rec.type > 0 &&
+         rec.feedback_flag == CONT_SUPERNOVA &&
+         t_start > static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_start_dt) &&
+         t_end < static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_end_dt) &&
+         t_end < static_cast<Coord>(rec.birth_time) + static_cast<Coord>(rec.lifetime));
     if (rec.level == level) {
       if (rec.type < 0) {
         mask_out |= 1u << 10;
-        return false;
+        return StarQuietMode::kBlocked;
       }
       const Coord t_dead = static_cast<Coord>(rec.birth_time) + static_cast<Coord>(rec.lifetime);
       if (t_end >= t_dead) {
         mask_out |= 1u << 7;
-        return false;
+        return StarQuietMode::kBlocked;
       }
-      if (abs_t == PopII && !StarClusterUnresolvedModel && rec.feedback_flag == CONT_SUPERNOVA) {
-        const Coord t_s = static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_start_dt);
-        const Coord t_e = static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_end_dt);
-        if (t_start > t_s && t_end < t_e && cl_sphere_check) {
+      if (is_steady_cont_sn) {
+        if (cl_sphere_check) {
           ensure_aabb();
           const double disp = star_disp_bound(rec);
           const bool outside_lvl =
@@ -1561,26 +1570,24 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
             continue;
           }
         }
-        mask_out |= 1u << 10;
-        return false;
+        need_steady_cont_sn = true;
+        continue;
       }
       if (rec.feedback_flag != NO_FEEDBACK && rec.feedback_flag != DEATH &&
           rec.feedback_flag != INDIVIDUAL_STAR_SN_COMPLETE) {
         mask_out |= 1u << 10;
-        return false;
+        return StarQuietMode::kBlocked;
       }
       if (abs_t == PopII && !StarClusterUnresolvedModel) {
         const Coord t_s = static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_start_dt);
         const Coord t_e = static_cast<Coord>(static_cast<double>(rec.birth_time) + sn_end_dt);
         if ((t_end > t_s && t_start < t_e)) {
           mask_out |= 1u << 10;
-          return false;
+          return StarQuietMode::kBlocked;
         }
       }
       continue;
     }
-    // Stars on other levels only affect `level` if their feedback/formation sphere is
-    // contained in `level` and NOT delegated to `level + 1` (StarParticleAddFeedback).
     const bool may_have_fb =
         (rec.type < 0) ||
         (rec.feedback_flag != NO_FEEDBACK && rec.feedback_flag != DEATH &&
@@ -1594,19 +1601,22 @@ bool can_skip_star_feedback_on_level(LevelHierarchyEntry *LevelArray[], int leve
     if (may_have_fb) {
       ensure_aabb();
       if (aabb.sphere_contained(level, rec.pos, static_cast<Real>(check_r))) {
-        if (abs_t == PopII && !StarClusterUnresolvedModel && rec.type > 0 &&
-            rec.feedback_flag == CONT_SUPERNOVA && has_child_lvl) {
-          const double disp = star_disp_bound(rec);
-          if (aabb.sphere_contained(level + 1, rec.pos, static_cast<Real>(r_cl + disp))) {
-            continue;
+        if (is_steady_cont_sn) {
+          if (has_child_lvl) {
+            const double disp = star_disp_bound(rec);
+            if (aabb.sphere_contained(level + 1, rec.pos, static_cast<Real>(r_cl + disp))) {
+              continue;
+            }
           }
+          need_steady_cont_sn = true;
+          continue;
         }
         mask_out |= 1u << 11;
-        return false;
+        return StarQuietMode::kBlocked;
       }
     }
   }
-  return true;
+  return need_steady_cont_sn ? StarQuietMode::kSteadyContSnOnly : StarQuietMode::kCompletelyQuiet;
 }
 
 bool leaf_epoch_pointers_match(const HfLeafEpoch &ep, bool is_leaf, bool wcycle_mode,
@@ -3497,8 +3507,11 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       return HfLeafBurstOutcome::kNotEligible;
     }
   }
-  if (!can_skip_star_feedback_on_level(LevelArray, level, t_start, t_window_end,
-                                       st.summary.star_rej_mask)) {
+  const StarQuietMode star_mode = classify_star_feedback_on_level(
+      LevelArray, level, t_start, t_window_end, st.summary.star_rej_mask);
+  const bool need_cont_sn_tail = (!is_leaf && star_mode == StarQuietMode::kSteadyContSnOnly);
+  if (star_mode == StarQuietMode::kBlocked ||
+      (is_leaf && star_mode != StarQuietMode::kCompletelyQuiet)) {
     rec_rej(1);
     return HfLeafBurstOutcome::kNotEligible;
   }
@@ -3539,7 +3552,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       rec_rej(5);
       return HfLeafBurstOutcome::kNotEligible;
     }
-    if (!get_cached_pdf_levels(level, NumberOfGrids, fg, pdf)) {
+    if (!get_cached_pdf_levels(level, NumberOfGrids, fg, pdf, &st.summary.pdf_rej_mask)) {
       rec_rej(6);
       return HfLeafBurstOutcome::kNotEligible;
     }
@@ -3703,6 +3716,7 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
   h_live.subcycles_done = 0;
   h_live.max_burst_steps =
       is_leaf ? std::max(1, parse_env_int("ENZO_HOST_FREE_BURST_TICKS", 64)) : 1;
+  h_live.force_star_tail = need_cont_sn_tail ? 1 : 0;
   h_live.bailout_mask = kBailoutNone;
 
   HfStepBind h_bind = ep.h_bind_template;
@@ -3826,43 +3840,60 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
     }
   }
 
-  // Handle mid-step StarFilter candidate bailout: PDF + Grav + PPM + PartAdv + Cool already
-  // finished on GPU for this subcycle; finish StarParticleHandler + tail on host.
+  // Handle mid-step StarFilter candidate bailout or planned non-leaf CONT_SUPERNOVA tail:
+  // CFL + PDF + MG + Grav/SAB + PPM + PartAdv + Cool + StarFilter already finished on GPU
+  // inside SharedHfGraph; finish any candidate StarParticleHandler + Comov + StarFinalize + SBC.
   if ((out.bailout_mask & kBailoutStarEvent) != 0u) {
-    ++st.summary.leaf_star_bailouts;
     std::vector<std::uint8_t> h_sflags(static_cast<std::size_t>(std::max(1, ep.n_star_grids)), 1u);
     if (ep.d_star_flags != nullptr && ep.n_star_grids > 0) {
       enzo::device_pool::memcpy_d2h(h_sflags.data(), ep.d_star_flags,
                                     static_cast<std::size_t>(ep.n_star_grids), 0,
                                     enzo::target::FieldGroupIndex::kCount);
     }
+    bool any_star_cand = false;
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      if (g1 >= static_cast<int>(h_sflags.size()) || h_sflags[static_cast<std::size_t>(g1)] != 0u) {
+        any_star_cand = true;
+        break;
+      }
+    }
+    if (!need_cont_sn_tail || any_star_cand) {
+      ++st.summary.leaf_star_bailouts;
+    }
 
     *dtThisLevel = out.dt_cur;
     *dtThisLevelSoFar = static_cast<Real>(out.next_dt_so_far);
     TimeSinceRebuildHierarchy[level] += out.dt_cur;
+    enzo::particles::RankParticleStore::instance().mark_level_device_dirty(level);
     for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
       grid *g = Grids[g1]->GridData;
       g->SetOldTime(out.t_cur);
       g->SetTime(out.t_cur);
       g->SetTimeStep(out.dt_cur);
+      if (g->ReturnNumberOfStars() > 0) {
+        g->MarkStarParticlesDirty();
+      }
     }
 
     std::vector<int> prev_star_cnt(static_cast<std::size_t>(NumberOfGrids), 0);
     RecordTotalStarParticleCount(Grids, NumberOfGrids, prev_star_cnt.data());
 
-    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
-      if (g1 < static_cast<int>(h_sflags.size()) && h_sflags[static_cast<std::size_t>(g1)] == 0u) {
-        continue;
+    if (any_star_cand) {
+      for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+        if (g1 < static_cast<int>(h_sflags.size()) &&
+            h_sflags[static_cast<std::size_t>(g1)] == 0u) {
+          continue;
+        }
+        Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level, dtLevelAbove,
+                                                 Real(0.0));
       }
-      Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level, dtLevelAbove,
-                                               Real(0.0));
     }
     for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
       Grids[g1]->GridData->DeleteParticleAcceleration();
       Grids[g1]->GridData->SetTimeNextTimestep();
     }
     enzo::level::LevelPipeline::FlushLevelParticleMutations(level);
-    if (G_TotalNumberOfStars > 0) {
+    if (G_TotalNumberOfStars > 0 && any_star_cand) {
       for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
         if (Grids[g1]->GridData->ReturnNumberOfStars() > 0) {
           enzo::stars::InvalidateStarCache();
@@ -3911,9 +3942,16 @@ HfLeafBurstOutcome try_evolve_level_full_physics_host_free(
       return HfLeafBurstOutcome::kStarMidStepHandled;
     }
 
-    st.summary.subcycles_total_all++;
-    if (level < kHfSummaryMaxDepth) {
-      st.summary.subcycles_host_lvl[level]++;
+    if (need_cont_sn_tail && !any_star_cand) {
+      st.summary.subcycles_gpu += 1u;
+      if (level < kHfSummaryMaxDepth) {
+        st.summary.subcycles_gpu_lvl[level] += 1u;
+      }
+    } else {
+      st.summary.subcycles_total_all++;
+      if (level < kHfSummaryMaxDepth) {
+        st.summary.subcycles_host_lvl[level]++;
+      }
     }
     return HfLeafBurstOutcome::kNonLeafPreStepDone;
   }
@@ -4079,8 +4117,9 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free(
         return HfLeafBurstOutcome::kNotEligible;
       }
     }
-    if (!can_skip_star_feedback_on_level(LevelArray, l, t_start, t_window_end,
-                                         st.summary.star_rej_mask)) {
+    if (classify_star_feedback_on_level(LevelArray, l, t_start, t_window_end,
+                                        st.summary.star_rej_mask) !=
+        StarQuietMode::kCompletelyQuiet) {
       return HfLeafBurstOutcome::kNotEligible;
     }
 

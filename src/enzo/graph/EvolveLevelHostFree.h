@@ -88,6 +88,7 @@ struct HostFreeEvalSummary {
   std::uint64_t leaf_rej[12] = {};
   std::uint64_t leaf_rej_lvl[kHfSummaryMaxDepth][12] = {};
   std::uint32_t star_rej_mask = 0u;
+  std::uint32_t pdf_rej_mask = 0u;
   std::uint32_t last_bailout_mask = 0u;
 };
 

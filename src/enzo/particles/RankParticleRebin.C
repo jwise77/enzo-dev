@@ -3206,6 +3206,21 @@ class RankParticleRebinAccess {
     // Commit updated CSR tables & residency states on RankParticleStore (suffix-only in-place).
     {
       std::lock_guard<std::mutex> lk(store.residency_mtx_);
+      bool topo_changed = (new_total_grids != store.num_local_grids_);
+      for (int l = min_lvl; !topo_changed && l <= MAX_DEPTH_OF_HIERARCHY; ++l) {
+        if (store.level_first_grid_[l] != new_level_first_grid[l]) {
+          topo_changed = true;
+        }
+      }
+      if (!topo_changed) {
+        const std::size_t n_suf = suffix_grids.size();
+        for (std::size_t k = 0; k < n_suf; ++k) {
+          if (store.local_grids_[static_cast<std::size_t>(prefix_grids) + k] != suffix_grids[k]) {
+            topo_changed = true;
+            break;
+          }
+        }
+      }
       store.local_grids_.resize(static_cast<std::size_t>(prefix_grids));
       store.local_grids_.insert(store.local_grids_.end(), suffix_grids.begin(), suffix_grids.end());
       store.grid_geom_.resize(static_cast<std::size_t>(prefix_grids));
@@ -3244,6 +3259,9 @@ class RankParticleRebinAccess {
         ++store.level_kinematics_epoch_[l];
       }
       ++store.grid_layout_epoch_;
+      if (topo_changed) {
+        ++store.grid_topology_epoch_;
+      }
 
       // Rebuild special_id_to_slot_ on host/UM (device path remaps it in Stage 4).
       if (!state.ran_on_device || enzo::target::unified_memory_compiled()) {
@@ -3732,6 +3750,7 @@ class RankParticleRebinAccess {
         ++store.level_kinematics_epoch_[l];
       }
       ++store.grid_layout_epoch_;
+      ++store.grid_topology_epoch_;
 
       // Tombstone stale special slots >= lvl_p_beg, re-index, and rebind slice views.
       for (std::size_t i = 0; i < store.special_id_to_slot_.keys.size(); ++i) {

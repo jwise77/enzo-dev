@@ -3334,17 +3334,24 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
 
 namespace enzo::graph {
 
-bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
-                           PdfCachesSnap &out) noexcept {
+bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, PdfCachesSnap &out,
+                           std::uint32_t *fail_mask) noexcept {
   out = PdfCachesSnap{};
 #if !defined(ENZO_GPU_GRAPHS)
   (void)level;
   (void)num_grids;
   (void)first_grid;
+  (void)fail_mask;
   return false;
 #else
-  if (level <= 0 || num_grids <= 0 || first_grid == nullptr) {
+  auto fail = [&](unsigned bit) noexcept -> bool {
+    if (fail_mask != nullptr) {
+      *fail_mask |= (std::uint32_t(1) << bit);
+    }
     return false;
+  };
+  if (level <= 0 || num_grids <= 0 || first_grid == nullptr) {
+    return fail(0u);
   }
   const int dev = enzo::target::target_device();
   const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
@@ -3365,7 +3372,7 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
     }
   }
   if (c1 == nullptr) {
-    return false;
+    return fail(0u);
   }
   const Pgm2aLevelCache *c2a = nullptr;
   for (int si = 0; si < active_slots; ++si) {
@@ -3378,7 +3385,7 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
     }
   }
   if (c2a == nullptr) {
-    return false;
+    return fail(1u);
   }
   const Pgm2bLevelCache *c2b = nullptr;
   for (int si = 0; si < active_slots; ++si) {
@@ -3390,7 +3397,7 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
     }
   }
   if (c2b == nullptr) {
-    return false;
+    return fail(2u);
   }
   const ComfLevelCache *ccf = nullptr;
   for (int si = 0; si < active_slots; ++si) {
@@ -3403,7 +3410,7 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
     }
   }
   if (ccf == nullptr) {
-    return false;
+    return fail(3u);
   }
 
   // Verify every live device slab pointer bound inside c1, c2a, c2b, and ccf matches the
@@ -3420,7 +3427,7 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
       static_cast<int>(c2b->parents.size()) != num_grids ||
       static_cast<int>(ccf->grids.size()) != num_grids ||
       static_cast<int>(ccf->dsts.size()) != num_grids) {
-    return false;
+    return fail(4u);
   }
   for (int i = 0; i < num_grids; ++i) {
     const std::size_t iu = static_cast<std::size_t>(i);
@@ -3429,7 +3436,7 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
     if (g == nullptr || g != c2a->grids[iu] || g != c2b->grids[iu] || g != ccf->grids[iu] ||
         g->GetGridInstanceID() != c1->grid_ids[iu] || g->GetGridInstanceID() != c2a->grid_ids[iu] ||
         g->GetGridInstanceID() != c2b->grid_ids[iu] || g->GetGridInstanceID() != ccf->grid_ids[iu]) {
-      return false;
+      return fail(4u);
     }
     const auto &gds = g->GetDeviceState();
     const Real *g_gmf = g->GetDeviceGravitatingMassField();
@@ -3441,19 +3448,19 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
         g_gmf == nullptr || g_pmf == nullptr || g_pot == nullptr ||
         g_gmf != c1->h_descs[iu].d_dst || g_gmf != c2a->grid_gmfs[iu] || g_gmf != ccf->dsts[iu] ||
         g_pmf != c2a->grid_pmfs[iu] || g_pot != c2b->h_descs[iu].d_dst) {
-      return false;
+      return fail(5u);
     }
     if (p != nullptr) {
       if (p != c2b->parents[iu] || p->GetGridInstanceID() != c1->parent_ids[iu] ||
           p->GetGridInstanceID() != c2b->parent_ids[iu]) {
-        return false;
+        return fail(6u);
       }
       const auto &pds = p->GetDeviceState();
       if (!pds.is_device_valid(enzo::target::FieldGroupIndex::kGravMass) ||
           !pds.is_device_valid(enzo::target::FieldGroupIndex::kPotential) ||
           p->GetDeviceGravitatingMassField() != c1->h_descs[iu].d_src ||
           p->GetDevicePotentialField() != c2b->h_descs[iu].d_src) {
-        return false;
+        return fail(6u);
       }
     }
   }
@@ -3462,7 +3469,7 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid,
       grid *src = c2a->bdep_srcs[bi];
       if (src == nullptr || !src->IsBaryonsStrictlyDeviceResident() ||
           (src->GetDeviceBaryonSlab() + c2a->bdep_rho_offs[bi]) != c2a->bdep_rhos[bi]) {
-        return false;
+        return fail(7u);
       }
     }
   }
