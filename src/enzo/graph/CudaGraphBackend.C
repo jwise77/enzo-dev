@@ -149,6 +149,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
   bool is_available() const noexcept override { return ready_; }
   bool supports_conditional_nodes() const noexcept override { return has_conditionals_; }
   bool supports_indirect_dispatch() const noexcept override { return false; }
+  void *native_stream() const noexcept override { return ready_ ? stream_ : nullptr; }
 
   bool load_module(const void *image, std::size_t bytes, ModuleHandle &out_mod) override {
     out_mod = ModuleHandle{};

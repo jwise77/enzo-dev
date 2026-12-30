@@ -873,12 +873,14 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
 
   auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
   const bool use_gpu_ipc = gipc.ensure_initialized();
+  static const bool pot_prefer_mpi_cuda =
+      enzo::mpi::env_flag_enabled("ENZO_POT_HYBRID_MPI_CUDA", false);
   enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
   std::vector<MPI_Request> requests;
   const bool use_direct_p2p = (NumberOfProcessors <= 4);
   if (use_gpu_ipc) {
     gpu_ipc_xfer.prepare(plan.send_spans, plan.recv_spans, recv_slab, mpi_real, kPotFaceTag,
-                         MPI_COMM_WORLD);
+                         MPI_COMM_WORLD, pot_prefer_mpi_cuda);
   } else if (use_direct_p2p) {
     requests.reserve(plan.send_spans.size() + plan.recv_spans.size());
     for (const auto &rs : plan.recv_spans) {
@@ -926,7 +928,11 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
 
   // Step 2: Launch direct NVLink GPU IPC, direct P2P (<= 4 ranks), or MPI-3 collective.
   if (use_gpu_ipc) {
-    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kPotential);
+    bool defer_ipc_flush = false;
+#if defined(ENZO_GPU_GRAPHS)
+    defer_ipc_flush = (cache.local_tiles > 0 && enzo::graph::async_pipeline_enabled());
+#endif
+    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kPotential, defer_ipc_flush);
   } else if (use_direct_p2p) {
     for (const auto &ss : plan.send_spans) {
       if (ss.count > 0) {

@@ -178,6 +178,10 @@ class GpuGraphBackend {
   // Submit `exec` to the backend's dedicated execution queue and wait for completion.
   virtual bool launch(GraphExecHandle exec) = 0;
   virtual bool sync() = 0;
+
+  // Optional native vendor stream handle (e.g., CUstream) for GPU-side event
+  // handoff into auxiliary copy streams without host-side stream synchronization.
+  virtual void *native_stream() const noexcept { return nullptr; }
 };
 
 // Returns the active GPU graph backend for the current target device, or nullptr
