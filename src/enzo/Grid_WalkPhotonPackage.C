@@ -3831,6 +3831,7 @@ struct MorayTransportPhaseAccess {
                     gcfg.d_merge_counts = ig_ws.d_counts;
                     mst.in_graph_merge_enabled = 1;
                     mst.max_hops = 1024;
+                    mst.paused_flush_threshold = ig_ws.chunk_cap;
                     mst.unready_cap = ig_ws.unready_cap;
                     mst.merge_chunk_cap = ig_ws.chunk_cap;
                     mst.hash_cap = ig_ws.hash_cap;

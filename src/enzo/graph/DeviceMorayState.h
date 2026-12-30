@@ -366,6 +366,40 @@ inline std::int32_t moray_super_control_tick_shared(
   return kMorayActionHop;
 }
 
+// Nested-WHILE phase-split helpers (zero IF overhead on inner wavefront hops!):
+// 1. `moray_super_init_tick_shared`: runs once before outer WHILE; validates hop 0
+//    and returns true iff inner hop WHILE should execute.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+inline bool moray_super_init_tick_shared(DeviceMorayState &st) noexcept {
+  st.merge_pending = 0;
+  st.started = 0;
+  return moray_super_control_tick_shared(st, nullptr) == kMorayActionHop;
+}
+
+// 2. `moray_super_hop_tick_shared`: runs at the end of each inner hop WHILE iteration;
+//    returns `kMorayActionHop` (continue inner WHILE), `kMorayActionMerge` (exit inner WHILE,
+//    enter IF(merge)), or `kMorayActionStop` (exit both WHILE loops).
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+inline std::int32_t moray_super_hop_tick_shared(
+    DeviceMorayState &st, const std::int32_t *d_merge_counts) noexcept {
+  return moray_super_control_tick_shared(st, d_merge_counts);
+}
+
+// 3. `moray_super_post_merge_tick_shared`: runs at the end of IF(merge); commits merged
+//    active rays + unready paused rays and returns true iff outer WHILE should continue
+//    with a new inner hop WHILE.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+inline bool moray_super_post_merge_tick_shared(
+    DeviceMorayState &st, const std::int32_t *d_merge_counts) noexcept {
+  return moray_super_control_tick_shared(st, d_merge_counts) == kMorayActionHop;
+}
+
 }  // namespace enzo::graph
 
 #endif  // ENZO_GRAPH_DEVICE_MORAY_STATE_H_

@@ -302,24 +302,59 @@ ENZO_GRAPH_GLOBAL void enzo_moray_hop_control_cond(enzo::graph::DeviceMorayState
   cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), run ? 1u : 0u);
 }
 
-// Tier A CUDA 12.4+ 1-thread unified Moray wavefront + SuperSource frontier merge controller.
-// Drives outer CU_GRAPH_COND_TYPE_WHILE plus mutually exclusive IF(hop) and IF(merge) bodies.
-ENZO_GRAPH_GLOBAL void enzo_moray_super_ctrl_cond(enzo::graph::DeviceMorayState *d_state,
-                                                  const enzo::graph::DeviceMorayBindings *d_bind,
-                                                  unsigned long long while_handle,
-                                                  unsigned long long hop_handle,
-                                                  unsigned long long merge_handle) {
+// Tier A CUDA 12.4+ 1-thread nested-WHILE Moray wavefront + SuperSource merge controllers.
+// Keeps inner wavefront hops in a lean 2-node WHILE loop (0 IF nodes per hop!) while
+// running SuperSource frontier merges inside the outer WHILE with zero host round-trips.
+ENZO_GRAPH_GLOBAL void enzo_moray_super_init_cond(enzo::graph::DeviceMorayState *d_state,
+                                                  unsigned long long outer_while_handle,
+                                                  unsigned long long hop_while_handle,
+                                                  unsigned long long merge_if_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const unsigned int run = enzo::graph::moray_super_init_tick_shared(*d_state) ? 1u : 0u;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), run);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), run);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 0u);
+}
+
+ENZO_GRAPH_GLOBAL void enzo_moray_super_hop_cond(enzo::graph::DeviceMorayState *d_state,
+                                                 const enzo::graph::DeviceMorayBindings *d_bind,
+                                                 unsigned long long outer_while_handle,
+                                                 unsigned long long hop_while_handle,
+                                                 unsigned long long merge_if_handle) {
   if (ENZO_GRAPH_GID_X() != 0) {
     return;
   }
   const std::int32_t *const d_mc = (d_bind != nullptr) ? d_bind->d_merge_counts : nullptr;
-  const std::int32_t act = enzo::graph::moray_super_control_tick_shared(*d_state, d_mc);
-  const unsigned int do_while = (act != enzo::graph::kMorayActionStop) ? 1u : 0u;
-  const unsigned int do_hop = (act == enzo::graph::kMorayActionHop) ? 1u : 0u;
-  const unsigned int do_merge = (act == enzo::graph::kMorayActionMerge) ? 1u : 0u;
-  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), do_while);
-  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_handle), do_hop);
-  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_handle), do_merge);
+  const std::int32_t act = enzo::graph::moray_super_hop_tick_shared(*d_state, d_mc);
+  if (act == enzo::graph::kMorayActionHop) {
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), 1u);
+  } else if (act == enzo::graph::kMorayActionMerge) {
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 1u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), 1u);
+  } else {
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 0u);
+    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), 0u);
+  }
+}
+
+ENZO_GRAPH_GLOBAL void enzo_moray_super_merge_cond(enzo::graph::DeviceMorayState *d_state,
+                                                   const enzo::graph::DeviceMorayBindings *d_bind,
+                                                   unsigned long long outer_while_handle,
+                                                   unsigned long long hop_while_handle,
+                                                   unsigned long long merge_if_handle) {
+  if (ENZO_GRAPH_GID_X() != 0) {
+    return;
+  }
+  const std::int32_t *const d_mc = (d_bind != nullptr) ? d_bind->d_merge_counts : nullptr;
+  const unsigned int cont =
+      enzo::graph::moray_super_post_merge_tick_shared(*d_state, d_mc) ? 1u : 0u;
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(outer_while_handle), cont);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(hop_while_handle), cont);
+  cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(merge_if_handle), 0u);
 }
 
 // Tier A CUDA 12.4+ 1-thread PPM Stage 3b IF controller hosted in the RDC scheduler

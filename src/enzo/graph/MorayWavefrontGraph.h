@@ -234,7 +234,9 @@ class MorayWavefrontGraph {
   KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
   KernelHandle k_ctrl_cond_{};
-  KernelHandle k_super_ctrl_cond_{};
+  KernelHandle k_super_init_cond_{};
+  KernelHandle k_super_hop_cond_{};
+  KernelHandle k_super_merge_cond_{};
   KernelHandle k_regrid_paused_{};
   KernelHandle k_hash_accum_paused_{};
   KernelHandle k_compact_merged_{};

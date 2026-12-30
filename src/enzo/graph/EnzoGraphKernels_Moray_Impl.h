@@ -525,7 +525,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_compute_frontier_ready_ind(
   }
 }
 
-ENZO_MORAY_LAUNCH_BOUNDS(256, 2)
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_hash_accum_paused_ind(
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -540,13 +540,20 @@ ENZO_GRAPH_GLOBAL void enzo_moray_hash_accum_paused_ind(
   const std::int32_t hash_mask = d_state->active_hash_mask;
   const std::int32_t ss_count = d_state->ss_count;
   const std::int32_t unready_cap = d_state->unready_cap;
+  std::int32_t *const d_head_ray = d_bind->d_head_ray;
+  std::int32_t *const d_touched_slots = d_bind->d_touched_slots;
+  double *const d_sum_photons = d_bind->d_sum_photons;
+  double *const d_sum_w_edti = d_bind->d_sum_w_edti;
+  double *const d_sum_w_col = d_bind->d_sum_w_col;
+  std::int32_t *const d_merge_counts = d_bind->d_merge_counts;
+  const std::uint8_t *const d_ready_mask = d_bind->d_ready_mask;
   const std::int32_t stride =
       static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
   for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < n_paused; k += stride) {
-    enzo::rt::detail::hash_accum_paused_item(
-        paused_cv, 0, k, hash_mask, d_bind->d_head_ray, d_bind->d_touched_slots,
-        d_bind->d_sum_photons, d_bind->d_sum_w_edti, d_bind->d_sum_w_col, d_bind->d_merge_counts,
-        d_bind->d_ready_mask, ss_count, unready_v, unready_cap);
+    enzo::rt::detail::hash_accum_paused_item(paused_cv, 0, k, hash_mask, d_head_ray,
+                                             d_touched_slots, d_sum_photons, d_sum_w_edti,
+                                             d_sum_w_col, d_merge_counts, d_ready_mask, ss_count,
+                                             unready_v, unready_cap);
   }
 }
 
@@ -563,13 +570,19 @@ ENZO_GRAPH_GLOBAL void enzo_moray_compact_merged_ind_state(
   const PhotonSoAConstView &paused_cv = (pp == 0) ? d_views->pau_cv[0] : d_views->pau_cv[1];
   const PhotonSoAView &out_v = (d_state->parity == 0) ? d_views->v[0] : d_views->v[1];
   const std::int32_t ss_count = d_state->ss_count;
+  const std::int32_t *const d_touched_slots = d_bind->d_touched_slots;
+  std::int32_t *const d_head_ray = d_bind->d_head_ray;
+  double *const d_sum_photons = d_bind->d_sum_photons;
+  double *const d_sum_w_edti = d_bind->d_sum_w_edti;
+  double *const d_sum_w_col = d_bind->d_sum_w_col;
+  const std::int32_t *const d_ss_parent = d_bind->d_ss_parent;
+  const std::uint8_t *const d_ss_valid = d_bind->d_ss_valid;
   const std::int32_t stride =
       static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
   for (std::int32_t u = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); u < n_unique; u += stride) {
-    enzo::rt::detail::compact_merged_item(
-        paused_cv, out_v, 0, u, d_bind->d_touched_slots, d_bind->d_head_ray, d_bind->d_sum_photons,
-        d_bind->d_sum_w_edti, d_bind->d_sum_w_col, d_bind->d_ss_parent, d_bind->d_ss_valid,
-        ss_count, /*adv_flag=*/1);
+    enzo::rt::detail::compact_merged_item(paused_cv, out_v, 0, u, d_touched_slots, d_head_ray,
+                                          d_sum_photons, d_sum_w_edti, d_sum_w_col, d_ss_parent,
+                                          d_ss_valid, ss_count, /*adv_flag=*/1);
   }
 }
 

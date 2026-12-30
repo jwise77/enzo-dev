@@ -91,10 +91,14 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
         blobs::enzo_sched_blob_size > 0) {
       if (backend_->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_cond_)) {
         backend_->get_kernel(mod_cond_, "enzo_moray_hop_control_cond", k_ctrl_cond_);
-        backend_->get_kernel(mod_cond_, "enzo_moray_super_ctrl_cond", k_super_ctrl_cond_);
+        backend_->get_kernel(mod_cond_, "enzo_moray_super_init_cond", k_super_init_cond_);
+        backend_->get_kernel(mod_cond_, "enzo_moray_super_hop_cond", k_super_hop_cond_);
+        backend_->get_kernel(mod_cond_, "enzo_moray_super_merge_cond", k_super_merge_cond_);
       }
     } else if (k_ctrl_cond_) {
-      backend_->get_kernel(mod_moray_, "enzo_moray_super_ctrl_cond", k_super_ctrl_cond_);
+      backend_->get_kernel(mod_moray_, "enzo_moray_super_init_cond", k_super_init_cond_);
+      backend_->get_kernel(mod_moray_, "enzo_moray_super_hop_cond", k_super_hop_cond_);
+      backend_->get_kernel(mod_moray_, "enzo_moray_super_merge_cond", k_super_merge_cond_);
     }
   }
   if (!ok) {
@@ -143,16 +147,15 @@ void MorayWavefrontGraph::shutdown() noexcept {
       backend_->destroy_kernel(k_ctrl_cond_);
       k_ctrl_cond_ = KernelHandle{};
     }
-    if (k_super_ctrl_cond_) {
-      backend_->destroy_kernel(k_super_ctrl_cond_);
-      k_super_ctrl_cond_ = KernelHandle{};
-    }
     auto dk = [&](KernelHandle &k) noexcept {
       if (k) {
         backend_->destroy_kernel(k);
         k = KernelHandle{};
       }
     };
+    dk(k_super_init_cond_);
+    dk(k_super_hop_cond_);
+    dk(k_super_merge_cond_);
     dk(k_regrid_paused_);
     dk(k_hash_accum_paused_);
     dk(k_compact_merged_);
@@ -203,7 +206,8 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   const bool use_in_graph_merge =
       cfg.in_graph_merge && backend_->supports_conditional_nodes() &&
-      static_cast<bool>(k_super_ctrl_cond_) && static_cast<bool>(k_regrid_paused_ind_) &&
+      static_cast<bool>(k_super_init_cond_) && static_cast<bool>(k_super_hop_cond_) &&
+      static_cast<bool>(k_super_merge_cond_) && static_cast<bool>(k_regrid_paused_ind_) &&
       static_cast<bool>(k_zero_merge_scratch_) && static_cast<bool>(k_ss_hist_ind_) &&
       static_cast<bool>(k_frontier_ready_ind_) && static_cast<bool>(k_hash_accum_paused_ind_) &&
       static_cast<bool>(k_compact_merged_ind_state_);
@@ -273,51 +277,59 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
 
   bool ok = true;
   if (use_in_graph_merge) {
-    // Tier A (NVIDIA CUDA 12.4+) unified wavefront + SuperSource frontier merge graph:
-    //   WHILE(while_cond=1) {
-    //     n_ctrl(d_state, d_bind, while_cond, hop_cond, merge_cond)
-    //     IF(hop_cond)   { k_hop }
-    //     IF(merge_cond) { (regrid_ind || zero_scratch) -> ss_hist_ind ->
-    //                      frontier_ready_ind -> hash_accum_ind -> compact_merged_ind }
+    // Tier A (NVIDIA CUDA 12.4+) nested-WHILE unified wavefront + SuperSource frontier merge:
+    //   n_init_outer(d_state, outer_while, hop_while, merge_if)
+    //   WHILE(outer_while) {
+    //     WHILE(hop_while) { k_hop -> n_hop_ctrl }       // 0 IF overhead on inner hops!
+    //     IF(merge_if)     { (regrid || zero) -> ss_hist -> frontier ->
+    //                        hash -> compact -> n_merge_ctrl }
     //   }
-    CondHandle while_cond{}, hop_cond{}, merge_cond{};
-    ok &= backend_->create_conditional_handle(graph, 1u, while_cond);
-    ok &= backend_->create_conditional_handle(graph, 0u, hop_cond);
-    ok &= backend_->create_conditional_handle(graph, 0u, merge_cond);
-    NodeHandle n_while{};
-    GraphHandle wbody{};
+    CondHandle outer_while{}, hop_while{}, merge_if{};
+    ok &= backend_->create_conditional_handle(graph, 0u, outer_while);
+    ok &= backend_->create_conditional_handle(graph, 0u, hop_while);
+    ok &= backend_->create_conditional_handle(graph, 0u, merge_if);
+    const std::uint64_t ow_v = outer_while.value;
+    const std::uint64_t hw_v = hop_while.value;
+    const std::uint64_t mi_v = merge_if.value;
+    NodeHandle n_init{}, n_outer{};
+    GraphHandle outer_body{};
     if (ok) {
-      ok &= backend_->add_while_node(graph, while_cond, nullptr, 0, n_while, wbody);
+      const KernelArg iargs[] = {
+          KernelArg::from(d_state),
+          KernelArg::from(ow_v),
+          KernelArg::from(hw_v),
+          KernelArg::from(mi_v),
+      };
+      ok &= backend_->add_kernel_node(graph, k_super_init_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
+                                      iargs, 4, nullptr, 0, n_init);
     }
-    NodeHandle n_ctrl{}, n_hop_if{}, n_merge_if{};
+    if (ok) {
+      ok &= backend_->add_while_node(graph, outer_while, &n_init, 1, n_outer, outer_body);
+    }
+    NodeHandle n_hop_while{}, n_merge_if{};
     GraphHandle hop_body{}, merge_body{};
     if (ok) {
-      const std::uint64_t wh_v = while_cond.value;
-      const std::uint64_t hh_v = hop_cond.value;
-      const std::uint64_t mh_v = merge_cond.value;
-      const KernelArg sargs[] = {
-          KernelArg::from(d_state), KernelArg::from(d_bind), KernelArg::from(wh_v),
-          KernelArg::from(hh_v),    KernelArg::from(mh_v),
-      };
-      ok &= backend_->add_kernel_node(wbody, k_super_ctrl_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
-                                      sargs, 5, nullptr, 0, n_ctrl);
+      ok &= backend_->add_while_node(outer_body, hop_while, nullptr, 0, n_hop_while, hop_body);
     }
+    const KernelArg ctrl_args[] = {
+        KernelArg::from(d_state), KernelArg::from(d_bind), KernelArg::from(ow_v),
+        KernelArg::from(hw_v),    KernelArg::from(mi_v),
+    };
     if (ok) {
-      ok &= backend_->add_if_node(wbody, hop_cond, &n_ctrl, 1, n_hop_if, hop_body);
-    }
-    if (ok) {
-      NodeHandle n_hop{};
+      NodeHandle n_hop{}, n_hop_ctrl{};
       const std::uint32_t gblk = static_cast<std::uint32_t>(while_blocks);
       ok &= backend_->add_kernel_node(hop_body, k_hop, Dim3{gblk, 1, 1}, Dim3{hop_blk, 1, 1}, 0,
                                       hop_args, 3, nullptr, 0, n_hop);
+      ok &= backend_->add_kernel_node(hop_body, k_super_hop_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
+                                      ctrl_args, 5, &n_hop, 1, n_hop_ctrl);
     }
     if (ok) {
-      ok &= backend_->add_if_node(wbody, merge_cond, &n_hop_if, 1, n_merge_if, merge_body);
+      ok &= backend_->add_if_node(outer_body, merge_if, &n_hop_while, 1, n_merge_if, merge_body);
     }
     if (ok) {
       const std::uint32_t aux_blks = static_cast<std::uint32_t>(4 * num_sms);
       const KernelArg sb_args[] = {KernelArg::from(d_state), KernelArg::from(d_bind)};
-      NodeHandle n_regrid{}, n_zero{}, n_hist{}, n_front{}, n_hash{}, n_cmp{};
+      NodeHandle n_regrid{}, n_zero{}, n_hist{}, n_front{}, n_hash{}, n_cmp{}, n_mctrl{};
       ok &= backend_->add_kernel_node(merge_body, k_regrid_paused_ind_, Dim3{aux_blks, 1, 1},
                                       Dim3{256, 1, 1}, 0, hop_args, 3, nullptr, 0, n_regrid);
       ok &= backend_->add_kernel_node(merge_body, k_zero_merge_scratch_, Dim3{1, 1, 1},
@@ -331,6 +343,8 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
                                       Dim3{256, 1, 1}, 0, hop_args, 3, &n_front, 1, n_hash);
       ok &= backend_->add_kernel_node(merge_body, k_compact_merged_ind_state_, Dim3{aux_blks, 1, 1},
                                       Dim3{256, 1, 1}, 0, hop_args, 3, &n_hash, 1, n_cmp);
+      ok &= backend_->add_kernel_node(merge_body, k_super_merge_cond_, Dim3{1, 1, 1},
+                                      Dim3{1, 1, 1}, 0, ctrl_args, 5, &n_cmp, 1, n_mctrl);
     }
   } else if (backend_->supports_conditional_nodes() && k_ctrl_cond_) {
     // Tier A (NVIDIA CUDA 12.4+): pre-check -> hardware CU_GRAPH_COND_TYPE_WHILE [hop -> ctrl].
