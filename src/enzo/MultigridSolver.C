@@ -1603,10 +1603,12 @@ int MultigridSolverPersistentDevice(
     }
   }
   // Precompute Q15 (2^15 = 32768) slice boundaries splitting heavy norm reductions.
-  // Scale norm teams per heavy patch to SM count (up to 64/patch; team_frac[129] holds <=128)
-  // so giant (>33M-cell) patches never starve on 8 teams when medium stragglers join heavy.
-  const int norm_tpp = (num_heavy <= 32) ? std::min(64, std::max(kNormTeams, nt / 2))
-                                         : ((num_heavy <= 64) ? 16 : 8);
+  // Scale norm teams per heavy patch to SM count (up to 128/patch for <=4 giant grids;
+  // team_frac[129] holds <=128) so 1-3 giant L1 patches saturate all 132 H200 SMs.
+  const int norm_tpp = (num_heavy <= 4)
+                           ? std::min(128, std::max(kNormTeams, nt))
+                           : ((num_heavy <= 32) ? std::min(64, std::max(kNormTeams, nt / 2))
+                                                : ((num_heavy <= 64) ? 16 : 8));
   h_ctrl.num_light = num_light;
   h_ctrl.num_light_shell = num_light_shell;
   h_ctrl.num_heavy = num_heavy;
@@ -1851,10 +1853,82 @@ int MultigridSolverPersistentDevice(
   meta_pack.copy_in_scalar(sl_ctrl, h_ctrl);
   meta_pack.copy_in(sl_descs, h_descs.data(), sl_descs.count);
 
-  if (d_cached_meta != nullptr) {
-    meta_pack.upload_to(d_cached_meta, 0, enzo::target::FieldGroupIndex::kCount);
-  } else {
-    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  const bool track_shell_active =
+      (need_dest_to_patch && d_dest_to_patch != nullptr && num_pot_iters > 1);
+  const bool has_pot_shell =
+      use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
+                                 d_shell_tiles != nullptr && !h_shell_tiles.empty());
+  const int outer_launches =
+      (has_pot_shell || between_iters_cb != nullptr) ? static_cast<int>(num_pot_iters) : 1;
+  bool any_heavy_has_shell = false;
+  for (int hp = 0; hp < num_heavy; ++hp) {
+    if (h_descs[static_cast<std::size_t>(h_heavy_patches[static_cast<std::size_t>(hp)])]
+            .has_shell_overlap != 0) {
+      any_heavy_has_shell = true;
+      break;
+    }
+  }
+
+  int h_unconverged = 0;
+  bool ran_native_hybrid_heavy = false;
+#if defined(ENZO_GPU_GRAPHS)
+  if (num_heavy > 0 && !use_persistent_schwarz && between_iters_cb == nullptr &&
+      (outer_launches == 1 || track_shell_active) && enzo::graph::graphs_enabled()) {
+    int n_rel_arr[kMaxGpuMGDepth] = {};
+    int n_cel_arr[kMaxGpuMGDepth] = {};
+    int n_res_arr[kMaxGpuMGDepth] = {};
+    for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
+      n_rel_arr[dep] = static_cast<int>(h_relax_tiles[dep].size());
+      n_cel_arr[dep] = static_cast<int>(h_cell_tiles[dep].size());
+      n_res_arr[dep] = static_cast<int>(h_restrict_tiles[dep].size());
+    }
+    enzo::graph::MgHybridHeavyLaunchDesc hdesc{};
+    hdesc.d_meta_dst = (d_cached_meta != nullptr) ? d_cached_meta : meta_pack.device_base();
+    hdesc.h_meta_src = meta_pack.host_base();
+    hdesc.meta_bytes = meta_pack.total_bytes();
+    hdesc.d_ctrl = d_ctrl;
+    hdesc.d_descs = d_descs;
+    hdesc.d_active = d_active;
+    hdesc.d_heavy_patches = d_heavy_patches;
+    hdesc.d_rhs_scales = d_rhs_scales;
+    hdesc.d_heavy_rhs_tiles = d_heavy_rhs_tiles;
+    hdesc.num_heavy_rhs_tiles = static_cast<int>(h_heavy_rhs_tiles.size());
+    hdesc.d_pot_dests = d_pot_dests;
+    hdesc.d_pot_overlaps = d_pot_overlaps;
+    hdesc.d_shell_tiles = d_shell_tiles;
+    hdesc.d_dest_to_patch = d_dest_to_patch;
+    hdesc.num_shell_tiles = static_cast<int>(h_shell_tiles.size());
+    hdesc.max_heavy_fine_bottom = max_heavy_fine_bottom;
+    hdesc.d_relax_tiles = d_relax_tiles;
+    hdesc.n_relax_tiles = n_rel_arr;
+    hdesc.d_cell_tiles = d_cell_tiles;
+    hdesc.n_cell_tiles = n_cel_arr;
+    hdesc.d_restrict_tiles = d_restrict_tiles;
+    hdesc.n_restrict_tiles = n_res_arr;
+    hdesc.num_light = num_light;
+    hdesc.num_light_shell = num_light_shell;
+    hdesc.num_heavy = num_heavy;
+    hdesc.norm_tpp = norm_tpp;
+    hdesc.max_iter = static_cast<int>(max_iter);
+    hdesc.outer_launches = outer_launches;
+    hdesc.light_tpb = kLightTPB;
+    hdesc.heavy_thresh = eff_heavy_threshold;
+    hdesc.has_pot_shell = has_pot_shell;
+    hdesc.track_shell_active = track_shell_active;
+    hdesc.skip_final_shell_copy = skip_final_shell_copy;
+    hdesc.any_heavy_has_shell = any_heavy_has_shell;
+    if (enzo::graph::try_launch_mg_hybrid_heavy_direct(hdesc, h_unconverged)) {
+      ran_native_hybrid_heavy = true;
+    }
+  }
+#endif
+
+  if (!ran_native_hybrid_heavy) {
+    if (d_cached_meta != nullptr) {
+      meta_pack.upload_to(d_cached_meta, 0, enzo::target::FieldGroupIndex::kCount);
+    } else {
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    }
   }
 
 #define ENZO_MG_PRAGMA_IMPL(x) _Pragma(#x)
@@ -1878,8 +1952,6 @@ int MultigridSolverPersistentDevice(
   // tiled phases, and GPU-side norm reduction. When `track_shell_active` is true
   // (hybrid L1 heavy+light Schwarz), tracks per-patch boundary changes and returns
   // `(any_changed, any_heavy_changed)` via OpenMP target reduction for early exit.
-  const bool track_shell_active =
-      (need_dest_to_patch && d_dest_to_patch != nullptr && num_pot_iters > 1);
   auto launch_copy_pot_shell = [&](int pot_it, bool sync_mode, int &out_any_ch,
                                    int &out_any_heavy_ch) {
     out_any_ch = 1;
@@ -2303,25 +2375,15 @@ int MultigridSolverPersistentDevice(
   };
 
   static_assert(NUM_CYCLES == 1, "Persistent GPU multigrid assumes NUM_CYCLES == 1");
-  int h_unconverged = 0;
   std::vector<Real> h_nm;
 
-  const bool has_pot_shell =
-      use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
-                                 d_shell_tiles != nullptr && !h_shell_tiles.empty());
-  const int outer_launches =
-      (has_pot_shell || between_iters_cb != nullptr) ? static_cast<int>(num_pot_iters) : 1;
-  bool any_heavy_has_shell = false;
-  for (int hp = 0; hp < num_heavy; ++hp) {
-    if (h_descs[static_cast<std::size_t>(h_heavy_patches[static_cast<std::size_t>(hp)])]
-            .has_shell_overlap != 0) {
-      any_heavy_has_shell = true;
-      break;
-    }
-  }
-
   // Step 6: Run either one persistent cooperative-barrier Schwarz launch or the
-  // concurrent multi-launch light + heavy outer Schwarz loop.
+  // concurrent multi-launch light + heavy outer Schwarz loop (skipped if already
+  // executed natively on CudaGraphBackend::stream_ above).
+  const bool defer_persist_miss_unconv =
+      (use_persistent_schwarz && g_mg_unconv_flag.is_zero_copy() && out_norms == nullptr &&
+       out_means == nullptr);
+  if (!ran_native_hybrid_heavy) {
 #if defined(ENZO_GPU_GRAPHS)
   if (!use_persistent_schwarz) {
     // Drain async direct CUDA stream (including meta_pack.upload and prior PDF kernels)
@@ -2340,9 +2402,6 @@ int MultigridSolverPersistentDevice(
       break;
     }
   }
-  const bool defer_persist_miss_unconv =
-      (use_persistent_schwarz && g_mg_unconv_flag.is_zero_copy() && out_norms == nullptr &&
-       out_means == nullptr);
 
   if (use_persistent_schwarz) {
     const int persist_outer = no_overlap_persist ? 1 : outer_launches;
@@ -2388,8 +2447,12 @@ int MultigridSolverPersistentDevice(
       /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
       if (!skip_final_shell_copy || outer_it + 1 < outer_launches) {
         if (between_iters_cb != nullptr) {
+  }  // end if (!ran_native_hybrid_heavy)
+
 #if !defined(__INTEL_LLVM_COMPILER)
+  if (!ran_native_hybrid_heavy) {
 #pragma omp taskwait
+  }
 #endif
           if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
             enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
@@ -2400,8 +2463,12 @@ int MultigridSolverPersistentDevice(
           int any_heavy_ch = 1;
           if (num_heavy > 0) {
           /* Join both Light and Heavy streams before updating shared boundary shells. */
+  }  // end if (!ran_native_hybrid_heavy)
+
 #if !defined(__INTEL_LLVM_COMPILER)
+  if (!ran_native_hybrid_heavy) {
 #pragma omp taskwait
+  }
 #endif
             launch_copy_pot_shell(outer_it, true, any_shell_ch, any_heavy_ch);
             if (track_shell_active) {
@@ -2419,8 +2486,12 @@ int MultigridSolverPersistentDevice(
     }
   }
 
+  }  // end if (!ran_native_hybrid_heavy)
+
 #if !defined(__INTEL_LLVM_COMPILER)
+  if (!ran_native_hybrid_heavy) {
 #pragma omp taskwait
+  }
 #endif
 
 #undef ENZO_MG_TARGET_DEP

@@ -22,6 +22,9 @@
 
 namespace enzo::grav {
 struct MGPersistentCtrl;
+struct MGDevicePatchDesc;
+struct MGWorkTile;
+struct PotShellTile;
 }  // namespace enzo::grav
 
 namespace enzo::graph {
@@ -80,6 +83,54 @@ bool try_launch_mg_persistent_schwarz_direct(enzo::grav::MGPersistentCtrl *d_ctr
                                              int outer_launches, int skip_last_shell,
                                              int light_tpb_stride, Real rhs_scale_mult,
                                              bool allow_wavefront, bool do_sync = false);
+
+// Descriptor for native async CUDA execution of hybrid heavy+light multigrid
+// solves (e.g. L1 grids > 512K cells) directly on `CudaGraphBackend::stream_`.
+struct MgHybridHeavyLaunchDesc {
+  void *d_meta_dst = nullptr;
+  const void *h_meta_src = nullptr;
+  std::size_t meta_bytes = 0;
+
+  enzo::grav::MGPersistentCtrl *d_ctrl = nullptr;
+  const enzo::grav::MGDevicePatchDesc *d_descs = nullptr;
+  int *d_active = nullptr;
+  const int *d_heavy_patches = nullptr;
+  const enzo::grav::MGRhsScaleDesc *d_rhs_scales = nullptr;
+  const enzo::grav::MGWorkTile *d_heavy_rhs_tiles = nullptr;
+  int num_heavy_rhs_tiles = 0;
+
+  const enzo::grav::PotDestDesc *d_pot_dests = nullptr;
+  const enzo::grav::PotOverlapDesc *d_pot_overlaps = nullptr;
+  const enzo::grav::PotShellTile *d_shell_tiles = nullptr;
+  const int *d_dest_to_patch = nullptr;
+  int num_shell_tiles = 0;
+
+  int max_heavy_fine_bottom = 0;
+  const enzo::grav::MGWorkTile *const *d_relax_tiles = nullptr;
+  const int *n_relax_tiles = nullptr;
+  const enzo::grav::MGWorkTile *const *d_cell_tiles = nullptr;
+  const int *n_cell_tiles = nullptr;
+  const enzo::grav::MGWorkTile *const *d_restrict_tiles = nullptr;
+  const int *n_restrict_tiles = nullptr;
+
+  int num_light = 0;
+  int num_light_shell = 0;
+  int num_heavy = 0;
+  int norm_tpp = 32;
+  int max_iter = 0;
+  int outer_launches = 1;
+  int light_tpb = 1024;
+  int heavy_thresh = 524288;
+  bool has_pot_shell = false;
+  bool track_shell_active = false;
+  bool skip_final_shell_copy = false;
+  bool any_heavy_has_shell = false;
+};
+
+// Executes the hybrid heavy+light 3D multigrid Schwarz solve natively on
+// `CudaGraphBackend::stream_` (zero OpenMP target offload, zero inter-stream
+// sync before L1 MG, on-chip shared-memory reductions, zero-copy convergence flags).
+bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int &out_unconverged);
 
 // Releases all cached Multigrid GraphExecHandles and pooled device workspaces.
 void invalidate_mg_graph_cache() noexcept;
