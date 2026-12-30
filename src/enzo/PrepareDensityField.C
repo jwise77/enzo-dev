@@ -1416,17 +1416,29 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
       }
       // Keep kPotential device-resident across all iterations; CopyPotentialFieldAverage
       // overwrites overlaps on iteration 0 (1) and averages 0.5*(self+other) thereafter.
+      // When called at mid-step (When == 0.5) on an unclamped gravity level without
+      // CopyGravPotential, also fuse ComputeLevelGravity's final post-exchange solve as
+      // iteration PotentialIterations (skipping the final exchange) so EL_Grav reuses the
+      // already-converged device potential with zero extra RHS scaling or MG launch.
+      const bool fuse_final_grav_solve =
+          (!CopyGravPotential && ctx.When == FLOAT(0.5) && ctx.level == ctx.reallevel &&
+           level <= MaximumGravityRefinementLevel);
       struct MultiRankPotExCtx {
         enzo::grav::LevelPotentialExchangePlan *plan;
         int level;
+        int exchange_iters;
         Real *h_send;
         Real *d_send;
         Real *h_recv;
         Real *d_recv;
       };
-      MultiRankPotExCtx ex_ctx{&pot_plan, level, h_send, d_send, h_recv, d_recv};
+      MultiRankPotExCtx ex_ctx{&pot_plan, level, PotentialIterations, h_send, d_send, h_recv,
+                               d_recv};
       auto between_cb = [](void *vctx, int outer_it) -> int {
         auto *c = static_cast<MultiRankPotExCtx *>(vctx);
+        if (outer_it >= c->exchange_iters) {
+          return SUCCESS;
+        }
         const bool do_avg = (outer_it > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
         return enzo::grav::ExchangeAndApplyPotentialFacesDevice(
@@ -1457,11 +1469,17 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
             patch_ov[static_cast<std::size_t>(it->second)] = 1U;
           }
         }
+        const int num_pot_iters_eff =
+            fuse_final_grav_solve ? (PotentialIterations + 1) : PotentialIterations;
         if (enzo::grav::SolveForPotentialIterativeBatchWithExchange(
                 (nloc_pot > 0) ? batch_pot_ptrs.data() : nullptr, nloc_pot, level, EvaluateTime,
-                PotentialIterations, between_cb, &ex_ctx,
+                num_pot_iters_eff, between_cb, &ex_ctx,
                 (nloc_pot > 0) ? patch_ov.data() : nullptr) == FAIL) {
           ENZO_FAIL("Error in enzo::grav::SolveForPotentialIterativeBatchWithExchange.\n");
+        }
+        if (fuse_final_grav_solve && nloc_pot > 0) {
+          enzo::grav::RecordPreSolvedLevelPotential(level, EvaluateTime, batch_pot_ptrs.data(),
+                                                    nloc_pot);
         }
       } else {
         for (iterate = 0; iterate < PotentialIterations; iterate++) {

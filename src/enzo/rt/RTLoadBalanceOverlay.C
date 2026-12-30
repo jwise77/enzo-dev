@@ -4419,6 +4419,18 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     return SUCCESS;
   }
 
+  const bool need_breakout_check =
+      (allow_retier && loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) &&
+       grid_time > PhotonTime &&
+       static_cast<int>(std::ceil(static_cast<double>(grid_time - PhotonTime) /
+                                  static_cast<double>(dtPhoton))) >= 3);
+
+  // During deep ATPHR cooldown on short substeps without breakout eligibility, skip
+  // 37k-grid FlattenHierarchy + timing scan + Kalman MPI_Iallgather overhead.
+  if (!active_ && gated_off_cooldown_ > 1 && !need_breakout_check) {
+    return SUCCESS;
+  }
+
   FinishPendingKalmanAllgather();
 
   // Record whether any offloaded primary grid had radiation on this substep so teardown knows
@@ -4454,12 +4466,6 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
       }
     }
   }
-
-  const bool need_breakout_check =
-      (allow_retier && loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) &&
-       grid_time > PhotonTime &&
-       static_cast<int>(std::ceil(static_cast<double>(grid_time - PhotonTime) /
-                                  static_cast<double>(dtPhoton))) >= 3);
 
   // Gather timing samples synchronously only when a breakout re-tier check is eligible.
   std::vector<RTRankTimingSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));

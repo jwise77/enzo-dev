@@ -65,6 +65,7 @@ void InvalidateStarCache() noexcept;
 #include "lb/EnzoRebuildLoadBalance.h"
 #ifdef TRANSFER
 #include "rt/EnzoRTCostModel.h"
+#include "rt/RTLoadBalanceOverlay.h"
 #endif
 #include "mpi/EnzoMpiCollectives.h"
 #include "mpi/EnzoMpiExchange.h"
@@ -1230,7 +1231,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COPYOLD, i + 1);
 #ifdef TRANSFER
-        if (RadiativeTransferLoadBalance != 0) {
+        if (RadiativeTransferLoadBalance != 0 &&
+            !enzo::rt::RTLoadBalanceOverlay::instance().is_in_deep_cooldown()) {
           enzo::rt::InheritRTRaySegmentsOnRebuild(TempLevelArray[i + 1], SubgridHierarchyPointer,
                                                   subgrids, MetaData, ChainingMesh);
         }
