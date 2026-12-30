@@ -1037,6 +1037,9 @@ void launch_gpu_pack_remote_wire(
   static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
                 "Extend device attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   const Coord *d_px = ch.pos[0];
   const Coord *d_py = (ndim > 1) ? ch.pos[1] : nullptr;
@@ -1272,6 +1275,9 @@ bool run_gpu_index_permute_and_non_dm(
       std::memcpy(hr + off_rw, recv_wire.data(),
                   static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
       recv_stage->upload(rbytes, prm.min_level, enzo::target::FieldGroupIndex::kParticles);
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
       const auto *dr = static_cast<const std::uint8_t *>(recv_stage->device());
       const int *d_rpos = reinterpret_cast<const int *>(dr);
       d_rw = reinterpret_cast<const ParticleWirePOD *>(dr + off_rw);
@@ -1282,6 +1288,10 @@ bool run_gpu_index_permute_and_non_dm(
       for (int r = 0; r < nr_in; ++r) {
         d_stage_a[d_rpos[r]] = n_old_in + r;
       }
+    } else {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
     }
 
     // Step 3: Stage-A warp-matched deterministic arrival-order scatter.
@@ -1464,6 +1474,9 @@ void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb
 
   // Gather each off-rank slot into a contiguous ParticleWirePOD output record on GPU.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for is_device_ptr(                                   \
         d_rem_slots, d_wire, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_m, d_ms_dev, d_id, d_tp, d_a0, \
             d_a1, d_a2, d_a3, d_a4, d_a5, d_a6)
@@ -1559,6 +1572,9 @@ void run_gpu_scatter_permute_channels(int sb, int n_old, int n_recv, int n_new_s
   }
   const std::size_t n_new_sz = static_cast<std::size_t>(n_new_suffix);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   // Size 256B-aligned temporary slab groups against the VRAM-adaptive cap.
   const std::size_t max_temp = max_fused_temp_bytes();
   const std::size_t coord_stride = align256_offset(n_new_sz * sizeof(Coord));
@@ -2052,6 +2068,9 @@ bool launch_gpu_fill_grid_level_meta([[maybe_unused]] int sb, [[maybe_unused]] i
     fpack.copy_in(s_ro, h_rel_offs);
     fpack.copy_in(s_gl, h_grid_lvls);
     fpack.upload(min_lvl, enzo::target::FieldGroupIndex::kParticles);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int *d_ro = fpack.device_ptr(s_ro);
     const std::int8_t *d_gl = fpack.device_ptr(s_gl);
     int *d_lg_dst = ch.local_grid_idx + sb;
