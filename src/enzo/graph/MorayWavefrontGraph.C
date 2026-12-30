@@ -1269,7 +1269,7 @@ bool MorayWavefrontGraph::try_lw_octree_rel_x4(
   };
   if (!backend_->launch_kernel(k_lw_eval_rel_x4_,
                                Dim3{static_cast<std::uint32_t>(total_tiles_x4), 1u, 1u},
-                               Dim3{64u, 1u, 1u}, 0u, eval_args, 15u)) {
+                               Dim3{256u, 1u, 1u}, 0u, eval_args, 15u)) {
     backend_->sync();
     return false;
   }
