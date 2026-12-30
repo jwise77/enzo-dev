@@ -201,7 +201,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
           ? (2 * num_sms)
           : ((cfg.mode == MorayKernelMode::kIonizingSra ||
               cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
-                 ? (10 * num_sms)
+                 ? (8 * num_sms)
                  : (4 * num_sms));
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   const bool use_in_graph_merge =
