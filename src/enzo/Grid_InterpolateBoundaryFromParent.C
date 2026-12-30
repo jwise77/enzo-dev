@@ -1657,7 +1657,7 @@ inline bool try_launch_sbc_cached_graph(SbcParentLevelCache &c, bool all_only_ne
     if (c.exec_new && enzo::sbc::runtime::try_launch_sbc_graph(c.exec_new)) {
       return true;
     }
-    if (!c.exec_new && c.new_hits >= 4 &&
+    if (!c.exec_new && c.new_hits >= 16 &&
         enzo::sbc::runtime::try_build_sbc_new_graph(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f,
                                                     c.d_err, c.count, c.ntiles_f, c.ntiles_de,
                                                     tiny_val, eps_denom, c.exec_new)) {

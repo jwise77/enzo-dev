@@ -205,12 +205,20 @@ struct RebinPermuteArgs {
   int *d_lg_dst;
   std::int8_t *d_lv_dst;
   int n_new;
+  int n_old;
   int ndim;
   int nattr;
   int ng_suf;
   int pref_g;
   int dm_type;
   int ndm_cap;
+  const char *d_rw_bytes;
+  int wire_stride;
+  int wire_off_vel;
+  int wire_off_attr;
+  int wire_off_mass;
+  int wire_off_id;
+  int wire_off_type;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
@@ -400,62 +408,122 @@ ENZO_PART_ALWAYS_INLINE void gather_special_star_state_item(
   out = r;
 }
 
-// Single-source local-only gather pass for particle rebinning: gathers SoA channels
+// Single-source gather pass for particle rebinning: gathers local SoA channels
+// (`item < n_old`) and optional cross-rank `ParticleWirePOD` records (`item >= n_old`)
 // according to `d_stage_a`, applies mass scaling `d_ms`, and records non-DM slots.
 ENZO_PART_ALWAYS_INLINE void rebin_gather_local_item(const RebinPermuteArgs &a, int dst) noexcept {
   if (dst < 0 || dst >= a.n_new) {
     return;
   }
   const int item = a.d_stage_a[dst];
-  const Coord px_v = a.d_px[item];
+  Coord px_v = Coord(0);
   Coord py_v = Coord(0);
   Coord pz_v = Coord(0);
-  a.t_px[dst] = px_v;
-  if (a.ndim > 1 && a.d_py != nullptr) {
-    py_v = a.d_py[item];
-    a.t_py[dst] = py_v;
-  }
-  if (a.ndim > 2 && a.d_pz != nullptr) {
-    pz_v = a.d_pz[item];
-    a.t_pz[dst] = pz_v;
-  }
-  const PINT id_v = a.d_id[item];
-  a.t_id[dst] = id_v;
-  const Real vx_v = a.d_vx[item];
+  PINT id_v = 0;
+  Real vx_v = Real(0);
   Real vy_v = Real(0);
   Real vz_v = Real(0);
-  a.t_vx[dst] = vx_v;
-  if (a.ndim > 1 && a.d_vy != nullptr) {
-    vy_v = a.d_vy[item];
-    a.t_vy[dst] = vy_v;
-  }
-  if (a.ndim > 2 && a.d_vz != nullptr) {
-    vz_v = a.d_vz[item];
-    a.t_vz[dst] = vz_v;
-  }
-  a.t_m[dst] = a.d_m[item] * a.d_ms[item];
-  const int tp_v = a.d_tp[item];
-  a.t_tp[dst] = tp_v;
-  if (a.nattr > 0 && a.d_a0 != nullptr) {
-    a.t_a0[dst] = a.d_a0[item];
-  }
-  if (a.nattr > 1 && a.d_a1 != nullptr) {
-    a.t_a1[dst] = a.d_a1[item];
-  }
-  if (a.nattr > 2 && a.d_a2 != nullptr) {
-    a.t_a2[dst] = a.d_a2[item];
-  }
-  if (a.nattr > 3 && a.d_a3 != nullptr) {
-    a.t_a3[dst] = a.d_a3[item];
-  }
-  if (a.nattr > 4 && a.d_a4 != nullptr) {
-    a.t_a4[dst] = a.d_a4[item];
-  }
-  if (a.nattr > 5 && a.d_a5 != nullptr) {
-    a.t_a5[dst] = a.d_a5[item];
-  }
-  if (a.nattr > 6 && a.d_a6 != nullptr) {
-    a.t_a6[dst] = a.d_a6[item];
+  int tp_v = a.dm_type;
+  if (item < a.n_old || a.d_rw_bytes == nullptr) {
+    px_v = a.d_px[item];
+    a.t_px[dst] = px_v;
+    if (a.ndim > 1 && a.d_py != nullptr) {
+      py_v = a.d_py[item];
+      a.t_py[dst] = py_v;
+    }
+    if (a.ndim > 2 && a.d_pz != nullptr) {
+      pz_v = a.d_pz[item];
+      a.t_pz[dst] = pz_v;
+    }
+    id_v = a.d_id[item];
+    a.t_id[dst] = id_v;
+    vx_v = a.d_vx[item];
+    a.t_vx[dst] = vx_v;
+    if (a.ndim > 1 && a.d_vy != nullptr) {
+      vy_v = a.d_vy[item];
+      a.t_vy[dst] = vy_v;
+    }
+    if (a.ndim > 2 && a.d_vz != nullptr) {
+      vz_v = a.d_vz[item];
+      a.t_vz[dst] = vz_v;
+    }
+    a.t_m[dst] = a.d_m[item] * a.d_ms[item];
+    tp_v = a.d_tp[item];
+    a.t_tp[dst] = tp_v;
+    if (a.nattr > 0 && a.d_a0 != nullptr) {
+      a.t_a0[dst] = a.d_a0[item];
+    }
+    if (a.nattr > 1 && a.d_a1 != nullptr) {
+      a.t_a1[dst] = a.d_a1[item];
+    }
+    if (a.nattr > 2 && a.d_a2 != nullptr) {
+      a.t_a2[dst] = a.d_a2[item];
+    }
+    if (a.nattr > 3 && a.d_a3 != nullptr) {
+      a.t_a3[dst] = a.d_a3[item];
+    }
+    if (a.nattr > 4 && a.d_a4 != nullptr) {
+      a.t_a4[dst] = a.d_a4[item];
+    }
+    if (a.nattr > 5 && a.d_a5 != nullptr) {
+      a.t_a5[dst] = a.d_a5[item];
+    }
+    if (a.nattr > 6 && a.d_a6 != nullptr) {
+      a.t_a6[dst] = a.d_a6[item];
+    }
+  } else {
+    const char *wb = a.d_rw_bytes + static_cast<std::size_t>(item - a.n_old) *
+                                        static_cast<std::size_t>(a.wire_stride);
+    const Coord *wpos = reinterpret_cast<const Coord *>(wb);
+    const Real *wvel = reinterpret_cast<const Real *>(wb + a.wire_off_vel);
+    const Real *wattr = reinterpret_cast<const Real *>(wb + a.wire_off_attr);
+    const Real wmass = *reinterpret_cast<const Real *>(wb + a.wire_off_mass);
+    id_v = *reinterpret_cast<const PINT *>(wb + a.wire_off_id);
+    tp_v = *reinterpret_cast<const int *>(wb + a.wire_off_type);
+    px_v = wpos[0];
+    a.t_px[dst] = px_v;
+    if (a.ndim > 1 && a.t_py != nullptr) {
+      py_v = wpos[1];
+      a.t_py[dst] = py_v;
+    }
+    if (a.ndim > 2 && a.t_pz != nullptr) {
+      pz_v = wpos[2];
+      a.t_pz[dst] = pz_v;
+    }
+    a.t_id[dst] = id_v;
+    vx_v = wvel[0];
+    a.t_vx[dst] = vx_v;
+    if (a.ndim > 1 && a.t_vy != nullptr) {
+      vy_v = wvel[1];
+      a.t_vy[dst] = vy_v;
+    }
+    if (a.ndim > 2 && a.t_vz != nullptr) {
+      vz_v = wvel[2];
+      a.t_vz[dst] = vz_v;
+    }
+    a.t_m[dst] = wmass;
+    a.t_tp[dst] = tp_v;
+    if (a.nattr > 0 && a.t_a0 != nullptr) {
+      a.t_a0[dst] = wattr[0];
+    }
+    if (a.nattr > 1 && a.t_a1 != nullptr) {
+      a.t_a1[dst] = wattr[1];
+    }
+    if (a.nattr > 2 && a.t_a2 != nullptr) {
+      a.t_a2[dst] = wattr[2];
+    }
+    if (a.nattr > 3 && a.t_a3 != nullptr) {
+      a.t_a3[dst] = wattr[3];
+    }
+    if (a.nattr > 4 && a.t_a4 != nullptr) {
+      a.t_a4[dst] = wattr[4];
+    }
+    if (a.nattr > 5 && a.t_a5 != nullptr) {
+      a.t_a5[dst] = wattr[5];
+    }
+    if (a.nattr > 6 && a.t_a6 != nullptr) {
+      a.t_a6[dst] = wattr[6];
+    }
   }
   if (tp_v != a.dm_type) {
     const int slot_out = enzo::device::atomic_fetch_add_i32(a.d_ndm_cnt, 1);

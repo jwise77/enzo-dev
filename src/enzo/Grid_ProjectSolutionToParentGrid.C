@@ -67,24 +67,7 @@ namespace {
 
 using enzo::ufg::ProjFieldMeta;
 using enzo::ufg::ProjPairDesc;
-
-struct ProjUnpackDesc {
-  Real *d_parent = nullptr;
-  const Real *d_src = nullptr;
-  int p_stride = 0;
-  int pd0 = 1;
-  int pd1 = 1;
-  int ps0 = 0;
-  int ps1 = 0;
-  int ps2 = 0;
-  int pnx = 1;
-  int pny = 1;
-  int pnz = 1;
-  int pplane = 1;
-  int pbox = 1;
-  int nbf = 0;
-  int meta_off = 0;
-};
+using enzo::ufg::ProjUnpackDesc;
 
 // Purpose & execution model:
 //   Executes the two-pass batched GPU solution restriction shared by rank-local
@@ -982,7 +965,11 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
 
     // Restrict all outbound subgrids into send_slab on GPU and dispatch via NVLink IPC / MPI.
     run_project_solution_batch_gpu(h_pairs, h_metas, h_nbf_toffs, h_cell_toffs, level);
-    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kBaryons);
+    bool defer_ipc_flush = false;
+#if defined(ENZO_GPU_GRAPHS)
+    defer_ipc_flush = (!local_parents.empty() && enzo::graph::async_pipeline_enabled());
+#endif
+    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kBaryons, defer_ipc_flush);
   }
 
   // Step 3: Overlap rank-local GPU projection while IPC/MPI is in flight.
@@ -1065,40 +1052,24 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
       pack.copy_in(s_u, h_unpacks);
       pack.copy_in(s_m, h_metas);
       pack.copy_in(s_o, h_toffs);
-      pack.upload(level, enzo::target::FieldGroupIndex::kCount);
 
       const ProjUnpackDesc *d_u = pack.device_ptr(s_u);
       const ProjFieldMeta *d_m = pack.device_ptr(s_m);
       const std::int32_t *d_o = pack.device_ptr(s_o);
-      // Unpack coarse (f, pk, pj, pi) cells from packed recv_slab into parent slabs.
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_o, h_unpacks.size(), h_toffs.back(), [=](std::int32_t idx_u, std::int32_t lin) {
-            const ProjUnpackDesc &ud = d_u[idx_u];
-            if (lin >= ud.nbf * ud.pbox) {
-              return;
-            }
-            const int f = lin / ud.pbox;
-            const ProjFieldMeta fm = d_m[ud.meta_off + f];
-            if (fm.no_interp && !fm.is_ray_seg) {
-              return;
-            }
-            const int rem = lin - f * ud.pbox;
-            const int pk = rem / ud.pplane;
-            const int rem2 = rem - pk * ud.pplane;
-            const int pj = rem2 / ud.pnx;
-            const int pi = rem2 - pj * ud.pnx;
-            const std::size_t pidx =
-                static_cast<std::size_t>(f) * static_cast<std::size_t>(ud.p_stride) +
-                (static_cast<std::size_t>(pk + ud.ps2) * static_cast<std::size_t>(ud.pd1) +
-                 static_cast<std::size_t>(pj + ud.ps1)) *
-                    static_cast<std::size_t>(ud.pd0) +
-                static_cast<std::size_t>(pi + ud.ps0);
-            ud.d_parent[pidx] =
-                fm.is_ray_seg
-                    ? Real(0.0)
-                    : ud.d_src[static_cast<std::size_t>(f) * static_cast<std::size_t>(ud.pbox) +
-                               static_cast<std::size_t>(rem)];
-          });
+      bool direct_ok = false;
+#if defined(ENZO_GPU_GRAPHS)
+      direct_ok = enzo::sbc::runtime::try_launch_ufg_proj_unpack_direct(
+          pack.device_base(), pack.host_base(), pack.total_bytes(), d_u, d_m, d_o,
+          h_unpacks.size(), h_toffs.back(), /*do_sync=*/true);
+#endif
+      if (!direct_ok) {
+        pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+        // Unpack coarse (f, pk, pj, pi) cells from packed recv_slab into parent slabs.
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_o, h_unpacks.size(), h_toffs.back(), [=](std::int32_t idx_u, std::int32_t lin) {
+              enzo::ufg::ufg_proj_unpack_item(d_u, d_m, idx_u, lin);
+            });
+      }
     }
   }
   gpu_ipc_xfer.finish_send();

@@ -1276,6 +1276,23 @@ ENZO_GRAPH_GLOBAL void enzo_rt_find_max_rad_level(
 }
 
 #if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(256, 4)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_ufg_proj_unpack(ENZO_GRAPH_CPTR(enzo::ufg::ProjUnpackDesc) d_u,
+                                            ENZO_GRAPH_CPTR(enzo::ufg::ProjFieldMeta) d_m,
+                                            ENZO_GRAPH_CPTR(std::int32_t) d_o,
+                                            std::int32_t n_unpacks, std::int32_t total_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= total_tiles) {
+    return;
+  }
+  const std::int32_t idx_u = enzo::sbc::graph_detail::find_sub_idx(d_o, n_unpacks, tile_id);
+  const std::int32_t lin =
+      (tile_id - d_o[idx_u]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::ufg::ufg_proj_unpack_item(d_u, d_m, idx_u, lin);
+}
+
+#if defined(ENZO_GPU_GRAPH_CUDA)
 __launch_bounds__(128, 4)
 ENZO_GRAPH_GLOBAL void enzo_rh_subtree_complete(
     ENZO_GRAPH_CPTR(std::uint8_t) d_act, ENZO_GRAPH_CPTR(enzo::rh_dev::GpuSubtreeNode) d_roots,

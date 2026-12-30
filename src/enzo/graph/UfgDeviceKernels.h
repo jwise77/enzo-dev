@@ -572,6 +572,54 @@ ENZO_UFG_ALWAYS_INLINE void ufg_pack_flux_item(const UfgFluxPackTask *d_pt, std:
   pt.d_dst[pt.dst_off + static_cast<std::size_t>(lin)] = val;
 }
 
+struct ProjUnpackDesc {
+  Real *d_parent = nullptr;
+  const Real *d_src = nullptr;
+  int p_stride = 0;
+  int pd0 = 1;
+  int pd1 = 1;
+  int ps0 = 0;
+  int ps1 = 0;
+  int ps2 = 0;
+  int pnx = 1;
+  int pny = 1;
+  int pnz = 1;
+  int pplane = 1;
+  int pbox = 1;
+  int nbf = 0;
+  int meta_off = 0;
+};
+
+ENZO_UFG_ALWAYS_INLINE void ufg_proj_unpack_item(const ProjUnpackDesc *d_u,
+                                                 const ProjFieldMeta *d_m, std::int32_t idx_u,
+                                                 std::int32_t lin) noexcept {
+  const ProjUnpackDesc &ud = d_u[idx_u];
+  if (lin >= ud.nbf * ud.pbox) {
+    return;
+  }
+  const int f = lin / ud.pbox;
+  const ProjFieldMeta fm = d_m[ud.meta_off + f];
+  if (fm.no_interp && !fm.is_ray_seg) {
+    return;
+  }
+  const int rem = lin - f * ud.pbox;
+  const int pk = rem / ud.pplane;
+  const int rem2 = rem - pk * ud.pplane;
+  const int pj = rem2 / ud.pnx;
+  const int pi = rem2 - pj * ud.pnx;
+  const std::size_t pidx =
+      static_cast<std::size_t>(f) * static_cast<std::size_t>(ud.p_stride) +
+      (static_cast<std::size_t>(pk + ud.ps2) * static_cast<std::size_t>(ud.pd1) +
+       static_cast<std::size_t>(pj + ud.ps1)) *
+          static_cast<std::size_t>(ud.pd0) +
+      static_cast<std::size_t>(pi + ud.ps0);
+  ud.d_parent[pidx] =
+      fm.is_ray_seg
+          ? Real(0.0)
+          : ud.d_src[static_cast<std::size_t>(f) * static_cast<std::size_t>(ud.pbox) +
+                     static_cast<std::size_t>(rem)];
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::ufg

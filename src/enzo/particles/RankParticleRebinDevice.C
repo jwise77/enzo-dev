@@ -457,7 +457,7 @@ bool run_gpu_gather_permute_channels(
 #if defined(ENZO_GPU_GRAPHS)
     static_assert(sizeof(NonDmSlotPOD) == sizeof(enzo::part_dev::RebinNonDmSlotPOD),
                   "NonDmSlotPOD must match RebinNonDmSlotPOD");
-    if (d_rw == nullptr && n_new_in == n_old_in && enzo::graph::graphs_enabled()) {
+    if (enzo::graph::graphs_enabled()) {
       enzo::part_dev::RebinPermuteArgs pargs{};
       pargs.d_stage_a = d_stage_a;
       pargs.d_ms = d_ms;
@@ -500,12 +500,20 @@ bool run_gpu_gather_permute_channels(
       pargs.d_lg_dst = d_lg_dst;
       pargs.d_lv_dst = d_lv_dst;
       pargs.n_new = n_new_in;
+      pargs.n_old = n_old_in;
       pargs.ndim = ndim;
       pargs.nattr = nattr;
       pargs.ng_suf = ng_suf;
       pargs.pref_g = pref_g;
       pargs.dm_type = PARTICLE_TYPE_DARK_MATTER;
       pargs.ndm_cap = kInlineNonDmCap;
+      pargs.d_rw_bytes = reinterpret_cast<const char *>(d_rw);
+      pargs.wire_stride = static_cast<int>(sizeof(ParticleWirePOD));
+      pargs.wire_off_vel = static_cast<int>(offsetof(ParticleWirePOD, vel));
+      pargs.wire_off_attr = static_cast<int>(offsetof(ParticleWirePOD, attr));
+      pargs.wire_off_mass = static_cast<int>(offsetof(ParticleWirePOD, mass));
+      pargs.wire_off_id = static_cast<int>(offsetof(ParticleWirePOD, id));
+      pargs.wire_off_type = static_cast<int>(offsetof(ParticleWirePOD, type));
       if (enzo::sbc::runtime::try_launch_rebin_permute_direct(pargs, h_dl_dst, d_dl_src,
                                                               dl_bytes)) {
         return (dl_bytes > 0u && h_dl_dst != nullptr && d_dl_src != nullptr);

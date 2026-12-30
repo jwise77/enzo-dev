@@ -134,6 +134,13 @@ bool try_launch_rt_find_max_rad_level_direct(void *d_stage, const void *h_stage,
                                              std::int32_t *h_hit_out, std::size_t n_descs,
                                              std::int32_t total_tiles);
 
+// Direct stream-ordered launch of cross-rank UFG projection unpack into parent baryon slabs.
+bool try_launch_ufg_proj_unpack_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                       const enzo::ufg::ProjUnpackDesc *d_u,
+                                       const enzo::ufg::ProjFieldMeta *d_m,
+                                       const std::int32_t *d_o, std::size_t n_unpacks,
+                                       std::int32_t total_tiles, bool do_sync = true);
+
 // Direct stream-ordered launch of batched gravitational potential-gradient acceleration
 // (2nd-order stencil) with optional stream synchronization.
 bool try_launch_grav_pot_grad_direct(const enzo::accel::GravPotAccelGridDesc *d_pg,
