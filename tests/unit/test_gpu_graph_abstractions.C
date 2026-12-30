@@ -73,6 +73,10 @@
 #include "graph/HostFreePhysicsMath.h"
 #include "rt/LwDeviceKernels.h"
 
+void my_exit(int status) {
+  std::exit(status);
+}
+
 namespace {
 
 int g_failures = 0;
@@ -576,16 +580,19 @@ void test_graph_cache_utils() {
 void test_host_free_physics_math() {
   using namespace enzo::graph::hf_math;
 
+  const double coord_tol = (sizeof(Coord) >= 8) ? 1e-14 : 1e-6;
+  const double real_tol = (sizeof(Real) >= 8) ? 1e-12 : 1e-6;
+
   // Normal step (well below 1.05x snap).
   Coord next_sf = Coord(0.0);
   const Coord dt1 = compute_snapped_timestep(Coord(0.2), Coord(0.0), Coord(1.0), next_sf);
-  CHECK(std::abs(static_cast<double>(dt1) - 0.2) < 1e-14);
-  CHECK(std::abs(static_cast<double>(next_sf) - 0.2) < 1e-14);
+  CHECK(std::abs(static_cast<double>(dt1) - 0.2) < coord_tol);
+  CHECK(std::abs(static_cast<double>(next_sf) - 0.2) < coord_tol);
 
   // 1.05x snap triggers when dt_so_far + 1.05 * dt_cand >= dt_parent.
   const Coord dt2 = compute_snapped_timestep(Coord(0.2), Coord(0.795), Coord(1.0), next_sf);
-  CHECK(std::abs(static_cast<double>(dt2) - 0.205) < 1e-14);
-  CHECK(std::abs(static_cast<double>(next_sf) - 1.0) < 1e-14);
+  CHECK(std::abs(static_cast<double>(dt2) - 0.205) < coord_tol);
+  CHECK(std::abs(static_cast<double>(next_sf) - 1.0) < coord_tol);
 
   // Pade comoving factors.
   const auto pade = compute_comoving_pade_factors(Coord(0.5), Coord(0.25), Real(0.2));
@@ -599,14 +606,14 @@ void test_host_free_physics_math() {
   const auto kdk_nc = compute_kdk_particle_coefs(Coord(1.0), Coord(0.0), Real(0.4), false);
   CHECK(std::abs(static_cast<double>(kdk_nc.half_dt) - 0.2) < 1e-6);
   CHECK(std::abs(static_cast<double>(kdk_nc.pos_coef) - 0.4) < 1e-6);
-  CHECK(std::abs(static_cast<double>(kdk_nc.c1) - 1.0) < 1e-14);
-  CHECK(std::abs(static_cast<double>(kdk_nc.c2) - 1.0) < 1e-14);
+  CHECK(std::abs(static_cast<double>(kdk_nc.c1) - 1.0) < real_tol);
+  CHECK(std::abs(static_cast<double>(kdk_nc.c2) - 1.0) < real_tol);
 
   const auto kdk_c = compute_kdk_particle_coefs(Coord(0.5), Coord(0.25), Real(0.4), true);
   // half_dt = 0.2, pcoef = 0.5 * 0.25 / 0.5 * 0.2 = 0.05
   CHECK(std::abs(static_cast<double>(kdk_c.pos_coef) - 0.8) < 1e-6);
-  CHECK(std::abs(static_cast<double>(kdk_c.c1) - 0.95) < 1e-12);
-  CHECK(std::abs(static_cast<double>(kdk_c.c2) - (1.0 / 1.05)) < 1e-12);
+  CHECK(std::abs(static_cast<double>(kdk_c.c1) - 0.95) < real_tol);
+  CHECK(std::abs(static_cast<double>(kdk_c.c2) - (1.0 / 1.05)) < real_tol);
 }
 
 int g_mock_sync_calls = 0;
