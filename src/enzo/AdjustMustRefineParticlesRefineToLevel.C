@@ -82,6 +82,11 @@ int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level) 
                      MustRefineParticlesRefineToLevelAutoAdjust / pc_cm) /
                  ln2);
 
+  if (MustRefineParticlesRefineToLevel != MustRefineParticlesRefineToLevel_prev &&
+      MustRefineParticlesNumMassBins > 0) {
+    MustRefineParticlesMassBinsDetected = FALSE;
+  }
+
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(
         "AdjustMustRefineParticlesRefineToLevel: Changed MustRefineParticlesRefineToLevel from {} "

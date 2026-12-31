@@ -679,6 +679,10 @@ int ParseAMRAndBoundaryLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "MustRefineParticlesRefineToLevelAutoAdjust",
                           MustRefineParticlesRefineToLevelAutoAdjust);
   ret += enzo::read_param(line, "MustRefineParticlesMinimumMass", MustRefineParticlesMinimumMass);
+  ret += enzo::read_param(line, "MustRefineParticlesBufferSize", MustRefineParticlesBufferSize);
+  ret += enzo::read_param(line, "MustRefineParticlesNumMassBins", MustRefineParticlesNumMassBins);
+  ret += enzo::read_param(line, "MustRefineParticlesMaskNestedRegions",
+                          MustRefineParticlesMaskNestedRegions);
   ret += enzo::read_param(line, "ParticleTypeInFile", ParticleTypeInFile);
 
   /* Static and avoid-refinement subgrid regions */
@@ -2433,10 +2437,22 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
       TurnOnParticleMassRefinement = true;
       break;
     }
+  if (MustRefineParticlesBufferSize < 0) {
+    ENZO_FAIL("MustRefineParticlesBufferSize must be >= 0.\n");
+  }
+  if (MustRefineParticlesNumMassBins < 0 ||
+      MustRefineParticlesNumMassBins > MAX_MUST_REFINE_MASS_BINS) {
+    ENZO_FAIL("MustRefineParticlesNumMassBins out of [0, MAX_MUST_REFINE_MASS_BINS].\n");
+  }
+  if (MustRefineParticlesNumMassBins > 0 &&
+      MustRefineParticlesRefineToLevel < MustRefineParticlesNumMassBins - 1) {
+    ENZO_FAIL("MustRefineParticlesRefineToLevel must be >= MustRefineParticlesNumMassBins - 1.\n");
+  }
   const bool mrp_requested =
       (MustRefineParticlesCreateParticles > 0) || (MustRefineParticlesRefineToLevel > 0) ||
       (MustRefineParticlesRefineToLevelAutoAdjust > 0) ||
-      (MustRefineParticlesMinimumMass > Real(0.0)) || (ParticleSplitterMustRefine == TRUE);
+      (MustRefineParticlesMinimumMass > Real(0.0)) || (MustRefineParticlesNumMassBins > 0) ||
+      (ParticleSplitterMustRefine == TRUE);
   if (mrp_requested && !has_mrp_flagging) {
     ENZO_FAIL(
         "Must-refine particle parameters are set, but CellFlaggingMethod does not include 8 "

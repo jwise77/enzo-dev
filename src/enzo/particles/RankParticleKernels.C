@@ -42,6 +42,7 @@
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
 #include "EnzoBatchExec.h"
+#include "MustRefineParticleMassBins.h"
 #include "EnzoCICPrimitives.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
@@ -2477,7 +2478,8 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
 
       // Method 8: Must-refine particle flagging across each non-empty store slice.
       if (do_method8) {
-        const int buf_sz = (ProblemType == 106 || ProblemType == 107) ? 16 : 1;
+        const int buf_sz =
+            (ProblemType == 106 || ProblemType == 107) ? 16 : MustRefineParticlesBufferSize;
         const bool keep_flag_field = (level == MustRefineParticlesRefineToLevel);
         const Real uniform_pmass =
             (ProblemType == 30 &&
@@ -2528,6 +2530,18 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
                                (m < uniform_pmass && pt == PARTICLE_TYPE_DARK_MATTER && orig_p);
             const bool rule1 = (m > MustRefineParticlesMinimumMass);
             is_mrp[i] = (rule0 && rule1) ? 1 : 0;
+            if (is_mrp[i] != 0 && MustRefineParticlesNumMassBins > 0 &&
+                MustRefineParticlesMassBinsDetected &&
+                hv.num_attrs > DM_BIRTH_GRID_LEVEL_ATTR_INDEX &&
+                hv.attr[DM_BIRTH_GRID_LEVEL_ATTR_INDEX] != nullptr &&
+                (pt == PARTICLE_TYPE_DARK_MATTER || pt == PARTICLE_TYPE_MUST_REFINE)) {
+              const Real raw_lvl = hv.attr[DM_BIRTH_GRID_LEVEL_ATTR_INDEX][s];
+              const int birth_ic_lvl =
+                  (raw_lvl >= Real(0)) ? static_cast<int>(raw_lvl + Real(0.5)) : INT_UNDEFINED;
+              if (GetMustRefineParticleBinTargetLevel(birth_ic_lvl) <= level) {
+                is_mrp[i] = 0;
+              }
+            }
             if (has_antirule) {
               is_anti[i] = (!rule0) ? 1 : 0;
             }

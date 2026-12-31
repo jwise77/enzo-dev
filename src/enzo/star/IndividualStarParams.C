@@ -391,6 +391,10 @@ void EnsureParticleAttributeCountForStarMethods(bool set_default_when_unset,
   } else if (uses_indiv && NumberOfParticleAttributes < 4) {
     NumberOfParticleAttributes = 4;
   }
+  if (MustRefineParticlesNumMassBins > 0 &&
+      NumberOfParticleAttributes <= DM_BIRTH_GRID_LEVEL_ATTR_INDEX) {
+    NumberOfParticleAttributes = DM_BIRTH_GRID_LEVEL_ATTR_INDEX + 1;
+  }
 }
 
 }  // namespace enzo::star

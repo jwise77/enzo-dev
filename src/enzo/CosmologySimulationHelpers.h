@@ -166,13 +166,16 @@ struct CosmologySimulationConfig {
   int GridLevel[kMaxCosmologyInitialGrids] = {};
   FLOAT GridLeftEdge[kMaxCosmologyInitialGrids][MAX_DIMENSION] = {};
   FLOAT GridRightEdge[kMaxCosmologyInitialGrids][MAX_DIMENSION] = {};
+
+  int TempMaskStaticRegions[MAX_STATIC_REGIONS] = {};
+  int NumTempMaskStaticRegions = 0;
 };
 
 int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg, FILE *fptr,
                                       FILE *Outfptr, HierarchyEntry &TopGrid,
                                       TopGridData &MetaData);
 
-int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulationConfig &cfg,
+int CosmologySimulationReInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg,
                                         HierarchyEntry *TopGrid, TopGridData &MetaData);
 
 void RecursivelySetCosmologyParticleCount(HierarchyEntry *GridPoint, PINT *Count,
