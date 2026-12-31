@@ -269,6 +269,13 @@ int grid::GrackleWrapper([[maybe_unused]] Real dt_factor, [[maybe_unused]] Real 
   if (want_pe_vheat) {
     grackle_stage_fields[n_stage++] = ctx.rt.peHeating;
   }
+  const bool want_isrf = (grackle_data->use_isrf_field != 0);
+  if (want_isrf) {
+    if (ctx.rt.fuvRate < 0 || ctx.colours.Metal < 0) {
+      ENZO_FAIL("AEOS Grackle ISRF requires FUVRate and Metallicity fields.\n");
+    }
+    grackle_stage_fields[n_stage++] = ctx.rt.fuvRate;
+  }
 #ifdef TRANSFER
   // Stage read-only RT ionization, photoheating, and H2 dissociation rate fields.
   if (RadiativeTransfer) {
@@ -394,9 +401,54 @@ int grid::GrackleWrapper([[maybe_unused]] Real dt_factor, [[maybe_unused]] Real 
     }
   }
 
+  // Compute local attenuated Habing ISRF (G_0) for Grackle dust charging and grain cooling.
+  Real *isrf_habing = NULL;
+  if (want_isrf) {
+    const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+    const bool ot_fuv = (RadiativeTransfer == 0 || indiv_p.rt_optically_thin_fuv != 0);
+    const double dx_shield_cm = ot_fuv ? (static_cast<double>(this->CellWidth[0][0]) *
+                                          static_cast<double>(ctx.units.LengthUnits))
+                                       : 0.0;
+    const double h_frac = (CoolData.HydrogenFractionByMass > Real(0.0))
+                              ? static_cast<double>(CoolData.HydrogenFractionByMass)
+                              : 0.76;
+    const Real *fuv_src = BaryonField[ctx.rt.fuvRate];
+    const Real *met_src = BaryonField[ctx.colours.Metal];
+    const Real *hi_src = (MultiSpecies >= 1) ? BaryonField[ctx.species.HI] : NULL;
+    const Real *hii_src = (MultiSpecies >= 1) ? BaryonField[ctx.species.HII] : NULL;
+    const Real *hm_src = (MultiSpecies > 1) ? BaryonField[ctx.species.HM] : NULL;
+    const Real *h2i_src = (MultiSpecies > 1) ? BaryonField[ctx.species.H2I] : NULL;
+    const Real *h2ii_src = (MultiSpecies > 1) ? BaryonField[ctx.species.H2II] : NULL;
+    isrf_habing = scratch.alloc<Real>(static_cast<std::size_t>(size));
+    // Convert FUVRate to Habing units per cell, applying cell-scale dust shielding when OT.
+    int bad_fuv = 0;
+#ifdef _OPENMP
+#pragma omp parallel for if (par_inner) schedule(static) reduction(| : bad_fuv)
+#endif
+    for (int i = 0; i < size; ++i) {
+      const double fuv_d = static_cast<double>(fuv_src[i]);
+      if (!std::isfinite(fuv_d) || fuv_d < 0.0) {
+        bad_fuv = 1;
+        isrf_habing[i] = Real(0.0);
+        continue;
+      }
+      isrf_habing[i] = enzo::pe::ComputeCellGrackleISRFHabing(
+          fuv_src[i], density[i], met_src[i], (hi_src != NULL) ? hi_src[i] : Real(0.0),
+          (hii_src != NULL) ? hii_src[i] : Real(0.0), (hm_src != NULL) ? hm_src[i] : Real(0.0),
+          (h2i_src != NULL) ? h2i_src[i] : Real(0.0), (h2ii_src != NULL) ? h2ii_src[i] : Real(0.0),
+          MultiSpecies, h_frac, static_cast<int>(indiv_p.pe_dust_model),
+          static_cast<double>(ctx.units.DensityUnits), static_cast<double>(ctx.units.VelocityUnits),
+          static_cast<double>(ctx.units.LengthUnits), static_cast<double>(ctx.units.TimeUnits),
+          dx_shield_cm);
+    }
+    if (bad_fuv != 0) {
+      ENZO_FAIL("AEOS FUVRate must be finite and nonnegative for Grackle ISRF.\n");
+    }
+  }
+
   // Step 3: Populate grackle_field_data descriptors and precision-converting buffers.
   /* set up grackle fields object */
-  grackle_field_data my_fields;
+  grackle_field_data my_fields{};
 
   my_fields.grid_rank = GridRank;
   my_fields.grid_dimension = GridDimension;
@@ -407,7 +459,7 @@ int grid::GrackleWrapper([[maybe_unused]] Real dt_factor, [[maybe_unused]] Real 
   GrackleFieldBuffer buf_dens, buf_te, buf_v1, buf_v2, buf_v3;
   GrackleFieldBuffer buf_HI, buf_HII, buf_HeI, buf_HeII, buf_HeIII, buf_e;
   GrackleFieldBuffer buf_HM, buf_H2I, buf_H2II, buf_DI, buf_DII, buf_HDI;
-  GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
+  GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat, buf_isrf;
 #ifdef TRANSFER
   GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2;
   std::vector<gr_float> rt_heat_split, vheat_split;
@@ -451,6 +503,7 @@ int grid::GrackleWrapper([[maybe_unused]] Real dt_factor, [[maybe_unused]] Real 
 
   my_fields.volumetric_heating_rate = buf_vol_heat.prepare(volumetric_heating_rate, size);
   my_fields.specific_heating_rate = buf_spec_heat.prepare(specific_heating_rate, size);
+  my_fields.isrf_habing = buf_isrf.prepare(isrf_habing, size);
 
 #ifdef TRANSFER
   /* unit conversion from Enzo RT units to CGS */
@@ -702,10 +755,11 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     GrackleFieldBuffer buf_dens, buf_te, buf_v1, buf_v2, buf_v3;
     GrackleFieldBuffer buf_HI, buf_HII, buf_HeI, buf_HeII, buf_HeIII, buf_e;
     GrackleFieldBuffer buf_HM, buf_H2I, buf_H2II, buf_DI, buf_DII, buf_HDI;
-    GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
+    GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat, buf_isrf;
     GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2;
     std::vector<gr_float> rt_heat_split, vheat_split;
     Real *pe_vheat_cgs = NULL;
+    Real *isrf_habing = NULL;
     bool use_rt_vheat = false;
     bool use_pe_vheat = false;
     int prep_error = 0;
@@ -746,6 +800,27 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     }
   }
   Real *batch_pe_vheat = (total_pe_cells > 0) ? batch_scratch.alloc<Real>(total_pe_cells) : nullptr;
+  const bool batch_want_isrf = (grackle_data->use_isrf_field != 0);
+  std::size_t total_isrf_cells = 0;
+  std::vector<std::size_t> isrf_cell_offsets(static_cast<std::size_t>(ngrids), 0);
+  if (batch_want_isrf) {
+    for (int gi = 0; gi < ngrids; gi++) {
+      grid *g = grids[gi];
+      if (g == NULL || g->ProcessorNumber != MyProcessorNumber) {
+        continue;
+      }
+      const int fuv_f = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+      if (fuv_f >= 0 && g->BaryonField[fuv_f] != NULL) {
+        std::size_t gsz = 1;
+        for (int d = 0; d < g->GridRank; d++) {
+          gsz *= static_cast<std::size_t>(g->GridDimension[d]);
+        }
+        isrf_cell_offsets[static_cast<std::size_t>(gi)] = total_isrf_cells;
+        total_isrf_cells += gsz;
+      }
+    }
+  }
+  Real *batch_isrf = (total_isrf_cells > 0) ? batch_scratch.alloc<Real>(total_isrf_cells) : nullptr;
 
   // Step 2: Prepare all local grids in parallel; record errors without throwing inside OpenMP.
   CoupledGridCtx *ctxs = new CoupledGridCtx[ngrids];
@@ -864,6 +939,11 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
                            : -1;
     if (pe_num >= 0) {
       st_fields[n_st++] = pe_num;
+    }
+    const int fuv_num =
+        batch_want_isrf ? FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields) : -1;
+    if (fuv_num >= 0) {
+      st_fields[n_st++] = fuv_num;
     }
     // Stage read-only RT rate fields and copy only the dirty baryon subset to host.
     if (RadiativeTransfer) {
@@ -1049,6 +1129,60 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(base_vheat, sz);
     c.my_fields.specific_heating_rate = c.buf_spec_heat.prepare(null_heat, sz);
 
+    // Compute local attenuated Habing ISRF (G_0) into the shared batch slab when enabled.
+    if (batch_want_isrf) {
+      if (fuv_num < 0 || MetalNum < 0 || g->BaryonField[fuv_num] == NULL || batch_isrf == nullptr) {
+        c.prep_error = 5;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        any_prep_err = 1;
+        continue;
+      }
+      const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+      const bool ot_fuv = (RadiativeTransfer == 0 || indiv_p.rt_optically_thin_fuv != 0);
+      const double dx_shield_cm =
+          ot_fuv ? (static_cast<double>(g->CellWidth[0][0]) * static_cast<double>(LengthUnits))
+                 : 0.0;
+      const double h_frac = (CoolData.HydrogenFractionByMass > Real(0.0))
+                                ? static_cast<double>(CoolData.HydrogenFractionByMass)
+                                : 0.76;
+      const Real *fuv_src = g->BaryonField[fuv_num];
+      const Real *dens_src = g->BaryonField[c.DensNum];
+      const Real *met_src = g->BaryonField[MetalNum];
+      const Real *hi_src = (MultiSpecies >= 1) ? g->BaryonField[HINum] : NULL;
+      const Real *hii_src = (MultiSpecies >= 1) ? g->BaryonField[HIINum] : NULL;
+      const Real *hm_src = (MultiSpecies > 1) ? g->BaryonField[HMNum] : NULL;
+      const Real *h2i_src = (MultiSpecies > 1) ? g->BaryonField[H2INum] : NULL;
+      const Real *h2ii_src = (MultiSpecies > 1) ? g->BaryonField[H2IINum] : NULL;
+      c.isrf_habing = batch_isrf + isrf_cell_offsets[static_cast<std::size_t>(gi)];
+      // Convert FUVRate to Habing units per cell and flag invalid entries atomically.
+      for (int idx = 0; idx < sz; ++idx) {
+        const double fuv_d = static_cast<double>(fuv_src[idx]);
+        if (!std::isfinite(fuv_d) || fuv_d < 0.0) {
+          c.prep_error = 6;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          any_prep_err = 1;
+          break;
+        }
+        c.isrf_habing[idx] = enzo::pe::ComputeCellGrackleISRFHabing(
+            fuv_src[idx], dens_src[idx], met_src[idx], (hi_src != NULL) ? hi_src[idx] : Real(0.0),
+            (hii_src != NULL) ? hii_src[idx] : Real(0.0),
+            (hm_src != NULL) ? hm_src[idx] : Real(0.0),
+            (h2i_src != NULL) ? h2i_src[idx] : Real(0.0),
+            (h2ii_src != NULL) ? h2ii_src[idx] : Real(0.0), MultiSpecies, h_frac,
+            static_cast<int>(indiv_p.pe_dust_model), static_cast<double>(DensityUnits),
+            static_cast<double>(VelocityUnits), static_cast<double>(LengthUnits),
+            static_cast<double>(TimeUnits), dx_shield_cm);
+      }
+      if (c.prep_error != 0) {
+        continue;
+      }
+      c.my_fields.isrf_habing = c.buf_isrf.prepare(c.isrf_habing, sz);
+    }
+
     // Attach RT ionization/dissociation rates and split HI vs. HeI/HeII photoheating.
     int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
     g->IdentifyRadiativeTransferFields(kphHINum, c.gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
@@ -1102,6 +1236,12 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     if (err_code == 4) {
       ENZO_VFAIL("Metal density ({:e}) exceeds total density ({:e}) at cell {}!\n", bad_m, bad_d,
                  bad_cell)
+    }
+    if (err_code == 5) {
+      ENZO_FAIL("AEOS Grackle ISRF requires FUVRate and Metallicity fields.\n");
+    }
+    if (err_code == 6) {
+      ENZO_FAIL("AEOS FUVRate must be finite and nonnegative for Grackle ISRF.\n");
     }
     ENZO_FAIL("Error preparing GrackleWrapperCoupledBatch.\n");
   }

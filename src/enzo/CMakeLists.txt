@@ -104,6 +104,9 @@ if (ENZO_USE_UUID)
 endif()
 
 target_link_libraries(enzo_lib_deps INTERFACE m dl)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(enzo_lib_deps INTERFACE rt)
+endif()
 
 # Shared standalone helper libraries compiled ONCE as OBJECT libraries and
 # embedded directly into enzo_lib (avoiding cross-archive link cycles under

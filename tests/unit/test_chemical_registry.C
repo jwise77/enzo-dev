@@ -141,7 +141,9 @@ void FillPeriodic2DGhosts(grid &g) {
 }
 
 void TestPeriodicTableAndPredicates() {
-  CheckEqInt(MAX_NUMBER_OF_BARYON_FIELDS, 40, "Default ENZO_MAX_BARYONS == 40");
+  CheckEqInt(MAX_NUMBER_OF_BARYON_FIELDS, __max_baryons,
+             "MAX_NUMBER_OF_BARYON_FIELDS matches __max_baryons");
+  CheckTrue(MAX_NUMBER_OF_BARYON_FIELDS >= 40, "ENZO_MAX_BARYONS >= 40");
 
   for (int z = 1; z <= enzo::chem::kMaxAtomicNumber; ++z) {
     const field_type ft1 = enzo::chem::primary_element_field(z);

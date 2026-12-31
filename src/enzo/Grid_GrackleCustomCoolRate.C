@@ -132,7 +132,7 @@ int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate, Real *dens,
   grackle_units.a_value = units.grackle_a_value(ComovingCoordinates != 0, RadiationFieldRedshift);
 
   /* set up the my_fields */
-  grackle_field_data my_fields;
+  grackle_field_data my_fields{};
 
   my_fields.grid_rank = (std::int32_t)rank;
   my_fields.grid_dimension = g_grid_dimension;

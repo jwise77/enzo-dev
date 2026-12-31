@@ -25,6 +25,7 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "CosmologyParameters.h"
+#include "star/IndividualStarParams.h"
 
 // Rewinds parameter stream fptr and scans for use_grackle; if compiled with USE_GRACKLE and
 // enabled, initializes Grackle's chemistry_data defaults via set_default_chemistry_parameters
@@ -132,6 +133,9 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
 #ifdef USE_GRACKLE
 
   char line[MAX_LINE_LENGTH];
+  int lw_background_model = 0;
+  int explicit_h2_dust = -1;
+  int removed_dust_param = 0;
 
   // Go back through parameter file to check for Grackle-specific
   // parameters that do not have Enzo equivalents
@@ -149,9 +153,14 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
     }
     enzo::read_param(line, "UVbackground", grackle_data->UVbackground);
     enzo::read_param(line, "Compton_xray_heating", grackle_data->Compton_xray_heating);
+    enzo::read_param(line, "LWbackground_model", lw_background_model);
     enzo::read_param(line, "LWbackground_intensity", grackle_data->LWbackground_intensity);
     enzo::read_param(line, "LWbackground_sawtooth_suppression",
                      grackle_data->LWbackground_sawtooth_suppression);
+    enzo::read_param(line, "H2FormationOnDust", explicit_h2_dust);
+    if (enzo::read_param(line, "GrackleDustAbundanceModel", removed_dust_param) == 1) {
+      ENZO_FAIL("GrackleDustAbundanceModel was removed. Use dust_chemistry = 1 or 5.\n");
+    }
 
     enzo::read_param(line, "local_dust_to_gas_ratio", grackle_data->local_dust_to_gas_ratio);
 
@@ -162,9 +171,7 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
       }
     }(grackle_data);
 
-    /* functionality for below two are not yet implemented but are
-       involved in options for other Grackle settings. Read in
-       here to do error checking to make sure these are not used */
+    /* Read ISRF and dust-density flags for AEOS coupling and validation. */
     enzo::read_param(line, "use_isrf_field", grackle_data->use_isrf_field);
     enzo::read_param(line, "use_dust_density_field", grackle_data->use_dust_density_field);
 
@@ -178,14 +185,29 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
   rewind(fptr);
 
   // Step 2: Map Enzo parameters (parsed in ReadParameterFile) to grackle_data and
-  // reject unimplemented modes. Fields populated above (with_radiative_cooling,
-  // grackle_data_file, UVbackground, Compton_xray_heating, LWbackground_intensity,
-  // LWbackground_sawtooth_suppression) are already set.
+  // validate dust chemistry and AEOS ISRF coupling.
   grackle_data->use_grackle = (std::int32_t)use_grackle;
   grackle_data->Gamma = (double)Gamma;
   grackle_data->primordial_chemistry = (std::int32_t)MultiSpecies;
   grackle_data->metal_cooling = (std::int32_t)MetalCooling;
-  grackle_data->h2_on_dust = (std::int32_t)H2FormationOnDust;
+  const int dust_model = static_cast<int>(grackle_data->dust_chemistry);
+  if (dust_model != 0 && dust_model != 1 && dust_model != 5) {
+    ENZO_FAIL("Supported dust_chemistry values are 0, 1 (standard), and 5 (Remy-Ruyer).\n");
+  }
+  if (explicit_h2_dust == 0 && dust_model > 0 && MultiSpecies > 1) {
+    ENZO_FAIL("Explicit H2FormationOnDust=0 conflicts with dust_chemistry > 0.\n");
+  }
+  if (H2FormationOnDust < 0 || H2FormationOnDust > 2) {
+    ENZO_FAIL("Unsupported H2FormationOnDust value.\n");
+  }
+  if (H2FormationOnDust == 2 && dust_model != 5) {
+    ENZO_FAIL("Legacy H2FormationOnDust=2 requires dust_chemistry=5.\n");
+  }
+  if (lw_background_model != 0) {
+    ENZO_FAIL("Only LWbackground_model=0 is supported.\n");
+  }
+  H2FormationOnDust = ((dust_model > 0 && MultiSpecies > 1) || H2FormationOnDust > 0) ? 1 : 0;
+  grackle_data->h2_on_dust = static_cast<std::int32_t>(H2FormationOnDust);
   grackle_data->cmb_temperature_floor = (std::int32_t)CloudyCoolingData.CMBTemperatureFloor;
   grackle_data->three_body_rate = (std::int32_t)ThreeBodyRate;
   grackle_data->cie_cooling = (std::int32_t)CIECooling;
@@ -210,10 +232,32 @@ int GrackleReadParameters(FILE *fptr, FLOAT InitTime) {
   // grackle_data->radiative_transfer_coupled_rate_solver set in RadiativeTransferReadParameters
   // grackle_data->radiative_transfer_hydrogen_only set in RadiativeTransferReadParameters
 
-  // Error checking for behavior not implemented
-  if ((grackle_data->photoelectric_heating == 2) || (grackle_data->use_isrf_field)) {
-    ENZO_FAIL(
-        "Photoelectric heating model 2, and ISRF field, in Grackle is not yet implemented.\n");
+  // AEOS owns PE heating; couple Grackle grain charging and dust temperature to AEOS FUVRate.
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  if (indiv_p.fuv_heating != 0 && grackle_data->use_grackle) {
+    if ((!RadiativeTransfer && indiv_p.rt_optically_thin_fuv == 0) || MultiSpecies < 1) {
+      ENZO_FAIL("AEOS Grackle ISRF requires FUV transport and MultiSpecies >= 1.\n");
+    }
+    if (grackle_data->photoelectric_heating != 0) {
+      ENZO_FAIL("AEOS external PE heating requires PhotoelectricHeating = 0.\n");
+    }
+    if (!grackle_data->use_volumetric_heating_rate) {
+      ENZO_FAIL("AEOS external PE heating requires use_volumetric_heating_rate = 1.\n");
+    }
+    grackle_data->use_isrf_field = 1;
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      grackle_version gv = get_grackle_version();
+      enzo::print(stdout,
+                  "AEOS Grackle ISRF enabled: version={} branch={} rev={}, "
+                  "dust_chemistry={}, use_isrf_field=1\n",
+                  gv.version ? gv.version : "?", gv.branch ? gv.branch : "?",
+                  gv.revision ? gv.revision : "?", dust_model);
+    }
+  } else if (grackle_data->use_isrf_field) {
+    ENZO_FAIL("use_isrf_field requires IndividualStarFUVHeating = 1.\n");
+  }
+  if (grackle_data->photoelectric_heating == 2) {
+    ENZO_FAIL("Photoelectric heating model 2 in Grackle is not implemented.\n");
   }
 
   if (grackle_data->use_dust_density_field) {

@@ -739,11 +739,15 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     }
 
     /* loop over fields, reading each one; pre-reserve capacity for pending
-       restart RT/feedback fields so RadiativeTransferInitialize avoids
-       reallocating and copying every grid's baryon slab. */
+       restart RT/feedback, MHD Phi, and GravPotential fields so AddFields and
+       RadiativeTransferInitialize avoid reallocating and invalidating queued
+       deferred baryon slab pointers. */
     const int extra_rt_fields =
         enzo::rt::ComputePendingRestartFields(FieldType, NumberOfBaryonFields);
-    int cap_fields = NumberOfBaryonFields + extra_rt_fields;
+    const int extra_mhd_fields =
+        (HydroMethod == MHD_RK) ? (1 + (UsePoissonDivergenceCleaning ? 1 : 0)) : 0;
+    const int extra_grav_fields = (WritePotential || ComputePotential) ? 1 : 0;
+    int cap_fields = NumberOfBaryonFields + extra_rt_fields + extra_mhd_fields + extra_grav_fields;
     if (cap_fields > MAX_NUMBER_OF_BARYON_FIELDS) {
       cap_fields = MAX_NUMBER_OF_BARYON_FIELDS;
     }
@@ -1023,6 +1027,14 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   //      (MyProcessorNumber == ProcessorNumber)) {
 
   // Step 4: Add Dedner Phi/Phi_p or Grav_Potential fields missing from older restarts.
+  auto flush_deferred_before_realloc = [&]() {
+    auto &def_batch = deferred_read_batch();
+    if (def_batch.active && BaryonSlab_ != NULL &&
+        NumberOfBaryonFields >= BaryonSlabCapacityFields_) {
+      FlushDeferredGroupReads();
+      BeginDeferredGroupReads();
+    }
+  };
   if (HydroMethod ==
       MHD_RK) {  // This is the MHD with Dedner divergence cleaning that needs an extra field
 
@@ -1034,6 +1046,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       const char *PhiName = "Phi";
       PhiNum = NumberOfBaryonFields;
       int PhiToAdd = PhiField;
+      flush_deferred_before_realloc();
       this->AddFields(&PhiToAdd, 1);
       DataLabel[PhiNum] = PhiName;
     }
@@ -1048,6 +1061,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         const char *Phi_pName = "Phi_p";
         Phi_pNum = NumberOfBaryonFields;
         int Phi_pToAdd = Phi_pField;
+        flush_deferred_before_realloc();
         this->AddFields(&Phi_pToAdd, 1);
         DataLabel[Phi_pNum] = Phi_pName;
       }
@@ -1063,6 +1077,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       const char *GPotName = "Grav_Potential";
       int GravToAdd = GravPotential;
       GravNum = NumberOfBaryonFields;
+      flush_deferred_before_realloc();
       this->AddFields(&GravToAdd, 1);
       if (DataLabel[GravNum] == NULL) {
         if (debug)

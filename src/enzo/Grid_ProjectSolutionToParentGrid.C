@@ -582,7 +582,10 @@ int grid::ProjectBaryonSolutionToParentGridBatchGpu(grid *const *Parents, grid *
       cached_meta_off = static_cast<int>(h_metas.size());
       for (int field = 0; field < sub->NumberOfBaryonFields; ++field) {
         ProjFieldMeta fm{};
-        fm.no_interp = FieldTypeNoInterpolate(sub->FieldType[field]) ? 1 : 0;
+        fm.no_interp = (FieldTypeNoInterpolate(sub->FieldType[field]) &&
+                        sub->FieldType[field] != PeHeatingRate)
+                           ? 1
+                           : 0;
         fm.is_ray_seg = (sub->FieldType[field] == RaySegments) ? 1 : 0;
         fm.is_conservative = MakeFieldConservative(sub->FieldType[field]) ? 1 : 0;
         fm.skip_x = static_cast<std::uint8_t>(
@@ -931,7 +934,10 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
         cached_meta_off = static_cast<int>(h_metas.size());
         for (int field = 0; field < sub->NumberOfBaryonFields; ++field) {
           ProjFieldMeta fm{};
-          fm.no_interp = FieldTypeNoInterpolate(sub->FieldType[field]) ? 1 : 0;
+          fm.no_interp = (FieldTypeNoInterpolate(sub->FieldType[field]) &&
+                          sub->FieldType[field] != PeHeatingRate)
+                             ? 1
+                             : 0;
           fm.is_ray_seg = (sub->FieldType[field] == RaySegments) ? 1 : 0;
           fm.is_conservative = MakeFieldConservative(sub->FieldType[field]) ? 1 : 0;
           fm.skip_x = static_cast<std::uint8_t>(
@@ -1053,7 +1059,9 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
         cached_meta_off = static_cast<int>(h_metas.size());
         for (int f = 0; f < par->NumberOfBaryonFields; ++f) {
           ProjFieldMeta fm{};
-          fm.no_interp = FieldTypeNoInterpolate(par->FieldType[f]) ? 1 : 0;
+          fm.no_interp =
+              (FieldTypeNoInterpolate(par->FieldType[f]) && par->FieldType[f] != PeHeatingRate) ? 1
+                                                                                                : 0;
           fm.is_ray_seg = (par->FieldType[f] == RaySegments) ? 1 : 0;
           h_metas.push_back(fm);
         }
@@ -1349,7 +1357,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
     for (field = 0; field < NumberOfBaryonFields; field++) {
       // Do not zero out fields that won't be projected to parent.
       if (FieldType[field] != RaySegments)
-        if (FieldTypeNoInterpolate(FieldType[field]) == TRUE)
+        if (FieldTypeNoInterpolate(FieldType[field]) == TRUE && FieldType[field] != PeHeatingRate)
           continue;
       for (k = ParentStartIndex[2]; k <= ParentEndIndex[2]; k++)
         for (j = ParentStartIndex[1]; j <= ParentEndIndex[1]; j++) {
@@ -1363,7 +1371,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
   if (ProcessorNumber == MyProcessorNumber) {
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      if (FieldTypeNoInterpolate(FieldType[field]) == TRUE)
+      if (FieldTypeNoInterpolate(FieldType[field]) == TRUE && FieldType[field] != PeHeatingRate)
         continue;
       skipi = skipj = skipk = 1;
       Real weight = RelativeVolume;

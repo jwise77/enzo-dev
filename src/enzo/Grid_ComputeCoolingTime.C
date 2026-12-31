@@ -226,6 +226,21 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     MetalCooling = FALSE;
   }
 
+  // Read-only scratch copy helper so comoving in-place a^3 rescaling inside Grackle or
+  // Fortran cooling-time kernels never mutates BaryonField (DW-01).
+  auto ro_copy = [&](Real *src, bool need_copy) -> Real * {
+    if (src == NULL || !need_copy) {
+      return src;
+    }
+    Real *cpy = scratch.alloc<Real>(static_cast<std::size_t>(size));
+    std::memcpy(cpy, src, static_cast<std::size_t>(size) * sizeof(Real));
+    return cpy;
+  };
+  const bool metal_aliases_baryon =
+      (MetalPointer != NULL) &&
+      ((ctx.colours.Metal != -1 && MetalPointer == BaryonField[ctx.colours.Metal]) ||
+       (ctx.colours.SNColour != -1 && MetalPointer == BaryonField[ctx.colours.SNColour]));
+
 #ifdef USE_GRACKLE
   // Step 3: Grackle cooling-time path with CGS scratch buffers for heating rates.
   if (grackle_data != NULL && grackle_data->use_grackle == TRUE) {
@@ -282,7 +297,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     }
 
     /* set up the my_fields */
-    grackle_field_data my_fields;
+    grackle_field_data my_fields{};
 
     my_fields.grid_rank = GridRank;
     my_fields.grid_dimension = GridDimension;
@@ -293,47 +308,94 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     GrackleFieldBuffer buf_dens, buf_te, buf_v1, buf_v2, buf_v3;
     GrackleFieldBuffer buf_HI, buf_HII, buf_HeI, buf_HeII, buf_HeIII, buf_e;
     GrackleFieldBuffer buf_HM, buf_H2I, buf_H2II, buf_DI, buf_DII, buf_HDI;
-    GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
+    GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat, buf_isrf;
     GrackleFieldBuffer buf_cool_time;
 #ifdef TRANSFER
     GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2, buf_rt_heat;
 #endif
 
+    // [DW-01] Under comoving_coordinates, Grackle's cool_multi_time_g rescales density, active
+    // species, and metal_density by a^3 and back in place. Copy into scratch when
+    // GrackleFieldBuffer would otherwise alias BaryonField directly.
+    const bool g_rescale =
+        (grackle_units.comoving_coordinates != 0) && (sizeof(gr_float) == sizeof(Real));
+
     /* now add in the baryon fields */
-    my_fields.density = buf_dens.prepare(density, size);
+    my_fields.density = buf_dens.prepare(ro_copy(density, g_rescale), size);
     my_fields.internal_energy = buf_te.prepare(thermal_energy, size);
     my_fields.x_velocity = buf_v1.prepare(velocity1, size);
     my_fields.y_velocity = buf_v2.prepare(velocity2, size);
     my_fields.z_velocity = buf_v3.prepare(velocity3, size);
 
-    my_fields.HI_density =
-        buf_HI.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HI] : NULL, size);
-    my_fields.HII_density =
-        buf_HII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HII] : NULL, size);
-    my_fields.HeI_density =
-        buf_HeI.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeI] : NULL, size);
-    my_fields.HeII_density =
-        buf_HeII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeII] : NULL, size);
-    my_fields.HeIII_density =
-        buf_HeIII.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.HeIII] : NULL, size);
-    my_fields.e_density =
-        buf_e.prepare((MultiSpecies > 0) ? BaryonField[ctx.species.De] : NULL, size);
+    my_fields.HI_density = buf_HI.prepare(
+        (MultiSpecies > 0) ? ro_copy(BaryonField[ctx.species.HI], g_rescale) : NULL, size);
+    my_fields.HII_density = buf_HII.prepare(
+        (MultiSpecies > 0) ? ro_copy(BaryonField[ctx.species.HII], g_rescale) : NULL, size);
+    my_fields.HeI_density = buf_HeI.prepare(
+        (MultiSpecies > 0) ? ro_copy(BaryonField[ctx.species.HeI], g_rescale) : NULL, size);
+    my_fields.HeII_density = buf_HeII.prepare(
+        (MultiSpecies > 0) ? ro_copy(BaryonField[ctx.species.HeII], g_rescale) : NULL, size);
+    my_fields.HeIII_density = buf_HeIII.prepare(
+        (MultiSpecies > 0) ? ro_copy(BaryonField[ctx.species.HeIII], g_rescale) : NULL, size);
+    my_fields.e_density = buf_e.prepare(
+        (MultiSpecies > 0) ? ro_copy(BaryonField[ctx.species.De], g_rescale) : NULL, size);
 
-    my_fields.HM_density =
-        buf_HM.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.HM] : NULL, size);
-    my_fields.H2I_density =
-        buf_H2I.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.H2I] : NULL, size);
-    my_fields.H2II_density =
-        buf_H2II.prepare((MultiSpecies > 1) ? BaryonField[ctx.species.H2II] : NULL, size);
+    my_fields.HM_density = buf_HM.prepare(
+        (MultiSpecies > 1) ? ro_copy(BaryonField[ctx.species.HM], g_rescale) : NULL, size);
+    my_fields.H2I_density = buf_H2I.prepare(
+        (MultiSpecies > 1) ? ro_copy(BaryonField[ctx.species.H2I], g_rescale) : NULL, size);
+    my_fields.H2II_density = buf_H2II.prepare(
+        (MultiSpecies > 1) ? ro_copy(BaryonField[ctx.species.H2II], g_rescale) : NULL, size);
 
-    my_fields.DI_density =
-        buf_DI.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.DI] : NULL, size);
-    my_fields.DII_density =
-        buf_DII.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.DII] : NULL, size);
-    my_fields.HDI_density =
-        buf_HDI.prepare((MultiSpecies > 2) ? BaryonField[ctx.species.HDI] : NULL, size);
+    my_fields.DI_density = buf_DI.prepare(
+        (MultiSpecies > 2) ? ro_copy(BaryonField[ctx.species.DI], g_rescale) : NULL, size);
+    my_fields.DII_density = buf_DII.prepare(
+        (MultiSpecies > 2) ? ro_copy(BaryonField[ctx.species.DII], g_rescale) : NULL, size);
+    my_fields.HDI_density = buf_HDI.prepare(
+        (MultiSpecies > 2) ? ro_copy(BaryonField[ctx.species.HDI], g_rescale) : NULL, size);
 
-    my_fields.metal_density = buf_metal.prepare(MetalPointer, size);
+    my_fields.metal_density =
+        buf_metal.prepare(ro_copy(MetalPointer, g_rescale && metal_aliases_baryon), size);
+
+    // Populate attenuated Habing ISRF field when AEOS FUV coupling is active.
+    Real *isrf_habing = NULL;
+    if (grackle_data->use_isrf_field != 0) {
+      if (ctx.rt.fuvRate < 0 || ctx.colours.Metal < 0) {
+        ENZO_FAIL("AEOS Grackle ISRF requires FUVRate and Metallicity fields.\n");
+      }
+      const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+      const bool ot_fuv = (RadiativeTransfer == 0 || indiv_p.rt_optically_thin_fuv != 0);
+      const double dx_shield_cm = ot_fuv ? (static_cast<double>(this->CellWidth[0][0]) *
+                                            static_cast<double>(ctx.units.LengthUnits))
+                                         : 0.0;
+      const double h_frac = (CoolData.HydrogenFractionByMass > Real(0.0))
+                                ? static_cast<double>(CoolData.HydrogenFractionByMass)
+                                : 0.76;
+      const Real *fuv_src = BaryonField[ctx.rt.fuvRate];
+      const Real *met_src = BaryonField[ctx.colours.Metal];
+      const Real *hi_src = (MultiSpecies >= 1) ? BaryonField[ctx.species.HI] : NULL;
+      const Real *hii_src = (MultiSpecies >= 1) ? BaryonField[ctx.species.HII] : NULL;
+      const Real *hm_src = (MultiSpecies > 1) ? BaryonField[ctx.species.HM] : NULL;
+      const Real *h2i_src = (MultiSpecies > 1) ? BaryonField[ctx.species.H2I] : NULL;
+      const Real *h2ii_src = (MultiSpecies > 1) ? BaryonField[ctx.species.H2II] : NULL;
+      isrf_habing = scratch.alloc<Real>(static_cast<std::size_t>(size));
+      for (int i = 0; i < size; ++i) {
+        const double fuv_d = static_cast<double>(fuv_src[i]);
+        if (!std::isfinite(fuv_d) || fuv_d < 0.0) {
+          ENZO_FAIL("AEOS FUVRate must be finite and nonnegative for Grackle ISRF.\n");
+        }
+        isrf_habing[i] = enzo::pe::ComputeCellGrackleISRFHabing(
+            fuv_src[i], density[i], met_src[i], (hi_src != NULL) ? hi_src[i] : Real(0.0),
+            (hii_src != NULL) ? hii_src[i] : Real(0.0), (hm_src != NULL) ? hm_src[i] : Real(0.0),
+            (h2i_src != NULL) ? h2i_src[i] : Real(0.0),
+            (h2ii_src != NULL) ? h2ii_src[i] : Real(0.0), MultiSpecies, h_frac,
+            static_cast<int>(indiv_p.pe_dust_model), static_cast<double>(ctx.units.DensityUnits),
+            static_cast<double>(ctx.units.VelocityUnits),
+            static_cast<double>(ctx.units.LengthUnits), static_cast<double>(ctx.units.TimeUnits),
+            dx_shield_cm);
+      }
+    }
+    my_fields.isrf_habing = buf_isrf.prepare(isrf_habing, size);
 
     // Convert code volumetric PE heating rate into CGS [erg s^-1 cm^-3] via scratch buffer.
     const bool want_pe_vheat =
@@ -495,31 +557,50 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     // 	   CloudyCoolingData.CloudyCoolingGridDimension[4]);
     // printf("  clDataSize =%" ISYM"\n\n",CloudyCoolingData.CloudyDataSize);
 
-    // Pass full GridDimension bounds, expansion factor afloat, shield factors, and tables.
+    // [DW-01] Copy rescaled inputs when afloat != 1 so cool_multi_time cannot mutate BaryonField.
+    const bool e_rescale = (afloat != Real(1.0));
+    Real *m_density = ro_copy(density, e_rescale);
+    Real *m_metal = ro_copy(MetalPointer, e_rescale && MetalFieldPresent && metal_aliases_baryon);
     FORTRAN_NAME(cool_multi_time)(
-        density, totalenergy, gasenergy, velocity1, velocity2, velocity3,
-        BaryonField[ctx.species.De], BaryonField[ctx.species.HI], BaryonField[ctx.species.HII],
-        BaryonField[ctx.species.HeI], BaryonField[ctx.species.HeII], BaryonField[ctx.species.HeIII],
-        cooling_time, &CoolingTimeOnly, GridDimension, GridDimension + 1, GridDimension + 2,
-        &CoolData.NumberOfTemperatureBins, &ComovingCoordinates, &HydroMethod, &DualEnergyFormalism,
-        &MultiSpecies, &MetalFieldPresent, &MetalCooling, &H2FormationOnDust, &GridRank,
-        &GridStartIndexX, &GridStartIndexY, &GridStartIndexZ, &GridEndIndexX, &GridEndIndexY,
-        &GridEndIndexZ, &CoolData.ih2co, &CoolData.ipiht, &PhotoelectricHeating, &dtFixed, &afloat,
-        &RadiationFieldRedshift, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
-        &ctx.units.TemperatureUnits, &ctx.units.LengthUnits, &ctx.units.aUnits,
-        &ctx.units.DensityUnits, &ctx.units.TimeUnits, &DualEnergyFormalismEta1,
-        &DualEnergyFormalismEta2, &Gamma, &CoolData.SolarMetalFractionByMass, CoolData.ceHI,
-        CoolData.ceHeI, CoolData.ceHeII, CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS,
-        CoolData.ciHeII, CoolData.reHII, CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII,
-        CoolData.brem, &CoolData.comp, &CoolData.gammah, &CoolData.comp_xray, &CoolData.temp_xray,
-        &CoolData.piHI, &CoolData.piHeI, &CoolData.piHeII, BaryonField[ctx.species.HM],
-        BaryonField[ctx.species.H2I], BaryonField[ctx.species.H2II], BaryonField[ctx.species.DI],
-        BaryonField[ctx.species.DII], BaryonField[ctx.species.HDI], MetalPointer, CoolData.hyd01k,
-        CoolData.h2k01, CoolData.vibh, CoolData.roth, CoolData.rotl, CoolData.GP99LowDensityLimit,
-        CoolData.GP99HighDensityLimit, CoolData.HDlte, CoolData.HDlow, CoolData.GAHI, CoolData.GAH2,
-        CoolData.GAHe, CoolData.GAHp, CoolData.GAel, CoolData.gas_grain, CoolData.metals,
-        &CoolData.NumberOfElectronFracBins, &CoolData.ElectronFracStart, &CoolData.ElectronFracEnd,
-        RadiationData.Spectrum[0], &RadiationFieldType, &RadiationData.NumberOfFrequencyBins,
+        m_density, totalenergy, gasenergy, velocity1, velocity2, velocity3,
+        ro_copy(BaryonField[ctx.species.De], e_rescale),
+        ro_copy(BaryonField[ctx.species.HI], e_rescale),
+        ro_copy(BaryonField[ctx.species.HII], e_rescale),
+        ro_copy(BaryonField[ctx.species.HeI], e_rescale),
+        ro_copy(BaryonField[ctx.species.HeII], e_rescale),
+        ro_copy(BaryonField[ctx.species.HeIII], e_rescale), cooling_time, &CoolingTimeOnly,
+        GridDimension, GridDimension + 1, GridDimension + 2, &CoolData.NumberOfTemperatureBins,
+        &ComovingCoordinates, &HydroMethod, &DualEnergyFormalism, &MultiSpecies, &MetalFieldPresent,
+        &MetalCooling, &H2FormationOnDust, &GridRank, &GridStartIndexX, &GridStartIndexY,
+        &GridStartIndexZ, &GridEndIndexX, &GridEndIndexY, &GridEndIndexZ, &CoolData.ih2co,
+        &CoolData.ipiht, &PhotoelectricHeating, &dtFixed, &afloat, &RadiationFieldRedshift,
+        &CoolData.TemperatureStart, &CoolData.TemperatureEnd, &ctx.units.TemperatureUnits,
+        &ctx.units.LengthUnits, &ctx.units.aUnits, &ctx.units.DensityUnits, &ctx.units.TimeUnits,
+        &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &Gamma,
+        &CoolData.SolarMetalFractionByMass, CoolData.ceHI, CoolData.ceHeI, CoolData.ceHeII,
+        CoolData.ciHI, CoolData.ciHeI, CoolData.ciHeIS, CoolData.ciHeII, CoolData.reHII,
+        CoolData.reHeII1, CoolData.reHeII2, CoolData.reHeIII, CoolData.brem, &CoolData.comp,
+        &CoolData.gammah, &CoolData.comp_xray, &CoolData.temp_xray, &CoolData.piHI, &CoolData.piHeI,
+        &CoolData.piHeII,
+        // Protect molecular and deuterium species from in-place comoving a^3 rescaling.
+        ro_copy((MultiSpecies > 1) ? BaryonField[ctx.species.HM] : NULL,
+                e_rescale && MultiSpecies > 1),
+        ro_copy((MultiSpecies > 1) ? BaryonField[ctx.species.H2I] : NULL,
+                e_rescale && MultiSpecies > 1),
+        ro_copy((MultiSpecies > 1) ? BaryonField[ctx.species.H2II] : NULL,
+                e_rescale && MultiSpecies > 1),
+        ro_copy((MultiSpecies > 2) ? BaryonField[ctx.species.DI] : NULL,
+                e_rescale && MultiSpecies > 2),
+        ro_copy((MultiSpecies > 2) ? BaryonField[ctx.species.DII] : NULL,
+                e_rescale && MultiSpecies > 2),
+        ro_copy((MultiSpecies > 2) ? BaryonField[ctx.species.HDI] : NULL,
+                e_rescale && MultiSpecies > 2),
+        m_metal, CoolData.hyd01k, CoolData.h2k01, CoolData.vibh, CoolData.roth, CoolData.rotl,
+        CoolData.GP99LowDensityLimit, CoolData.GP99HighDensityLimit, CoolData.HDlte, CoolData.HDlow,
+        CoolData.GAHI, CoolData.GAH2, CoolData.GAHe, CoolData.GAHp, CoolData.GAel,
+        CoolData.gas_grain, CoolData.metals, &CoolData.NumberOfElectronFracBins,
+        &CoolData.ElectronFracStart, &CoolData.ElectronFracEnd, RadiationData.Spectrum[0],
+        &RadiationFieldType, &RadiationData.NumberOfFrequencyBins,
         &RadiationFieldRecomputeMetalRates, &RadiationData.RadiationShield, &HIShieldFactor,
         &HeIShieldFactor, &HeIIShieldFactor, &addRT, BaryonField[ctx.rt.gamma],
         &H2OpticalDepthApproximation, &CIECooling, CoolData.cieco,
@@ -546,14 +627,14 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     }
   } else {  // if not multispecies or Gadget cooling, must be generic cooling.
     FORTRAN_NAME(cool_time)(
-        density, totalenergy, gasenergy, velocity1, velocity2, velocity3, cooling_time,
-        GridDimension, GridDimension + 1, GridDimension + 2, &CoolData.NumberOfTemperatureBins,
-        &ComovingCoordinates, &HydroMethod, &DualEnergyFormalism, &GridRank, &PhotoelectricHeating,
-        &GridStartIndexX, &GridStartIndexY, &GridStartIndexZ, &GridEndIndexX, &GridEndIndexY,
-        &GridEndIndexZ, &dtFixed, &afloat, &CoolData.TemperatureStart, &CoolData.TemperatureEnd,
-        &CoolData.HydrogenFractionByMass, &ctx.units.TemperatureUnits, &ctx.units.DensityUnits,
-        &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &Gamma, CoolData.EquilibriumRate,
-        &CoolData.gammah, &Mu);
+        ro_copy(density, afloat != Real(1.0)), totalenergy, gasenergy, velocity1, velocity2,
+        velocity3, cooling_time, GridDimension, GridDimension + 1, GridDimension + 2,
+        &CoolData.NumberOfTemperatureBins, &ComovingCoordinates, &HydroMethod, &DualEnergyFormalism,
+        &GridRank, &PhotoelectricHeating, &GridStartIndexX, &GridStartIndexY, &GridStartIndexZ,
+        &GridEndIndexX, &GridEndIndexY, &GridEndIndexZ, &dtFixed, &afloat,
+        &CoolData.TemperatureStart, &CoolData.TemperatureEnd, &CoolData.HydrogenFractionByMass,
+        &ctx.units.TemperatureUnits, &ctx.units.DensityUnits, &DualEnergyFormalismEta1,
+        &DualEnergyFormalismEta2, &Gamma, CoolData.EquilibriumRate, &CoolData.gammah, &Mu);
   }
 
   return SUCCESS;
