@@ -1573,6 +1573,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         Grids[local_pot_grids[0]]->GridData->PreparePotentialRHS(EvaluateTime, pot_rhs_ptrs[0],
                                                                  pot_rhs_tol[0]);
       } else if (nloc_pot > 1) {
+        // Capture backing pointer on master thread; worker threads have empty thread_local copies.
+        const int *const local_pot_data = local_pot_grids.data();
         const int rhs_outer = (nloc_pot < pot_max_t) ? nloc_pot : pot_max_t;
         enzo_omp::ScopedNestedGuard rhs_guard(rhs_outer, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
@@ -1582,10 +1584,9 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         for (int idx = 0; idx < nloc_pot; ++idx) {
           if (pot_rhs_ptrs[static_cast<std::size_t>(idx)] != nullptr) {
             exc_guard.run([&]() -> int {
-              return Grids[local_pot_grids[static_cast<std::size_t>(idx)]]
-                  ->GridData->PreparePotentialRHS(EvaluateTime,
-                                                  pot_rhs_ptrs[static_cast<std::size_t>(idx)],
-                                                  pot_rhs_tol[static_cast<std::size_t>(idx)]);
+              return Grids[local_pot_data[idx]]->GridData->PreparePotentialRHS(
+                  EvaluateTime, pot_rhs_ptrs[static_cast<std::size_t>(idx)],
+                  pot_rhs_tol[static_cast<std::size_t>(idx)]);
             });
           }
         }
