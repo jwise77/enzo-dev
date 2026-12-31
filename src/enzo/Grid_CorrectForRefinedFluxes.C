@@ -2959,6 +2959,14 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   }
 #endif
 
+#ifdef USE_MPI
+  // NodeGpuIpcP2P::ensure_initialized() is collective over MPI_COMM_WORLD on its first call;
+  // invoke it before any rank-local empty-peer early return so P >= 3 ranks never deadlock.
+  if (NumberOfProcessors > 1) {
+    (void)enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault).ensure_initialized();
+  }
+#endif
+
   // Fast path when this rank has zero cross-rank flux peers: run local GPU batch directly.
   if (send_peers.empty() && recv_peers.empty()) {
     if (!local_flux_grids.empty()) {

@@ -1024,6 +1024,14 @@ int grid::InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int s
     }
   }
 
+#ifdef USE_MPI
+  // NodeGpuIpcP2P::ensure_initialized() is collective over MPI_COMM_WORLD on its first call;
+  // invoke it before any rank-local empty-peer early return so P >= 3 ranks never deadlock.
+  if (on_dev && NumberOfProcessors > 1) {
+    (void)enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault).ensure_initialized();
+  }
+#endif
+
   // Fast path: when all subgrids are parent-colocated on device with zero cross-rank
   // bricks or fallback grids, delegate directly to `InterpolateFieldValuesBatch`
   // (deduplicated IfvFieldMeta + strict-residency fast path).
