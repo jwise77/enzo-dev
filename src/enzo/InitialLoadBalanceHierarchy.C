@@ -670,7 +670,10 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
       if (b_work[static_cast<std::size_t>(best_db)][kBuckets - 1] >
           0.35 * tot_work[kBuckets - 1]) {
         deep_core_brick = best_db;
-        deep_core_share = 0.50;
+        // Synchronous AMR executes global MPI barriers at every level (L0..L5), so shedding
+        // coarse bricks off the deep-core owner creates L1..L5 peer stragglers without
+        // overlapping L6+ work. Default to balanced 1.0 share (override via env var).
+        deep_core_share = 1.0;
         if (const char *env = std::getenv("ENZO_LB_DEEP_COARSE_SHARE");
             env != nullptr && env[0] != '\0') {
           char *end = nullptr;

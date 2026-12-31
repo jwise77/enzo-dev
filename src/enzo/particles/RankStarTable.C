@@ -562,8 +562,22 @@ void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mar
     }
   }
   updated.dirty_to_particle = mark_dirty ? 1U : prev_dirty;
+  const bool summary_fields_same =
+      fast_summary_.valid && (updated.type == dst.type) &&
+      (updated.feedback_flag == dst.feedback_flag) && (updated.level == dst.level) &&
+      (updated.naccretions == dst.naccretions) &&
+      (updated.delta_mass_msun == dst.delta_mass_msun) &&
+      (updated.birth_time == dst.birth_time) && (updated.lifetime == dst.lifetime) &&
+      (updated.indiv_sidecar_idx == dst.indiv_sidecar_idx);
   dst = updated;
-  invalidate_fast_summary();
+  if (summary_fields_same) {
+    if (dst.dirty_to_particle != 0U) {
+      fast_summary_.any_dirty_to_particle = true;
+      fast_summary_.any_finalize_step6 = true;
+    }
+  } else {
+    invalidate_fast_summary();
+  }
 }
 
 // Inserts a new StarRecordPOD for in_star or updates the existing record matching its 64-bit

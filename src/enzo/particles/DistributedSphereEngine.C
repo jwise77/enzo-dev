@@ -2431,40 +2431,21 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             int overlap_mode_override,
                             const std::vector<field_type> *yield_channel_fields,
                             const std::vector<double> *local_proxy_yields) {
-  int loc_any = local_sources.empty() ? 0 : 1;
-  int glb_any = loc_any;
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&loc_any, &glb_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  }
-#endif
-  if (glb_any == 0) {
-    return SUCCESS;
-  }
   auto &aabb = HierarchyAABBIndex::instance();
-  aabb.ensure_built(LevelArray, std::max(0, call_level), MAX_DEPTH_OF_HIERARCHY - 1);
-  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
-  const int max_pop = aabb.max_populated_level();
-  const int overlap_mode = resolve_star_overlap_mode(overlap_mode_override);
+  bool aabb_built = false;
+  auto ensure_aabb_local = [&]() {
+    if (!aabb_built) {
+      aabb.ensure_built(LevelArray, std::max(0, call_level), MAX_DEPTH_OF_HIERARCHY - 1);
+      aabb_built = true;
+    }
+  };
   const int num_yield_ch = (yield_channel_fields != nullptr)
                                ? std::min<int>(static_cast<int>(yield_channel_fields->size()),
                                                MAX_NUMBER_OF_BARYON_FIELDS)
                                : 0;
   const std::size_t yield_bytes = static_cast<std::size_t>(num_yield_ch) * sizeof(double);
 
-  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
-  std::uint8_t per[3] = {0U, 0U, 0U};
-  for (int d = 0; d < 3; ++d) {
-    if (d < ndim) {
-      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
-      per[d] = IsDomainPeriodicAxis(d) ? 1U : 0U;
-    }
-  }
-
   std::vector<SphereSourceProxyPOD> rank_proxies;
-  rank_proxies.reserve(local_sources.size() + 16);
-  // Unsorted per-proxy yield storage aligned by pre-sort index in `rank_proxies` (eliminates
-  // per-channel wire bloat, extra NBX epoch, and source_id collision hazards).
   std::vector<double> unsorted_yield_slab;
   int unsorted_yield_slots = 0;
   std::map<int, std::vector<std::uint8_t>> peer_byte_sends;
@@ -2482,107 +2463,130 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
     rank_proxies.push_back(prx);
   };
 
-  // Step 1: Validate local sources, fill missing LBVH dilution scales, and route by reach.
-  for (const SphereSourceProxyPOD &src_in : local_sources) {
-    if (src_in.radius <= static_cast<Real>(0) || max_pop < src_in.min_level) {
-      continue;
-    }
-    const int l0 = std::max(0, static_cast<int>(src_in.min_level));
-    const int l1 = std::min(max_pop, static_cast<int>(src_in.max_level));
-    if (l0 > l1) {
-      continue;
-    }
-    SphereSourceProxyPOD src = src_in;
-    const auto mode = static_cast<DistributedSourceMode>(src.mode);
-    const Real dx_finest = static_cast<Real>(aabb.level_cell_width(l1));
-    if (mode != DistributedSourceMode::kIndividualStarFeedback &&
-        dx_finest > static_cast<Real>(0) && src.radius < dx_finest) {
-      continue;
-    }
-    if (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal) {
-      if (src.mass_volume_scale <= 0.0 || src.energy_volume_scale <= 0.0) {
-        const auto vstats = ComputeUncoveredSphereVolumeLBVH(
-            LevelArray, src.pos, src.radius, src.min_level, src.max_level, static_cast<Real>(1.2));
-        if (vstats.leaf_cells <= 0 || vstats.leaf_volume_code <= 0.0) {
-          continue;
-        }
-        const double v0_code = (4.0 * pi / 3.0) * std::pow(static_cast<double>(src.radius), 3.0);
-        if (src.mass_volume_scale <= 0.0) {
-          src.mass_volume_scale = v0_code / vstats.leaf_volume_code;
-        }
-        // Match compile-time MBH 1/r^2 normalization when USE_ONE_OVER_RSQUARED is enabled.
-        if (src.energy_volume_scale <= 0.0) {
+  int ndim = 3;
+  int max_pop = -1;
+  // Step 1: Build local routing and cross-rank peer sends BEFORE the collective check so
+  // strictly rank-local feedback subcycles skip SparseExchangeNBXCollect (MPI_Ibarrier) completely.
+  if (!local_sources.empty()) {
+    ensure_aabb_local();
+    ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+    max_pop = aabb.max_populated_level();
+    rank_proxies.reserve(local_sources.size() + 16);
+    for (const SphereSourceProxyPOD &src_in : local_sources) {
+      if (src_in.radius <= static_cast<Real>(0) || max_pop < src_in.min_level) {
+        continue;
+      }
+      const int l0 = std::max(0, static_cast<int>(src_in.min_level));
+      const int l1 = std::min(max_pop, static_cast<int>(src_in.max_level));
+      if (l0 > l1) {
+        continue;
+      }
+      SphereSourceProxyPOD src = src_in;
+      const auto mode = static_cast<DistributedSourceMode>(src.mode);
+      const Real dx_finest = static_cast<Real>(aabb.level_cell_width(l1));
+      if (mode != DistributedSourceMode::kIndividualStarFeedback &&
+          dx_finest > static_cast<Real>(0) && src.radius < dx_finest) {
+        continue;
+      }
+      if (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal) {
+        if (src.mass_volume_scale <= 0.0 || src.energy_volume_scale <= 0.0) {
+          const auto vstats = ComputeUncoveredSphereVolumeLBVH(
+              LevelArray, src.pos, src.radius, src.min_level, src.max_level,
+              static_cast<Real>(1.2));
+          if (vstats.leaf_cells <= 0 || vstats.leaf_volume_code <= 0.0) {
+            continue;
+          }
+          const double v0_code = (4.0 * pi / 3.0) * std::pow(static_cast<double>(src.radius), 3.0);
+          if (src.mass_volume_scale <= 0.0) {
+            src.mass_volume_scale = v0_code / vstats.leaf_volume_code;
+          }
+          // Match compile-time MBH 1/r^2 normalization when USE_ONE_OVER_RSQUARED is enabled.
+          if (src.energy_volume_scale <= 0.0) {
 #ifdef USE_ONE_OVER_RSQUARED
-          if (mode == DistributedSourceMode::kMbhThermal) {
-            src.energy_volume_scale = (vstats.ramp_inv_r2_volume_code > 0.0)
-                                          ? (v0_code / vstats.ramp_inv_r2_volume_code)
-                                          : 0.0;
-          } else
+            if (mode == DistributedSourceMode::kMbhThermal) {
+              src.energy_volume_scale = (vstats.ramp_inv_r2_volume_code > 0.0)
+                                            ? (v0_code / vstats.ramp_inv_r2_volume_code)
+                                            : 0.0;
+            } else
 #endif
-          {
-            src.energy_volume_scale =
-                (vstats.ramp_volume_code > 0.0) ? (v0_code / vstats.ramp_volume_code) : 0.0;
+            {
+              src.energy_volume_scale =
+                  (vstats.ramp_volume_code > 0.0) ? (v0_code / vstats.ramp_volume_code) : 0.0;
+            }
+          }
+        }
+      } else if (mode == DistributedSourceMode::kThermalSpecific) {
+        if (src.energy_volume_scale <= 0.0) {
+          src.energy_volume_scale = enzo::subgrid::kFeedbackSphereDilution;
+        }
+      }
+      const Coord reach =
+          (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal ||
+           mode == DistributedSourceMode::kStroemgren ||
+           mode == DistributedSourceMode::kThermalSpecific ||
+           mode == DistributedSourceMode::kThermalOverwrite)
+              ? (static_cast<Coord>(1.2) * static_cast<Coord>(src.radius))
+              : static_cast<Coord>(src.radius);
+      bool hits_local = false;
+      remote_ranks.clear();
+      for (int l = l0; l <= l1; ++l) {
+        aabb.query_overlapping_grids(l, src.pos, reach, /*include_ghost_reach=*/true, leaves_buf);
+        const auto &lvl_leaves = aabb.level_leaves(l);
+        for (int li : leaves_buf) {
+          const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
+          if (owner == MyProcessorNumber) {
+            hits_local = true;
+          } else if (owner >= 0 && owner < NumberOfProcessors) {
+            remote_ranks.push_back(owner);
           }
         }
       }
-    } else if (mode == DistributedSourceMode::kThermalSpecific) {
-      if (src.energy_volume_scale <= 0.0) {
-        src.energy_volume_scale = enzo::subgrid::kFeedbackSphereDilution;
-      }
-    }
-    const Coord reach =
-        (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal ||
-         mode == DistributedSourceMode::kStroemgren ||
-         mode == DistributedSourceMode::kThermalSpecific ||
-         mode == DistributedSourceMode::kThermalOverwrite)
-            ? (static_cast<Coord>(1.2) * static_cast<Coord>(src.radius))
-            : static_cast<Coord>(src.radius);
-    bool hits_local = false;
-    remote_ranks.clear();
-    for (int l = l0; l <= l1; ++l) {
-      aabb.query_overlapping_grids(l, src.pos, reach, /*include_ghost_reach=*/true, leaves_buf);
-      const auto &lvl_leaves = aabb.level_leaves(l);
-      for (int li : leaves_buf) {
-        const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
-        if (owner == MyProcessorNumber) {
-          hits_local = true;
-        } else if (owner >= 0 && owner < NumberOfProcessors) {
-          remote_ranks.push_back(owner);
-        }
-      }
-    }
-    const bool has_valid_yields =
-        (num_yield_ch > 0 && local_proxy_yields != nullptr && src.yield_offset >= 0 &&
-         static_cast<std::size_t>(src.yield_offset + num_yield_ch) <= local_proxy_yields->size());
-    const double *src_yptr =
-        has_valid_yields ? (local_proxy_yields->data() + src.yield_offset) : nullptr;
+      const bool has_valid_yields =
+          (num_yield_ch > 0 && local_proxy_yields != nullptr && src.yield_offset >= 0 &&
+           static_cast<std::size_t>(src.yield_offset + num_yield_ch) <= local_proxy_yields->size());
+      const double *src_yptr =
+          has_valid_yields ? (local_proxy_yields->data() + src.yield_offset) : nullptr;
 
-    // Pack proxy POD followed by num_yield_ch doubles (wire yield_offset sentinel 1 or -1).
-    if (hits_local) {
-      append_local_proxy(src, src_yptr);
-    }
-    if (!remote_ranks.empty()) {
-      std::sort(remote_ranks.begin(), remote_ranks.end());
-      remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
-      SphereSourceProxyPOD wire_prx = src;
-      wire_prx.yield_offset = has_valid_yields ? 1 : -1;
-      const std::size_t pkt_bytes =
-          sizeof(SphereSourceProxyPOD) + (has_valid_yields ? yield_bytes : 0U);
-      for (int dst : remote_ranks) {
-        auto &buf = peer_byte_sends[dst];
-        const std::size_t off = buf.size();
-        buf.resize(off + pkt_bytes);
-        std::memcpy(buf.data() + off, &wire_prx, sizeof(SphereSourceProxyPOD));
-        if (has_valid_yields) {
-          std::memcpy(buf.data() + off + sizeof(SphereSourceProxyPOD), src_yptr, yield_bytes);
+      // Pack proxy POD followed by num_yield_ch doubles (wire yield_offset sentinel 1 or -1).
+      if (hits_local) {
+        append_local_proxy(src, src_yptr);
+      }
+      if (!remote_ranks.empty()) {
+        std::sort(remote_ranks.begin(), remote_ranks.end());
+        remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()),
+                           remote_ranks.end());
+        SphereSourceProxyPOD wire_prx = src;
+        wire_prx.yield_offset = has_valid_yields ? 1 : -1;
+        const std::size_t pkt_bytes =
+            sizeof(SphereSourceProxyPOD) + (has_valid_yields ? yield_bytes : 0U);
+        for (int dst : remote_ranks) {
+          auto &buf = peer_byte_sends[dst];
+          const std::size_t off = buf.size();
+          buf.resize(off + pkt_bytes);
+          std::memcpy(buf.data() + off, &wire_prx, sizeof(SphereSourceProxyPOD));
+          if (has_valid_yields) {
+            std::memcpy(buf.data() + off + sizeof(SphereSourceProxyPOD), src_yptr, yield_bytes);
+          }
         }
       }
     }
   }
 
-// Step 2: Single NBX byte exchange delivers proxy PODs and optional yield payloads together.
+  // Step 2: Single 2-int MPI_Allreduce gates early exit AND skips SparseExchangeNBXCollect
+  // whenever all active proxies are strictly rank-local (zero cross-rank sphere overlap).
+  int loc_flags[2] = {local_sources.empty() ? 0 : 1, peer_byte_sends.empty() ? 0 : 1};
+  int glb_flags[2] = {loc_flags[0], loc_flags[1]};
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
+    MPI_Allreduce(loc_flags, glb_flags, 2, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_flags[0] == 0) {
+    return SUCCESS;
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1 && glb_flags[1] != 0) {
     std::vector<std::uint8_t> recv_bytes;
     enzo::mpi::SparseExchangeNBXCollect<std::uint8_t>(
         peer_byte_sends, enzo::mpi::Tag::kSphereSourceNbx, MPI_COMM_WORLD, recv_bytes);
@@ -2606,8 +2610,23 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
   }
 #endif
 
-  if (rank_proxies.empty() || max_pop < 0) {
+  if (rank_proxies.empty()) {
     return SUCCESS;
+  }
+  ensure_aabb_local();
+  ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  max_pop = aabb.max_populated_level();
+  if (max_pop < 0) {
+    return SUCCESS;
+  }
+  const int overlap_mode = resolve_star_overlap_mode(overlap_mode_override);
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  std::uint8_t per[3] = {0U, 0U, 0U};
+  for (int d = 0; d < 3; ++d) {
+    if (d < ndim) {
+      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per[d] = IsDomainPeriodicAxis(d) ? 1U : 0U;
+    }
   }
 
   // Canonical ascending-PINT sort across all local + NBX-received proxies.
