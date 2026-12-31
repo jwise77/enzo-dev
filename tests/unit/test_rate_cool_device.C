@@ -2227,8 +2227,8 @@ void test_case17_wg11_sobolev_proper_nh2() {
 
   // Verify cell-width Sobolev regime (l_sob = dx_proper_cgs * d / (2 * |divrho|)).
   const Real divrho = Real(0.5);
-  const Real f_cell = enzo::cooling::rc_eval_sobolev_h2_shielding(
-      rcp.dx_proper_cgs, d, H2I, divrho, rcp.box_proper_cgs, dom, tgas, 2);
+  const Real f_cell = enzo::cooling::rc_eval_sobolev_h2_shielding(rcp.dx_proper_cgs, d, H2I, divrho,
+                                                                  rcp.box_proper_cgs, dom, tgas, 2);
   const double expected_l_cell = expect_dx_prop * static_cast<double>(d) / (2.0 * divrho);
   const double expected_x_cell =
       2.0e-15 * 0.5 * static_cast<double>(dom) * static_cast<double>(H2I) * expected_l_cell;

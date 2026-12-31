@@ -1351,9 +1351,9 @@ ENZO_RC_ALWAYS_INLINE PhotoRateEval rc_eval_photo_rates(
   if (apply_sobolev && pr.k31s > Real(0.0) &&
       (kCloudy9Species || p.iradshield == 2 || p.iradshield == 3)) {
     const Real h2_pos = enzo::max(H2I, p.tiny_val);
-    pr.k31s *= rc_eval_sobolev_h2_shielding(p.dx_proper_cgs, d, h2_pos, divrho_sobolev,
-                                            p.box_proper_cgs, p.dom, tgas,
-                                            kCloudy9Species ? 2 : p.iradshield);
+    pr.k31s *=
+        rc_eval_sobolev_h2_shielding(p.dx_proper_cgs, d, h2_pos, divrho_sobolev, p.box_proper_cgs,
+                                     p.dom, tgas, kCloudy9Species ? 2 : p.iradshield);
   }
   return pr;
 }
