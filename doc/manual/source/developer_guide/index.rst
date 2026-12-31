@@ -29,5 +29,6 @@ of AMR and numerical methods is assumed throughout this documentation.
    NewTestProblem3.rst
    using_mhd.rst
    mhdct_details.rst
+   GpuOptimizationAndGraphs.rst
    DoingARelease.rst
 

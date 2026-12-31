@@ -36,12 +36,14 @@
 #include <math.h>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoExec.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "MhdCtDeviceKernels.h"
 #include "fortran.def"
 #include "CosmologyParameters.h"
 
@@ -58,10 +60,6 @@
 // owning rank; no-op otherwise or when MHD_ProjectE != TRUE.
 int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry *NextLevel,
                                   int TimeIsBeforeSetLevelTimestep) {
-  if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kOldMhdCt,
-                        enzo::target::AccessMode::kReadWrite);
-  }
   if (MyProcessorNumber != ProcessorNumber || enzo::hydro::is_mhd_ct(HydroMethod) != TRUE)
     return SUCCESS;
 
@@ -93,6 +91,88 @@ int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry *NextLevel,
     sqrt_aN = sqrt(aN);
     inv_sqrt_aNp1 = 1. / sqrt(aNp1);
     inv_sqrt_aN = 1. / sqrt_aN;
+  }
+
+  if (enzo::target::gpu_active()) {
+    this->EnsureMHDSlabAdopted();
+    this->EnsureOldMHDSlab();
+    this->RequireOnDevice(enzo::target::kOldMhdCt, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    Real *d_mhd = this->GetDeviceMHDSlab();
+    const Real *d_old_mhd = this->GetDeviceOldMHDSlab();
+    if (d_mhd != nullptr && d_old_mhd != nullptr) {
+      enzo::mhd_ct::CurlUpdateDesc cd{};
+      cd.sq_an = ComovingCoordinates ? static_cast<Real>(sqrt_aN) : Real(1.0);
+      cd.inv_sq_anp1 = ComovingCoordinates ? static_cast<Real>(inv_sqrt_aNp1) : Real(1.0);
+      cd.db[0][0] = GridDimension[0] + 1;
+      cd.db[0][1] = (GridDimension[0] + 1) * GridDimension[1];
+      cd.db[1][0] = GridDimension[0] * (GridDimension[1] + 1);
+      cd.db[1][1] = 1;
+      cd.db[2][0] = 1;
+      cd.db[2][1] = GridDimension[0];
+      for (int f = 0; f < 3; ++f) {
+        cd.ok[f][0] = 1;
+        cd.ok[f][1] = 1;
+      }
+      if (GridRank < 3) {
+        cd.ok[0][1] = 0;
+        cd.ok[1][0] = 0;
+      }
+      if (GridRank < 2) {
+        cd.ok[0][0] = 0;
+        cd.ok[2][1] = 0;
+      }
+      int ntot = 0;
+      int etot = 0;
+      for (int f = 0; f < 3; ++f) {
+        cd.mag[f] = d_mhd + this->GetMHDFieldOffset(f);
+        cd.old_mag[f] = d_old_mhd + this->GetOldMHDFieldOffset(f);
+        cd.elec[f] = d_mhd + this->GetMHDFieldOffset(3 + f);
+        cd.avg_elec[f] = d_mhd + this->GetMHDFieldOffset(6 + f);
+        cd.dtdx[f] = (f < GridRank && CellWidth[f][0] != 0.0)
+                         ? static_cast<Real>(1.0 / CellWidth[f][0])
+                         : Real(0.0);
+        cd.cs[f] = CurlStart[f];
+        cd.md0[f] = MagneticDims[f][0];
+        cd.md1[f] = MagneticDims[f][1];
+        cd.ed0[f] = ElectricDims[f][0];
+        cd.ed1[f] = ElectricDims[f][1];
+        cd.esz[f] = ElectricSize[f];
+        etot += cd.esz[f];
+        if (GridRank == 1 && f == 0) {
+          cd.nx[f] = 0;
+          cd.ny[f] = 0;
+          cd.nz[f] = 0;
+          cd.n[f] = 0;
+        } else {
+          cd.nx[f] = CurlEnd[0] + MHDAdd[0][f] - CurlStart[0] + 1;
+          cd.ny[f] = CurlEnd[1] + MHDAdd[1][f] - CurlStart[1] + 1;
+          cd.nz[f] = CurlEnd[2] + MHDAdd[2][f] - CurlStart[2] + 1;
+          cd.n[f] = cd.nx[f] * cd.ny[f] * cd.nz[f];
+        }
+        ntot += cd.n[f];
+      }
+      cd.ntot = ntot;
+      cd.etot = etot;
+      enzo::mhd_ct::launch_curl_update_magnetic_field(cd, /*run_on_gpu=*/true);
+      const bool preserve_te = (TimeIsBeforeSetLevelTimestep == FALSE) && (NextLevel != NULL) &&
+                               (ProperNestingBufferZones != 0 || rk_uct) &&
+                               (rk_uct || MHDCTUseSpecificEnergy != FALSE);
+      CenterMagneticField(NULL, NULL, preserve_te);
+      if (level > 0 && TimeIsBeforeSetLevelTimestep == FALSE && etot > 0) {
+        if (AvgElectricField[0] == NULL || AvgElectricField[1] == NULL ||
+            AvgElectricField[2] == NULL) {
+          ENZO_FAIL("AvgElectricField is null!");
+        }
+        enzo::mhd_ct::launch_accum_avg_electric_field(cd, /*run_on_gpu=*/true);
+      }
+      return SUCCESS;
+    }
+  }
+
+  this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kOldMhdCt,
+                      enzo::target::AccessMode::kReadWrite);
+  if (ComovingCoordinates) {
     //Since MagneticField = OldMagneticField - Curl,
     //we only need to update OldMagneticField to half-comoving
     for (field = 0; field < 3; field++) {

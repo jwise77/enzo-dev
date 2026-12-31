@@ -239,6 +239,20 @@ inline Real cell_centered_emf_comp(const RkGridDesc &gd, const RkStageParams &sp
   return v2 * b1 - v1 * b2;
 }
 
+// Helper loading conserved (rho, rho*v1, rho*v2, B1, B2) at padded cell index `idx`
+// without lambda captures (keeps NVPTX kernels free of __kmpc_alloc_shared heap calls).
+inline void load_ct_cons_emf_cell(const Real *slab, std::size_t fs, int fd, int f_v1, int f_v2,
+                                  int f_b1, int f_b2, std::size_t idx, Real &rho, Real &m1,
+                                  Real &m2, Real &b1, Real &b2) noexcept {
+  rho = slab[static_cast<std::size_t>(fd) * fs + idx];
+  const Real v1 = (f_v1 >= 0) ? slab[static_cast<std::size_t>(f_v1) * fs + idx] : Real(0.0);
+  const Real v2 = (f_v2 >= 0) ? slab[static_cast<std::size_t>(f_v2) * fs + idx] : Real(0.0);
+  m1 = rho * v1;
+  m2 = rho * v2;
+  b1 = (f_b1 >= 0) ? slab[static_cast<std::size_t>(f_b1) * fs + idx] : Real(0.0);
+  b2 = (f_b2 >= 0) ? slab[static_cast<std::size_t>(f_b2) * fs + idx] : Real(0.0);
+}
+
 // Computes the 4th-order pointwise cell-center ideal-MHD electric field E_{edim}^pt at padded
 // cell (pi, pj, pk) by de-averaging conserved (rho, rho*v_{a1}, rho*v_{a2}, B_{a1}, B_{a2})
 // across all active axes d < gd.rank via U^pt = <U> - (1/24) sum_d Delta_d^2 <U>, eliminating
@@ -264,19 +278,9 @@ inline Real cell_centered_emf_comp_pt(const RkGridDesc &gd, const RkStageParams 
   const int c[3] = {pi, pj, pk};
   const std::size_t cidx = cell_index_ct(gd, pi, pj, pk);
 
-  auto load_u = [&](std::size_t idx, Real &rho, Real &m1, Real &m2, Real &b1, Real &b2) noexcept {
-    rho = slab[static_cast<std::size_t>(fd) * fs + idx];
-    const Real v1 = (f_v1 >= 0) ? slab[static_cast<std::size_t>(f_v1) * fs + idx] : Real(0.0);
-    const Real v2 = (f_v2 >= 0) ? slab[static_cast<std::size_t>(f_v2) * fs + idx] : Real(0.0);
-    m1 = rho * v1;
-    m2 = rho * v2;
-    b1 = (f_b1 >= 0) ? slab[static_cast<std::size_t>(f_b1) * fs + idx] : Real(0.0);
-    b2 = (f_b2 >= 0) ? slab[static_cast<std::size_t>(f_b2) * fs + idx] : Real(0.0);
-  };
-
   // Compute discrete 2nd-order Laplacian of conserved (rho, rho*v, B) to deconvolve cell means.
   Real rho0 = Real(0.0), m1_0 = Real(0.0), m2_0 = Real(0.0), b1_0 = Real(0.0), b2_0 = Real(0.0);
-  load_u(cidx, rho0, m1_0, m2_0, b1_0, b2_0);
+  load_ct_cons_emf_cell(slab, fs, fd, f_v1, f_v2, f_b1, f_b2, cidx, rho0, m1_0, m2_0, b1_0, b2_0);
   Real l_rho = Real(0.0), l_m1 = Real(0.0), l_m2 = Real(0.0), l_b1 = Real(0.0), l_b2 = Real(0.0);
   for (int d = 0; d < gd.rank; ++d) {
     int g_lo = 0, g_hi = gd.dims[d] - 1;
@@ -287,8 +291,8 @@ inline Real cell_centered_emf_comp_pt(const RkGridDesc &gd, const RkStageParams 
     const std::size_t sd = strides[d];
     Real rm, m1m, m2m, b1m, b2m;
     Real rp, m1p, m2p, b1p, b2p;
-    load_u(cidx - sd, rm, m1m, m2m, b1m, b2m);
-    load_u(cidx + sd, rp, m1p, m2p, b1p, b2p);
+    load_ct_cons_emf_cell(slab, fs, fd, f_v1, f_v2, f_b1, f_b2, cidx - sd, rm, m1m, m2m, b1m, b2m);
+    load_ct_cons_emf_cell(slab, fs, fd, f_v1, f_v2, f_b1, f_b2, cidx + sd, rp, m1p, m2p, b1p, b2p);
     l_rho += (rm - Real(2.0) * rho0 + rp);
     l_m1 += (m1m - Real(2.0) * m1_0 + m1p);
     l_m2 += (m2m - Real(2.0) * m2_0 + m2p);
@@ -453,23 +457,21 @@ inline Real compute_ct_edge_emf_pt(const RkGridDesc &gd, const RkStageParams &sp
   // In 3D with transverse-averaged face fluxes, e1_e and e2_e are already line-averaged along
   // edim; add +(1/24) Delta_edim^2 of the edge-centered 2x2 cell EMF to ec_e to match.
   if (deconv && edim < gd.rank) {
-    auto avg2x2_at = [&](int l_pos) noexcept -> Real {
+    Real ec_l[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    for (int dl = -1; dl <= 1; ++dl) {
       Real acc = Real(0.0);
       for (int m = -1; m <= 0; ++m) {
         for (int n = -1; n <= 0; ++n) {
           int qc[3] = {p[0], p[1], p[2]};
-          qc[edim] = l_pos;
+          qc[edim] = p[edim] + dl;
           qc[a1] = p[a1] + m;
           qc[a2] = p[a2] + n;
           acc += cell_centered_emf_comp(gd, sp, edim, qc[0], qc[1], qc[2]);
         }
       }
-      return Real(0.25) * acc;
-    };
-    const Real ec_m = avg2x2_at(p[edim] - 1);
-    const Real ec_0 = avg2x2_at(p[edim]);
-    const Real ec_p = avg2x2_at(p[edim] + 1);
-    ec_e += Real(1.0 / 24.0) * (ec_m - Real(2.0) * ec_0 + ec_p);
+      ec_l[dl + 1] = Real(0.25) * acc;
+    }
+    ec_e += Real(1.0 / 24.0) * (ec_l[0] - Real(2.0) * ec_l[1] + ec_l[2]);
   }
   const Real e_val = e1_e + e2_e - ec_e;
   if (!enzo::is_finite_bits(e_val)) {

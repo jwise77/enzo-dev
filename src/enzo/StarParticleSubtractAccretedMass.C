@@ -76,6 +76,11 @@ int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry 
   const int nloc = table.num_local_stars();
   const FLOAT Time = LevelArray[level]->GridData->ReturnTime();
   LastSupernovaTime = Time;
+  const bool need_mbh_sub = (MBHAccretion > 0 && MBHAccretionRadius != static_cast<Real>(0));
+  if (!need_mbh_sub && !table.ensure_fast_summary().any_blackhole) {
+    LCAPERF_STOP("StarParticleSubtractAccretedMass");
+    return SUCCESS;
+  }
   const Real RootCellWidth = static_cast<Real>(1.0) / static_cast<Real>(MetaData->TopGridDims[0]);
   const Real dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
 

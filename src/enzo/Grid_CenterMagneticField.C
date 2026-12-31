@@ -16,11 +16,13 @@
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoExec.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "MhdCtDeviceKernels.h"
 
 namespace {
 
@@ -50,11 +52,8 @@ int center_magnetic_field_impl(grid *g, int *Start, int *End, bool ghost_only,
     return SUCCESS;
   }
 
-  // Step 1: Ensure host residency and identify hydro/MHD field indices and offsets.
+  // Step 1: Ensure residency and identify hydro/MHD field indices and offsets.
   const bool custom_bounds = (Start != NULL && End != NULL);
-  g->RequireOnHost(enzo::target::kMhdCt | enzo::target::kBaryons,
-                   enzo::target::AccessMode::kReadWrite);
-
   int DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1;
   int B1Num = -1, B2Num = -1, B3Num = -1;
   g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
@@ -98,6 +97,61 @@ int center_magnetic_field_impl(grid *g, int *Start, int *End, bool ghost_only,
       }
     }
   }
+
+  const int nx = loop_hi[0] - loop_lo[0] + 1;
+  const int ny = loop_hi[1] - loop_lo[1] + 1;
+  const int nz = loop_hi[2] - loop_lo[2] + 1;
+  if (nx <= 0 || ny <= 0 || nz <= 0) {
+    return SUCCESS;
+  }
+
+  // Stay on host during host-only grid initialization (e.g., *InitializeGrid or unit tests
+  // that call CenterMagneticField before writing remaining host BaryonFields); run on GPU
+  // whenever either kMhdCt or kBaryons already has a valid device mirror.
+  const bool gpu_res = g->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+                       g->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons);
+  if (enzo::target::gpu_active() && gpu_res && B1Num >= 0 && B2Num >= 0 && B3Num >= 0) {
+    g->EnsureMHDSlabAdopted();
+    g->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    Real *d_bslab = g->GetDeviceBaryonSlab();
+    const Real *d_mhd = g->GetDeviceMHDSlab();
+    if (d_bslab != nullptr && d_mhd != nullptr) {
+      enzo::mhd_ct::CenterMagDesc d{};
+      d.bslab = d_bslab;
+      d.mhd = d_mhd;
+      d.bstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
+      for (int f = 0; f < 3; ++f) {
+        d.moff[f] = g->GetMHDFieldOffset(f);
+        d.gs[f] = GridStartIndex[f];
+        d.ge[f] = GridEndIndex[f];
+        d.lo[f] = loop_lo[f];
+        d.g_lo[f] = g_lo[f];
+        d.g_hi[f] = g_hi[f];
+        d.c_lim[f] = c_lim[f];
+        d.mdim0[f] = MagneticDims[f][0];
+        d.mdim1[f] = MagneticDims[f][1];
+        d.off[f] = Offset[f];
+        d.b_idx[f] = BiIndex[f];
+      }
+      d.nx = nx;
+      d.gd[0] = GridDimension[0];
+      d.gd[1] = GridDimension[1];
+      d.rank = GridRank;
+      d.d_idx = DensNum;
+      d.te_idx = TENum;
+      d.ghost_only = ghost_only ? 1 : 0;
+      d.use_4th = use_4th ? 1 : 0;
+      d.shift_te = shift_te ? 1 : 0;
+      d.plane = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
+      d.ntot = d.plane * static_cast<std::size_t>(nz);
+      enzo::mhd_ct::launch_center_magnetic_field(d, /*run_on_gpu=*/true);
+      return SUCCESS;
+    }
+  }
+
+  g->RequireOnHost(enzo::target::kMhdCt | enzo::target::kBaryons,
+                   enzo::target::AccessMode::kReadWrite);
 
   // Step 3: Sweep target cells and apply 4th- or 2nd-order face-to-cell averaging.
   for (int k = loop_lo[2]; k <= loop_hi[2]; k++) {

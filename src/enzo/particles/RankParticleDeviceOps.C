@@ -15,6 +15,9 @@
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
 #include "particles/RankParticleStore.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 
 namespace enzo::particles {
 
@@ -88,6 +91,9 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
     const std::size_t patch_bytes =
         static_cast<std::size_t>(num_patches) * sizeof(PendingMirrorPatchPOD);
     if (enzo::target::unified_memory_compiled()) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for
       for (int i = 0; i < num_patches; ++i) {
         apply_single_mirror_patch(h_patches[i], ndim, nattr, d_px, d_py, d_pz, d_vx, d_vy, d_vz,
@@ -100,6 +106,9 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
     std::memcpy(stage.host(), h_patches, patch_bytes);
     stage.upload(patch_bytes, 0, enzo::target::FieldGroupIndex::kParticles);
     const auto *d_patches = reinterpret_cast<const PendingMirrorPatchPOD *>(stage.device());
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 
 #pragma omp target teams distribute parallel for is_device_ptr( \
         d_patches, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2)
@@ -145,7 +154,6 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
     auto *h_o = reinterpret_cast<SpecialStarStatePOD *>(stg.host() + idx_aligned);
     auto *d_o = reinterpret_cast<SpecialStarStatePOD *>(stg.device() + idx_aligned);
     std::memcpy(h_s, h_slots, idx_bytes);
-    stg.upload_slice(0, idx_bytes, level, grp);
 
     // Pre-null inactive dim/attr pointers before offload so kernel iterations avoid scalar checks.
     const Coord *px = (ndim > 0) ? d_px : nullptr;
@@ -157,25 +165,24 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
     const Real *a0 = (na > 0) ? d_a0 : nullptr;
     const Real *a1 = (na > 1) ? d_a1 : nullptr;
     const Real *a2 = (na > 2) ? d_a2 : nullptr;
+#if defined(ENZO_GPU_GRAPHS)
+    if (enzo::sbc::runtime::try_launch_star_gather_states_direct(
+            d_s, h_s, idx_bytes, num_slots, nattr, px, py, pz, vx, vy, vz, d_mass, a0, a1, a2, d_o,
+            h_o, out_bytes)) {
+      std::memcpy(h_out, h_o, out_bytes);
+      return;
+    }
+#endif
+    stg.upload_slice(0, idx_bytes, level, grp);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(128) device(dev) \
     is_device_ptr(d_s, d_o, px, py, pz, vx, vy, vz, d_mass, a0, a1, a2)
     for (int k = 0; k < num_slots; ++k) {
-      const int s = d_s[k];
-      SpecialStarStatePOD r{};
-      r.pos[0] = (px != nullptr) ? px[s] : Coord(0);
-      r.pos[1] = (py != nullptr) ? py[s] : Coord(0);
-      r.pos[2] = (pz != nullptr) ? pz[s] : Coord(0);
-      r.vel[0] = (vx != nullptr) ? vx[s] : Real(0);
-      r.vel[1] = (vy != nullptr) ? vy[s] : Real(0);
-      r.vel[2] = (vz != nullptr) ? vz[s] : Real(0);
-      r.mass = (d_mass != nullptr) ? d_mass[s] : Real(0);
-      r.attr[0] = (a0 != nullptr) ? a0[s] : Real(0);
-      r.attr[1] = (a1 != nullptr) ? a1[s] : Real(0);
-      r.attr[2] = (a2 != nullptr) ? a2[s] : Real(0);
-      r.num_attrs = nattr;
-      r.valid = 1;
-      d_o[k] = r;
+      enzo::part_dev::gather_special_star_state_item(d_s[k], nattr, px, py, pz, vx, vy, vz, d_mass,
+                                                     a0, a1, a2, d_o[k]);
     }
     stg.download_slice(idx_aligned, out_bytes, level, grp);
     std::memcpy(h_out, h_o, out_bytes);
@@ -202,6 +209,59 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
   }
 }
 
+bool LaunchGatherSpecialStarStatesAsync(const int *h_slots, int num_slots, int ndim, int nattr,
+                                        const Coord *d_px, const Coord *d_py, const Coord *d_pz,
+                                        const Real *d_vx, const Real *d_vy, const Real *d_vz,
+                                        const Real *d_mass, const Real *d_a0, const Real *d_a1,
+                                        const Real *d_a2, void *d_stage, void *h_stage,
+                                        std::size_t idx_aligned) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(ENZO_GPU_GRAPHS)
+  if (h_slots == nullptr || d_stage == nullptr || h_stage == nullptr || num_slots <= 0 ||
+      !enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
+    return false;
+  }
+  const int na = (nattr < 3) ? nattr : 3;
+  const std::size_t idx_bytes = static_cast<std::size_t>(num_slots) * sizeof(int);
+  const std::size_t out_bytes = static_cast<std::size_t>(num_slots) * sizeof(SpecialStarStatePOD);
+  auto *h_s = reinterpret_cast<int *>(h_stage);
+  auto *d_s = reinterpret_cast<int *>(d_stage);
+  auto *h_o = reinterpret_cast<SpecialStarStatePOD *>(static_cast<char *>(h_stage) + idx_aligned);
+  auto *d_o = reinterpret_cast<SpecialStarStatePOD *>(static_cast<char *>(d_stage) + idx_aligned);
+  std::memcpy(h_s, h_slots, idx_bytes);
+  const Coord *px = (ndim > 0) ? d_px : nullptr;
+  const Coord *py = (ndim > 1) ? d_py : nullptr;
+  const Coord *pz = (ndim > 2) ? d_pz : nullptr;
+  const Real *vx = (ndim > 0) ? d_vx : nullptr;
+  const Real *vy = (ndim > 1) ? d_vy : nullptr;
+  const Real *vz = (ndim > 2) ? d_vz : nullptr;
+  const Real *a0 = (na > 0) ? d_a0 : nullptr;
+  const Real *a1 = (na > 1) ? d_a1 : nullptr;
+  const Real *a2 = (na > 2) ? d_a2 : nullptr;
+  return enzo::sbc::runtime::try_launch_star_gather_states_direct(
+      d_s, h_s, idx_bytes, num_slots, nattr, px, py, pz, vx, vy, vz, d_mass, a0, a1, a2, d_o, h_o,
+      out_bytes, /*do_sync=*/false);
+#else
+  (void)h_slots;
+  (void)num_slots;
+  (void)ndim;
+  (void)nattr;
+  (void)d_px;
+  (void)d_py;
+  (void)d_pz;
+  (void)d_vx;
+  (void)d_vy;
+  (void)d_vz;
+  (void)d_mass;
+  (void)d_a0;
+  (void)d_a1;
+  (void)d_a2;
+  (void)d_stage;
+  (void)h_stage;
+  (void)idx_aligned;
+  return false;
+#endif
+}
+
 namespace {
 
 // Copies retained post-prefix slices from d_src into scratch buffer d_tmp using range offsets
@@ -217,6 +277,9 @@ void copy_old_grid_channel_slices_device(T *d_tmp, const T *d_src,
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_src, d_ranges)
     for (int r = 0; r < num_ranges; ++r) {
       const DeviceSpliceGridRangePOD rg = d_ranges[r];
@@ -292,6 +355,9 @@ void splice_channel_device(ElemT *d_chan, void *d_tmp_raw, const DeviceSpliceGri
   if (num_appends > 0) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
       for (int r = 0; r < num_ranges; ++r) {
         const DeviceSpliceGridRangePOD rg = d_ranges[r];

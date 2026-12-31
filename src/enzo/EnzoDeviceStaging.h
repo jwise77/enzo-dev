@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
@@ -157,6 +158,18 @@ class StagingPack {
       return;
     }
     stage_->upload(total_bytes_, level, group);
+  }
+
+  // Uploads the staged host payload to an external persistent device slab `d_dst`,
+  // keeping the transfer stream-ordered and asynchronous on the active graph backend
+  // while the StagingPoolSlot busy_epoch protects `host_base()` until stream completion.
+  void upload_to(
+      void *d_dst, int level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
+    if (total_bytes_ == 0 || d_dst == nullptr || !stage_.has_value()) {
+      return;
+    }
+    stage_->upload_to(d_dst, total_bytes_, level, group);
   }
 
   // Reserves, allocates, copies in, and uploads multiple host std::vector<T>
@@ -920,6 +933,7 @@ inline void dispatch_device_subbox_3d([[maybe_unused]] T *d_padded_mut,
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   // GPU offload path: flatten active 3D indices into 256-thread teams with INT_MAX cap.
   if (enzo::target::gpu_active()) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     const std::int64_t raw_teams = (nact + 255) / 256;
     const std::int64_t max_teams = static_cast<std::int64_t>(std::numeric_limits<int>::max());

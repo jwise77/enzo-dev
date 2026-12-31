@@ -2716,6 +2716,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
 //   concurrent pointer reallocation across OpenMP worker threads.
 // =========================================================================
 void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode) {
+  enzo::device_pool::sync_async_stream_if_dirty();
   // Step 1: Remote rank shortcut and parallel-safe adoption gate.
   if (ProcessorNumber != MyProcessorNumber) {
     if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {

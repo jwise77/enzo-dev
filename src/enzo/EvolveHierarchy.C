@@ -51,6 +51,7 @@
 #include "EnzoHydroConfig.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -66,6 +67,7 @@
 #include "CosmologyParameters.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "particles/RankParticleStore.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -118,6 +120,9 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
 int MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridData *MetaData);
 void PrintMemoryUsage(const char *str);
 int SetEvolveRefineRegion(FLOAT time);
+#ifdef TRANSFER
+void MarkSubgridMarkerDirtyFromLevel(int level) noexcept;
+#endif
 
 int SetStellarMassThreshold(FLOAT time);
 int SetStellarFeedbackEfficiency(FLOAT time);
@@ -206,6 +211,11 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
   Temp = LevelArray[0];
 
   PrintMemoryUsage("Enter EH");
+#ifdef USE_MPI
+  if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
+    enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
+  }
+#endif
 
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
@@ -367,6 +377,23 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 
     if (CheckpointRestart == FALSE) {
       RebuildHierarchy(&MetaData, LevelArray, 0);
+    } else {
+      // CheckpointRestart skips the initial RebuildHierarchy(0); assign
+      // 0-based per-level GridIDs (matching RebuildHierarchy) and mark
+      // SubgridMarker dirty from level 0 so EnsureSubgridMarkerValid
+      // materializes every level before RestartPhotons/EvolvePhotons runs.
+      for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY - 1; ++lvl) {
+        int gid = 0;
+        for (LevelHierarchyEntry *T = LevelArray[lvl]; T != NULL; T = T->NextGridThisLevel) {
+          T->GridData->SetGridID(gid++);
+        }
+      }
+      if (enzo::particles::RankParticleStore::instance().is_initialized()) {
+        enzo::particles::RankParticleStore::instance().refresh_grid_global_ids();
+      }
+#ifdef TRANSFER
+      MarkSubgridMarkerDirtyFromLevel(0);
+#endif
     }
 
   }  // ENDELSE particle splitting

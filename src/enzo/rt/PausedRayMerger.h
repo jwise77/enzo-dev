@@ -124,6 +124,40 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
                              const enzo_rt::SuperSourceDeviceView &d_ss_view,
                              const std::uint8_t *h_ready_sid_mask = nullptr);
 
+// Single-rank on-device frontier merge: runs ss_hist -> compute_frontier_ready ->
+// hash_accum_paused -> compact_merged_ind in a single stream-ordered launch with 1 sync.
+// Returns true if handled on-device (writing merged count to `out_merged`), false to fall back.
+bool TryMergeFrontierPausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q,
+                                         std::int32_t &n_paused_io,
+                                         enzo_rt::DevicePhotonQueue &d_active_out_q,
+                                         std::int32_t active_out_offset, std::int32_t &n_active_out,
+                                         const enzo_rt::SuperSourceDeviceView &d_ss_view,
+                                         std::int32_t *d_ss_hist, int &out_merged);
+
+// Device pointers & capacities exported from PersistentDeviceMergeWorkspace so
+// MorayWavefrontGraph can execute SuperSource frontier merges completely inside
+// the CUDA conditional WHILE graph without host round-trips.
+struct InGraphMergeWorkspaceView {
+  std::int32_t *d_head_ray = nullptr;
+  std::int32_t *d_touched_slots = nullptr;
+  double *d_sum_photons = nullptr;
+  double *d_sum_w_edti = nullptr;
+  double *d_sum_w_col = nullptr;
+  double *d_sum_w_rad = nullptr;
+  double *d_sum_w_ct = nullptr;
+  double *d_sum_w_et = nullptr;
+  std::int32_t *d_counts = nullptr;
+  std::uint8_t *d_ready_mask = nullptr;
+  PhotonSoAView unready_view{};
+  std::int32_t unready_cap = 0;
+  std::int32_t hash_cap = 0;
+  std::int32_t chunk_cap = 0;
+};
+
+bool PrepareInGraphSuperSourceMergeWorkspace(std::int32_t min_paused_cap, std::int32_t ss_count,
+                                             InGraphMergeWorkspaceView &out);
+void SwapInGraphUnreadyPausedQueue(enzo_rt::DevicePhotonQueue &d_paused_q) noexcept;
+
 void ReleasePausedRayMergerDeviceCache() noexcept;
 
 }  // namespace enzo::rt

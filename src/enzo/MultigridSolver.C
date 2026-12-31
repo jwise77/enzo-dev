@@ -35,7 +35,11 @@
 #include "LevelAdjacencyCache.h"
 #include "PotentialBatchTypes.h"
 #include "graph/GpuGraphBackend.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GraphCacheUtils.h"
+#endif
 #include "graph/GravityLevelGraphCache.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #include "graph/MgDeviceKernels.h"
 
 /* function prototypes */
@@ -71,7 +75,19 @@ using namespace enzo::grav;
 template <int kPersistTPB>
 void launch_mg_persistent_schwarz(MGPersistentCtrl *d_ctrl, int n_persist, int outer_launches,
                                   int skip_last_shell, int light_tpb_stride, int dev,
-                                  Real rhs_scale_mult = Real(1.0)) {
+                                  Real rhs_scale_mult = Real(1.0),
+                                  [[maybe_unused]] bool allow_wavefront = true,
+                                  [[maybe_unused]] bool do_sync = false) {
+#if defined(ENZO_GPU_GRAPHS)
+  if constexpr (kPersistTPB == 1024) {
+    if (enzo::graph::try_launch_mg_persistent_schwarz_direct(
+            d_ctrl, n_persist, outer_launches, skip_last_shell, light_tpb_stride, rhs_scale_mult,
+            allow_wavefront, do_sync)) {
+      return;
+    }
+  }
+#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
   const int total_threads = n_persist * kPersistTPB;
 #pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kPersistTPB)    \
     thread_limit(kPersistTPB) dist_schedule(static, kPersistTPB) schedule(static, 1) device(dev)  \
@@ -874,6 +890,7 @@ constexpr int kPersistentMGLightTPB = 1024;
 // descriptors, and pyramid workspace across substeps within the same RebuildHierarchy epoch.
 struct PersistentMGLevelCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int num_patches = 0;
   int max_iter = 0;
@@ -881,10 +898,12 @@ struct PersistentMGLevelCache {
   int num_pot_overlaps = 0;
   int max_pot_shell = 0;
   bool has_rhs_scales = false;
+  bool allow_wavefront = true;
   int n_persist = 0;
   int cached_outer_launches = 1;
   bool cached_skip_last_shell = false;
   int calls_since_unconv_check = 0;
+  std::uint64_t busy_epoch = 0;
   std::uint64_t cache_gen = 0;
   std::uint64_t lvl_epoch = 0;
   std::uint64_t pot_rebind_gen = 0;
@@ -910,7 +929,9 @@ struct PersistentMGLevelCache {
 
 static PersistentMGLevelCache g_mg_level_cache[MAX_DEPTH_OF_HIERARCHY];
 static enzo::device_pool::MappedDeviceErrorFlag g_mg_unconv_flag;
+static bool g_mg_uncached_unconv_pending = false;
 static bool g_mg_cache_hooks_registered = false;
+static bool g_mg_persistent_in_use = false;
 
 void flush_persistent_mg_error_slot(PersistentMGLevelCache &c) {
   if (!c.valid || c.calls_since_unconv_check <= 0) {
@@ -938,15 +959,29 @@ void flush_persistent_mg_error_slot(PersistentMGLevelCache &c) {
 }
 
 void flush_all_persistent_mg_errors() {
+  enzo::device_pool::sync_async_stream_if_dirty();
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     flush_persistent_mg_error_slot(g_mg_level_cache[l]);
+  }
+  if (g_mg_uncached_unconv_pending) {
+    g_mg_uncached_unconv_pending = false;
+    if (g_mg_unconv_flag.device_ptr() != nullptr && g_mg_unconv_flag.read_and_clear() != 0) {
+      ENZO_FAIL(
+          "MultigridSolverPersistentDevice: failed to converge after V-cycles + 200 repeats\n");
+    }
   }
 }
 
 void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
+  if (g_mg_persistent_in_use) {
+    return;
+  }
   const int start_l = std::max(0, min_level);
   for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     PersistentMGLevelCache &c = g_mg_level_cache[l];
+    if (c.in_use) {
+      continue;
+    }
     if (c.d_slab != nullptr) {
       enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
       c.d_slab = nullptr;
@@ -964,7 +999,13 @@ void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
 }
 
 void evict_persistent_mg_vram_cache() noexcept {
+  if (g_mg_persistent_in_use) {
+    return;
+  }
   evict_persistent_mg_vram_cache_from_level(0);
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   g_mg_unconv_flag.release();
 }
 
@@ -1030,6 +1071,8 @@ bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cac
   if (!hit) {
     return false;
   }
+  enzo::device_pool::ScopedCacheSlotPin mg_slot_pin(c.in_use);
+  enzo::device_pool::MappedDeviceErrorFlag::ScopedPin mg_err_pin(g_mg_unconv_flag);
 
   Real rhs_scale_mult = Real(1.0);
   if (h_rhs_scales != nullptr && num_patches > 0) {
@@ -1051,6 +1094,9 @@ bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cac
     } else {
       const std::size_t sc_bytes = static_cast<std::size_t>(num_patches) * sizeof(MGRhsScaleDesc);
       auto *d_sc = static_cast<char *>(c.d_meta) + c.rhs_sc_off;
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::wait_if_host_epoch_busy(c.busy_epoch);
+#endif
       if (enzo::target::unified_memory_compiled()) {
         std::memcpy(d_sc, h_rhs_scales, sc_bytes);
       } else {
@@ -1066,7 +1112,11 @@ bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cac
   const int eff_outer = (c.num_pot_overlaps > 0) ? num_pot_iters : 1;
   const int eff_skip = (c.num_pot_overlaps == 0 || skip_final_shell_copy) ? 1 : 0;
   launch_mg_persistent_schwarz<kPersistentMGLightTPB>(c.d_ctrl, c.n_persist, eff_outer, eff_skip,
-                                                      kPersistentMGLightTPB, dev, rhs_scale_mult);
+                                                      kPersistentMGLightTPB, dev, rhs_scale_mult,
+                                                      c.allow_wavefront, /*do_sync=*/false);
+#if defined(ENZO_GPU_GRAPHS)
+  c.busy_epoch = enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#endif
   c.calls_since_unconv_check += 1;
   if (g_mg_unconv_flag.is_zero_copy() || !enzo::device_pool::in_deferred_gpu_error_window() ||
       c.calls_since_unconv_check >= 16) {
@@ -1081,9 +1131,10 @@ void store_persistent_mg_cache(
     const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter,
     const MGRhsScaleDesc *h_rhs_scales, const PotDestDesc *h_pot_dests, int num_pot_dests,
     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps, int max_pot_shell, int n_persist,
-    int cached_outer_launches, bool cached_skip_last_shell, void *d_slab,
-    std::size_t total_slab_bytes, void *d_cached_meta, std::size_t cached_meta_bytes,
-    MGPersistentCtrl *d_ctrl, std::size_t rhs_sc_off, std::size_t unconv_off) {
+    int cached_outer_launches, bool cached_skip_last_shell, bool allow_wavefront,
+    int initial_unconv_calls, void *d_slab, std::size_t total_slab_bytes, void *d_cached_meta,
+    std::size_t cached_meta_bytes, MGPersistentCtrl *d_ctrl, std::size_t rhs_sc_off,
+    std::size_t unconv_off) {
   ensure_persistent_mg_cache_hooks_registered();
   PersistentMGLevelCache &c = g_mg_level_cache[cache_level];
   flush_persistent_mg_error_slot(c);
@@ -1101,10 +1152,14 @@ void store_persistent_mg_cache(
   c.num_pot_overlaps = num_pot_overlaps;
   c.max_pot_shell = max_pot_shell;
   c.has_rhs_scales = (h_rhs_scales != nullptr);
+  c.allow_wavefront = allow_wavefront;
   c.n_persist = n_persist;
   c.cached_outer_launches = cached_outer_launches;
   c.cached_skip_last_shell = cached_skip_last_shell;
-  c.calls_since_unconv_check = 0;
+  c.calls_since_unconv_check = initial_unconv_calls;
+#if defined(ENZO_GPU_GRAPHS)
+  c.busy_epoch = enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#endif
   c.cache_gen = cur_cache_gen;
   c.lvl_epoch = cur_lvl_epoch;
   c.pot_rebind_gen = cur_rebind_gen;
@@ -1152,7 +1207,430 @@ void store_persistent_mg_cache(
   }
 }
 
+constexpr int kShellTile = 256;
+
+// Marks patches whose potential boundary is modified by sibling CopyPotentialField,
+// matches pot_dests to patch indices, and builds 256-cell shell copy tiles.
+bool build_persistent_mg_shell_tiles(int num_patches, std::vector<MGDevicePatchDesc> &h_descs,
+                                     const PotDestDesc *h_pot_dests, int num_pot_dests,
+                                     const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps,
+                                     int max_pot_shell, const std::uint8_t *h_patch_has_overlap,
+                                     std::vector<enzo::grav::PotShellTile> &h_shell_tiles,
+                                     std::vector<int> *h_dest_to_patch = nullptr) {
+  h_shell_tiles.clear();
+  if (h_dest_to_patch != nullptr) {
+    h_dest_to_patch->clear();
+  }
+  bool all_pot_dests_matched = true;
+  if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
+      h_pot_overlaps != nullptr && max_pot_shell > 0) {
+    if (h_dest_to_patch != nullptr) {
+      h_dest_to_patch->assign(static_cast<std::size_t>(num_pot_dests), -1);
+    }
+    thread_local std::vector<std::pair<const Real *, int>> sol_to_patch;
+    const bool use_linear_match = (num_patches <= 32);
+    if (!use_linear_match) {
+      sol_to_patch.resize(static_cast<std::size_t>(num_patches));
+      for (int p = 0; p < num_patches; ++p) {
+        sol_to_patch[static_cast<std::size_t>(p)] = {h_descs[static_cast<std::size_t>(p)].sol[0],
+                                                     p};
+      }
+      std::sort(sol_to_patch.begin(), sol_to_patch.end(),
+                [](const auto &a, const auto &b) noexcept { return a.first < b.first; });
+    }
+    h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
+    for (int d = 0; d < num_pot_dests; ++d) {
+      const int nsh = h_pot_dests[d].n_shell;
+      if (nsh > 0 && h_pot_dests[d].ov_cnt > 0) {
+        for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
+          h_shell_tiles.push_back({d, sh0});
+        }
+        const Real *dst_ptr = h_pot_dests[d].d_dst;
+        int matched_p = -1;
+        if (use_linear_match) {
+          for (int p = 0; p < num_patches; ++p) {
+            if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
+              matched_p = p;
+              break;
+            }
+          }
+        } else {
+          auto it = std::lower_bound(sol_to_patch.begin(), sol_to_patch.end(), dst_ptr,
+                                     [](const std::pair<const Real *, int> &entry,
+                                        const Real *key) noexcept { return entry.first < key; });
+          if (it != sol_to_patch.end() && it->first == dst_ptr) {
+            matched_p = it->second;
+          }
+        }
+        if (matched_p >= 0) {
+          if (h_dest_to_patch != nullptr) {
+            (*h_dest_to_patch)[static_cast<std::size_t>(d)] = matched_p;
+          }
+          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(matched_p)];
+          pd.has_shell_overlap = 1;
+          if (pd.pot_dest_idx >= 0) {
+            all_pot_dests_matched = false;
+          } else {
+            pd.pot_dest_idx = d;
+          }
+        } else {
+          all_pot_dests_matched = false;
+        }
+      }
+    }
+  }
+  if (h_patch_has_overlap != nullptr) {
+    for (int p = 0; p < num_patches; ++p) {
+      if (h_patch_has_overlap[p] != 0) {
+        h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
+      }
+    }
+  }
+  return all_pot_dests_matched;
+}
+
 }  // namespace
+
+bool query_cached_persistent_mg_level(int level, int num_grids, std::uint64_t level_epoch,
+                                      enzo::graph::MgCacheSnap &out) noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+  if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY || num_grids <= 0) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t cur_rebind = GetCachedLevelPotentialRebindGeneration(level, /*use_gpu=*/true);
+  const auto &c = g_mg_level_cache[level];
+  if (!c.valid || c.dev != dev || c.cache_gen != cur_gen || c.lvl_epoch != level_epoch ||
+      c.pot_rebind_gen != cur_rebind || c.num_patches != num_grids || c.d_ctrl == nullptr ||
+      c.d_slab == nullptr || c.n_persist <= 0 || !c.has_rhs_scales || c.base_c.empty() ||
+      c.base_c[0] == Real(0.0)) {
+    return false;
+  }
+  out.valid = true;
+  out.d_ctrl = c.d_ctrl;
+  out.num_patches = c.num_patches;
+  out.num_light = c.num_patches;
+  out.num_light_shell = c.num_patches;
+  out.outer_launches = c.cached_outer_launches;
+  out.has_pot_shell = (c.num_pot_overlaps > 0);
+  out.has_rhs_scales = c.has_rhs_scales;
+  out.skip_final_shell_copy = c.cached_skip_last_shell;
+  out.is_persistent = true;
+  out.n_persist = c.n_persist;
+  out.allow_wavefront = c.allow_wavefront;
+  out.rhs_base_c0 = c.base_c[0];
+  return true;
+#else
+  (void)level;
+  (void)num_grids;
+  (void)level_epoch;
+  (void)out;
+  return false;
+#endif
+}
+namespace {
+
+struct PersistentMgPlanScratch {
+  int eff_heavy_threshold = 524288;
+  int max_heavy_fine_bottom = 0;
+  int num_light = 0;
+  int num_light_shell = 0;
+  int num_heavy = 0;
+  bool has_pot_shell_pre = false;
+  bool no_overlap_persist = false;
+  bool use_persistent_schwarz = false;
+  bool use_grid_stride_light = false;
+  bool use_persist_bins = false;
+  int n_persist = 0;
+  int norm_tpp = 32;
+  std::vector<int> h_light_patches;
+  std::vector<int> h_light_shell_patches;
+  std::vector<int> h_heavy_patches;
+  std::vector<int> h_persist_patches;
+  std::vector<MGWorkTile> h_heavy_rhs_tiles;
+  std::vector<MGWorkTile> h_relax_tiles[kMaxGpuMGDepth];
+  std::vector<MGWorkTile> h_cell_tiles[kMaxGpuMGDepth];
+  std::vector<MGWorkTile> h_restrict_tiles[kMaxGpuMGDepth];
+};
+
+// Partitions multigrid patches into LPT-sorted light/heavy queues (promoting
+// stragglers above `eff_heavy_threshold` whenever any giant patch exists),
+// builds optional persistent Schwarz/grid-stride team bins, sets Q15 heavy
+// norm slice boundaries, and generates compact 256-thread heavy work tiles.
+void build_persistent_mg_heavy_light_plan(
+    int num_patches, int nt, int num_pot_iters, const std::vector<MGDevicePatchDesc> &h_descs,
+    const MGRhsScaleDesc *h_rhs_scales, const PotDestDesc *h_pot_dests, int num_pot_dests,
+    const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps,
+    const std::vector<enzo::grav::PotShellTile> &h_shell_tiles, bool all_pot_dests_matched,
+    int (*between_iters_cb)(void *, int), MGPersistentCtrl &h_ctrl, PersistentMgPlanScratch &plan) {
+  constexpr int kNormTeams = 32;
+  constexpr int kWorkTile = 256;
+
+  /* Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD GPU multigrid:
+     - Light patches (size[0] <= eff_heavy_threshold || fine_bottom == 0): 1 team per patch,
+       full SM L1 cache, zero cross-SM barriers, independent per-patch early convergence.
+     - Heavy patches (size[0] > eff_heavy_threshold && fine_bottom > 0): compact 256-thread
+       tiled all-SM fine depths + 1-team-per-patch coarse sub-V-cycle + GPU-side convergence
+       check (4-byte pinned any_active D2H), preventing giant L4-L7 straggler patches from
+       stalling 79 SMs on a single SM! When many patches already saturate all SMs, raise the
+       heavy threshold so medium-large patches avoid per-depth host launch/sync overhead. */
+  const int heavy_cell_threshold =
+      (nt > 0 && num_patches >= nt) ? 8388608 : ((num_patches >= 80) ? 2097152 : 524288);
+  bool any_giant_heavy = false;
+  for (int p = 0; p < num_patches; ++p) {
+    const MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
+    if (pd.size[0] > heavy_cell_threshold && pd.fine_bottom > 0) {
+      any_giant_heavy = true;
+      break;
+    }
+  }
+  const int promote_cap = []() noexcept -> int {
+    const char *env = std::getenv("ENZO_MG_HEAVY_PROMOTE_CELLS");
+    if (env != nullptr && env[0] != '\0') {
+      const long v = std::strtol(env, nullptr, 10);
+      if (v >= 65536) {
+        return static_cast<int>(v);
+      }
+    }
+    return -1;
+  }();
+  constexpr int kDefaultPromote = 524288;
+  plan.eff_heavy_threshold =
+      any_giant_heavy
+          ? std::min(heavy_cell_threshold, (promote_cap > 0) ? promote_cap : kDefaultPromote)
+          : heavy_cell_threshold;
+
+  plan.h_light_patches.clear();
+  plan.h_light_shell_patches.clear();
+  plan.h_heavy_patches.clear();
+  plan.max_heavy_fine_bottom = 0;
+  for (int p = 0; p < num_patches; ++p) {
+    const MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
+    if (pd.size[0] > plan.eff_heavy_threshold && pd.fine_bottom > 0) {
+      plan.h_heavy_patches.push_back(static_cast<int>(p));
+      if (pd.fine_bottom > plan.max_heavy_fine_bottom) {
+        plan.max_heavy_fine_bottom = pd.fine_bottom;
+      }
+    } else {
+      plan.h_light_patches.push_back(static_cast<int>(p));
+      if (pd.has_shell_overlap != 0) {
+        plan.h_light_shell_patches.push_back(static_cast<int>(p));
+      }
+    }
+  }
+  // Longest-processing-time-first (LPT) ordering eliminates SM tail stragglers.
+  auto cmp_desc_size = [&](int a, int b) noexcept {
+    return h_descs[static_cast<std::size_t>(a)].size[0] >
+           h_descs[static_cast<std::size_t>(b)].size[0];
+  };
+  if (plan.h_light_patches.size() > 1) {
+    std::sort(plan.h_light_patches.begin(), plan.h_light_patches.end(), cmp_desc_size);
+  }
+  if (plan.h_light_shell_patches.size() > 1) {
+    std::sort(plan.h_light_shell_patches.begin(), plan.h_light_shell_patches.end(), cmp_desc_size);
+  }
+  plan.num_light = static_cast<int>(plan.h_light_patches.size());
+  plan.num_light_shell = static_cast<int>(plan.h_light_shell_patches.size());
+  plan.num_heavy = static_cast<int>(plan.h_heavy_patches.size());
+
+  plan.has_pot_shell_pre = (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
+                            h_pot_overlaps != nullptr && !h_shell_tiles.empty());
+  plan.no_overlap_persist =
+      (between_iters_cb == nullptr && plan.num_heavy == 0 && !plan.has_pot_shell_pre &&
+       num_pot_overlaps == 0 && plan.num_light > 0 && nt > 0 && plan.num_light <= nt &&
+       nt <= kMaxPersistentTeams);
+  plan.use_persistent_schwarz =
+      (between_iters_cb == nullptr && plan.num_heavy == 0 && plan.has_pot_shell_pre &&
+       num_pot_iters > 1 && plan.num_light > 0 && all_pot_dests_matched && nt > 0 &&
+       nt <= kMaxPersistentTeams) ||
+      plan.no_overlap_persist;
+  plan.use_grid_stride_light =
+      (!plan.use_persistent_schwarz && between_iters_cb != nullptr && plan.num_heavy == 0 &&
+       plan.num_light > nt && nt > 0 && nt <= kMaxPersistentTeams);
+  plan.use_persist_bins = plan.use_persistent_schwarz || plan.use_grid_stride_light;
+  plan.n_persist = plan.use_persist_bins ? std::min(nt, plan.num_light) : 0;
+
+  plan.h_persist_patches.clear();
+  if (plan.use_persist_bins) {
+    thread_local std::vector<std::vector<int>> team_sh;
+    thread_local std::vector<std::vector<int>> team_ns;
+    team_sh.resize(static_cast<std::size_t>(plan.n_persist));
+    team_ns.resize(static_cast<std::size_t>(plan.n_persist));
+    std::int64_t team_load[kMaxPersistentTeams] = {};
+    for (int t = 0; t < plan.n_persist; ++t) {
+      team_sh[static_cast<std::size_t>(t)].clear();
+      team_ns[static_cast<std::size_t>(t)].clear();
+    }
+    auto pick_min_team = [&](int n_t) noexcept -> int {
+      int best = 0;
+      std::int64_t best_ld = team_load[0];
+      for (int t = 1; t < n_t; ++t) {
+        if (team_load[t] < best_ld) {
+          best_ld = team_load[t];
+          best = t;
+        }
+      }
+      return best;
+    };
+    for (int p : plan.h_light_shell_patches) {
+      const int bt = pick_min_team(plan.n_persist);
+      team_sh[static_cast<std::size_t>(bt)].push_back(p);
+      team_load[bt] += static_cast<std::int64_t>(h_descs[static_cast<std::size_t>(p)].size[0]);
+    }
+    for (int p : plan.h_light_patches) {
+      if (h_descs[static_cast<std::size_t>(p)].has_shell_overlap != 0) {
+        continue;
+      }
+      const int bt = pick_min_team(plan.n_persist);
+      team_ns[static_cast<std::size_t>(bt)].push_back(p);
+      team_load[bt] += static_cast<std::int64_t>(h_descs[static_cast<std::size_t>(p)].size[0]);
+    }
+    plan.h_persist_patches.reserve(static_cast<std::size_t>(plan.num_light));
+    for (int t = 0; t < plan.n_persist; ++t) {
+      h_ctrl.persist_beg[t] = static_cast<int>(plan.h_persist_patches.size());
+      for (int p : team_sh[static_cast<std::size_t>(t)]) {
+        plan.h_persist_patches.push_back(p);
+      }
+      h_ctrl.persist_shell_end[t] = static_cast<int>(plan.h_persist_patches.size());
+      for (int p : team_ns[static_cast<std::size_t>(t)]) {
+        plan.h_persist_patches.push_back(p);
+      }
+      h_ctrl.persist_all_end[t] = static_cast<int>(plan.h_persist_patches.size());
+    }
+  }
+
+  plan.norm_tpp = (plan.num_heavy <= 24) ? std::min(128, std::max(kNormTeams, nt))
+                                         : ((plan.num_heavy <= 64) ? 16 : 8);
+  h_ctrl.num_light = plan.num_light;
+  h_ctrl.num_light_shell = plan.num_light_shell;
+  h_ctrl.num_heavy = plan.num_heavy;
+  h_ctrl.norm_teams_per_patch = plan.norm_tpp;
+  if (plan.num_heavy > 0) {
+    for (int t = 0; t < plan.norm_tpp; ++t) {
+      h_ctrl.team_frac[t] = static_cast<std::uint16_t>((static_cast<std::uint32_t>(t) << 15) /
+                                                       static_cast<std::uint32_t>(plan.norm_tpp));
+    }
+    h_ctrl.team_frac[plan.norm_tpp] = 32768u;
+  }
+
+  plan.h_heavy_rhs_tiles.clear();
+  for (int dep = 0; dep < plan.max_heavy_fine_bottom; ++dep) {
+    plan.h_relax_tiles[dep].clear();
+    plan.h_cell_tiles[dep].clear();
+    plan.h_restrict_tiles[dep].clear();
+  }
+  if (plan.num_heavy > 0) {
+    for (int hp = 0; hp < plan.num_heavy; ++hp) {
+      const int p = plan.h_heavy_patches[static_cast<std::size_t>(hp)];
+      const MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
+      if (h_rhs_scales != nullptr && h_rhs_scales[p].sz > 0) {
+        const int rsz = static_cast<int>(h_rhs_scales[p].sz);
+        for (int s = 0; s < rsz; s += kWorkTile) {
+          plan.h_heavy_rhs_tiles.push_back({p, s});
+        }
+      }
+      for (int dep = 0; dep < pd.fine_bottom; ++dep) {
+        const int nh = pd.nhalf[dep];
+        for (int s = 0; s < nh; s += kWorkTile) {
+          plan.h_relax_tiles[dep].push_back({p, s});
+        }
+        const int sz = static_cast<int>(pd.size[dep]);
+        for (int s = 0; s < sz; s += kWorkTile) {
+          plan.h_cell_tiles[dep].push_back({p, s});
+        }
+        if (dep < pd.bottom) {
+          const int csz = static_cast<int>(pd.size[dep + 1]);
+          for (int s = 0; s < csz; s += kWorkTile) {
+            plan.h_restrict_tiles[dep].push_back({p, s});
+          }
+        }
+      }
+    }
+  }
+}
+
+#if defined(ENZO_GPU_GRAPHS)
+// Packs MgHybridHeavyLaunchDesc (using `plan.eff_heavy_threshold` so promoted
+// heavy patches re-activate on Schwarz boundary updates) and dispatches the
+// native direct-CUDA hybrid heavy/light multigrid solver.
+bool try_dispatch_native_hybrid_heavy_mg(
+    const PersistentMgPlanScratch &plan, const std::vector<MGDevicePatchDesc> &h_descs,
+    void *d_meta_dst, const void *h_meta_src, std::size_t meta_bytes, MGPersistentCtrl *d_ctrl,
+    MGDevicePatchDesc *d_descs, int *d_active, const int *d_heavy_patches,
+    const MGRhsScaleDesc *d_rhs_scales, const MGWorkTile *d_heavy_rhs_tiles,
+    const PotDestDesc *d_pot_dests, const PotOverlapDesc *d_pot_overlaps,
+    const enzo::grav::PotShellTile *d_shell_tiles, const int *d_dest_to_patch, int num_shell_tiles,
+    const MGWorkTile *const d_relax_tiles[kMaxGpuMGDepth],
+    const MGWorkTile *const d_cell_tiles[kMaxGpuMGDepth],
+    const MGWorkTile *const d_restrict_tiles[kMaxGpuMGDepth], int num_patches, int max_iter,
+    int outer_launches, int light_tpb, bool has_pot_shell, bool track_shell_active,
+    bool skip_final_shell_copy, bool any_heavy_has_shell, int (*between_iters_cb)(void *, int),
+    void *between_iters_ctx, int &h_unconverged, bool &cb_failed) {
+  int n_rel_arr[kMaxGpuMGDepth] = {};
+  int n_cel_arr[kMaxGpuMGDepth] = {};
+  int n_res_arr[kMaxGpuMGDepth] = {};
+  for (int dep = 0; dep < plan.max_heavy_fine_bottom; ++dep) {
+    n_rel_arr[dep] = static_cast<int>(plan.h_relax_tiles[dep].size());
+    n_cel_arr[dep] = static_cast<int>(plan.h_cell_tiles[dep].size());
+    n_res_arr[dep] = static_cast<int>(plan.h_restrict_tiles[dep].size());
+  }
+  thread_local std::vector<int> h_active_shell_vec;
+  if (between_iters_cb != nullptr && plan.num_heavy > 0 && any_heavy_has_shell) {
+    h_active_shell_vec.resize(static_cast<std::size_t>(num_patches));
+    for (int p = 0; p < num_patches; ++p) {
+      h_active_shell_vec[static_cast<std::size_t>(p)] =
+          (h_descs[static_cast<std::size_t>(p)].has_shell_overlap != 0) ? 1 : 0;
+    }
+  }
+  enzo::graph::MgHybridHeavyLaunchDesc hdesc{};
+  hdesc.d_meta_dst = d_meta_dst;
+  hdesc.h_meta_src = h_meta_src;
+  hdesc.meta_bytes = meta_bytes;
+  hdesc.d_ctrl = d_ctrl;
+  hdesc.d_descs = d_descs;
+  hdesc.d_active = d_active;
+  hdesc.d_heavy_patches = d_heavy_patches;
+  hdesc.d_rhs_scales = d_rhs_scales;
+  hdesc.d_heavy_rhs_tiles = d_heavy_rhs_tiles;
+  hdesc.num_heavy_rhs_tiles = static_cast<int>(plan.h_heavy_rhs_tiles.size());
+  hdesc.d_pot_dests = d_pot_dests;
+  hdesc.d_pot_overlaps = d_pot_overlaps;
+  hdesc.d_shell_tiles = d_shell_tiles;
+  hdesc.d_dest_to_patch = d_dest_to_patch;
+  hdesc.num_shell_tiles = num_shell_tiles;
+  hdesc.max_heavy_fine_bottom = plan.max_heavy_fine_bottom;
+  hdesc.d_relax_tiles = d_relax_tiles;
+  hdesc.n_relax_tiles = n_rel_arr;
+  hdesc.d_cell_tiles = d_cell_tiles;
+  hdesc.n_cell_tiles = n_cel_arr;
+  hdesc.d_restrict_tiles = d_restrict_tiles;
+  hdesc.n_restrict_tiles = n_res_arr;
+  hdesc.num_light = plan.num_light;
+  hdesc.num_light_shell = plan.num_light_shell;
+  hdesc.num_heavy = plan.num_heavy;
+  hdesc.num_patches = num_patches;
+  hdesc.norm_tpp = plan.norm_tpp;
+  hdesc.max_iter = max_iter;
+  hdesc.outer_launches = outer_launches;
+  hdesc.light_tpb = light_tpb;
+  hdesc.heavy_thresh = plan.eff_heavy_threshold;
+  hdesc.has_pot_shell = has_pot_shell;
+  hdesc.track_shell_active = track_shell_active;
+  hdesc.skip_final_shell_copy = skip_final_shell_copy;
+  hdesc.any_heavy_has_shell = any_heavy_has_shell;
+  hdesc.h_active_shell = (between_iters_cb != nullptr && plan.num_heavy > 0 && any_heavy_has_shell)
+                             ? h_active_shell_vec.data()
+                             : nullptr;
+  hdesc.between_iters_cb = between_iters_cb;
+  hdesc.between_iters_ctx = between_iters_ctx;
+  cb_failed = false;
+  return enzo::graph::try_launch_mg_hybrid_heavy_direct(hdesc, h_unconverged, &cb_failed);
+}
+#endif
+
+}  // namespace
+
 #endif  // defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && ...
 
 // Purpose:
@@ -1220,6 +1698,14 @@ int MultigridSolverPersistentDevice(
     greq.num_pot_overlaps = num_pot_overlaps;
     greq.max_pot_shell = max_pot_shell;
     greq.h_patch_has_overlap = h_patch_has_overlap;
+    greq.skip_final_shell_copy = skip_final_shell_copy;
+    greq.level = cache_level;
+    greq.level_epoch = (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+                           ? GetLevelSiblingEpoch(cache_level)
+                           : 0u;
+    greq.rebind_gen = (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
+                          ? GetCachedLevelPotentialRebindGeneration(cache_level, /*use_gpu=*/true)
+                          : 0u;
     int g_unconverged = 0;
     if (enzo::graph::try_execute_mg_graph(greq, g_unconverged, out_norms, out_means)) {
       if (g_unconverged != 0) {
@@ -1238,10 +1724,10 @@ int MultigridSolverPersistentDevice(
   if (nt <= 0) {
     return FAIL;
   }
+  enzo::device_pool::ScopedCacheSlotPin mg_persistent_pin(g_mg_persistent_in_use);
   const int dev = enzo::target::target_device();
   constexpr int kTPB = 256;
   constexpr int kLightTPB = kPersistentMGLightTPB;
-  constexpr int kNormTeams = 32;
 
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(cache_level);
   const std::uint64_t cur_lvl_epoch = (cache_level >= 0 && cache_level < MAX_DEPTH_OF_HIERARCHY)
@@ -1314,241 +1800,38 @@ int MultigridSolverPersistentDevice(
 
   /* Mark patches whose potential boundary is actually modified by sibling CopyPotentialField,
      and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
-  constexpr int kShellTile = 256;
   thread_local std::vector<enzo::grav::PotShellTile> h_shell_tiles;
-  h_shell_tiles.clear();
-  bool all_pot_dests_matched = true;
-  if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
-      h_pot_overlaps != nullptr && max_pot_shell > 0) {
-    thread_local std::vector<std::pair<const Real *, int>> sol_to_patch;
-    const bool use_linear_match = (num_patches <= 32);
-    if (!use_linear_match) {
-      sol_to_patch.resize(static_cast<std::size_t>(num_patches));
-      for (int p = 0; p < num_patches; ++p) {
-        sol_to_patch[static_cast<std::size_t>(p)] = {h_descs[static_cast<std::size_t>(p)].sol[0],
-                                                     p};
-      }
-      std::sort(sol_to_patch.begin(), sol_to_patch.end(),
-                [](const auto &a, const auto &b) noexcept { return a.first < b.first; });
-    }
-    h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
-    for (int d = 0; d < num_pot_dests; ++d) {
-      const int nsh = h_pot_dests[d].n_shell;
-      if (nsh > 0 && h_pot_dests[d].ov_cnt > 0) {
-        for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
-          h_shell_tiles.push_back({d, sh0});
-        }
-        const Real *dst_ptr = h_pot_dests[d].d_dst;
-        int matched_p = -1;
-        if (use_linear_match) {
-          for (int p = 0; p < num_patches; ++p) {
-            if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
-              matched_p = p;
-              break;
-            }
-          }
-        } else {
-          auto it = std::lower_bound(sol_to_patch.begin(), sol_to_patch.end(), dst_ptr,
-                                     [](const std::pair<const Real *, int> &entry,
-                                        const Real *key) noexcept { return entry.first < key; });
-          if (it != sol_to_patch.end() && it->first == dst_ptr) {
-            matched_p = it->second;
-          }
-        }
-        if (matched_p >= 0) {
-          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(matched_p)];
-          pd.has_shell_overlap = 1;
-          if (pd.pot_dest_idx >= 0) {
-            all_pot_dests_matched = false;
-          } else {
-            pd.pot_dest_idx = d;
-          }
-        } else {
-          all_pot_dests_matched = false;
-        }
-      }
-    }
-  }
+  thread_local std::vector<int> h_dest_to_patch;
+  const bool all_pot_dests_matched = build_persistent_mg_shell_tiles(
+      num_patches, h_descs, h_pot_dests, num_pot_dests, h_pot_overlaps, num_pot_overlaps,
+      max_pot_shell, h_patch_has_overlap, h_shell_tiles, &h_dest_to_patch);
 
-  if (h_patch_has_overlap != nullptr) {
-    for (int p = 0; p < num_patches; ++p) {
-      if (h_patch_has_overlap[p] != 0) {
-        h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
-      }
-    }
-  }
-
-  /* Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD GPU multigrid:
-     - Light patches (size[0] <= heavy_cell_threshold || fine_bottom == 0): 1 team per patch,
-       full SM L1 cache, zero cross-SM barriers, independent per-patch early convergence.
-     - Heavy patches (size[0] > heavy_cell_threshold && fine_bottom > 0): compact 256-thread
-       tiled all-SM fine depths + 1-team-per-patch coarse sub-V-cycle + GPU-side convergence
-       check (4-byte pinned any_active D2H), preventing giant L4-L7 straggler patches from
-       stalling 79 SMs on a single SM! When many patches already saturate all SMs, raise the
-       heavy threshold so medium-large patches avoid per-depth host launch/sync overhead. */
-  const int heavy_cell_threshold = (num_patches >= 80) ? 2097152 : 524288;
+  thread_local PersistentMgPlanScratch plan;
+  build_persistent_mg_heavy_light_plan(num_patches, nt, num_pot_iters, h_descs, h_rhs_scales,
+                                       h_pot_dests, num_pot_dests, h_pot_overlaps, num_pot_overlaps,
+                                       h_shell_tiles, all_pot_dests_matched, between_iters_cb,
+                                       h_ctrl, plan);
   constexpr int kWorkTile = 256;
-
-  thread_local std::vector<int> h_light_patches;
-  thread_local std::vector<int> h_light_shell_patches;
-  thread_local std::vector<int> h_heavy_patches;
-  h_light_patches.clear();
-  h_light_shell_patches.clear();
-  h_heavy_patches.clear();
-  int max_heavy_fine_bottom = 0;
-  for (int p = 0; p < num_patches; ++p) {
-    MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-    if (pd.size[0] > heavy_cell_threshold && pd.fine_bottom > 0) {
-      h_heavy_patches.push_back(static_cast<int>(p));
-      if (pd.fine_bottom > max_heavy_fine_bottom) {
-        max_heavy_fine_bottom = pd.fine_bottom;
-      }
-    } else {
-      h_light_patches.push_back(static_cast<int>(p));
-      if (pd.has_shell_overlap != 0) {
-        h_light_shell_patches.push_back(static_cast<int>(p));
-      }
-    }
-  }
-  // Longest-processing-time-first (LPT) ordering eliminates SM tail stragglers.
-  auto cmp_desc_size = [&](int a, int b) noexcept {
-    return h_descs[static_cast<std::size_t>(a)].size[0] >
-           h_descs[static_cast<std::size_t>(b)].size[0];
-  };
-  if (h_light_patches.size() > 1) {
-    std::sort(h_light_patches.begin(), h_light_patches.end(), cmp_desc_size);
-  }
-  if (h_light_shell_patches.size() > 1) {
-    std::sort(h_light_shell_patches.begin(), h_light_shell_patches.end(), cmp_desc_size);
-  }
-  const int num_light = static_cast<int>(h_light_patches.size());
-  const int num_light_shell = static_cast<int>(h_light_shell_patches.size());
-  const int num_heavy = static_cast<int>(h_heavy_patches.size());
-
-  /* Single-launch persistent grid-stride Schwarz loop when all patches are light and
-     sibling boundary exchange is active across multiple Schwarz iterations: keeps each
-     patch permanently owned by one SM (100% L1-coherent across Schwarz iterations +
-     boundary updates) and replaces 2*num_pot_iters host launches with <2us GPU barriers. */
-  const bool has_pot_shell_pre =
-      (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
-       h_pot_overlaps != nullptr && !h_shell_tiles.empty());
-  const bool no_overlap_persist = (between_iters_cb == nullptr && num_heavy == 0 &&
-                                   !has_pot_shell_pre && num_pot_overlaps == 0 && num_light > 0 &&
-                                   nt > 0 && num_light <= nt && nt <= kMaxPersistentTeams);
-  const bool use_persistent_schwarz =
-      (between_iters_cb == nullptr && num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 &&
-       num_light > 0 && all_pot_dests_matched && nt > 0 && nt <= kMaxPersistentTeams) ||
-      no_overlap_persist;
-  const bool use_grid_stride_light =
-      (!use_persistent_schwarz && between_iters_cb != nullptr && num_heavy == 0 && num_light > nt &&
-       nt > 0 && nt <= kMaxPersistentTeams);
-  const bool use_persist_bins = use_persistent_schwarz || use_grid_stride_light;
-  const int n_persist = use_persist_bins ? std::min(nt, num_light) : 0;
-
-  thread_local std::vector<int> h_persist_patches;
-  h_persist_patches.clear();
-  if (use_persist_bins) {
-    thread_local std::vector<std::vector<int>> team_sh;
-    thread_local std::vector<std::vector<int>> team_ns;
-    team_sh.resize(static_cast<std::size_t>(n_persist));
-    team_ns.resize(static_cast<std::size_t>(n_persist));
-    std::int64_t team_load[kMaxPersistentTeams] = {};
-    for (int t = 0; t < n_persist; ++t) {
-      team_sh[static_cast<std::size_t>(t)].clear();
-      team_ns[static_cast<std::size_t>(t)].clear();
-    }
-    auto pick_min_team = [&](int n_t) noexcept -> int {
-      int best = 0;
-      std::int64_t best_ld = team_load[0];
-      for (int t = 1; t < n_t; ++t) {
-        if (team_load[t] < best_ld) {
-          best_ld = team_load[t];
-          best = t;
-        }
-      }
-      return best;
-    };
-    // Greedy LPT bin-packing places shell-overlap patches first in each team slice
-    // so subsequent Schwarz iterations skip non-shell patches cleanly.
-    for (int p : h_light_shell_patches) {
-      const int bt = pick_min_team(n_persist);
-      team_sh[static_cast<std::size_t>(bt)].push_back(p);
-      team_load[bt] += static_cast<std::int64_t>(h_descs[static_cast<std::size_t>(p)].size[0]);
-    }
-    for (int p : h_light_patches) {
-      if (h_descs[static_cast<std::size_t>(p)].has_shell_overlap != 0) {
-        continue;
-      }
-      const int bt = pick_min_team(n_persist);
-      team_ns[static_cast<std::size_t>(bt)].push_back(p);
-      team_load[bt] += static_cast<std::int64_t>(h_descs[static_cast<std::size_t>(p)].size[0]);
-    }
-    h_persist_patches.reserve(static_cast<std::size_t>(num_light));
-    for (int t = 0; t < n_persist; ++t) {
-      h_ctrl.persist_beg[t] = static_cast<int>(h_persist_patches.size());
-      for (int p : team_sh[static_cast<std::size_t>(t)]) {
-        h_persist_patches.push_back(p);
-      }
-      h_ctrl.persist_shell_end[t] = static_cast<int>(h_persist_patches.size());
-      for (int p : team_ns[static_cast<std::size_t>(t)]) {
-        h_persist_patches.push_back(p);
-      }
-      h_ctrl.persist_all_end[t] = static_cast<int>(h_persist_patches.size());
-    }
-  }
-  // Precompute Q15 (2^15 = 32768) slice boundaries splitting heavy norm reductions.
-  const int norm_tpp = (num_heavy <= 4) ? kNormTeams : ((num_heavy <= 16) ? 16 : 8);
-  h_ctrl.num_light = num_light;
-  h_ctrl.num_light_shell = num_light_shell;
-  h_ctrl.num_heavy = num_heavy;
-  h_ctrl.norm_teams_per_patch = norm_tpp;
-  if (num_heavy > 0) {
-    for (int t = 0; t < norm_tpp; ++t) {
-      h_ctrl.team_frac[t] = static_cast<std::uint16_t>((static_cast<std::uint32_t>(t) << 15) /
-                                                       static_cast<std::uint32_t>(norm_tpp));
-    }
-    h_ctrl.team_frac[norm_tpp] = 32768u;
-  }
-
-  /* Build compact 256-thread work tiles for heavy patches (zero padding waste, zero int-div). */
-  thread_local std::vector<MGWorkTile> h_heavy_rhs_tiles;
-  thread_local std::vector<MGWorkTile> h_relax_tiles[kMaxGpuMGDepth];
-  thread_local std::vector<MGWorkTile> h_cell_tiles[kMaxGpuMGDepth];
-  thread_local std::vector<MGWorkTile> h_restrict_tiles[kMaxGpuMGDepth];
-  h_heavy_rhs_tiles.clear();
-  for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
-    h_relax_tiles[dep].clear();
-    h_cell_tiles[dep].clear();
-    h_restrict_tiles[dep].clear();
-  }
-  if (num_heavy > 0) {
-    for (int hp = 0; hp < num_heavy; ++hp) {
-      const int p = h_heavy_patches[static_cast<std::size_t>(hp)];
-      const MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-      if (h_rhs_scales != nullptr && h_rhs_scales[p].sz > 0) {
-        const int rsz = static_cast<int>(h_rhs_scales[p].sz);
-        for (int s = 0; s < rsz; s += kWorkTile) {
-          h_heavy_rhs_tiles.push_back({p, s});
-        }
-      }
-      for (int dep = 0; dep < pd.fine_bottom; ++dep) {
-        const int nh = pd.nhalf[dep];
-        for (int s = 0; s < nh; s += kWorkTile) {
-          h_relax_tiles[dep].push_back({p, s});
-        }
-        const int sz = static_cast<int>(pd.size[dep]);
-        for (int s = 0; s < sz; s += kWorkTile) {
-          h_cell_tiles[dep].push_back({p, s});
-        }
-        if (dep < pd.bottom) {
-          const int csz = static_cast<int>(pd.size[dep + 1]);
-          for (int s = 0; s < csz; s += kWorkTile) {
-            h_restrict_tiles[dep].push_back({p, s});
-          }
-        }
-      }
-    }
-  }
+  const int eff_heavy_threshold = plan.eff_heavy_threshold;
+  const int max_heavy_fine_bottom = plan.max_heavy_fine_bottom;
+  const int num_light = plan.num_light;
+  const int num_light_shell = plan.num_light_shell;
+  const int num_heavy = plan.num_heavy;
+  const bool has_pot_shell_pre = plan.has_pot_shell_pre;
+  const bool no_overlap_persist = plan.no_overlap_persist;
+  const bool use_persistent_schwarz = plan.use_persistent_schwarz;
+  const bool use_grid_stride_light = plan.use_grid_stride_light;
+  const bool use_persist_bins = plan.use_persist_bins;
+  const int n_persist = plan.n_persist;
+  const int norm_tpp = plan.norm_tpp;
+  auto &h_light_patches = plan.h_light_patches;
+  auto &h_light_shell_patches = plan.h_light_shell_patches;
+  auto &h_heavy_patches = plan.h_heavy_patches;
+  auto &h_persist_patches = plan.h_persist_patches;
+  auto &h_heavy_rhs_tiles = plan.h_heavy_rhs_tiles;
+  auto &h_relax_tiles = plan.h_relax_tiles;
+  auto &h_cell_tiles = plan.h_cell_tiles;
+  auto &h_restrict_tiles = plan.h_restrict_tiles;
 
   /* Guard 32-bit in-kernel indexing bounds before allocating device memory. */
   constexpr std::int64_t kMaxInt32Work = 1000000000LL;
@@ -1602,6 +1885,11 @@ int MultigridSolverPersistentDevice(
     h_shell_tiles.clear();
   }
   const auto sl_psht = meta_pack.reserve(h_shell_tiles);
+  const bool need_dest_to_patch =
+      (num_heavy > 0 && has_pot_shell_pre && between_iters_cb == nullptr &&
+       h_patch_has_overlap == nullptr && all_pot_dests_matched && !h_dest_to_patch.empty());
+  const auto sl_d2p = meta_pack.reserve<int>(need_dest_to_patch ? h_dest_to_patch.size()
+                                                                : static_cast<std::size_t>(0));
   const auto sl_hrhs_tiles = meta_pack.reserve(h_heavy_rhs_tiles);
   std::vector<enzo::staging::Slice<MGWorkTile>> sl_relax_tiles(
       static_cast<std::size_t>(max_heavy_fine_bottom));
@@ -1617,7 +1905,7 @@ int MultigridSolverPersistentDevice(
   // Single coalesced device slab layout: pyramid | light_scr | heavy_scr | nm_part | nm.
   const std::size_t total_slab_bytes = pyramid_bytes + team_scr_bytes + nm_part_bytes + nm_bytes;
   const std::size_t mg_cache_budget =
-      enzo::device_pool::vram_cache_budget_bytes(0.05, std::size_t(512) * 1024u * 1024u);
+      enzo::device_pool::vram_cache_budget_bytes(0.08, std::size_t(2048) * 1024u * 1024u);
   const bool store_in_level_cache =
       (cache_eligible && use_persistent_schwarz && mg_cache_budget > 0u &&
        total_slab_bytes + meta_pack.total_bytes() <= mg_cache_budget);
@@ -1670,6 +1958,7 @@ int MultigridSolverPersistentDevice(
   PotDestDesc *d_pot_dests = meta_dev_ptr(sl_pdest);
   PotOverlapDesc *d_pot_overlaps = meta_dev_ptr(sl_pov);
   PotShellTile *d_shell_tiles = meta_dev_ptr(sl_psht);
+  int *d_dest_to_patch = meta_dev_ptr(sl_d2p);
   MGWorkTile *d_heavy_rhs_tiles = meta_dev_ptr(sl_hrhs_tiles);
 
   meta_pack.copy_in(sl_light, h_light_patches);
@@ -1686,6 +1975,9 @@ int MultigridSolverPersistentDevice(
   meta_pack.copy_in(sl_pdest, h_pot_dests, sl_pdest.count);
   meta_pack.copy_in(sl_pov, h_pot_overlaps, sl_pov.count);
   meta_pack.copy_in(sl_psht, h_shell_tiles);
+  if (need_dest_to_patch) {
+    meta_pack.copy_in(sl_d2p, h_dest_to_patch);
+  }
   meta_pack.copy_in(sl_hrhs_tiles, h_heavy_rhs_tiles);
 
   // Populate per-depth heavy tile pointers and patch device pointers into h_ctrl.
@@ -1713,11 +2005,21 @@ int MultigridSolverPersistentDevice(
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
-  if (d_cached_meta != nullptr) {
+  enzo::device_pool::MappedDeviceErrorFlag::ScopedPin mg_err_pin;
+  if (d_cached_meta != nullptr || use_persistent_schwarz) {
     ensure_persistent_mg_cache_hooks_registered();
-    flush_all_persistent_mg_errors();
     g_mg_unconv_flag.ensure(dev);
-    g_mg_unconv_flag.clear();
+    mg_err_pin.pin(g_mg_unconv_flag);
+    if (g_mg_unconv_flag.is_zero_copy()) {
+      if (g_mg_unconv_flag.read_and_clear() != 0) {
+        ENZO_VFAIL(
+            "MultigridSolverPersistentDevice: failed to converge after {} V-cycles + 200 repeats\n",
+            max_iter);
+      }
+    } else {
+      flush_all_persistent_mg_errors();
+      g_mg_unconv_flag.clear();
+    }
     h_ctrl.d_unconv_ext = reinterpret_cast<int *>(g_mg_unconv_flag.device_ptr());
   } else {
     h_ctrl.d_unconv_ext = nullptr;
@@ -1725,15 +2027,54 @@ int MultigridSolverPersistentDevice(
   meta_pack.copy_in_scalar(sl_ctrl, h_ctrl);
   meta_pack.copy_in(sl_descs, h_descs.data(), sl_descs.count);
 
-  if (d_cached_meta != nullptr) {
-    if (enzo::target::unified_memory_compiled()) {
-      std::memcpy(d_cached_meta, meta_pack.host_base(), cached_meta_bytes);
-    } else {
-      enzo::device_pool::memcpy_h2d(d_cached_meta, meta_pack.host_base(), cached_meta_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kCount);
+  const bool track_shell_active =
+      (need_dest_to_patch && d_dest_to_patch != nullptr && num_pot_iters > 1);
+  const bool has_pot_shell =
+      use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
+                                 d_shell_tiles != nullptr && !h_shell_tiles.empty());
+  const int outer_launches =
+      (has_pot_shell || between_iters_cb != nullptr) ? static_cast<int>(num_pot_iters) : 1;
+  bool any_heavy_has_shell = false;
+  for (int hp = 0; hp < num_heavy; ++hp) {
+    if (h_descs[static_cast<std::size_t>(h_heavy_patches[static_cast<std::size_t>(hp)])]
+            .has_shell_overlap != 0) {
+      any_heavy_has_shell = true;
+      break;
     }
-  } else {
-    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  }
+
+  int h_unconverged = 0;
+  bool ran_native_hybrid_heavy = false;
+#if defined(ENZO_GPU_GRAPHS)
+  const bool try_native_direct_mg =
+      (!use_persistent_schwarz && enzo::graph::graphs_enabled() &&
+       ((num_heavy > 0 && between_iters_cb == nullptr &&
+         (outer_launches == 1 || track_shell_active)) ||
+        (between_iters_cb != nullptr && (num_light > 0 || num_heavy > 0))));
+  if (try_native_direct_mg) {
+    bool cb_failed = false;
+    if (try_dispatch_native_hybrid_heavy_mg(
+            plan, h_descs, (d_cached_meta != nullptr) ? d_cached_meta : meta_pack.device_base(),
+            meta_pack.host_base(), meta_pack.total_bytes(), d_ctrl, d_descs, d_active,
+            d_heavy_patches, d_rhs_scales, d_heavy_rhs_tiles, d_pot_dests, d_pot_overlaps,
+            d_shell_tiles, d_dest_to_patch, static_cast<int>(h_shell_tiles.size()), d_relax_tiles,
+            d_cell_tiles, d_restrict_tiles, num_patches, static_cast<int>(max_iter), outer_launches,
+            kLightTPB, has_pot_shell, track_shell_active, skip_final_shell_copy,
+            any_heavy_has_shell, between_iters_cb, between_iters_ctx, h_unconverged, cb_failed)) {
+      ran_native_hybrid_heavy = true;
+    } else if (cb_failed) {
+      enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+      return FAIL;
+    }
+  }
+#endif
+
+  if (!ran_native_hybrid_heavy) {
+    if (d_cached_meta != nullptr) {
+      meta_pack.upload_to(d_cached_meta, 0, enzo::target::FieldGroupIndex::kCount);
+    } else {
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+    }
   }
 
 #define ENZO_MG_PRAGMA_IMPL(x) _Pragma(#x)
@@ -1754,32 +2095,69 @@ int MultigridSolverPersistentDevice(
 #endif
 
   // Step 5: Define target kernel lambdas for shell exchange, light teams, heavy
-  // tiled phases, and GPU-side norm reduction. sync_mode resets heavy d_active.
-  auto launch_copy_pot_shell = [&](int pot_it, bool sync_mode) {
+  // tiled phases, and GPU-side norm reduction. When `track_shell_active` is true
+  // (hybrid L1 heavy+light Schwarz), tracks per-patch boundary changes and returns
+  // `(any_changed, any_heavy_changed)` via OpenMP target reduction for early exit.
+  auto launch_copy_pot_shell = [&](int pot_it, bool sync_mode, int &out_any_ch,
+                                   int &out_any_heavy_ch) {
+    out_any_ch = 1;
+    out_any_heavy_ch = 1;
     if (d_pot_dests == nullptr || d_pot_overlaps == nullptr || d_shell_tiles == nullptr ||
         h_shell_tiles.empty()) {
       return;
     }
     const int do_avg_i = (pot_it > 0) ? 1 : 0;
     const std::size_t total_shell = h_shell_tiles.size() * static_cast<std::size_t>(kShellTile);
-    const int reset_heavy = (sync_mode && num_heavy > 0) ? num_heavy : 0;
+    const int reset_heavy = (sync_mode && num_heavy > 0 && !track_shell_active) ? num_heavy : 0;
     if (sync_mode) {
+      if (track_shell_active) {
+        int any_ch = 0;
+        int any_h_ch = 0;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                   \
+    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles, d_dest_to_patch, d_ctrl, d_active) \
+    firstprivate(do_avg_i, total_shell, eff_heavy_threshold) reduction(| : any_ch, any_h_ch)
+        for (std::size_t w = 0; w < total_shell; ++w) {
+          const std::size_t bid = w >> 8;
+          const int tid = static_cast<int>(w & 255u);
+          const PotShellTile tile = d_shell_tiles[bid];
+          const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
+          const int sh = tile.start_sh + tid;
+          if (sh < dd.n_shell) {
+            if (apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0)) {
+              any_ch = 1;
+              const int p = d_dest_to_patch[tile.dest_idx];
+              if (p >= 0) {
+                d_ctrl->descs[p].active = 1;
+                if (d_ctrl->descs[p].size[0] > eff_heavy_threshold &&
+                    d_ctrl->descs[p].fine_bottom > 0) {
+                  d_active[p] = 1;
+                  any_h_ch = 1;
+                }
+              }
+            }
+          }
+        }
+        out_any_ch = any_ch;
+        out_any_heavy_ch = any_h_ch;
+      } else {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev)  \
     is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles, d_ctrl, d_active) \
     firstprivate(do_avg_i, total_shell, reset_heavy)
-      for (std::size_t w = 0; w < total_shell; ++w) {
-        const std::size_t bid = w >> 8;
-        const int tid = static_cast<int>(w & 255u);
-        const PotShellTile tile = d_shell_tiles[bid];
-        const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
-        const int sh = tile.start_sh + tid;
-        if (sh < dd.n_shell) {
-          apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0);
-        }
-        if (reset_heavy > 0) {
-          for (std::size_t hp = w; hp < static_cast<std::size_t>(reset_heavy); hp += total_shell) {
-            const int p = d_ctrl->heavy_patches[hp];
-            d_active[p] = (d_ctrl->descs[p].has_shell_overlap != 0) ? 1 : 0;
+        for (std::size_t w = 0; w < total_shell; ++w) {
+          const std::size_t bid = w >> 8;
+          const int tid = static_cast<int>(w & 255u);
+          const PotShellTile tile = d_shell_tiles[bid];
+          const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
+          const int sh = tile.start_sh + tid;
+          if (sh < dd.n_shell) {
+            apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0);
+          }
+          if (reset_heavy > 0) {
+            for (std::size_t hp = w; hp < static_cast<std::size_t>(reset_heavy);
+                 hp += total_shell) {
+              const int p = d_ctrl->heavy_patches[hp];
+              d_active[p] = (d_ctrl->descs[p].has_shell_overlap != 0) ? 1 : 0;
+            }
           }
         }
       }
@@ -1864,13 +2242,14 @@ int MultigridSolverPersistentDevice(
       return;
     }
     const int pit_base = outer_it;
+    const int track_act_i = track_shell_active ? 1 : 0;
     const int total_threads = active_light * kLightTPB;
     ENZO_MG_TARGET_DEP(
         light_dep_tok,
         teams distribute parallel for num_teams(active_light) num_threads(kLightTPB)
             thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1)
                 device(dev) is_device_ptr(d_ctrl)
-                    firstprivate(total_threads, pit_base, active_light))
+                    firstprivate(total_threads, pit_base, active_light, track_act_i))
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -1880,7 +2259,16 @@ int MultigridSolverPersistentDevice(
       }
       const int p =
           (pit_base == 0) ? d_ctrl->light_patches[team_id] : d_ctrl->light_shell_patches[team_id];
+      if (track_act_i != 0 && pit_base >= 1 && d_ctrl->descs[p].active == 0) {
+        continue;
+      }
       mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
+      if (track_act_i != 0) {
+        mg_team_sync();
+        if (tid == 0) {
+          d_ctrl->descs[p].active = 0;
+        }
+      }
     }
   };
 
@@ -2133,102 +2521,120 @@ int MultigridSolverPersistentDevice(
   };
 
   static_assert(NUM_CYCLES == 1, "Persistent GPU multigrid assumes NUM_CYCLES == 1");
-  int h_unconverged = 0;
   std::vector<Real> h_nm;
 
-  const bool has_pot_shell =
-      use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
-                                 d_shell_tiles != nullptr && !h_shell_tiles.empty());
-  const int outer_launches =
-      (has_pot_shell || between_iters_cb != nullptr) ? static_cast<int>(num_pot_iters) : 1;
-  bool any_heavy_has_shell = false;
-  for (int hp = 0; hp < num_heavy; ++hp) {
-    if (h_descs[static_cast<std::size_t>(h_heavy_patches[static_cast<std::size_t>(hp)])]
-            .has_shell_overlap != 0) {
-      any_heavy_has_shell = true;
-      break;
-    }
-  }
-
   // Step 6: Run either one persistent cooperative-barrier Schwarz launch or the
-  // concurrent multi-launch light + heavy outer Schwarz loop.
-  if (num_heavy > 0) {
-    launch_heavy_rhs_scale();
-  }
+  // concurrent multi-launch light + heavy outer Schwarz loop (skipped if already
+  // executed natively on CudaGraphBackend::stream_ above).
+  const bool defer_persist_miss_unconv =
+      (use_persistent_schwarz && g_mg_unconv_flag.is_zero_copy() && out_norms == nullptr &&
+       out_means == nullptr);
+  bool any_wf_patch = false;
+  if (!ran_native_hybrid_heavy) {
+    if (!use_persistent_schwarz) {
+      // Drain async direct CUDA stream (including meta_pack.upload and prior PDF kernels)
+      // before launching raw `#pragma omp target ... nowait` heavy/light kernels on stream 0.
+      enzo::device_pool::sync_async_stream_if_dirty();
+    }
+    if (num_heavy > 0) {
+      launch_heavy_rhs_scale();
+    }
 
-  if (use_persistent_schwarz) {
-    const int persist_outer = no_overlap_persist ? 1 : outer_launches;
-    const int skip_last_shell = (no_overlap_persist || skip_final_shell_copy) ? 1 : 0;
-    launch_mg_persistent_schwarz<kLightTPB>(d_ctrl, n_persist, persist_outer, skip_last_shell,
-                                            kLightTPB, dev);
-  } else
-    for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
-      /* 1) Light patches: 1 team (512 threads) per patch, runs CONCURRENTLY with heavy patches! */
-      if (num_light > 0) {
-        launch_light_patches(outer_it);
+    for (int p = 0; p < num_patches; ++p) {
+      if (h_descs[static_cast<std::size_t>(p)].size[0] >= 131072) {
+        any_wf_patch = true;
+        break;
       }
+    }
 
-      /* 2) Heavy patches: compact tiled all-SM fine + 512-thread coarse sub-V-cycle. */
-      if (num_heavy > 0 && (outer_it == 0 || any_heavy_has_shell)) {
-        bool any_act = true;
-        for (int iter = 0; iter < static_cast<int>(max_iter) && any_act; ++iter) {
-          for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
-            for (int sm = 0; sm < PRE_SMOOTH; ++sm)
-              launch_heavy_fine_relax(dep);
-            launch_heavy_fine_defect(dep);
-            launch_heavy_fine_restrict_and_zero(dep);
-          }
-          launch_heavy_coarse_sub_vcycle();
-          for (int dep = max_heavy_fine_bottom - 1; dep >= 0; --dep) {
-            launch_heavy_fine_prolong_add(dep);
-            for (int sm = 0; sm < POST_SMOOTH; ++sm)
-              launch_heavy_fine_relax(dep);
-          }
-          any_act = eval_heavy_norm_and_active();
+    if (use_persistent_schwarz) {
+      const int persist_outer = no_overlap_persist ? 1 : outer_launches;
+      const int skip_last_shell = (no_overlap_persist || skip_final_shell_copy) ? 1 : 0;
+      launch_mg_persistent_schwarz<kLightTPB>(d_ctrl, n_persist, persist_outer, skip_last_shell,
+                                              kLightTPB, dev, Real(1.0), any_wf_patch,
+                                              /*do_sync=*/!defer_persist_miss_unconv);
+    } else {
+      bool run_heavy_this_iter = (num_heavy > 0);
+      for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
+        /* 1) Light patches: 1 team (1024 threads) per patch, runs CONCURRENTLY with heavy patches! */
+        if (num_light > 0) {
+          launch_light_patches(outer_it);
         }
-        for (int repeat = 0; repeat < 200 && any_act; ++repeat) {
-          launch_heavy_fine_relax(0);
-          any_act = eval_heavy_norm_and_active();
-        }
-        if (any_act) {
-          h_unconverged = 1;
-        }
-      }
 
-      /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
-      if (!skip_final_shell_copy || outer_it + 1 < outer_launches) {
-        if (between_iters_cb != nullptr) {
+        /* 2) Heavy patches: compact tiled all-SM fine + coarse sub-V-cycle. */
+        if (run_heavy_this_iter && (outer_it == 0 || any_heavy_has_shell)) {
+          bool any_act = true;
+          for (int iter = 0; iter < static_cast<int>(max_iter) && any_act; ++iter) {
+            for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
+              for (int sm = 0; sm < PRE_SMOOTH; ++sm)
+                launch_heavy_fine_relax(dep);
+              launch_heavy_fine_defect(dep);
+              launch_heavy_fine_restrict_and_zero(dep);
+            }
+            launch_heavy_coarse_sub_vcycle();
+            for (int dep = max_heavy_fine_bottom - 1; dep >= 0; --dep) {
+              launch_heavy_fine_prolong_add(dep);
+              for (int sm = 0; sm < POST_SMOOTH; ++sm)
+                launch_heavy_fine_relax(dep);
+            }
+            any_act = eval_heavy_norm_and_active();
+          }
+          for (int repeat = 0; repeat < 200 && any_act; ++repeat) {
+            launch_heavy_fine_relax(0);
+            any_act = eval_heavy_norm_and_active();
+          }
+          if (any_act) {
+            h_unconverged = 1;
+          }
+        }
+
+        /* 3) Sibling/self potential boundary exchange between Schwarz iterations. */
+        if (!skip_final_shell_copy || outer_it + 1 < outer_launches) {
+          if (between_iters_cb != nullptr) {
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif
-          if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
-            enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
-            return FAIL;
-          }
-        } else if (has_pot_shell) {
-          if (num_heavy > 0) {
-          /* Join both Light and Heavy streams before updating shared boundary shells. */
+            if (between_iters_cb(between_iters_ctx, outer_it) == FAIL) {
+              enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
+              return FAIL;
+            }
+          } else if (has_pot_shell) {
+            int any_shell_ch = 1;
+            int any_heavy_ch = 1;
+            if (num_heavy > 0) {
+              /* Join both Light and Heavy streams before updating shared boundary shells. */
 #if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
 #endif
-            launch_copy_pot_shell(outer_it, true);
-          } else {
-            /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
-            launch_copy_pot_shell(outer_it, false);
+              launch_copy_pot_shell(outer_it, true, any_shell_ch, any_heavy_ch);
+              if (track_shell_active) {
+                run_heavy_this_iter = (any_heavy_ch != 0);
+                if (outer_it >= 1 && any_shell_ch == 0) {
+                  break;
+                }
+              }
+            } else {
+              /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
+              launch_copy_pot_shell(outer_it, false, any_shell_ch, any_heavy_ch);
+            }
           }
         }
       }
     }
 
+  }  // end if (!ran_native_hybrid_heavy)
+
 #if !defined(__INTEL_LLVM_COMPILER)
+  if (!ran_native_hybrid_heavy) {
 #pragma omp taskwait
+  }
 #endif
 
 #undef ENZO_MG_TARGET_DEP
 #undef ENZO_MG_PRAGMA_IMPL
 
   // Step 7: Download convergence flag and optional raw (sum_def_sq, sum_abs_sol) sums.
-  if (num_light > 0) {
+  if (num_light > 0 && !defer_persist_miss_unconv) {
     int light_unconv = 0;
     const std::size_t unconv_off = sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged);
     if (enzo::target::unified_memory_compiled()) {
@@ -2264,9 +2670,13 @@ int MultigridSolverPersistentDevice(
         d_Sol_in, TopDims_in, tol_in, max_iter, h_rhs_scales, h_pot_dests, num_pot_dests,
         h_pot_overlaps, num_pot_overlaps, max_pot_shell, n_persist,
         no_overlap_persist ? 1 : outer_launches, (no_overlap_persist || skip_final_shell_copy),
-        d_slab, total_slab_bytes, d_cached_meta, cached_meta_bytes, d_ctrl, sl_rhs_sc.offset,
+        any_wf_patch, defer_persist_miss_unconv ? 1 : 0, d_slab, total_slab_bytes, d_cached_meta,
+        cached_meta_bytes, d_ctrl, sl_rhs_sc.offset,
         sl_ctrl.offset + offsetof(MGPersistentCtrl, unconverged));
   } else {
+    if (defer_persist_miss_unconv) {
+      g_mg_uncached_unconv_pending = true;
+    }
     if (d_cached_meta != nullptr) {
       enzo::device_pool::free_device_slab(d_cached_meta, cached_meta_bytes);
     }
@@ -2297,6 +2707,22 @@ int MultigridSolverPersistentDevice(
 }
 
 }  // namespace enzo::grav
+
+namespace enzo::graph {
+
+bool get_cached_persistent_mg_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                                    [[maybe_unused]] std::uint64_t level_epoch,
+                                    MgCacheSnap &out) noexcept {
+  out = MgCacheSnap{};
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && \
+    defined(ENZO_GPU_GRAPHS) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
+  return enzo::grav::query_cached_persistent_mg_level(level, num_grids, level_epoch, out);
+#else
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph
 
 int MultigridSolverBatchDevice(int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
                                const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
@@ -2404,6 +2830,8 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     enzo::device_pool::memcpy_h2d(d_descs, h_descs.data(), desc_bytes, 0,
                                   enzo::target::FieldGroupIndex::kCount);
   }
+  // Drain async direct CUDA stream before launching raw `#pragma omp target` MG kernels.
+  enzo::device_pool::sync_async_stream_if_dirty();
 
   /* Per-depth max interior / full cell count across patches for uniform 2D launch. */
   int max_cells_at_depth[kMaxGpuMGDepth] = {};
@@ -2731,6 +3159,9 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     if (any_active && active_changed && !enzo::target::unified_memory_compiled()) {
       enzo::device_pool::memcpy_h2d(d_descs, h_descs.data(), desc_bytes, 0,
                                     enzo::target::FieldGroupIndex::kCount);
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
     }
     return any_active;
   };

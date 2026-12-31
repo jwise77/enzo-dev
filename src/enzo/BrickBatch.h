@@ -26,6 +26,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
+#include "EnzoHaloCopyBlock.h"
 #include "EnzoTarget.h"
 
 class grid;
@@ -133,6 +134,7 @@ class BrickBatch {
 // GPU path caps active workers at 8192 with register-local minima before `reduction(min)`.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
@@ -197,6 +199,7 @@ class BrickBatch {
 // GPU path caps active workers at 8192 with register-local sums before `reduction(+)`.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
@@ -257,6 +260,7 @@ class BrickBatch {
       if (max_bc <= 0) {
         return acc;
       }
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
@@ -343,29 +347,6 @@ class BrickBatch {
   int max_brick_cells_ = 0;
   int total_cells_ = 0;
   bool on_device_ = false;
-};
-
-struct HaloCopyBlock {
-  Real *src_slab = nullptr;
-  Real *dst_slab = nullptr;
-  int src_stride = 0;
-  int dst_stride = 0;
-  int src_dim0 = 1;
-  int src_dim1 = 1;
-  int dst_dim0 = 1;
-  int dst_dim1 = 1;
-  int src_start0 = 0;
-  int src_start1 = 0;
-  int src_start2 = 0;
-  int dst_start0 = 0;
-  int dst_start1 = 0;
-  int dst_start2 = 0;
-  int dim0 = 1;
-  int dim1 = 1;
-  int dim2 = 1;
-  int num_fields = 0;
-  std::size_t buf_offset = 0;
-  std::size_t total_elems = 0;
 };
 
 // Direct batched pack/unpack/D2D copy helpers for surface-halo blocks (also unit-tested).

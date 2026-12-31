@@ -90,6 +90,22 @@ inline CoordT unwrap_near_anchor(CoordT x, CoordT anchor, CoordT width) noexcept
   return x;
 }
 
+// Wraps signed displacement `dx` into `[-0.5 * width, +0.5 * width]` when `is_periodic`
+// holds and `width > 0`; otherwise returns `dx` unchanged.
+template <typename CoordT>
+ENZO_HD inline CoordT signed_min_image(CoordT dx, CoordT width, bool is_periodic) noexcept {
+  if (!is_periodic || !(width > CoordT(0))) {
+    return dx;
+  }
+  const CoordT half_w = CoordT(0.5) * width;
+  if (dx > half_w) {
+    dx -= width;
+  } else if (dx < -half_w) {
+    dx += width;
+  }
+  return dx;
+}
+
 // Minimum squared distance between point `p[3]` and axis-aligned box `[b_lo[3], b_hi[3]]`
 // under optional per-axis periodicity (`is_periodic[d]`).
 template <typename CoordT>

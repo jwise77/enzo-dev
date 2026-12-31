@@ -19,6 +19,7 @@
 #define ENZO_DEVICE_INTRINSICS_H_
 
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #endif
@@ -322,6 +323,24 @@ ENZO_DEV_ALWAYS_INLINE void atomic_max_nonneg_real(T *ptr, T val) noexcept {
 #endif
 }
 
+// Atomic unsigned 32-bit fetch-add for warp-max telemetry on CPU and GPU targets.
+ENZO_DEV_ALWAYS_INLINE void atomic_add_u32(std::uint32_t *ptr, std::uint32_t val) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  atomic_fetch_add_explicit(reinterpret_cast<volatile atomic_uint *>(ptr), val,
+                            memory_order_relaxed);
+#elif defined(__NVPTX__)
+  std::uint32_t old = 0u;
+  asm volatile("atom.global.add.u32 %0, [%1], %2;" : "=r"(old) : "l"(ptr), "r"(val) : "memory");
+#elif defined(__AMDGCN__) || defined(__GNUC__) || defined(__clang__)
+  __atomic_fetch_add(ptr, val, __ATOMIC_RELAXED);
+#else
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *ptr += val;
+#endif
+}
+
 // Atomic unsigned 64-bit fetch-add for histogram accumulation on CPU and GPU targets.
 ENZO_DEV_ALWAYS_INLINE void atomic_add_u64(std::uint64_t *ptr, std::uint64_t val) noexcept {
 #if defined(__NVPTX__)
@@ -459,38 +478,72 @@ ENZO_DEV_ALWAYS_INLINE float warp_reduce_sum_f32_full(float val) noexcept {
   }
   return val;
 }
+
+ENZO_DEV_ALWAYS_INLINE double warp_reduce_sum_f64_full(double val) noexcept {
+  for (int off = 16; off >= 1; off >>= 1) {
+    const std::uint64_t bits = __builtin_bit_cast(std::uint64_t, val);
+    const std::int32_t lo = __nvvm_shfl_sync_bfly_i32(
+        0xFFFFFFFFu, static_cast<std::int32_t>(bits & 0xFFFFFFFFull), off, 31);
+    const std::int32_t hi =
+        __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, static_cast<std::int32_t>(bits >> 32), off, 31);
+    const std::uint64_t other_bits =
+        (static_cast<std::uint64_t>(static_cast<std::uint32_t>(hi)) << 32) |
+        static_cast<std::uint64_t>(static_cast<std::uint32_t>(lo));
+    val += __builtin_bit_cast(double, other_bits);
+  }
+  return val;
+}
 #endif
 
 // Reduces a pair of team-local scalar accumulators `(loc_a, loc_b)` to thread 0
-// `(out_a, out_b)` using scratch buffers `t_a[actual_nth]`, `t_b[actual_nth]`.
-// Uses two-stage NVPTX warp-shuffle butterfly for FP32 power-of-warp teams.
+// `(out_a, out_b)` using scratch buffers `t_a`, `t_b` (only 32 entries needed per buffer on
+// NVPTX warp-multiple teams <= 1024 for both FP32 and FP64; `actual_nth` on fallback targets).
 template <typename PtrScalarT, typename ScalarT, typename OutA, typename OutB>
 ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(PtrScalarT *t_a, PtrScalarT *t_b, ScalarT loc_a,
                                                  ScalarT loc_b, int tid, int actual_nth,
                                                  OutA &out_a, OutB &out_b) noexcept {
-// NVPTX two-stage warp-shuffle butterfly for 4-byte scalars on warp-multiple teams <= 1024.
+// NVPTX two-stage warp-shuffle butterfly for FP32 and FP64 on warp-multiple teams <= 1024.
 #if defined(__NVPTX__)
-  if constexpr (sizeof(ScalarT) == 4) {
+  if constexpr (sizeof(ScalarT) == 4 || sizeof(ScalarT) == 8) {
     if (actual_nth >= 32 && (actual_nth & 31) == 0 && actual_nth <= 1024) {
-      const float s_a = warp_reduce_sum_f32_full(static_cast<float>(loc_a));
-      const float s_b = warp_reduce_sum_f32_full(static_cast<float>(loc_b));
       const int lane = tid & 31;
       const int warp = tid >> 5;
       const int nwarps = actual_nth >> 5;
-      if (lane == 0) {
-        t_a[warp] = static_cast<ScalarT>(s_a);
-        t_b[warp] = static_cast<ScalarT>(s_b);
-      }
-      team_barrier();
-      // Second stage aggregates per-warp partial sums from `t_a`/`t_b` inside warp 0.
-      if (tid < 32) {
-        const float w_a =
-            warp_reduce_sum_f32_full((tid < nwarps) ? static_cast<float>(t_a[tid]) : 0.0f);
-        const float w_b =
-            warp_reduce_sum_f32_full((tid < nwarps) ? static_cast<float>(t_b[tid]) : 0.0f);
-        if (tid == 0) {
-          out_a = static_cast<ScalarT>(w_a);
-          out_b = static_cast<ScalarT>(w_b);
+      if constexpr (sizeof(ScalarT) == 4) {
+        const float s_a = warp_reduce_sum_f32_full(static_cast<float>(loc_a));
+        const float s_b = warp_reduce_sum_f32_full(static_cast<float>(loc_b));
+        if (lane == 0) {
+          t_a[warp] = static_cast<PtrScalarT>(s_a);
+          t_b[warp] = static_cast<PtrScalarT>(s_b);
+        }
+        team_barrier();
+        if (tid < 32) {
+          const float w_a =
+              warp_reduce_sum_f32_full((tid < nwarps) ? static_cast<float>(t_a[tid]) : 0.0f);
+          const float w_b =
+              warp_reduce_sum_f32_full((tid < nwarps) ? static_cast<float>(t_b[tid]) : 0.0f);
+          if (tid == 0) {
+            out_a = static_cast<OutA>(w_a);
+            out_b = static_cast<OutB>(w_b);
+          }
+        }
+      } else {
+        const double s_a = warp_reduce_sum_f64_full(static_cast<double>(loc_a));
+        const double s_b = warp_reduce_sum_f64_full(static_cast<double>(loc_b));
+        if (lane == 0) {
+          t_a[warp] = static_cast<PtrScalarT>(s_a);
+          t_b[warp] = static_cast<PtrScalarT>(s_b);
+        }
+        team_barrier();
+        if (tid < 32) {
+          const double w_a =
+              warp_reduce_sum_f64_full((tid < nwarps) ? static_cast<double>(t_a[tid]) : 0.0);
+          const double w_b =
+              warp_reduce_sum_f64_full((tid < nwarps) ? static_cast<double>(t_b[tid]) : 0.0);
+          if (tid == 0) {
+            out_a = static_cast<OutA>(w_a);
+            out_b = static_cast<OutB>(w_b);
+          }
         }
       }
       return;
@@ -528,13 +581,13 @@ ENZO_DEV_ALWAYS_INLINE void team_reduce_pair_sum(PtrScalarT *t_a, PtrScalarT *t_
   }
 }
 
-#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Accumulates per-item warp-max counts into `d_counts[item_idx]`.
 // Fast path: full uniform warp emits a single atomic add from lane 0.
 // Fallback: partial or tile-straddling warp segments contiguous runs of
 // `item_idx` on the lowest active lane via `shfl.sync.idx`.
-inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int32_t item_idx,
-                                              std::uint32_t lane_val) noexcept {
+ENZO_HD inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts,
+                                                      std::int32_t item_idx,
+                                                      std::uint32_t lane_val) noexcept {
   if (d_counts == nullptr) {
     return;
   }
@@ -565,11 +618,7 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
     }
     if (id_min == id_max) {
       if (my_lane == 0 && vmax > 0 && item_idx >= 0) {
-        const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-        d_counts[item_idx] += umax;
+        atomic_add_u32(&d_counts[item_idx], static_cast<std::uint32_t>(vmax));
       }
       return;
     }
@@ -592,10 +641,7 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
         }
       } else {
         if (cur_id >= 0 && cur_max > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-          d_counts[cur_id] += static_cast<std::uint32_t>(cur_max);
+          atomic_add_u32(&d_counts[cur_id], static_cast<std::uint32_t>(cur_max));
         }
         cur_id = s_id;
         cur_max = s_v;
@@ -604,18 +650,12 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
   }
   // Flush the trailing segmented run after draining all bits in `active`.
   if (my_lane == leader && cur_id >= 0 && cur_max > 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[cur_id] += static_cast<std::uint32_t>(cur_max);
+    atomic_add_u32(&d_counts[cur_id], static_cast<std::uint32_t>(cur_max));
   }
 // Non-NVPTX fallback updates `d_counts[item_idx]` directly per active lane.
 #else
   if (lane_val > 0u && item_idx >= 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[item_idx] += lane_val;
+    atomic_add_u32(&d_counts[item_idx], lane_val);
   }
 #endif
 }
@@ -623,8 +663,8 @@ inline void warp_accumulate_segmented_max_u32(std::uint32_t *d_counts, std::int3
 // Attributes the active warp's maximum count across mixed `item_idx` lanes to
 // the lane achieving that maximum (tie-breaking by lowest lane ID) with one
 // atomic add per warp.
-inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t item_idx,
-                                       std::uint32_t lane_val) noexcept {
+ENZO_HD inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t item_idx,
+                                               std::uint32_t lane_val) noexcept {
   if (d_counts == nullptr) {
     return;
   }
@@ -647,11 +687,7 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
       }
     }
     if (vmax > 0 && my_lane == best_lane && item_idx >= 0) {
-      const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-      d_counts[item_idx] += umax;
+      atomic_add_u32(&d_counts[item_idx], static_cast<std::uint32_t>(vmax));
     }
     return;
   }
@@ -671,21 +707,17 @@ inline void warp_accumulate_argmax_u32(std::uint32_t *d_counts, std::int32_t ite
     }
   }
   if (my_lane == leader && win_v > 0 && win_id >= 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[win_id] += static_cast<std::uint32_t>(win_v);
+    atomic_add_u32(&d_counts[win_id], static_cast<std::uint32_t>(win_v));
   }
 // Non-NVPTX fallback updates `d_counts[item_idx]` directly per active lane.
 #else
   if (lane_val > 0u && item_idx >= 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-    d_counts[item_idx] += lane_val;
+    atomic_add_u32(&d_counts[item_idx], lane_val);
   }
 #endif
 }
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Warp-coalesced floating-point atomic addition into `*dst`. On NVPTX FP32, merges
 // active lanes targeting the identical address via `match.any.sync` + `shfl.sync` so
 // heavily contended coarsened deposits (e.g. L4..L12 -> L0 GMF) issue 1 atomic per
@@ -744,6 +776,535 @@ ENZO_DEV_ALWAYS_INLINE void warp_atomic_add_coalesced(ScalarT *dst, ScalarT val)
   *dst += val;
 }
 #endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
+
+// ---------------------------------------------------------------------------
+// Portable bit-manipulation intrinsics (`popcount_u32`, `ctz_u32`, `ctz_u64`)
+// ---------------------------------------------------------------------------
+ENZO_DEV_ALWAYS_INLINE int popcount_u32(std::uint32_t x) noexcept {
+#if defined(__CUDA_ARCH__)
+  return __popc(x);
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return static_cast<int>(popcount(x));
+#elif defined(__GNUC__) || defined(__clang__)
+  return __builtin_popcount(x);
+#else
+  int c = 0;
+  while (x != 0u) {
+    x &= (x - 1u);
+    ++c;
+  }
+  return c;
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE int ctz_u32(std::uint32_t x) noexcept {
+  if (x == 0u) {
+    return 32;
+  }
+#if defined(__CUDA_ARCH__)
+  return __ffs(static_cast<int>(x)) - 1;
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return static_cast<int>(ctz(x));
+#elif defined(__GNUC__) || defined(__clang__)
+  return __builtin_ctz(x);
+#else
+  int c = 0;
+  while ((x & 1u) == 0u) {
+    x >>= 1u;
+    ++c;
+  }
+  return c;
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE int ctz_u64(std::uint64_t x) noexcept {
+  if (x == 0ull) {
+    return 64;
+  }
+#if defined(__CUDA_ARCH__)
+  return __ffsll(static_cast<long long>(x)) - 1;
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return static_cast<int>(ctz(x));
+#elif defined(__GNUC__) || defined(__clang__)
+  return __builtin_ctzll(x);
+#else
+  int c = 0;
+  while ((x & 1ull) == 0ull) {
+    x >>= 1ull;
+    ++c;
+  }
+  return c;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Fire-and-forget GPU-scope floating-point atomic add & relaxed int32 atomics
+// ---------------------------------------------------------------------------
+
+// Atomically adds `val` into `*dst` with GPU-scope fire-and-forget PTX `red.global.add`
+// on NVPTX (avoiding return-value register dependency stalls), CAS loops on OpenCL C++,
+// and `#pragma omp atomic update` on CPU/OpenMP offload fallbacks.
+template <typename ScalarT>
+ENZO_DEV_ALWAYS_INLINE void atomic_add_real(ScalarT *dst, ScalarT val) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  if constexpr (sizeof(ScalarT) == 4) {
+    volatile atomic_uint *uptr = reinterpret_cast<volatile atomic_uint *>(dst);
+    std::uint32_t expected = atomic_load_explicit(uptr, memory_order_relaxed);
+    for (;;) {
+      const float next_f = __builtin_bit_cast(float, expected) + static_cast<float>(val);
+      const std::uint32_t desired = __builtin_bit_cast(std::uint32_t, next_f);
+      if (atomic_compare_exchange_weak_explicit(uptr, &expected, desired, memory_order_relaxed,
+                                                memory_order_relaxed)) {
+        break;
+      }
+    }
+  } else {
+    volatile atomic_ulong *uptr = reinterpret_cast<volatile atomic_ulong *>(dst);
+    std::uint64_t expected = atomic_load_explicit(uptr, memory_order_relaxed);
+    for (;;) {
+      const double next_d = __builtin_bit_cast(double, expected) + static_cast<double>(val);
+      const std::uint64_t desired = __builtin_bit_cast(std::uint64_t, next_d);
+      if (atomic_compare_exchange_weak_explicit(uptr, &expected, desired, memory_order_relaxed,
+                                                memory_order_relaxed)) {
+        break;
+      }
+    }
+  }
+#elif defined(__NVPTX__)
+  if constexpr (sizeof(ScalarT) == 4) {
+    const float fval = static_cast<float>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+    asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fval) : "memory");
+#else
+    asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fval) : "memory");
+#endif
+  } else if constexpr (sizeof(ScalarT) == 8) {
+    const double dval = static_cast<double>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+    asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dval) : "memory");
+#else
+    asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dval) : "memory");
+#endif
+  } else {
+    *dst += val;
+  }
+#elif defined(__HIP__)
+  atomicAdd(dst, val);
+#else
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+  *dst += val;
+#endif
+}
+
+// GPU-scope relaxed int32 atomic fetch-add (uses `atom.relaxed.gpu.global.add.s32` on SM >= 70).
+ENZO_DEV_ALWAYS_INLINE int atomic_fetch_add_i32_relaxed(int *ptr, int val) noexcept {
+#if defined(__NVPTX__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+  int old_val = 0;
+  asm volatile("atom.relaxed.gpu.global.add.s32 %0, [%1], %2;"
+               : "=r"(old_val)
+               : "l"(ptr), "r"(val)
+               : "memory");
+  return old_val;
+#else
+  return atomic_fetch_add_i32(ptr, val);
+#endif
+}
+
+// GPU-scope relaxed int32 atomic store (uses `st.relaxed.gpu.global.s32` on SM >= 70).
+ENZO_DEV_ALWAYS_INLINE void atomic_store_i32_relaxed(int *ptr, int val) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  atomic_store_explicit(reinterpret_cast<volatile atomic_int *>(ptr), val, memory_order_relaxed);
+#elif defined(__NVPTX__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+  asm volatile("st.relaxed.gpu.global.s32 [%0], %1;" : : "l"(ptr), "r"(val) : "memory");
+#elif defined(__NVPTX__)
+  int old_val = 0;
+  asm volatile("atom.global.exch.b32 %0, [%1], %2;"
+               : "=r"(old_val)
+               : "l"(ptr), "r"(val)
+               : "memory");
+#elif defined(__HIP__)
+  atomicExch(ptr, val);
+#elif defined(__GNUC__) || defined(__clang__)
+  __atomic_store_n(ptr, val, __ATOMIC_RELAXED);
+#else
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+  *ptr = val;
+#endif
+}
+
+// Relaxed int32 atomic compare-and-swap returning the previous value at `*ptr`.
+ENZO_DEV_ALWAYS_INLINE int atomic_cas_i32(int *ptr, int expected, int desired) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  int exp_copy = expected;
+  (void)atomic_compare_exchange_strong_explicit(reinterpret_cast<volatile atomic_int *>(ptr),
+                                                &exp_copy, desired, memory_order_relaxed,
+                                                memory_order_relaxed);
+  return exp_copy;
+#elif defined(__NVPTX__)
+  int old_val = 0;
+  asm volatile("atom.global.cas.b32 %0, [%1], %2, %3;"
+               : "=r"(old_val)
+               : "l"(ptr), "r"(expected), "r"(desired)
+               : "memory");
+  return old_val;
+#elif defined(__HIP__)
+  return atomicCAS(ptr, expected, desired);
+#elif defined(__GNUC__) || defined(__clang__)
+  int exp_copy = expected;
+  (void)__atomic_compare_exchange_n(ptr, &exp_copy, desired, false, __ATOMIC_RELAXED,
+                                    __ATOMIC_RELAXED);
+  return exp_copy;
+#else
+  int old_val = *ptr;
+  if (old_val == expected) {
+    *ptr = desired;
+  }
+  return old_val;
+#endif
+}
+
+// Relaxed int32 atomic load.
+ENZO_DEV_ALWAYS_INLINE int atomic_load_i32(const int *ptr) noexcept {
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  return atomic_load_explicit(reinterpret_cast<volatile atomic_int *>(const_cast<int *>(ptr)),
+                              memory_order_relaxed);
+#elif defined(__NVPTX__)
+  return load_coherent(ptr);
+#elif defined(__HIP__)
+  return atomicAdd(const_cast<int *>(ptr), 0);
+#elif defined(__GNUC__) || defined(__clang__)
+  return __atomic_load_n(ptr, __ATOMIC_RELAXED);
+#else
+  return *ptr;
+#endif
+}
+
+// Lock-free relaxed global int32 load using PTX `ld.relaxed.gpu.global.s32` on SM >= 70
+// CUDA builds, falling back to `atomic_load_i32` on SM 6.x / OpenMP / host.
+ENZO_DEV_ALWAYS_INLINE int atomic_load_relaxed_i32(const int *ptr) noexcept {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__) && defined(__CUDA_ARCH__) && \
+    (__CUDA_ARCH__ >= 700)
+  int val = 0;
+  asm volatile("ld.relaxed.gpu.global.s32 %0, [%1];" : "=r"(val) : "l"(ptr) : "memory");
+  return val;
+#else
+  return atomic_load_i32(ptr);
+#endif
+}
+
+// Atomic minimum for strictly positive finite floating-point scalars (`val > 0`).
+// Positive IEEE-754 bit patterns compare identically to floating-point order.
+template <typename T>
+ENZO_DEV_ALWAYS_INLINE void atomic_min_positive_real(T *ptr, T val) noexcept {
+  if (!is_finite_bits(val) || !(val > T(0))) {
+    return;
+  }
+#if defined(ENZO_GRAPH_OPENCL_CPP)
+  if constexpr (sizeof(T) == 4) {
+    volatile atomic_uint *uptr = reinterpret_cast<volatile atomic_uint *>(ptr);
+    const std::uint32_t uv = __builtin_bit_cast(std::uint32_t, val);
+    std::uint32_t cur = atomic_load_explicit(uptr, memory_order_relaxed);
+    while (uv < cur && !atomic_compare_exchange_weak_explicit(uptr, &cur, uv, memory_order_relaxed,
+                                                              memory_order_relaxed)) {
+    }
+  } else {
+    volatile atomic_ulong *uptr = reinterpret_cast<volatile atomic_ulong *>(ptr);
+    const std::uint64_t uv = __builtin_bit_cast(std::uint64_t, val);
+    std::uint64_t cur = atomic_load_explicit(uptr, memory_order_relaxed);
+    while (uv < cur && !atomic_compare_exchange_weak_explicit(uptr, &cur, uv, memory_order_relaxed,
+                                                              memory_order_relaxed)) {
+    }
+  }
+#elif defined(__NVPTX__)
+  if constexpr (sizeof(T) == 4) {
+    const std::uint32_t uv = __builtin_bit_cast(std::uint32_t, val);
+    std::uint32_t old = 0u;
+    asm volatile("atom.global.min.u32 %0, [%1], %2;"
+                 : "=r"(old)
+                 : "l"(reinterpret_cast<std::uint32_t *>(ptr)), "r"(uv)
+                 : "memory");
+  } else if constexpr (sizeof(T) == 8) {
+    const std::uint64_t uv = __builtin_bit_cast(std::uint64_t, val);
+    std::uint64_t old = 0u;
+    asm volatile("atom.global.min.u64 %0, [%1], %2;"
+                 : "=l"(old)
+                 : "l"(reinterpret_cast<std::uint64_t *>(ptr)), "l"(uv)
+                 : "memory");
+  }
+#elif defined(__GNUC__) || defined(__clang__)
+  if constexpr (sizeof(T) == 4) {
+    auto *uptr = reinterpret_cast<std::uint32_t *>(ptr);
+    const std::uint32_t uv = __builtin_bit_cast(std::uint32_t, val);
+    std::uint32_t cur = __atomic_load_n(uptr, __ATOMIC_RELAXED);
+    while (uv < cur &&
+           !__atomic_compare_exchange_n(uptr, &cur, uv, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    }
+  } else if constexpr (sizeof(T) == 8) {
+    auto *uptr = reinterpret_cast<std::uint64_t *>(ptr);
+    const std::uint64_t uv = __builtin_bit_cast(std::uint64_t, val);
+    std::uint64_t cur = __atomic_load_n(uptr, __ATOMIC_RELAXED);
+    while (uv < cur &&
+           !__atomic_compare_exchange_n(uptr, &cur, uv, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    }
+  } else {
+#ifdef _OPENMP
+#pragma omp critical(enzo_atomic_min_ld)
+#endif
+    if (val < *ptr) {
+      *ptr = val;
+    }
+  }
+#else
+#ifdef _OPENMP
+#pragma omp critical(enzo_atomic_min_real)
+#endif
+  if (val < *ptr) {
+    *ptr = val;
+  }
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Inline fast math, SFU transcendentals, & Montgomery batch reciprocals
+// (eliminates out-of-line libdevice ABI `CALL.REL.NOINC` stack frames in CUDA)
+// ---------------------------------------------------------------------------
+
+// Full-precision FP64 reciprocal (~53-bit accuracy via `rcp.approx.ftz.f64` + 2 FMA NR steps).
+ENZO_DEV_ALWAYS_INLINE double fast_rcp_f64(double x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  double y;
+  asm("rcp.approx.ftz.f64 %0, %1;" : "=d"(y) : "d"(x));
+  y = fma(fma(-x, y, 1.0), y, y);
+  y = fma(fma(-x, y, 1.0), y, y);
+  return y;
+#else
+  return 1.0 / x;
+#endif
+}
+
+// Full-precision FP64 division `a / b` via 2 NR FMA steps + 1 residual FMA correction.
+ENZO_DEV_ALWAYS_INLINE double fast_div_f64(double a, double b) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  const double inv_b = fast_rcp_f64(b);
+  const double q = a * inv_b;
+  return fma(fma(-b, q, a), inv_b, q);
+#else
+  return a / b;
+#endif
+}
+
+// Full-precision FP64 square root via `rsqrt.approx.ftz.f64` + 2 FMA NR steps (`x > 0`).
+ENZO_DEV_ALWAYS_INLINE double fast_sqrt_f64(double x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  if (!(x > 0.0)) {
+    return 0.0;
+  }
+  double r;
+  asm("rsqrt.approx.ftz.f64 %0, %1;" : "=d"(r) : "d"(x));
+  const double hx = 0.5 * x;
+  r = fma(r, fma(-hx * r, r, 0.5), r);
+  r = fma(r, fma(-hx * r, r, 0.5), r);
+  return x * r;
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return (x > 0.0) ? sqrt(x) : 0.0;
+#else
+  return (x > 0.0) ? std::sqrt(x) : 0.0;
+#endif
+}
+
+// Hardware SFU FP32 `log2(x)` / `exp2(x)` and derived `ln`/`exp`/`log10`/`pow10` (~21-bit).
+ENZO_DEV_ALWAYS_INLINE float fast_lg2_f32(float x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  float y;
+  asm("lg2.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
+  return y;
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return log2(x);
+#else
+  return std::log(x) * 1.4426950408889634f;
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE float fast_ex2_f32(float x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  float y;
+  asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
+  return y;
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return exp2(x);
+#else
+  return std::exp(x * 0.6931471805599453f);
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE float fast_ln_f32(float x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  return fast_lg2_f32(x) * 0.6931471805599453f;
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return log(x);
+#else
+  return std::log(x);
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE float fast_exp_f32(float x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  return fast_ex2_f32(x * 1.4426950408889634f);
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return exp(x);
+#else
+  return std::exp(x);
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE float fast_log10_f32(float x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  return fast_lg2_f32(x) * 0.3010299956639812f;
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return log10(x);
+#else
+  return std::log10(x);
+#endif
+}
+
+ENZO_DEV_ALWAYS_INLINE float fast_pow10_f32(float x) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  return fast_ex2_f32(x * 3.3219280948873622f);
+#elif defined(ENZO_GRAPH_OPENCL_CPP)
+  return exp(x * 2.3025850929940457f);
+#else
+  return std::exp(x * 2.3025850929940457f);
+#endif
+}
+
+// Raw approximate FP32 reciprocal (single SFU `rcp.approx.ftz.f32`, ~23-bit FTZ).
+ENZO_DEV_ALWAYS_INLINE float rcp_approx_f32(float x) noexcept {
+#if defined(__NVPTX__)
+  float y;
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
+  return y;
+#else
+  return 1.0f / x;
+#endif
+}
+
+// Fast FP32 reciprocal (~23-bit via `rcp.approx.ftz.f32` + 1 NR FMA step on NVPTX).
+ENZO_DEV_ALWAYS_INLINE float fast_rcp_f32(float x) noexcept {
+#if defined(__NVPTX__)
+  const float y = rcp_approx_f32(x);
+  return y + y * (1.0f - x * y);
+#else
+  return 1.0f / x;
+#endif
+}
+
+// 2-element Montgomery batch reciprocal: replaces 2 SFU calls with 1 SFU + 2 multiplies
+// when the product `p = a * b` is safely in-range (`[1e-30, 1e30]`), falling back safely.
+ENZO_DEV_ALWAYS_INLINE void batch_rcp_pair_f32(float a, float b, float &inv_a,
+                                               float &inv_b) noexcept {
+#if defined(__NVPTX__)
+  const float p = a * b;
+  if (p > 1.0e-30f && p < 1.0e30f) {
+    const float inv_p = fast_rcp_f32(p);
+    inv_a = b * inv_p;
+    inv_b = a * inv_p;
+  } else {
+    inv_a = fast_rcp_f32(a);
+    inv_b = fast_rcp_f32(b);
+  }
+#else
+  inv_a = 1.0f / a;
+  inv_b = 1.0f / b;
+#endif
+}
+
+// 4-element batch reciprocal: uses 4 direct SFU ops in NO_RDC CUDA cubins (zero branch
+// divergence in tight 4x X-pencil loops) or 4-way Montgomery tree under OpenMP NVPTX.
+ENZO_DEV_ALWAYS_INLINE void batch_rcp_quad_f32(float a, float b, float c, float d, float &inv_a,
+                                               float &inv_b, float &inv_c, float &inv_d) noexcept {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__NVPTX__)
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_a) : "f"(a));
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_b) : "f"(b));
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_c) : "f"(c));
+  asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(inv_d) : "f"(d));
+#elif defined(__NVPTX__)
+  const float ab = a * b;
+  const float cd = c * d;
+  const float abcd = ab * cd;
+  if (abcd > 1.0e-30f && abcd < 1.0e30f) {
+    const float inv_all = fast_rcp_f32(abcd);
+    const float inv_ab = cd * inv_all;
+    const float inv_cd = ab * inv_all;
+    inv_a = b * inv_ab;
+    inv_b = a * inv_ab;
+    inv_c = d * inv_cd;
+    inv_d = c * inv_cd;
+  } else {
+    batch_rcp_pair_f32(a, b, inv_a, inv_b);
+    batch_rcp_pair_f32(c, d, inv_c, inv_d);
+  }
+#else
+  inv_a = 1.0f / a;
+  inv_b = 1.0f / b;
+  inv_c = 1.0f / c;
+  inv_d = 1.0f / d;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Warp broadcast, warp-aggregated bucket increment, & block min reduction
+// ---------------------------------------------------------------------------
+
+// Broadcasts `val` from `src_lane` to all active lanes in the full warp.
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_broadcast_i32(std::int32_t val,
+                                                       int src_lane = 0) noexcept {
+  return warp_shfl_idx_i32(0xFFFFFFFFu, val, src_lane, 32);
+}
+
+// Increments `d_counts[bucket_idx]` for every active lane where `pred` is true,
+// coalescing lanes targeting the same `bucket_idx` via SM-portable `warp_match_any_i32`
+// (hardware `match.any.sync` on SM >= 7.0, uniform shuffle+ballot on Pascal SM 6.x).
+ENZO_DEV_ALWAYS_INLINE void warp_increment_bucket_if(std::int32_t *d_counts,
+                                                     std::int32_t bucket_idx, bool pred) noexcept {
+#if defined(__NVPTX__)
+  const std::uint32_t active = warp_active_mask();
+  const std::uint32_t hit_mask = warp_ballot_nz(active, pred ? 1 : 0);
+  if (hit_mask == 0u) {
+    return;
+  }
+  // Safe even on SM < 7.0: `warp_match_any_i32` runs uniformly across all `active` lanes.
+  const std::uint32_t peer_mask = warp_match_any_i32(active, bucket_idx) & hit_mask;
+  if (pred) {
+    const std::int32_t my_lane = warp_lane_id();
+    const std::int32_t leader = ctz_u32(peer_mask);
+    if (my_lane == leader) {
+      (void)atomic_fetch_add_i32_relaxed(&d_counts[bucket_idx], popcount_u32(peer_mask));
+    }
+  }
+#else
+  if (pred) {
+    (void)atomic_fetch_add_i32(&d_counts[bucket_idx], 1);
+  }
+#endif
+}
+
+// Reduces `val` across a block of `kThreads` (power of two) into `smem[0]` via shared memory.
+template <int kThreads, typename ScalarT>
+ENZO_DEV_ALWAYS_INLINE ScalarT block_reduce_min(ScalarT val, ScalarT *smem, int lid) noexcept {
+  smem[lid] = val;
+  team_barrier();
+  for (int s = kThreads / 2; s > 0; s >>= 1) {
+    if (lid < s && smem[lid + s] < smem[lid]) {
+      smem[lid] = smem[lid + s];
+    }
+    team_barrier();
+  }
+  return smem[0];
+}
 
 ENZO_END_DECLARE_TARGET
 

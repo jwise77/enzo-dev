@@ -26,6 +26,11 @@
 #include "EnzoExec.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
+#include "graph/GraphCacheUtils.h"
+#include "graph/PdfDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -120,11 +125,7 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     return false;
   }
 
-  struct FluxAddDesc {
-    Real *d_dst;
-    const Real *d_src;
-    int nelems;
-  };
+  using enzo::pdf::FluxAddDesc;
 
   // Thread-local descriptor and tile-offset vectors avoid per-level heap reallocations.
   thread_local std::vector<FluxAddDesc> h_descs;
@@ -174,56 +175,45 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     return true;
   }
 
-  // Stage descriptors and prefix tile offsets in a grow-only persistent host/device buffer
-  // to avoid per-substep device/host pool alloc/free mutex locks across 6k+ calls/cycle.
-  struct PersistentFluxAddBuf {
-    int dev = -1;
-    std::size_t cap_bytes = 0;
-    void *h_buf = nullptr;
-    void *d_buf = nullptr;
-  };
-  static PersistentFluxAddBuf s_buf;
+  // Stage descriptors and prefix tile offsets in a 4-slot persistent pinned staging ring
+  // to avoid per-substep pool locks and async stream stalls on back-to-back flux_add calls.
+  static enzo::graph::AsyncStagingRing<4> s_flux_add_ring;
 
   const std::size_t descs_bytes = ng * sizeof(FluxAddDesc);
   const std::size_t toffs_off = enzo::staging::align128(descs_bytes);
   const std::size_t toffs_bytes = h_toffs.size() * sizeof(std::int32_t);
   const std::size_t total_bytes = enzo::staging::align128(toffs_off + toffs_bytes);
-  const int dev = enzo::target::target_device();
   const bool um = enzo::target::unified_memory_compiled();
 
-  if (s_buf.dev != dev || s_buf.cap_bytes < total_bytes) {
-    if (s_buf.d_buf != nullptr && !um && s_buf.d_buf != s_buf.h_buf) {
-      enzo::device_pool::free_device_slab(s_buf.d_buf, s_buf.cap_bytes);
-    }
-    if (s_buf.h_buf != nullptr) {
-      enzo::device_pool::free_host_slab(s_buf.h_buf, s_buf.cap_bytes);
-    }
-    const std::size_t new_cap =
-        enzo::staging::align128(std::max<std::size_t>(total_bytes, total_bytes * 2u));
-    s_buf.h_buf = enzo::device_pool::alloc_host_slab(new_cap);
-    s_buf.d_buf = um ? s_buf.h_buf : enzo::device_pool::alloc_device_slab(new_cap);
-    s_buf.cap_bytes = new_cap;
-    s_buf.dev = dev;
+  auto *slot = s_flux_add_ring.acquire(total_bytes);
+  if (slot == nullptr || slot->h_buf == nullptr || slot->device_or_host() == nullptr) {
+    return false;
   }
 
-  auto *h_base = static_cast<char *>(s_buf.h_buf);
-  std::memcpy(h_base, h_descs.data(), descs_bytes);
-  std::memcpy(h_base + toffs_off, h_toffs.data(), toffs_bytes);
-  if (!um) {
-    enzo::device_pool::memcpy_h2d(s_buf.d_buf, s_buf.h_buf, total_bytes, 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-  }
+  std::memcpy(slot->h_buf, h_descs.data(), descs_bytes);
+  std::memcpy(slot->h_buf + toffs_off, h_toffs.data(), toffs_bytes);
 
-  auto *d_base = static_cast<char *>(s_buf.d_buf);
+  std::uint8_t *d_base = slot->device_or_host();
   const auto *d_descs = reinterpret_cast<const FluxAddDesc *>(d_base);
   const auto *d_toffs = reinterpret_cast<const std::int32_t *>(d_base + toffs_off);
 
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_flux_add_direct(d_base, slot->h_buf,
+                                                     um ? std::size_t(0) : total_bytes, d_descs,
+                                                     d_toffs, ng, total_tiles)) {
+    enzo::graph::AsyncStagingRing<4>::mark_busy(slot);
+    return true;
+  }
+#endif
+
+  if (!um) {
+    enzo::device_pool::memcpy_h2d(d_base, slot->h_buf, total_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kCount);
+  }
+
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_toffs, ng, total_tiles, [d_descs](std::int32_t seg, std::int32_t local) noexcept {
-        const FluxAddDesc &fd = d_descs[seg];
-        if (local < fd.nelems) {
-          fd.d_dst[local] += fd.d_src[local];
-        }
+        enzo::pdf::flux_add_item(d_descs, seg, local);
       });
   return true;
 #else

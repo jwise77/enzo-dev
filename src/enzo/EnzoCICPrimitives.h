@@ -13,30 +13,38 @@
 #ifndef ENZO_CIC_PRIMITIVES_H_
 #define ENZO_CIC_PRIMITIVES_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "EnzoOpenMP.h"
 #include "EnzoPhysConstants.h"
-#include "EnzoTarget.h"
 #include "EnzoTraits.h"
-#include "EnzoTypes.h"
 #include "macros_and_parameters.h"
+#endif
+#include "EnzoTarget.h"
+#include "EnzoTypes.h"
 
 namespace enzo::cic {
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+#define ENZO_CIC_HD ENZO_HD
+#else
+#define ENZO_CIC_HD ENZO_HD
+#endif
 
 struct DepositParams {
   int rank = 3;
   int dim0 = 1;
   int dim1 = 1;
   int dim2 = 1;
-  FLOAT left0 = FLOAT(0.0);
-  FLOAT left1 = FLOAT(0.0);
-  FLOAT left2 = FLOAT(0.0);
-  FLOAT inv_cellsize = FLOAT(1.0);
-  FLOAT refine = FLOAT(1.0);
-  FLOAT half = FLOAT(0.5001);
-  FLOAT shift = FLOAT(0.5);
-  FLOAT edge0 = FLOAT(0.5);
-  FLOAT edge1 = FLOAT(0.5);
-  FLOAT edge2 = FLOAT(0.5);
+  Coord left0 = Coord(0.0);
+  Coord left1 = Coord(0.0);
+  Coord left2 = Coord(0.0);
+  Coord inv_cellsize = Coord(1.0);
+  Coord refine = Coord(1.0);
+  Coord half = Coord(0.5001);
+  Coord shift = Coord(0.5);
+  Coord edge0 = Coord(0.5);
+  Coord edge1 = Coord(0.5);
+  Coord edge2 = Coord(0.5);
   Real drift_coef = Real(0.0);
   Real mass_factor = Real(1.0);
   Real max_particle_mass = Real(0.0);
@@ -44,6 +52,7 @@ struct DepositParams {
   bool use_ngp = false;
 };
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Pack grid geometry (code length cellsize, cloudsize, left[3], dim[3]), velocity
 // drift coefficient drift_coef (code time), mass_factor/max_mass scaling, and CIC vs.
 // NGP mode into a POD DepositParams struct. Boundary margins half = 0.5001 / refine and
@@ -74,13 +83,24 @@ inline DepositParams make_deposit_params(int rank, const int dim[3], const FLOAT
   p.use_ngp = use_ngp;
   return p;
 }
+#endif
 
 // Target-offloadable CIC/NGP particle deposition and trilinear gather kernels.
 ENZO_BEGIN_DECLARE_TARGET
 
+template <typename T>
+ENZO_HD inline T cic_min(T a, T b) noexcept {
+  return (a < b) ? a : b;
+}
+
+template <typename T>
+ENZO_HD inline T cic_max(T a, T b) noexcept {
+  return (a > b) ? a : b;
+}
+
 // Scale raw_mass by p.mass_factor and optionally clamp to p.max_particle_mass when
 // p.clamp_mass is true; returns mesh-density contribution in code units (host/device).
-inline Real scaled_particle_mass(Real raw_mass, const DepositParams &p) noexcept {
+ENZO_HD inline Real scaled_particle_mass(Real raw_mass, const DepositParams &p) noexcept {
   Real m = raw_mass * p.mass_factor;
   if (p.clamp_mass && m > p.max_particle_mass) {
     m = p.max_particle_mass;
@@ -89,14 +109,62 @@ inline Real scaled_particle_mass(Real raw_mass, const DepositParams &p) noexcept
 }
 
 // Accumulate val into field[idx] either non-atomically (thread-private CPU tiles) or
-// via OpenMP atomic update (shared GPU/host target buffers when UseAtomic is true).
+// via hardware/OpenMP atomic update (shared GPU/host target buffers when UseAtomic is true).
 template <bool UseAtomic>
-inline void add_to_mesh(Real *field, int idx, Real val) noexcept {
+ENZO_HD inline void add_to_mesh(Real *field, int idx, Real val) noexcept {
   if constexpr (UseAtomic) {
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+    Real *dst = &field[idx];
+    if constexpr (sizeof(Real) == 4) {
+      const float fv = static_cast<float>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      asm volatile("red.relaxed.gpu.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#else
+      asm volatile("red.global.add.f32 [%0], %1;" : : "l"(dst), "f"(fv) : "memory");
+#endif
+    } else {
+      const double dv = static_cast<double>(val);
+#if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      asm volatile("red.relaxed.gpu.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#elif defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 600)
+      asm volatile("red.global.add.f64 [%0], %1;" : : "l"(dst), "d"(dv) : "memory");
+#else
+      atomicAdd(dst, val);
+#endif
+    }
+#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
+    atomicAdd(&field[idx], val);
+#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
+    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
+    if constexpr (sizeof(Real) == 4) {
+      auto *ap = reinterpret_cast<volatile global atomic_uint *>(to_global(&field[idx]));
+      unsigned int expected = atomic_load_explicit(ap, memory_order_relaxed);
+      for (;;) {
+        const float next_f = as_float(expected) + static_cast<float>(val);
+        const unsigned int desired = as_uint(next_f);
+        if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
+                                                  memory_order_relaxed)) {
+          break;
+        }
+      }
+    } else {
+      auto *ap = reinterpret_cast<volatile global atomic_ulong *>(to_global(&field[idx]));
+      unsigned long expected = atomic_load_explicit(ap, memory_order_relaxed);
+      for (;;) {
+        const double next_d = as_double(expected) + static_cast<double>(val);
+        const unsigned long desired = as_ulong(next_d);
+        if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
+                                                  memory_order_relaxed)) {
+          break;
+        }
+      }
+    }
+#else
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
     field[idx] += val;
+#endif
   } else {
     field[idx] += val;
   }
@@ -105,8 +173,8 @@ inline void add_to_mesh(Real *field, int idx, Real val) noexcept {
 // Compute 0-based lower-left cell index out_idx in [0, dim-2] and lower-cell CIC
 // weight out_w in [0, 1] from grid-normalized position pos, cloud half-shift, and
 // cloud-to-cell ratio refine (returns index 0, weight 1 when dim < 2; host/device).
-inline void cic_index_and_weight(FLOAT pos, FLOAT shift, FLOAT refine, int dim, int &out_idx,
-                                 Real &out_w) noexcept {
+ENZO_HD inline void cic_index_and_weight(Coord pos, Coord shift, Coord refine, int dim,
+                                         int &out_idx, Real &out_w) noexcept {
   if (dim < 2) {
     out_idx = 0;
     out_w = Real(1.0);
@@ -114,45 +182,46 @@ inline void cic_index_and_weight(FLOAT pos, FLOAT shift, FLOAT refine, int dim, 
   }
   const int max_idx = dim - 2;
   const int raw_idx = static_cast<int>(pos - shift);
-  const int idx = enzo::min(enzo::max(raw_idx, int(0)), max_idx);
-  const Real w = enzo::max(
-      Real(0.0), enzo::min(static_cast<Real>((FLOAT(idx + 1) + shift - pos) * refine), Real(1.0)));
+  const int idx = cic_min(cic_max(raw_idx, int(0)), max_idx);
+  const Real w = cic_max(
+      Real(0.0), cic_min(static_cast<Real>((Coord(idx + 1) + shift - pos) * refine), Real(1.0)));
   out_idx = idx;
   out_w = w;
 }
 
 // Deposit one particle at code coordinates (px, py, pz) and velocity (vx, vy, vz)
 // drifted by p.drift_coef into 1D/2D/3D field using NGP (p.use_ngp) or CIC weights.
-// UseAtomic=true uses OpenMP atomics for shared GPU/host target buffers while
+// UseAtomic=true uses hardware/OpenMP atomics for shared GPU/host target buffers while
 // UseAtomic=false writes directly into thread-private CPU buffers; register-only kernel.
 template <bool UseAtomic>
-inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, Real vz,
-                                Real raw_mass, const DepositParams &p, Real *field) noexcept {
+ENZO_HD inline void deposit_particle_nd(Coord px, Coord py, Coord pz, Real vx, Real vy, Real vz,
+                                        Real raw_mass, const DepositParams &p,
+                                        Real *field) noexcept {
   const Real mass = scaled_particle_mass(raw_mass, p);
   if (mass == Real(0.0)) {
     return;
   }
 
-  const FLOAT x_cur = px + static_cast<FLOAT>(p.drift_coef * vx);
-  const FLOAT xpos = enzo::min(enzo::max((x_cur - p.left0) * p.inv_cellsize, p.half), p.edge0);
+  const Coord x_cur = px + static_cast<Coord>(p.drift_coef * vx);
+  const Coord xpos = cic_min(cic_max((x_cur - p.left0) * p.inv_cellsize, p.half), p.edge0);
 
   // NGP path clamps drifted coordinates to [p.half, p.edge*] and deposits full mass.
   if (p.use_ngp) {
-    const int i0 = enzo::min(enzo::max(static_cast<int>(xpos), int(0)), p.dim0 - 1);
+    const int i0 = cic_min(cic_max(static_cast<int>(xpos), int(0)), p.dim0 - 1);
     if (p.rank == 1) {
       add_to_mesh<UseAtomic>(field, i0, mass);
       return;
     }
-    const FLOAT y_cur = py + static_cast<FLOAT>(p.drift_coef * vy);
-    const FLOAT ypos = enzo::min(enzo::max((y_cur - p.left1) * p.inv_cellsize, p.half), p.edge1);
-    const int j0 = enzo::min(enzo::max(static_cast<int>(ypos), int(0)), p.dim1 - 1);
+    const Coord y_cur = py + static_cast<Coord>(p.drift_coef * vy);
+    const Coord ypos = cic_min(cic_max((y_cur - p.left1) * p.inv_cellsize, p.half), p.edge1);
+    const int j0 = cic_min(cic_max(static_cast<int>(ypos), int(0)), p.dim1 - 1);
     if (p.rank == 2) {
       add_to_mesh<UseAtomic>(field, j0 * p.dim0 + i0, mass);
       return;
     }
-    const FLOAT z_cur = pz + static_cast<FLOAT>(p.drift_coef * vz);
-    const FLOAT zpos = enzo::min(enzo::max((z_cur - p.left2) * p.inv_cellsize, p.half), p.edge2);
-    const int k0 = enzo::min(enzo::max(static_cast<int>(zpos), int(0)), p.dim2 - 1);
+    const Coord z_cur = pz + static_cast<Coord>(p.drift_coef * vz);
+    const Coord zpos = cic_min(cic_max((z_cur - p.left2) * p.inv_cellsize, p.half), p.edge2);
+    const int k0 = cic_min(cic_max(static_cast<int>(zpos), int(0)), p.dim2 - 1);
     add_to_mesh<UseAtomic>(field, (k0 * p.dim1 + j0) * p.dim0 + i0, mass);
     return;
   }
@@ -171,8 +240,8 @@ inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, 
     return;
   }
 
-  const FLOAT y_cur = py + static_cast<FLOAT>(p.drift_coef * vy);
-  const FLOAT ypos = enzo::min(enzo::max((y_cur - p.left1) * p.inv_cellsize, p.half), p.edge1);
+  const Coord y_cur = py + static_cast<Coord>(p.drift_coef * vy);
+  const Coord ypos = cic_min(cic_max((y_cur - p.left1) * p.inv_cellsize, p.half), p.edge1);
   int j1 = 0;
   Real dy = Real(1.0);
   cic_index_and_weight(ypos, p.shift, p.refine, p.dim1, j1, dy);
@@ -191,8 +260,8 @@ inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, 
 
   // 3D CIC trilinear deposition; zero strides guard 1-cell axes, factored xy weights
   // keep GPU register footprint minimal (maxLOCAL = 0).
-  const FLOAT z_cur = pz + static_cast<FLOAT>(p.drift_coef * vz);
-  const FLOAT zpos = enzo::min(enzo::max((z_cur - p.left2) * p.inv_cellsize, p.half), p.edge2);
+  const Coord z_cur = pz + static_cast<Coord>(p.drift_coef * vz);
+  const Coord zpos = cic_min(cic_max((z_cur - p.left2) * p.inv_cellsize, p.half), p.edge2);
   int k1 = 0;
   Real dz = Real(1.0);
   cic_index_and_weight(zpos, p.shift, p.refine, p.dim2, k1, dz);
@@ -226,29 +295,29 @@ inline void deposit_particle_nd(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, 
 // half-step drifted position (px + half_coef*vx, ...). Coordinates and left edges le0..2
 // are in code length units with uniform spacing 1/inv_dx; outputs out_ax/out_ay/out_az
 // inherit mesh field units. Target-offloadable read-only kernel with register-only state.
-inline void gather_cic_3d_vec3(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, Real vz,
-                               Real half_coef, FLOAT le0, FLOAT le1, FLOAT le2, FLOAT inv_dx,
-                               int dim0, int dim1, int dim2, const Real *ax_f, const Real *ay_f,
-                               const Real *az_f, Real &out_ax, Real &out_ay,
-                               Real &out_az) noexcept {
-  const FLOAT half = FLOAT(0.5001);
-  const FLOAT edge0 = FLOAT(dim0) - half;
-  const FLOAT edge1 = FLOAT(dim1) - half;
-  const FLOAT edge2 = FLOAT(dim2) - half;
+ENZO_HD inline void gather_cic_3d_vec3(Coord px, Coord py, Coord pz, Real vx, Real vy, Real vz,
+                                       Real half_coef, Coord le0, Coord le1, Coord le2,
+                                       Coord inv_dx, int dim0, int dim1, int dim2, const Real *ax_f,
+                                       const Real *ay_f, const Real *az_f, Real &out_ax,
+                                       Real &out_ay, Real &out_az) noexcept {
+  const Coord half = Coord(0.5001);
+  const Coord edge0 = Coord(dim0) - half;
+  const Coord edge1 = Coord(dim1) - half;
+  const Coord edge2 = Coord(dim2) - half;
 
-  FLOAT xp = (px + static_cast<FLOAT>(half_coef * vx) - le0) * inv_dx;
-  FLOAT yp = (py + static_cast<FLOAT>(half_coef * vy) - le1) * inv_dx;
-  FLOAT zp = (pz + static_cast<FLOAT>(half_coef * vz) - le2) * inv_dx;
-  xp = enzo::min(enzo::max(xp, half), edge0);
-  yp = enzo::min(enzo::max(yp, half), edge1);
-  zp = enzo::min(enzo::max(zp, half), edge2);
+  Coord xp = (px + static_cast<Coord>(half_coef * vx) - le0) * inv_dx;
+  Coord yp = (py + static_cast<Coord>(half_coef * vy) - le1) * inv_dx;
+  Coord zp = (pz + static_cast<Coord>(half_coef * vz) - le2) * inv_dx;
+  xp = cic_min(cic_max(xp, half), edge0);
+  yp = cic_min(cic_max(yp, half), edge1);
+  zp = cic_min(cic_max(zp, half), edge2);
 
   // Compute CIC cell indices/weights and shared yz tensor weights across all 3 components.
   int i1 = 0, j1 = 0, k1 = 0;
   Real dx = Real(1.0), dy = Real(1.0), dz = Real(1.0);
-  cic_index_and_weight(xp, FLOAT(0.5), FLOAT(1.0), dim0, i1, dx);
-  cic_index_and_weight(yp, FLOAT(0.5), FLOAT(1.0), dim1, j1, dy);
-  cic_index_and_weight(zp, FLOAT(0.5), FLOAT(1.0), dim2, k1, dz);
+  cic_index_and_weight(xp, Coord(0.5), Coord(1.0), dim0, i1, dx);
+  cic_index_and_weight(yp, Coord(0.5), Coord(1.0), dim1, j1, dy);
+  cic_index_and_weight(zp, Coord(0.5), Coord(1.0), dim2, k1, dz);
   const Real om_dx = Real(1.0) - dx;
   const Real om_dy = Real(1.0) - dy;
   const Real om_dz = Real(1.0) - dz;
@@ -285,6 +354,7 @@ inline void gather_cic_3d_vec3(FLOAT px, FLOAT py, FLOAT pz, Real vx, Real vy, R
 // End target-offloadable CIC/NGP particle deposit and gather primitives.
 ENZO_END_DECLARE_TARGET
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 // Host serial wrapper depositing npositions static particle masses (unit mass_factor,
 // cloudsize cloud width, zero velocity drift) into 1D/2D/3D field in code units.
 inline void deposit_positions_nd(const FLOAT *const pos[3], int rank, int npositions,
@@ -556,6 +626,7 @@ inline void cic_interp_nd(const FLOAT *const pos[3], int rank, int npositions, R
                    (field[c11] * dx + field[c11 + i_step] * om_dx) * w11;
   }
 }
+#endif  // !ENZO_GPU_GRAPH_DEVICE
 
 }  // namespace enzo::cic
 

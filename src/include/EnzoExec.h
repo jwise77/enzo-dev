@@ -1,6 +1,7 @@
 #ifndef ENZO_INCLUDE_ENZO_EXEC_H_
 #define ENZO_INCLUDE_ENZO_EXEC_H_
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -50,6 +51,20 @@ inline void latch_device_error(std::int32_t *err_ptr, std::int32_t code) noexcep
 ENZO_END_DECLARE_TARGET
 
 namespace detail {
+
+// Optional pre-offload hook registered by GpuGraphBackend to flush any pending
+// async direct CUDA stream work before libomptarget OpenMP offload launches.
+inline std::atomic<void (*)() noexcept> &pre_omp_offload_hook() noexcept {
+  static std::atomic<void (*)() noexcept> fn{nullptr};
+  return fn;
+}
+
+inline void invoke_pre_omp_offload_hook() noexcept {
+  if (auto fn = pre_omp_offload_hook().load(std::memory_order_acquire)) {
+    fn();
+  }
+}
+
 #if defined(__GNUC__) && !defined(__clang__) && !defined(__NVCOMPILER)
 template <typename K>
 struct OffloadCallable {
@@ -97,6 +112,7 @@ inline void parallel_for_1d(int n, [[maybe_unused]] ExecPolicy policy, KernelT k
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
+    detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     const auto fn = detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for device(dev) firstprivate(fn, n)
@@ -130,6 +146,7 @@ inline void parallel_for_1d(std::int64_t n, [[maybe_unused]] ExecPolicy policy, 
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
+    detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     const auto fn = detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for device(dev) firstprivate(fn, n)
@@ -167,6 +184,7 @@ inline ScalarT parallel_reduce_min(int n, ScalarT identity_val, [[maybe_unused]]
   // GPU grid-stride reduction caps concurrency at 8192 workers to amortize atomic/tree combine.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
+    detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     constexpr int kMaxWorkers = 8192;
     const int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
@@ -221,6 +239,7 @@ inline ScalarT parallel_reduce_max(int n, ScalarT identity_val, [[maybe_unused]]
   // GPU grid-stride reduction caps concurrency at 8192 workers to amortize atomic/tree combine.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
+    detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     constexpr int kMaxWorkers = 8192;
     const int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
@@ -274,6 +293,7 @@ inline ScalarT parallel_reduce_sum(int n, ScalarT identity_zero, [[maybe_unused]
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
+    detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     constexpr int kMaxWorkers = 8192;
     const int nw = (n < kMaxWorkers) ? n : kMaxWorkers;
@@ -320,6 +340,7 @@ inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy p
   // GPU path maps one OpenMP team to each brick descriptor with pre-mapped device pointers.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && policy.allow_gpu) {
+    detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
     const BrickDescriptor *d_bricks = batch.d_bricks;
     std::int32_t *d_err = batch.d_err_flag;

@@ -16,60 +16,23 @@
 
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "PhotonSort.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/MorayWavefrontGraph.h"
+#endif
 #include "rt/MorayDeviceKernels.h"
+#include "rt/PausedRayDeviceKernels.h"
 #include "rt/SuperSourceBuilder.h"
 
 namespace enzo::rt {
 
 namespace {
 
-// Device-callable 64-bit hash and exact key-equality helpers for GPU offload kernels.
-ENZO_BEGIN_DECLARE_TARGET
-
-inline std::uint64_t splitmix64_hash(std::uint64_t x) noexcept {
-  x += 0x9e3779b97f4a7c15ull;
-  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
-  x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
-  return x ^ (x >> 31);
-}
-
-// Computes a 64-bit hash over the paused-ray merge key (ipix, sid, lvl, type, fid, energy).
-// Packs sid (32b), fid (22b), lvl (5b), and type (5b) into 64 bits and folds IEEE-754 energy
-// bits (XOR-folding 64-bit doubles to 32 bits) via splitmix64. Collisions and truncated bits
-// are resolved by paused_ray_keys_match. Pure, noexcept, host/device target-callable.
-inline std::uint64_t hash_paused_ray_key(std::int64_t ipix, std::int32_t sid, std::int32_t lvl,
-                                         std::int32_t type, std::int32_t fid,
-                                         enzo::Real energy) noexcept {
-  std::uint32_t ebits = 0;
-  if constexpr (sizeof(enzo::Real) == 4) {
-    float ef = static_cast<float>(energy);
-    std::memcpy(&ebits, &ef, sizeof(std::uint32_t));
-  } else {
-    std::uint64_t ed = 0;
-    double dv = static_cast<double>(energy);
-    std::memcpy(&ed, &dv, sizeof(std::uint64_t));
-    ebits = static_cast<std::uint32_t>(ed ^ (ed >> 32));
-  }
-  const std::uint64_t k0 = static_cast<std::uint64_t>(ipix);
-  const std::uint64_t k1 =
-      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(sid))) |
-      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(fid) & 0x3FFFFFu) << 32) |
-      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(lvl) & 0x1Fu) << 54) |
-      (static_cast<std::uint64_t>(static_cast<std::uint32_t>(type) & 0x1Fu) << 59);
-  return splitmix64_hash(k0 ^ splitmix64_hash(k1 ^ static_cast<std::uint64_t>(ebits)));
-}
-
-inline bool paused_ray_keys_match(const PhotonSoAConstView &v, std::int32_t a, std::int64_t ipix_b,
-                                  std::int32_t sid_b, std::int32_t lvl_b, std::int32_t type_b,
-                                  std::int32_t fid_b, enzo::Real energy_b) noexcept {
-  return v.ipix[a] == ipix_b && v.SuperSourceID[a] == sid_b && v.level[a] == lvl_b &&
-         v.Type[a] == type_b && v.GridFlatID[a] == fid_b && v.Energy[a] == energy_b;
-}
-
-// End device-callable hash and key-matching region.
-ENZO_END_DECLARE_TARGET
+using detail::hash_paused_ray_key;
+using detail::paused_ray_keys_match;
+using detail::splitmix64_hash;
 
 // Returns the smallest power of two >= max(256, min_val) for open-addressing hash tables
 // so slot wraparound reduces to bitwise masking (& (cap - 1)). Host-only helper.
@@ -81,17 +44,24 @@ inline std::size_t next_pow2_at_least(std::size_t min_val) noexcept {
   return p;
 }
 
-// Maximum paused rays hashed per GPU kernel launch: 256k on <= 2 GiB GPUs (~14.7 MiB),
-// up to 1M rays (2M slots, ~58 MiB) on high-VRAM GPUs to eliminate multi-chunk dedup passes.
+// Maximum paused rays hashed per GPU kernel launch, scaled by live free VRAM:
+//   < 2 GiB:  256k rays (512k slots, ~15 MiB)
+//   2-8 GiB:   1M  rays (2M slots,   ~58 MiB)
+//   >= 8 GiB:  4M  rays (8M slots,  ~232 MiB) — eliminates multi-chunk splits & Step 4 dedup.
 inline constexpr std::int32_t kMinGpuMergeChunkRays = 262144;
-inline constexpr std::int32_t kMaxGpuMergeChunkRaysCap = 1048576;
-inline constexpr std::int32_t kMaxGpuHashSlotsCap = 2097152;
+inline constexpr std::int32_t kMedGpuMergeChunkRays = 1048576;
+inline constexpr std::int32_t kMaxGpuMergeChunkRaysCap = 4194304;
+inline constexpr std::int32_t kMaxGpuHashSlotsCap = 8388608;
 
 inline std::int32_t resolve_gpu_merge_chunk_rays() noexcept {
   std::size_t free_vram = 0, total_vram = 0;
-  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram) &&
-      free_vram >= 2ull * 1024ull * 1024ull * 1024ull) {
-    return kMaxGpuMergeChunkRaysCap;
+  if (enzo::device_pool::query_vram_info_cached(0, &free_vram, &total_vram)) {
+    if (free_vram >= 8ull * 1024ull * 1024ull * 1024ull) {
+      return kMaxGpuMergeChunkRaysCap;
+    }
+    if (free_vram >= 2ull * 1024ull * 1024ull * 1024ull) {
+      return kMedGpuMergeChunkRays;
+    }
   }
   return kMinGpuMergeChunkRays;
 }
@@ -234,6 +204,7 @@ struct PersistentDeviceMergeWorkspace {
     const std::int32_t n_slots = hcap;
     [[maybe_unused]] const std::int32_t n_teams = (n_slots + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
     is_device_ptr(dh)
 #elif defined(_OPENMP)
@@ -285,6 +256,7 @@ void LaunchHashAccumulatePausedKernel(PhotonSoAConstView paused_cv, std::int32_t
   }
   [[maybe_unused]] const std::int32_t n_teams = (chunk_len + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)    \
     is_device_ptr(d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti, d_sum_w_col, \
                       d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_ready_mask)       \
@@ -406,6 +378,7 @@ void LaunchCompactAndClearMergedKernel(
   [[maybe_unused]] const std::int32_t n_teams = (n_unique + 255) / 256;
   const int adv_flag = advance_parent_sid ? 1 : 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256)    \
     is_device_ptr(d_touched_slots, d_head_ray, d_sum_photons, d_sum_w_edti, d_sum_w_col, \
                       d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_ss_parent, d_ss_valid)      \
@@ -468,8 +441,15 @@ void CopyDevicePhotonSlotsKernel(PhotonSoAView dst_v, PhotonSoAConstView src_v,
   if (count <= 0) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::graphs_enabled() &&
+      enzo::graph::global_moray_wavefront_graph().try_copy_slots(dst_v, 0, src_v, count, true)) {
+    return;
+  }
+#endif
   [[maybe_unused]] const std::int32_t n_teams = (count + 255) / 256;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
     firstprivate(dst_v, src_v, count)
 #elif defined(_OPENMP)
@@ -1132,12 +1112,13 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
   PersistentDeviceMergeWorkspace &ws = device_merge_ws();
   ws.Ensure(hcap, static_cast<std::size_t>(std::max(1, ss_cnt)));
 
-  const std::uint8_t *d_mask_ptr = nullptr;
+  std::uint8_t *d_mask_ptr = nullptr;
+  std::size_t pending_mask_bytes = 0;
   if (h_ready_sid_mask != nullptr && ss_cnt > 0) {
     const std::size_t mbytes = static_cast<std::size_t>(ss_cnt) * sizeof(std::uint8_t);
     std::memcpy(ws.h_mask_pinned, h_ready_sid_mask, mbytes);
-    ws.CopyH2D(ws.d_ready_mask, ws.h_mask_pinned, mbytes);
     d_mask_ptr = ws.d_ready_mask;
+    pending_mask_bytes = mbytes;
     ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(n_paused));
     ws.unready_tmp_q.rebind_full_capacity();
   }
@@ -1153,28 +1134,83 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     const std::int32_t chunk_len = std::min<std::int32_t>(chunk_cap, n_paused - off);
     ws.h_counts_pinned[0] = 0;
     ws.h_counts_pinned[1] = total_unready;
-    ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
 
     const PhotonSoAView unready_v =
         (d_mask_ptr != nullptr) ? ws.unready_tmp_q.d_view : PhotonSoAView{};
     const std::int32_t unready_cap =
         (d_mask_ptr != nullptr) ? static_cast<std::int32_t>(ws.unready_tmp_q.capacity) : 0;
 
-    LaunchHashAccumulatePausedKernel(paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray,
-                                     ws.d_touched_slots, ws.d_sum_photons, ws.d_sum_w_edti,
-                                     ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
-                                     ws.d_counts, d_mask_ptr, ss_cnt, unready_v, unready_cap);
+    bool ran_fused_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
+      ran_fused_direct = enzo::graph::global_moray_wavefront_graph().try_hash_and_compact_paused(
+          paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+          ws.d_counts, ws.h_counts_pinned, d_mask_ptr,
+          (pending_mask_bytes > 0) ? ws.h_mask_pinned : nullptr, pending_mask_bytes, ss_cnt,
+          unready_v, unready_cap, d_active_out_q.d_view, cur_out_off, d_ss_view.ParentID,
+          d_ss_view.Valid, /*advance_parent_sid=*/!multi_chunk);
+      if (ran_fused_direct) {
+        pending_mask_bytes = 0;
+      }
+    }
+#endif
+    if (ran_fused_direct) {
+      const std::int32_t n_unique = ws.h_counts_pinned[0];
+      total_unready = ws.h_counts_pinned[1];
+      cur_out_off += n_unique;
+      total_merged += n_unique;
+      continue;
+    }
 
-    ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
+    bool ran_hash_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
+      ran_hash_direct = enzo::graph::global_moray_wavefront_graph().try_hash_accum_paused(
+          paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+          ws.d_counts, ws.h_counts_pinned, d_mask_ptr,
+          (pending_mask_bytes > 0) ? ws.h_mask_pinned : nullptr, pending_mask_bytes, ss_cnt,
+          unready_v, unready_cap);
+      if (ran_hash_direct) {
+        pending_mask_bytes = 0;
+      }
+    }
+#endif
+    if (!ran_hash_direct) {
+      if (pending_mask_bytes > 0) {
+        ws.CopyH2D(ws.d_ready_mask, ws.h_mask_pinned, pending_mask_bytes);
+        pending_mask_bytes = 0;
+      }
+      ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
+      LaunchHashAccumulatePausedKernel(paused_cv, off, chunk_len, hcap - 1, ws.d_head_ray,
+                                       ws.d_touched_slots, ws.d_sum_photons, ws.d_sum_w_edti,
+                                       ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+                                       ws.d_counts, d_mask_ptr, ss_cnt, unready_v, unready_cap);
+      ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
+    }
     const std::int32_t n_unique = ws.h_counts_pinned[0];
     total_unready = ws.h_counts_pinned[1];
 
     if (n_unique > 0) {
-      LaunchCompactAndClearMergedKernel(
-          paused_cv, d_active_out_q.d_view, cur_out_off, n_unique, ws.d_touched_slots,
-          ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad,
-          ws.d_sum_w_ct, ws.d_sum_w_et, d_ss_view.ParentID, d_ss_view.Valid, ss_cnt,
-          /*advance_parent_sid=*/!multi_chunk);
+      bool ran_cmp_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
+        const bool is_last_chunk = (off + chunk_cap >= n_paused);
+        ran_cmp_direct = enzo::graph::global_moray_wavefront_graph().try_compact_merged(
+            paused_cv, d_active_out_q.d_view, cur_out_off, n_unique, ws.d_touched_slots,
+            ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad,
+            ws.d_sum_w_ct, ws.d_sum_w_et, d_ss_view.ParentID, d_ss_view.Valid, ss_cnt,
+            /*advance_parent_sid=*/!multi_chunk, /*do_sync=*/is_last_chunk);
+      }
+#endif
+      if (!ran_cmp_direct) {
+        LaunchCompactAndClearMergedKernel(
+            paused_cv, d_active_out_q.d_view, cur_out_off, n_unique, ws.d_touched_slots,
+            ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad,
+            ws.d_sum_w_ct, ws.d_sum_w_et, d_ss_view.ParentID, d_ss_view.Valid, ss_cnt,
+            /*advance_parent_sid=*/!multi_chunk);
+      }
       cur_out_off += n_unique;
       total_merged += n_unique;
     }
@@ -1187,38 +1223,71 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
     if (total_merged <= chunk_cap) {
       ws.h_counts_pinned[0] = 0;
       ws.h_counts_pinned[1] = 0;
-      ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
       const PhotonSoAConstView act_cv = enzo_rt::make_const_view(d_active_out_q.d_view);
-      LaunchHashAccumulatePausedKernel(
-          act_cv, active_out_offset, total_merged, hcap - 1, ws.d_head_ray, ws.d_touched_slots,
-          ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
-          ws.d_sum_w_et, ws.d_counts, nullptr, 0, PhotonSoAView{}, 0);
-      ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
+      bool ran_dedup_hash = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
+        ran_dedup_hash = enzo::graph::global_moray_wavefront_graph().try_hash_accum_paused(
+            act_cv, active_out_offset, total_merged, hcap - 1, ws.d_head_ray, ws.d_touched_slots,
+            ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
+            ws.d_sum_w_et, ws.d_counts, ws.h_counts_pinned, nullptr, nullptr, 0, 0, PhotonSoAView{},
+            0);
+      }
+#endif
+      if (!ran_dedup_hash) {
+        ws.CopyH2D(ws.d_counts, ws.h_counts_pinned, 2 * sizeof(std::int32_t));
+        LaunchHashAccumulatePausedKernel(
+            act_cv, active_out_offset, total_merged, hcap - 1, ws.d_head_ray, ws.d_touched_slots,
+            ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
+            ws.d_sum_w_et, ws.d_counts, nullptr, 0, PhotonSoAView{}, 0);
+        ws.CopyD2H(ws.h_counts_pinned, ws.d_counts, 2 * sizeof(std::int32_t));
+      }
       const std::int32_t dedup_u = ws.h_counts_pinned[0];
       enzo_rt::DevicePhotonQueue dedup_q;
       dedup_q.ensure_capacity(static_cast<std::size_t>(dedup_u));
       dedup_q.rebind_full_capacity();
-      LaunchCompactAndClearMergedKernel(act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots,
-                                        ws.d_head_ray, ws.d_sum_photons, ws.d_sum_w_edti,
-                                        ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct,
-                                        ws.d_sum_w_et, d_ss_view.ParentID, d_ss_view.Valid, ss_cnt,
-                                        /*advance_parent_sid=*/true);
+      bool ran_dedup_cmp = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
+        ran_dedup_cmp = enzo::graph::global_moray_wavefront_graph().try_compact_merged(
+            act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots, ws.d_head_ray, ws.d_sum_photons,
+            ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+            d_ss_view.ParentID, d_ss_view.Valid, ss_cnt, /*advance_parent_sid=*/true,
+            /*do_sync=*/false);
+      }
+#endif
+      if (!ran_dedup_cmp) {
+        LaunchCompactAndClearMergedKernel(
+            act_cv, dedup_q.d_view, 0, dedup_u, ws.d_touched_slots, ws.d_head_ray, ws.d_sum_photons,
+            ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+            d_ss_view.ParentID, d_ss_view.Valid, ss_cnt, /*advance_parent_sid=*/true);
+      }
       total_merged = dedup_u;
       cur_out_off = active_out_offset + dedup_u;
       // Copy deduplicated rays back into d_active_out_q[active_out_offset..cur_out_off).
-      [[maybe_unused]] const std::int32_t n_teams_cp = (dedup_u + 255) / 256;
       PhotonSoAView dst_av = d_active_out_q.d_view;
       PhotonSoAConstView src_dv = enzo_rt::make_const_view(dedup_q.d_view);
-      const std::int32_t out_off = active_out_offset;
+      bool ran_dedup_cp = false;
+#if defined(ENZO_GPU_GRAPHS)
+      if (!ws.host_backed_slab && enzo::graph::graphs_enabled()) {
+        ran_dedup_cp = enzo::graph::global_moray_wavefront_graph().try_copy_slots(
+            dst_av, active_out_offset, src_dv, dedup_u, /*do_sync=*/true);
+      }
+#endif
+      if (!ran_dedup_cp) {
+        [[maybe_unused]] const std::int32_t n_teams_cp = (dedup_u + 255) / 256;
+        const std::int32_t out_off = active_out_offset;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+        enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams_cp) thread_limit(256) \
     firstprivate(dst_av, src_dv, dedup_u, out_off)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
-      for (std::int32_t i = 0; i < dedup_u; ++i) {
-        enzo_rt::copy_photon_slot(dst_av, static_cast<std::size_t>(out_off + i), src_dv,
-                                  static_cast<std::size_t>(i));
+        for (std::int32_t i = 0; i < dedup_u; ++i) {
+          enzo_rt::copy_photon_slot(dst_av, static_cast<std::size_t>(out_off + i), src_dv,
+                                    static_cast<std::size_t>(i));
+        }
       }
       dedup_q.release();
     } else {
@@ -1258,6 +1327,125 @@ int MergePausedPhotonsDevice(enzo_rt::DevicePhotonQueue &d_paused_q, std::int32_
   n_active_out = cur_out_off;
   return total_merged;
 #endif
+}
+
+bool TryMergeFrontierPausedPhotonsDevice(
+    [[maybe_unused]] enzo_rt::DevicePhotonQueue &d_paused_q,
+    [[maybe_unused]] std::int32_t &n_paused_io,
+    [[maybe_unused]] enzo_rt::DevicePhotonQueue &d_active_out_q,
+    [[maybe_unused]] std::int32_t active_out_offset, [[maybe_unused]] std::int32_t &n_active_out,
+    [[maybe_unused]] const enzo_rt::SuperSourceDeviceView &d_ss_view,
+    [[maybe_unused]] std::int32_t *d_ss_hist, int &out_merged) {
+  out_merged = 0;
+#if defined(BITWISE_IDENTICALITY) || !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  const std::int32_t n_paused = n_paused_io;
+  const std::int32_t ss_cnt = d_ss_view.count;
+  if (n_paused <= 0 || ss_cnt <= 0 || d_ss_hist == nullptr || d_ss_view.ParentID == nullptr ||
+      d_ss_view.Valid == nullptr || !enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  const std::int32_t chunk_cap = resolve_gpu_merge_chunk_rays();
+  if (n_paused > chunk_cap) {
+    return false;
+  }
+  const std::size_t need_out_cap =
+      static_cast<std::size_t>(active_out_offset) + static_cast<std::size_t>(n_paused);
+  const bool layout_is_full =
+      (d_active_out_q.capacity > 0) &&
+      (d_active_out_q.layout.total_bytes ==
+       enzo_rt::DevicePhotonQueue::ComputeLayout(d_active_out_q.capacity).total_bytes);
+  if (d_active_out_q.capacity < need_out_cap || (active_out_offset > 0 && !layout_is_full)) {
+    if (active_out_offset > 0) {
+      return false;
+    }
+    d_active_out_q.ensure_capacity(need_out_cap);
+    d_active_out_q.rebind_full_capacity();
+  } else {
+    d_active_out_q.rebind_full_capacity();
+  }
+  const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
+      static_cast<std::size_t>(kMaxGpuHashSlotsCap),
+      next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(n_paused)))));
+  PersistentDeviceMergeWorkspace &ws = device_merge_ws();
+  ws.Ensure(hcap, static_cast<std::size_t>(std::max(1, ss_cnt)));
+  if (ws.host_backed_slab) {
+    return false;
+  }
+  ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(n_paused));
+  ws.unready_tmp_q.rebind_full_capacity();
+
+  const PhotonSoAConstView paused_cv = enzo_rt::make_const_view(d_paused_q.d_view);
+  if (!enzo::graph::global_moray_wavefront_graph().try_frontier_merge_paused(
+          paused_cv, n_paused, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
+          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_sum_w_rad, ws.d_sum_w_ct, ws.d_sum_w_et,
+          ws.d_counts, ws.h_counts_pinned, d_ss_hist, ws.d_ready_mask, ss_cnt,
+          ws.unready_tmp_q.d_view, static_cast<std::int32_t>(ws.unready_tmp_q.capacity),
+          d_active_out_q.d_view, active_out_offset, d_ss_view.ParentID, d_ss_view.Valid)) {
+    return false;
+  }
+  const std::int32_t n_unique = ws.h_counts_pinned[0];
+  const std::int32_t n_unready = ws.h_counts_pinned[1];
+  if (n_unready > 0) {
+    d_paused_q.swap_with(ws.unready_tmp_q);
+    d_paused_q.rebind_full_capacity();
+    n_paused_io = n_unready;
+  } else {
+    d_paused_q.rebind_full_capacity();
+    n_paused_io = 0;
+  }
+  n_active_out = active_out_offset + n_unique;
+  out_merged = static_cast<int>(n_unique);
+  return true;
+#endif
+}
+
+bool PrepareInGraphSuperSourceMergeWorkspace([[maybe_unused]] std::int32_t min_paused_cap,
+                                             [[maybe_unused]] std::int32_t ss_count,
+                                             InGraphMergeWorkspaceView &out) {
+  out = InGraphMergeWorkspaceView{};
+#if defined(BITWISE_IDENTICALITY) || !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (ss_count <= 0 || min_paused_cap <= 0 || !enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  const std::int32_t chunk_cap = resolve_gpu_merge_chunk_rays();
+  PersistentDeviceMergeWorkspace &ws = device_merge_ws();
+  const std::int32_t want_rays =
+      std::min<std::int32_t>(chunk_cap, std::max<std::int32_t>(min_paused_cap, ws.hash_cap / 2));
+  const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
+      static_cast<std::size_t>(kMaxGpuHashSlotsCap),
+      next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(want_rays)))));
+  ws.Ensure(hcap, static_cast<std::size_t>(std::max(1, ss_count)));
+  if (ws.host_backed_slab) {
+    return false;
+  }
+  ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(min_paused_cap));
+  ws.unready_tmp_q.rebind_full_capacity();
+  out.d_head_ray = ws.d_head_ray;
+  out.d_touched_slots = ws.d_touched_slots;
+  out.d_sum_photons = ws.d_sum_photons;
+  out.d_sum_w_edti = ws.d_sum_w_edti;
+  out.d_sum_w_col = ws.d_sum_w_col;
+  out.d_sum_w_rad = ws.d_sum_w_rad;
+  out.d_sum_w_ct = ws.d_sum_w_ct;
+  out.d_sum_w_et = ws.d_sum_w_et;
+  out.d_counts = ws.d_counts;
+  out.d_ready_mask = ws.d_ready_mask;
+  out.unready_view = ws.unready_tmp_q.d_view;
+  out.unready_cap = static_cast<std::int32_t>(ws.unready_tmp_q.capacity);
+  out.hash_cap = ws.hash_cap;
+  out.chunk_cap = chunk_cap;
+  return true;
+#endif
+}
+
+void SwapInGraphUnreadyPausedQueue(enzo_rt::DevicePhotonQueue &d_paused_q) noexcept {
+  PersistentDeviceMergeWorkspace &ws = device_merge_ws();
+  d_paused_q.swap_with(ws.unready_tmp_q);
+  d_paused_q.rebind_full_capacity();
 }
 
 void ReleasePausedRayMergerDeviceCache() noexcept {

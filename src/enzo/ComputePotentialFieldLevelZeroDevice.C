@@ -28,6 +28,9 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -368,6 +371,9 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
   const Real kfac1 = twopi / dom_size1;
   const Real kfac2 = twopi / dom_size2;
   const Real norm_coef = coef / static_cast<Real>(n_tot);
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_cur) firstprivate(n_tot, n0, n1, n2, kfac0, kfac1, kfac2, norm_coef)
   for (std::size_t idx = 0; idx < n_tot; ++idx) {

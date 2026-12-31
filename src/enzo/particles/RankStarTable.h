@@ -182,7 +182,10 @@ class RankStarTable {
   int num_local_grids() const noexcept { return num_local_grids_; }
 
   const std::vector<StarRecordPOD> &records() const noexcept { return records_; }
-  std::vector<StarRecordPOD> &mutable_records() noexcept { return records_; }
+  std::vector<StarRecordPOD> &mutable_records() noexcept {
+    invalidate_fast_summary();
+    return records_;
+  }
   const StarAccretionSamplePOD *overflow_samples_data() const noexcept {
     return overflow_samples_.empty() ? nullptr : overflow_samples_.data();
   }
@@ -253,6 +256,7 @@ class RankStarTable {
   //   2. Scans NewStarScanDirty local grids (with GPU candidate pre-filter when active)
   //      and enrolls newly created star candidates in O(1) per special particle.
   int discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level = 0);
+  void prefetch_local_kinematics_async(int min_level = 0);
 
   // Enrolls active/new stars on a single grid (used by grid::FindAllStarParticles /
   // grid::FindNewStarParticles / grid::UpdateStarParticles direct callers and unit tests).
@@ -306,6 +310,28 @@ class RankStarTable {
     return v;
   }
 
+  // O(1) cached summary predicates over `records_` for idle subcycles (lazily rebuilt on
+  // demand and automatically invalidated on every table mutation or `mutable_records()`).
+  struct FastSummary {
+    bool valid = false;
+    bool all_classic_pod = false;
+    bool any_feedback_non_normal = false;
+    bool any_accrete_any_level = false;
+    bool any_accrete_finest = false;
+    bool any_blackhole = false;
+    bool any_finalize_step6 = false;
+    bool any_dirty_to_particle = false;
+    std::uint64_t normal_star_level_mask = 0u;
+    Coord init_flag_valid_lo = static_cast<Coord>(0);
+    Coord init_flag_valid_hi = static_cast<Coord>(-1);
+    Coord min_death_time = static_cast<Coord>(0);
+  };
+
+  void invalidate_fast_summary() noexcept { fast_summary_.valid = false; }
+  const FastSummary &ensure_fast_summary() const;
+  bool can_skip_init_flag_scan(Coord time_now, Real inv_myr_code) const;
+  void record_clean_init_flag_scan(Coord time_now, Real inv_myr_code) const;
+
  private:
   RankStarTable() = default;
 
@@ -337,6 +363,8 @@ class RankStarTable {
   bool initial_discovery_done_ = false;
   bool global_summary_dirty_ = true;
   bool local_summary_mutated_ = false;
+  bool csr_partition_valid_ = false;
+  mutable FastSummary fast_summary_{};
 };
 
 }  // namespace enzo::particles

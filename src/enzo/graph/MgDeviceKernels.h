@@ -115,6 +115,26 @@ struct MGPersistentCtrl {
   int *d_unconv_ext = nullptr;
 };
 
+// Fixed-address device binding descriptor refreshed via 64-byte async H2D so a tiny set
+// of persistent bucketed Tier A CUDA WHILE graphs can serve all AMR levels across
+// RebuildHierarchy mutations with zero cuGraphInstantiate / cuGraphExecDestroy churn.
+struct MgGraphLiveBind {
+  MGPersistentCtrl *d_ctrl = nullptr;
+  const PotDestDesc *d_pot_dests = nullptr;
+  const PotOverlapDesc *d_pot_overlaps = nullptr;
+  const PotShellTile *d_shell_tiles = nullptr;
+  const std::int32_t *d_dest_to_patch = nullptr;
+  std::int32_t num_light = 0;
+  std::int32_t num_light_shell = 0;
+  std::int32_t num_shell_tiles = 0;
+  std::int32_t skip_final_shell_copy = 0;
+  std::int32_t use_persistent = 0;
+  std::int32_t n_persist = 0;
+  std::int32_t persist_outer_launches = 1;
+  std::int32_t persist_skip_last_shell = 0;
+  Real rhs_scale_mult = Real(1.0);
+};
+
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
 inline MGFastDiv make_mg_fdiv(int d_in) noexcept {
   return enzo::device::make_fast_div32(d_in);
@@ -136,16 +156,7 @@ ENZO_BEGIN_DECLARE_TARGET
 #endif
 
 ENZO_MG_ALWAYS_INLINE void mg_atomic_store_i32(int *ptr, int val) noexcept {
-#if defined(ENZO_GRAPH_OPENCL_CPP)
-  atomic_store_explicit(reinterpret_cast<volatile atomic_int *>(ptr), val, memory_order_relaxed);
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicExch(ptr, val);
-#elif defined(_OPENMP)
-#pragma omp atomic write
-  *ptr = val;
-#else
-  *ptr = val;
-#endif
+  enzo::device::atomic_store_i32_relaxed(ptr, val);
 }
 
 template <bool CoherentL2, typename T>
@@ -930,13 +941,14 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
   }
 }
 
-template <bool CoherentL2 = false, bool FuseTopNorm = false>
+template <bool CoherentL2 = false, bool FuseTopNorm = false, bool AllowWavefront = true>
 ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int start_dep,
                                               bool zero_bdy, int tid, int actual_nth, Real &out_sq,
                                               Real &out_mn) noexcept {
   const int bot = static_cast<int>(pd.bottom);
-  const bool use_wf0 = (start_dep == 0 && bot > 0 && pd.size[0] >= 131072 &&
-                        (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
+  const bool use_wf0 =
+      AllowWavefront && (start_dep == 0 && bot > 0 && pd.size[0] >= 131072 &&
+                         (pd.dims[0][0] - 2) * (pd.dims[0][1] - 2) >= 256 && pd.dims[0][2] >= 12);
   Real dummy_sq = Real(0.0);
   Real dummy_mn = Real(0.0);
   ENZO_MG_NO_UNROLL
@@ -948,11 +960,13 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
                                     Real(1.0) / Real(6.0));
       }
       mg_team_sync();
-    } else if (dep == 0 && use_wf0) {
-      mg_relax_wavefront_sweeps<CoherentL2, 1>(pd, 0, PRE_SMOOTH, zero_bdy, tid, actual_nth,
-                                               dummy_sq, dummy_mn);
-      mg_team_sync();
-      did_defect = true;
+    } else if (AllowWavefront && dep == 0 && use_wf0) {
+      if constexpr (AllowWavefront) {
+        mg_relax_wavefront_sweeps<CoherentL2, 1>(pd, 0, PRE_SMOOTH, zero_bdy, tid, actual_nth,
+                                                 dummy_sq, dummy_mn);
+        mg_team_sync();
+        did_defect = true;
+      }
     } else {
       const int nh = 2 * ((dep == bot) ? (3 * PRE_SMOOTH) : PRE_SMOOTH);
       ENZO_MG_NO_UNROLL
@@ -975,14 +989,16 @@ ENZO_MG_ALWAYS_INLINE bool mg_team_sub_vcycle(const MGDevicePatchDesc &pd, int s
   for (int dep = bot - 1; dep >= start_dep; --dep) {
     mg_prolong_1d_slice<CoherentL2>(pd, dep, 0u, 32768u, tid, actual_nth);
     mg_team_sync();
-    if (dep == 0 && use_wf0) {
-      if constexpr (FuseTopNorm) {
-        mg_relax_wavefront_sweeps<CoherentL2, 2>(pd, 0, POST_SMOOTH, false, tid, actual_nth, out_sq,
-                                                 out_mn);
-        computed_norm = true;
-      } else {
-        mg_relax_wavefront_sweeps<CoherentL2, 0>(pd, 0, POST_SMOOTH, false, tid, actual_nth,
-                                                 dummy_sq, dummy_mn);
+    if (AllowWavefront && dep == 0 && use_wf0) {
+      if constexpr (AllowWavefront) {
+        if constexpr (FuseTopNorm) {
+          mg_relax_wavefront_sweeps<CoherentL2, 2>(pd, 0, POST_SMOOTH, false, tid, actual_nth,
+                                                   out_sq, out_mn);
+          computed_norm = true;
+        } else {
+          mg_relax_wavefront_sweeps<CoherentL2, 0>(pd, 0, POST_SMOOTH, false, tid, actual_nth,
+                                                   dummy_sq, dummy_mn);
+        }
       }
     } else {
       ENZO_MG_NO_UNROLL
@@ -1017,10 +1033,12 @@ ENZO_MG_ALWAYS_INLINE void mg_grid_barrier(MGPersistentCtrl *d_ctrl, int n_teams
 }
 #endif
 
+template <bool AllowWavefront = true>
 ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int p, int scr_slot,
                                                     int tid, int actual_nth, int pit_base,
-                                                    int scr_stride,
-                                                    Real rhs_scale_mult = Real(1.0)) noexcept {
+                                                    int scr_stride, Real rhs_scale_mult = Real(1.0),
+                                                    Real *sh_sq = nullptr,
+                                                    Real *sh_mn = nullptr) noexcept {
   /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
   if (pit_base == 0 && d_ctrl->rhs_scales != nullptr && d_ctrl->max_rhs_sz > 0) {
     const MGRhsScaleDesc &sl = d_ctrl->rhs_scales[p];
@@ -1036,9 +1054,11 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
 
   MGDevicePatchDesc &pd = d_ctrl->descs[p];
   const int max_it = d_ctrl->max_iter;
-  Real *t_sq = d_ctrl->team_scr +
-               static_cast<std::size_t>(scr_slot) * static_cast<std::size_t>(2 * scr_stride);
-  Real *t_mn = t_sq + scr_stride;
+  Real *t_sq = (sh_sq != nullptr)
+                   ? sh_sq
+                   : (d_ctrl->team_scr + static_cast<std::size_t>(scr_slot) *
+                                             static_cast<std::size_t>(2 * scr_stride));
+  Real *t_mn = (sh_mn != nullptr) ? sh_mn : (t_sq + scr_stride);
 
   const bool is_single_pass_resolve = (d_ctrl->num_pot_iters == 1 && d_ctrl->pot_dests == nullptr);
   const int start_step =
@@ -1053,8 +1073,8 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
     if (step >= 0) {
       const bool is_vcycle = (step < max_it);
       if (is_vcycle) {
-        have_norm = mg_team_sub_vcycle<false, true>(pd, 0, (pit_base == 0 && step == 0), tid,
-                                                    actual_nth, loc_sq, loc_mn);
+        have_norm = mg_team_sub_vcycle<false, true, AllowWavefront>(
+            pd, 0, (pit_base == 0 && step == 0), tid, actual_nth, loc_sq, loc_mn);
       } else {
         for (int hp = 0; hp < 2; ++hp) {
           mg_relax_1d_slice<false>(pd, 0, hp & 1, 0u, 32768u, tid, actual_nth);

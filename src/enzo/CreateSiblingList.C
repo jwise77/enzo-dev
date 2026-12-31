@@ -31,6 +31,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "LevelAdjacencyCache.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 #include "CommunicationUtilities.h"
 
 int FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, int Rank,
@@ -48,6 +49,7 @@ struct LevelSiblingCacheEntry {
   bool valid = false;
   int active_borrows = 0;
   int rank = 0;
+  std::uint64_t topo_ep = 0u;
   boundary_type left_bc[MAX_DIMENSION] = {};
   boundary_type right_bc[MAX_DIMENSION] = {};
   std::vector<HierarchyEntry *> entries;
@@ -193,8 +195,20 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
           }
         }
       }
+      // On single-rank runs, ProcessorNumber never changes without a rebuild, so a matching
+      // level_topology_epoch plus first/last grid witness checks validate the cache in O(1).
+      const std::uint64_t cur_topo_ep = enzo::mpi::level_topology_epoch(level);
+      const bool fast_o1_hit =
+          hit && (NumberOfProcessors == 1) && cur_topo_ep != 0u && ce.topo_ep == cur_topo_ep &&
+          NumberOfGrids > 0 && ce.entries[0] == Grids[0] && ce.grids[0] == Grids[0]->GridData &&
+          ce.instance_ids[0] == Grids[0]->GridData->GetGridInstanceID() &&
+          ce.entries[static_cast<std::size_t>(NumberOfGrids - 1)] == Grids[NumberOfGrids - 1] &&
+          ce.grids[static_cast<std::size_t>(NumberOfGrids - 1)] ==
+              Grids[NumberOfGrids - 1]->GridData &&
+          ce.instance_ids[static_cast<std::size_t>(NumberOfGrids - 1)] ==
+              Grids[NumberOfGrids - 1]->GridData->GetGridInstanceID();
       // Reuse flattened sibling CSR lists on exact pointer, GridInstanceID, ProcessorNumber, and BC match.
-      if (hit) {
+      if (hit && !fast_o1_hit) {
         for (grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
           const std::size_t gi = static_cast<std::size_t>(grid1);
           if (ce.entries[gi] != Grids[grid1] || ce.grids[gi] != Grids[grid1]->GridData ||
@@ -276,6 +290,7 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
       LevelSiblingCacheEntry &ce = g_level_sib_cache[static_cast<std::size_t>(level)];
       ce.valid = true;
       ce.rank = MetaData->TopGridRank;
+      ce.topo_ep = enzo::mpi::level_topology_epoch(level);
       for (int d = 0; d < MAX_DIMENSION; ++d) {
         ce.left_bc[d] = MetaData->LeftFaceBoundaryCondition[d];
         ce.right_bc[d] = MetaData->RightFaceBoundaryCondition[d];

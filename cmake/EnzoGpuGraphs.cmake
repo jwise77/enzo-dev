@@ -103,7 +103,7 @@ endif()
 #   DEPENDS <files...>    - optional header dependencies
 #   INCLUDES <dirs...>    - optional include directories
 function(enzo_add_gpu_graph_blob)
-    cmake_parse_arguments(ARG "" "OUT_SRC;SYMBOL;INTEL_SRC;CUDA_HIP_SRC"
+    cmake_parse_arguments(ARG "NO_RDC" "OUT_SRC;SYMBOL;INTEL_SRC;CUDA_HIP_SRC"
                           "DEPENDS;INCLUDES" ${ARGN})
     if (NOT ENZO_GPU_GRAPHS_ENABLED)
         set(${ARG_OUT_SRC} "" PARENT_SCOPE)
@@ -126,7 +126,7 @@ function(enzo_add_gpu_graph_blob)
         if (_def MATCHES "^CONFIG_[BP]FLOAT_")
             list(APPEND _prec_defs "-D${_def}")
             set(_has_prec_def TRUE)
-        elseif (_def STREQUAL "GRAVITY_4S" OR _def STREQUAL "GRAVITY_6S")
+        elseif (_def STREQUAL "GRAVITY_4S" OR _def STREQUAL "GRAVITY_6S" OR _def MATCHES "^__max_baryons=")
             list(APPEND _prec_defs "-D${_def}")
         endif()
     endforeach()
@@ -161,32 +161,57 @@ function(enzo_add_gpu_graph_blob)
         if (NOT _arch)
             set(_arch "sm_70")
         endif()
-        set(_dev_obj "${_out_dir}/${ARG_SYMBOL}.cubin.o")
         set(_bin_file "${_out_dir}/${ARG_SYMBOL}.cubin")
-        add_custom_command(
-            OUTPUT "${_dev_obj}"
-            COMMAND "${CMAKE_CXX_COMPILER}"
-                -x cuda --cuda-device-only -fgpu-rdc -O3 -Wall
-                "--cuda-path=${ENZO_CUDA_ROOT}"
-                "--offload-arch=${_arch}"
-                -DENZO_GPU_GRAPH_DEVICE=1 -DENZO_GPU_GRAPH_CUDA=1
-                ${_prec_defs}
-                ${_inc_flags}
-                -c "${ARG_CUDA_HIP_SRC}" -o "${_dev_obj}"
-            DEPENDS "${ARG_CUDA_HIP_SRC}" ${ARG_DEPENDS}
-            COMMENT "Compiling offline CUDA device object for GPU graph module ${ARG_SYMBOL}"
-            VERBATIM)
-        set(_nvlink_libs "")
-        if (ENZO_CUDA_DEVRT)
-            list(APPEND _nvlink_libs "${ENZO_CUDA_DEVRT}")
+        # Hardware-agnostic fast FP32 division/sqrt/FTZ flags eliminate hundreds of
+        # out-of-line ABI `__cuda_sm3x_div_rn_noftz_f32_slowpath` calls while preserving
+        # strict NaN/Inf detection (`isnan`/`isinf`) and full FP64 coordinate precision.
+        set(_cuda_math_flags
+            -fgpu-flush-denormals-to-zero
+            -mllvm -nvptx-prec-divf32=0
+            -mllvm -nvptx-prec-sqrtf32=0)
+        if (ARG_NO_RDC)
+            add_custom_command(
+                OUTPUT "${_bin_file}"
+                COMMAND "${CMAKE_CXX_COMPILER}"
+                    -x cuda --cuda-device-only -O3 -Wall
+                    ${_cuda_math_flags}
+                    "--cuda-path=${ENZO_CUDA_ROOT}"
+                    "--offload-arch=${_arch}"
+                    -DENZO_GPU_GRAPH_DEVICE=1 -DENZO_GPU_GRAPH_CUDA=1 -DENZO_GPU_GRAPH_NO_RDC=1
+                    ${_prec_defs}
+                    ${_inc_flags}
+                    -c "${ARG_CUDA_HIP_SRC}" -o "${_bin_file}"
+                DEPENDS "${ARG_CUDA_HIP_SRC}" ${ARG_DEPENDS}
+                COMMENT "Compiling whole-program CUDA cubin for GPU graph module ${ARG_SYMBOL}"
+                VERBATIM)
+        else()
+            set(_dev_obj "${_out_dir}/${ARG_SYMBOL}.cubin.o")
+            add_custom_command(
+                OUTPUT "${_dev_obj}"
+                COMMAND "${CMAKE_CXX_COMPILER}"
+                    -x cuda --cuda-device-only -fgpu-rdc -O3 -Wall
+                    ${_cuda_math_flags}
+                    "--cuda-path=${ENZO_CUDA_ROOT}"
+                    "--offload-arch=${_arch}"
+                    -DENZO_GPU_GRAPH_DEVICE=1 -DENZO_GPU_GRAPH_CUDA=1
+                    ${_prec_defs}
+                    ${_inc_flags}
+                    -c "${ARG_CUDA_HIP_SRC}" -o "${_dev_obj}"
+                DEPENDS "${ARG_CUDA_HIP_SRC}" ${ARG_DEPENDS}
+                COMMENT "Compiling offline CUDA device object for GPU graph module ${ARG_SYMBOL}"
+                VERBATIM)
+            set(_nvlink_libs "")
+            if (ENZO_CUDA_DEVRT)
+                list(APPEND _nvlink_libs "${ENZO_CUDA_DEVRT}")
+            endif()
+            add_custom_command(
+                OUTPUT "${_bin_file}"
+                COMMAND "${ENZO_CUDA_NVLINK}"
+                    "-arch=${_arch}" -m64 "${_dev_obj}" ${_nvlink_libs} -o "${_bin_file}"
+                DEPENDS "${_dev_obj}"
+                COMMENT "Linking offline CUDA cubin for GPU graph module ${ARG_SYMBOL}"
+                VERBATIM)
         endif()
-        add_custom_command(
-            OUTPUT "${_bin_file}"
-            COMMAND "${ENZO_CUDA_NVLINK}"
-                "-arch=${_arch}" -m64 "${_dev_obj}" ${_nvlink_libs} -o "${_bin_file}"
-            DEPENDS "${_dev_obj}"
-            COMMENT "Linking offline CUDA cubin for GPU graph module ${ARG_SYMBOL}"
-            VERBATIM)
     elseif (ENZO_GPU_GRAPH_BACKEND STREQUAL "HIP")
         set(_arch "${ENZO_OMP_TARGET_ARCH}")
         if (NOT _arch)

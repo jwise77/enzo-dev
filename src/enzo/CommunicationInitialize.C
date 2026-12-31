@@ -39,6 +39,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -217,6 +218,11 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   enzo::target::initialize_device_runtime(local_mpi_rank);
   const bool device_warmed =
       enzo::target::gpu_active() ? enzo::device_pool::warmup_device() : false;
+#ifdef USE_MPI
+  if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
+    enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
+  }
+#endif
   if (MyProcessorNumber == ROOT_PROCESSOR && enzo::target::offload_compiled()) {
     enzo::print(
         "OpenMP Target: mode={}, gpu_active={}, warmed={}, device={}, num_devices={}, usm={}\n",

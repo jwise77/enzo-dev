@@ -165,13 +165,23 @@ enzo_add_unit_test(test_ppm_gpu_graph_parity
     unit/test_ppm_gpu_graph_parity.C
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/PpmLevelGraphCache.C"
 )
-target_link_libraries(test_ppm_gpu_graph_parity PRIVATE enzo_graph_runtime enzo_graph_blob_ppm dl)
+target_link_libraries(test_ppm_gpu_graph_parity PRIVATE
+    enzo_graph_runtime
+    enzo_graph_blob_ppm
+    enzo_graph_blob_sched
+    dl
+)
 
 enzo_add_unit_test(test_gravity_gpu_graph_parity
     unit/test_gravity_gpu_graph_parity.C
     "${CMAKE_SOURCE_DIR}/src/enzo/graph/GravityLevelGraphCache.C"
 )
-target_link_libraries(test_gravity_gpu_graph_parity PRIVATE enzo_graph_runtime enzo_graph_blob_mg dl)
+target_link_libraries(test_gravity_gpu_graph_parity PRIVATE
+    enzo_graph_runtime
+    enzo_graph_blob_mg
+    enzo_graph_blob_sched
+    dl
+)
 
 enzo_add_unit_test(test_level_step_gpu_graph
     unit/test_level_step_gpu_graph.C
@@ -180,6 +190,7 @@ target_link_libraries(test_level_step_gpu_graph PRIVATE
     enzo_graph_level_step
     enzo_graph_blob_clock
     enzo_graph_blob_ppm
+    enzo_graph_blob_sched
     dl
 )
 
@@ -203,6 +214,7 @@ enzo_add_unit_test(test_moray_gpu_graph_parity
 target_link_libraries(test_moray_gpu_graph_parity PRIVATE
     enzo_graph_runtime
     enzo_graph_blob_moray
+    enzo_graph_blob_sched
     dl
 )
 
@@ -225,6 +237,10 @@ add_test(NAME test_star_feedback_device COMMAND test_star_feedback_device)
 add_executable(test_gpu_batch_abstractions unit/test_gpu_batch_abstractions.C)
 target_link_libraries(test_gpu_batch_abstractions PRIVATE enzo_lib)
 add_test(NAME test_gpu_batch_abstractions COMMAND test_gpu_batch_abstractions)
+
+add_executable(test_gpu_graph_abstractions unit/test_gpu_graph_abstractions.C)
+target_link_libraries(test_gpu_graph_abstractions PRIVATE enzo_lib)
+add_test(NAME test_gpu_graph_abstractions COMMAND test_gpu_graph_abstractions)
 
 add_executable(test_code_review_regressions unit/test_code_review_regressions.C)
 target_link_libraries(test_code_review_regressions PRIVATE enzo_lib)
@@ -748,6 +764,7 @@ set(_enzo_lib_unit_tests
     test_rk_conservative_gravity
     test_rk4_and_subcycle_time_interp
     test_coupled_dust
+    test_gpu_graph_abstractions
 )
 if (ENZO_TRANSFER)
     list(APPEND _enzo_lib_unit_tests
@@ -789,6 +806,7 @@ if (ENZO_OMP_OFFLOAD)
         test_rate_cool_device
         test_star_feedback_device
         test_gpu_batch_abstractions
+        test_gpu_graph_abstractions
         test_code_review_regressions
         test_smartstar_and_ap_transfer
         test_multi_gpu_pdf_rh_parity
@@ -822,6 +840,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_rate_cool_device.C
         unit/test_star_feedback_device.C
         unit/test_gpu_batch_abstractions.C
+        unit/test_gpu_graph_abstractions.C
         unit/test_code_review_regressions.C
         unit/test_smartstar_and_ap_transfer.C
         unit/test_multi_gpu_pdf_rh_parity.C

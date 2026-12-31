@@ -887,11 +887,15 @@ class EnzoTestRun(object):
             return True
         
         os.chdir(self.run_dir)
-        # Download data if requested
+        # Download data if requested and not already pre-staged in run_dir
         if self.test_data['hub_download'] is not None:
-            command = "girder-cli --api-url %s download %s" % \
-                      (hub_url, self.test_data['hub_download'])
-            os.system(command)
+            prestaged = (
+                os.path.exists('RefinementMask') or os.path.exists('RefinementMask.0')
+            )
+            if not prestaged:
+                command = "girder-cli --api-url %s download %s" % \
+                          (hub_url, self.test_data['hub_download'])
+                os.system(command)
 
         command = "%s %s" % (machines[self.machine]['command'], 
                              machines[self.machine]['script'])
