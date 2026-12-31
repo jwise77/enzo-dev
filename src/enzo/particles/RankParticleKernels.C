@@ -2581,8 +2581,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
             const Real m = hv.mass[s];
             const bool orig_p =
                 (hv.num_attrs > 0 && hv.attr[0] != nullptr) ? (hv.attr[0][s] <= Real(0.0)) : true;
-            const bool rule0 =
-                enzo::mrp::is_must_refine_rule0(pt, m, orig_p, finest_dm_thresh);
+            const bool rule0 = enzo::mrp::is_must_refine_rule0(pt, m, orig_p, finest_dm_thresh);
             const bool rule1 = (m > MustRefineParticlesMinimumMass);
             is_mrp[i] = (rule0 && rule1) ? 1 : 0;
             if (has_antirule) {

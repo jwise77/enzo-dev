@@ -1272,9 +1272,9 @@ void test_2d_ngp_mrp4_and_star_edge_cases() {
     for (int test_lvl = 0; test_lvl <= 2; ++test_lvl) {
       const Real lvl_scale =
           (test_lvl == 0) ? Real(1.0) : ((test_lvl == 1) ? Real(8.0) : Real(64.0));
-      const Real m_l0_dm = u0 * lvl_scale;              // L0 coarse DM
-      const Real m_l1_dm = u0 * lvl_scale / Real(8.0);  // L1 coarse DM (must be excluded!)
-      const Real m_l2_dm = u0 * lvl_scale / Real(64.0); // L2 high-res DM
+      const Real m_l0_dm = u0 * lvl_scale;               // L0 coarse DM
+      const Real m_l1_dm = u0 * lvl_scale / Real(8.0);   // L1 coarse DM (must be excluded!)
+      const Real m_l2_dm = u0 * lvl_scale / Real(64.0);  // L2 high-res DM
 
       // Helper lambda to run a single-particle probe on both CPU Grid and RankParticleStore.
       auto check_single_particle = [&](int ptype, Real pmass, Real creation_t, bool expect_mrp) {
