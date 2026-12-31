@@ -46,6 +46,7 @@
 #include "CosmologyParameters.h"
 #include "EnzoBatchExec.h"
 #include "EnzoCICPrimitives.h"
+#include "MustRefineParticleRules.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -2595,11 +2596,12 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       if (do_method8) {
         const int buf_sz = (ProblemType == 106 || ProblemType == 107) ? 16 : 1;
         const bool keep_flag_field = (level == MustRefineParticlesRefineToLevel);
-        const Real uniform_pmass =
-            (ProblemType == 30 &&
-             (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4))
-                ? ((Real(1.0) - enzo::real_epsilon) * OmegaDarkMatterNow / OmegaMatterNow)
-                : Real(0.0);
+        const int finest_nested_lvl = enzo::mrp::finest_nested_ic_level(
+            StaticRefineRegionLevel, MAX_STATIC_REGIONS, CosmologySimulationNumberOfInitialGrids,
+            MustRefineParticlesRefineToLevel);
+        const Real finest_dm_thresh = enzo::mrp::must_refine_dm_mass_threshold(
+            ProblemType, MustRefineParticlesCreateParticles, level, finest_nested_lvl, ndim,
+            RefineBy, OmegaDarkMatterNow, OmegaMatterNow);
         const bool has_antirule = (MustRefineParticlesCreateParticles == 4);
         const Real mrp_mass = (ProblemType == 28) ? Real(0.0) : (Real(1.001) * thresh4);
         const bool write_pmff_mrp = !(
@@ -2640,8 +2642,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
             const Real m = hv.mass[s];
             const bool orig_p =
                 (hv.num_attrs > 0 && hv.attr[0] != nullptr) ? (hv.attr[0][s] <= Real(0.0)) : true;
-            const bool rule0 = (pt == PARTICLE_TYPE_MUST_REFINE || pt == PARTICLE_TYPE_MBH) ||
-                               (m < uniform_pmass && pt == PARTICLE_TYPE_DARK_MATTER && orig_p);
+            const bool rule0 = enzo::mrp::is_must_refine_rule0(pt, m, orig_p, finest_dm_thresh);
             const bool rule1 = (m > MustRefineParticlesMinimumMass);
             is_mrp[i] = (rule0 && rule1) ? 1 : 0;
             if (has_antirule) {

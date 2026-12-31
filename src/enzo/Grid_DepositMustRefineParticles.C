@@ -26,6 +26,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "EnzoCICPrimitives.h"
+#include "MustRefineParticleRules.h"
 
 /*
  * Purpose:
@@ -85,10 +86,12 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   this->AllocateFlaggingSlab(size, true);
 
-  Real UniformParticleMass = 0.0;
-  if (ProblemType == 30 &&
-      (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4))
-    UniformParticleMass = (Real(1.0) - enzo::real_epsilon) * OmegaDarkMatterNow / OmegaMatterNow;
+  const int FinestNestedLevel = enzo::mrp::finest_nested_ic_level(
+      StaticRefineRegionLevel, MAX_STATIC_REGIONS, CosmologySimulationNumberOfInitialGrids,
+      MustRefineParticlesRefineToLevel);
+  const Real FinestDMMassThreshold = enzo::mrp::must_refine_dm_mass_threshold(
+      ProblemType, MustRefineParticlesCreateParticles, level, FinestNestedLevel, GridRank, RefineBy,
+      OmegaDarkMatterNow, OmegaMatterNow);
 
   /* Step 2: Evaluate must-refine rules and optional anti-rules per particle. */
   bool *rules, rule0;
@@ -126,14 +129,12 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
     else
       OriginalParticle = true;
 
-    // check particle type and uniform mass. Also check particle
-    // creation time for DM particles that are positive, indicating
-    // that they are either inert stellar remnants or "leftovers" from
-    // particle merging
-    rule0 =
-        (ParticleType[i] == PARTICLE_TYPE_MUST_REFINE || ParticleType[i] == PARTICLE_TYPE_MBH) ||
-        (ParticleMass[i] < UniformParticleMass && ParticleType[i] == PARTICLE_TYPE_DARK_MATTER &&
-         OriginalParticle);
+    // Check explicit MRP/MBH types or finest-level original zoom DM mass
+    // (excluding root L0 and intermediate coarse nested DM levels such as L1).
+    // Also require ParticleAttribute[0] <= 0 so positive creation-time remnants
+    // or merged leftovers are excluded.
+    rule0 = enzo::mrp::is_must_refine_rule0(ParticleType[i], ParticleMass[i], OriginalParticle,
+                                            FinestDMMassThreshold);
     rules[0] = rule0;
 
     // check particle mass greater than minimum mass
