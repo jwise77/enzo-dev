@@ -1254,14 +1254,17 @@ inline Real rc_eval_k13dd(const RateCoolTableView &tv, const RateCoolParams &p, 
 }
 
 /* Compute the Sobolev-length H2 photodissociation self-shielding factor f_sh in (0, 1].
-   Uses proper Sobolev length l_sob = min(dx_cgs * d / (2 * |divrho_sobolev|), xbase1)
-   [cm] to form column density N_H2 [cm^-2] and thermal Doppler parameter b_dop [km s^-1].
+   Uses proper Sobolev length l_sob = min(dx_proper_cgs * d / (2 * |divrho_sobolev|),
+   box_proper_cgs) [cm] and true H2 number density n_H2 = 0.5 * dom * H2I [cm^-3]
+   (since H2I in code units stores rho_H2 / m_H = 2 * n_H2) to form column density
+   N_H2 [cm^-2] and thermal Doppler parameter b_dop [km s^-1].
    iradshield == 2 uses fixed alpha = 1.1; iradshield == 3 fits alpha(nH, Tgas [K]). */
-inline Real rc_eval_sobolev_h2_shielding(Real dx_cgs, Real d, Real H2I, Real divrho_sobolev,
-                                         Real xbase1, Real dom, Real tgas,
+inline Real rc_eval_sobolev_h2_shielding(Real dx_proper_cgs, Real d, Real H2I, Real divrho_sobolev,
+                                         Real box_proper_cgs, Real dom, Real tgas,
                                          int iradshield) noexcept {
-  const Real l_sob = enzo::min(dx_cgs * d / (Real(2.0) * enzo::abs(divrho_sobolev)), xbase1);
-  const Real N_H2 = dom * H2I * l_sob;
+  const Real l_sob =
+      enzo::min(dx_proper_cgs * d / (Real(2.0) * enzo::abs(divrho_sobolev)), box_proper_cgs);
+  const Real N_H2 = Real(0.5) * dom * H2I * l_sob;
   const Real x_sh = Real(2.0e-15) * N_H2;
   const Real b_dop = Real(1.0e-5) * enzo::sqrt(Real(kboltz / mh) * tgas);
   Real alpha = Real(1.1);
@@ -1348,8 +1351,9 @@ ENZO_RC_ALWAYS_INLINE PhotoRateEval rc_eval_photo_rates(
   if (apply_sobolev && pr.k31s > Real(0.0) &&
       (kCloudy9Species || p.iradshield == 2 || p.iradshield == 3)) {
     const Real h2_pos = enzo::max(H2I, p.tiny_val);
-    pr.k31s *= rc_eval_sobolev_h2_shielding(p.dx_cgs, d, h2_pos, divrho_sobolev, p.xbase1, p.dom,
-                                            tgas, kCloudy9Species ? 2 : p.iradshield);
+    pr.k31s *= rc_eval_sobolev_h2_shielding(p.dx_proper_cgs, d, h2_pos, divrho_sobolev,
+                                            p.box_proper_cgs, p.dom, tgas,
+                                            kCloudy9Species ? 2 : p.iradshield);
   }
   return pr;
 }

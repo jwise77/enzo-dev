@@ -205,7 +205,8 @@
     R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit, &
       hm_denom, hm_eff, h2_sc, h2_ac, h2_dot_abs, h2_eps_eff, h2_denom, &
       dt_cool_val, k13_lo, k13_hi, k13_mid, s13, w13, sens
-    real(kind=real64) :: coolunit, dbase1, tbase1, xbase1, chunit, uvel, dx_cgs
+    real(kind=real64) :: coolunit, dbase1, tbase1, xbase1, chunit, uvel
+    real(kind=real64) :: box_proper_cgs, dx_proper_cgs
     real(kind=real64) :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
                          eqt1, eqt2, eqtdef, dheq, heq, dlogtem
 
@@ -254,7 +255,8 @@
     dom = urho*(aye**3)/mass_h
     tbase1 = utim
     xbase1 = uxyz/(aye*uaye)  ! uxyz is [x]*a      = [x]*[a]*a'        '
-    dx_cgs = dx*xbase1
+    box_proper_cgs = real(uxyz, real64)
+    dx_proper_cgs = real(dx, real64)*box_proper_cgs
     dbase1 = urho*(aye*uaye)**3  ! urho is [dens]/a^3 = [dens]/([a]*a')^3 '
     coolunit = (uaye**5*xbase1**2*mass_h**2)/(tbase1**3*dbase1)
     uvel = uxyz/utim
@@ -424,7 +426,7 @@
                                  r_ws(:, WS_NCRD1), r_ws(:, WS_NCRD2), &
                                  r_ws(:, WS_T1), r_ws(:, WS_T2), r_ws(:, WS_TDEF), &
                                  r_ws(:, WS_LOGTEM), indixe, &
-                                 dom, coolunit, tbase1, xbase1, dx_cgs, iradtrans, &
+                                 dom, coolunit, tbase1, box_proper_cgs, dx_proper_cgs, iradtrans, &
                                  kdissH2I, itmask)
 
 !           Compute dedot and HIdot, the rates of change of de and HI

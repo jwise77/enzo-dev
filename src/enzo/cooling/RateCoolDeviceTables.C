@@ -1531,6 +1531,7 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
   p.dens_units_cgs = static_cast<Real>(d_urho);
   p.time_units_s = static_cast<Real>(d_utim);
   p.dx_proper_cgs = static_cast<Real>(static_cast<double>(dx_code) * d_uxyz);
+  p.box_proper_cgs = static_cast<Real>(d_uxyz);
   const double d_vel_units =
       (ComovingCoordinates == 1 && d_aye > 0.0) ? (d_uxyz / (d_aye * d_utim)) : d_uvel;
   const double d_pe_conv = enzo::pe::VolumetricHeatingCodeToCgs(d_urho, d_vel_units, d_utim);
