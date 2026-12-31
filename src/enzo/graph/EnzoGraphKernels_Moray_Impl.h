@@ -473,7 +473,18 @@ ENZO_GRAPH_GLOBAL void enzo_moray_count_remote_peers(
   if (fid >= 0 && fid < total_grids) {
     const std::int32_t dst_p = d_grid_ctx[fid].proc;
     if (dst_p >= 0 && dst_p < num_procs) {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      const unsigned active = __activemask();
+      const unsigned peer_mask = __match_any_sync(active, dst_p);
+      const unsigned lane = static_cast<unsigned>(threadIdx.x) & 31u;
+      const unsigned leader = static_cast<unsigned>(__ffs(static_cast<int>(peer_mask)) - 1);
+      if (lane == leader) {
+        enzo::device::atomic_fetch_add_i32(&d_peer_cnts[dst_p],
+                                           static_cast<std::int32_t>(__popc(peer_mask)));
+      }
+#else
       enzo::device::atomic_fetch_add_i32(&d_peer_cnts[dst_p], 1);
+#endif
     }
   }
 }
@@ -493,7 +504,23 @@ ENZO_GRAPH_GLOBAL void enzo_moray_scatter_remote_peers(
   if (fid >= 0 && fid < total_grids) {
     const std::int32_t dst_p = d_grid_ctx[fid].proc;
     if (dst_p >= 0 && dst_p < num_procs && d_peer_views[dst_p].Photons != nullptr) {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      const unsigned active = __activemask();
+      const unsigned peer_mask = __match_any_sync(active, dst_p);
+      const unsigned lane = static_cast<unsigned>(threadIdx.x) & 31u;
+      const unsigned leader = static_cast<unsigned>(__ffs(static_cast<int>(peer_mask)) - 1);
+      const std::int32_t rank =
+          static_cast<std::int32_t>(__popc(peer_mask & ((1u << lane) - 1u)));
+      std::int32_t base = 0;
+      if (lane == leader) {
+        base = enzo::device::atomic_fetch_add_i32(&d_peer_cursors[dst_p],
+                                                  static_cast<std::int32_t>(__popc(peer_mask)));
+      }
+      base = __shfl_sync(peer_mask, base, static_cast<int>(leader));
+      const std::int32_t pos = base + rank;
+#else
       const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_peer_cursors[dst_p], 1);
+#endif
       enzo_rt::copy_photon_slot(d_peer_views[dst_p], static_cast<std::size_t>(pos), src_v,
                                 static_cast<std::size_t>(i));
     }
@@ -514,7 +541,20 @@ ENZO_GRAPH_GLOBAL void enzo_moray_unpack_ipc_rays(
   const std::int32_t raw_fid = src_v.GridFlatID[i];
   if (raw_fid >= 0) {
     if (raw_fid < total_grids) {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      const unsigned active = __activemask();
+      const unsigned lane = static_cast<unsigned>(threadIdx.x) & 31u;
+      const unsigned leader = static_cast<unsigned>(__ffs(static_cast<int>(active)) - 1);
+      const std::int32_t rank = static_cast<std::int32_t>(__popc(active & ((1u << lane) - 1u)));
+      std::int32_t base = 0;
+      if (lane == leader) {
+        base = enzo::device::atomic_fetch_add_i32(&d_out_cnts[0],
+                                                  static_cast<std::int32_t>(__popc(active)));
+      }
+      const std::int32_t pos = __shfl_sync(active, base, static_cast<int>(leader)) + rank;
+#else
       const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_out_cnts[0], 1);
+#endif
       enzo_rt::copy_photon_slot(cur_v, static_cast<std::size_t>(cur_off + pos), src_v,
                                 static_cast<std::size_t>(i));
       const std::int32_t rtype = src_v.Type[i];
@@ -537,7 +577,20 @@ ENZO_GRAPH_GLOBAL void enzo_moray_unpack_ipc_rays(
   } else {
     const std::int32_t dfid = -1 - raw_fid;
     if (dfid >= 0 && dfid < total_grids) {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+      const unsigned active = __activemask();
+      const unsigned lane = static_cast<unsigned>(threadIdx.x) & 31u;
+      const unsigned leader = static_cast<unsigned>(__ffs(static_cast<int>(active)) - 1);
+      const std::int32_t rank = static_cast<std::int32_t>(__popc(active & ((1u << lane) - 1u)));
+      std::int32_t base = 0;
+      if (lane == leader) {
+        base = enzo::device::atomic_fetch_add_i32(&d_out_cnts[1],
+                                                  static_cast<std::int32_t>(__popc(active)));
+      }
+      const std::int32_t pos = __shfl_sync(active, base, static_cast<int>(leader)) + rank;
+#else
       const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_out_cnts[1], 1);
+#endif
       const std::size_t dst_idx = static_cast<std::size_t>(pau_off + pos);
       enzo_rt::copy_photon_slot(pau_v, dst_idx, src_v, static_cast<std::size_t>(i));
       pau_v.GridFlatID[dst_idx] = dfid;

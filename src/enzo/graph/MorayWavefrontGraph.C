@@ -1407,6 +1407,82 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays(
 #endif
 }
 
+bool MorayWavefrontGraph::try_unpack_ipc_rays_multi(
+    [[maybe_unused]] const PhotonSoAConstView *src_views,
+    [[maybe_unused]] const std::int32_t *counts, [[maybe_unused]] int num_batches,
+    [[maybe_unused]] PhotonSoAView cur_v, [[maybe_unused]] std::int32_t cur_off,
+    [[maybe_unused]] PhotonSoAView pau_v, [[maybe_unused]] std::int32_t pau_off,
+    [[maybe_unused]] const void *d_grid_ctx, [[maybe_unused]] std::uint8_t *d_need_grid,
+    [[maybe_unused]] std::int32_t total_grids, [[maybe_unused]] std::int32_t hi_type,
+    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5]) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  for (int k = 0; k < 5; ++k) {
+    out_cnts[k] = 0;
+  }
+  if (num_batches <= 0 || src_views == nullptr || counts == nullptr) {
+    return true;
+  }
+  if (!graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  if (!k_unpack_ipc_rays_) {
+    return false;
+  }
+  if (!ipc_unpack_pack_.has_value()) {
+    auto &pk = ipc_unpack_pack_.emplace();
+    sl_ipc_cnts_ = pk.reserve<std::int32_t>(kMorayNumCounters);
+    pk.allocate();
+  }
+  auto &pk = *ipc_unpack_pack_;
+  std::int32_t *d_cnts = pk.device_ptr(sl_ipc_cnts_);
+  std::int32_t *h_cnts = pk.host_ptr(sl_ipc_cnts_);
+  const std::int32_t zeros[5] = {0, 0, 0, 0, 0};
+  if (!backend_->memcpy_h2d_async(d_cnts, zeros, sizeof(zeros))) {
+    return false;
+  }
+  bool launched_any = false;
+  for (int b = 0; b < num_batches; ++b) {
+    const std::int32_t cnt = counts[b];
+    if (cnt <= 0) {
+      continue;
+    }
+    const std::uint32_t gx = static_cast<std::uint32_t>((cnt + 255) / 256);
+    const KernelArg args[] = {
+        KernelArg::from(src_views[b]), KernelArg::from(cnt),         KernelArg::from(cur_v),
+        KernelArg::from(cur_off),      KernelArg::from(pau_v),       KernelArg::from(pau_off),
+        KernelArg::from(d_grid_ctx),   KernelArg::from(d_need_grid), KernelArg::from(total_grids),
+        KernelArg::from(hi_type),      KernelArg::from(heii_type),   KernelArg::from(d_cnts),
+    };
+    if (!backend_->launch_kernel(k_unpack_ipc_rays_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
+                                 12u)) {
+      return false;
+    }
+    launched_any = true;
+  }
+  if (!launched_any) {
+    return true;
+  }
+  if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, 5u * sizeof(std::int32_t))) {
+    return false;
+  }
+  if (!backend_->sync()) {
+    return false;
+  }
+  for (int k = 0; k < 5; ++k) {
+    out_cnts[k] = h_cnts[k];
+  }
+  return true;
+#endif
+}
+
 bool MorayWavefrontGraph::try_zero_rt_vec16(
     [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
     [[maybe_unused]] std::size_t h2d_bytes,

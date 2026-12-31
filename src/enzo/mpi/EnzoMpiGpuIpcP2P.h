@@ -222,13 +222,16 @@ class NodeGpuIpcP2P {
       (void)fn_mem_get_info_(&free_vram, &total_vram);
     }
     const std::size_t peer_cnt = static_cast<std::size_t>(N - 1);
-    std::size_t budget = (total_vram >= (std::size_t(40) << 30))
-                             ? ((channel_id_ == 0) ? (std::size_t(256) << 20)
-                                                   : (std::size_t(64) << 20))
-                             : ((total_vram >= (std::size_t(12) << 30))
-                                    ? ((channel_id_ == 0) ? (std::size_t(64) << 20)
-                                                          : (std::size_t(16) << 20))
-                                    : (std::size_t(8) << 20));
+    std::size_t budget = (total_vram >= (std::size_t(70) << 30))
+                             ? ((channel_id_ == 0) ? (std::size_t(512) << 20)
+                                                   : (std::size_t(128) << 20))
+                             : ((total_vram >= (std::size_t(40) << 30))
+                                    ? ((channel_id_ == 0) ? (std::size_t(256) << 20)
+                                                          : (std::size_t(64) << 20))
+                                    : ((total_vram >= (std::size_t(12) << 30))
+                                           ? ((channel_id_ == 0) ? (std::size_t(64) << 20)
+                                                                 : (std::size_t(16) << 20))
+                                           : (std::size_t(8) << 20)));
     if (channel_id_ == 0) {
       if (const char *env_mb = std::getenv("ENZO_GPU_IPC_SLOT_MB")) {
         const long long mb = std::atoll(env_mb);

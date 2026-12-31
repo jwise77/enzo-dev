@@ -3895,8 +3895,10 @@ struct MorayTransportPhaseAccess {
             d_paused_q.rebind_full_capacity();
           }
         }
-        std::int32_t cur_cursor = static_cast<std::int32_t>(dst_cur_off);
-        bool any_need = false;
+        std::vector<PhotonSoAConstView> batch_views;
+        std::vector<std::int32_t> batch_counts;
+        batch_views.reserve(static_cast<std::size_t>(NumberOfProcessors));
+        batch_counts.reserve(static_cast<std::size_t>(NumberOfProcessors));
         for (int p = 0; p < NumberOfProcessors; ++p) {
           if (p == MyProcessorNumber) {
             continue;
@@ -3905,15 +3907,18 @@ struct MorayTransportPhaseAccess {
           if (rc <= 0) {
             continue;
           }
-          const PhotonSoAConstView src_v = enzo_rt::make_const_view(
-              enzo_rt::DevicePhotonQueue::BindView(
-                  static_cast<char *>(d_recv_buf) + recv_offs[static_cast<std::size_t>(p)],
-                  recv_layouts[static_cast<std::size_t>(p)]));
+          batch_views.push_back(enzo_rt::make_const_view(enzo_rt::DevicePhotonQueue::BindView(
+              static_cast<char *>(d_recv_buf) + recv_offs[static_cast<std::size_t>(p)],
+              recv_layouts[static_cast<std::size_t>(p)])));
+          batch_counts.push_back(rc);
+        }
+        if (!batch_views.empty()) {
           std::int32_t out_cnts[5] = {0, 0, 0, 0, 0};
-          if (!mgraph.try_unpack_ipc_rays(src_v, rc, d_cur_q.d_view, cur_cursor, d_paused_q.d_view,
-                                          gpu_paused_cnt, d_grid_ctx, d_need_grid, total_grids, iHI,
-                                          iHeII, out_cnts)) {
-            ENZO_FAIL("Moray GPU IPC: try_unpack_ipc_rays failed (multi-rank).\n");
+          if (!mgraph.try_unpack_ipc_rays_multi(
+                  batch_views.data(), batch_counts.data(), static_cast<int>(batch_views.size()),
+                  d_cur_q.d_view, static_cast<std::int32_t>(dst_cur_off), d_paused_q.d_view,
+                  gpu_paused_cnt, d_grid_ctx, d_need_grid, total_grids, iHI, iHeII, out_cnts)) {
+            ENZO_FAIL("Moray GPU IPC: try_unpack_ipc_rays_multi failed.\n");
           }
           if (out_cnts[2] != 0) {
             hi_only_step = false;
@@ -3921,16 +3926,12 @@ struct MorayTransportPhaseAccess {
           if (out_cnts[3] != 0) {
             ionizing_only_step = false;
           }
-          cur_cursor += out_cnts[0];
-          out_cur_added += out_cnts[0];
+          out_cur_added = out_cnts[0];
           gpu_paused_cnt += out_cnts[1];
           if (out_cnts[4] != 0) {
-            any_need = true;
-          }
-        }
-        if (any_need) {
-          if (!service_needed_grids()) {
-            need_grid_err = true;
+            if (!service_needed_grids()) {
+              need_grid_err = true;
+            }
           }
         }
       }

@@ -228,6 +228,14 @@ class MorayWavefrontGraph {
                            const void *d_grid_ctx, std::uint8_t *d_need_grid,
                            std::int32_t total_grids, std::int32_t hi_type,
                            std::int32_t heii_type, std::int32_t out_cnts[5]);
+  // Batched multi-peer NVSwitch unpack: unpacks `num_batches` peer SoAs back-to-back on the
+  // active CUDA stream with a single zero and a single final D2H+sync (eliminating P-2 syncs).
+  bool try_unpack_ipc_rays_multi(const PhotonSoAConstView *src_views, const std::int32_t *counts,
+                                 int num_batches, PhotonSoAView cur_v, std::int32_t cur_off,
+                                 PhotonSoAView pau_v, std::int32_t pau_off,
+                                 const void *d_grid_ctx, std::uint8_t *d_need_grid,
+                                 std::int32_t total_grids, std::int32_t hi_type,
+                                 std::int32_t heii_type, std::int32_t out_cnts[5]);
   bool try_zero_rt_vec16(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                          const enzo::rt::detail::RTZeroGridJob *d_jobs, const std::int32_t *d_toffs,
                          std::int32_t n_jobs, std::int32_t total_tiles, bool do_sync = true);
