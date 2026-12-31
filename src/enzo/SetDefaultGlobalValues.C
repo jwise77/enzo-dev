@@ -562,6 +562,10 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   RadiationFieldType = 0;
   RadiationFieldRedshift = FLOAT_UNDEFINED;
   TabulatedLWBackground = 0;
+  RadiationData.LymanWernerTableFile = "LW_J21.in";
+  RadiationData.NumberOfLWRedshiftBins = 0;
+  RadiationData.LymanWerner_J21 = NULL;
+  RadiationData.LymanWerner_redshift = NULL;
   RadiationFieldLevelRecompute = 0;
   RadiationData.RadiationShield = 0;
   AdjustUVBackground = 1;
@@ -605,6 +609,18 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   RateData.NumberOfDustTemperatureBins = 250;
   RateData.DustTemperatureStart = 1.0;
   RateData.DustTemperatureEnd = 1500.0;
+  RateData.HM12PhotoratesFile = "hm12_photorates.dat";
+  RateData.HM12NumberOfRedshiftBins = 0;
+  RateData.HM12RedshiftLo = 0.0;
+  RateData.HM12RedshiftHi = 0.0;
+  RateData.HM12Redshifts = NULL;
+  RateData.HM12GH1 = NULL;
+  RateData.HM12GHe1 = NULL;
+  RateData.HM12GHe2 = NULL;
+  RateData.HM12GhH1 = NULL;
+  RateData.HM12GhHe1 = NULL;
+  RateData.HM12GhHe2 = NULL;
+  RateData.HM12Compton = NULL;
 
   CloudyCoolingData.CloudyCoolingGridRank = 0;
   CloudyCoolingData.CloudyCoolingGridFile = "";

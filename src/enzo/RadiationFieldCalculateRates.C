@@ -582,6 +582,14 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
     CoolData.piHeII = enzo::pow(10.0, RateData.HM12GhHe2[ilo] + frac * delta);
     CoolData.piHeII = CoolData.piHeII / CoolingUnits * Ramp;
 
+    if (TabulatedLWBackground) {
+      Real LW_J21 = Real(0);
+      if (RadiationFieldLymanWernerTable(Redshift, &LW_J21) == FAIL) {
+        ENZO_FAIL("Error in RadiationFieldLymanWernerTable.\n");
+      }
+      RateData.k31 = 1.42e9 * LW_J21 * 1.0e-21 * TimeUnits;
+    }
+
     /*
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       printf( "Altay: TimeUnits = %"ESYM"\n", TimeUnits);

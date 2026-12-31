@@ -8,12 +8,20 @@ from .enzo4_pasta_units import (
     PastaCosmoUnits,
     PastaPhysicalCutoutUnits,
 )
+from .pasta_photochem_tables import (
+    COSMO_8BAND_EDGES_EV,
+    PastaPhotoChemGroupTable,
+    ReferenceSEDConfig,
+)
 
 __all__ = [
     "AnalyticalSupercomovingUnits",
+    "COSMO_8BAND_EDGES_EV",
     "CosmologyParams",
     "EnzoCosmoUnits",
     "NuclearFrameShift",
     "PastaCosmoUnits",
+    "PastaPhotoChemGroupTable",
     "PastaPhysicalCutoutUnits",
+    "ReferenceSEDConfig",
 ]

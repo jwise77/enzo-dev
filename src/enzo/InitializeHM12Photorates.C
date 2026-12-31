@@ -24,15 +24,20 @@
 #include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
-/* Load Haardt & Madau (2012) UV background photoionization and photoheating rates
-   from hm12_photorates.dat via rank-0 broadcast, convert heating rates from eV/s to
-   log10(erg/s) and ionization rates to log10(s^-1), and populate RateData.HM12*. */
+/* Load UV background photoionization and photoheating rates from
+   HM12PhotoratesFile (default hm12_photorates.dat) via rank-0 broadcast,
+   convert heating rates from eV/s to log10(erg/s) and ionization rates to
+   log10(s^-1), and populate RateData.HM12*. */
 int InitializeHM12Photorates() {
   /* Open input file for data. */
+  const char *hm12_filename =
+      (RateData.HM12PhotoratesFile != NULL && RateData.HM12PhotoratesFile[0] != '\0')
+          ? RateData.HM12PhotoratesFile
+          : "hm12_photorates.dat";
 
   std::string table_text;
-  if (!enzo::read_text_file_rank0_bcast("hm12_photorates.dat", table_text)) {
-    ENZO_FAIL("Error opening hm12_photorates.dat\n");
+  if (!enzo::read_text_file_rank0_bcast(hm12_filename, table_text)) {
+    ENZO_VFAIL("Error opening photorates table {}\n", hm12_filename);
   }
 
   /* Count non-comment redshift rows and allocate RateData.HM12* lookup arrays. */
@@ -48,6 +53,14 @@ int InitializeHM12Photorates() {
       RateData.HM12NumberOfRedshiftBins++;
   }
 
+  delete[] RateData.HM12Redshifts;
+  delete[] RateData.HM12GH1;
+  delete[] RateData.HM12GHe1;
+  delete[] RateData.HM12GHe2;
+  delete[] RateData.HM12GhH1;
+  delete[] RateData.HM12GhHe1;
+  delete[] RateData.HM12GhHe2;
+  delete[] RateData.HM12Compton;
   RateData.HM12Redshifts = new Real[RateData.HM12NumberOfRedshiftBins];
   RateData.HM12GH1 = new Real[RateData.HM12NumberOfRedshiftBins];
   RateData.HM12GHe1 = new Real[RateData.HM12NumberOfRedshiftBins];
@@ -82,7 +95,7 @@ int InitializeHM12Photorates() {
 
   // Record exact parsed bin count and redshift range bounds.
   if (index <= 0) {
-    ENZO_FAIL("InitializeHM12Photorates: no valid redshift bins found in hm12_photorates.dat\n");
+    ENZO_VFAIL("InitializeHM12Photorates: no valid redshift bins found in {}\n", hm12_filename);
   }
   RateData.HM12NumberOfRedshiftBins = index;
   RateData.HM12RedshiftLo = RateData.HM12Redshifts[0];

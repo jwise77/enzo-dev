@@ -77,6 +77,10 @@ add_test(NAME test_time_dump_paths COMMAND test_time_dump_paths)
 add_executable(test_upstream_issue_fixes unit/test_upstream_issue_fixes.C)
 target_link_libraries(test_upstream_issue_fixes PRIVATE enzo_lib)
 add_test(NAME test_upstream_issue_fixes COMMAND test_upstream_issue_fixes)
+
+add_executable(test_uvb_table_override unit/test_uvb_table_override.C)
+target_link_libraries(test_uvb_table_override PRIVATE enzo_lib)
+add_test(NAME test_uvb_table_override COMMAND test_uvb_table_override)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     set(_mpi_extra_flags "")
     execute_process(
@@ -92,6 +96,15 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     if (_mpi_help MATCHES "--oversubscribe")
         list(APPEND _mpi_extra_flags --oversubscribe)
     endif()
+    add_test(
+        NAME test_uvb_table_override_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_uvb_table_override>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_uvb_table_override_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
     add_test(
         NAME test_table_bcast_and_param_roundtrip_mpi2
         COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2

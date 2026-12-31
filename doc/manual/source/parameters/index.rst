@@ -3629,7 +3629,11 @@ Background Radiation Parameters
     The redshift at which the UV 
     background is fully off. Default: 0.0.
 ``TabulatedLWBackground`` (external)
-    When on, the amplitude of the Lyman-Werner background is read from the file LW_J21.in as a function of redshift.  Each line should have the redshift and LW background in units of 1e-21 erg/cm^3/s/Hz/sr.  Default: 0
+    When on (for ``RadiationFieldType = 9`` or ``15``), the amplitude of the Lyman-Werner background is read from ``LymanWernerTableFile`` (default ``LW_J21.in``) as a function of redshift. Each non-comment line gives the redshift and LW specific intensity in units of 1e-21 erg/cm^2/s/Hz/sr. Default: 0
+``LymanWernerTableFile`` (external)
+    Path to the two-column ASCII redshift and :math:`J_{21}` Lyman-Werner background lookup table loaded on the root rank and broadcast across MPI ranks when ``TabulatedLWBackground = 1`` (for example, overdensity-conditioned ``LW_J21_void.in``, ``LW_J21_mean.in``, or ``LW_J21_overdense.in`` exported from large-volume radiation-hydrodynamics simulations). Default: ``LW_J21.in``.
+``HM12PhotoratesFile`` (external)
+    Path to the eight-column ASCII UV/X-ray background photoionization, photoheating, and Compton heating table (``z``, ``HI_i``, ``HI_h``, ``HeI_i``, ``HeI_h``, ``HeII_i``, ``HeII_h``, ``Compton`` in :math:`\mathrm{s}^{-1}` and :math:`\mathrm{eV\,s}^{-1}`) loaded when ``RadiationFieldType = 15``. Default: ``hm12_photorates.dat``.
 ``AdjustUVBackground`` (external)
     Add description. Default: 1.
 ``AdjustUVBackgroundHighRedshift`` (external)
