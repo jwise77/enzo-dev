@@ -231,7 +231,7 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
        cfg.mode == MorayKernelMode::kIonizingMraNoSeg ||
        cfg.mode == MorayKernelMode::kIonizingSra ||
        cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
-          ? (8 * num_sms)
+          ? (6 * num_sms)
           : (4 * num_sms);
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   const bool use_in_graph_merge =
@@ -1318,11 +1318,15 @@ bool MorayWavefrontGraph::try_scatter_remote_peers(
   std::int32_t *h_cursors = pk.host_ptr(sl_ipc_peer_cnts_);
   PhotonSoAView *d_views = pk.device_ptr(sl_ipc_peer_views_);
   PhotonSoAView *h_views = pk.host_ptr(sl_ipc_peer_views_);
-  std::memset(h_cursors, 0, static_cast<std::size_t>(num_procs) * sizeof(std::int32_t));
   std::memcpy(h_views, h_peer_views, static_cast<std::size_t>(num_procs) * sizeof(PhotonSoAView));
-  if (!backend_->memcpy_h2d_async(d_cursors, h_cursors,
-                                  static_cast<std::size_t>(num_procs) * sizeof(std::int32_t)) ||
-      !backend_->memcpy_h2d_async(d_views, h_views,
+  const std::size_t cbytes = static_cast<std::size_t>(num_procs) * sizeof(std::int32_t);
+  if (!backend_->memset_d8_async(d_cursors, 0u, cbytes)) {
+    std::memset(h_cursors, 0, cbytes);
+    if (!backend_->memcpy_h2d_async(d_cursors, h_cursors, cbytes)) {
+      return false;
+    }
+  }
+  if (!backend_->memcpy_h2d_async(d_views, h_views,
                                   static_cast<std::size_t>(num_procs) * sizeof(PhotonSoAView))) {
     return false;
   }
@@ -1379,9 +1383,11 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays(
   auto &pk = *ipc_unpack_pack_;
   std::int32_t *d_cnts = pk.device_ptr(sl_ipc_cnts_);
   std::int32_t *h_cnts = pk.host_ptr(sl_ipc_cnts_);
-  const std::int32_t zeros[5] = {0, 0, 0, 0, 0};
-  if (!backend_->memcpy_h2d_async(d_cnts, zeros, sizeof(zeros))) {
-    return false;
+  if (!backend_->memset_d8_async(d_cnts, 0u, 5u * sizeof(std::int32_t))) {
+    std::memset(h_cnts, 0, 5u * sizeof(std::int32_t));
+    if (!backend_->memcpy_h2d_async(d_cnts, h_cnts, 5u * sizeof(std::int32_t))) {
+      return false;
+    }
   }
   const std::uint32_t gx = static_cast<std::uint32_t>((count + 255) / 256);
   const KernelArg args[] = {
@@ -1414,7 +1420,8 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays_multi(
     [[maybe_unused]] PhotonSoAView pau_v, [[maybe_unused]] std::int32_t pau_off,
     [[maybe_unused]] const void *d_grid_ctx, [[maybe_unused]] std::uint8_t *d_need_grid,
     [[maybe_unused]] std::int32_t total_grids, [[maybe_unused]] std::int32_t hi_type,
-    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5]) {
+    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5],
+    [[maybe_unused]] bool do_sync) {
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
 #else
@@ -1444,16 +1451,20 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays_multi(
   auto &pk = *ipc_unpack_pack_;
   std::int32_t *d_cnts = pk.device_ptr(sl_ipc_cnts_);
   std::int32_t *h_cnts = pk.host_ptr(sl_ipc_cnts_);
-  const std::int32_t zeros[5] = {0, 0, 0, 0, 0};
-  if (!backend_->memcpy_h2d_async(d_cnts, zeros, sizeof(zeros))) {
-    return false;
+  if (!backend_->memset_d8_async(d_cnts, 0u, 5u * sizeof(std::int32_t))) {
+    std::memset(h_cnts, 0, 5u * sizeof(std::int32_t));
+    if (!backend_->memcpy_h2d_async(d_cnts, h_cnts, 5u * sizeof(std::int32_t))) {
+      return false;
+    }
   }
+  std::int32_t total_cnt = 0;
   bool launched_any = false;
   for (int b = 0; b < num_batches; ++b) {
     const std::int32_t cnt = counts[b];
     if (cnt <= 0) {
       continue;
     }
+    total_cnt += cnt;
     const std::uint32_t gx = static_cast<std::uint32_t>((cnt + 255) / 256);
     const KernelArg args[] = {
         KernelArg::from(src_views[b]), KernelArg::from(cnt),         KernelArg::from(cur_v),
@@ -1468,6 +1479,10 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays_multi(
     launched_any = true;
   }
   if (!launched_any) {
+    return true;
+  }
+  if (!do_sync) {
+    out_cnts[0] = total_cnt;
     return true;
   }
   if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, 5u * sizeof(std::int32_t))) {

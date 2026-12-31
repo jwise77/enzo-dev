@@ -35,6 +35,7 @@ inline constexpr std::uint32_t kMorayBailoutRemoteFlush = 1u << 6;  // early IPC
 
 // Mirrors enzo_rt::kCnt* indices (`[0]=next, [1]=remote, [2]=finished, [3]=paused, [4]=err, [5]=need_grid`).
 inline constexpr int kMorayNumCounters = 6;
+inline constexpr int kMorayMaxInlinePeers = 16;
 
 struct DeviceMorayState {
   // Ping-pong active queue parity: 0 => read q0, write q1; 1 => read q1, write q0.
@@ -73,6 +74,12 @@ struct DeviceMorayState {
 
   // Live atomic counters shared directly with the Moray wavefront kernel!
   std::int32_t counters[kMorayNumCounters] = {0, 0, 0, 0, 0, 0};
+
+  // Inline per-peer outgoing remote ray histogram (P <= kMorayMaxInlinePeers),
+  // accumulated in the cold remote-exit branch so multi-rank waves skip
+  // `try_count_remote_peers` kernel launches and extra stream syncs.
+  std::int32_t inline_peer_count = 0;
+  std::int32_t peer_send_cnt[kMorayMaxInlinePeers] = {};
 };
 
 // Runtime device pointers refreshed into persistent StagingPack before each
@@ -251,6 +258,10 @@ inline std::int32_t moray_super_control_tick_shared(
     }
     st.n_active = n_unique;
     st.started = 0;
+    if (st.remote_cap > 0 && st.counters[kMorayCntRemote] > 0) {
+      st.bailout_mask |= kMorayBailoutRemoteFlush;
+      return kMorayActionStop;
+    }
     if (n_unique <= 0) {
       st.bailout_mask |= kMorayBailoutDone;
       return kMorayActionStop;
@@ -314,7 +325,7 @@ inline std::int32_t moray_super_control_tick_shared(
   st.n_active = nxt;
 
   if (nxt <= 0) {
-    if (st.in_graph_merge_enabled != 0 && pau > 0 && st.ss_count > 0 &&
+    if (st.in_graph_merge_enabled != 0 && rem == 0 && pau > 0 && st.ss_count > 0 &&
         d_merge_counts != nullptr && pau <= st.merge_chunk_cap &&
         2 * static_cast<std::int64_t>(pau) <= static_cast<std::int64_t>(st.hash_cap) &&
         pau <= st.q_cap && pau <= st.unready_cap && st.hop_count < st.max_hops) {
@@ -347,6 +358,10 @@ inline std::int32_t moray_super_control_tick_shared(
       st.bailout_mask |= kMorayBailoutPausedFlush;
       return kMorayActionStop;
     }
+  }
+  if (st.remote_flush_threshold > 0 && rem >= st.remote_flush_threshold) {
+    st.bailout_mask |= kMorayBailoutRemoteFlush;
+    return kMorayActionStop;
   }
   if (st.hop_count >= st.max_hops) {
     st.bailout_mask |= kMorayBailoutMaxHops;

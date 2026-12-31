@@ -198,11 +198,13 @@ template <bool SingleRankAdaptive, bool TrackRaySegs, bool MultiRankAdaptive = f
       ri = base + static_cast<std::int32_t>(lane);
     }
     if (ri < n_active) {
+      std::int32_t *const d_psc = (!SingleRankAdaptive) ? &d_state->peer_send_cnt[0] : nullptr;
+      const std::int32_t ipc_n = (!SingleRankAdaptive) ? d_state->inline_peer_count : 0;
       enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs, MultiRankAdaptive>(
           d_prm, d_grid_ctx, ri, cur_cv, nxt_v, d_state->q_cap, d_views->v[2], d_state->remote_cap,
           d_views->v[3], d_state->finished_cap, pau_v, d_state->paused_cap,
           &d_state->counters[0], d_bind->d_grid_touched, d_bind->d_need_grid,
-          d_bind->d_grid_ray_segments);
+          d_bind->d_grid_ray_segments, d_psc, ipc_n);
     }
     if (direct) {
       break;
@@ -230,7 +232,7 @@ template <bool SingleRankAdaptive, bool TrackRaySegs, bool MultiRankAdaptive = f
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive with ray-segment stats.
 // 10 blocks/SM x 64 threads = 640 threads/SM (20 warps/SM, 2 warps/block) is the measured
 // Hopper L1/HBM sweet spot (beats 12, 16, and 24 warps/SM on random 3D AMR ray walks).
-ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
+ENZO_MORAY_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -240,7 +242,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
 }
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive without segment stats.
-ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
+ENZO_MORAY_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -252,7 +254,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — MultiRankAdaptive with ray-segment stats.
 // Used on ATPHR breakout-check steps so they keep deferred paused-ray regridding and avoid
 // falling back to the heavier General kernel.
-ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
+ENZO_MORAY_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -264,7 +266,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_hop(
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — MultiRankAdaptive without segment stats.
 // Defers paused-ray HEALPix regridding to `enzo_moray_regrid_paused_mra` and compiles out
 // non-adaptive finished-ray queues and ray-segment atomics to eliminate local-memory spills.
-ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
+ENZO_MORAY_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_noseg_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -275,7 +277,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_noseg_hop(
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — General (multi-rank / non-adaptive).
 // Match Hopper's 64-thread x 8-block/SM L1/HBM sweet spot used by SingleRankAdaptive.
-ENZO_MORAY_LAUNCH_BOUNDS(64, 8)
+ENZO_MORAY_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -620,8 +622,15 @@ ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused_ind(
   std::int32_t *const d_cnt = &d_state->counters[0];
   const std::int32_t stride =
       static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
-  for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < count; k += stride) {
-    enzo::rt::detail::regrid_paused_ray_item(d_prm, d_grid_ctx, paused_v, n_begin, k, d_cnt);
+  if (d_state->remote_cap > 0) {
+    for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < count; k += stride) {
+      enzo::rt::detail::regrid_paused_ray_item<true>(d_prm, d_grid_ctx, paused_v, n_begin, k, d_cnt,
+                                                     &d_views->v[2], d_state->remote_cap);
+    }
+  } else {
+    for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < count; k += stride) {
+      enzo::rt::detail::regrid_paused_ray_item(d_prm, d_grid_ctx, paused_v, n_begin, k, d_cnt);
+    }
   }
 }
 

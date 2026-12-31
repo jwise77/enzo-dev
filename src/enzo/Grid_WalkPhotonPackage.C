@@ -3736,10 +3736,35 @@ struct MorayTransportPhaseAccess {
         }
       }
     };
+    // Persistent wave-loop scratch buffers for multi-rank NVSwitch IPC exchanges
+    // (eliminates per-wave heap allocations across ~8,000+ waves/cycle on P >= 4).
+    const std::size_t np_sz = static_cast<std::size_t>(NumberOfProcessors);
+    std::vector<enzo_rt::DevicePhotonQueue::FieldLayout> ipc_send_layouts(np_sz);
+    std::vector<enzo_rt::DevicePhotonQueue::FieldLayout> ipc_recv_layouts(np_sz);
+    std::vector<std::size_t> ipc_send_offs(np_sz, 0u);
+    std::vector<std::size_t> ipc_recv_offs(np_sz, 0u);
+    std::vector<PhotonSoAView> ipc_h_peer_views(np_sz);
+    std::vector<enzo::mpi::GpuIpcPeerSpan> ipc_single_send_spans;
+    std::vector<enzo::mpi::GpuIpcPeerSpan> ipc_single_recv_spans;
+    std::vector<enzo::mpi::GpuIpcPeerSpan> ipc_bulk_send_spans;
+    std::vector<enzo::mpi::GpuIpcPeerSpan> ipc_bulk_recv_spans;
+    std::vector<PhotonSoAConstView> ipc_batch_views;
+    std::vector<std::int32_t> ipc_batch_counts;
+    std::vector<std::int32_t> ipc_peer_send_cnt(np_sz, 0);
+    std::vector<std::int32_t> ipc_peer_recv_cnt(np_sz, 0);
+    std::vector<std::int32_t> ipc_send_meta(np_sz * 6u, 0);
+    std::vector<std::int32_t> ipc_recv_meta(np_sz * 6u, 0);
+    ipc_single_send_spans.reserve(np_sz);
+    ipc_single_recv_spans.reserve(np_sz);
+    ipc_bulk_send_spans.reserve(np_sz);
+    ipc_bulk_recv_spans.reserve(np_sz);
+    ipc_batch_views.reserve(np_sz);
+    ipc_batch_counts.reserve(np_sz);
+
     auto run_gpu_ipc_ray_exchange_multi = [&](std::int32_t send_cnt,
                                               const std::vector<std::int32_t> &peer_send_cnt,
                                               const std::vector<std::int32_t> &peer_recv_cnt,
-                                              std::size_t dst_cur_off,
+                                              std::size_t dst_cur_off, bool allow_async_unpack,
                                               std::int32_t &out_cur_added, bool &need_grid_err) {
       out_cur_added = 0;
       need_grid_err = false;
@@ -3754,37 +3779,34 @@ struct MorayTransportPhaseAccess {
       }
       auto &mgraph = enzo::graph::global_moray_wavefront_graph();
       auto *gbe = enzo::graph::active_backend();
-      std::vector<enzo_rt::DevicePhotonQueue::FieldLayout> send_layouts(
-          static_cast<std::size_t>(NumberOfProcessors));
-      std::vector<enzo_rt::DevicePhotonQueue::FieldLayout> recv_layouts(
-          static_cast<std::size_t>(NumberOfProcessors));
-      std::vector<std::size_t> send_offs(static_cast<std::size_t>(NumberOfProcessors), 0u);
-      std::vector<std::size_t> recv_offs(static_cast<std::size_t>(NumberOfProcessors), 0u);
       std::size_t total_send_bytes = 0u;
       std::size_t total_recv_bytes = 0u;
       int non_empty_send_peers = 0;
       int only_send_peer = -1;
       for (int p = 0; p < NumberOfProcessors; ++p) {
+        const std::size_t pu = static_cast<std::size_t>(p);
+        ipc_send_layouts[pu].total_bytes = 0u;
+        ipc_recv_layouts[pu].total_bytes = 0u;
+        ipc_send_offs[pu] = 0u;
+        ipc_recv_offs[pu] = 0u;
         if (p == MyProcessorNumber) {
           continue;
         }
-        const std::int32_t sc = peer_send_cnt[static_cast<std::size_t>(p)];
+        const std::int32_t sc = peer_send_cnt[pu];
         if (sc > 0) {
-          send_layouts[static_cast<std::size_t>(p)] =
+          ipc_send_layouts[pu] =
               enzo_rt::DevicePhotonQueue::ComputeLayout(static_cast<std::size_t>(sc));
-          send_offs[static_cast<std::size_t>(p)] = total_send_bytes;
-          total_send_bytes +=
-              enzo::staging::align128(send_layouts[static_cast<std::size_t>(p)].total_bytes);
+          ipc_send_offs[pu] = total_send_bytes;
+          total_send_bytes += enzo::staging::align128(ipc_send_layouts[pu].total_bytes);
           ++non_empty_send_peers;
           only_send_peer = p;
         }
-        const std::int32_t rc = peer_recv_cnt[static_cast<std::size_t>(p)];
+        const std::int32_t rc = peer_recv_cnt[pu];
         if (rc > 0) {
-          recv_layouts[static_cast<std::size_t>(p)] =
+          ipc_recv_layouts[pu] =
               enzo_rt::DevicePhotonQueue::ComputeLayout(static_cast<std::size_t>(rc));
-          recv_offs[static_cast<std::size_t>(p)] = total_recv_bytes;
-          total_recv_bytes +=
-              enzo::staging::align128(recv_layouts[static_cast<std::size_t>(p)].total_bytes);
+          ipc_recv_offs[pu] = total_recv_bytes;
+          total_recv_bytes += enzo::staging::align128(ipc_recv_layouts[pu].total_bytes);
         }
       }
       void *d_send_buf =
@@ -3794,25 +3816,26 @@ struct MorayTransportPhaseAccess {
       if (send_cnt > 0 && non_empty_send_peers > 0) {
         if (non_empty_send_peers == 1 &&
             peer_send_cnt[static_cast<std::size_t>(only_send_peer)] == send_cnt) {
+          const std::size_t opu = static_cast<std::size_t>(only_send_peer);
           const PhotonSoAView dst_v = enzo_rt::DevicePhotonQueue::BindView(
-              static_cast<char *>(d_send_buf) + send_offs[static_cast<std::size_t>(only_send_peer)],
-              send_layouts[static_cast<std::size_t>(only_send_peer)]);
+              static_cast<char *>(d_send_buf) + ipc_send_offs[opu], ipc_send_layouts[opu]);
           if (!mgraph.try_copy_slots(dst_v, 0, enzo_rt::make_const_view(d_remote_q.d_view),
                                      send_cnt, /*do_sync=*/false)) {
             ENZO_FAIL("Moray GPU IPC: try_copy_slots failed for outgoing multi-rank rays.\n");
           }
         } else {
-          std::vector<PhotonSoAView> h_peer_views(static_cast<std::size_t>(NumberOfProcessors));
           for (int p = 0; p < NumberOfProcessors; ++p) {
-            if (p != MyProcessorNumber && peer_send_cnt[static_cast<std::size_t>(p)] > 0) {
-              h_peer_views[static_cast<std::size_t>(p)] = enzo_rt::DevicePhotonQueue::BindView(
-                  static_cast<char *>(d_send_buf) + send_offs[static_cast<std::size_t>(p)],
-                  send_layouts[static_cast<std::size_t>(p)]);
+            const std::size_t pu = static_cast<std::size_t>(p);
+            if (p != MyProcessorNumber && peer_send_cnt[pu] > 0) {
+              ipc_h_peer_views[pu] = enzo_rt::DevicePhotonQueue::BindView(
+                  static_cast<char *>(d_send_buf) + ipc_send_offs[pu], ipc_send_layouts[pu]);
+            } else {
+              ipc_h_peer_views[pu] = PhotonSoAView{};
             }
           }
           if (!mgraph.try_scatter_remote_peers(enzo_rt::make_const_view(d_remote_q.d_view),
                                                send_cnt, d_grid_ctx, total_grids,
-                                               NumberOfProcessors, h_peer_views.data(),
+                                               NumberOfProcessors, ipc_h_peer_views.data(),
                                                /*do_sync=*/false)) {
             ENZO_FAIL("Moray GPU IPC: try_scatter_remote_peers failed.\n");
           }
@@ -3822,45 +3845,47 @@ struct MorayTransportPhaseAccess {
       static const bool rt_ipc_direct_slot =
           enzo::mpi::env_flag_enabled("ENZO_RT_IPC_DIRECT_SLOT", true);
       const bool allow_direct = rt_ipc_direct_slot && !gipc_rt.mpi_cuda_active();
-      std::vector<enzo::mpi::GpuIpcPeerSpan> single_send_spans;
-      std::vector<enzo::mpi::GpuIpcPeerSpan> single_recv_spans;
-      std::vector<enzo::mpi::GpuIpcPeerSpan> bulk_send_spans;
-      std::vector<enzo::mpi::GpuIpcPeerSpan> bulk_recv_spans;
+      ipc_single_send_spans.clear();
+      ipc_single_recv_spans.clear();
+      ipc_bulk_send_spans.clear();
+      ipc_bulk_recv_spans.clear();
       for (int p = 0; p < NumberOfProcessors; ++p) {
         if (p == MyProcessorNumber) {
           continue;
         }
-        const std::size_t sb = send_layouts[static_cast<std::size_t>(p)].total_bytes;
+        const std::size_t pu = static_cast<std::size_t>(p);
+        const std::size_t sb = ipc_send_layouts[pu].total_bytes;
         if (sb > 0u) {
-          const enzo::mpi::GpuIpcPeerSpan sp{p, send_offs[static_cast<std::size_t>(p)], sb};
+          const enzo::mpi::GpuIpcPeerSpan sp{p, ipc_send_offs[pu], sb};
           if (allow_direct && gipc_rt.can_send_single_shot(p, sb)) {
-            single_send_spans.push_back(sp);
+            ipc_single_send_spans.push_back(sp);
           } else {
-            bulk_send_spans.push_back(sp);
+            ipc_bulk_send_spans.push_back(sp);
           }
         }
-        const std::size_t rb = recv_layouts[static_cast<std::size_t>(p)].total_bytes;
+        const std::size_t rb = ipc_recv_layouts[pu].total_bytes;
         if (rb > 0u) {
-          const enzo::mpi::GpuIpcPeerSpan sp{p, recv_offs[static_cast<std::size_t>(p)], rb};
+          const enzo::mpi::GpuIpcPeerSpan sp{p, ipc_recv_offs[pu], rb};
           if (allow_direct && gipc_rt.can_send_single_shot(p, rb)) {
-            single_recv_spans.push_back(sp);
+            ipc_single_recv_spans.push_back(sp);
           } else {
-            bulk_recv_spans.push_back(sp);
+            ipc_bulk_recv_spans.push_back(sp);
           }
         }
       }
-      if (!single_send_spans.empty()) {
-        gipc_rt.send_device_spans_single(single_send_spans, d_send_buf, 1u, /*defer_flush=*/false);
+      if (!ipc_single_send_spans.empty()) {
+        gipc_rt.send_device_spans_single(ipc_single_send_spans, d_send_buf, 1u,
+                                         /*defer_flush=*/false);
       }
-      if (!single_recv_spans.empty()) {
-        gipc_rt.wait_and_copy_device_recvs_single(single_recv_spans, d_recv_buf, 1u);
+      if (!ipc_single_recv_spans.empty()) {
+        gipc_rt.wait_and_copy_device_recvs_single(ipc_single_recv_spans, d_recv_buf, 1u);
       }
-      if (!bulk_send_spans.empty() || !bulk_recv_spans.empty()) {
+      if (!ipc_bulk_send_spans.empty() || !ipc_bulk_recv_spans.empty()) {
         if (gbe != nullptr) {
           (void)gbe->sync();
         }
-        gipc_rt.exchange_device_spans_bulk(bulk_send_spans, d_send_buf, bulk_recv_spans, d_recv_buf,
-                                           1u);
+        gipc_rt.exchange_device_spans_bulk(ipc_bulk_send_spans, d_send_buf, ipc_bulk_recv_spans,
+                                           d_recv_buf, 1u);
       }
       if (total_recv_cnt > 0) {
         const std::size_t need_cur =
@@ -3895,43 +3920,48 @@ struct MorayTransportPhaseAccess {
             d_paused_q.rebind_full_capacity();
           }
         }
-        std::vector<PhotonSoAConstView> batch_views;
-        std::vector<std::int32_t> batch_counts;
-        batch_views.reserve(static_cast<std::size_t>(NumberOfProcessors));
-        batch_counts.reserve(static_cast<std::size_t>(NumberOfProcessors));
+        ipc_batch_views.clear();
+        ipc_batch_counts.clear();
         for (int p = 0; p < NumberOfProcessors; ++p) {
           if (p == MyProcessorNumber) {
             continue;
           }
-          const std::int32_t rc = peer_recv_cnt[static_cast<std::size_t>(p)];
+          const std::size_t pu = static_cast<std::size_t>(p);
+          const std::int32_t rc = peer_recv_cnt[pu];
           if (rc <= 0) {
             continue;
           }
-          batch_views.push_back(enzo_rt::make_const_view(enzo_rt::DevicePhotonQueue::BindView(
-              static_cast<char *>(d_recv_buf) + recv_offs[static_cast<std::size_t>(p)],
-              recv_layouts[static_cast<std::size_t>(p)])));
-          batch_counts.push_back(rc);
+          ipc_batch_views.push_back(enzo_rt::make_const_view(enzo_rt::DevicePhotonQueue::BindView(
+              static_cast<char *>(d_recv_buf) + ipc_recv_offs[pu], ipc_recv_layouts[pu])));
+          ipc_batch_counts.push_back(rc);
         }
-        if (!batch_views.empty()) {
+        if (!ipc_batch_views.empty()) {
           std::int32_t out_cnts[5] = {0, 0, 0, 0, 0};
+          const bool do_sync = !allow_async_unpack;
           if (!mgraph.try_unpack_ipc_rays_multi(
-                  batch_views.data(), batch_counts.data(), static_cast<int>(batch_views.size()),
-                  d_cur_q.d_view, static_cast<std::int32_t>(dst_cur_off), d_paused_q.d_view,
-                  gpu_paused_cnt, d_grid_ctx, d_need_grid, total_grids, iHI, iHeII, out_cnts)) {
+                  ipc_batch_views.data(), ipc_batch_counts.data(),
+                  static_cast<int>(ipc_batch_views.size()), d_cur_q.d_view,
+                  static_cast<std::int32_t>(dst_cur_off), d_paused_q.d_view, gpu_paused_cnt,
+                  d_grid_ctx, do_sync ? d_need_grid : nullptr, total_grids, iHI, iHeII, out_cnts,
+                  do_sync)) {
             ENZO_FAIL("Moray GPU IPC: try_unpack_ipc_rays_multi failed.\n");
           }
-          if (out_cnts[2] != 0) {
-            hi_only_step = false;
-          }
-          if (out_cnts[3] != 0) {
-            ionizing_only_step = false;
-          }
-          out_cur_added = out_cnts[0];
-          gpu_paused_cnt += out_cnts[1];
-          if (out_cnts[4] != 0) {
-            if (!service_needed_grids()) {
-              need_grid_err = true;
+          if (do_sync) {
+            if (out_cnts[2] != 0) {
+              hi_only_step = false;
             }
+            if (out_cnts[3] != 0) {
+              ionizing_only_step = false;
+            }
+            out_cur_added = out_cnts[0];
+            gpu_paused_cnt += out_cnts[1];
+            if (out_cnts[4] != 0) {
+              if (!service_needed_grids()) {
+                need_grid_err = true;
+              }
+            }
+          } else {
+            out_cur_added = out_cnts[0];
           }
         }
       }
@@ -3943,12 +3973,18 @@ struct MorayTransportPhaseAccess {
     // Outer MPI-hop loop: append incoming rays to VRAM queue or sort host queue.
 #if defined(USE_MPI) && defined(ENZO_GPU_GRAPHS)
     bool ipc_peers_were_active = true;
+    std::int32_t ipc_last_peer_paused_cnt = 1;
 #endif
     for (;;) {
       std::int32_t ipc_rem_cnt = 0;
 #if defined(USE_MPI) && defined(ENZO_GPU_GRAPHS)
       std::size_t wave_rem_active = 0;
       bool ipc_err_exchanged = false;
+      bool wave_sent_paused_remote = false;
+      bool inline_peer_cnts_valid =
+          (use_gpu_ipc_rt && NumberOfProcessors > 2 &&
+           NumberOfProcessors <= enzo::graph::kMorayMaxInlinePeers);
+      std::int32_t accum_peer_send_cnt[enzo::graph::kMorayMaxInlinePeers] = {};
 #endif
       std::size_t n_active = 0;
       if (d_cur_has_vram_rays) {
@@ -4221,7 +4257,7 @@ struct MorayTransportPhaseAccess {
               return static_cast<std::int32_t>(v);
             }
           }
-          return 3;
+          return 1;
         }();
         static const std::int32_t ipc_multi_flush_rays = []() noexcept -> std::int32_t {
           const char *env = std::getenv("ENZO_RT_MULTI_FLUSH_RAYS");
@@ -4231,7 +4267,7 @@ struct MorayTransportPhaseAccess {
               return static_cast<std::int32_t>(v);
             }
           }
-          return 512;
+          return 128;
         }();
         std::int32_t ipc_rem_flush_thresh =
             (use_gpu_ipc_rt && NumberOfProcessors == 2)
@@ -4375,14 +4411,30 @@ struct MorayTransportPhaseAccess {
                 mst.counters[enzo_rt::kCntRemote] = accum_rem_cnt;
                 mst.counters[enzo_rt::kCntFinished] = accum_fin_cnt;
                 mst.counters[enzo_rt::kCntPaused] = gpu_paused_cnt;
+#if defined(USE_MPI)
+                if (use_gpu_ipc_rt && NumberOfProcessors > 2 && inline_peer_cnts_valid) {
+                  mst.inline_peer_count = NumberOfProcessors;
+                  for (int p = 0; p < NumberOfProcessors; ++p) {
+                    mst.peer_send_cnt[p] = accum_peer_send_cnt[p];
+                  }
+                }
+#endif
 
-                // Single-rank CUDA conditional graph: fold the entire SuperSource
-                // regrid/hist/frontier/hash/compact loop inside the WHILE graph so all
-                // frontier merges execute with zero host sync round-trips!
+                // Single-rank and solo-universe multi-rank CUDA conditional graph: fold the
+                // entire SuperSource regrid/hist/frontier/hash/compact loop inside the WHILE
+                // graph whenever no peer rank holds active or paused rays!
 #if !defined(BITWISE_IDENTICALITY)
-                if (NumberOfProcessors == 1 && RadiativeTransferSourceClustering && sra &&
-                    ss_count > 0 && d_ss_hist != nullptr && prm.ss_table.ParentID != nullptr &&
-                    prm.ss_table.Valid != nullptr && gbe->supports_conditional_nodes()) {
+                const bool ipc_solo_universe =
+#if defined(USE_MPI)
+                    (use_gpu_ipc_rt && NumberOfProcessors > 1 && mra && accum_rem_cnt == 0 &&
+                     !ipc_peers_were_active && ipc_last_peer_paused_cnt == 0);
+#else
+                    false;
+#endif
+                if (((NumberOfProcessors == 1 && sra) || ipc_solo_universe) &&
+                    RadiativeTransferSourceClustering && ss_count > 0 && d_ss_hist != nullptr &&
+                    prm.ss_table.ParentID != nullptr && prm.ss_table.Valid != nullptr &&
+                    gbe->supports_conditional_nodes()) {
                   enzo::rt::InGraphMergeWorkspaceView ig_ws{};
                   if (enzo::rt::PrepareInGraphSuperSourceMergeWorkspace(accum_pau_cap, ss_count,
                                                                         ig_ws)) {
@@ -4426,6 +4478,19 @@ struct MorayTransportPhaseAccess {
                   accum_fin_cnt = mst.counters[enzo_rt::kCntFinished];
                   gpu_paused_cnt = mst.counters[enzo_rt::kCntPaused];
                   gpu_paused_regridded = mst.paused_regridded;
+#if defined(USE_MPI)
+                  if (mst.inline_peer_count > 0) {
+                    for (int p = 0; p < mst.inline_peer_count; ++p) {
+                      accum_peer_send_cnt[p] = mst.peer_send_cnt[p];
+                    }
+                  }
+                  if (gres.merges_executed > 0 && accum_rem_cnt > 0) {
+                    // `enzo_moray_regrid_paused_ind` may have routed paused rays into
+                    // `d_remote_q`; fall back to exact peer count & sync unpack for this wave.
+                    inline_peer_cnts_valid = false;
+                    wave_sent_paused_remote = true;
+                  }
+#endif
                   if (gres.merges_executed > 0) {
                     last_eager_paused = gpu_paused_cnt;
                   }
@@ -4707,6 +4772,12 @@ struct MorayTransportPhaseAccess {
                       d_remote_q.d_view, accum_rem_cap, accum_rem_cnt, new_rem_cnt, regrid_err)) {
                 ENZO_FAIL("Moray GPU IPC: try_regrid_paused_mra failed.\n");
               }
+              if (new_rem_cnt > accum_rem_cnt) {
+#if defined(USE_MPI)
+                inline_peer_cnts_valid = false;
+                wave_sent_paused_remote = true;
+#endif
+              }
               accum_rem_cnt = new_rem_cnt;
               gpu_paused_regridded = gpu_paused_cnt;
               if (regrid_err != 0) {
@@ -4754,7 +4825,9 @@ struct MorayTransportPhaseAccess {
           const std::int32_t peer_rem_cnt = recv_meta[0];
           ipc_peer_paused_known = true;
           ipc_peer_paused_cnt = recv_meta[2];
+          ipc_last_peer_paused_cnt = recv_meta[2];
           ipc_ranks_with_paused = (gpu_paused_cnt > 0 ? 1 : 0) + (recv_meta[2] > 0 ? 1 : 0);
+          ipc_peers_were_active = (peer_rem_cnt > 0 || ipc_rem_cnt > 0);
           if (recv_meta[1] != 0 && any_err == 0) {
             any_err = recv_meta[1];
           }
@@ -4776,56 +4849,70 @@ struct MorayTransportPhaseAccess {
             continue;
           }
         } else {
-          std::vector<std::int32_t> peer_send_cnt(static_cast<std::size_t>(NumberOfProcessors), 0);
+          std::fill(ipc_peer_send_cnt.begin(), ipc_peer_send_cnt.end(), 0);
           if (ipc_rem_cnt > 0 && any_err == 0) {
-            if (!enzo::graph::global_moray_wavefront_graph().try_count_remote_peers(
-                    enzo_rt::make_const_view(d_remote_q.d_view), ipc_rem_cnt, d_grid_ctx,
-                    total_grids, NumberOfProcessors, peer_send_cnt.data())) {
-              ENZO_FAIL("Moray GPU IPC: try_count_remote_peers failed.\n");
+            if (inline_peer_cnts_valid) {
+              for (int p = 0; p < NumberOfProcessors; ++p) {
+                ipc_peer_send_cnt[static_cast<std::size_t>(p)] = accum_peer_send_cnt[p];
+              }
+              ipc_peer_send_cnt[static_cast<std::size_t>(MyProcessorNumber)] = 0;
+            } else {
+              if (!enzo::graph::global_moray_wavefront_graph().try_count_remote_peers(
+                      enzo_rt::make_const_view(d_remote_q.d_view), ipc_rem_cnt, d_grid_ctx,
+                      total_grids, NumberOfProcessors, ipc_peer_send_cnt.data())) {
+                ENZO_FAIL("Moray GPU IPC: try_count_remote_peers failed.\n");
+              }
+              ipc_peer_send_cnt[static_cast<std::size_t>(MyProcessorNumber)] = 0;
             }
-            peer_send_cnt[static_cast<std::size_t>(MyProcessorNumber)] = 0;
           }
           std::int32_t my_out_total = 0;
           for (int p = 0; p < NumberOfProcessors; ++p) {
-            my_out_total += peer_send_cnt[static_cast<std::size_t>(p)];
+            my_out_total += ipc_peer_send_cnt[static_cast<std::size_t>(p)];
           }
-          std::vector<std::int32_t> send_meta(static_cast<std::size_t>(NumberOfProcessors) * 5u, 0);
-          std::vector<std::int32_t> recv_meta(static_cast<std::size_t>(NumberOfProcessors) * 5u, 0);
           const std::int32_t my_rem_act = static_cast<std::int32_t>(wave_rem_active);
+          const std::int32_t my_flags =
+              (wave_sent_paused_remote ? 1 : 0) | (!ionizing_only_step ? 2 : 0);
           for (int p = 0; p < NumberOfProcessors; ++p) {
-            const std::size_t base = static_cast<std::size_t>(p) * 5u;
-            send_meta[base + 0u] = peer_send_cnt[static_cast<std::size_t>(p)];
-            send_meta[base + 1u] = any_err;
-            send_meta[base + 2u] = gpu_paused_cnt;
-            send_meta[base + 3u] = my_out_total;
-            send_meta[base + 4u] = my_rem_act;
+            const std::size_t base = static_cast<std::size_t>(p) * 6u;
+            ipc_send_meta[base + 0u] = ipc_peer_send_cnt[static_cast<std::size_t>(p)];
+            ipc_send_meta[base + 1u] = any_err;
+            ipc_send_meta[base + 2u] = gpu_paused_cnt;
+            ipc_send_meta[base + 3u] = my_out_total;
+            ipc_send_meta[base + 4u] = my_rem_act;
+            ipc_send_meta[base + 5u] = my_flags;
           }
-          MPI_Alltoall(send_meta.data(), 5, MPI_INT32_T, recv_meta.data(), 5, MPI_INT32_T,
+          MPI_Alltoall(ipc_send_meta.data(), 6, MPI_INT32_T, ipc_recv_meta.data(), 6, MPI_INT32_T,
                        MPI_COMM_WORLD);
-          std::vector<std::int32_t> peer_recv_cnt(static_cast<std::size_t>(NumberOfProcessors), 0);
+          std::fill(ipc_peer_recv_cnt.begin(), ipc_peer_recv_cnt.end(), 0);
           std::int64_t global_sent = my_out_total;
           std::int64_t global_active = static_cast<std::int64_t>(wave_rem_active);
           std::int64_t peer_sent_or_active = 0;
           std::int64_t peer_paused_sum = 0;
           int paused_rank_cnt = (gpu_paused_cnt > 0) ? 1 : 0;
+          bool any_recv_paused_or_nonion = false;
           for (int p = 0; p < NumberOfProcessors; ++p) {
             if (p == MyProcessorNumber) {
               continue;
             }
-            const std::size_t base = static_cast<std::size_t>(p) * 5u;
-            peer_recv_cnt[static_cast<std::size_t>(p)] = recv_meta[base + 0u];
-            if (recv_meta[base + 1u] != 0 && any_err == 0) {
-              any_err = recv_meta[base + 1u];
+            const std::size_t pu = static_cast<std::size_t>(p);
+            const std::size_t base = pu * 6u;
+            const std::int32_t rc = ipc_recv_meta[base + 0u];
+            ipc_peer_recv_cnt[pu] = rc;
+            if (rc > 0 && ipc_recv_meta[base + 5u] != 0) {
+              any_recv_paused_or_nonion = true;
             }
-            if (recv_meta[base + 2u] > 0) {
+            if (ipc_recv_meta[base + 1u] != 0 && any_err == 0) {
+              any_err = ipc_recv_meta[base + 1u];
+            }
+            if (ipc_recv_meta[base + 2u] > 0) {
               ++paused_rank_cnt;
             }
-            peer_paused_sum += static_cast<std::int64_t>(recv_meta[base + 2u]);
-            global_sent += static_cast<std::int64_t>(recv_meta[base + 3u]);
-            global_active += static_cast<std::int64_t>(recv_meta[base + 4u]);
-            peer_sent_or_active += static_cast<std::int64_t>(recv_meta[base + 3u]) +
-                                   static_cast<std::int64_t>(recv_meta[base + 4u]) +
-                                   static_cast<std::int64_t>(peer_send_cnt[static_cast<std::size_t>(p)]);
+            peer_paused_sum += static_cast<std::int64_t>(ipc_recv_meta[base + 2u]);
+            global_sent += static_cast<std::int64_t>(ipc_recv_meta[base + 3u]);
+            global_active += static_cast<std::int64_t>(ipc_recv_meta[base + 4u]);
+            peer_sent_or_active += static_cast<std::int64_t>(ipc_recv_meta[base + 3u]) +
+                                   static_cast<std::int64_t>(ipc_recv_meta[base + 4u]) +
+                                   static_cast<std::int64_t>(ipc_peer_send_cnt[pu]);
           }
           ipc_peers_were_active = (peer_sent_or_active > 0);
           ipc_peer_paused_known = true;
@@ -4834,14 +4921,17 @@ struct MorayTransportPhaseAccess {
               (peer_paused_sum > static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::max()))
                   ? std::numeric_limits<std::int32_t>::max()
                   : static_cast<std::int32_t>(peer_paused_sum);
+          ipc_last_peer_paused_cnt = ipc_peer_paused_cnt;
           if (any_err != 0) {
             break;
           }
           if (global_sent > 0 || global_active > 0) {
             std::int32_t added_cur = 0;
             bool ng_err = false;
-            run_gpu_ipc_ray_exchange_multi(ipc_rem_cnt, peer_send_cnt, peer_recv_cnt,
-                                           wave_rem_active, added_cur, ng_err);
+            const bool allow_async_unpack =
+                (!any_recv_paused_or_nonion && !hi_only_step && ionizing_only_step);
+            run_gpu_ipc_ray_exchange_multi(ipc_rem_cnt, ipc_peer_send_cnt, ipc_peer_recv_cnt,
+                                           wave_rem_active, allow_async_unpack, added_cur, ng_err);
             const std::size_t next_vram_cnt =
                 wave_rem_active + static_cast<std::size_t>(added_cur);
             if (next_vram_cnt > 0u) {
@@ -5019,6 +5109,7 @@ struct MorayTransportPhaseAccess {
 #if defined(ENZO_GPU_GRAPHS)
         if (ipc_peer_paused_known) {
           ipc_peers_were_active = (ipc_ranks_with_paused > 1 || gpu_paused_cnt == 0);
+          ipc_last_peer_paused_cnt = (ipc_ranks_with_paused > 1 || gpu_paused_cnt == 0) ? 1 : 0;
         }
 #endif
         if (use_async_rt_gpu) {
