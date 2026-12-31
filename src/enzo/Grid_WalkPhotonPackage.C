@@ -3943,6 +3943,7 @@ struct MorayTransportPhaseAccess {
     for (;;) {
       std::int32_t ipc_rem_cnt = 0;
 #if defined(USE_MPI) && defined(ENZO_GPU_GRAPHS)
+      std::size_t wave_rem_active = 0;
       bool ipc_err_exchanged = false;
 #endif
       std::size_t n_active = 0;
@@ -4208,8 +4209,30 @@ struct MorayTransportPhaseAccess {
         }
         bool ctrl_pack_counters_stale = false;
 #if defined(USE_MPI) && defined(ENZO_GPU_GRAPHS)
+        static const std::int32_t ipc_multi_wave_hops = []() noexcept -> std::int32_t {
+          const char *env = std::getenv("ENZO_RT_MULTI_WAVE_HOPS");
+          if (env != nullptr && env[0] != '\0') {
+            const long v = std::strtol(env, nullptr, 10);
+            if (v >= 0 && v <= 256) {
+              return static_cast<std::int32_t>(v);
+            }
+          }
+          return 3;
+        }();
+        static const std::int32_t ipc_multi_flush_rays = []() noexcept -> std::int32_t {
+          const char *env = std::getenv("ENZO_RT_MULTI_FLUSH_RAYS");
+          if (env != nullptr && env[0] != '\0') {
+            const long v = std::strtol(env, nullptr, 10);
+            if (v >= 0 && v <= 10000000) {
+              return static_cast<std::int32_t>(v);
+            }
+          }
+          return 512;
+        }();
         std::int32_t ipc_rem_flush_thresh =
-            (use_gpu_ipc_rt && NumberOfProcessors == 2) ? ipc_early_flush_base : 0;
+            (use_gpu_ipc_rt && NumberOfProcessors == 2)
+                ? ipc_early_flush_base
+                : ((use_gpu_ipc_rt && NumberOfProcessors > 2) ? ipc_multi_flush_rays : 0);
 #endif
         while (n_active > 0) {
           if (!host_backed && n_active <= kMaxRaysPerLaunch) {
@@ -4329,7 +4352,10 @@ struct MorayTransportPhaseAccess {
                 mst.parity = 0;
                 mst.n_active = static_cast<std::int32_t>(n_active);
                 mst.hop_count = 0;
-                mst.max_hops = 256;
+                mst.max_hops =
+                    (use_gpu_ipc_rt && NumberOfProcessors > 2 && ipc_multi_wave_hops > 0)
+                        ? ipc_multi_wave_hops
+                        : 256;
                 mst.q_cap = static_cast<std::int32_t>(std::min(d_cur_q.capacity, d_nxt_q.capacity));
                 mst.remote_cap = accum_rem_cap;
                 mst.finished_cap = accum_fin_cap;
@@ -4472,6 +4498,16 @@ struct MorayTransportPhaseAccess {
                               ipc_backoff_cap,
                               std::max<std::int32_t>(ipc_early_flush_base * 4, accum_rem_cnt / 4));
                     }
+                  } else if (use_gpu_ipc_rt && NumberOfProcessors > 2 && any_err == 0 &&
+                             n_active > 0 &&
+                             ((gres.bailout_mask & enzo::graph::kMorayBailoutRemoteFlush) != 0u ||
+                              (ipc_multi_wave_hops > 0 &&
+                               (gres.bailout_mask & enzo::graph::kMorayBailoutMaxHops) != 0u))) {
+                    // Bounded-wavefront multi-rank overlap: break out of local loop with live
+                    // rays intact in d_cur_q so all P GPUs exchange cross-rank rays over NVSwitch
+                    // and trace simultaneously instead of serializing behind the source owner.
+                    wave_rem_active = n_active;
+                    break;
                   }
 #endif
                 }
@@ -4641,7 +4677,8 @@ struct MorayTransportPhaseAccess {
         if (any_err == 0) {
           if (use_gpu_ipc_rt) {
 #if defined(ENZO_GPU_GRAPHS)
-            if (RadiativeTransferSourceClustering && gpu_paused_cnt > gpu_paused_regridded) {
+            if (wave_rem_active == 0 && RadiativeTransferSourceClustering &&
+                gpu_paused_cnt > gpu_paused_regridded) {
               const std::size_t unreg =
                   static_cast<std::size_t>(gpu_paused_cnt - gpu_paused_regridded);
               const std::size_t need_rem = static_cast<std::size_t>(accum_rem_cnt) + unreg;
@@ -4748,26 +4785,29 @@ struct MorayTransportPhaseAccess {
           for (int p = 0; p < NumberOfProcessors; ++p) {
             my_out_total += peer_send_cnt[static_cast<std::size_t>(p)];
           }
-          std::vector<std::int32_t> send_meta(static_cast<std::size_t>(NumberOfProcessors) * 4u, 0);
-          std::vector<std::int32_t> recv_meta(static_cast<std::size_t>(NumberOfProcessors) * 4u, 0);
+          std::vector<std::int32_t> send_meta(static_cast<std::size_t>(NumberOfProcessors) * 5u, 0);
+          std::vector<std::int32_t> recv_meta(static_cast<std::size_t>(NumberOfProcessors) * 5u, 0);
+          const std::int32_t my_rem_act = static_cast<std::int32_t>(wave_rem_active);
           for (int p = 0; p < NumberOfProcessors; ++p) {
-            const std::size_t base = static_cast<std::size_t>(p) * 4u;
+            const std::size_t base = static_cast<std::size_t>(p) * 5u;
             send_meta[base + 0u] = peer_send_cnt[static_cast<std::size_t>(p)];
             send_meta[base + 1u] = any_err;
             send_meta[base + 2u] = gpu_paused_cnt;
             send_meta[base + 3u] = my_out_total;
+            send_meta[base + 4u] = my_rem_act;
           }
-          MPI_Alltoall(send_meta.data(), 4, MPI_INT32_T, recv_meta.data(), 4, MPI_INT32_T,
+          MPI_Alltoall(send_meta.data(), 5, MPI_INT32_T, recv_meta.data(), 5, MPI_INT32_T,
                        MPI_COMM_WORLD);
           std::vector<std::int32_t> peer_recv_cnt(static_cast<std::size_t>(NumberOfProcessors), 0);
           std::int64_t global_sent = my_out_total;
+          std::int64_t global_active = static_cast<std::int64_t>(wave_rem_active);
           std::int64_t peer_paused_sum = 0;
           int paused_rank_cnt = (gpu_paused_cnt > 0) ? 1 : 0;
           for (int p = 0; p < NumberOfProcessors; ++p) {
             if (p == MyProcessorNumber) {
               continue;
             }
-            const std::size_t base = static_cast<std::size_t>(p) * 4u;
+            const std::size_t base = static_cast<std::size_t>(p) * 5u;
             peer_recv_cnt[static_cast<std::size_t>(p)] = recv_meta[base + 0u];
             if (recv_meta[base + 1u] != 0 && any_err == 0) {
               any_err = recv_meta[base + 1u];
@@ -4777,6 +4817,7 @@ struct MorayTransportPhaseAccess {
             }
             peer_paused_sum += static_cast<std::int64_t>(recv_meta[base + 2u]);
             global_sent += static_cast<std::int64_t>(recv_meta[base + 3u]);
+            global_active += static_cast<std::int64_t>(recv_meta[base + 4u]);
           }
           ipc_peer_paused_known = true;
           ipc_ranks_with_paused = paused_rank_cnt;
@@ -4787,14 +4828,16 @@ struct MorayTransportPhaseAccess {
           if (any_err != 0) {
             break;
           }
-          if (global_sent > 0) {
+          if (global_sent > 0 || global_active > 0) {
             std::int32_t added_cur = 0;
             bool ng_err = false;
-            run_gpu_ipc_ray_exchange_multi(ipc_rem_cnt, peer_send_cnt, peer_recv_cnt, 0u, added_cur,
-                                           ng_err);
-            if (added_cur > 0) {
+            run_gpu_ipc_ray_exchange_multi(ipc_rem_cnt, peer_send_cnt, peer_recv_cnt,
+                                           wave_rem_active, added_cur, ng_err);
+            const std::size_t next_vram_cnt =
+                wave_rem_active + static_cast<std::size_t>(added_cur);
+            if (next_vram_cnt > 0u) {
               d_cur_has_vram_rays = true;
-              vram_cur_count = static_cast<std::size_t>(added_cur);
+              vram_cur_count = next_vram_cnt;
             }
             if (ng_err) {
               any_err = 9;
