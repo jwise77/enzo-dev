@@ -1837,6 +1837,7 @@ class RankParticleRebinAccess {
     bool use_gpu_inplace_collapse = false;
     bool use_gpu_index_pipeline = false;
     bool did_particle_nbx = false;
+    bool did_special_nbx = false;
     bool gpu_synced_host_special_kinematics = false;
 
     int stayed_cnt = 0;
@@ -2116,6 +2117,7 @@ class RankParticleRebinAccess {
       return;
     }
     ctx.did_particle_nbx = true;
+    ctx.did_special_nbx = true;
     const int ndim = ctx.ndim;
     const int nattr = ctx.nattr;
     const int sb = ctx.sb;
@@ -2166,6 +2168,8 @@ class RankParticleRebinAccess {
           const int n_rem = loc_n_rem;
           const int n_recv = recv_hdr[1];
           if (n_rem == 0 && n_recv == 0) {
+            ctx.did_particle_nbx = false;
+            ctx.did_special_nbx = false;
             return;
           }
           enzo::mpi::SendRecvSlabPair<ParticleWirePOD> send_slab(
@@ -2270,13 +2274,18 @@ class RankParticleRebinAccess {
           return;
         }
       } else {
-        // General P >= 3 direct GPU-to-GPU ParticleWirePOD exchange: pack on GPU, count and
-        // bucket by destination rank directly in VRAM, exchange spans over NVSwitch IPC /
-        // CUDA-aware MPI, and extract local destination grid indices on GPU.
-        int loc_ok = loc_gpu_direct ? 1 : 0;
-        int all_ok = 0;
-        MPI_Allreduce(&loc_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-        if (all_ok != 0) {
+        // General P >= 3 direct GPU-to-GPU ParticleWirePOD exchange: fold loc_n_rem into the
+        // single compatibility Allreduce so zero-migration commits return immediately with
+        // did_special_nbx = false (skipping MPI_Alltoall and downstream star/chem MPI barriers).
+        int loc_chk[2] = {loc_gpu_direct ? 0 : 1, loc_n_rem};
+        int glb_chk[2] = {0, 0};
+        MPI_Allreduce(loc_chk, glb_chk, 2, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+        if (glb_chk[0] == 0) {
+          if (glb_chk[1] == 0) {
+            ctx.did_particle_nbx = false;
+            ctx.did_special_nbx = false;
+            return;
+          }
           const int P = NumberOfProcessors;
           const int n_rem = loc_n_rem;
           std::vector<int> peer_send_cnt(static_cast<std::size_t>(P), 0);
@@ -2396,17 +2405,31 @@ class RankParticleRebinAccess {
             }
           }
 
-          MPI_Alltoall(peer_send_cnt.data(), 1, MPI_INT, peer_recv_cnt.data(), 1, MPI_INT,
+          // Fold special/star-migration flag into the peer count Alltoall so pure DM/passive
+          // migrations skip RankStarTable and RankStarChemicalTable MPI collectives completely.
+          const int my_has_special = ctx.outgoing_special_to_proc.empty() ? 0 : 1;
+          std::vector<int> send_meta2(static_cast<std::size_t>(P) * 2u, 0);
+          std::vector<int> recv_meta2(static_cast<std::size_t>(P) * 2u, 0);
+          for (int p = 0; p < P; ++p) {
+            send_meta2[static_cast<std::size_t>(p) * 2u + 0u] =
+                peer_send_cnt[static_cast<std::size_t>(p)];
+            send_meta2[static_cast<std::size_t>(p) * 2u + 1u] = my_has_special;
+          }
+          MPI_Alltoall(send_meta2.data(), 2, MPI_INT, recv_meta2.data(), 2, MPI_INT,
                        MPI_COMM_WORLD);
+          int any_special_global = my_has_special;
           std::vector<int> peer_recv_off(static_cast<std::size_t>(P) + 1u, 0);
           for (int p = 0; p < P; ++p) {
-            if (p == MyProcessorNumber) {
-              peer_recv_cnt[static_cast<std::size_t>(p)] = 0;
+            if (recv_meta2[static_cast<std::size_t>(p) * 2u + 1u] != 0) {
+              any_special_global = 1;
             }
+            peer_recv_cnt[static_cast<std::size_t>(p)] =
+                (p == MyProcessorNumber) ? 0 : recv_meta2[static_cast<std::size_t>(p) * 2u + 0u];
             peer_recv_off[static_cast<std::size_t>(p) + 1u] =
                 peer_recv_off[static_cast<std::size_t>(p)] +
                 peer_recv_cnt[static_cast<std::size_t>(p)];
           }
+          ctx.did_special_nbx = (any_special_global != 0);
           const int total_recv = peer_recv_off[static_cast<std::size_t>(P)];
           if (n_rem == 0 && total_recv == 0) {
             return;
@@ -3595,7 +3618,7 @@ class RankParticleRebinAccess {
     const bool have_pre_lvl = ctx.have_pre_lvl;
     const bool use_gpu_inplace_collapse = ctx.use_gpu_inplace_collapse;
     const bool use_gpu_index_pipeline = ctx.use_gpu_index_pipeline;
-    const bool did_particle_nbx = ctx.did_particle_nbx;
+    const bool did_special_nbx = ctx.did_special_nbx;
     const int stayed_cnt = ctx.stayed_cnt;
     const int remote_send_cnt = ctx.remote_send_cnt;
     const int held_transit_cnt = ctx.held_transit_cnt;
@@ -3918,10 +3941,10 @@ class RankParticleRebinAccess {
     if (!use_gpu_inplace_collapse) {
       if (!defer_star_migrate) {
         RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl,
-                                                         outgoing_special_to_proc, did_particle_nbx,
+                                                         outgoing_special_to_proc, did_special_nbx,
                                                          ctx.gpu_synced_host_special_kinematics);
         RankStarChemicalTable::instance().migrate_with_particles(outgoing_special_to_proc,
-                                                                 did_particle_nbx);
+                                                                 did_special_nbx);
       }
       RankActiveParticleTable::instance().rebin_and_migrate(
           LevelArray, state, keep_local_on_static,

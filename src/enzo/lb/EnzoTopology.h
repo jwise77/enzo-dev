@@ -180,6 +180,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
 void ResetLocalStagingEstimator(double prior_gamma_sec_per_byte = 2.5e-11) noexcept;
 void RecordLocalStagingSample(std::size_t bytes, double elapsed_sec) noexcept;
 double GetLocalStagingGammaSecPerByte() noexcept;
+void ApplyTierCommStagingRates(TierCommModel &model, const double *all_g, int count);
 void SyncTierCommStagingRate(TierCommModel &model);
 
 }  // namespace enzo::topo

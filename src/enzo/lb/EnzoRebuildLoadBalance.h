@@ -78,12 +78,14 @@ struct CoarseMemoryCache {
   int last_parent_level = -1;
   std::vector<double> rank_mem;
   std::vector<double> node_mem;
-  // Reusable local leaf-star/AP counts from BisectOversizedProxySubgrids (when 0 splits occur)
-  // so SolveTopologyLoadBalanceLevel skips a redundant CountLocalActiveRecordsInBoxes scan.
+  // Reusable local leaf-star/AP counts and global [leaf, cic, leaf_star, leaf_ap] counts from
+  // BisectOversizedProxySubgrids (when 0 splits occur) so SolveTopologyLoadBalanceLevel skips
+  // both a redundant CountLocalActiveRecordsInBoxes scan and 4 of 7 MPI_Reduce fields.
   int cached_active_fine_level = -1;
   int cached_active_num_subgrids = 0;
   std::vector<std::int64_t> cached_local_stars;
   std::vector<std::int64_t> cached_local_aps;
+  std::vector<std::int64_t> cached_global_counts;
 };
 
 // Work- & VRAM-driven proxy bisection of oversized empty subgrid shells on LevelArray[fine_level]
