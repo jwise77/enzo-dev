@@ -11,8 +11,11 @@
 
 #include "graph/LevelStepGraphBuilder.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+
+#include "graph/GraphLaunchHelpers.h"
 
 namespace enzo::graph {
 
@@ -22,6 +25,23 @@ extern const unsigned char enzo_clock_blob[];
 extern const std::size_t enzo_clock_blob_size;
 }  // namespace blobs
 #endif
+
+namespace {
+
+std::array<KernelBinding, 8> make_clock_bindings(LevelClockKernelTable &ck) noexcept {
+  return {{
+      {"enzo_graph_cfl_reduce_level", &ck.cfl, false, false},
+      {"enzo_graph_clock_update_level", &ck.clock_upd, false, false},
+      {"enzo_graph_copy_baryon_to_old", &ck.copy_old, false, false},
+      {"enzo_graph_compute_accel_level", &ck.accel, false, false},
+      {"enzo_graph_comoving_expand_level", &ck.comoving, false, false},
+      {"enzo_graph_advance_clock_level", &ck.adv_clock, false, false},
+      {"enzo_graph_ufg_restrict_level", &ck.ufg_restrict, false, false},
+      {"enzo_graph_ufg_finalize_level", &ck.ufg_fin, false, false},
+  }};
+}
+
+}  // namespace
 
 bool LevelStepGraphBuilder::init([[maybe_unused]] GpuGraphBackend *backend,
                                  [[maybe_unused]] bool load_ppm_module) {
@@ -33,26 +53,14 @@ bool LevelStepGraphBuilder::init([[maybe_unused]] GpuGraphBackend *backend,
     return false;
   }
   backend_ = backend;
-  if (!backend_->load_module(blobs::enzo_clock_blob, blobs::enzo_clock_blob_size, mod_clock_)) {
+  const auto bindings = make_clock_bindings(clock_kernels_);
+  BlobModuleLoader loader;
+  if (!loader.load(backend_, blobs::enzo_clock_blob, blobs::enzo_clock_blob_size, bindings.data(),
+                   bindings.size())) {
     shutdown();
     return false;
   }
-  bool ok = true;
-  ok &= backend_->get_kernel(mod_clock_, "enzo_graph_cfl_reduce_level", clock_kernels_.cfl);
-  ok &= backend_->get_kernel(mod_clock_, "enzo_graph_clock_update_level", clock_kernels_.clock_upd);
-  ok &= backend_->get_kernel(mod_clock_, "enzo_graph_copy_baryon_to_old", clock_kernels_.copy_old);
-  ok &= backend_->get_kernel(mod_clock_, "enzo_graph_compute_accel_level", clock_kernels_.accel);
-  ok &=
-      backend_->get_kernel(mod_clock_, "enzo_graph_comoving_expand_level", clock_kernels_.comoving);
-  ok &=
-      backend_->get_kernel(mod_clock_, "enzo_graph_advance_clock_level", clock_kernels_.adv_clock);
-  ok &= backend_->get_kernel(mod_clock_, "enzo_graph_ufg_restrict_level",
-                             clock_kernels_.ufg_restrict);
-  ok &= backend_->get_kernel(mod_clock_, "enzo_graph_ufg_finalize_level", clock_kernels_.ufg_fin);
-  if (!ok) {
-    shutdown();
-    return false;
-  }
+  mod_clock_ = loader.primary_module();
 
   if (load_ppm_module) {
     // Cleanly releases mod_ppm_ and partial handles on any failure inside ensure_loaded().
@@ -68,20 +76,13 @@ bool LevelStepGraphBuilder::init([[maybe_unused]] GpuGraphBackend *backend,
 void LevelStepGraphBuilder::shutdown() noexcept {
   ppm_kernels_.release();
   if (backend_ != nullptr) {
-    auto dk = [&](KernelHandle &k) {
-      if (k) {
-        backend_->destroy_kernel(k);
-        k = KernelHandle{};
+    const auto bindings = make_clock_bindings(clock_kernels_);
+    for (const auto &b : bindings) {
+      if (*b.slot) {
+        backend_->destroy_kernel(*b.slot);
+        *b.slot = KernelHandle{};
       }
-    };
-    dk(clock_kernels_.cfl);
-    dk(clock_kernels_.clock_upd);
-    dk(clock_kernels_.copy_old);
-    dk(clock_kernels_.accel);
-    dk(clock_kernels_.comoving);
-    dk(clock_kernels_.adv_clock);
-    dk(clock_kernels_.ufg_restrict);
-    dk(clock_kernels_.ufg_fin);
+    }
     if (mod_clock_) {
       backend_->unload_module(mod_clock_);
       mod_clock_ = ModuleHandle{};
@@ -102,62 +103,33 @@ bool LevelStepGraphBuilder::append_level_step_nodes(GraphHandle graph,
     return false;
   }
 
-  auto append_k = [&](KernelHandle k, Dim3 grid, Dim3 block, const KernelArg *args,
-                      std::size_t nargs) -> bool {
-    if (grid.x == 0) {
-      return true;
-    }
-    NodeHandle next{};
-    if (!backend_->add_kernel_node(graph, k, grid, block, 0, args, nargs,
-                                   io_tail ? &io_tail : nullptr, io_tail ? 1u : 0u, next)) {
-      return false;
-    }
-    io_tail = next;
-    return true;
-  };
-
+  GraphRecorder rec(backend_, graph, io_tail);
   const std::int32_t ng32 = in.ng;
   const std::int32_t lvl32 = in.level;
-  bool ok = true;
+  const Dim3 grid_ng{static_cast<std::uint32_t>(in.ng), 1u, 1u};
+  constexpr Dim3 kBlk256{256u, 1u, 1u};
+  constexpr Dim3 kOne{1u, 1u, 1u};
 
   // 1. Per-grid hydro CFL reduction.
-  {
-    const KernelArg args[] = {
-        KernelArg::from(in.d_grids),   KernelArg::from(in.d_state), KernelArg::from(in.d_wg_scr),
-        KernelArg::from(in.d_grid_dt), KernelArg::from(ng32),       KernelArg::from(lvl32),
-    };
-    ok &= append_k(clock_kernels_.cfl, Dim3{static_cast<std::uint32_t>(in.ng), 1, 1},
-                   Dim3{256, 1, 1}, args, sizeof(args) / sizeof(args[0]));
-  }
+  rec.add_kernel(clock_kernels_.cfl, grid_ng, kBlk256, 0u, in.d_grids, in.d_state, in.d_wg_scr,
+                 in.d_grid_dt, ng32, lvl32);
 
   // 2. Device clock, cosmology a(t)/da/dt, 1.05x dt snap, and ppm_ctrl[L] update.
-  if (ok) {
-    const KernelArg args[] = {
-        KernelArg::from(in.d_state), KernelArg::from(in.d_cosmo), KernelArg::from(in.d_grid_dt),
-        KernelArg::from(ng32),       KernelArg::from(lvl32),
-    };
-    ok &= append_k(clock_kernels_.clock_upd, Dim3{1, 1, 1}, Dim3{1, 1, 1}, args,
-                   sizeof(args) / sizeof(args[0]));
-  }
+  rec.add_kernel(clock_kernels_.clock_upd, kOne, kOne, 0u, in.d_state, in.d_cosmo, in.d_grid_dt,
+                 ng32, lvl32);
 
   // 3. Batched CopyBaryonFieldToOldBaryonField (guarded against kBailoutNumeric).
-  if (ok && in.enable_copy_old) {
-    const KernelArg args[] = {KernelArg::from(in.d_grids), KernelArg::from(in.d_state),
-                              KernelArg::from(ng32)};
-    ok &= append_k(clock_kernels_.copy_old, Dim3{static_cast<std::uint32_t>(in.ng), 1, 1},
-                   Dim3{256, 1, 1}, args, 3);
+  if (in.enable_copy_old) {
+    rec.add_kernel(clock_kernels_.copy_old, grid_ng, kBlk256, 0u, in.d_grids, in.d_state, ng32);
   }
 
   // 4. Optional potential-gradient acceleration (`-grad(phi)`, guarded against kBailoutNumeric).
-  if (ok && in.enable_accel) {
-    const KernelArg args[] = {KernelArg::from(in.d_grids), KernelArg::from(in.d_state),
-                              KernelArg::from(ng32)};
-    ok &= append_k(clock_kernels_.accel, Dim3{static_cast<std::uint32_t>(in.ng), 1, 1},
-                   Dim3{256, 1, 1}, args, 3);
+  if (in.enable_accel) {
+    rec.add_kernel(clock_kernels_.accel, grid_ng, kBlk256, 0u, in.d_grids, in.d_state, ng32);
   }
 
   // 5. Optional full 3-axis PPM_DE sweep via shared single-source recorder.
-  if (ok && in.ppm.enabled) {
+  if (rec.ok() && in.ppm.enabled) {
     const auto &p = in.ppm;
     PpmGraphSweepBindings bind{};
     bind.base_sp = p.base_sp;
@@ -198,23 +170,24 @@ bool LevelStepGraphBuilder::append_level_step_nodes(GraphHandle graph,
     bind.ixyz = p.ixyz;
     // Avoid nesting a depth-3 CUDA IF conditional inside HostFreeSubtreeEngine's WHILE/IF graph.
     bind.allow_conditional_fallback = false;
-    ok &= append_ppm_sweep_nodes(backend_, graph, ppm_kernels_, bind, io_tail);
+    NodeHandle tail = rec.last();
+    if (!append_ppm_sweep_nodes(backend_, graph, ppm_kernels_, bind, tail)) {
+      rec.fail();
+    } else {
+      rec.set_last(tail);
+    }
   }
 
   // 6. Optional comoving Hubble expansion update.
-  if (ok && in.enable_comoving) {
-    const KernelArg args[] = {KernelArg::from(in.d_grids), KernelArg::from(in.d_state),
-                              KernelArg::from(ng32), KernelArg::from(lvl32)};
-    ok &= append_k(clock_kernels_.comoving, Dim3{static_cast<std::uint32_t>(in.ng), 1, 1},
-                   Dim3{256, 1, 1}, args, 4);
+  if (in.enable_comoving) {
+    rec.add_kernel(clock_kernels_.comoving, grid_ng, kBlk256, 0u, in.d_grids, in.d_state, ng32,
+                   lvl32);
   }
 
   // 7. Advance level clock and cycle counters on device.
-  if (ok) {
-    const KernelArg args[] = {KernelArg::from(in.d_state), KernelArg::from(lvl32)};
-    ok &= append_k(clock_kernels_.adv_clock, Dim3{1, 1, 1}, Dim3{1, 1, 1}, args, 2);
-  }
-  return ok;
+  rec.add_kernel(clock_kernels_.adv_clock, kOne, kOne, 0u, in.d_state, lvl32);
+  io_tail = rec.last();
+  return rec.ok();
 }
 
 bool LevelStepGraphBuilder::append_level_ufg_nodes(GraphHandle graph,
@@ -224,26 +197,16 @@ bool LevelStepGraphBuilder::append_level_ufg_nodes(GraphHandle graph,
       in.level >= kMaxGraphHierarchyDepth) {
     return false;
   }
-  bool ok = true;
+  GraphRecorder rec(backend_, graph, io_tail);
   if (in.n_ufg_ov > 0 && in.d_ufg_ovs != nullptr) {
     const std::int32_t nov32 = in.n_ufg_ov;
-    const KernelArg args[] = {KernelArg::from(in.d_ufg_ovs), KernelArg::from(nov32)};
-    NodeHandle n_res{};
-    ok &= backend_->add_kernel_node(
-        graph, clock_kernels_.ufg_restrict, Dim3{static_cast<std::uint32_t>(in.n_ufg_ov), 1, 1},
-        Dim3{256, 1, 1}, 0, args, 2, io_tail ? &io_tail : nullptr, io_tail ? 1u : 0u, n_res);
-    io_tail = n_res;
+    rec.add_kernel(clock_kernels_.ufg_restrict, Dim3{static_cast<std::uint32_t>(in.n_ufg_ov), 1, 1},
+                   Dim3{256, 1, 1}, 0u, in.d_ufg_ovs, nov32);
   }
-  if (ok) {
-    const std::int32_t lvl32 = in.level;
-    const KernelArg args[] = {KernelArg::from(in.d_state), KernelArg::from(lvl32)};
-    NodeHandle n_fin{};
-    ok &=
-        backend_->add_kernel_node(graph, clock_kernels_.ufg_fin, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
-                                  args, 2, io_tail ? &io_tail : nullptr, io_tail ? 1u : 0u, n_fin);
-    io_tail = n_fin;
-  }
-  return ok;
+  const std::int32_t lvl32 = in.level;
+  rec.add_kernel(clock_kernels_.ufg_fin, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0u, in.d_state, lvl32);
+  io_tail = rec.last();
+  return rec.ok();
 }
 
 }  // namespace enzo::graph

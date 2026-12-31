@@ -229,7 +229,10 @@ class SuperSourceManager {
   std::vector<CachedEmitterBinding> cached_bindings_;
 
   void *d_ss_slab_ = nullptr;
+  void *h_ss_slab_ = nullptr;
   std::size_t d_ss_bytes_ = 0;
+  std::size_t d_ss_cap_ = 0;
+  std::uint64_t d_ss_busy_epoch_ = 0;
   std::uint64_t d_cached_gen_ = 0;
   int d_cached_dev_ = -1;
   enzo_rt::SuperSourceDeviceView d_view_{};

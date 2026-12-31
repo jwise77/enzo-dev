@@ -500,8 +500,10 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
   // Gather local grids in exact plan.local_grid_indices order and validate eligibility
   // BEFORE consuming/deleting PMFF or mutating hierarchy pointers.
   const int nloc = static_cast<int>(plan.local_grid_indices.size());
-  std::vector<HierarchyEntry *> local_entries(static_cast<std::size_t>(nloc), nullptr);
-  std::vector<grid *> local_grid_ptrs(static_cast<std::size_t>(nloc), nullptr);
+  static thread_local std::vector<HierarchyEntry *> local_entries;
+  static thread_local std::vector<grid *> local_grid_ptrs;
+  local_entries.resize(static_cast<std::size_t>(nloc));
+  local_grid_ptrs.resize(static_cast<std::size_t>(nloc));
   int loc_eligible = 1;
   bool any_static_region_at_lvl = false;
   if (do_static) {
@@ -550,7 +552,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
 
   // Acquire device-resident PMFF bitmask when available; verify host fallback otherwise.
   const std::uint32_t *d_pmff_bits_ext = nullptr;
-  std::vector<std::int64_t> dev_pmff_word_offs(static_cast<std::size_t>(nloc), -1);
+  static thread_local std::vector<std::int64_t> dev_pmff_word_offs;
+  dev_pmff_word_offs.assign(static_cast<std::size_t>(nloc), -1);
   const bool use_dev_pmff =
       loc_eligible && need_pmff && nloc > 0 &&
       enzo::level::LevelPipeline::TryConsumeDevicePMFFBitmask(
@@ -607,11 +610,12 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
   std::vector<std::vector<std::uint32_t>> per_grid_bits(static_cast<std::size_t>(nloc));
   std::vector<std::uint8_t> per_grid_any_pmff(static_cast<std::size_t>(nloc), 0);
   if (need_pmff && !use_dev_pmff) {
+    HierarchyEntry *const *local_entries_ptr = local_entries.data();
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1) schedule(dynamic, 1)
 #endif
     for (int gi = 0; gi < nloc; ++gi) {
-      grid *g = local_entries[static_cast<std::size_t>(gi)]->GridData;
+      grid *g = local_entries_ptr[static_cast<std::size_t>(gi)]->GridData;
       const int gsize = g->GridDimension[0] * g->GridDimension[1] * g->GridDimension[2];
       const Real *pmff = g->ParticleMassFlaggingField;
       bool any_hit = false;
@@ -638,24 +642,37 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
   }
 
   // Mark grids receiving sibling halo strips so Kernel 2 runs even if skip_k1 is set.
-  std::vector<std::uint8_t> has_inbound(static_cast<std::size_t>(nloc), 0);
-  for (const auto &c : plan.local_copies) {
-    has_inbound[static_cast<std::size_t>(c.dst_local_ord)] = 1;
-  }
-  for (const auto &c : plan.remote_recvs) {
-    has_inbound[static_cast<std::size_t>(c.dst_local_ord)] = 1;
+  const bool any_inbound_halos = !plan.local_copies.empty() || !plan.remote_recvs.empty();
+  static thread_local std::vector<std::uint8_t> has_inbound;
+  if (any_inbound_halos) {
+    has_inbound.assign(static_cast<std::size_t>(nloc), 0);
+    for (const auto &c : plan.local_copies) {
+      has_inbound[static_cast<std::size_t>(c.dst_local_ord)] = 1;
+    }
+    for (const auto &c : plan.remote_recvs) {
+      has_inbound[static_cast<std::size_t>(c.dst_local_ord)] = 1;
+    }
   }
 
   const int nbuf = plan.b_eff;
-  std::vector<FlagGridDesc> h_grids(static_cast<std::size_t>(nloc));
-  std::vector<StaticBoxDesc> h_static_boxes;
-  std::vector<GpuFlagForbBoxDesc> h_forb_boxes;
-  std::vector<std::uint32_t> h_pmff_bits;
-  std::vector<std::int32_t> h_toffs1;
-  std::vector<std::int32_t> h_toffs2;
-  std::vector<std::int32_t> h_leg_tx;
-  std::vector<std::int32_t> h_leg_ty;
-  std::vector<std::int32_t> h_leg_tz;
+  static thread_local std::vector<FlagGridDesc> h_grids;
+  static thread_local std::vector<StaticBoxDesc> h_static_boxes;
+  static thread_local std::vector<GpuFlagForbBoxDesc> h_forb_boxes;
+  static thread_local std::vector<std::uint32_t> h_pmff_bits;
+  static thread_local std::vector<std::int32_t> h_toffs1;
+  static thread_local std::vector<std::int32_t> h_toffs2;
+  static thread_local std::vector<std::int32_t> h_leg_tx;
+  static thread_local std::vector<std::int32_t> h_leg_ty;
+  static thread_local std::vector<std::int32_t> h_leg_tz;
+  h_grids.assign(static_cast<std::size_t>(nloc), FlagGridDesc{});
+  h_static_boxes.clear();
+  h_forb_boxes.clear();
+  h_pmff_bits.clear();
+  h_toffs1.clear();
+  h_toffs2.clear();
+  h_leg_tx.clear();
+  h_leg_ty.clear();
+  h_leg_tz.clear();
   h_toffs1.reserve(static_cast<std::size_t>(nloc) + 1u);
   h_toffs2.reserve(static_cast<std::size_t>(nloc) + 1u);
   h_toffs1.push_back(0);
@@ -697,7 +714,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
     gd.nz = g->GridEndIndex[2] - gd.gs2 + 1;
     gd.aplane = gd.nx * gd.ny;
     gd.nact = gd.aplane * gd.nz;
-    gd.has_inbound_halo = has_inbound[static_cast<std::size_t>(gi)];
+    gd.has_inbound_halo = any_inbound_halos ? has_inbound[static_cast<std::size_t>(gi)] : 0;
 
     gd.cle0 = g->CellLeftEdge[0][0];
     gd.cle1 = g->CellLeftEdge[1][0];
@@ -767,7 +784,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
 
     if (!k1_all_zero && (run_m2 || run_m6)) {
       // Ensure baryon slab is resident and reuse cached field indices across matching schemas.
-      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      if (!g->IsBaryonsStrictlyDeviceResident()) {
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      }
       gd.d_baryon = g->GetDeviceBaryonSlab();
       gd.bstride = static_cast<std::size_t>(g->GetBaryonFieldStride());
       if (gd.d_baryon == nullptr) {
@@ -978,7 +997,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
   k2_prm.rr_r1 = RefineRegionRightEdge[1];
   k2_prm.rr_r2 = RefineRegionRightEdge[2];
 
-  std::vector<int> h_counts(static_cast<std::size_t>(nloc), 0);
+  static thread_local std::vector<int> h_counts;
+  const int *counts_ptr = nullptr;
   bool launched_direct_chain = false;
 #if defined(ENZO_GPU_GRAPHS)
   if (!need_dil_slab) {
@@ -990,13 +1010,13 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
         nloc, legacy_ghost_dilate, d_bits, d_stboxes, d_forb, d_counts, h2d_pack.host_ptr(s_counts),
         k1_prm, k2_prm);
     if (launched_direct_chain) {
-      std::memcpy(h_counts.data(), h2d_pack.host_ptr(s_counts),
-                  static_cast<std::size_t>(nloc) * sizeof(int));
+      counts_ptr = h2d_pack.host_ptr(s_counts);
     }
   }
 #endif
 
   if (!launched_direct_chain) {
+    h_counts.assign(static_cast<std::size_t>(nloc), 0);
     h2d_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
     if (enzo::target::unified_memory_compiled()) {
       std::memset(d_act, 0, total_act_bytes);
@@ -1039,39 +1059,22 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
           [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
             const int hit_val = enzo::rh_dev::rh_flag_k2_eval_cell(
                 d_grids, d_stboxes, d_forb, d_act, grid_idx, aidx_i32, k2_prm);
-#if defined(__NVPTX__)
-            const std::uint32_t active = enzo::device::warp_active_mask();
-            const std::uint32_t hit_mask = enzo::device::warp_ballot_nz(active, hit_val != 0);
-            if (hit_mask != 0u) {
-              const std::uint32_t peer_mask =
-                  enzo::device::warp_match_any_i32(active, static_cast<std::int32_t>(grid_idx));
-              const std::uint32_t same_hits = peer_mask & hit_mask;
-              const std::uint32_t leader = peer_mask & (~peer_mask + 1u);
-              if ((1u << enzo::device::warp_lane_id()) == leader && same_hits != 0u) {
-                enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx],
-                                                   __builtin_popcount(same_hits));
-              }
-            }
-#else
-            if (hit_val != 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-              d_counts[grid_idx] += 1;
-            }
-#endif
+            enzo::device::warp_increment_bucket_if(d_counts, static_cast<std::int32_t>(grid_idx),
+                                                   hit_val != 0);
           });
     }
 
     // Step 7: Download per-grid flagged counts.
     h2d_pack.download_into(s_counts, h_counts.data(), static_cast<std::size_t>(nloc), 0,
                            enzo::target::FieldGroupIndex::kCount);
+    counts_ptr = h_counts.data();
   }
 
-  std::vector<int> flagged_idx;
+  static thread_local std::vector<int> flagged_idx;
+  flagged_idx.clear();
   flagged_idx.reserve(static_cast<std::size_t>(nloc));
   for (int gi = 0; gi < nloc; ++gi) {
-    const int fc = h_counts[static_cast<std::size_t>(gi)];
+    const int fc = counts_ptr[gi];
     TotalFlaggedCells += fc;
     if (fc > 0) {
       FlaggedGrids += 1;

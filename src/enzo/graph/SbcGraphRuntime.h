@@ -27,6 +27,8 @@
 #include "graph/ParticleStarDeviceKernels.h"
 #include "graph/PdfDeviceKernels.h"
 #include "graph/RhDeviceKernels.h"
+#include "graph/RhSubtreeDeviceKernels.h"
+#include "graph/RebinDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
 #include "graph/UfgDeviceKernels.h"
 #include "particles/DistributedSphereDeviceKernels.h"
@@ -71,6 +73,51 @@ bool try_build_sbc_new_graph(const enzo::sbc::InterpSubDesc *d_subs,
 
 // Launches a previously instantiated SBC graph executable and synchronizes.
 bool try_launch_sbc_graph(enzo::graph::GraphExecHandle exec);
+
+// RAII owner for a cached SBC executable graph handle (`enzo::graph::GraphExecHandle`).
+// Automatically destroys the executable via `backend_if_ready()` on reset or destruction
+// so callers never touch raw `GraphExecHandle` or `destroy_exec(...)`.
+class ScopedSbcGraphExec {
+ public:
+  ScopedSbcGraphExec() noexcept = default;
+  explicit ScopedSbcGraphExec(enzo::graph::GraphExecHandle exec) noexcept : exec_(exec) {}
+  ~ScopedSbcGraphExec() noexcept { reset(); }
+
+  ScopedSbcGraphExec(const ScopedSbcGraphExec &) = delete;
+  ScopedSbcGraphExec &operator=(const ScopedSbcGraphExec &) = delete;
+
+  ScopedSbcGraphExec(ScopedSbcGraphExec &&other) noexcept : exec_(other.exec_) {
+    other.exec_ = enzo::graph::GraphExecHandle{};
+  }
+  ScopedSbcGraphExec &operator=(ScopedSbcGraphExec &&other) noexcept {
+    if (this != &other) {
+      reset();
+      exec_ = other.exec_;
+      other.exec_ = enzo::graph::GraphExecHandle{};
+    }
+    return *this;
+  }
+
+  bool valid() const noexcept { return static_cast<bool>(exec_); }
+  explicit operator bool() const noexcept { return valid(); }
+
+  enzo::graph::GraphExecHandle get() const noexcept { return exec_; }
+
+  // Destroys any currently owned executable and adopts `next` (default empty).
+  void reset(enzo::graph::GraphExecHandle next = enzo::graph::GraphExecHandle{}) noexcept;
+
+  // Launches the owned executable via `try_launch_sbc_graph`.
+  bool launch() const noexcept;
+
+  // Builds a reusable 2-node executable graph (`prolong_r2_new` -> `restore_de`) into this slot.
+  bool build_new(const enzo::sbc::InterpSubDesc *d_subs, const enzo::sbc::InterpFieldMeta *d_metas,
+                 const std::int32_t *d_toffs, const std::int32_t *d_toffs_f, std::int32_t *d_err,
+                 std::int32_t nb, std::int32_t ntiles_f, std::int32_t ntiles_de, Real tiny_val,
+                 Real eps_denom);
+
+ private:
+  enzo::graph::GraphExecHandle exec_{};
+};
 
 // Direct stream-ordered launch of batched local sibling D2D halo copies (+ `sync()`).
 bool try_launch_sib_d2d_direct(const enzo::amr::HaloCopyBlock *d_blocks,
@@ -154,6 +201,18 @@ bool try_launch_pot_copy_shell_direct(const enzo::grav::PotDestDesc *d_dests,
                                       std::int32_t total_tiles, bool override_do_avg,
                                       bool do_avg_override);
 
+// Direct stream-ordered launch of outbound multi-rank potential boundary face packing.
+bool try_launch_pot_pack_faces_direct(const enzo::grav::PotFacePackDesc *d_faces,
+                                      const std::int32_t *d_toffs, enzo::Real *out_buf,
+                                      std::size_t n_faces, std::int32_t total_tiles);
+
+// Direct stream-ordered async upload + pack/time-blend of outbound cross-rank parent boxes.
+bool try_launch_sbc_pack_parent_boxes_direct(void *d_stage, const void *h_stage,
+                                             std::size_t h2d_bytes,
+                                             const enzo::sbc::ParentPackDesc *d_descs,
+                                             const std::int32_t *d_toffs, enzo::Real *d_send,
+                                             std::size_t n_items, std::int32_t total_tiles);
+
 // Direct stream-ordered launch of fast-path comoving Hubble expansion (optional async H2D + sync).
 bool try_launch_comoving_fast_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                                      const enzo::pdf::ComovingFastGridDesc *d_descs,
@@ -166,8 +225,8 @@ bool try_launch_comoving_full_direct(void *d_stage, const void *h_stage, std::si
                                      const enzo::pdf::ComovingGridDesc *d_descs,
                                      const std::int32_t *d_toffs, std::size_t ng,
                                      std::int32_t total_tiles, const enzo::eos::EOSParams &ep,
-                                     Real gterm, bool need_p, int idual_l, int imethod_l,
-                                     int icr_l);
+                                     Real gterm, bool need_p, int idual_l, int imethod_l, int icr_l,
+                                     bool has_dense = true);
 
 // Direct stream-ordered min-reduction for batched mesh CFL timestep (optional deferred sync
 // when fused with the subsequent uniform particle CFL reduction into one D2H + sync).
@@ -234,7 +293,9 @@ bool try_launch_star_filter_batch_direct(void *d_pack, const void *h_pack, std::
                                          const enzo::part_dev::StarCandidateBatchGridPOD *d_grids,
                                          const enzo::part_dev::SubgridBoxPOD *d_subs,
                                          std::uint8_t *d_flags, std::uint8_t *h_flags_out,
-                                         std::size_t n_flags);
+                                         std::size_t n_flags, bool zero_flags_async = false,
+                                         Real rho_thresh_override = Real(-1.0),
+                                         int check_div_override = -1);
 
 // Direct stream-ordered special star SoA gather (async H2D + launch + async D2H, optional sync).
 bool try_launch_star_gather_states_direct(
@@ -282,14 +343,14 @@ bool try_launch_dse_source_subbricks_direct(
     std::uint8_t p1, std::uint8_t p2, int overlap_mode);
 
 // Direct stream-ordered chained RH particle-mass flagging (async memset + H2D + CIC deposit
-// + bitmask threshold + D2H of per-grid hit flags + single sync).
+// + bitmask threshold + optional D2H of per-grid hit flags & sync when do_sync == true).
 bool try_launch_rh_pmff_flag_direct(
     void *d_pmff_base, std::size_t pmff_bytes, void *d_pack, const void *h_pack,
     std::size_t pack_bytes, const Coord *px, const Coord *py, const Coord *pz, const Real *pm,
     const int *ptype, const int *pgidx, const enzo::part_dev::PmffRankGridDescPOD *d_descs,
     const enzo::part_dev::StarFilterTilePOD *d_wt, std::size_t n_wtiles, std::int32_t *d_any,
     std::int32_t *h_any_out, std::size_t n_descs, int lvl_begin, int n_lvl, int g_first,
-    int num_store_lvl_grids, int deleted_type, Real thresh4);
+    int num_store_lvl_grids, int deleted_type, Real thresh4, bool do_sync = true);
 
 // Direct stream-ordered chained FindSubgrids flagging pipeline:
 // async memset(d_act) + H2D(h2d_pack) + K1 + optional legacy 3D dilation (X->Y->Z) + K2
@@ -305,6 +366,61 @@ bool try_launch_rh_flag_chain_direct(
     const enzo::rh_dev::StaticBoxDesc *d_stboxes, const enzo::rh_dev::GpuFlagForbBoxDesc *d_forb,
     int *d_counts, int *h_counts_out, const enzo::rh_dev::RhFlagK1Params &k1_prm,
     const enzo::rh_dev::RhFlagK2Params &k2_prm);
+
+// Direct stream-ordered 1-warp Berger-Rigoutsos subtree completion (async H2D + launch
+// + async D2H + single sync).
+bool try_launch_rh_subtree_complete_direct(void *d_roots_dst, const void *h_roots_src,
+                                           std::size_t roots_bytes, const std::uint8_t *d_act,
+                                           const enzo::rh_dev::GpuSubtreeNode *d_roots,
+                                           int num_boxes, const enzo::rh_dev::GpuSubtreeParams &prm,
+                                           enzo::rh_dev::GpuSubtreeNode *d_q_all, int *d_sig_all,
+                                           int *d_d2_all, int *d_out_cnt, void *h_dl_dst,
+                                           const void *d_dl_src, std::size_t dl_bytes);
+
+// Direct stream-ordered multi-team ProtoSubgrid axis signature projection (async H2D
+// + optional async memset + launch + async D2H + single sync).
+bool try_launch_rh_proto_box_sig_direct(void *d_in_dst, const void *h_in_src, std::size_t in_bytes,
+                                        const std::uint8_t *d_act,
+                                        const enzo::rh_dev::GpuProtoBoxDesc *d_boxes,
+                                        const std::int32_t *d_team_offs, int num_boxes,
+                                        int total_teams, int *d_sigs, bool need_zero_sigs,
+                                        void *h_sigs_dst, std::size_t sig_bytes);
+
+// Direct stream-ordered warp-aggregated particle classification (async H2D + launch
+// + optional async D2H of compact tallies + optional sync).
+bool try_launch_rebin_classify_direct(void *d_stage_dst, const void *h_stage_src,
+                                      std::size_t stage_bytes,
+                                      const enzo::rebin_dev::RebinClassifyArgs &args,
+                                      void *h_dl_dst, const void *d_dl_src, std::size_t dl_bytes,
+                                      bool do_sync = true);
+
+// Direct stream-ordered zero-permute in-place collapse (async H2D + launch + optional D2H + sync).
+bool try_launch_rebin_inplace_collapse_direct(void *d_stage_dst, const void *h_stage_src,
+                                              std::size_t stage_bytes,
+                                              const enzo::rebin_dev::RebinInplaceCollapseArgs &args,
+                                              void *h_dl_dst, const void *d_dl_src,
+                                              std::size_t dl_bytes);
+
+// Direct stream-ordered particle rebinning warp-histogram + column scan (optional async H2D
+// + 1-block fused or 2-kernel launch + async D2H of gcnts [+ brem] + optional sync).
+bool try_launch_rebin_histogram_direct(void *d_gprocs_dst, const void *h_gprocs_src,
+                                       std::size_t gprocs_bytes, int beff, int n_in, int clen,
+                                       int G, int check_remote, int my_proc, const int *d_dst,
+                                       const int *d_gprocs, int *d_bhist, int *d_gcnts, int *d_brem,
+                                       int *h_gcnts_out, int *h_brem_out, bool do_sync = true);
+
+// Direct stream-ordered Stage-A scatter + 2-tier Morton radix sort (async H2D of cstage
+// + Stage-A + optional medium/big radix sort; leave `do_sync=false` to chain directly into
+// `try_launch_rebin_permute_direct` with zero intermediate syncs).
+bool try_launch_rebin_stage_a_and_sort_direct(
+    void *d_cstage_dst, const void *h_cstage_src, std::size_t upload_bytes,
+    bool single_grid_no_recv, bool need_stage_a_scatter, int beff, int clen, int n_in, int G,
+    int check_remote, int my_proc, const int *d_dst, const int *d_dlbase, const int *d_gprocs,
+    int *d_bhist, int *d_stage_a, const std::uint32_t *d_umk, int num_med,
+    const enzo::rebin_dev::MedSortGridDescPOD *d_md, std::uint64_t *d_med_pa,
+    std::uint64_t *d_med_pb, int *d_mhist, int num_big, int total_big_warps,
+    int global_max_big_shift, const enzo::rebin_dev::BigSortGridDescPOD *d_bd, const int *d_bwg,
+    std::uint64_t *d_big_pa, std::uint64_t *d_big_pb, int *d_rhist, bool do_sync = false);
 
 }  // namespace enzo::sbc::runtime
 

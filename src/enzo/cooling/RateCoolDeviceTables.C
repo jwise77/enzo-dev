@@ -15,6 +15,7 @@
 /
 ************************************************************************/
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -1628,3 +1629,15 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
 }
 
 }  // namespace enzo::cooling
+
+#if defined(ENZO_GPU_GRAPHS)
+namespace enzo::graph {
+
+const enzo::cooling::RateCoolTableView *get_cached_rate_cool_device_tv() noexcept {
+  auto &c = enzo::cooling::table_cache();
+  std::lock_guard<std::mutex> lk(c.mtx);
+  return c.valid ? c.d_tv_dev : nullptr;
+}
+
+}  // namespace enzo::graph
+#endif

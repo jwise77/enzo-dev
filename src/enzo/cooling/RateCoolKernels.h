@@ -104,6 +104,20 @@ struct CoolStepOut {
 
 ENZO_BEGIN_DECLARE_TARGET
 
+ENZO_HD inline Real rc_fast_ln(Real x) noexcept {
+  if constexpr (sizeof(Real) == 4) {
+    return static_cast<Real>(enzo::device::fast_ln_f32(static_cast<float>(x)));
+  }
+  return enzo::log(x);
+}
+
+ENZO_HD inline Real rc_fast_exp(Real x) noexcept {
+  if constexpr (sizeof(Real) == 4) {
+    return static_cast<Real>(enzo::device::fast_exp_f32(static_cast<float>(x)));
+  }
+  return enzo::exp(x);
+}
+
 template <typename TabT>
 ENZO_HD inline Real rc_interp1d(const TabT *tab, int idx, Real tdef) noexcept {
   return static_cast<Real>(tab[idx] + static_cast<TabT>(tdef) * (tab[idx + 1] - tab[idx]));
@@ -122,7 +136,7 @@ struct LogTempBin {
    exact_span is true, tdef divides by (t2 - t1) to match cool1d_multi.F rounding. */
 ENZO_HD inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dlogtem,
                                           int nbins, bool exact_span = false) noexcept {
-  const Real logtem = enzo::min(enzo::max(enzo::log(temp), logtem0), logtem9);
+  const Real logtem = enzo::min(enzo::max(rc_fast_ln(temp), logtem0), logtem9);
   int idx = static_cast<int>((logtem - logtem0) / dlogtem);
   if (idx < 0) {
     idx = 0;
@@ -344,11 +358,17 @@ ENZO_RC_ALWAYS_INLINE CloudyAxisPair rc_cloudy_axis_bisect(Real val, const Real 
 }
 
 ENZO_HD inline Real rc_pow10(Real x) noexcept {
+  if constexpr (sizeof(Real) == 4) {
+    return static_cast<Real>(enzo::device::fast_pow10_f32(static_cast<float>(x)));
+  }
   constexpr Real kLn10 = static_cast<Real>(2.30258509299404568402);
   return enzo::exp(x * kLn10);
 }
 
 ENZO_HD inline Real rc_log10(Real x) noexcept {
+  if constexpr (sizeof(Real) == 4) {
+    return static_cast<Real>(enzo::device::fast_log10_f32(static_cast<float>(x)));
+  }
   constexpr Real kInvLn10 = static_cast<Real>(0.43429448190325182765);
   return enzo::log(x) * kInvLn10;
 }
@@ -708,15 +728,69 @@ ENZO_NOINLINE ENZO_HD inline Real rc_cloudy_edot(
   }
 }
 
+/* Inline Newton-Raphson FP64 reciprocal/division/sqrt routed through EnzoDeviceIntrinsics.h
+   (eliminates libdevice ABI stack frames on CUDA while preserving full 53-bit IEEE double
+   accuracy). */
+ENZO_RC_ALWAYS_INLINE double rc_rcp_f64(double a) noexcept {
+  return enzo::device::fast_rcp_f64(a);
+}
+
+ENZO_RC_ALWAYS_INLINE double rc_div_f64(double num, double den) noexcept {
+  return enzo::device::fast_div_f64(num, den);
+}
+
+ENZO_RC_ALWAYS_INLINE double rc_sqrt_f64(double x) noexcept {
+  return enzo::device::fast_sqrt_f64(x);
+}
+
+/* Device-specialized FP64 division helpers: preserve exact IEEE division order on host CPU
+   (matching enzo4 bitwise answer tests such as OneZoneFreefallTest) while using inline NR
+   reciprocal multiplies on CUDA (`__CUDA_ARCH__`) to eliminate libdevice call frames. */
+ENZO_RC_ALWAYS_INLINE double rc_div_fast_f64(double num, double den) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  return num * rc_rcp_f64(den);
+#else
+  return num / den;
+#endif
+}
+
+ENZO_RC_ALWAYS_INLINE double rc_div2_f64(double num, double d1, double d2) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  return num * rc_rcp_f64(d1 * d2);
+#else
+  return num / d1 / d2;
+#endif
+}
+
+ENZO_RC_ALWAYS_INLINE double rc_neg_quarter_rcp_f64(double a) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  return -0.25 * rc_rcp_f64(a);
+#else
+  return -1.0 / (4.0 * a);
+#endif
+}
+
+ENZO_RC_ALWAYS_INLINE void rc_div_pair_f64(double n1, double n2, double den, double &q1,
+                                           double &q2) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__)
+  const double inv = rc_rcp_f64(den);
+  q1 = n1 * inv;
+  q2 = n2 * inv;
+#else
+  q1 = n1 / den;
+  q2 = n2 / den;
+#endif
+}
+
 /* Exponential depletion average (1 - exp(-x))/x for HeI/HeII photoheating decoupling. */
 ENZO_HD inline double rc_rt_depletion_avg(double x) noexcept {
   if (x <= 1.0e-5) {
     return 1.0 - 0.5 * x;
   }
   if (x > 50.0) {
-    return 1.0 / x;
+    return rc_rcp_f64(x);
   }
-  return (1.0 - enzo::exp(-x)) / x;
+  return rc_div_fast_f64(1.0 - enzo::exp(-x), x);
 }
 
 struct RTPhotoHeatSplit {
@@ -755,12 +829,13 @@ ENZO_HD inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p
     const double r_he = r_hei + r_heii;
     const double r_tot = r_hi + r_he;
     if (r_he > 0.0 && r_tot > 0.0) {
-      const double f_hi = r_hi / r_tot;
-      const double f_he = r_he / r_tot;
+      double f_hi = 0.0;
+      double f_he = 0.0;
+      rc_div_pair_f64(r_hi, r_he, r_tot, f_hi, f_he);
       const double dt_d = static_cast<double>(p.dt);
-      const double w_he = (r_hei * rc_rt_depletion_avg(k_hei * dt_d) +
-                           r_heii * rc_rt_depletion_avg(k_heii * dt_d)) /
-                          r_he;
+      const double w_he = rc_div_fast_f64(
+          r_hei * rc_rt_depletion_avg(k_hei * dt_d) + r_heii * rc_rt_depletion_avg(k_heii * dt_d),
+          r_he);
       const double edot_he = f_he * w_he * g_val * static_cast<double>(p.rtunits) * hi;
       out.photogamma_hi = static_cast<Real>(f_hi * g_val);
       out.edot_he = (edot_he > 0.0 && enzo::is_finite_bits(edot_he)) ? edot_he : 0.0;
@@ -803,34 +878,36 @@ ENZO_RC_ALWAYS_INLINE Real rc_three_body_eq_dt(const RateCoolTableView &tv, cons
   const double eqt1 =
       enzo::max(log_tgas - 0.1 * static_cast<double>(p.dlogtem), static_cast<double>(r_t1));
   if (eqt2 > eqt1) {
-    const double eqtdef2 = (eqt2 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
+    double eqtdef2 = 0.0;
+    double eqtdef1 = 0.0;
+    rc_div_pair_f64(eqt2 - static_cast<double>(r_t1), eqt1 - static_cast<double>(r_t1),
+                    static_cast<double>(r_t2 - r_t1), eqtdef2, eqtdef1);
     const double eqk222 = static_cast<double>(tv.k22[r_idx]) +
                           static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef2;
     const double eqk132 = static_cast<double>(tv.k13[r_idx]) +
                           static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef2;
-    const double heq2 = (-1.0 / (4.0 * eqk222)) *
-                        (eqk132 - enzo::sqrt(8.0 * eqk132 * eqk222 * static_cast<double>(p.fh) *
-                                                 static_cast<double>(d) +
-                                             eqk132 * eqk132));
-    const double eqtdef1 = (eqt1 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
+    const double heq2 = rc_neg_quarter_rcp_f64(eqk222) *
+                        (eqk132 - rc_sqrt_f64(8.0 * eqk132 * eqk222 * static_cast<double>(p.fh) *
+                                                  static_cast<double>(d) +
+                                              eqk132 * eqk132));
     const double eqk221 = static_cast<double>(tv.k22[r_idx]) +
                           static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef1;
     const double eqk131 = static_cast<double>(tv.k13[r_idx]) +
                           static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef1;
-    const double heq1 = (-1.0 / (4.0 * eqk221)) *
-                        (eqk131 - enzo::sqrt(8.0 * eqk131 * eqk221 * static_cast<double>(p.fh) *
-                                                 static_cast<double>(d) +
-                                             eqk131 * eqk131));
+    const double heq1 = rc_neg_quarter_rcp_f64(eqk221) *
+                        (eqk131 - rc_sqrt_f64(8.0 * eqk131 * eqk221 * static_cast<double>(p.fh) *
+                                                  static_cast<double>(d) +
+                                              eqk131 * eqk131));
     /* Finite-difference |dheq/dT| * dT/dt from cooling rate edot and pressure p2d. */
-    const double dheq = (enzo::abs(heq2 - heq1) / (enzo::exp(eqt2) - enzo::exp(eqt1))) *
-                        (static_cast<double>(tgas) / static_cast<double>(p2d)) * edot;
+    const double dheq = rc_div_f64(enzo::abs(heq2 - heq1), enzo::exp(eqt2) - enzo::exp(eqt1)) *
+                        rc_div_f64(static_cast<double>(tgas), static_cast<double>(p2d)) * edot;
     if (dheq > static_cast<double>(Real(0.0))) {
-      const double heq = (-1.0 / (4.0 * static_cast<double>(k22))) *
+      const double heq = rc_neg_quarter_rcp_f64(static_cast<double>(k22)) *
                          (static_cast<double>(k13) -
-                          enzo::sqrt(8.0 * static_cast<double>(k13) * static_cast<double>(k22) *
-                                         static_cast<double>(p.fh) * static_cast<double>(d) +
-                                     static_cast<double>(k13) * static_cast<double>(k13)));
-      dtit = enzo::min(dtit, static_cast<Real>(0.1 * heq / dheq));
+                          rc_sqrt_f64(8.0 * static_cast<double>(k13) * static_cast<double>(k22) *
+                                          static_cast<double>(p.fh) * static_cast<double>(d) +
+                                      static_cast<double>(k13) * static_cast<double>(k13)));
+      dtit = enzo::min(dtit, static_cast<Real>(rc_div_f64(0.1 * heq, dheq)));
     }
   }
   return dtit;
@@ -1006,9 +1083,9 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const Real galdl =
         enzo::max(gaHI * HI + gaH2 * H2I + gaHe * HeI + gaHp * HII + gael * de, p.tiny_val);
     const Real gphdl1 = gphdl / p.dom;
-    edot -= static_cast<double>(p.ih2co) * static_cast<double>(fudge) * static_cast<double>(H2I) *
-            static_cast<double>(gphdl) / (1.0 + static_cast<double>(gphdl1 / galdl)) /
-            (2.0 * d_dom);
+    edot -= rc_div2_f64(static_cast<double>(p.ih2co) * static_cast<double>(fudge) *
+                            static_cast<double>(H2I) * static_cast<double>(gphdl),
+                        1.0 + static_cast<double>(gphdl1 / galdl), 2.0 * d_dom);
 
     if (p.iciecool == 1 && d * p.dom > Real(1.0e10)) {
       edot = rc_cie_cool_edot(tv, p, d, H2I, idx, tdef, edot);
@@ -1026,8 +1103,9 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
       }
       const Real hdlte1 = hdlte / enzo::max(HI * p.dom, p.tiny_val);
       const Real hdlow1 = enzo::max(hdlow, p.tiny_val);
-      edot -= static_cast<double>(HDI) *
-              static_cast<double>(hdlte / (Real(1.0) + hdlte1 / hdlow1)) / (3.0 * d_dom);
+      edot -= rc_div_fast_f64(
+          static_cast<double>(HDI) * static_cast<double>(hdlte / (Real(1.0) + hdlte1 / hdlow1)),
+          3.0 * d_dom);
     }
   }
 
@@ -1123,7 +1201,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
         tv, p, d, de, rhoH, metallicity, logtem, cloudy_cache));
   } else if (p.imcool == 1 && tv.metals != nullptr) {
     const Real xe = enzo::max(de / d, p.tiny_val);
-    Real log_xe = enzo::max(enzo::min(enzo::log(xe), p.logxe1), p.logxe0);
+    Real log_xe = enzo::max(enzo::min(rc_fast_ln(xe), p.logxe1), p.logxe0);
     if (logtem < Real(9.7859)) {
       const Real xe_max = enzo::max(Real(5.0) * (logtem - Real(9.7859)), Real(-9.21));
       log_xe = enzo::min(log_xe, xe_max);
@@ -1236,9 +1314,9 @@ ENZO_HD inline Real rc_eval_k13dd_value(Real d1, Real d2, Real d3, Real d4, Real
     return tiny_val;
   }
   const Real nh_loc = enzo::min(hi_density * dom, Real(1.0e9));
-  const Real p1 = (nh_loc > Real(0.0) && d5 > Real(0.0)) ? enzo::exp(d7 * enzo::log(nh_loc / d5))
+  const Real p1 = (nh_loc > Real(0.0) && d5 > Real(0.0)) ? rc_fast_exp(d7 * rc_fast_ln(nh_loc / d5))
                                                          : enzo::pow(nh_loc / d5, d7);
-  const Real p2 = (nh_loc > Real(0.0) && d6 > Real(0.0)) ? enzo::exp(d7 * enzo::log(nh_loc / d6))
+  const Real p2 = (nh_loc > Real(0.0) && d6 > Real(0.0)) ? rc_fast_exp(d7 * rc_fast_ln(nh_loc / d6))
                                                          : enzo::pow(nh_loc / d6, d7);
   const Real lg = d1 - d2 / (Real(1.0) + p1) + d3 - d4 / (Real(1.0) + p2);
   return enzo::max(rc_pow10(lg), tiny_val);
@@ -1296,11 +1374,11 @@ ENZO_HD inline double rc_eval_omukai_h2_delta(Real HI, Real H2I, Real k22, Real 
       (4.48 * static_cast<double>(k22) * static_cast<double>(HI) * static_cast<double>(HI) -
        4.48 * static_cast<double>(k13) * static_cast<double>(H2I) * 0.5);
   if (H2delta > 0.0 || include_dust) {
-    const double h2heatfac =
-        1.0 / (1.0 + static_cast<double>(ncrn) /
-                         (static_cast<double>(dom) *
-                          (static_cast<double>(HI) * static_cast<double>(ncrd1) +
-                           static_cast<double>(H2I) * 0.5 * static_cast<double>(ncrd2))));
+    const double h2heatfac = rc_rcp_f64(
+        1.0 + rc_div_f64(static_cast<double>(ncrn),
+                         static_cast<double>(dom) *
+                             (static_cast<double>(HI) * static_cast<double>(ncrd1) +
+                              static_cast<double>(H2I) * 0.5 * static_cast<double>(ncrd2))));
     if (H2delta > 0.0) {
       H2delta *= h2heatfac;
     }
@@ -1737,7 +1815,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       if (enzo::abs(edot) < static_cast<double>(p.tiny_val)) {
         edot = static_cast<double>(p.tiny_val);
       }
-      const Real dt_cool = static_cast<Real>(enzo::abs(0.1 * static_cast<double>(energy) / edot));
+      const Real dt_cool =
+          static_cast<Real>(enzo::abs(rc_div_f64(0.1 * static_cast<double>(energy), edot)));
       dtit = enzo::min(dt_cool, enzo::min(p.dt - st.ttot, dtit));
       /* Collisional-dissociation equilibrium cooling limiter: when cooling through
          the steep k13(T) knee (|d ln k13 / d ln T| ~ 8-12 at 4000-8000 K), a 10%
@@ -1760,8 +1839,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       st.dtit = dtit;
 
       /* Update total and gas energy */
-      const Real de_step =
-          static_cast<Real>(edot / static_cast<double>(st.d) * static_cast<double>(dtit));
+      const Real de_step = static_cast<Real>(rc_div_f64(edot, static_cast<double>(st.d)) *
+                                             static_cast<double>(dtit));
       st.e += de_step;
       if (kCloudy9Species || p.idual == 1) {
         st.ge += de_step;
@@ -2137,14 +2216,14 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
     /* Cap substep at 10% thermal energy change and 0.5*p.dt; species stay fixed. */
     const Real energy = enzo::max(cs.p2d / (p.gamma - Real(1.0)), p.tiny_val);
     const Real dtit =
-        enzo::min(static_cast<Real>(enzo::abs(0.1 * static_cast<double>(energy) / edot)),
+        enzo::min(static_cast<Real>(enzo::abs(rc_div_f64(0.1 * static_cast<double>(energy), edot))),
                   enzo::min(p.dt - st.ttot, dt2));
     if (p.dt - st.ttot <= p.tolerance * p.dt) {
       converged = true;
       break;
     }
     const Real de_step =
-        static_cast<Real>(edot / static_cast<double>(st.d) * static_cast<double>(dtit));
+        static_cast<Real>(rc_div_f64(edot, static_cast<double>(st.d)) * static_cast<double>(dtit));
     st.e += de_step;
     if (p.idual == 1) {
       st.ge += de_step;
@@ -2627,13 +2706,24 @@ ENZO_HD inline std::size_t rc_active_dims(const RateCoolParams &p, int &ax, int 
 
 ENZO_HD inline std::size_t rc_active_cell_coords(std::size_t aidx, const RateCoolParams &p, int ax,
                                                  int ay, int &ix, int &iy, int &iz) noexcept {
-  const std::size_t uax = static_cast<std::size_t>(ax);
-  const std::size_t uay = static_cast<std::size_t>(ay);
-  const std::size_t rem_y = aidx / uax;
-  ix = p.start[0] + static_cast<int>(aidx - rem_y * uax);
-  const std::size_t uiz = rem_y / uay;
-  iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
-  iz = p.start[2] + static_cast<int>(uiz);
+  if (aidx <= 0xFFFFFFFFu) {
+    const std::uint32_t u = static_cast<std::uint32_t>(aidx);
+    const std::uint32_t uax = static_cast<std::uint32_t>(ax);
+    const std::uint32_t uay = static_cast<std::uint32_t>(ay);
+    const std::uint32_t rem_y = u / uax;
+    ix = p.start[0] + static_cast<int>(u - rem_y * uax);
+    const std::uint32_t uiz = rem_y / uay;
+    iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
+    iz = p.start[2] + static_cast<int>(uiz);
+  } else {
+    const std::size_t uax = static_cast<std::size_t>(ax);
+    const std::size_t uay = static_cast<std::size_t>(ay);
+    const std::size_t rem_y = aidx / uax;
+    ix = p.start[0] + static_cast<int>(aidx - rem_y * uax);
+    const std::size_t uiz = rem_y / uay;
+    iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
+    iz = p.start[2] + static_cast<int>(uiz);
+  }
   return (static_cast<std::size_t>(iz) * static_cast<std::size_t>(p.dims[1]) +
           static_cast<std::size_t>(iy)) *
              static_cast<std::size_t>(p.dims[0]) +
@@ -2979,6 +3069,71 @@ ENZO_NOINLINE
     }
   }
   return conv;
+}
+
+// Compact stiff cells after 4 subcycles in batched two-regime cooling so 31 converged warp
+// lanes never stall waiting on 1 moderately stiff cell; unconverged cells resume bit-identically
+// in compacted Regime 2.
+inline constexpr int kBatchFastMaxIters = 4;
+
+// Single-source Regime 1 cell-work wrapper shared between OpenMP offload batching
+// (`RateCoolDeviceTables.C`) and offline GPU graph blobs (`EnzoGraphKernels_Cool_Impl.h`).
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void rc_exec_r1_cell_item(
+    const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items, const CloudyGridCache *d_gc,
+    bool gc_uniform, std::int32_t li, std::int32_t aidx_i32, StiffBatchWorkItem *d_queue,
+    std::int32_t *d_stiff_cnt, std::uint32_t *d_wsub = nullptr) noexcept {
+  const RateCoolBatchItem &it = d_items[li];
+  const RateCoolParams &dp = it.params;
+  const CloudyGridCache *gc_ptr = (d_gc != nullptr) ? (gc_uniform ? &d_gc[0] : &d_gc[li]) : nullptr;
+  int ax = 0, ay = 0, az = 0;
+  const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
+  std::uint32_t lane_iters = 0u;
+  if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
+    StiffCellWorkItem st{};
+    st.cell =
+        rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix, st.iy, st.iz);
+    const bool conv = rc_run_rate_cool_cell<kSpecCloudyRank>(
+        *d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1, kBatchFastMaxIters, gc_ptr);
+    lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+    if (!conv) {
+      const std::int32_t slot = enzo::device::atomic_fetch_add_i32(d_stiff_cnt, 1);
+      d_queue[slot].item_idx = li;
+      d_queue[slot].st = st;
+    }
+  }
+  if (d_wsub != nullptr) {
+    rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
+  }
+}
+
+// Single-source Regime 2 compacted stiff-cell work wrapper shared between OpenMP offload
+// batching (`RateCoolDeviceTables.C`) and offline GPU graph blobs (`EnzoGraphKernels_Cool_Impl.h`).
+template <int kSpecCloudyRank>
+ENZO_RC_ALWAYS_INLINE void rc_exec_r2_stiff_cell_item(const RateCoolTableView *d_tv,
+                                                      const RateCoolBatchItem *d_items,
+                                                      const CloudyGridCache *d_gc, bool gc_uniform,
+                                                      StiffBatchWorkItem *d_queue,
+                                                      std::uint32_t *d_wsub, std::int32_t sidx,
+                                                      std::int32_t n_stiff) noexcept {
+  std::int32_t li = -1;
+  std::uint32_t extra_iters = 0u;
+  if (sidx < n_stiff) {
+    li = d_queue[sidx].item_idx;
+    const RateCoolBatchItem &it = d_items[li];
+    const CloudyGridCache *gc_ptr =
+        (d_gc != nullptr) ? (gc_uniform ? &d_gc[0] : &d_gc[li]) : nullptr;
+    StiffCellWorkItem st = d_queue[sidx].st;
+    rc_run_rate_cool_cell<kSpecCloudyRank>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st,
+                                           false, kBatchFastMaxIters + 1, kMaxSubcycleIters,
+                                           gc_ptr);
+    if (st.iter > kBatchFastMaxIters) {
+      extra_iters = static_cast<std::uint32_t>(st.iter - kBatchFastMaxIters);
+    }
+  }
+  if (d_wsub != nullptr) {
+    rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
+  }
 }
 
 ENZO_END_DECLARE_TARGET

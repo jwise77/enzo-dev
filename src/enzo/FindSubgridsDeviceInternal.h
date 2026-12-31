@@ -19,6 +19,7 @@
 
 #include "EnzoTarget.h"
 #include "graph/RhDeviceKernels.h"
+#include "graph/RhSubtreeDeviceKernels.h"
 #include "macros_and_parameters.h"
 
 struct HierarchyEntry;
@@ -31,48 +32,17 @@ namespace enzo::amr::subgrid_detail {
 
 ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kMaxGpuStaticBoxes = MAX_STATIC_REGIONS;
-inline constexpr int kMaxTeamSigInts = 1536;
-inline constexpr int kMaxGpuSubtreeSigInts = 128;
-inline constexpr int kMaxGpuSubtreeAxisDim = 64;
-inline constexpr int kMaxGpuSubtreeNodes = 16;
+inline constexpr int kMaxTeamSigInts = enzo::rh_dev::kMaxTeamSigInts;
+inline constexpr int kMaxGpuSubtreeSigInts = enzo::rh_dev::kMaxGpuSubtreeSigInts;
+inline constexpr int kMaxGpuSubtreeAxisDim = enzo::rh_dev::kMaxGpuSubtreeAxisDim;
+inline constexpr int kMaxGpuSubtreeNodes = enzo::rh_dev::kMaxGpuSubtreeNodes;
 ENZO_END_DECLARE_TARGET
 
 using StaticBoxDesc = enzo::rh_dev::StaticBoxDesc;
 using FlagGridDesc = enzo::rh_dev::FlagGridDesc;
-
-struct GpuProtoBoxDesc {
-  std::size_t act_off = 0;
-  int p_nx = 1;
-  int p_aplane = 1;
-  int lo0 = 0, lo1 = 0, lo2 = 0;
-  int dim0 = 1, dim1 = 1, dim2 = 1;
-  int sig_off0 = 0, sig_off1 = 0, sig_off2 = 0;
-  int num_teams = 1;
-};
-
-struct GpuSubtreeNode {
-  std::size_t act_off = 0;
-  int p_nx = 1;
-  int p_aplane = 1;
-  int parent_k = 0;
-  int lo[3] = {0, 0, 0};
-  int dim[3] = {1, 1, 1};
-  int start_idx[3] = {0, 0, 0};
-  int end_idx[3] = {0, 0, 0};
-  FLOAT left[3] = {FLOAT(0), FLOAT(0), FLOAT(0)};
-  FLOAT right[3] = {FLOAT(0), FLOAT(0), FLOAT(0)};
-};
-
-struct GpuSubtreeParams {
-  Real min_edge_cubed = Real(1);
-  Real min_efficiency = Real(0.2);
-  Real critical_grid_ratio = Real(3.0);
-  int half_max_dir = 1024;
-  int max_subgrid_size = 2000;
-  int num_procs = 1;
-  int enforce_max_size = 0;
-  int min_subgrid_edge = 4;
-};
+using GpuProtoBoxDesc = enzo::rh_dev::GpuProtoBoxDesc;
+using GpuSubtreeNode = enzo::rh_dev::GpuSubtreeNode;
+using GpuSubtreeParams = enzo::rh_dev::GpuSubtreeParams;
 
 struct HostSplitNode {
   int parent_k = 0;

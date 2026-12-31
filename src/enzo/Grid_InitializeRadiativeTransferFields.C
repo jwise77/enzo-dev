@@ -85,21 +85,24 @@ void ZeroRTGridJobsDevice(const std::vector<RTZeroGridJob> &jobs) {
 
     const auto *d_jobs = pack.device_ptr(s_jobs);
     const auto *d_toffs = pack.device_ptr(s_toffs);
-    const std::int32_t njobs_i32 = static_cast<std::int32_t>(jobs.size());
-    const std::int32_t ntiles_i32 = h_toffs.back();
-
-    if (enzo::graph::global_moray_wavefront_graph().try_zero_rt_vec16(
-            pack.device_base(), pack.host_base(), pack.total_bytes(), d_jobs, d_toffs, njobs_i32,
-            ntiles_i32, /*do_sync=*/true)) {
-      return;
-    }
-
-    pack.upload();
-
-    enzo::batch::for_each_tile_offsets_batch<kTile>(
-        d_toffs, jobs.size(), h_toffs.back(),
-        [d_jobs](std::int32_t job_idx, std::int32_t v) noexcept {
-          enzo::rt::detail::rt_zero_vec16_item(d_jobs, job_idx, v);
+    enzo::batch::dispatch_with_staging(
+        pack,
+        [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+            [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+          return enzo::graph::global_moray_wavefront_graph().try_zero_rt_vec16(
+              d_stage, h_stage, h2d_bytes, d_jobs, d_toffs, static_cast<std::int32_t>(jobs.size()),
+              h_toffs.back(), /*do_sync=*/true);
+#else
+          return false;
+#endif
+        },
+        [&]() {
+          enzo::batch::for_each_tile_offsets_batch<kTile>(
+              d_toffs, jobs.size(), h_toffs.back(),
+              [d_jobs](std::int32_t job_idx, std::int32_t v) noexcept {
+                enzo::rt::detail::rt_zero_vec16_item(d_jobs, job_idx, v);
+              });
         });
     return;
   }

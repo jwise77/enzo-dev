@@ -1432,7 +1432,8 @@ void TestRound2DevicePoolAndSeqlockSafety() {
     }
     REQUIRE(enzo::device_pool::level_epoch_cache_generation(0) == g0_b);
 
-    // Real hierarchy grid at level 2 must bump levels >= 1 without invalidating level 0.
+    // Real hierarchy grid at level 2 must bump levels >= 2 while preserving coarser parent
+    // single-level caches (cross-level caches track child level generations explicitly).
     const std::uint64_t g0_c = enzo::device_pool::level_epoch_cache_generation(0);
     const std::uint64_t g1_c = enzo::device_pool::level_epoch_cache_generation(1);
     const std::uint64_t g2_c = enzo::device_pool::level_epoch_cache_generation(2);
@@ -1442,7 +1443,7 @@ void TestRound2DevicePoolAndSeqlockSafety() {
       hier_g.SetGridID(17);
     }
     REQUIRE(enzo::device_pool::level_epoch_cache_generation(0) == g0_c);
-    REQUIRE(enzo::device_pool::level_epoch_cache_generation(1) > g1_c);
+    REQUIRE(enzo::device_pool::level_epoch_cache_generation(1) == g1_c);
     REQUIRE(enzo::device_pool::level_epoch_cache_generation(2) > g2_c);
   }
 

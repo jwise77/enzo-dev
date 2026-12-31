@@ -58,6 +58,7 @@
 #include "CosmologyParameters.h"
 #include "Star.h"
 #include "StarParticleData.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "EventHooks.h"
@@ -1474,6 +1475,11 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   RefineBy = 2;
 
   enzo::target::initialize_device_runtime(MyProcessorNumber);
+#ifdef USE_MPI
+  if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
+    enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
+  }
+#endif
 
   enzo::mpi::invalidate_level_neighborhood_plans();
   test_parent_to_child_prolongation(meta);

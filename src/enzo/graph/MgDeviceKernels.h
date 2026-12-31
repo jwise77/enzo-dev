@@ -128,6 +128,11 @@ struct MgGraphLiveBind {
   std::int32_t num_light_shell = 0;
   std::int32_t num_shell_tiles = 0;
   std::int32_t skip_final_shell_copy = 0;
+  std::int32_t use_persistent = 0;
+  std::int32_t n_persist = 0;
+  std::int32_t persist_outer_launches = 1;
+  std::int32_t persist_skip_last_shell = 0;
+  Real rhs_scale_mult = Real(1.0);
 };
 
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
@@ -151,16 +156,7 @@ ENZO_BEGIN_DECLARE_TARGET
 #endif
 
 ENZO_MG_ALWAYS_INLINE void mg_atomic_store_i32(int *ptr, int val) noexcept {
-#if defined(ENZO_GRAPH_OPENCL_CPP)
-  atomic_store_explicit(reinterpret_cast<volatile atomic_int *>(ptr), val, memory_order_relaxed);
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicExch(ptr, val);
-#elif defined(_OPENMP)
-#pragma omp atomic write
-  *ptr = val;
-#else
-  *ptr = val;
-#endif
+  enzo::device::atomic_store_i32_relaxed(ptr, val);
 }
 
 template <bool CoherentL2, typename T>

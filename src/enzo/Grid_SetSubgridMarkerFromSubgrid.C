@@ -45,9 +45,9 @@ int grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
 
   // Subgrid == NULL is the flag to allocate and initialize.
   if (Subgrid == NULL) {
-    if (SubgridMarker != NULL)
-      delete[] SubgridMarker;
-    SubgridMarker = new grid *[size];
+    if (SubgridMarker == NULL) {
+      SubgridMarker = new grid *[size];
+    }
     std::fill_n(SubgridMarker, size, static_cast<grid *>(NULL));
     return SUCCESS;
   }

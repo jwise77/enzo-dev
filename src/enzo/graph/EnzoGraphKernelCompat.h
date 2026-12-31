@@ -17,6 +17,8 @@
 #define ENZO_GRAPH_GLOBAL extern "C" kernel
 #define ENZO_GRAPH_PTR(T) global T *
 #define ENZO_GRAPH_CPTR(T) const global T *
+#define ENZO_GRAPH_SHARED local
+#define ENZO_GRAPH_LAUNCH_BOUNDS(max_t, min_b)
 #define ENZO_GRAPH_GID_X() static_cast<int>(get_global_id(0))
 #define ENZO_GRAPH_LID_X() static_cast<int>(get_local_id(0))
 #define ENZO_GRAPH_BID_X() static_cast<int>(get_group_id(0))
@@ -26,6 +28,8 @@
 #define ENZO_GRAPH_GLOBAL extern "C" __global__
 #define ENZO_GRAPH_PTR(T) T *
 #define ENZO_GRAPH_CPTR(T) const T *
+#define ENZO_GRAPH_SHARED __shared__
+#define ENZO_GRAPH_LAUNCH_BOUNDS(max_t, min_b) __launch_bounds__(max_t, min_b)
 #define ENZO_GRAPH_GID_X() static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x)
 #define ENZO_GRAPH_LID_X() static_cast<int>(threadIdx.x)
 #define ENZO_GRAPH_BID_X() static_cast<int>(blockIdx.x)
@@ -35,17 +39,13 @@
 #define ENZO_GRAPH_GLOBAL
 #define ENZO_GRAPH_PTR(T) T *
 #define ENZO_GRAPH_CPTR(T) const T *
+#define ENZO_GRAPH_SHARED
+#define ENZO_GRAPH_LAUNCH_BOUNDS(max_t, min_b)
 #define ENZO_GRAPH_GID_X() 0
 #define ENZO_GRAPH_LID_X() 0
 #define ENZO_GRAPH_BID_X() 0
 #define ENZO_GRAPH_BDIM_X() 1
 #define ENZO_GRAPH_GDIM_X() 1
-#endif
-
-#if defined(ENZO_GPU_GRAPH_CUDA)
-#define ENZO_GRAPH_LAUNCH_BOUNDS(max_t, min_b) __launch_bounds__(max_t, min_b)
-#else
-#define ENZO_GRAPH_LAUNCH_BOUNDS(max_t, min_b)
 #endif
 
 #endif  // ENZO_GRAPH_KERNEL_COMPAT_H_

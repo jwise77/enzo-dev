@@ -3049,7 +3049,8 @@ void prepare_ppm_gpu_device_context(PpmBatchHostPlan &plan, int ixyz, PpmGpuDevi
     int evict_slot = 0;
     for (int si = 0; si < active_slots; ++si) {
       const PpmStaticMetaCache &cand = g_ppm_static_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict_slot = si;
         oldest_use = 0;
       } else if (cand.last_use < oldest_use) {

@@ -25,6 +25,7 @@
 #include "EnzoBoxGeometry.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -266,14 +267,6 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
   // Step 3: Collect eligible grids in parallel across host OpenMP threads, ensure baryon
   // slabs reside on device, and resolve species and RT field indices.
-  struct FinPrepSlot {
-    std::uint8_t active = 0;
-    std::uint8_t err = 0;
-    RTFinalizeGridDesc d{};
-  };
-  static std::vector<FinPrepSlot> prep;
-  prep.resize(static_cast<std::size_t>(ngrids));
-
   // Pre-resolve common species/RT field indices once from the first local grid to avoid 37k
   // redundant linear FieldType scans on every RT substep.
   struct RefFinLayout {
@@ -311,6 +304,227 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     ref_fl.valid = true;
     break;
   }
+
+  // Fast path when FUV photoelectric heating is inactive: populate RTFinalizeSlimDesc directly
+  // in parallel and scatter straight into pinned StagingPack memory, eliminating 4 intermediate
+  // passes (~17 MB/step) over RTFinalizeGridDesc / descs / slim_descs.
+  if (!fuv_prm.active) {
+    const bool skip_non_ion_ms2 = enzo::rt::g_last_moray_step_ionizing_only;
+    enzo::rt::g_last_moray_step_ionizing_only = false;
+
+    struct SlimPrepSlot {
+      std::uint8_t active = 0;
+      std::uint8_t err = 0;
+      RTFinalizeSlimDesc d{};
+    };
+    enzo::ScratchScope scratch_slim;
+    SlimPrepSlot *const prep_slim =
+        scratch_slim.alloc<SlimPrepSlot>(static_cast<std::size_t>(ngrids));
+
+#ifdef _OPENMP
+#pragma omp parallel for if (ngrids >= 64) schedule(static)
+#endif
+    for (int gi = 0; gi < ngrids; gi++) {
+      SlimPrepSlot &sl = prep_slim[static_cast<std::size_t>(gi)];
+      sl.active = 0;
+      sl.err = 0;
+      grid *g = grids[gi];
+      if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
+        continue;
+      if (g->RadiationPresent() != TRUE)
+        continue;
+
+      if (!g->IsBaryonsStrictlyDeviceResident()) {
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
+
+      const bool use_ref = (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
+                            std::memcmp(g->FieldType, ref_fl.ft,
+                                        static_cast<std::size_t>(ref_fl.nbf) * sizeof(int)) == 0);
+      int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1, HMNum = -1,
+          H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+      int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
+          kphHMNum = -1, kdissH2IINum = -1;
+      if (use_ref) {
+        HINum = ref_fl.HINum;
+        HeINum = ref_fl.HeINum;
+        HeIINum = ref_fl.HeIINum;
+        HMNum = ref_fl.HMNum;
+        H2INum = ref_fl.H2INum;
+        H2IINum = ref_fl.H2IINum;
+        kphHINum = ref_fl.kphHINum;
+        gammaNum = ref_fl.gammaNum;
+        kphHeINum = ref_fl.kphHeINum;
+        kphHeIINum = ref_fl.kphHeIINum;
+        kdissH2INum = ref_fl.kdissH2INum;
+        kphHMNum = ref_fl.kphHMNum;
+        kdissH2IINum = ref_fl.kdissH2IINum;
+      } else {
+        if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                     H2IINum, DINum, DIINum, HDINum) == FAIL) {
+          sl.err = 1;
+          continue;
+        }
+        if (MultiSpecies <= 1) {
+          HMNum = H2INum = H2IINum = -1;
+        }
+        g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                           kphHMNum, kdissH2IINum);
+      }
+
+      Real CellVolume = Real(1.0);
+      for (int dim = 0; dim < g->GridRank; dim++)
+        CellVolume *= g->CellWidth[dim][0];
+
+      RTFinalizeSlimDesc &dst = sl.d;
+      dst.d_slab = g->GetDeviceBaryonSlab();
+      dst.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      dst.factor = DensityConversion * CellVolume;
+      dst.dim0 = static_cast<std::int32_t>(g->GridDimension[0]);
+      dst.dim1 = static_cast<std::int32_t>(g->GridDimension[1]);
+      dst.gs0 = static_cast<std::int32_t>(g->GridStartIndex[0]);
+      dst.gs1 = static_cast<std::int32_t>(g->GridStartIndex[1]);
+      dst.gs2 = static_cast<std::int32_t>(g->GridStartIndex[2]);
+      dst.nx = static_cast<std::int32_t>(g->GridEndIndex[0] - g->GridStartIndex[0] + 1);
+      const std::int32_t ny =
+          static_cast<std::int32_t>(g->GridEndIndex[1] - g->GridStartIndex[1] + 1);
+      const std::int32_t nz =
+          static_cast<std::int32_t>(g->GridEndIndex[2] - g->GridStartIndex[2] + 1);
+      dst.nxy = dst.nx * ny;
+      dst.nact = dst.nxy * nz;
+      dst.fd_nx = enzo::device::make_fast_div32(dst.nx);
+      dst.fd_nxy = enzo::device::make_fast_div32(dst.nxy);
+      dst.max_kph_idx =
+          (g->IndexOfMaximumkph >= 0) ? static_cast<std::int32_t>(g->IndexOfMaximumkph) : -1;
+      dst.f_hi = static_cast<std::int16_t>(HINum);
+      dst.f_hei = static_cast<std::int16_t>(HeINum);
+      dst.f_heii = static_cast<std::int16_t>(HeIINum);
+      dst.f_h2i = static_cast<std::int16_t>(H2INum);
+      dst.f_hm = static_cast<std::int16_t>(HMNum);
+      dst.f_h2ii = static_cast<std::int16_t>(H2IINum);
+      dst.f_kphHI = static_cast<std::int16_t>(kphHINum);
+      dst.f_gamma = static_cast<std::int16_t>(gammaNum);
+      dst.f_kphHeI = static_cast<std::int16_t>(kphHeINum);
+      dst.f_kphHeII = static_cast<std::int16_t>(kphHeIINum);
+      dst.f_kdissH2I = static_cast<std::int16_t>(kdissH2INum);
+      dst.f_kphHM = static_cast<std::int16_t>(kphHMNum);
+      dst.f_kdissH2II =
+          (RadiativeTransferH2IIDiss != FALSE) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
+      dst.do_he = (RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
+      const std::uint8_t do_ms2_base = (MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
+      dst.do_kdiss =
+          (do_ms2_base && !RadiativeTransferUseH2Shielding && !RadiativeTransferOpticallyThinH2)
+              ? 1
+              : 0;
+      dst.do_ms2 = (do_ms2_base != 0 && (!skip_non_ion_ms2 || dst.do_kdiss != 0)) ? 1 : 0;
+      sl.active = 1;
+    }
+
+    constexpr std::int32_t kTile = 256;
+    thread_local std::vector<int> active_src_idx;
+    thread_local std::vector<std::int32_t> h_toffs_slim;
+    active_src_idx.clear();
+    active_src_idx.reserve(static_cast<std::size_t>(ngrids));
+    h_toffs_slim.clear();
+    h_toffs_slim.reserve(static_cast<std::size_t>(ngrids) + 1u);
+    h_toffs_slim.push_back(0);
+    std::int32_t running_tiles = 0;
+    std::int64_t total_cells_slim = 0;
+    bool any_max_slim = false;
+    for (int gi = 0; gi < ngrids; gi++) {
+      const SlimPrepSlot &sl = prep_slim[static_cast<std::size_t>(gi)];
+      if (sl.err != 0) {
+        ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+      }
+      if (sl.active != 0) {
+        active_src_idx.push_back(gi);
+        const std::int32_t nact = sl.d.nact;
+        total_cells_slim += static_cast<std::int64_t>(nact);
+        running_tiles += (nact > 0) ? ((nact + kTile - 1) / kTile) : 0;
+        h_toffs_slim.push_back(running_tiles);
+        if (sl.d.max_kph_idx >= 0) {
+          any_max_slim = true;
+        }
+      }
+    }
+
+    const std::size_t ng_slim = active_src_idx.size();
+    if (ng_slim == 0 || total_cells_slim <= 0)
+      return SUCCESS;
+
+    enzo::staging::StagingPack pack_slim;
+    auto s_descs = pack_slim.reserve<RTFinalizeSlimDesc>(ng_slim);
+    auto s_toffs = pack_slim.reserve<std::int32_t>(h_toffs_slim.size());
+    enzo::staging::Slice<Real> s_hi_max_slim{};
+    if (any_max_slim) {
+      s_hi_max_slim = pack_slim.reserve<Real>(ng_slim);
+    }
+    pack_slim.allocate();
+    RTFinalizeSlimDesc *const h_dst = pack_slim.host_ptr(s_descs);
+    const int *const src_idx_p = active_src_idx.data();
+    const SlimPrepSlot *const prep_p = prep_slim;
+#ifdef _OPENMP
+#pragma omp parallel for if (ng_slim >= 256) schedule(static)
+#endif
+    for (std::size_t i = 0; i < ng_slim; ++i) {
+      h_dst[i] = prep_p[src_idx_p[i]].d;
+    }
+    pack_slim.copy_in(s_toffs, h_toffs_slim);
+    if (any_max_slim) {
+      pack_slim.zero_in(s_hi_max_slim);
+    }
+
+    const auto *d_descs = pack_slim.device_ptr(s_descs);
+    const auto *d_toffs = pack_slim.device_ptr(s_toffs);
+    auto *d_hi_max = any_max_slim ? pack_slim.device_ptr(s_hi_max_slim) : nullptr;
+    bool direct_dl = false;
+    enzo::batch::dispatch_with_staging(
+        pack_slim,
+        [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+            [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+          auto *h_hi_max_p = any_max_slim ? pack_slim.host_ptr(s_hi_max_slim) : nullptr;
+          const std::size_t hi_max_bytes = any_max_slim ? (ng_slim * sizeof(Real)) : 0u;
+          if (enzo::graph::global_moray_wavefront_graph().try_finalize_rt_slim(
+                  d_stage, h_stage, h2d_bytes, d_descs, d_toffs, d_hi_max, h_hi_max_p, hi_max_bytes,
+                  static_cast<std::int32_t>(ng_slim), h_toffs_slim.back())) {
+            direct_dl = any_max_slim;
+            return true;
+          }
+#endif
+          return false;
+        },
+        [&]() {
+          enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
+              d_toffs, ng_slim, h_toffs_slim.back(),
+              [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+                enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+              });
+        });
+    if (any_max_slim) {
+      if (!direct_dl) {
+        pack_slim.download_slice(s_hi_max_slim);
+      }
+      const auto *h_hi_max = pack_slim.host_ptr(s_hi_max_slim);
+      for (std::size_t i = 0; i < ng_slim; ++i) {
+        if (h_dst[i].max_kph_idx >= 0) {
+          grid *ag = grids[src_idx_p[i]];
+          ag->MaximumkphIfront =
+              safe_rt_div(ag->MaximumkphIfront,
+                          static_cast<double>(h_dst[i].factor) * static_cast<double>(h_hi_max[i]));
+        }
+      }
+    }
+    return SUCCESS;
+  }
+
+  struct FinPrepSlot {
+    std::uint8_t active = 0;
+    std::uint8_t err = 0;
+    RTFinalizeGridDesc d{};
+  };
+  enzo::ScratchScope scratch_fin;
+  FinPrepSlot *const prep = scratch_fin.alloc<FinPrepSlot>(static_cast<std::size_t>(ngrids));
 
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
@@ -466,8 +680,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     sl.active = 1;
   }
 
-  static std::vector<RTFinalizeGridDesc> descs;
-  static std::vector<grid *> active_grids;
+  thread_local std::vector<RTFinalizeGridDesc> descs;
+  thread_local std::vector<grid *> active_grids;
   descs.clear();
   active_grids.clear();
   descs.reserve(static_cast<std::size_t>(ngrids));
@@ -505,13 +719,10 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   }
 
   // Step 5: Map each tile element back to its active 3D index and apply RT rate
-  // division followed by optional FUV/PE updates on device-resident SoA slabs.
-  // Specialize on `!fuv_prm.active` with a compact FastDiv32 descriptor and
-  // ionizing-only MS2 skip to cut descriptor traffic, integer divisions, and wasted kphHM loads.
+  // division followed by FUV/PE updates on device-resident SoA slabs.
   enzo::staging::StagingPack pack;
   enzo::staging::Slice<Real> s_hi_max{};
-  bool direct_downloaded_hi = false;
-  if (fuv_prm.active) {
+  {
     auto s_descs = pack.reserve(descs);
     auto s_toffs = pack.reserve(h_toffs);
     if (any_max) {
@@ -583,89 +794,12 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
                                  sptr(d.f_dust[3]), sptr(d.f_dust[4]), sptr(d.f_dust[5]));
           }
         });
-  } else {
-    const bool skip_non_ion_ms2 = enzo::rt::g_last_moray_step_ionizing_only;
-    enzo::rt::g_last_moray_step_ionizing_only = false;
-    thread_local std::vector<RTFinalizeSlimDesc> slim_descs;
-    slim_descs.resize(ng);
-    const RTFinalizeGridDesc *const src_arr = descs.data();
-    RTFinalizeSlimDesc *const dst_arr = slim_descs.data();
-#ifdef _OPENMP
-#pragma omp parallel for if (ng >= 256) schedule(static)
-#endif
-    for (std::size_t i = 0; i < ng; ++i) {
-      const RTFinalizeGridDesc &src = src_arr[i];
-      RTFinalizeSlimDesc &dst = dst_arr[i];
-      dst.d_slab = src.d_slab;
-      dst.field_stride = src.field_stride;
-      dst.factor = src.factor;
-      dst.dim0 = src.dim0;
-      dst.dim1 = src.dim1;
-      dst.gs0 = src.gs0;
-      dst.gs1 = src.gs1;
-      dst.gs2 = src.gs2;
-      dst.nx = src.nx;
-      dst.nxy = src.nx * src.ny;
-      dst.nact = dst.nxy * src.nz;
-      dst.fd_nx = enzo::device::make_fast_div32(dst.nx);
-      dst.fd_nxy = enzo::device::make_fast_div32(dst.nxy);
-      dst.max_kph_idx = src.max_kph_idx;
-      dst.f_hi = src.f_hi;
-      dst.f_hei = src.f_hei;
-      dst.f_heii = src.f_heii;
-      dst.f_h2i = src.f_h2i;
-      dst.f_hm = src.f_hm;
-      dst.f_h2ii = src.f_h2ii;
-      dst.f_kphHI = src.f_kphHI;
-      dst.f_gamma = src.f_gamma;
-      dst.f_kphHeI = src.f_kphHeI;
-      dst.f_kphHeII = src.f_kphHeII;
-      dst.f_kdissH2I = src.f_kdissH2I;
-      dst.f_kphHM = src.f_kphHM;
-      dst.f_kdissH2II = src.f_kdissH2II;
-      dst.do_he = src.do_he;
-      dst.do_kdiss = src.do_kdiss;
-      dst.do_ms2 = (src.do_ms2 != 0 && (!skip_non_ion_ms2 || src.do_kdiss != 0)) ? 1 : 0;
-    }
-
-    auto s_descs = pack.reserve(slim_descs);
-    auto s_toffs = pack.reserve(h_toffs);
-    if (any_max) {
-      s_hi_max = pack.reserve<Real>(ng);
-    }
-    pack.allocate();
-    pack.copy_in(s_descs, slim_descs);
-    pack.copy_in(s_toffs, h_toffs);
-    if (any_max) {
-      pack.zero_in(s_hi_max);
-    }
-
-    const auto *d_descs = pack.device_ptr(s_descs);
-    const auto *d_toffs = pack.device_ptr(s_toffs);
-    auto *d_hi_max = any_max ? pack.device_ptr(s_hi_max) : nullptr;
-    auto *h_hi_max_p = any_max ? pack.host_ptr(s_hi_max) : nullptr;
-    const std::size_t hi_max_bytes = any_max ? (ng * sizeof(Real)) : 0u;
-
-    if (enzo::graph::global_moray_wavefront_graph().try_finalize_rt_slim(
-            pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_hi_max,
-            h_hi_max_p, hi_max_bytes, static_cast<std::int32_t>(ng), h_toffs.back())) {
-      direct_downloaded_hi = any_max;
-    } else {
-      pack.upload();
-      enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
-          d_toffs, ng, h_toffs.back(),
-          [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
-            enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
-          });
-    }
   }
 
   // Step 6: Download cached HI densities only when at least one grid tracks an
   // I-front maximum cell, then finalize MaximumkphIfront on host.
   if (any_max) {
-    if (!direct_downloaded_hi) {
-      pack.download_slice(s_hi_max);
-    }
+    pack.download_slice(s_hi_max);
     const auto *h_hi_max = pack.host_ptr(s_hi_max);
     for (std::size_t i = 0; i < ng; i++) {
       if (descs[i].max_kph_idx >= 0) {
