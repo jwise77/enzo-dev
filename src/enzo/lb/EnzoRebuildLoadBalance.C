@@ -2447,8 +2447,22 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
           const bool mem_ok =
               (usable_vram <= 0.0) ||
               (base_rank_mem[static_cast<std::size_t>(cons_owner)] + pulled_mem <= usable_vram);
+          static const double env_pull_frac = []() noexcept -> double {
+            if (const char *env = std::getenv("ENZO_LB5_GPU_PULL_MAX_FRAC");
+                env != nullptr && env[0] != '\0') {
+              char *end = nullptr;
+              const double v = std::strtod(env, &end);
+              if (end != env && v > 0.0 && v <= 1.0) {
+                return v;
+              }
+            }
+            return -1.0;
+          }();
+          const double max_pull_frac =
+              (env_pull_frac > 0.0) ? env_pull_frac
+                                    : ((tot_fine_act <= 4 * cons_thresh) ? 0.70 : 0.35);
           if (pulled_cnt > 0 && tot_fine_act > 0 &&
-              static_cast<double>(pulled_act) <= 0.35 * static_cast<double>(tot_fine_act) &&
+              static_cast<double>(pulled_act) <= max_pull_frac * static_cast<double>(tot_fine_act) &&
               mem_ok) {
             for (int sg = 0; sg < num_subgrids; ++sg) {
               if (pull[static_cast<std::size_t>(sg)] != 0) {

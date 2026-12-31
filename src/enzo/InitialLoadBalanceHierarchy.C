@@ -597,11 +597,15 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
           ((best_mask & (1u << static_cast<unsigned>(b))) != 0u) ? r0 : r1;
     }
   } else {
-    // General P >= 2 brick partitioner: order target bricks along the 63-bit 3D Hilbert curve
-    // for spatial locality and split into P non-empty contiguous segments via Painter's
-    // binary-search partition on combined multi-level AMR work, mapped onto hardware topology.
+    // General P >= 3 brick partitioner: multi-start (Hilbert equal-count, Painter's Hilbert,
+    // greedy LPT, and deterministic spatial/seeded starts) refined by steepest-descent 2-opt
+    // swaps and 1-brick moves minimizing the exact multi-level AMR imbalance + VRAM balance +
+    // boundary-cut objective. Preserves locality and unlocks LB5 [anchored] zero-migration
+    // across L1..L7 on 4x and 8x GPUs.
+    const int P = NumberOfProcessors;
     std::vector<std::pair<std::uint64_t, int>> h_bricks(static_cast<std::size_t>(n_bricks));
     std::vector<double> b_scalar_w(static_cast<std::size_t>(n_bricks), 0.0);
+    double tot_mem = 0.0;
     for (int b = 0; b < n_bricks; ++b) {
       const int ix = b % layout[0];
       const int iy = (b / layout[0]) % layout[1];
@@ -620,88 +624,306 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         }
       }
       b_scalar_w[static_cast<std::size_t>(b)] = w;
+      tot_mem += b_mem[static_cast<std::size_t>(b)];
     }
     std::sort(h_bricks.begin(), h_bricks.end());
 
-    // Binary-search minimum per-rank work cap via Painter's partition.
-    double lo = 0.0;
-    double hi = 0.0;
-    for (int i = 0; i < n_bricks; ++i) {
-      const double w =
-          b_scalar_w[static_cast<std::size_t>(h_bricks[static_cast<std::size_t>(i)].second)];
-      lo = std::max(lo, w);
-      hi += w;
+    // Precompute neighbor list for fast objective evaluation.
+    struct FaceEdge {
+      int a;
+      int b;
+      double pen;
+    };
+    constexpr double kTouchW[kBuckets] = {0.00003, 0.00010, 0.00030, 0.00060, 0.00100, 0.00200};
+    std::vector<FaceEdge> face_edges;
+    face_edges.reserve(static_cast<std::size_t>(n_bricks * 3));
+    for (int b = 0; b < n_bricks; ++b) {
+      for (int d = 0; d < 3; ++d) {
+        const int nb = brick_pos_nbr(b, d);
+        if (nb >= 0 && nb != b) {
+          double pen = 0.015;
+          for (int bk = 0; bk < kBuckets; ++bk) {
+            const int tch = face_touch[static_cast<std::size_t>((b * 3 + d) * kBuckets + bk)] +
+                            face_touch[static_cast<std::size_t>((nb * 3 + d) * kBuckets + bk)];
+            pen += kTouchW[bk] * static_cast<double>(tch);
+          }
+          face_edges.push_back({b, nb, pen});
+        }
+      }
     }
-    auto can_split = [&](double cap) noexcept -> bool {
-      int segs = 1;
-      double cur = 0.0;
+
+    auto eval_assign = [&](const std::vector<int> &asgn, double out_imb[kBuckets],
+                           int &out_cuts) -> double {
+      std::vector<std::array<double, kBuckets>> rw(static_cast<std::size_t>(P),
+                                                   std::array<double, kBuckets>{});
+      std::vector<double> rm(static_cast<std::size_t>(P), 0.0);
+      for (int b = 0; b < n_bricks; ++b) {
+        const int p = asgn[static_cast<std::size_t>(b)];
+        rm[static_cast<std::size_t>(p)] += b_mem[static_cast<std::size_t>(b)];
+        for (int bk = 0; bk < kBuckets; ++bk) {
+          rw[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)] +=
+              b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)];
+        }
+      }
+      double score = 0.0;
+      for (int bk = 0; bk < kBuckets; ++bk) {
+        if (tot_work[static_cast<std::size_t>(bk)] <= 0.0) {
+          out_imb[bk] = 1.0;
+          continue;
+        }
+        double max_r = 0.0;
+        for (int p = 0; p < P; ++p) {
+          max_r = std::max(max_r, rw[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)]);
+        }
+        out_imb[bk] =
+            max_r / (tot_work[static_cast<std::size_t>(bk)] / static_cast<double>(P));
+        score += kWeights[bk] * out_imb[bk];
+      }
+      if (tot_mem > 0.0) {
+        double max_m = 0.0;
+        for (int p = 0; p < P; ++p) {
+          max_m = std::max(max_m, rm[static_cast<std::size_t>(p)]);
+        }
+        const double mem_imb = max_m / (tot_mem / static_cast<double>(P));
+        score += 0.25 * mem_imb;
+      }
+      int cuts = 0;
+      for (const FaceEdge &fe : face_edges) {
+        if (asgn[static_cast<std::size_t>(fe.a)] != asgn[static_cast<std::size_t>(fe.b)]) {
+          ++cuts;
+          score += fe.pen;
+        }
+      }
+      out_cuts = cuts;
+      return score;
+    };
+
+    // Build Painter's Hilbert baseline first (fallback for very large n_bricks > 256 too).
+    std::vector<int> best_asgn(static_cast<std::size_t>(n_bricks), 0);
+    {
+      double lo = 0.0;
+      double hi = 0.0;
       for (int i = 0; i < n_bricks; ++i) {
         const double w =
             b_scalar_w[static_cast<std::size_t>(h_bricks[static_cast<std::size_t>(i)].second)];
-        if (cur > 0.0 && cur + w > cap) {
-          ++segs;
-          cur = w;
+        lo = std::max(lo, w);
+        hi += w;
+      }
+      auto can_split = [&](double cap) noexcept -> bool {
+        int segs = 1;
+        double cur = 0.0;
+        for (int i = 0; i < n_bricks; ++i) {
+          const double w =
+              b_scalar_w[static_cast<std::size_t>(h_bricks[static_cast<std::size_t>(i)].second)];
+          if (cur > 0.0 && cur + w > cap) {
+            ++segs;
+            cur = w;
+          } else {
+            cur += w;
+          }
+        }
+        return segs <= P;
+      };
+      for (int it = 0; it < 50; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        if (can_split(mid)) {
+          hi = mid;
         } else {
-          cur += w;
+          lo = mid;
         }
       }
-      return segs <= NumberOfProcessors;
-    };
-    for (int it = 0; it < 50; ++it) {
-      const double mid = 0.5 * (lo + hi);
-      if (can_split(mid)) {
-        hi = mid;
-      } else {
-        lo = mid;
+      int cur_seg = 0;
+      double cur_w = 0.0;
+      for (int i = 0; i < n_bricks; ++i) {
+        const int rem_bricks = n_bricks - i;
+        const int rem_segs = P - cur_seg;
+        const int b = h_bricks[static_cast<std::size_t>(i)].second;
+        const double w = b_scalar_w[static_cast<std::size_t>(b)];
+        if (cur_w > 0.0 && cur_seg + 1 < P && (cur_w + w > hi || rem_bricks < rem_segs)) {
+          ++cur_seg;
+          cur_w = 0.0;
+        }
+        best_asgn[static_cast<std::size_t>(b)] = cur_seg;
+        cur_w += w;
+      }
+    }
+    double best_score = eval_assign(best_asgn, best_imb, best_cuts);
+
+    // Multi-start steepest-descent 2-opt swap + 1-move refinement for n_bricks <= 256.
+    if (n_bricks >= P && n_bricks <= 256) {
+      const int max_per_rank = (n_bricks + P - 1) / P + 1;
+      auto refine = [&](std::vector<int> asgn) {
+        double cur_imb[kBuckets] = {};
+        int cur_cuts = 0;
+        double cur_sc = eval_assign(asgn, cur_imb, cur_cuts);
+        std::vector<int> rcnt(static_cast<std::size_t>(P), 0);
+        for (int b = 0; b < n_bricks; ++b) {
+          ++rcnt[static_cast<std::size_t>(asgn[static_cast<std::size_t>(b)])];
+        }
+        for (int sweep = 0; sweep < 64; ++sweep) {
+          double best_delta_sc = cur_sc;
+          int best_kind = 0;  // 1 = swap(a,b), 2 = move(a -> p)
+          int best_a = -1;
+          int best_b = -1;
+          double tmp_imb[kBuckets] = {};
+          int tmp_cuts = 0;
+          // Evaluate pairwise swaps across different partitions.
+          for (int a = 0; a < n_bricks; ++a) {
+            for (int b = a + 1; b < n_bricks; ++b) {
+              const int pa = asgn[static_cast<std::size_t>(a)];
+              const int pb = asgn[static_cast<std::size_t>(b)];
+              if (pa == pb) {
+                continue;
+              }
+              asgn[static_cast<std::size_t>(a)] = pb;
+              asgn[static_cast<std::size_t>(b)] = pa;
+              const double sc = eval_assign(asgn, tmp_imb, tmp_cuts);
+              if (sc + 1.0e-9 < best_delta_sc) {
+                best_delta_sc = sc;
+                best_kind = 1;
+                best_a = a;
+                best_b = b;
+              }
+              asgn[static_cast<std::size_t>(a)] = pa;
+              asgn[static_cast<std::size_t>(b)] = pb;
+            }
+          }
+          // Evaluate single-brick moves keeping every rank non-empty and bounded.
+          for (int a = 0; a < n_bricks; ++a) {
+            const int pa = asgn[static_cast<std::size_t>(a)];
+            if (rcnt[static_cast<std::size_t>(pa)] <= 1) {
+              continue;
+            }
+            for (int np = 0; np < P; ++np) {
+              if (np == pa || rcnt[static_cast<std::size_t>(np)] >= max_per_rank) {
+                continue;
+              }
+              asgn[static_cast<std::size_t>(a)] = np;
+              const double sc = eval_assign(asgn, tmp_imb, tmp_cuts);
+              if (sc + 1.0e-9 < best_delta_sc) {
+                best_delta_sc = sc;
+                best_kind = 2;
+                best_a = a;
+                best_b = np;
+              }
+            }
+            asgn[static_cast<std::size_t>(a)] = pa;
+          }
+          if (best_kind == 0) {
+            break;
+          }
+          if (best_kind == 1) {
+            std::swap(asgn[static_cast<std::size_t>(best_a)],
+                      asgn[static_cast<std::size_t>(best_b)]);
+          } else {
+            const int old_p = asgn[static_cast<std::size_t>(best_a)];
+            --rcnt[static_cast<std::size_t>(old_p)];
+            ++rcnt[static_cast<std::size_t>(best_b)];
+            asgn[static_cast<std::size_t>(best_a)] = best_b;
+          }
+          cur_sc = best_delta_sc;
+        }
+        cur_sc = eval_assign(asgn, cur_imb, cur_cuts);
+        if (cur_sc + 1.0e-9 < best_score) {
+          best_score = cur_sc;
+          best_asgn = std::move(asgn);
+          best_cuts = cur_cuts;
+          for (int bk = 0; bk < kBuckets; ++bk) {
+            best_imb[bk] = cur_imb[bk];
+          }
+        }
+      };
+
+      // Seed 0: Painter's Hilbert baseline.
+      refine(best_asgn);
+
+      // Seed 1: Equal-count contiguous Hilbert segments.
+      {
+        std::vector<int> seed(static_cast<std::size_t>(n_bricks), 0);
+        for (int i = 0; i < n_bricks; ++i) {
+          const int b = h_bricks[static_cast<std::size_t>(i)].second;
+          seed[static_cast<std::size_t>(b)] = (i * P) / n_bricks;
+        }
+        refine(std::move(seed));
+      }
+
+      // Seed 2: Greedy LPT heaviest-first on scalar AMR work.
+      {
+        std::vector<int> order(static_cast<std::size_t>(n_bricks));
+        for (int b = 0; b < n_bricks; ++b) {
+          order[static_cast<std::size_t>(b)] = b;
+        }
+        std::sort(order.begin(), order.end(), [&](int a, int b) {
+          return b_scalar_w[static_cast<std::size_t>(a)] > b_scalar_w[static_cast<std::size_t>(b)];
+        });
+        std::vector<int> seed(static_cast<std::size_t>(n_bricks), 0);
+        std::vector<double> rw(static_cast<std::size_t>(P), 0.0);
+        std::vector<int> rcnt(static_cast<std::size_t>(P), 0);
+        for (int b : order) {
+          int best_p = 0;
+          for (int p = 1; p < P; ++p) {
+            if (rcnt[static_cast<std::size_t>(p)] < max_per_rank &&
+                (rcnt[static_cast<std::size_t>(best_p)] >= max_per_rank ||
+                 rw[static_cast<std::size_t>(p)] < rw[static_cast<std::size_t>(best_p)])) {
+              best_p = p;
+            }
+          }
+          seed[static_cast<std::size_t>(b)] = best_p;
+          rw[static_cast<std::size_t>(best_p)] += b_scalar_w[static_cast<std::size_t>(b)];
+          ++rcnt[static_cast<std::size_t>(best_p)];
+        }
+        refine(std::move(seed));
+      }
+
+      // Seeds 3..18: Deterministic xorshift-shuffled equal-count starts to escape local minima.
+      std::uint64_t rng = 0x9e3779b97f4a7c15ULL ^ static_cast<std::uint64_t>(n_bricks * 131 + P);
+      auto next_u64 = [&]() noexcept -> std::uint64_t {
+        rng ^= rng >> 12;
+        rng ^= rng << 25;
+        rng ^= rng >> 27;
+        return rng * 0x2545F4914F6CDD1DULL;
+      };
+      for (int s = 0; s < 16; ++s) {
+        std::vector<int> perm(static_cast<std::size_t>(n_bricks));
+        for (int i = 0; i < n_bricks; ++i) {
+          perm[static_cast<std::size_t>(i)] = i;
+        }
+        for (int i = n_bricks - 1; i > 0; --i) {
+          const int j = static_cast<int>(next_u64() % static_cast<std::uint64_t>(i + 1));
+          std::swap(perm[static_cast<std::size_t>(i)], perm[static_cast<std::size_t>(j)]);
+        }
+        std::vector<int> seed(static_cast<std::size_t>(n_bricks), 0);
+        for (int i = 0; i < n_bricks; ++i) {
+          seed[static_cast<std::size_t>(perm[static_cast<std::size_t>(i)])] = (i * P) / n_bricks;
+        }
+        refine(std::move(seed));
       }
     }
 
-    // Materialize contiguous Hilbert segments onto hardware-topology ranks.
-    int cur_seg = 0;
-    double cur_w = 0.0;
-    for (int i = 0; i < n_bricks; ++i) {
-      const int rem_bricks = n_bricks - i;
-      const int rem_segs = NumberOfProcessors - cur_seg;
-      const int b = h_bricks[static_cast<std::size_t>(i)].second;
-      const double w = b_scalar_w[static_cast<std::size_t>(b)];
-      if (cur_w > 0.0 && cur_seg + 1 < NumberOfProcessors &&
-          (cur_w + w > hi || rem_bricks < rem_segs)) {
-        ++cur_seg;
-        cur_w = 0.0;
-      }
-      const int dst_p = (static_cast<std::size_t>(cur_seg) < hw_topo.topo_to_mpi_rank.size())
-                            ? hw_topo.topo_to_mpi_rank[static_cast<std::size_t>(cur_seg)]
-                            : cur_seg;
-      brick_proc[static_cast<std::size_t>(b)] = dst_p;
-      cur_w += w;
+    // Order partitions so the partition carrying the heaviest L6+ deep-core work maps to
+    // topology rank 0, and map partition IDs onto hardware-topology MPI ranks.
+    std::vector<int> part_order(static_cast<std::size_t>(P));
+    std::vector<double> part_deep(static_cast<std::size_t>(P), 0.0);
+    for (int p = 0; p < P; ++p) {
+      part_order[static_cast<std::size_t>(p)] = p;
     }
-
-    // Evaluate multi-level imbalance and periodicity-aware cut faces across all P ranks.
-    std::vector<std::array<double, kBuckets>> r_work(static_cast<std::size_t>(NumberOfProcessors),
-                                                     std::array<double, kBuckets>{});
     for (int b = 0; b < n_bricks; ++b) {
-      const int p = brick_proc[static_cast<std::size_t>(b)];
-      for (int bk = 0; bk < kBuckets; ++bk) {
-        r_work[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)] +=
-            b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)];
-      }
-      for (int d = 0; d < 3; ++d) {
-        const int nb = brick_pos_nbr(b, d);
-        if (nb >= 0 && nb != b && brick_proc[static_cast<std::size_t>(nb)] != p) {
-          ++best_cuts;
-        }
-      }
+      part_deep[static_cast<std::size_t>(best_asgn[static_cast<std::size_t>(b)])] +=
+          b_work[static_cast<std::size_t>(b)][kBuckets - 1];
     }
-    for (int bk = 0; bk < kBuckets; ++bk) {
-      if (tot_work[static_cast<std::size_t>(bk)] <= 0.0) {
-        continue;
-      }
-      double max_r = 0.0;
-      for (int p = 0; p < NumberOfProcessors; ++p) {
-        max_r = std::max(max_r, r_work[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)]);
-      }
-      best_imb[bk] = max_r / (tot_work[static_cast<std::size_t>(bk)] /
-                              static_cast<double>(NumberOfProcessors));
+    std::stable_sort(part_order.begin(), part_order.end(), [&](int a, int b) {
+      return part_deep[static_cast<std::size_t>(a)] > part_deep[static_cast<std::size_t>(b)];
+    });
+    std::vector<int> part_to_rank(static_cast<std::size_t>(P), 0);
+    for (int slot = 0; slot < P; ++slot) {
+      const int dst_p = (static_cast<std::size_t>(slot) < hw_topo.topo_to_mpi_rank.size())
+                            ? hw_topo.topo_to_mpi_rank[static_cast<std::size_t>(slot)]
+                            : slot;
+      part_to_rank[static_cast<std::size_t>(part_order[static_cast<std::size_t>(slot)])] = dst_p;
+    }
+    for (int b = 0; b < n_bricks; ++b) {
+      brick_proc[static_cast<std::size_t>(b)] =
+          part_to_rank[static_cast<std::size_t>(best_asgn[static_cast<std::size_t>(b)])];
     }
   }
 
@@ -866,9 +1088,24 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
               ++moved_p;
             }
           }
+          const double env_pull_frac = []() noexcept -> double {
+            if (const char *env = std::getenv("ENZO_LB5_GPU_PULL_MAX_FRAC");
+                env != nullptr && env[0] != '\0') {
+              char *end = nullptr;
+              const double v = std::strtod(env, &end);
+              if (end != env && v > 0.0 && v <= 1.0) {
+                return v;
+              }
+            }
+            return -1.0;
+          }();
+          const double max_pull_frac =
+              (env_pull_frac > 0.0)
+                  ? env_pull_frac
+                  : ((lvl_act[static_cast<std::size_t>(l_par)] <= 4 * cons_thresh) ? 0.70 : 0.35);
           if (moved_p > 0 && lvl_act[static_cast<std::size_t>(l_par)] > 0 &&
               static_cast<double>(pulled_act) <=
-                  0.35 * static_cast<double>(lvl_act[static_cast<std::size_t>(l_par)])) {
+                  max_pull_frac * static_cast<double>(lvl_act[static_cast<std::size_t>(l_par)])) {
             deep_pull_level = l_par;
             deep_pull_cnt = moved_p;
             for (std::size_t i = 0; i < npar; ++i) {
