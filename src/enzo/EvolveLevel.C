@@ -1021,11 +1021,12 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 #endif
                 enzo_omp::ScopedNestedGuard star_guard(nstar_g, 1);
                 enzo_omp::ParallelExceptionGuard star_exc;
+                const int *const star_work_grids_p = star_work_grids.data();
 #ifdef _OPENMP
 #pragma omp parallel for if (max_st_t > 1) schedule(dynamic, 1)
 #endif
                 for (int si = 0; si < nstar_g; ++si) {
-                  const int g1 = star_work_grids[static_cast<std::size_t>(si)];
+                  const int g1 = star_work_grids_p[si];
                   star_exc.run([&]() -> int {
                     Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
                                                              dtLevelAbove, TopGridTimeStep);

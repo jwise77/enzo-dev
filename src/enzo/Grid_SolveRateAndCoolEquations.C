@@ -554,6 +554,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
 
   enzo::cooling::RateCoolBatchItem *const items_p = batch_items.data();
   CoolPrepMeta *const meta_p = prep_meta;
+  const RateCoolEpochTemplate *const epochs_p = epochs.data();
 #ifdef _OPENMP
 #pragma omp parallel for if (par_prep) schedule(static)
 #endif
@@ -720,7 +721,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
       }
     }
 
-    const RateCoolEpochTemplate &ep = epochs[static_cast<std::size_t>(ep_idx)];
+    const RateCoolEpochTemplate &ep = epochs_p[static_cast<std::size_t>(ep_idx)];
     enzo::cooling::RateCoolParams p = ep.params;
     for (int d = 0; d < 3; ++d) {
       p.dims[d] = (d < rank) ? dims[d] : 1;
