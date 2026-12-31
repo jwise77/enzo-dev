@@ -161,7 +161,13 @@ void launch_gpu_pack_remote_wire(int beff, int clen, int n_in, int G, int my_pro
                                  ParticleWirePOD *d_wire, const int *d_dst, const Real *d_ms,
                                  const std::uint32_t *d_mk, const DeviceParticleChannels &ch,
                                  int *d_spec_cnt = nullptr, PINT *d_spec_ids = nullptr,
-                                 int max_spec_ids = 0);
+                                 int max_spec_ids = 0, int *d_spec_procs = nullptr);
+
+void launch_gpu_count_wire_peers(int n_rem, int n_procs, const int *d_rprocs, int *d_peer_cnts);
+
+void launch_gpu_bucket_wire_by_peer(int n_rem, int n_procs, const int *d_rprocs,
+                                    const ParticleWirePOD *d_src, ParticleWirePOD *d_dst,
+                                    int *d_peer_cursors);
 
 void launch_gpu_extract_wire_dst_idx(int n_recv, const ParticleWirePOD *d_wire, int *d_dst_out);
 

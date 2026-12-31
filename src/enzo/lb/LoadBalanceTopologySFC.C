@@ -1174,8 +1174,15 @@ void compute_hybrid_memory_caps(const GridBalanceItem *items, int num_grids,
   // Hybrid physical/relative VRAM cap: enforce hard VRAM ceiling when aggregate memory
   // fits in physical VRAM (< 0.95 * vram_usable); smoothly fall back to relative headroom when
   // intentionally oversubscribed (e.g., 2 GB workstation GTX 1050 with EnzoDevicePool eviction).
+  // On discrete GPUs with ample physical VRAM headroom (e.g. 4x/8x H100/H200 where
+  // mean_cum_rank << min_vram), allow up to 0.85 * min_vram so tight relative headroom does not
+  // reject anchored 100% parent-colocated subtrees and trigger cross-rank shattering.
   if (std::isfinite(min_vram) && min_vram > 0.0 && mean_cum_rank < 0.95 * min_vram) {
-    rank_cap_out = std::min(rel_rank_cap, min_vram);
+    const double phys_safe_cap =
+        (topo.gpu_active && !enzo::target::unified_memory_compiled())
+            ? std::max(rel_rank_cap, 0.85 * min_vram)
+            : rel_rank_cap;
+    rank_cap_out = std::min(phys_safe_cap, min_vram);
   } else {
     rank_cap_out = rel_rank_cap;
   }

@@ -1044,7 +1044,7 @@ void launch_gpu_pack_remote_wire(
     [[maybe_unused]] const int *d_dst, [[maybe_unused]] const Real *d_ms,
     [[maybe_unused]] const std::uint32_t *d_mk, [[maybe_unused]] const DeviceParticleChannels &ch,
     [[maybe_unused]] int *d_spec_cnt, [[maybe_unused]] PINT *d_spec_ids,
-    [[maybe_unused]] int max_spec_ids) {
+    [[maybe_unused]] int max_spec_ids, [[maybe_unused]] int *d_spec_procs) {
   static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
                 "Extend device attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1074,7 +1074,7 @@ void launch_gpu_pack_remote_wire(
 #pragma omp target teams distribute parallel for thread_limit(64) device(dev) is_device_ptr(     \
         d_roffs, d_gprocs, d_glvls, d_rprocs, d_wire, d_dst, d_ms, d_mk, d_px, d_py, d_pz, d_vx, \
             d_vy, d_vz, d_m, d_id, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, d_spec_cnt,   \
-            d_spec_ids)                                                                          \
+            d_spec_ids, d_spec_procs)                                                            \
     firstprivate(beff, clen, n_in, G, my_proc, n_procs, ndim, nattr, do_mk, track_spec,          \
                      max_spec_ids)
   for (int b = 0; b < beff; ++b) {
@@ -1130,10 +1130,61 @@ void launch_gpu_pack_remote_wire(
           const int slot = enzo::device::atomic_fetch_add_i32(d_spec_cnt, 1);
           if (slot < max_spec_ids) {
             d_spec_ids[slot] = w.id;
+            if (d_spec_procs != nullptr) {
+              d_spec_procs[slot] = dst_p;
+            }
           }
         }
         ++out_idx;
       }
+    }
+  }
+#endif
+}
+
+void launch_gpu_count_wire_peers([[maybe_unused]] int n_rem, [[maybe_unused]] int n_procs,
+                                 [[maybe_unused]] const int *d_rprocs,
+                                 [[maybe_unused]] int *d_peer_cnts) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (n_rem <= 0 || n_procs <= 0 || d_rprocs == nullptr || d_peer_cnts == nullptr) {
+    return;
+  }
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
+  const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rprocs, d_peer_cnts) firstprivate(n_rem, n_procs)
+  for (int r = 0; r < n_rem; ++r) {
+    const int p = d_rprocs[r];
+    if (p >= 0 && p < n_procs) {
+      (void)enzo::device::atomic_fetch_add_i32(&d_peer_cnts[p], 1);
+    }
+  }
+#endif
+}
+
+void launch_gpu_bucket_wire_by_peer([[maybe_unused]] int n_rem, [[maybe_unused]] int n_procs,
+                                    [[maybe_unused]] const int *d_rprocs,
+                                    [[maybe_unused]] const ParticleWirePOD *d_src,
+                                    [[maybe_unused]] ParticleWirePOD *d_dst,
+                                    [[maybe_unused]] int *d_peer_cursors) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (n_rem <= 0 || n_procs <= 0 || d_rprocs == nullptr || d_src == nullptr || d_dst == nullptr ||
+      d_peer_cursors == nullptr) {
+    return;
+  }
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
+  const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rprocs, d_src, d_dst, d_peer_cursors) firstprivate(n_rem, n_procs)
+  for (int r = 0; r < n_rem; ++r) {
+    const int p = d_rprocs[r];
+    if (p >= 0 && p < n_procs) {
+      const int pos = enzo::device::atomic_fetch_add_i32(&d_peer_cursors[p], 1);
+      d_dst[pos] = d_src[r];
     }
   }
 #endif
