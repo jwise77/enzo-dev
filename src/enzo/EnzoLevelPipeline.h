@@ -199,7 +199,7 @@ struct LevelPipeline {
   static bool PrepareGMF1LevelDevice(HierarchyEntry *Grids[], int StartGrid, int EndGrid);
   static bool PrepareGMF2aLevelDevice(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                       SiblingGridList SiblingList[], TopGridData *MetaData,
-                                      int level, FLOAT When);
+                                      int level, FLOAT When, bool build_cache_only = false);
   static bool PrepareGMF2bLevelDevice(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                       int level);
   static bool CopyOverlappingMassFieldLevelDevice(HierarchyEntry *Grids[], int StartGrid,

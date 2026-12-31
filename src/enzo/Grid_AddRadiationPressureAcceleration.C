@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoAccelKernels.h"
+#include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -76,6 +77,7 @@ int grid::AddRadiationPressureAcceleration() {
     const std::int32_t rp2 = static_cast<std::int32_t>(RPresNum3);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_accel, d_baryon)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)

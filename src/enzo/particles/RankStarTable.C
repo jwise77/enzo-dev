@@ -124,6 +124,129 @@ void RankStarTable::clear() noexcept {
   std::fill_n(level_has_unborn_scan_pending_, MAX_DEPTH_OF_HIERARCHY, false);
   initial_discovery_done_ = false;
   global_summary_dirty_ = true;
+  csr_partition_valid_ = false;
+  fast_summary_ = FastSummary{};
+}
+
+const RankStarTable::FastSummary &RankStarTable::ensure_fast_summary() const {
+  if (fast_summary_.valid) {
+    return fast_summary_;
+  }
+  FastSummary fs{};
+  fs.valid = true;
+  fs.all_classic_pod = true;
+  fs.min_death_time = static_cast<Coord>(huge_number);
+  fs.init_flag_valid_lo = static_cast<Coord>(0);
+  fs.init_flag_valid_hi = static_cast<Coord>(-1);
+
+  for (const StarRecordPOD &rec : records_) {
+    const int abs_t = enzo::abs(static_cast<int>(rec.type));
+    if (rec.indiv_sidecar_idx >= 0 || !(abs_t == PopII || abs_t == PopIII || abs_t == BlackHole ||
+                                        abs_t == SimpleSource || abs_t == PopIII_CF)) {
+      fs.all_classic_pod = false;
+    }
+    const int fb = rec.feedback_flag;
+    if (rec.type == NormalStar && rec.level >= 0 && rec.level < 64) {
+      fs.normal_star_level_mask |= (std::uint64_t(1) << static_cast<unsigned>(rec.level));
+    }
+    if (enzo::star::IsMultiElementStarFeedbackFlag(fb) || fb == MBH_THERMAL || fb == MBH_JETS ||
+        (fb != NO_FEEDBACK && !(fb == STROEMGREN && RadiativeTransfer))) {
+      fs.any_feedback_non_normal = true;
+    }
+    const bool accr_core =
+        (rec.type == BlackHole) ||
+        (rec.type == MBH && (MBHAccretion != 0 || (MBHFeedback >= 2 && MBHFeedback <= 5))) ||
+        (rec.naccretions > 0) ||
+        (std::fabs(static_cast<double>(rec.delta_mass_msun)) >= static_cast<double>(tiny_number));
+    if (accr_core) {
+      fs.any_accrete_finest = true;
+      if (fb == FORMATION) {
+        fs.any_accrete_any_level = true;
+      }
+    }
+    if (rec.type == BlackHole) {
+      fs.any_blackhole = true;
+    }
+    if (rec.dirty_to_particle != 0U) {
+      fs.any_dirty_to_particle = true;
+      fs.any_finalize_step6 = true;
+    }
+    if (rec.delta_mass_msun != static_cast<Real>(0)) {
+      fs.any_finalize_step6 = true;
+    }
+    if (rec.type < 0 &&
+        (abs_t == IndividualStar || abs_t == IndividualStarPopIII || abs_t == IndividualStarWD ||
+         abs_t == IndividualStarRemnant || abs_t == IndividualStarUnresolved ||
+         abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY)) {
+      fs.any_finalize_step6 = true;
+    }
+    if (rec.type >= 0) {
+      const Coord death_t = static_cast<Coord>(rec.birth_time) + static_cast<Coord>(rec.lifetime);
+      if (death_t < fs.min_death_time) {
+        fs.min_death_time = death_t;
+      }
+    }
+  }
+  fast_summary_ = fs;
+  return fast_summary_;
+}
+
+bool RankStarTable::can_skip_init_flag_scan(Coord time_now, Real /*inv_myr_code*/) const {
+  const FastSummary &fs = ensure_fast_summary();
+  return fs.all_classic_pod && fs.init_flag_valid_hi >= fs.init_flag_valid_lo &&
+         time_now >= fs.init_flag_valid_lo && time_now <= fs.init_flag_valid_hi;
+}
+
+void RankStarTable::record_clean_init_flag_scan(Coord time_now, Real inv_myr_code) const {
+  const FastSummary &fs_cur = ensure_fast_summary();
+  if (!fs_cur.all_classic_pod || inv_myr_code <= static_cast<Real>(0)) {
+    fast_summary_.init_flag_valid_lo = static_cast<Coord>(0);
+    fast_summary_.init_flag_valid_hi = static_cast<Coord>(-1);
+    return;
+  }
+  Coord lo = static_cast<Coord>(-huge_number);
+  Coord hi = static_cast<Coord>(huge_number);
+  const double inv_myr_d = static_cast<double>(inv_myr_code);
+  const double sn_start_dt = static_cast<double>(enzo::star::kStarClusterSNeStartMyr) / inv_myr_d;
+  const double sn_end_dt = static_cast<double>(enzo::star::kStarClusterSNeEndMyr) / inv_myr_d;
+  for (const StarRecordPOD &rec : records_) {
+    const int abs_t = enzo::abs(static_cast<int>(rec.type));
+    if (abs_t == PopII && rec.type > 0 && !StarClusterUnresolvedModel) {
+      const double t_start = static_cast<double>(rec.birth_time) + sn_start_dt;
+      const double t_end = static_cast<double>(rec.birth_time) + sn_end_dt;
+      const double eps = 1e-6 * std::max(1.0, std::fabs(t_end));
+      if (rec.feedback_flag == CONT_SUPERNOVA) {
+        lo = std::max<Coord>(lo, static_cast<Coord>(t_start + eps));
+        hi = std::min<Coord>(hi, static_cast<Coord>(t_end - eps));
+      } else if (rec.feedback_flag == NO_FEEDBACK) {
+        if (static_cast<double>(time_now) <= t_start) {
+          hi = std::min<Coord>(hi, static_cast<Coord>(t_start - eps));
+        } else if (static_cast<double>(time_now) >= t_end) {
+          lo = std::max<Coord>(lo, static_cast<Coord>(t_end + eps));
+        } else {
+          hi = static_cast<Coord>(-1);
+          break;
+        }
+      } else {
+        hi = static_cast<Coord>(-1);
+        break;
+      }
+    } else if (abs_t == PopIII && rec.type > 0 && rec.feedback_flag != DEATH &&
+               rec.feedback_flag != INDIVIDUAL_STAR_SN_COMPLETE) {
+      const double t_dead = static_cast<double>(rec.birth_time) + static_cast<double>(rec.lifetime);
+      const double eps = 1e-6 * std::max(1.0, std::fabs(t_dead));
+      if (rec.feedback_flag == NO_FEEDBACK && static_cast<double>(time_now) <= t_dead) {
+        hi = std::min<Coord>(hi, static_cast<Coord>(t_dead - eps));
+      } else if (rec.feedback_flag == SUPERNOVA && static_cast<double>(time_now) > t_dead) {
+        lo = std::max<Coord>(lo, static_cast<Coord>(t_dead + eps));
+      } else {
+        hi = static_cast<Coord>(-1);
+        break;
+      }
+    }
+  }
+  fast_summary_.init_flag_valid_lo = lo;
+  fast_summary_.init_flag_valid_hi = hi;
 }
 
 int RankStarTable::find_index_by_id(PINT id) const noexcept {
@@ -439,6 +562,7 @@ void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mar
   }
   updated.dirty_to_particle = mark_dirty ? 1U : prev_dirty;
   dst = updated;
+  invalidate_fast_summary();
 }
 
 // Inserts a new StarRecordPOD for in_star or updates the existing record matching its 64-bit
@@ -462,6 +586,8 @@ int RankStarTable::upsert_from_star(const Star &in_star, int local_grid_idx) {
   const int idx = static_cast<int>(records_.size());
   records_.push_back(rec);
   id_to_idx_[rec.id] = idx;
+  csr_partition_valid_ = false;
+  invalidate_fast_summary();
   if (lgi >= 0 && lgi < static_cast<int>(local_grids_.size()) &&
       local_grids_[static_cast<std::size_t>(lgi)] != nullptr) {
     grid *g = local_grids_[static_cast<std::size_t>(lgi)];
@@ -531,6 +657,8 @@ void RankStarTable::rebuild_csr_partition(LevelHierarchyEntry *LevelArray[]) {
       local_grids_[static_cast<std::size_t>(g)]->SetNumberOfStars(cnt);
     }
   }
+  csr_partition_valid_ = true;
+  invalidate_fast_summary();
 }
 
 // Enrolls active stars on a single locally owned grid g at hierarchy level during
@@ -1120,6 +1248,79 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
 //           clear NewStarScanDirty, and rebuild CSR offsets only if record count changed.
 //
 // Rank-local (no MPI collectives). Returns FAIL only if restart or enrollment fails.
+void RankStarTable::prefetch_local_kinematics_async(int min_level) {
+  if (!initial_discovery_done_ || records_.empty() || !enzo::target::gpu_active() ||
+      enzo::target::unified_memory_compiled()) {
+    return;
+  }
+  auto &store = RankParticleStore::instance();
+  if (!store.is_initialized() || store.grid_layout_epoch() != last_grid_layout_epoch_) {
+    return;
+  }
+  const int ml = std::clamp(min_level, 0, MAX_DEPTH_OF_HIERARCHY);
+  const std::uint64_t cur_sp_gen = grid::StarParticlesDirtyGen();
+  std::uint64_t cur_lvl_epoch[MAX_DEPTH_OF_HIERARCHY] = {};
+  bool any_lvl_dirty = false;
+  bool lvl_dirty[MAX_DEPTH_OF_HIERARCHY] = {};
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (l < ml) {
+      continue;
+    }
+    cur_lvl_epoch[l] = store.level_kinematics_epoch(l);
+    if (cur_lvl_epoch[l] == 0u || cur_lvl_epoch[l] != last_synced_level_epoch_[l] ||
+        cur_sp_gen != last_clean_star_dirty_gen_[l]) {
+      lvl_dirty[l] = true;
+      any_lvl_dirty = true;
+    }
+  }
+  if (!any_lvl_dirty) {
+    return;
+  }
+  static thread_local std::vector<int> batch_slots;
+  batch_slots.clear();
+  auto scan_range = [&](int beg, int end) {
+    for (int ri = beg; ri < end; ++ri) {
+      const StarRecordPOD &rec = records_[static_cast<std::size_t>(ri)];
+      if (rec.level < ml) {
+        continue;
+      }
+      grid *cg = local_grid(rec.local_grid_idx);
+      if (cg == nullptr || rec.type == 0 || rec.type == kDeletedParticleType) {
+        continue;
+      }
+      bool need_sync = true;
+      if (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY) {
+        need_sync = (cur_lvl_epoch[rec.level] == 0u) ||
+                    (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+                    (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+      }
+      if (!need_sync) {
+        continue;
+      }
+      const int slot = store.find_special_slot(rec.id);
+      if (slot >= 0) {
+        batch_slots.push_back(slot);
+      }
+    }
+  };
+  if (csr_partition_valid_) {
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (l < ml) {
+        continue;
+      }
+      if (lvl_dirty[l] && level_offsets_[l] < level_offsets_[l + 1]) {
+        scan_range(level_offsets_[l], level_offsets_[l + 1]);
+      }
+    }
+  } else {
+    scan_range(0, static_cast<int>(records_.size()));
+  }
+  if (!batch_slots.empty()) {
+    store.prefetch_special_star_states_async(batch_slots.data(),
+                                             static_cast<int>(batch_slots.size()));
+  }
+}
+
 int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level) {
   if (!initial_discovery_done_) {
     initial_discovery_done_ = true;
@@ -1129,7 +1330,9 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
       }
     }
   }
+  const std::uint64_t prev_layout_epoch = last_grid_layout_epoch_;
   collect_local_grids(LevelArray);
+  const bool layout_changed = (last_grid_layout_epoch_ != prev_layout_epoch);
 
   const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
                             (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE) |
@@ -1149,77 +1352,116 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
   const bool store_ok = store.is_initialized();
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
   if (!records_.empty() && store_ok) {
-    std::vector<int> batch_rec_idx;
-    std::vector<int> batch_slots;
-    batch_rec_idx.reserve(records_.size());
-    batch_slots.reserve(records_.size());
+    const int ml = std::clamp(min_level, 0, MAX_DEPTH_OF_HIERARCHY);
+    const std::uint64_t cur_sp_gen = grid::StarParticlesDirtyGen();
     bool synced_lvl[MAX_DEPTH_OF_HIERARCHY] = {};
+    bool lvl_dirty[MAX_DEPTH_OF_HIERARCHY] = {};
     std::uint64_t cur_lvl_epoch[MAX_DEPTH_OF_HIERARCHY] = {};
-    for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    bool any_lvl_dirty = layout_changed || !csr_partition_valid_;
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (l < ml) {
+        continue;
+      }
       cur_lvl_epoch[l] = store.level_kinematics_epoch(l);
-    }
-    // Select active records whose level epoch changed or whose NormalStar grid is dirty.
-    for (int ri = 0; ri < static_cast<int>(records_.size()); ++ri) {
-      StarRecordPOD &rec = records_[static_cast<std::size_t>(ri)];
-      if (rec.level < min_level) {
-        continue;
-      }
-      grid *cg = local_grid(rec.local_grid_idx);
-      if (cg == nullptr) {
-        continue;
-      }
-      rec.grid_id = cg->GetGridID();
-      if (rec.type != 0 && rec.type != kDeletedParticleType) {
-        const bool need_sync = (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
-                               (cur_lvl_epoch[rec.level] == 0u) ||
-                               (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
-                               (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
-        if (!need_sync) {
-          continue;
-        }
-        if (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY) {
-          synced_lvl[rec.level] = true;
-        }
-        const int slot = store.find_special_slot(rec.id);
-        if (slot >= 0) {
-          batch_rec_idx.push_back(ri);
-          batch_slots.push_back(slot);
-        } else {
-          store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
-        }
+      if (layout_changed || cur_lvl_epoch[l] == 0u ||
+          cur_lvl_epoch[l] != last_synced_level_epoch_[l] ||
+          cur_sp_gen != last_clean_star_dirty_gen_[l]) {
+        lvl_dirty[l] = true;
+        any_lvl_dirty = true;
       }
     }
-    // Execute batched special-slot read; update mass/attributes only for dirty NormalStars.
-    if (!batch_slots.empty()) {
-      const int nb = static_cast<int>(batch_slots.size());
-      std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(nb));
-      store.read_special_star_states_batch(batch_slots.data(), nb, states.data());
-      for (int bi = 0; bi < nb; ++bi) {
-        const auto &st = states[static_cast<std::size_t>(bi)];
-        if (!st.valid) {
-          continue;
-        }
-        StarRecordPOD &rec =
-            records_[static_cast<std::size_t>(batch_rec_idx[static_cast<std::size_t>(bi)])];
-        grid *cg = local_grid(rec.local_grid_idx);
-        for (int d = 0; d < 3; ++d) {
-          rec.pos[d] = st.pos[d];
-          rec.vel[d] = st.vel[d];
-        }
-        if (rec.type == PARTICLE_TYPE_STAR && cg != nullptr && cg->ReturnStarParticlesDirty()) {
-          rec.mass_msun = static_cast<Real>(static_cast<double>(st.mass) *
-                                            compute_grid_mass_conversion_msun(cg));
-          if (st.num_attrs >= 3) {
-            rec.birth_time = static_cast<Coord>(st.attr[0]);
-            rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * st.attr[1];
-            rec.metallicity = st.attr[2];
+    if (any_lvl_dirty) {
+      static thread_local std::vector<int> batch_rec_idx;
+      static thread_local std::vector<int> batch_slots;
+      batch_rec_idx.clear();
+      batch_slots.clear();
+      auto sync_range = [&](int beg, int end) {
+        for (int ri = beg; ri < end; ++ri) {
+          StarRecordPOD &rec = records_[static_cast<std::size_t>(ri)];
+          if (rec.level < ml) {
+            continue;
+          }
+          grid *cg = local_grid(rec.local_grid_idx);
+          if (cg == nullptr) {
+            continue;
+          }
+          rec.grid_id = cg->GetGridID();
+          if (rec.type != 0 && rec.type != kDeletedParticleType) {
+            bool need_sync = true;
+            if (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY) {
+              need_sync = (cur_lvl_epoch[rec.level] == 0u) ||
+                          (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+                          (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+            }
+            if (!need_sync) {
+              continue;
+            }
+            if (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY) {
+              synced_lvl[rec.level] = true;
+            }
+            const int slot = store.find_special_slot(rec.id);
+            if (slot >= 0) {
+              batch_rec_idx.push_back(ri);
+              batch_slots.push_back(slot);
+            } else {
+              store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
+            }
           }
         }
+      };
+      if (csr_partition_valid_) {
+        for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          if (l < ml) {
+            continue;
+          }
+          if (lvl_dirty[l] && level_offsets_[l] < level_offsets_[l + 1]) {
+            sync_range(level_offsets_[l], level_offsets_[l + 1]);
+          }
+        }
+      } else {
+        sync_range(0, static_cast<int>(records_.size()));
       }
-    }
-    for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-      if (synced_lvl[l]) {
-        last_synced_level_epoch_[l] = cur_lvl_epoch[l];
+      // Execute batched special-slot read; update mass/attributes only for dirty NormalStars.
+      if (!batch_slots.empty()) {
+        const int nb = static_cast<int>(batch_slots.size());
+        std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(nb));
+        store.read_special_star_states_batch(batch_slots.data(), nb, states.data());
+        bool summary_invalidated = false;
+        for (int bi = 0; bi < nb; ++bi) {
+          const auto &st = states[static_cast<std::size_t>(bi)];
+          if (!st.valid) {
+            continue;
+          }
+          StarRecordPOD &rec =
+              records_[static_cast<std::size_t>(batch_rec_idx[static_cast<std::size_t>(bi)])];
+          grid *cg = local_grid(rec.local_grid_idx);
+          for (int d = 0; d < 3; ++d) {
+            rec.pos[d] = st.pos[d];
+            rec.vel[d] = st.vel[d];
+          }
+          if (rec.type == PARTICLE_TYPE_STAR && cg != nullptr && cg->ReturnStarParticlesDirty()) {
+            rec.mass_msun = static_cast<Real>(static_cast<double>(st.mass) *
+                                              compute_grid_mass_conversion_msun(cg));
+            if (st.num_attrs >= 3) {
+              rec.birth_time = static_cast<Coord>(st.attr[0]);
+              rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * st.attr[1];
+              rec.metallicity = st.attr[2];
+            }
+            summary_invalidated = true;
+          }
+        }
+        if (summary_invalidated) {
+          invalidate_fast_summary();
+        }
+      }
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        if (l < ml) {
+          continue;
+        }
+        if (synced_lvl[l] ||
+            (csr_partition_valid_ && lvl_dirty[l] && level_offsets_[l] == level_offsets_[l + 1])) {
+          last_synced_level_epoch_[l] = cur_lvl_epoch[l];
+        }
       }
     }
   }
@@ -1330,9 +1572,13 @@ void RankStarTable::mirror_dirty_to_particle_store(bool force_all) {
   if (records_.empty()) {
     return;
   }
+  if (!force_all && fast_summary_.valid && !fast_summary_.any_dirty_to_particle) {
+    return;
+  }
   auto &store = RankParticleStore::instance();
   const bool store_ok = store.is_initialized();
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+  bool cleared_any = false;
 
   for (StarRecordPOD &rec : records_) {
     if (!force_all && rec.dirty_to_particle == 0U) {
@@ -1352,6 +1598,7 @@ void RankStarTable::mirror_dirty_to_particle_store(bool force_all) {
     if (store_ok && cg->IsStoreBackedParticleSlice() &&
         store.mirror_update_special(rec.id, cg, rec.pos, rec.vel, code_mass, rec.type, attrs)) {
       rec.dirty_to_particle = 0U;
+      cleared_any = true;
       continue;
     }
     // Fallback for standalone non-store unit-test grids.
@@ -1361,6 +1608,10 @@ void RankStarTable::mirror_dirty_to_particle_store(bool force_all) {
         indiv_sidecars_.empty() ? nullptr : indiv_sidecars_.data());
     s.MirrorToParticle();
     rec.dirty_to_particle = 0U;
+    cleared_any = true;
+  }
+  if (cleared_any) {
+    invalidate_fast_summary();
   }
 }
 
@@ -1382,6 +1633,185 @@ void RankStarTable::migrate_with_particles(
     LevelHierarchyEntry *LevelArray[], int min_level,
     const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
     [[maybe_unused]] bool do_mpi_exchange, bool host_special_kinematics_synced) {
+  // Fast suffix-only update for single-rank / no-MPI fine-level rebuilds (min_level > 0):
+  // avoids copying all 30k+ local_grids_ pointers and touching prefix grids [0, prefix_grids)
+  // that were untouched by RebuildHierarchy(min_level).
+  {
+    auto &store = RankParticleStore::instance();
+    const int min_l = std::max(0, min_level);
+    const bool no_mpi_xfer = !(do_mpi_exchange && NumberOfProcessors > 1);
+    if (store.is_initialized() && no_mpi_xfer && outgoing_special_to_proc.empty() && min_l > 0 &&
+        min_l < MAX_DEPTH_OF_HIERARCHY && csr_partition_valid_ && !records_.empty()) {
+      const int prefix_grids = store.level_first_grid(min_l);
+      const int prefix_stars = level_offsets_[min_l];
+      const auto &store_grids = store.local_grids();
+      if (prefix_grids > 0 && prefix_grids <= static_cast<int>(local_grids_.size()) &&
+          prefix_grids <= static_cast<int>(store_grids.size()) &&
+          prefix_grids + 1 <= static_cast<int>(grid_offsets_.size()) && prefix_stars >= 0 &&
+          prefix_stars <= static_cast<int>(records_.size()) &&
+          grid_offsets_[static_cast<std::size_t>(prefix_grids)] == prefix_stars &&
+          local_grids_[0] == store_grids[0] &&
+          local_grids_[static_cast<std::size_t>(prefix_grids - 1)] ==
+              store_grids[static_cast<std::size_t>(prefix_grids - 1)]) {
+        const RankParticleSoAView hv = store.host_view();
+        bool prefix_ok = true;
+        for (int i = 0; i < prefix_stars; ++i) {
+          const StarRecordPOD &r = records_[static_cast<std::size_t>(i)];
+          const int slot = store.find_special_slot(r.id);
+          if (slot < 0 || r.level >= min_l || r.local_grid_idx < 0 ||
+              r.local_grid_idx >= prefix_grids || static_cast<int>(hv.level[slot]) != r.level ||
+              hv.local_grid_idx[slot] != r.local_grid_idx ||
+              local_grids_[static_cast<std::size_t>(r.local_grid_idx)] !=
+                  store_grids[static_cast<std::size_t>(r.local_grid_idx)]) {
+            prefix_ok = false;
+            break;
+          }
+        }
+        if (prefix_ok) {
+          // Verify all suffix stars remain in [min_l, MAX_DEPTH) and [prefix_grids, new_ng).
+          const int new_ng = static_cast<int>(store_grids.size());
+          const int n_suf_stars = static_cast<int>(records_.size()) - prefix_stars;
+          bool suffix_ok = true;
+          std::vector<int> suf_slots(static_cast<std::size_t>(n_suf_stars), -1);
+          for (int k = 0; k < n_suf_stars; ++k) {
+            const StarRecordPOD &r = records_[static_cast<std::size_t>(prefix_stars + k)];
+            const int slot = store.find_special_slot(r.id);
+            if (slot < 0) {
+              suffix_ok = false;
+              break;
+            }
+            const int nl = static_cast<int>(hv.level[slot]);
+            const int nlgi = hv.local_grid_idx[slot];
+            if (nl < min_l || nl >= MAX_DEPTH_OF_HIERARCHY || nlgi < prefix_grids ||
+                nlgi >= new_ng) {
+              suffix_ok = false;
+              break;
+            }
+            suf_slots[static_cast<std::size_t>(k)] = slot;
+          }
+          if (suffix_ok) {
+            // Update local_grids_ suffix in-place (O(suffix_grids) instead of O(30k)).
+            local_grids_.resize(static_cast<std::size_t>(prefix_grids));
+            local_grids_.insert(local_grids_.end(), store_grids.begin() + prefix_grids,
+                                store_grids.end());
+            grid_to_local_idx_.clear();
+            num_local_grids_ = new_ng;
+            last_grid_layout_epoch_ = store.grid_layout_epoch();
+            for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+              last_clean_new_star_gen_[l] = 0u;
+              last_clean_star_dirty_gen_[l] = 0u;
+            }
+
+            // Re-anchor suffix stars only and batch-fetch device kinematics if needed.
+            std::vector<int> batch_k;
+            std::vector<int> batch_slots;
+            for (int k = 0; k < n_suf_stars; ++k) {
+              StarRecordPOD &rec = records_[static_cast<std::size_t>(prefix_stars + k)];
+              const int slot = suf_slots[static_cast<std::size_t>(k)];
+              rec.level = static_cast<int>(hv.level[slot]);
+              rec.local_grid_idx = hv.local_grid_idx[slot];
+              grid *cg = local_grids_[static_cast<std::size_t>(rec.local_grid_idx)];
+              if (cg != nullptr) {
+                rec.grid_id = cg->GetGridID();
+              }
+              if (host_special_kinematics_synced ||
+                  store.level_residency(rec.level) != enzo::target::Residency::kDeviceValid) {
+                for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+                  rec.pos[d] = hv.pos[d][slot];
+                  rec.vel[d] = hv.vel[d][slot];
+                }
+              } else if (cg != nullptr) {
+                batch_k.push_back(k);
+                batch_slots.push_back(slot);
+              }
+            }
+            if (!batch_slots.empty()) {
+              const int nb = static_cast<int>(batch_slots.size());
+              std::vector<RankParticleStore::SpecialStarStatePOD> states(
+                  static_cast<std::size_t>(nb));
+              store.read_special_star_states_batch(batch_slots.data(), nb, states.data());
+              for (int bi = 0; bi < nb; ++bi) {
+                const auto &st = states[static_cast<std::size_t>(bi)];
+                if (!st.valid) {
+                  continue;
+                }
+                StarRecordPOD &rec = records_[static_cast<std::size_t>(prefix_stars + batch_k[bi])];
+                for (int d = 0; d < 3; ++d) {
+                  rec.pos[d] = st.pos[d];
+                  rec.vel[d] = st.vel[d];
+                }
+              }
+            }
+
+            // Sort suffix records and update suffix id_to_idx_, level_offsets_, grid_offsets_.
+            if (n_suf_stars > 1) {
+              std::sort(records_.begin() + prefix_stars, records_.end(),
+                        [](const StarRecordPOD &a, const StarRecordPOD &b) {
+                          if (a.level != b.level) {
+                            return a.level < b.level;
+                          }
+                          if (a.local_grid_idx != b.local_grid_idx) {
+                            return a.local_grid_idx < b.local_grid_idx;
+                          }
+                          return a.id < b.id;
+                        });
+            }
+            for (int l = min_l + 1; l <= MAX_DEPTH_OF_HIERARCHY; ++l) {
+              level_offsets_[l] = 0;
+            }
+            grid_offsets_.resize(static_cast<std::size_t>(new_ng + 1));
+            std::fill(grid_offsets_.begin() + prefix_grids + 1, grid_offsets_.end(), 0);
+            for (int i = prefix_stars; i < static_cast<int>(records_.size()); ++i) {
+              const StarRecordPOD &r = records_[static_cast<std::size_t>(i)];
+              id_to_idx_[r.id] = i;
+              ++level_offsets_[r.level + 1];
+              ++grid_offsets_[static_cast<std::size_t>(r.local_grid_idx + 1)];
+            }
+            for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+              level_offsets_[l + 1] += level_offsets_[l];
+            }
+            for (int g = prefix_grids; g < new_ng; ++g) {
+              const int cnt = grid_offsets_[static_cast<std::size_t>(g + 1)];
+              grid_offsets_[static_cast<std::size_t>(g + 1)] =
+                  grid_offsets_[static_cast<std::size_t>(g)] + cnt;
+              if (local_grids_[static_cast<std::size_t>(g)] != nullptr) {
+                local_grids_[static_cast<std::size_t>(g)]->SetNumberOfStars(cnt);
+              }
+            }
+            invalidate_fast_summary();
+
+            // Preserve pending unborn/new-star dirty flags identically to the full path.
+            const std::uint64_t cur_mut_gen_pre = grid::NewStarMutationGen();
+            bool any_pending_new_star_scan = false;
+            for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+              if (level_has_unborn_scan_pending_[l] ||
+                  last_clean_mutation_gen_[l] != cur_mut_gen_pre) {
+                any_pending_new_star_scan = true;
+                break;
+              }
+            }
+            if (initial_discovery_done_) {
+              if (!any_pending_new_star_scan) {
+                for (int gi = prefix_grids; gi < new_ng; ++gi) {
+                  grid *g = local_grids_[static_cast<std::size_t>(gi)];
+                  if (g != nullptr) {
+                    g->ClearNewStarScanDirty();
+                    g->ClearStarParticlesDirty();
+                  }
+                }
+              } else {
+                for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+                  level_has_unborn_scan_pending_[l] = true;
+                }
+              }
+            }
+            return;
+          }
+        }
+      }
+    }
+  }
+
   collect_local_grids(LevelArray);
 
   std::map<int, std::vector<StarRecordPOD>> peer_sends;

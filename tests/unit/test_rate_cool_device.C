@@ -1971,10 +1971,11 @@ void test_case16_rosenbrock_review_regressions() {
     ChemistryRosenbrockMaxSubcycles = 1000;
     REQUIRE(g_ref.g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
 
-    /* Cap ROS2 at 20 subcycles (> kFastMaxIters=16) so stiff cells exhaust budget near the end
-       of dt and fall back to BDF for the small tail; preserving st.iter = ros_iters + bdf_iters
-       ensures stiff_cnt > 0 even when the BDF tail finishes in <= 16 iterations. */
-    ChemistryRosenbrockMaxSubcycles = 20;
+    /* Cap ROS2 near the end of its subcycle trajectory (250 in FP32, 490 in FP64;
+       > kFastMaxIters=16) so stiff cells exhaust budget near the end of dt and fall back to BDF
+       for the small tail; preserving st.iter = ros_iters + bdf_iters ensures stiff_cnt > 0 even
+       when the BDF tail finishes in <= 16 iterations. */
+    ChemistryRosenbrockMaxSubcycles = (sizeof(Real) == 4) ? 250 : 490;
     int dims[3] = {g_cap.g->GetGridDimension(0), g_cap.g->GetGridDimension(1),
                    g_cap.g->GetGridDimension(2)};
     int st_i[3] = {g_cap.g->GetGridStartIndex(0), g_cap.g->GetGridStartIndex(1),
@@ -2034,8 +2035,8 @@ void test_case16_rosenbrock_review_regressions() {
         }
       }
     }
-    std::printf("[CASE 16] C3 max_subcycles=20 fallback: stiff_cnt=%d ge_rel=%.3e hi_rel=%.3e\n",
-                stiff_cnt, max_ge_rel, max_hi_rel);
+    std::printf("[CASE 16] C3 max_subcycles=%d fallback: stiff_cnt=%d ge_rel=%.3e hi_rel=%.3e\n",
+                ChemistryRosenbrockMaxSubcycles, stiff_cnt, max_ge_rel, max_hi_rel);
     std::fflush(stdout);
     REQUIRE(stiff_cnt > 0);
     const double fb_tol = (sizeof(Real) == 4) ? 5.0e-2 : 2.0e-2;
@@ -2179,9 +2180,208 @@ void test_case16_rosenbrock_review_regressions() {
   ChemistryRosenbrockMaxSubcycles = 1000;
 }
 
+void test_case17_stiff_h2_dissociation_and_parity() {
+  setup_units_and_rates(2);
+  const int saved_rt = RadiativeTransfer;
+  const int saved_rt_honly = RadiativeTransferHydrogenOnly;
+  const int saved_rad_cool = RadiativeCooling;
+  const int saved_coupled = RadiativeTransferCoupledRateSolver;
+  const Real saved_k31 = RateData.k31;
+#ifdef TRANSFER
+  RadiativeTransfer = TRUE;
+  RadiativeTransferHydrogenOnly = FALSE;
+  RadiativeTransferCoupledRateSolver = TRUE;
+#else
+  RadiativeTransfer = FALSE;
+  RadiativeTransferHydrogenOnly = FALSE;
+  RadiativeTransferCoupledRateSolver = FALSE;
+  RateData.k31 = Real(1.0e6);
+#endif
+
+  auto build_stiff_h2_grid = [](Real dt_val, bool row_uniform) -> CoolGridBundle {
+    CoolGridBundle b;
+    b.g = std::make_unique<grid>();
+    int dims[3] = {4 + 2 * NumberOfGhostZones, 4 + 2 * NumberOfGhostZones,
+                   4 + 2 * NumberOfGhostZones};
+    FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    b.g->SetProcessorNumber(MyProcessorNumber);
+    b.g->PrepareGrid(3, dims, le, re, 0);
+    b.g->SetTime(FLOAT(0.0));
+    b.g->SetTimeStep(dt_val);
+
+    int ftypes[22];
+    int nf = 0;
+    ftypes[nf++] = Density;
+    ftypes[nf++] = TotalEnergy;
+    ftypes[nf++] = InternalEnergy;
+    ftypes[nf++] = Velocity1;
+    ftypes[nf++] = Velocity2;
+    ftypes[nf++] = Velocity3;
+    ftypes[nf++] = ElectronDensity;
+    ftypes[nf++] = HIDensity;
+    ftypes[nf++] = HIIDensity;
+    ftypes[nf++] = HeIDensity;
+    ftypes[nf++] = HeIIDensity;
+    ftypes[nf++] = HeIIIDensity;
+    ftypes[nf++] = HMDensity;
+    ftypes[nf++] = H2IDensity;
+    ftypes[nf++] = H2IIDensity;
+#ifdef TRANSFER
+    ftypes[nf++] = kphHI;
+    ftypes[nf++] = PhotoGamma;
+    ftypes[nf++] = kphHeI;
+    ftypes[nf++] = kphHeII;
+    ftypes[nf++] = kdissH2I;
+    ftypes[nf++] = kphHM;
+    ftypes[nf++] = kdissH2II;
+#endif
+    REQUIRE(b.g->AddFields(ftypes, nf) == SUCCESS);
+    b.nfields = nf;
+
+    Real DU = 1, LU = 1, TU = 1, TimeU = 1, VU = 1;
+    REQUIRE(GetUnits(&DU, &LU, &TU, &TimeU, &VU, FLOAT(0.0)) == SUCCESS);
+    const int d0 = b.g->GetGridDimension(0);
+    const int d1 = b.g->GetGridDimension(1);
+    const int d2 = b.g->GetGridDimension(2);
+    Real *slab = b.g->GetBaryonSlabHost();
+    const int stride = b.g->GetBaryonFieldStride();
+    const double fh = static_cast<double>(CoolData.HydrogenFractionByMass);
+
+    for (int k = 0; k < d2; ++k) {
+      for (int j = 0; j < d1; ++j) {
+        for (int i = 0; i < d0; ++i) {
+          const std::size_t idx =
+              (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
+          const int ii_sel = row_uniform ? j : i;
+          const double n_cgs = std::pow(10.0, 1.0 + 1.5 * static_cast<double>(ii_sel % 4));
+          const double temp_k = (k % 2 == 0) ? 1500.0 : 8000.0;
+          const double rho = n_cgs;
+          const double h2_frac = 0.7;
+          const double x_ion = 1.0e-3;
+          const double hi = rho * fh * (1.0 - x_ion - h2_frac);
+          const double hii = rho * fh * x_ion;
+          const double hei = rho * (1.0 - fh) * (1.0 - x_ion);
+          const double heii = rho * (1.0 - fh) * 0.8 * x_ion;
+          const double heiii = rho * (1.0 - fh) * 0.2 * x_ion;
+          const double hm = 1.0e-10 * rho;
+          const double h2i = rho * fh * h2_frac;
+          const double h2ii = 1.0e-10 * rho;
+          const double de = hii + 0.25 * heii + 0.5 * heiii - hm + 0.5 * h2ii;
+          const double ntot = 0.25 * (hei + heii + heiii) + hi + hii + de + hm + 0.5 * (h2i + h2ii);
+          const double mu_eff = rho / ntot;
+          const Real ge =
+              static_cast<Real>(temp_k / (static_cast<double>(TU) * (Gamma - 1.0) * mu_eff));
+          slab[static_cast<std::size_t>(0) * stride + idx] = static_cast<Real>(rho);
+          slab[static_cast<std::size_t>(1) * stride + idx] = ge;
+          slab[static_cast<std::size_t>(2) * stride + idx] = ge;
+          slab[static_cast<std::size_t>(3) * stride + idx] = Real(0.0);
+          slab[static_cast<std::size_t>(4) * stride + idx] = Real(0.0);
+          slab[static_cast<std::size_t>(5) * stride + idx] = Real(0.0);
+          slab[static_cast<std::size_t>(6) * stride + idx] = static_cast<Real>(de);
+          slab[static_cast<std::size_t>(7) * stride + idx] = static_cast<Real>(hi);
+          slab[static_cast<std::size_t>(8) * stride + idx] = static_cast<Real>(hii);
+          slab[static_cast<std::size_t>(9) * stride + idx] = static_cast<Real>(hei);
+          slab[static_cast<std::size_t>(10) * stride + idx] = static_cast<Real>(heii);
+          slab[static_cast<std::size_t>(11) * stride + idx] = static_cast<Real>(heiii);
+          slab[static_cast<std::size_t>(12) * stride + idx] = static_cast<Real>(hm);
+          slab[static_cast<std::size_t>(13) * stride + idx] = static_cast<Real>(h2i);
+          slab[static_cast<std::size_t>(14) * stride + idx] = static_cast<Real>(h2ii);
+#ifdef TRANSFER
+          // Drive ac_h2 * dtit >> 1 via strong LW dissociation alongside moderate kphHI.
+          slab[static_cast<std::size_t>(15) * stride + idx] = Real(1.0e1);
+          slab[static_cast<std::size_t>(16) * stride + idx] = Real(1.0e-3);
+          slab[static_cast<std::size_t>(17) * stride + idx] = Real(0.0);
+          slab[static_cast<std::size_t>(18) * stride + idx] = Real(0.0);
+          slab[static_cast<std::size_t>(19) * stride + idx] = Real(1.0e6);
+          slab[static_cast<std::size_t>(20) * stride + idx] = Real(0.0);
+          slab[static_cast<std::size_t>(21) * stride + idx] = Real(0.0);
+#endif
+        }
+      }
+    }
+    b.g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+    return b;
+  };
+
+  auto check_h_mass_conservation = [](grid *g) {
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const Real *s = g->GetBaryonSlabHost();
+    const int str = g->GetBaryonFieldStride();
+    const int d0 = g->GetGridDimension(0);
+    const int d1 = g->GetGridDimension(1);
+    const double fh = static_cast<double>(CoolData.HydrogenFractionByMass);
+    double max_h_err = 0.0;
+    for (int k = g->GetGridStartIndex(2); k <= g->GetGridEndIndex(2); ++k) {
+      for (int j = g->GetGridStartIndex(1); j <= g->GetGridEndIndex(1); ++j) {
+        for (int i = g->GetGridStartIndex(0); i <= g->GetGridEndIndex(0); ++i) {
+          const std::size_t idx =
+              (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
+          const double rho = static_cast<double>(s[0 * str + idx]);
+          const double hi = static_cast<double>(s[7 * str + idx]);
+          const double hii = static_cast<double>(s[8 * str + idx]);
+          const double hm = static_cast<double>(s[12 * str + idx]);
+          const double h2i = static_cast<double>(s[13 * str + idx]);
+          const double h2ii = static_cast<double>(s[14 * str + idx]);
+          REQUIRE(std::isfinite(hi) && hi >= 0.0 && std::isfinite(h2i) && h2i >= 0.0);
+          const double total_h = hi + hii + hm + h2i + h2ii;
+          const double target_h = fh * rho;
+          max_h_err = std::max(max_h_err, std::fabs(total_h - target_h) / target_h);
+        }
+      }
+    }
+    REQUIRE(max_h_err <= 1.0e-2);
+    return max_h_err;
+  };
+
+  // 17a: Coupled solve_rate_cool under stiff LW H2 dissociation (ac_h2 * dtit >> 1).
+  {
+    auto g_ref = build_stiff_h2_grid(Real(1.0e-3), false);
+    auto g_ss = build_stiff_h2_grid(Real(1.0e-3), false);
+    enzo::cooling::SetForceLegacyFortranCooling(true);
+    REQUIRE(g_ref.g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
+    enzo::cooling::SetForceLegacyFortranCooling(false);
+    REQUIRE(g_ss.g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
+    const double h_err_f = check_h_mass_conservation(g_ref.g.get());
+    const double h_err_c = check_h_mass_conservation(g_ss.g.get());
+    const double err = max_rel_diff_active(g_ref.g.get(), g_ss.g.get(), 15);
+    std::printf(
+        "[CASE 17a] Stiff 9-species H2 dissociation solve_rate_cool: max_rel_diff=%.3e "
+        "h_err=(%.2e,%.2e)\n",
+        err, h_err_f, h_err_c);
+    REQUIRE(err < cool_rel_tol());
+  }
+
+  // 17b: Uncoupled solve_rate under RT kdissH2I > 0 (catches legacy 2*kdissH2I stoichiometry bug).
+  RadiativeCooling = 0;
+  {
+    auto g_ref = build_stiff_h2_grid(Real(1.0e-4), true);
+    auto g_ss = build_stiff_h2_grid(Real(1.0e-4), true);
+    enzo::cooling::SetForceLegacyFortranCooling(true);
+    REQUIRE(g_ref.g->SolveRateEquations() == SUCCESS);
+    enzo::cooling::SetForceLegacyFortranCooling(false);
+    REQUIRE(g_ss.g->SolveRateEquations() == SUCCESS);
+    const double h_err_f = check_h_mass_conservation(g_ref.g.get());
+    const double h_err_c = check_h_mass_conservation(g_ss.g.get());
+    const double err = max_rel_diff_active(g_ref.g.get(), g_ss.g.get(), 15);
+    std::printf(
+        "[CASE 17b] Stiff 9-species H2 dissociation solve_rate: max_rel_diff=%.3e "
+        "h_err=(%.2e,%.2e)\n",
+        err, h_err_f, h_err_c);
+    const double solve_rate_tol = (sizeof(Real) == 4) ? cool_rel_tol() : 1.0e-6;
+    REQUIRE(err < solve_rate_tol);
+  }
+
+  RadiativeTransfer = saved_rt;
+  RadiativeTransferHydrogenOnly = saved_rt_honly;
+  RadiativeCooling = saved_rad_cool;
+  RadiativeTransferCoupledRateSolver = saved_coupled;
+  RateData.k31 = saved_k31;
+}
+
 // Verify WG11 Sobolev H2 self-shielding uses proper lengths (dx_proper_cgs, box_proper_cgs)
 // instead of comoving xbase1, and includes the 0.5 factor converting dom * H2I (= 2 n_H2) to n_H2.
-void test_case17_wg11_sobolev_proper_nh2() {
+void test_case18_wg11_sobolev_proper_nh2() {
   const int saved_comov = ComovingCoordinates;
   ComovingCoordinates = 1;
   const int dims[3] = {4, 4, 4};
@@ -2295,7 +2495,8 @@ int main(int argc, char *argv[]) {
     test_case14_rosenbrock_cloudy_rt_and_edge_cases();
     test_case15_parameter_roundtrip();
     test_case16_rosenbrock_review_regressions();
-    test_case17_wg11_sobolev_proper_nh2();
+    test_case17_stiff_h2_dissociation_and_parity();
+    test_case18_wg11_sobolev_proper_nh2();
     std::printf("PASS: test_rate_cool_device (mode=%s, prec=%d-bit)\n",
                 enzo::target::gpu_active() ? "gpu" : "cpu", static_cast<int>(sizeof(Real) * 8));
   }

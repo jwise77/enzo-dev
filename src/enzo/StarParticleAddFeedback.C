@@ -88,7 +88,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                             std::vector<std::uint8_t> &local_added_feedback_out) {
   auto &table = enzo::particles::RankStarTable::instance();
   const int nloc = table.num_local_stars();
-  local_added_feedback_out.assign(static_cast<std::size_t>(nloc), 0U);
+  local_added_feedback_out.clear();
 
   if (G_TotalNumberOfStars <= 0) {
     return SUCCESS;
@@ -105,10 +105,20 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   const Real RootCellWidth = static_cast<Real>(1.0) / static_cast<Real>(MetaData->TopGridDims[0]);
   const Real dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
 
-  // POD pre-filter before hydrating Star objects: skip GetUnits and LocalCandidateState
-  // allocations completely on idle subcycles when no local star needs feedback or NormalStar
-  // mass-loss updates.
+  // O(1) cached summary pre-filter before hydrating Star objects: skip GetUnits and
+  // LocalCandidateState allocations completely on idle subcycles when no local star needs
+  // feedback or NormalStar mass-loss updates.
   const bool need_mbh_recal = (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0);
+  const auto &fs = table.ensure_fast_summary();
+  const bool has_normal_this_lvl =
+      (level >= 0 && level < 64 &&
+       ((fs.normal_star_level_mask & (std::uint64_t(1) << static_cast<unsigned>(level))) != 0u));
+  const bool any_local_candidate = fs.any_feedback_non_normal || has_normal_this_lvl;
+  if (!any_local_candidate && NumberOfProcessors == 1 && !need_mbh_recal) {
+    LCAPERF_STOP("StarParticleAddFeedback");
+    return SUCCESS;
+  }
+  local_added_feedback_out.assign(static_cast<std::size_t>(nloc), 0U);
   const auto &recs = table.records();
   auto rec_needs_hydration = [&](const enzo::particles::StarRecordPOD &rec) noexcept -> bool {
     const int fb = rec.feedback_flag;
@@ -116,17 +126,6 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
            enzo::star::IsMultiElementStarFeedbackFlag(fb) || fb == MBH_THERMAL || fb == MBH_JETS ||
            (fb != NO_FEEDBACK && !(fb == STROEMGREN && RadiativeTransfer));
   };
-  bool any_local_candidate = false;
-  for (int i = 0; i < nloc; ++i) {
-    if (rec_needs_hydration(recs[static_cast<std::size_t>(i)])) {
-      any_local_candidate = true;
-      break;
-    }
-  }
-  if (!any_local_candidate && NumberOfProcessors == 1 && !need_mbh_recal) {
-    LCAPERF_STOP("StarParticleAddFeedback");
-    return SUCCESS;
-  }
 
   // Evaluate eligibility BEFORE building HierarchyAABBIndex so steps with no active
   // feedback stars (the common case) skip walking all hierarchy grids.
@@ -151,9 +150,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     bool is_individual_star = false;
   };
 
-  std::vector<LocalCandidateState> cands(static_cast<std::size_t>(nloc));
-  std::vector<int> mbh_recal_slots;
-  std::vector<int> shell_search_slots;
+  static thread_local std::vector<LocalCandidateState> cands;
+  static thread_local std::vector<int> mbh_recal_rec_idxs;
+  static thread_local std::vector<int> mbh_recal_cand_idxs;
+  static thread_local std::vector<int> shell_search_slots;
+  cands.clear();
+  mbh_recal_rec_idxs.clear();
+  mbh_recal_cand_idxs.clear();
+  shell_search_slots.clear();
   bool any_eligible = false;
 
   const bool has_indiv_fb_method = STARFEED_METHOD(INDIVIDUAL_STAR);
@@ -165,11 +169,15 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                                : std::vector<field_type>{};
 
   // Step 1: Scan local star records, update NormalStar mass loss, and evaluate eligibility.
+  // Hydrate ONLY records passing `rec_needs_hydration` into compact `cands` (avoiding O(nloc)
+  // Star object construction/destruction on every subcycle).
   for (int i = 0; i < nloc; ++i) {
     if (!rec_needs_hydration(recs[static_cast<std::size_t>(i)])) {
       continue;
     }
-    LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
+    const int ci = static_cast<int>(cands.size());
+    cands.emplace_back();
+    LocalCandidateState &st = cands.back();
     st.rec_idx = i;
     table.record_to_star(i, st.star);
 
@@ -198,6 +206,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
 
     if (fb != MBH_THERMAL && fb != MBH_JETS && !st.star.ApplyFeedbackTrue(SNe_dt)) {
+      cands.pop_back();
       continue;
     }
 
@@ -212,7 +221,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 
     if (st.sphere_check) {
       if (fb == MBH_THERMAL && MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
-        mbh_recal_slots.push_back(i);
+        mbh_recal_rec_idxs.push_back(i);
+        mbh_recal_cand_idxs.push_back(ci);
       }
       const Real thresh_fac = static_cast<Real>(1) - enzo::subgrid::kStarMassThresholdSnapTol;
       const int abs_t = enzo::abs(st.star.ReturnType());
@@ -223,7 +233,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         st.skip_mass_removal = true;
         st.sphere_contained = true;
       } else if (fb == FORMATION || fb == COLOR_FIELD) {
-        shell_search_slots.push_back(i);
+        shell_search_slots.push_back(ci);
       }
     }
   }
@@ -233,8 +243,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   // Allreduce so idle subcycles skip HierarchyAABBIndex/ExecuteMultiGridSources and
   // routine CONT_SUPERNOVA subcycles avoid forcing a redundant summary refresh.
   bool any_summary_risk = false;
-  for (int i = 0; i < nloc; ++i) {
-    LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
+  for (LocalCandidateState &st : cands) {
     if (!st.eligible) {
       continue;
     }
@@ -271,13 +280,13 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 
   // Step 2: Optional constant-mass MBH thermal radius recalibration (globally identical params).
   if (need_mbh_recal) {
-    const std::size_t nm = mbh_recal_slots.size();
+    const std::size_t nm = mbh_recal_cand_idxs.size();
     std::vector<Real> m_rad(nm);
     std::vector<double> m_ed(nm), m_emd(nm), m_ete(nm);
     std::vector<PINT> m_ids(nm);
     std::vector<Coord> m_pos(3 * nm);
     for (std::size_t k = 0; k < nm; ++k) {
-      const auto &st = cands[static_cast<std::size_t>(mbh_recal_slots[k])];
+      const auto &st = cands[static_cast<std::size_t>(mbh_recal_cand_idxs[k])];
       m_rad[k] = st.radius;
       m_ed[k] = st.ejecta_dens;
       m_emd[k] = st.ejecta_metal_dens;
@@ -288,13 +297,13 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         m_pos[3 * k + static_cast<std::size_t>(d)] = p[d];
       }
     }
-    if (RecalibrateMBHFeedbackThermalRadiusBatch(LevelArray, level, mbh_recal_slots, m_rad, m_ed,
+    if (RecalibrateMBHFeedbackThermalRadiusBatch(LevelArray, level, mbh_recal_rec_idxs, m_rad, m_ed,
                                                  m_emd, m_ete, m_ids, m_pos) == FAIL) {
       LCAPERF_STOP("StarParticleAddFeedback");
       return FAIL;
     }
     for (std::size_t k = 0; k < nm; ++k) {
-      auto &st = cands[static_cast<std::size_t>(mbh_recal_slots[k])];
+      auto &st = cands[static_cast<std::size_t>(mbh_recal_cand_idxs[k])];
       st.radius = m_rad[k];
       st.ejecta_dens = m_ed[k];
       st.ejecta_metal_dens = m_emd[k];
@@ -557,10 +566,10 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 
   // Step 4: Zero-MPI SphereContained filtering on `level` & `level + 1`, local MBH_JETS
   // supercell injection, and multi-grid SphereSourceProxyPOD assembly.
-  std::vector<enzo::particles::SphereSourceProxyPOD> local_proxies;
-  local_proxies.reserve(static_cast<std::size_t>(nloc));
-
-  std::vector<double> local_proxy_yields;
+  static thread_local std::vector<enzo::particles::SphereSourceProxyPOD> local_proxies;
+  static thread_local std::vector<double> local_proxy_yields;
+  local_proxies.clear();
+  local_proxy_yields.clear();
   const double mass_units_g = static_cast<double>(DensityUnits) * static_cast<double>(LengthUnits) *
                               static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits);
   const double energy_units_erg =
@@ -569,11 +578,12 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   const double erg_to_code_energy = (energy_units_erg > 0.0) ? (1.0 / energy_units_erg) : 0.0;
   const int indiv_nsample = enzo::star::GlobalIndividualStarParams().feedback_overlap_sample;
 
-  for (int i = 0; i < nloc; ++i) {
-    LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
+  for (std::size_t ci = 0; ci < cands.size(); ++ci) {
+    LocalCandidateState &st = cands[ci];
     if (!st.eligible) {
       continue;
     }
+    const int rec_i = st.rec_idx;
     const int fb = st.star.ReturnFeedbackFlag();
     const Coord *pos = st.star.GetPositionPtr();
 
@@ -658,14 +668,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         }
       }
 
-      local_added_feedback_out[static_cast<std::size_t>(i)] = 1U;
-      table.star_to_record(st.star, i, /*mark_dirty=*/true);
+      local_added_feedback_out[static_cast<std::size_t>(rec_i)] = 1U;
+      table.star_to_record(st.star, rec_i, /*mark_dirty=*/true);
       continue;
     }
 
     if (st.sphere_check) {
       if (st.skip_mass_removal) {
-        local_added_feedback_out[static_cast<std::size_t>(i)] = 1U;
+        local_added_feedback_out[static_cast<std::size_t>(rec_i)] = 1U;
       }
       if (!st.skip_mass_removal && fb != FORMATION && fb != COLOR_FIELD) {
         st.sphere_contained = aabb.sphere_contained(level, pos, st.radius);
@@ -775,8 +785,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     if (fb == SUPERNOVA) {
       st.star.SetFeedbackFlag(DEATH);
     }
-    local_added_feedback_out[static_cast<std::size_t>(i)] = 1U;
-    table.star_to_record(st.star, i, /*mark_dirty=*/true);
+    local_added_feedback_out[static_cast<std::size_t>(rec_i)] = 1U;
+    table.star_to_record(st.star, rec_i, /*mark_dirty=*/true);
   }
 
   // Step 5: Scatter proxies via 1-way SparseExchangeNBX and execute 1 cell-parallel sub-brick

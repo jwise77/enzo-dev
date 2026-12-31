@@ -364,9 +364,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   if ((RadiativeTransferFLD) && (RadiativeTransfer == 0))
     RTcoupled = 0;
 
-  static std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
-  static std::vector<grid *> batch_grids;
-  static std::vector<grid *> fallback_grids;
+  thread_local std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
+  thread_local std::vector<grid *> batch_grids;
+  thread_local std::vector<grid *> fallback_grids;
   batch_items.clear();
   batch_grids.clear();
   fallback_grids.clear();
@@ -386,11 +386,12 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     enzo::cooling::RateCoolParams params{};
   };
 
-  static std::vector<RateCoolEpochTemplate> epochs;
+  thread_local std::vector<RateCoolEpochTemplate> epochs;
   epochs.clear();
   epochs.reserve(16);
-  static std::vector<int> grid_epoch;
-  grid_epoch.assign(static_cast<std::size_t>(NumberOfGrids), -1);
+  enzo::ScratchScope scratch_cool;
+  int *const grid_epoch = scratch_cool.alloc<int>(static_cast<std::size_t>(NumberOfGrids));
+  std::fill_n(grid_epoch, static_cast<std::size_t>(NumberOfGrids), -1);
   const int base_metal_cooling = MetalCooling;
   const int use_mhd_int = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
@@ -467,16 +468,18 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     grid_epoch[static_cast<std::size_t>(gi)] = ep_idx;
   }
 
-  // Step 2b: Gather device/host batch descriptors in parallel across host OpenMP threads.
-  // Only parallelize RequireOnDevice when grids are already device-valid (avoids parallel H2D).
-  struct CoolPrepSlot {
+  // Step 2b: Gather device/host batch descriptors in parallel directly into `batch_items`
+  // (eliminating the ~11 MB serial `batch_items.push_back(sl.item)` copy on 30k-grid RT_Coupled
+  // steps when all grids are eligible). Only parallelize RequireOnDevice when grids are already
+  // device-valid (avoids parallel H2D).
+  struct CoolPrepMeta {
     std::uint8_t kind = 0;  // 0=skip, 1=batch, 2=fallback
     std::uint8_t err = 0;   // 1=phys, 2=species, 3=colour
     std::uint8_t missing_metal = 0;
-    enzo::cooling::RateCoolBatchItem item{};
   };
-  static std::vector<CoolPrepSlot> prep;
-  prep.resize(static_cast<std::size_t>(NumberOfGrids));
+  CoolPrepMeta *const prep_meta =
+      scratch_cool.alloc<CoolPrepMeta>(static_cast<std::size_t>(NumberOfGrids));
+  batch_items.resize(static_cast<std::size_t>(NumberOfGrids));
 
   // Pre-resolve common baryon/species/RT/colour layout once from the first local grid so
   // 37k-grid RT_Coupled and level cooling batches avoid 4x linear FieldType scans per grid.
@@ -549,11 +552,13 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   }
   [[maybe_unused]] const bool par_prep = (NumberOfGrids >= 64) && (!on_dev || all_dev_ready);
 
+  enzo::cooling::RateCoolBatchItem *const items_p = batch_items.data();
+  CoolPrepMeta *const meta_p = prep_meta;
 #ifdef _OPENMP
 #pragma omp parallel for if (par_prep) schedule(static)
 #endif
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
-    CoolPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    CoolPrepMeta &sl = meta_p[gi];
     sl.kind = 0;
     sl.err = 0;
     sl.missing_metal = 0;
@@ -564,7 +569,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     grid *g = Grids[gi];
 
     if (on_dev) {
-      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      if (!g->IsBaryonsStrictlyDeviceResident()) {
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
     } else {
       g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     }
@@ -730,15 +737,18 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     p.avgsighep = static_cast<Real>(ep.hei_shield_base * static_cast<double>(dx_val));
     p.avgsighe2p = static_cast<Real>(ep.heii_shield_base * static_cast<double>(dx_val));
 
-    sl.item.bslab = slab;
-    sl.item.fstride = fstride;
-    sl.item.fidx = fidx;
-    sl.item.params = p;
+    enzo::cooling::RateCoolBatchItem &dst = items_p[gi];
+    dst.bslab = slab;
+    dst.fstride = fstride;
+    dst.fidx = fidx;
+    dst.params = p;
     sl.kind = 1;
   }
 
+  const bool collect_warp_stats = on_dev && (LoadBalancing == 5);
+  std::size_t out_n = 0;
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
-    const CoolPrepSlot &sl = prep[static_cast<std::size_t>(gi)];
+    const CoolPrepMeta &sl = meta_p[gi];
     if (sl.err == 1) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     } else if (sl.err == 2) {
@@ -752,16 +762,21 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
       MetalCooling = FALSE;
     }
     if (sl.kind == 1) {
-      batch_items.push_back(sl.item);
-      batch_grids.push_back(Grids[gi]);
+      if (out_n != static_cast<std::size_t>(gi)) {
+        items_p[out_n] = items_p[gi];
+      }
+      if (collect_warp_stats) {
+        batch_grids.push_back(Grids[gi]);
+      }
+      ++out_n;
     } else if (sl.kind == 2) {
       fallback_grids.push_back(Grids[gi]);
     }
   }
+  batch_items.resize(out_n);
 
   // Step 4: Launch multi-grid batch (GPU or flat-segment CPU OpenMP).
   if (!batch_items.empty()) {
-    const bool collect_warp_stats = on_dev && (LoadBalancing == 5);
     std::vector<std::uint32_t> warp_substeps;
     if (collect_warp_stats) {
       warp_substeps.assign(batch_items.size(), 0u);

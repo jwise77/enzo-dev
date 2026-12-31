@@ -31,6 +31,7 @@
 #include "global_data.h"
 #include "mctp/MonteCarloTracerTypes.h"
 #include "EnzoDevicePool.h"
+#include "EnzoExec.h"
 #include "EnzoFormat.h"
 #include "EnzoMpiTags.h"
 #include "EnzoOpenMP.h"
@@ -293,6 +294,7 @@ void advect_grid_tracers_single_source(const MCAdvectGridGeomPOD &gm, GridMCTrac
     enzo::device_pool::memcpy_h2d(d_fl, flgs, bytes_u8, level);
 
     // Launch single-source jump kernel per tracer; update cell, count, and exchange bit in place.
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_old_dens, d_mf0, d_mf1, d_mf2, d_cf, d_cells, d_exch, d_uids, d_ct, d_fl)
     for (std::size_t t = 0; t < n; ++t) {

@@ -552,10 +552,32 @@ int EffectiveFlaggingBufferZones(int level, bool has_baryons) noexcept {
 void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, int level,
                                       const TopGridData *MetaData,
                                       LevelFlaggingAndNestingPlan &plan) {
-  plan = LevelFlaggingAndNestingPlan{};
+  plan.rank = 0;
   plan.level = level;
+  plan.b_eff = 0;
+  plan.n_nest = 0;
   plan.total_grids = count;
+  for (int d = 0; d < 3; ++d) {
+    plan.dom_cells[d] = 1;
+    plan.is_periodic[d] = false;
+  }
+  plan.local_grid_indices.clear();
+  plan.global_to_local.clear();
+  plan.local_act_dims.clear();
+  for (auto &fv : plan.local_forbidden) {
+    if (!fv.empty()) {
+      fv.clear();
+    }
+  }
+  plan.local_copies.clear();
+  plan.remote_sends.clear();
+  plan.remote_recvs.clear();
+  plan.send_spans.clear();
+  plan.recv_spans.clear();
+  plan.total_send_bytes = 0;
+  plan.total_recv_bytes = 0;
   if (count <= 0 || Grids == nullptr || MetaData == nullptr) {
+    plan.local_forbidden.clear();
     return;
   }
 
@@ -578,12 +600,37 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
                            MetaData->RightFaceBoundaryCondition[d] == periodic);
   }
 
-  // Step 2: Project all level-l grids onto the exact int64 lattice and record local ordinals.
-  std::vector<IntBox3D> boxes(static_cast<std::size_t>(count));
-  std::vector<int> owners(static_cast<std::size_t>(count), 0);
+  // Fast path: when ProperNestingBufferZones == 0 (legacy compatibility mode) or neither
+  // buffer dilation nor proper-nesting margins are active, skip lattice projection, spatial
+  // hashing, and cross-sibling halo construction entirely.
   plan.global_to_local.assign(static_cast<std::size_t>(count), -1);
   plan.local_grid_indices.reserve(static_cast<std::size_t>(count));
   plan.local_act_dims.reserve(static_cast<std::size_t>(count));
+  if (ProperNestingBufferZones == 0 || (plan.b_eff <= 0 && plan.n_nest <= 0)) {
+    for (int gi = 0; gi < count; ++gi) {
+      grid *g = Grids[gi]->GridData;
+      if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+        const int loc = static_cast<int>(plan.local_grid_indices.size());
+        plan.global_to_local[static_cast<std::size_t>(gi)] = loc;
+        plan.local_grid_indices.push_back(gi);
+        LocalBox3D dims{{1, 1, 1}, {1, 1, 1}};
+        for (int d = 0; d < plan.rank; ++d) {
+          const int nx = g->GetGridEndIndex(d) - g->GetGridStartIndex(d) + 1;
+          dims.lo[d] = nx;
+          dims.hi[d] = nx;
+        }
+        plan.local_act_dims.push_back(dims);
+      }
+    }
+    plan.local_forbidden.resize(plan.local_grid_indices.size());
+    return;
+  }
+
+  // Step 2: Project all level-l grids onto the exact int64 lattice and record local ordinals.
+  static thread_local std::vector<IntBox3D> boxes;
+  static thread_local std::vector<int> owners;
+  boxes.resize(static_cast<std::size_t>(count));
+  owners.assign(static_cast<std::size_t>(count), 0);
 
   for (int gi = 0; gi < count; ++gi) {
     grid *g = Grids[gi]->GridData;
@@ -616,11 +663,7 @@ void BuildLevelFlaggingAndNestingPlan(HierarchyEntry *const Grids[], int count, 
   }
 
   plan.local_forbidden.resize(plan.local_grid_indices.size());
-  // When ProperNestingBufferZones == 0 (legacy compatibility mode), keep plan.n_nest = 0
-  // and plan.b_eff = max(0, NumberOfBufferZones) while skipping cross-sibling / periodic
-  // flagging halo exchange so dilation remains strictly local to each grid.
-  if (ProperNestingBufferZones == 0 || (plan.b_eff <= 0 && plan.n_nest <= 0) ||
-      plan.local_grid_indices.empty()) {
+  if (plan.local_grid_indices.empty()) {
     return;
   }
 

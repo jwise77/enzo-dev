@@ -62,7 +62,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
 
   RadiationPressure = FALSE;  // off
   RadiationPressureScale = 1.0;
-  PhotonTime = 0;
+  PhotonTime = FLOAT_UNDEFINED;
   dtPhoton = FLOAT_UNDEFINED;
   if (GlobalRadiationSources == NULL) {
     GlobalRadiationSources = new RadiationSourceEntry;
@@ -220,6 +220,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
         1)
       RadiativeTransferTraceSpectrumTable = dummy;
     ret += enzo::read_param(line, "dtPhoton", dtPhoton);
+    ret += enzo::read_param(line, "PhotonTime", PhotonTime);
 
     /* If the dummy char space was used, then make another. */
 

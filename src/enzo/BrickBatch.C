@@ -38,7 +38,12 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "BrickBatch.h"
+#include "graph/HfLevelCacheSnapshots.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "mpi/EnzoMpiNodeShmP2P.h"
 
@@ -485,33 +490,14 @@ void launch_local_d2d_device(const HaloCopyBlock *d_blocks, const std::int32_t *
   if (nblk == 0 || total_tiles <= 0) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_sib_d2d_direct(d_blocks, d_toffs, nblk, total_tiles)) {
+    return;
+  }
+#endif
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_toffs, nblk, total_tiles, [d_blocks](std::int32_t b, std::int32_t elem_i32) noexcept {
-        const HaloCopyBlock blk = d_blocks[b];
-        const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
-        const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
-        const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-        const std::uint32_t total = reg_sz * static_cast<std::uint32_t>(blk.num_fields);
-        const std::uint32_t elem = static_cast<std::uint32_t>(elem_i32);
-        if (elem >= total) {
-          return;
-        }
-        const std::uint32_t f = elem / reg_sz;
-        const std::uint32_t cell = elem - f * reg_sz;
-        std::uint32_t i = 0;
-        std::uint32_t j = 0;
-        std::uint32_t k = 0;
-        enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
-        const std::size_t scell = enzo::geo::grid_offset_3d(
-            static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
-            static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
-        const std::size_t dcell = enzo::geo::grid_offset_3d(
-            static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
-            static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
-        const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
-        const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
-        blk.dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
-            blk.src_slab[static_cast<std::size_t>(f) * sstride + scell];
+        sib_halo_d2d_item(d_blocks, b, elem_i32);
       });
 }
 
@@ -519,6 +505,7 @@ void launch_local_d2d_device(const HaloCopyBlock *d_blocks, const std::int32_t *
 // caches HaloCopyBlock descriptors and tile offsets across substeps within the same hierarchy epoch.
 struct SiblingHaloLocalCache {
   bool valid = false;
+  bool in_use = false;
   int dev = -1;
   int level = -1;
   int ngrids = 0;
@@ -552,6 +539,9 @@ static bool g_sib_halo_evictor_registered = false;
 void evict_sib_halo_vram_cache_from_level(int min_level) noexcept {
   for (int si = 0; si < kSibHaloCacheSlots; ++si) {
     SiblingHaloLocalCache &c = g_sib_halo_cache[si];
+    if (c.in_use) {
+      continue;
+    }
     if (c.level >= min_level || c.level < 0) {
       if (c.d_slab != nullptr) {
         enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
@@ -627,13 +617,28 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
     blk_pack.allocate();
     blk_pack.copy_in(s_blocks, h_blocks, nblk);
     blk_pack.copy_in(s_toffs, h_toffs);
-    blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
     const HaloCopyBlock *d_blocks = blk_pack.device_ptr(s_blocks);
     const std::int32_t *d_toffs = blk_pack.device_ptr(s_toffs);
     // Dispatch tiled GPU kernel over flattened `(field, k, j, i)` elements per block.
     if constexpr (Mode == HaloTransferMode::kLocalD2D) {
-      launch_local_d2d_device(d_blocks, d_toffs, nblk, h_toffs.back());
+      enzo::batch::dispatch_with_staging(
+          blk_pack,
+          [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+              [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+            if (enzo::sbc::runtime::try_upload_staging_async(d_stage, h_stage, h2d_bytes)) {
+              if (enzo::sbc::runtime::try_launch_sib_d2d_direct(d_blocks, d_toffs, nblk,
+                                                                h_toffs.back())) {
+                return true;
+              }
+              enzo::sbc::runtime::sync_direct_stream();
+            }
+#endif
+            return false;
+          },
+          [&]() { launch_local_d2d_device(d_blocks, d_toffs, nblk, h_toffs.back()); });
     } else {
+      blk_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       // Pack source slabs into `super_buf_ptr` or unpack `super_buf_ptr` into destination slabs.
       Real *sbuf = super_buf_ptr;
       enzo::batch::for_each_tile_offsets_batch<256>(
@@ -785,6 +790,7 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
   if (num_blocks <= 0 || d_blocks == nullptr || dep_tok == nullptr) {
     return;
   }
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
   const int dev = enzo::target::target_device();
   constexpr int kHaloTPB = 256;
   const std::int64_t total_threads =
@@ -793,37 +799,18 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
     thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev) is_device_ptr(d_blocks) \
     firstprivate(num_blocks, total_threads) nowait depend(inout : *dep_tok)
   for (std::int64_t raw_id = 0; raw_id < total_threads; ++raw_id) {
-    const int b = static_cast<int>(raw_id / kHaloTPB);
+    const std::int32_t b = static_cast<std::int32_t>(raw_id / kHaloTPB);
     const std::uint32_t tid =
         static_cast<std::uint32_t>(raw_id - static_cast<std::int64_t>(b) * kHaloTPB);
     if (b >= num_blocks) {
       continue;
     }
     const HaloCopyBlock blk = d_blocks[b];
-    const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
-    const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
-    const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-    const int nf = blk.num_fields;
-    const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
-    const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
-    const Real *src_slab = blk.src_slab;
-    Real *dst_slab = blk.dst_slab;
-    // Cell-strided loop unflattens `(i, j, k)` once and copies all fields with hoisted strides.
-    for (std::uint32_t cell = tid; cell < reg_sz; cell += static_cast<std::uint32_t>(kHaloTPB)) {
-      std::uint32_t i = 0;
-      std::uint32_t j = 0;
-      std::uint32_t k = 0;
-      enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
-      const std::size_t scell = enzo::geo::grid_offset_3d(
-          static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
-          static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
-      const std::size_t dcell = enzo::geo::grid_offset_3d(
-          static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
-          static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
-      for (int f = 0; f < nf; ++f) {
-        dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
-            src_slab[static_cast<std::size_t>(f) * sstride + scell];
-      }
+    const std::uint32_t total =
+        static_cast<std::uint32_t>(blk.dim0) * static_cast<std::uint32_t>(blk.dim1) *
+        static_cast<std::uint32_t>(blk.dim2) * static_cast<std::uint32_t>(blk.num_fields);
+    for (std::uint32_t elem = tid; elem < total; elem += static_cast<std::uint32_t>(kHaloTPB)) {
+      sib_halo_d2d_item(d_blocks, b, static_cast<std::int32_t>(elem));
     }
   }
 }
@@ -858,6 +845,8 @@ struct SiblingHaloSessionImpl {
   std::vector<MPI_Request> requests;
   std::vector<MPI_Request> send_requests;
   std::vector<enzo::mpi::ShmP2PRecvSpan> shm_recvs;
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer{enzo::mpi::GpuIpcChannelId::kDefault};
+  bool use_gpu_ipc = false;
 #endif
 
   // Synchronizes any pending async GPU D2D task on `local_dep_tok`, frees device block
@@ -897,6 +886,8 @@ struct SiblingHaloSessionImpl {
     requests.clear();
     send_requests.clear();
     shm_recvs.clear();
+    gpu_ipc_xfer.cancel_pending();
+    use_gpu_ipc = false;
     send_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
     recv_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
 #endif
@@ -976,18 +967,40 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
                                                           ? enzo::target::FieldGroupIndex::kAccel
                                                           : enzo::target::FieldGroupIndex::kBaryons;
 
+  [[maybe_unused]] int single_owner_sib = -1;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  // Fast persistent VRAM epoch cache for single-rank synchronous GPU sibling exchanges:
+  // Fast persistent VRAM epoch cache for single-rank or single-owner consolidated GPU levels:
   // skips SiblingHaloSessionImpl allocation, periodic overlap enumeration, and StagingPack H2D.
   const int nranks_fast = std::max(1, NumberOfProcessors);
   const int ngrids_fast = std::max(0, EndGrid - StartGrid);
+  if (nranks_fast > 1 && StartGrid == 0 && ngrids_fast > 0 && ngrids_fast <= 256 &&
+      Grids[0] != nullptr && Grids[0]->GridData != nullptr) {
+    const int cand = Grids[0]->GridData->ReturnProcessorNumber();
+    if (cand >= 0 && cand < nranks_fast) {
+      bool all_same = true;
+      for (int g1 = 1; g1 < ngrids_fast; ++g1) {
+        if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr ||
+            Grids[g1]->GridData->ReturnProcessorNumber() != cand) {
+          all_same = false;
+          break;
+        }
+      }
+      if (all_same) {
+        single_owner_sib = cand;
+      }
+    }
+  }
+  if (single_owner_sib >= 0 && MyProcessorNumber != single_owner_sib) {
+    return SUCCESS;
+  }
   int sib_cache_slot = -1;
   std::uint64_t sib_sig_cur = 0;
   const std::uint64_t cur_cache_gen = enzo::device_pool::level_epoch_cache_generation(level);
   const std::uint64_t cur_sib_epoch =
       (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level) : 0u;
-  const bool can_use_sib_cache =
-      (on_dev_fast && StartGrid == 0 && nranks_fast == 1 && !async_local_d2d && ngrids_fast > 0);
+  const bool can_use_sib_cache = (on_dev_fast && StartGrid == 0 &&
+                                  (nranks_fast == 1 || single_owner_sib == MyProcessorNumber) &&
+                                  !async_local_d2d && ngrids_fast > 0);
   if (can_use_sib_cache) {
     ensure_sib_halo_evictor_registered();
     const int dev = enzo::target::target_device();
@@ -1015,7 +1028,8 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const SiblingHaloLocalCache &cand = g_sib_halo_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -1058,6 +1072,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
         }
       }
       if (hit) {
+        enzo::device_pool::ScopedCacheSlotPin sib_pin(c.in_use);
         c.last_use = ++g_sib_halo_lru;
 #ifdef TRANSFER
         if (!accel_mode_fast) {
@@ -1263,7 +1278,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     }
 
 #ifdef USE_MPI
-    if (nranks > 1) {
+    if (nranks > 1 && single_owner_sib < 0) {
       constexpr int kCoalescedHaloTag = enzo::mpi::Tag::kCoalescedHalo;
       const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
 
@@ -1438,12 +1453,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
           const std::size_t sbytes = blk_pack.total_bytes();
           if (sib_budget > 0u && sbytes <= sib_budget) {
             void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-            if (enzo::target::unified_memory_compiled()) {
-              std::memcpy(d_raw, blk_pack.host_base(), sbytes);
-            } else {
-              enzo::device_pool::memcpy_h2d(d_raw, blk_pack.host_base(), sbytes, level,
-                                            enzo::target::FieldGroupIndex::kCount);
-            }
+            blk_pack.upload_to(d_raw, level, enzo::target::FieldGroupIndex::kCount);
             auto *db = static_cast<char *>(d_raw);
             c.d_slab = d_raw;
             c.slab_bytes = sbytes;
@@ -1684,8 +1694,27 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>::borrow(
         total_recv_elems > 0 ? pool.recv_buf.data() : nullptr, nullptr, total_recv_elems, false);
   } else {
-    st->send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems, on_dev);
-    st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, on_dev);
+    auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+    const bool ipc_ready = on_dev && gipc.ensure_initialized();
+    bool all_ipc_send = ipc_ready;
+    bool all_ipc_recv = ipc_ready;
+    if (ipc_ready) {
+      for (const PeerSpan &ss : send_spans) {
+        if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+          all_ipc_send = false;
+          break;
+        }
+      }
+      for (const PeerSpan &rs : recv_spans) {
+        if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+          all_ipc_recv = false;
+          break;
+        }
+      }
+    }
+    st->send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems, on_dev, all_ipc_send);
+    st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, on_dev, all_ipc_recv);
+    st->use_gpu_ipc = ipc_ready;
   }
 
   // Step 5: Post non-blocking MPI exchanges using SHM/P2P on host/small-P or cached collectives.
@@ -1717,6 +1746,14 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
                                kCoalescedHaloTag, MPI_COMM_WORLD, st->send_requests);
       }
     }
+  } else if (st->use_gpu_ipc) {
+    st->gpu_ipc_xfer.prepare(send_spans, recv_spans, st->recv_slab, mpi_real, kCoalescedHaloTag,
+                             MPI_COMM_WORLD);
+    if (!send_blocks.empty()) {
+      PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                     st->send_slab.device_ptr(), on_dev);
+    }
+    st->gpu_ipc_xfer.send(st->send_slab, level, st->xfer_grp);
   } else {
     const bool use_direct_p2p = (NumberOfProcessors <= 4);
     if (use_direct_p2p) {
@@ -1813,24 +1850,33 @@ int SiblingHaloSession::finish() {
 #endif
 
 #ifdef USE_MPI
-  if (!st->shm_recvs.empty()) {
-    auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kSiblingHalo);
-    shm.wait_and_copy_recvs(st->shm_recvs, st->recv_slab.mpi_ptr());
-    st->shm_recvs.clear();
-  }
-  if (!st->requests.empty()) {
-    MPI_Waitall(static_cast<int>(st->requests.size()), st->requests.data(), MPI_STATUSES_IGNORE);
-    st->requests.clear();
-  }
-  if (!st->recv_blocks.empty()) {
-    st->recv_slab.sync_h2d(0, st->xfer_grp);
-    UnpackHaloBlocks(st->recv_blocks.data(), static_cast<int>(st->recv_blocks.size()),
-                     st->recv_slab.device_ptr(), st->on_dev);
-  }
-  if (!st->send_requests.empty()) {
-    MPI_Waitall(static_cast<int>(st->send_requests.size()), st->send_requests.data(),
-                MPI_STATUSES_IGNORE);
-    st->send_requests.clear();
+  if (st->use_gpu_ipc) {
+    st->gpu_ipc_xfer.finish_recv(st->send_slab, st->recv_slab, st->level, st->xfer_grp);
+    if (!st->recv_blocks.empty()) {
+      UnpackHaloBlocks(st->recv_blocks.data(), static_cast<int>(st->recv_blocks.size()),
+                       st->recv_slab.device_ptr(), st->on_dev);
+    }
+    st->gpu_ipc_xfer.finish_send();
+  } else {
+    if (!st->shm_recvs.empty()) {
+      auto &shm = enzo::mpi::NodeShmP2PChannel::get(enzo::mpi::ShmP2PChannelId::kSiblingHalo);
+      shm.wait_and_copy_recvs(st->shm_recvs, st->recv_slab.mpi_ptr());
+      st->shm_recvs.clear();
+    }
+    if (!st->requests.empty()) {
+      MPI_Waitall(static_cast<int>(st->requests.size()), st->requests.data(), MPI_STATUSES_IGNORE);
+      st->requests.clear();
+    }
+    if (!st->recv_blocks.empty()) {
+      st->recv_slab.sync_h2d(0, st->xfer_grp);
+      UnpackHaloBlocks(st->recv_blocks.data(), static_cast<int>(st->recv_blocks.size()),
+                       st->recv_slab.device_ptr(), st->on_dev);
+    }
+    if (!st->send_requests.empty()) {
+      MPI_Waitall(static_cast<int>(st->send_requests.size()), st->send_requests.data(),
+                  MPI_STATUSES_IGNORE);
+      st->send_requests.clear();
+    }
   }
 #endif
 
@@ -1860,6 +1906,7 @@ void BlendLinearFieldPair(Real *dst, const Real *a, const Real *b, Real w0, Real
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_device && enzo::target::gpu_active()) {
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(dst, a, b)
@@ -1984,6 +2031,7 @@ void init_grid_dense_slope_boundaries(grid *g, bool fill_all_cells, bool on_dev)
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (on_dev && enzo::target::gpu_active()) {
     // GPU path: fill ghost zones, non-evolved fields, or fallback grids with `New - Old`.
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
     const std::size_t total = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(ncells);
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
@@ -2860,3 +2908,42 @@ int ExchangeLevelDenseOutputSlopes(HierarchyEntry *Grids[], int NumberOfGrids,
 }
 
 }  // namespace enzo::amr
+
+namespace enzo::graph {
+
+bool get_cached_sib_halo_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                               [[maybe_unused]] const grid *first_grid,
+                               [[maybe_unused]] bool accel_target, SibHaloCacheSnap &out) noexcept {
+  out = SibHaloCacheSnap{};
+#if !defined(_OPENMP) || !defined(ENZO_OMP_OFFLOAD) || !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (level < 0 || num_grids <= 0 || first_grid == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t cur_sib_ep = GetLevelSiblingEpoch(level);
+  const std::uint64_t fg_id = first_grid->GetGridInstanceID();
+  const enzo::amr::BoundaryFieldTarget tgt = accel_target
+                                                 ? enzo::amr::BoundaryFieldTarget::Acceleration
+                                                 : enzo::amr::BoundaryFieldTarget::Baryons;
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(enzo::amr::kSibHaloCacheSlots);
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &c = enzo::amr::g_sib_halo_cache[si];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.sib_epoch == cur_sib_ep &&
+        c.level == level && c.ngrids == num_grids && c.target == tgt &&
+        c.first_grid == first_grid && c.first_grid_id == fg_id) {
+      out.valid = true;
+      out.d_blocks = c.d_blocks;
+      out.d_toffs = c.d_toffs;
+      out.nblk = static_cast<std::int32_t>(c.nblk);
+      out.total_tiles = c.total_tiles;
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

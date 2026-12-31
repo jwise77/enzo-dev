@@ -1082,20 +1082,41 @@ c
           do i = is+1, ie+1
             if (itmask(i)) then
 
+!        7) H2I first: update H2I before HI so stiff H2 dissociation
+!        feeds the post-step implicit H2Ip into HI instead of pre-step
+!        H2I, preventing spurious H-mass creation when acoef*dtit >> 1.
+
+              scoef = 2._RKIND*(k8(i)  * HM(i,j,k)   * HI(i,j,k)
+     &              +       k10(i) * H2II(i,j,k) * HI(i,j,k)/2._RKIND
+     &              +       k19(i) * H2II(i,j,k) * HM(i,j,k)/2._RKIND
+     &              +       k22(i) * HI(i,j,k) * (HI(i,j,k))**2._RKIND)
+              acoef = ( k13(i)*HI(i,j,k) + k11(i)*HII(i,j,k)
+     &                + k12(i)*de(i,j,k) )
+#ifdef RADIATION
+     &                + k29 + k31shield(i)
+#endif /* RADIATION */
+
+              if (idust > 0) then
+                scoef = scoef + 2._RKIND * h2dust(i) * HI(i,j,k) * rhoH(i)
+              endif
+
+              H2Ip(i) = ( scoef*dtit(i) + H2I(i,j,k) )
+     &                  / ( 1._RKIND + acoef*dtit(i) )
+
 !        1) HI: molecular H sources/sinks (H2/H2+ weighted by 2) plus
 !        optional dust-grain formation and photo-ionization loss
 !
               scoef  =      k2(i) * HII(i,j,k) * de(i,j,k)
-     &               + 2._RKIND*k13(i)* HI(i,j,k)  * H2I(i,j,k)/2._RKIND
-     &               +      k11(i)* HII(i,j,k) * H2I(i,j,k)/2._RKIND
-     &               + 2._RKIND*k12(i)* de(i,j,k)  * H2I(i,j,k)/2._RKIND
+     &               + 2._RKIND*k13(i)* HI(i,j,k)  * H2Ip(i)/2._RKIND
+     &               +      k11(i)* HII(i,j,k) * H2Ip(i)/2._RKIND
+     &               + 2._RKIND*k12(i)* de(i,j,k)  * H2Ip(i)/2._RKIND
      &               +      k14(i)* HM(i,j,k)  * de(i,j,k)
      &               +      k15(i)* HM(i,j,k)  * HI(i,j,k)
      &               + 2._RKIND*k16(i)* HM(i,j,k)  * HII(i,j,k)
      &               + 2._RKIND*k18(i)* H2II(i,j,k)* de(i,j,k)/2._RKIND
      &               +      k19(i)* H2II(i,j,k)* HM(i,j,k)/2._RKIND
 #ifdef RADIATION
-     &               + 2._RKIND*k31shield(i) * H2I(i,j,k)/2._RKIND
+     &               + 2._RKIND*k31shield(i) * H2Ip(i)/2._RKIND
 #endif /* RADIATION */
               acoef  =      k1(i) * de(i,j,k)
      &               +      k7(i) * de(i,j,k)
@@ -1109,7 +1130,7 @@ c
 #endif /* RADIATION */
 
               if (idust > 0) then
-                acoef = acoef + 2.d0 * h2dust(i) * rhoH(i)
+                acoef = acoef + 2._RKIND * h2dust(i) * rhoH(i)
               endif
 
               HIp(i)  = ( scoef*dtit(i) + HI(i,j,k) ) /
@@ -1125,19 +1146,19 @@ c
                 ERROR_MESSAGE
               endif
 
-!        2) HII: Gauss-Seidel update using pre-step HI/de with
+!        2) HII: Gauss-Seidel update using updated HIp/H2Ip with
 !        recombination (k2) and charge-exchange losses to HI, H2I, and H-
 
-              scoef  =    k1(i)  * HI(i,j,k) * de(i,j,k)
-     &               +    k10(i) * H2II(i,j,k)*HI(i,j,k)/2._RKIND
+              scoef  =    k1(i)  * HIp(i) * de(i,j,k)
+     &               +    k10(i) * H2II(i,j,k)*HIp(i)/2._RKIND
 #ifdef RADIATION
-     &               + k24shield(i)*HI(i,j,k)
+     &               + k24shield(i)*HIp(i)
               if (iradtrans == 1)
-     &             scoef = scoef + kphHI(i,j,k)*HI(i,j,k)
+     &             scoef = scoef + kphHI(i,j,k)*HIp(i)
 #endif /* RADIATION */
               acoef  =    k2(i)  * de(i,j,k)
-     &               +    k9(i)  * HI(i,j,k)
-     &               +    k11(i) * H2I(i,j,k)/2._RKIND
+     &               +    k9(i)  * HIp(i)
+     &               +    k11(i) * H2Ip(i)/2._RKIND
      &               +    k16(i) * HM(i,j,k)
      &               +    k17(i) * HM(i,j,k)
               HIIp(i)   = ( scoef*dtit(i) + HII(i,j,k) )
@@ -1170,26 +1191,6 @@ c
      &                -  k7(i) *HI(i,j,k)
      &                -  k18(i)*H2II(i,j,k)/2._RKIND)
               dep(i)  = ( scoef*dtit(i) + de(i,j,k) )
-     &                  / ( 1._RKIND + acoef*dtit(i) )
-
-!        7) H2I: gas-phase H2 formation/destruction plus dust grains;
-!        factor 2 converts number rate to H2 mass-weighted code density
-
-              scoef = 2._RKIND*(k8(i)  * HM(i,j,k)   * HI(i,j,k)
-     &              +       k10(i) * H2II(i,j,k) * HI(i,j,k)/2._RKIND
-     &              +       k19(i) * H2II(i,j,k) * HM(i,j,k)/2._RKIND
-     &              +       k22(i) * HI(i,j,k) * (HI(i,j,k))**2._RKIND)
-              acoef = ( k13(i)*HI(i,j,k) + k11(i)*HII(i,j,k)
-     &                + k12(i)*de(i,j,k) )
-#ifdef RADIATION
-     &                + k29 + k31shield(i)
-#endif /* RADIATION */
-
-              if (idust > 0) then
-                scoef = scoef + 2.d0 * h2dust(i) * HI(i,j,k) * rhoH(i)
-              endif
-
-              H2Ip(i) = ( scoef*dtit(i) + H2I(i,j,k) )
      &                  / ( 1._RKIND + acoef*dtit(i) )
 
 !        8) H-: quasi-steady algebraic balance from updated HIp/HIIp/dep
@@ -1298,14 +1299,6 @@ c
 
 !        Use charge conservation to determine electron fraction
 
-            dedot_prev(i) = de(i,j,k)
-            de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
-     &           HeIII(i,j,k)/2._RKIND
-            if (ispecies > 1)
-     &         de(i,j,k) = de(i,j,k) - HM(i,j,k) + H2II(i,j,k)/2._RKIND
-            dedot_prev(i) = abs(de(i,j,k)-dedot_prev(i))/
-     &                            max(dtit(i),tiny)
-
             if (ispecies > 1) then
               HM(i,j,k)    = max(HMp(i), tiny)
               H2I(i,j,k)   = max(H2Ip(i), tiny)
@@ -1317,6 +1310,14 @@ c
               DII(i,j,k)   = max(DIIp(i), tiny)
               HDI(i,j,k)   = max(HDIp(i), tiny)
             endif
+
+            dedot_prev(i) = de(i,j,k)
+            de(i,j,k) = HII(i,j,k) + HeII(i,j,k)/4._RKIND +
+     &           HeIII(i,j,k)/2._RKIND
+            if (ispecies > 1)
+     &         de(i,j,k) = de(i,j,k) - HM(i,j,k) + H2II(i,j,k)/2._RKIND
+            dedot_prev(i) = abs(de(i,j,k)-dedot_prev(i))/
+     &                            max(dtit(i),tiny)
           endif                     ! itmask
 !
 
