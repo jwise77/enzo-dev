@@ -1235,6 +1235,189 @@ void test_2d_ngp_mrp4_and_star_edge_cases() {
   MustRefineParticlesCreateParticles = saved_mrp_create;
   MustRefineParticlesRefineToLevel = saved_mrp_lvl;
 
+  // 2b) Nested L2 zoom MRP exclusion: Level-0 and Level-1 coarse DM particles
+  // must NOT be treated as MRPs on L0/L1/L2, while Level-2 high-res DM padding
+  // (on L0/L1) and Level-2 PARTICLE_TYPE_MUST_REFINE (on L0/L1/L2) remain MRPs.
+  {
+    const int saved_prob = ProblemType;
+    const int saved_mrp_c = MustRefineParticlesCreateParticles;
+    const int saved_mrp_l = MustRefineParticlesRefineToLevel;
+    const int saved_num_init = CosmologySimulationNumberOfInitialGrids;
+    const int saved_s0 = StaticRefineRegionLevel[0];
+    const int saved_s1 = StaticRefineRegionLevel[1];
+    const Real saved_odm = OmegaDarkMatterNow;
+    const Real saved_om = OmegaMatterNow;
+    const Real saved_min_m = MustRefineParticlesMinimumMass;
+    const int saved_cfm0 = CellFlaggingMethod[0];
+    const int saved_cfm1 = CellFlaggingMethod[1];
+    const Real saved_mmr0 = MinimumMassForRefinement[0];
+    const Real saved_mmre0 = MinimumMassForRefinementLevelExponent[0];
+
+    ProblemType = 30;
+    MustRefineParticlesCreateParticles = 3;
+    MustRefineParticlesRefineToLevel = 2;
+    CosmologySimulationNumberOfInitialGrids = 3;
+    StaticRefineRegionLevel[0] = 0;
+    StaticRefineRegionLevel[1] = 1;
+    OmegaDarkMatterNow = Real(0.2603);
+    OmegaMatterNow = Real(0.3089);
+    MustRefineParticlesMinimumMass = Real(0.0);
+    CellFlaggingMethod[0] = 4;
+    CellFlaggingMethod[1] = 8;
+    MinimumMassForRefinement[0] = Real(0.001);
+    MinimumMassForRefinementLevelExponent[0] = Real(0.0);
+
+    const Real u0 = OmegaDarkMatterNow / OmegaMatterNow;
+    // Test both grid::DepositMustRefineParticles and RankParticleKernels on L0, L1, L2.
+    for (int test_lvl = 0; test_lvl <= 2; ++test_lvl) {
+      const Real lvl_scale =
+          (test_lvl == 0) ? Real(1.0) : ((test_lvl == 1) ? Real(8.0) : Real(64.0));
+      const Real m_l0_dm = u0 * lvl_scale;              // L0 coarse DM
+      const Real m_l1_dm = u0 * lvl_scale / Real(8.0);  // L1 coarse DM (must be excluded!)
+      const Real m_l2_dm = u0 * lvl_scale / Real(64.0); // L2 high-res DM
+
+      // Helper lambda to run a single-particle probe on both CPU Grid and RankParticleStore.
+      auto check_single_particle = [&](int ptype, Real pmass, Real creation_t, bool expect_mrp) {
+        store.shutdown();
+        int dims_p[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+        grid gp;
+        gp.SetProcessorNumber(0);
+        gp.PrepareGrid(3, dims_p, l2, r2, 0);
+        if (MyProcessorNumber == 0) {
+          seed_grid_particles(gp, 1, FLOAT(0.45), FLOAT(0.55), FLOAT(0.45), FLOAT(0.55),
+                              FLOAT(0.45), FLOAT(0.55), pmass, 100);
+          gp.GetParticleTypeHost()[0] = ptype;
+          gp.GetParticleMassHost()[0] = pmass;
+          gp.GetParticleAttributeHost(0)[0] = creation_t;
+        }
+        // Path 1: Direct grid::DepositMustRefineParticles
+        if (MyProcessorNumber == 0) {
+          gp.ClearParticleMassFlaggingField();
+          const bool keep_ff = (test_lvl == MustRefineParticlesRefineToLevel);
+          const int nflag = gp.DepositMustRefineParticles(0, test_lvl, keep_ff);
+          CHECK(nflag >= 0);
+          if (keep_ff) {
+            int nz_ff = 0;
+            const int *ff = gp.GetFlaggingFieldHost();
+            CHECK(ff != nullptr);
+            for (int c = 0; c < gp.GetGridSize(); ++c) {
+              if (ff[c] != 0) {
+                ++nz_ff;
+              }
+            }
+            CHECK((nz_ff > 0) == expect_mrp);
+            gp.DeleteFlaggingField();
+          } else {
+            CHECK((nflag > 0) == expect_mrp);
+          }
+          gp.DeleteParticleMassFlaggingField();
+        }
+        // Path 2: RankParticleKernels::DepositRankParticleFlaggingLevel
+        HierarchyEntry hep{};
+        hep.GridData = &gp;
+        LevelHierarchyEntry lep{};
+        lep.GridData = &gp;
+        lep.GridHierarchyEntry = &hep;
+        LevelHierarchyEntry *larrp[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+        larrp[test_lvl] = &lep;
+        store.initialize(3, NumberOfParticleAttributes);
+        store.ingest_hierarchy(larrp, test_lvl);
+        CHECK(enzo::particles::DepositRankParticleFlaggingLevel(larrp, test_lvl, 0, 1, true));
+        if (MyProcessorNumber == 0) {
+          const Real *pmff = gp.GetParticleMassFlaggingFieldHost();
+          CHECK(pmff != nullptr);
+          int nz_pmff = 0;
+          for (int c = 0; c < gp.GetGridSize(); ++c) {
+            if (pmff[c] > Real(0.0)) {
+              ++nz_pmff;
+            }
+          }
+          // On test_lvl < 2, do_method4 is false so nz_pmff > 0 iff Method 8 flagged the cell.
+          // On test_lvl == 2, do_method4 is true with and_flag masking PMFF by mrp_flag, so
+          // nz_pmff > 0 iff Method 8 flagged the cell!
+          CHECK((nz_pmff > 0) == expect_mrp);
+          gp.DeleteParticleMassFlaggingField();
+        }
+      };
+
+      // Level-0 coarse DM: excluded on L0, L1, L2.
+      check_single_particle(PARTICLE_TYPE_DARK_MATTER, m_l0_dm, Real(0.0), false);
+      // Level-1 coarse DM: EXCLUDED on L0, L1, L2!
+      check_single_particle(PARTICLE_TYPE_DARK_MATTER, m_l1_dm, Real(0.0), false);
+      // Level-2 high-res padding DM (type 1, original): MRP on L0 & L1, excluded on L2.
+      check_single_particle(PARTICLE_TYPE_DARK_MATTER, m_l2_dm, Real(0.0), test_lvl < 2);
+      // Level-2 high-res masked DM (type 4): MRP on L0, L1, L2.
+      check_single_particle(PARTICLE_TYPE_MUST_REFINE, m_l2_dm, Real(0.0), true);
+      // Non-original remnant with L2 mass (creation_time > 0): excluded on L0, L1, L2.
+      check_single_particle(PARTICLE_TYPE_DARK_MATTER, m_l2_dm, Real(1.0), false);
+    }
+
+    // Mode 4 anti-rule on L0: a co-located L1 coarse DM particle must cancel an L2 MRP cell.
+    MustRefineParticlesCreateParticles = 4;
+    {
+      store.shutdown();
+      int dims_a[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+      grid ga;
+      ga.SetProcessorNumber(0);
+      ga.PrepareGrid(3, dims_a, l2, r2, 0);
+      if (MyProcessorNumber == 0) {
+        seed_grid_particles(ga, 2, FLOAT(0.49), FLOAT(0.51), FLOAT(0.49), FLOAT(0.51), FLOAT(0.49),
+                            FLOAT(0.51), u0 / Real(64.0), 200);
+        // Place both particles at the exact same coordinate: p0 = L2 MRP, p1 = L1 coarse DM.
+        for (int d = 0; d < 3; ++d) {
+          ga.GetParticlePositionHost(d)[0] = FLOAT(0.5);
+          ga.GetParticlePositionHost(d)[1] = FLOAT(0.5);
+        }
+        ga.GetParticleTypeHost()[0] = PARTICLE_TYPE_MUST_REFINE;
+        ga.GetParticleMassHost()[0] = u0 / Real(64.0);
+        ga.GetParticleAttributeHost(0)[0] = Real(0.0);
+        ga.GetParticleTypeHost()[1] = PARTICLE_TYPE_DARK_MATTER;
+        ga.GetParticleMassHost()[1] = u0 / Real(8.0);  // L1 coarse DM triggers anti-rule!
+        ga.GetParticleAttributeHost(0)[1] = Real(0.0);
+        ga.ClearParticleMassFlaggingField();
+        CHECK(ga.DepositMustRefineParticles(0, 0, false) == 0);
+        ga.DeleteParticleMassFlaggingField();
+      }
+      HierarchyEntry hea{};
+      hea.GridData = &ga;
+      LevelHierarchyEntry lea{};
+      lea.GridData = &ga;
+      lea.GridHierarchyEntry = &hea;
+      LevelHierarchyEntry *larra[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+      larra[0] = &lea;
+      store.initialize(3, NumberOfParticleAttributes);
+      store.ingest_hierarchy(larra, 0);
+      CHECK(enzo::particles::DepositRankParticleFlaggingLevel(larra, 0, 0, 1, true));
+      if (MyProcessorNumber == 0) {
+        const Real *pmff = ga.GetParticleMassFlaggingFieldHost();
+        CHECK(pmff != nullptr);
+        int nz_pmff = 0;
+        for (int c = 0; c < ga.GetGridSize(); ++c) {
+          if (pmff[c] > Real(0.0)) {
+            ++nz_pmff;
+          }
+        }
+        CHECK(nz_pmff == 0);
+        ga.DeleteParticleMassFlaggingField();
+      }
+    }
+
+    // Restore globals.
+    ProblemType = saved_prob;
+    MustRefineParticlesCreateParticles = saved_mrp_c;
+    MustRefineParticlesRefineToLevel = saved_mrp_l;
+    CosmologySimulationNumberOfInitialGrids = saved_num_init;
+    StaticRefineRegionLevel[0] = saved_s0;
+    StaticRefineRegionLevel[1] = saved_s1;
+    OmegaDarkMatterNow = saved_odm;
+    OmegaMatterNow = saved_om;
+    MustRefineParticlesMinimumMass = saved_min_m;
+    CellFlaggingMethod[0] = saved_cfm0;
+    CellFlaggingMethod[1] = saved_cfm1;
+    MinimumMassForRefinement[0] = saved_mmr0;
+    MinimumMassForRefinementLevelExponent[0] = saved_mmre0;
+  }
+
   // 3) Star formation edge cases: MultiSpecies=1 + self_bound + use_jeans + tindsf=0,
   //    d0 == 0 total drain (tindsf=1, masseff=1.0) + feedback NaN-safety, and append overflow!
   if (MyProcessorNumber == 0) {

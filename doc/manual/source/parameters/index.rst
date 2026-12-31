@@ -1062,13 +1062,15 @@ Hierarchy Control Parameters
        MUSIC will generate RefinementMask files and the ``ParticleTypeName``
        parameter should be set to the name of these files.
     3. Same as setting 2, except refinement on intermediate levels is not
-       constrained by static grids.  Instead, refinement around dark matter
-       particles is allowed down to the level of a particle's generation level.
-       Refinement beyond this level is allowed around particles within the MUSIC
-       ellipsoidal masking region.  Note, dark matter particles corresponding to
-       a generation level N are guaranteed to be refined to at least level N, but
-       may also exist on levels N > 1 if in the vicinity of an N > 1 dark matter
-       particle or a tagged must-refine particle.
+       constrained by static grids.  Instead, only particles from the finest
+       nested IC level (and explicit ``PARTICLE_TYPE_MUST_REFINE`` /
+       ``PARTICLE_TYPE_MBH`` particles) act as must-refine particles on levels
+       below the finest nested level; root (level 0) and intermediate coarse
+       nested dark matter particles (e.g., level-1 coarse DM in an L2 zoom)
+       are excluded from must-refine flagging so they do not force dynamic
+       refinement of coarse boundary regions.  Refinement beyond
+       ``MustRefineParticlesRefineToLevel`` is restricted at that level to
+       tagged must-refine particles within the MUSIC ellipsoidal masking region.
     4. Similar to setting 3, except dark matter particles corresponding to a
        generation level N are refined only to level N and no further. If two
        dark matter particles from different levels occupy the same cell, that
