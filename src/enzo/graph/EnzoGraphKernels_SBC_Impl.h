@@ -683,7 +683,7 @@ ENZO_GRAPH_GLOBAL ENZO_GRAPH_LAUNCH_BOUNDS(256, 4) void enzo_rh_flag_k2(
       (tile_id - d_t2[grid_idx]) * 256 + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
   const int hit_val =
       enzo::rh_dev::rh_flag_k2_eval_cell(d_grids, d_stboxes, d_forb, d_act, grid_idx, aidx, prm);
-#if defined(ENZO_GPU_GRAPH_CUDA)
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
   const unsigned active = __activemask();
   const unsigned hit_mask = __ballot_sync(active, hit_val != 0);
   if (hit_mask != 0u) {
