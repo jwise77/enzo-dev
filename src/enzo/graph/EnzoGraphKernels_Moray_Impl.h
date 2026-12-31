@@ -460,6 +460,47 @@ ENZO_GRAPH_GLOBAL void enzo_moray_copy_slots(PhotonSoAView dst_v, std::int32_t d
 }
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_count_remote_peers(
+    PhotonSoAConstView src_v, std::int32_t count,
+    ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx, std::int32_t total_grids,
+    std::int32_t num_procs, ENZO_GRAPH_PTR(std::int32_t) d_peer_cnts) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (i >= count) {
+    return;
+  }
+  const std::int32_t raw_fid = src_v.GridFlatID[i];
+  const std::int32_t fid = (raw_fid >= 0) ? raw_fid : (-1 - raw_fid);
+  if (fid >= 0 && fid < total_grids) {
+    const std::int32_t dst_p = d_grid_ctx[fid].proc;
+    if (dst_p >= 0 && dst_p < num_procs) {
+      enzo::device::atomic_fetch_add_i32(&d_peer_cnts[dst_p], 1);
+    }
+  }
+}
+
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_scatter_remote_peers(
+    PhotonSoAConstView src_v, std::int32_t count,
+    ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx, std::int32_t total_grids,
+    std::int32_t num_procs, ENZO_GRAPH_CPTR(PhotonSoAView) d_peer_views,
+    ENZO_GRAPH_PTR(std::int32_t) d_peer_cursors) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (i >= count) {
+    return;
+  }
+  const std::int32_t raw_fid = src_v.GridFlatID[i];
+  const std::int32_t fid = (raw_fid >= 0) ? raw_fid : (-1 - raw_fid);
+  if (fid >= 0 && fid < total_grids) {
+    const std::int32_t dst_p = d_grid_ctx[fid].proc;
+    if (dst_p >= 0 && dst_p < num_procs && d_peer_views[dst_p].Photons != nullptr) {
+      const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_peer_cursors[dst_p], 1);
+      enzo_rt::copy_photon_slot(d_peer_views[dst_p], static_cast<std::size_t>(pos), src_v,
+                                static_cast<std::size_t>(i));
+    }
+  }
+}
+
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_unpack_ipc_rays(
     PhotonSoAConstView src_v, std::int32_t count, PhotonSoAView cur_v, std::int32_t cur_off,
     PhotonSoAView pau_v, std::int32_t pau_off,

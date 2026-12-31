@@ -211,6 +211,15 @@ class MorayWavefrontGraph {
                         std::int32_t *h_hist_pinned);
   bool try_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off, PhotonSoAConstView src_v,
                       std::int32_t count, bool do_sync = true);
+  // Multi-rank GPU IPC outgoing ray bucketing: count outgoing remote rays per destination MPI rank
+  // directly in VRAM, then scatter into per-peer compact PhotonSoAViews inside d_send_buf.
+  bool try_count_remote_peers(PhotonSoAConstView src_v, std::int32_t count, const void *d_grid_ctx,
+                              std::int32_t total_grids, std::int32_t num_procs,
+                              std::int32_t *h_peer_cnts);
+  bool try_scatter_remote_peers(PhotonSoAConstView src_v, std::int32_t count,
+                                const void *d_grid_ctx, std::int32_t total_grids,
+                                std::int32_t num_procs, const PhotonSoAView *h_peer_views,
+                                bool do_sync = false);
   // Direct NVLink GPU IPC unpack: splits incoming compacted PhotonSoA directly in VRAM into
   // active (`cur_v[cur_off..]`) and paused (`pau_v[pau_off..]`, decoding GridFlatID) queues,
   // returning out_cnts[5] = {n_act, n_pau, non_hi, non_ion, any_need_grid}.
@@ -271,6 +280,8 @@ class MorayWavefrontGraph {
   KernelHandle k_hash_accum_paused_ind_{};
   KernelHandle k_compact_merged_ind_state_{};
   KernelHandle k_copy_slots_{};
+  KernelHandle k_count_remote_peers_{};
+  KernelHandle k_scatter_remote_peers_{};
   KernelHandle k_unpack_ipc_rays_{};
   KernelHandle k_rt_zero_vec16_{};
   KernelHandle k_rt_finalize_slim_{};
@@ -291,6 +302,10 @@ class MorayWavefrontGraph {
   std::optional<enzo::staging::StagingPack> pack_opt_;
   std::optional<enzo::staging::StagingPack> ipc_unpack_pack_;
   enzo::staging::Slice<std::int32_t> sl_ipc_cnts_{};
+  std::optional<enzo::staging::StagingPack> ipc_peer_pack_;
+  std::int32_t ipc_peer_cap_ = 0;
+  enzo::staging::Slice<std::int32_t> sl_ipc_peer_cnts_{};
+  enzo::staging::Slice<PhotonSoAView> sl_ipc_peer_views_{};
   enzo::staging::Slice<DeviceMorayState> sl_state_{};
   enzo::staging::Slice<DeviceMorayBindings> sl_bind_{};
   enzo::staging::Slice<DeviceMorayViews> sl_views_{};
