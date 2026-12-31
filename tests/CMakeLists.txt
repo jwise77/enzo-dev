@@ -81,6 +81,27 @@ add_test(NAME test_upstream_issue_fixes COMMAND test_upstream_issue_fixes)
 add_executable(test_uvb_table_override unit/test_uvb_table_override.C)
 target_link_libraries(test_uvb_table_override PRIVATE enzo_lib)
 add_test(NAME test_uvb_table_override COMMAND test_uvb_table_override)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if (Python3_Interpreter_FOUND)
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" -c "import numpy, h5py"
+        RESULT_VARIABLE _enzo_py_h5_rc
+        OUTPUT_QUIET ERROR_QUIET
+    )
+    if (_enzo_py_h5_rc EQUAL 0)
+        add_test(
+            NAME test_handoff_unit_equivalence
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_SOURCE_DIR}/tests/handoff/test_unit_equivalence.py"
+        )
+        add_test(
+            NAME test_handoff_uvb_export_closure
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_SOURCE_DIR}/tests/handoff/test_uvb_export_closure.py"
+        )
+    endif()
+endif()
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     set(_mpi_extra_flags "")
     execute_process(
@@ -727,6 +748,7 @@ set(_enzo_lib_unit_tests
     test_molecular_cloud_init
     test_time_dump_paths
     test_upstream_issue_fixes
+    test_uvb_table_override
     test_omp_target_pool_residency
     test_multigrid_cic_device
     test_ppm_single_source_parity

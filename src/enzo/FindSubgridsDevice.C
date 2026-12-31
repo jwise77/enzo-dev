@@ -1039,27 +1039,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
           [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
             const int hit_val = enzo::rh_dev::rh_flag_k2_eval_cell(
                 d_grids, d_stboxes, d_forb, d_act, grid_idx, aidx_i32, k2_prm);
-#if defined(__NVPTX__)
-            const std::uint32_t active = enzo::device::warp_active_mask();
-            const std::uint32_t hit_mask = enzo::device::warp_ballot_nz(active, hit_val != 0);
-            if (hit_mask != 0u) {
-              const std::uint32_t peer_mask =
-                  enzo::device::warp_match_any_i32(active, static_cast<std::int32_t>(grid_idx));
-              const std::uint32_t same_hits = peer_mask & hit_mask;
-              const std::uint32_t leader = peer_mask & (~peer_mask + 1u);
-              if ((1u << enzo::device::warp_lane_id()) == leader && same_hits != 0u) {
-                enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx],
-                                                   __builtin_popcount(same_hits));
-              }
-            }
-#else
-            if (hit_val != 0) {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-              d_counts[grid_idx] += 1;
-            }
-#endif
+            enzo::rh_dev::rh_flag_k2_accumulate_count(grid_idx, hit_val, d_counts);
           });
     }
 

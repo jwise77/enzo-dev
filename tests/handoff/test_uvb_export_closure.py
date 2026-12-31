@@ -31,6 +31,7 @@ if str(REPO_ROOT / "scripts") not in sys.path:
 
 from handoff.export_pasta_uvb_to_enzo import (  # noqa: E402
     PastaVolumeSnapshot,
+    compute_tophat_smoothed_overdensity,
     export_pasta_uvb_series,
     load_pasta_volume_hdf5_snapshot,
 )
@@ -155,8 +156,11 @@ class TestPastaUVBExporterClosure(unittest.TestCase):
                         rel = abs(got - exp) / max(exp, 1.0e-300)
                         self.assertLess(rel, 1.0e-6, f"{env} HM12 {label} rel={rel:.3e}")
 
-                # 3. Verify LW_J21_<env>.in closes Enzo's k31 = 1.42e-12 * J21 to < 1e-6
+                # 3. Verify LW_J21_<env>.in is descending in redshift (matching LW_J21.in)
+                #    and closes Enzo's k31 = 1.42e-12 * J21 to < 1e-6.
                 lw_rows = np.loadtxt(paths["lw_j21"], comments="#")
+                self.assertEqual(lw_rows.shape, (3, 2))
+                self.assertTrue(np.all(np.diff(lw_rows[:, 0]) < 0.0))
                 for z_val, j21 in lw_rows:
                     ref = self.pg.evaluate_rates_from_er_cgs(truth_by_z[float(z_val)])
                     k31_enzo = ENZO_K31_PER_J21_CGS * float(j21)
@@ -183,6 +187,73 @@ class TestPastaUVBExporterClosure(unittest.TestCase):
                 j21_by_env[env] = float(np.atleast_2d(arr)[0, 1])
             self.assertLess(j21_by_env["void"], j21_by_env["mean"])
             self.assertLess(j21_by_env["mean"], j21_by_env["overdense"])
+
+    def test_sed_alias_parity_and_unknown_sed_rejection(self) -> None:
+        """'blackbody_powerlaw' matches 'blackbody_xray_powerlaw' identically; unknown SED raises."""
+        pg_alias = PastaPhotoChemGroupTable(
+            cfg=ReferenceSEDConfig(
+                sed_type="blackbody_powerlaw", blackbody_t_k=5.0e4, powerlaw_index=1.5
+            )
+        )
+        for g_ref, g_al in zip(self.pg.groups, pg_alias.groups):
+            self.assertEqual(g_ref.mean_ev, g_al.mean_ev)
+            self.assertEqual(g_ref.sigma_hi, g_al.sigma_hi)
+            self.assertEqual(g_ref.sigma_heii, g_al.sigma_heii)
+            self.assertEqual(g_ref.sigma_h2_lw, g_al.sigma_h2_lw)
+
+        with self.assertRaises(ValueError):
+            PastaPhotoChemGroupTable(cfg=ReferenceSEDConfig(sed_type="unknown_sed_model"))
+
+    def test_input_validation_and_small_kr_tophat_precision(self) -> None:
+        """Rejects duplicate/negative redshifts and malformed arrays; preserves small-kR accuracy."""
+        snaps, _ = self._build_synthetic_snapshots()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with self.assertRaises(ValueError):
+                export_pasta_uvb_series([snaps[0], snaps[0]], outdir=tmpdir, sed_cfg=self.sed_cfg)
+
+            neg_z_snap = PastaVolumeSnapshot(
+                redshift=-1.0,
+                box_cmpc=snaps[0].box_cmpc,
+                overdensity=snaps[0].overdensity,
+                x_hii=snaps[0].x_hii,
+                er_cgs=snaps[0].er_cgs,
+            )
+            with self.assertRaises(ValueError):
+                export_pasta_uvb_series([neg_z_snap], outdir=tmpdir, sed_cfg=self.sed_cfg)
+
+            bad_box_snap = PastaVolumeSnapshot(
+                redshift=8.0,
+                box_cmpc=0.0,
+                overdensity=snaps[0].overdensity,
+                x_hii=snaps[0].x_hii,
+                er_cgs=snaps[0].er_cgs,
+            )
+            with self.assertRaises(ValueError):
+                export_pasta_uvb_series([bad_box_snap], outdir=tmpdir, sed_cfg=self.sed_cfg)
+
+            bad_xhii_snap = PastaVolumeSnapshot(
+                redshift=8.0,
+                box_cmpc=20.0,
+                overdensity=snaps[0].overdensity,
+                x_hii=np.zeros((4, 4, 4), dtype=np.float64),
+                er_cgs=snaps[0].er_cgs,
+            )
+            with self.assertRaises(ValueError):
+                export_pasta_uvb_series([bad_xhii_snap], outdir=tmpdir, sed_cfg=self.sed_cfg)
+
+        # Verify small-kR Taylor branch (kR ~ 6e-4 < 1e-2) preserves < 1e-13 accuracy on a cosine mode.
+        n = 16
+        box_cmpc = 1.0e4
+        r_smooth = 1.0  # fundamental mode kR = 2*pi*1 / 1e4 = 6.2831853e-4
+        x = np.arange(n, dtype=np.float64) / n
+        field = np.broadcast_to((2.0 + 0.5 * np.cos(2.0 * np.pi * x))[None, None, :], (n, n, n)).copy()
+        kr1 = 2.0 * np.pi * r_smooth / box_cmpc
+        w1_exact = 1.0 - (kr1 ** 2) / 10.0 + (kr1 ** 4) / 280.0 - (kr1 ** 6) / 15120.0
+        expected = np.broadcast_to(
+            (2.0 + 0.5 * w1_exact * np.cos(2.0 * np.pi * x))[None, None, :], (n, n, n)
+        )
+        got = compute_tophat_smoothed_overdensity(field, box_cmpc=box_cmpc, r_smooth_cmpc=r_smooth)
+        self.assertLess(float(np.max(np.abs(got - expected))), 1.0e-13)
 
 
 if __name__ == "__main__":

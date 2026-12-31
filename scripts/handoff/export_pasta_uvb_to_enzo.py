@@ -50,9 +50,14 @@ def compute_tophat_smoothed_overdensity(
     overdensity: np.ndarray, box_cmpc: float, r_smooth_cmpc: float = 2.0
 ) -> np.ndarray:
     """Computes 3D periodic spherical top-hat smoothed overdensity Delta_R(x) via FFT."""
-    nz, ny, nx = overdensity.shape
-    if r_smooth_cmpc <= 0.0 or box_cmpc <= 0.0:
-        return np.asarray(overdensity, dtype=np.float64)
+    overden = np.asarray(overdensity, dtype=np.float64)
+    if overden.ndim != 3:
+        raise ValueError(f"Expected 3D overdensity array, got shape {overden.shape}")
+    if not (math.isfinite(box_cmpc) and box_cmpc > 0.0):
+        raise ValueError(f"box_cmpc must be finite and > 0, got {box_cmpc}")
+    nz, ny, nx = overden.shape
+    if r_smooth_cmpc <= 0.0:
+        return overden
 
     kx = 2.0 * math.pi * np.fft.rfftfreq(nx, d=box_cmpc / nx)
     ky = 2.0 * math.pi * np.fft.fftfreq(ny, d=box_cmpc / ny)
@@ -60,13 +65,46 @@ def compute_tophat_smoothed_overdensity(
     kr = np.sqrt(kz[:, None, None] ** 2 + ky[None, :, None] ** 2 + kx[None, None, :] ** 2) * r_smooth_cmpc
 
     window = np.ones_like(kr)
-    nz_mask = kr > 1.0e-5
-    x = kr[nz_mask]
-    window[nz_mask] = 3.0 * (np.sin(x) - x * np.cos(x)) / (x * x * x)
+    # Use 4th-order Taylor expansion for 0 < kR < 1e-2 to avoid small-kR cancellation.
+    small_mask = (kr > 0.0) & (kr < 1.0e-2)
+    xs = kr[small_mask]
+    xs2 = xs * xs
+    window[small_mask] = 1.0 - xs2 / 10.0 + (xs2 * xs2) / 280.0
+    large_mask = kr >= 1.0e-2
+    xl = kr[large_mask]
+    window[large_mask] = 3.0 * (np.sin(xl) - xl * np.cos(xl)) / (xl * xl * xl)
 
-    delta_k = np.fft.rfftn(np.asarray(overdensity, dtype=np.float64), axes=(0, 1, 2))
+    delta_k = np.fft.rfftn(overden, axes=(0, 1, 2))
     smoothed = np.fft.irfftn(delta_k * window, s=(nz, ny, nx), axes=(0, 1, 2))
     return np.maximum(0.0, smoothed)
+
+
+def _validate_snapshot_arrays(
+    overdensity: np.ndarray,
+    x_hii: np.ndarray,
+    er_cgs: np.ndarray,
+    box_cmpc: float,
+    redshift: float,
+    source_label: str,
+) -> None:
+    if not (math.isfinite(redshift) and redshift >= 0.0):
+        raise ValueError(f"Expected finite redshift >= 0 in {source_label}, got {redshift}")
+    if not (math.isfinite(box_cmpc) and box_cmpc > 0.0):
+        raise ValueError(f"Expected finite box_cmpc > 0 in {source_label}, got {box_cmpc}")
+    if overdensity.ndim != 3:
+        raise ValueError(
+            f"Expected 3D density/overdensity array in {source_label}, got shape {overdensity.shape}"
+        )
+    if x_hii.shape != overdensity.shape:
+        raise ValueError(
+            f"Expected x_HII shape {overdensity.shape} in {source_label}, got {x_hii.shape}"
+        )
+    ng = len(COSMO_8BAND_EDGES_EV) - 1
+    if er_cgs.ndim != 4 or er_cgs.shape[0] != ng or er_cgs.shape[1:] != overdensity.shape:
+        raise ValueError(
+            f"Expected er_cgs shape ({ng}, {overdensity.shape[0]}, {overdensity.shape[1]}, "
+            f"{overdensity.shape[2]}) in {source_label}, got {er_cgs.shape}"
+        )
 
 
 def load_pasta_volume_hdf5_snapshot(path: str) -> PastaVolumeSnapshot:
@@ -83,8 +121,7 @@ def load_pasta_volume_hdf5_snapshot(path: str) -> PastaVolumeSnapshot:
             else np.zeros_like(overden)
         )
         er_cgs = np.asarray(h5f["er_cgs"][...], dtype=np.float64)
-        if er_cgs.ndim != 4 or er_cgs.shape[0] != len(COSMO_8BAND_EDGES_EV) - 1:
-            raise ValueError(f"Expected er_cgs shape (8, nz, ny, nx) in {path}, got {er_cgs.shape}")
+        _validate_snapshot_arrays(overden, x_hii, er_cgs, box_cmpc, z, path)
     return PastaVolumeSnapshot(
         redshift=z, box_cmpc=box_cmpc, overdensity=overden, x_hii=x_hii, er_cgs=er_cgs
     )
@@ -98,6 +135,14 @@ def extract_environment_mean_er(
     Sub-Rydberg FUV/LW bands (g = 1, 2) average over neutral IGM cells (x_HII < 0.5) when
     available so H II region interiors do not bias the metagalactic neutral-IGM LW background.
     """
+    _validate_snapshot_arrays(
+        snap.overdensity,
+        snap.x_hii,
+        snap.er_cgs,
+        snap.box_cmpc,
+        snap.redshift,
+        f"snapshot(z={snap.redshift})",
+    )
     delta_2mpc = compute_tophat_smoothed_overdensity(
         snap.overdensity, box_cmpc=snap.box_cmpc, r_smooth_cmpc=r_smooth_cmpc
     )
@@ -131,9 +176,10 @@ def write_lw_j21_table(
     with open(dest_path, "w", encoding="utf-8") as fh:
         fh.write(
             f"# Pasta-Volume 8-band exported Lyman-Werner background ({env} environment)\n"
-            "# Columns: redshift   J21 [1e-21 erg cm^-2 s^-1 Hz^-1 sr^-1]\n"
+            "# Columns: redshift (descending, matching Enzo LW_J21.in)   "
+            "J21 [1e-21 erg cm^-2 s^-1 Hz^-1 sr^-1]\n"
         )
-        for z, j21 in zip(redshifts_asc, j21_asc):
+        for z, j21 in zip(redshifts_asc[::-1], j21_asc[::-1]):
             fh.write(f"{z:14.8e}  {max(0.0, float(j21)):16.10e}\n")
 
 
@@ -212,12 +258,35 @@ def export_pasta_uvb_series(
     lw_j21_mode: str = "spectral",
     xray_sec_ion: bool = False,
 ) -> Dict[str, Dict[str, str]]:
-    """Exports LW_J21_<env>.in, hm12_photorates_<env>.dat, and CloudyData_UVB=PastaVolume_<env>.h5."""
+    """Exports LW_J21_<env>.in, hm12_photorates_<env>.dat, and CloudyData_UVB=PastaVolume_<env>.h5.
+
+    lw_j21_mode controls how the Lyman-Werner J21 column in LW_J21_<env>.in is derived:
+      - "spectral" (default): physical group-mean J21 = c*E_{r,LW}/(4*pi*Delta_nu_LW*1e-21)
+        matching Spec §4.2 for Enzo RadiationShield = 3 and Pasta; differs by ~3.9% from
+        Enzo's fixed k31 = 1.42e-12 * J21 conversion.
+      - "rate_matched_enzo": J21 = k31_pasta / 1.42e-12 for < 1e-6 single-zone k31 closure
+        when Enzo evaluates k31 = 1.42e-12 * J21.
+      - "rate_matched_pasta": J21 = k31_pasta / 1.38e-12 matching Pasta's LW rate prefactor.
+    """
     if not snapshots:
         raise ValueError("At least one PastaVolumeSnapshot is required")
 
+    j21_mode_map = {
+        "spectral": "J21_spectral",
+        "rate_matched_enzo": "J21_enzo_rate_matched",
+        "rate_matched_pasta": "J21_pasta_rate_matched",
+    }
+    if lw_j21_mode not in j21_mode_map:
+        raise ValueError(
+            f"Unsupported lw_j21_mode={lw_j21_mode!r}; expected one of {tuple(j21_mode_map)}"
+        )
+
     sorted_snaps = sorted(snapshots, key=lambda s: s.redshift)
     z_asc = np.array([s.redshift for s in sorted_snaps], dtype=np.float64)
+    if np.any(~np.isfinite(z_asc)) or np.any(z_asc < 0.0):
+        raise ValueError(f"Snapshot redshifts must be finite and >= 0, got {z_asc.tolist()}")
+    if z_asc.size >= 2 and np.any(np.diff(z_asc) <= 0.0):
+        raise ValueError(f"Snapshot redshifts must be strictly distinct, got {z_asc.tolist()}")
     pg_table = PastaPhotoChemGroupTable(cfg=sed_cfg)
 
     env_er_series: Dict[str, List[np.ndarray]] = {env: [] for env in ENVIRONMENTS}
@@ -230,11 +299,7 @@ def export_pasta_uvb_series(
     out_path.mkdir(parents=True, exist_ok=True)
     written: Dict[str, Dict[str, str]] = {}
 
-    j21_key = {
-        "spectral": "J21_spectral",
-        "rate_matched_enzo": "J21_enzo_rate_matched",
-        "rate_matched_pasta": "J21_pasta_rate_matched",
-    }[lw_j21_mode]
+    j21_key = j21_mode_map[lw_j21_mode]
 
     for env in ENVIRONMENTS:
         rows = [
@@ -269,7 +334,12 @@ def main(argv: List[str] | None = None) -> int:
         "--lw-j21-mode",
         choices=("spectral", "rate_matched_enzo", "rate_matched_pasta"),
         default="spectral",
-        help="LW J21 conversion convention",
+        help=(
+            "LW J21 conversion convention: 'spectral' (default, physical group-mean J21 "
+            "matching Spec §4.2 for Enzo RadiationShield=3 and Pasta; differs by ~3.9%% "
+            "from Enzo's k31=1.42e-12*J21), 'rate_matched_enzo' (<1e-6 single-zone k31 "
+            "closure with Enzo's 1.42e-12 prefactor), or 'rate_matched_pasta'."
+        ),
     )
     parser.add_argument("--xray-sec-ion", action="store_true", help="Include RGS02 X-ray secondary ionization")
     args = parser.parse_args(argv)

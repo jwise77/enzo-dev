@@ -230,7 +230,9 @@ def _eval_ref_weight(e_ev: float, e_min_ev: float, cfg: ReferenceSEDConfig, kt_e
         return (e_ev / e_min_ev) ** (-cfg.powerlaw_index)
     if st in ("flat_photon", "flat"):
         return e_ev / e_min_ev
-    return 1.0
+    if st in ("flat_energy", "constant"):
+        return 1.0
+    raise ValueError(f"Unsupported reference SED type: {cfg.sed_type!r}")
 
 
 def _build_sub_interval_splits(
@@ -257,7 +259,14 @@ def _build_sub_interval_splits(
     if st in ("blackbody_xray_powerlaw", "bb_xray_pl", "blackbody_powerlaw"):
         if e_min * (1.0 + 1.0e-12) < cfg.xray_pivot_ev < e_max * (1.0 - 1.0e-12):
             pts.append(cfg.xray_pivot_ev)
-    if st in ("blackbody", "bb", "planck", "blackbody_xray_powerlaw", "bb_xray_pl"):
+    if st in (
+        "blackbody",
+        "bb",
+        "planck",
+        "blackbody_xray_powerlaw",
+        "bb_xray_pl",
+        "blackbody_powerlaw",
+    ):
         for mult in (15.0, 40.0, 90.0):
             ew = e_min + mult * kt_ev
             if e_min * (1.0 + 1.0e-12) < ew < e_max * (1.0 - 1.0e-12):
