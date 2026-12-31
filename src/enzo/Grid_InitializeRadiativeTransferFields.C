@@ -30,39 +30,18 @@
 #include "GridList.h"
 #include "Grid.h"
 #include "star/IndividualStarParams.h"
+#include "rt/PausedRayDeviceKernels.h"
+#include "graph/MorayWavefrontGraph.h"
 
 namespace {
+
+using enzo::rt::detail::RTZeroGridJob;
 
 ENZO_BEGIN_DECLARE_TARGET
 
 struct RTZeroFieldJob {
   Real *d_ptr = nullptr;
   std::int32_t size = 0;
-};
-
-struct RTZeroGridJob {
-  Real *d_slab = nullptr;
-  std::int64_t fstride = 0;
-  std::uint64_t field_mask = 0;
-  std::int32_t size = 0;
-};
-
-inline int ctz64_dev(std::uint64_t x) noexcept {
-#if defined(__GNUC__) || defined(__clang__)
-  return __builtin_ctzll(x);
-#else
-  int c = 0;
-  while ((x & 1ull) == 0ull) {
-    x >>= 1;
-    ++c;
-  }
-  return c;
-#endif
-}
-
-struct alignas(16) RTZeroVec16 {
-  std::uint64_t lo = 0ull;
-  std::uint64_t hi = 0ull;
 };
 
 ENZO_END_DECLARE_TARGET
@@ -103,27 +82,24 @@ void ZeroRTGridJobsDevice(const std::vector<RTZeroGridJob> &jobs) {
     pack.allocate();
     pack.copy_in(s_jobs, jobs);
     pack.copy_in(s_toffs, h_toffs);
-    pack.upload();
 
     const auto *d_jobs = pack.device_ptr(s_jobs);
     const auto *d_toffs = pack.device_ptr(s_toffs);
+    const std::int32_t njobs_i32 = static_cast<std::int32_t>(jobs.size());
+    const std::int32_t ntiles_i32 = h_toffs.back();
+
+    if (enzo::graph::global_moray_wavefront_graph().try_zero_rt_vec16(
+            pack.device_base(), pack.host_base(), pack.total_bytes(), d_jobs, d_toffs, njobs_i32,
+            ntiles_i32, /*do_sync=*/true)) {
+      return;
+    }
+
+    pack.upload();
 
     enzo::batch::for_each_tile_offsets_batch<kTile>(
         d_toffs, jobs.size(), h_toffs.back(),
         [d_jobs](std::int32_t job_idx, std::int32_t v) noexcept {
-          const RTZeroGridJob job = d_jobs[job_idx];
-          const std::int32_t nvec = (job.size + kElemsPerVec - 1) / kElemsPerVec;
-          if (v < nvec) {
-            const std::int64_t vstride = job.fstride / kElemsPerVec;
-            auto *const vslab = reinterpret_cast<RTZeroVec16 *>(job.d_slab);
-            const RTZeroVec16 z{};
-            std::uint64_t m = job.field_mask;
-            while (m != 0ull) {
-              const int f = ctz64_dev(m);
-              m &= (m - 1ull);
-              vslab[static_cast<std::int64_t>(f) * vstride + v] = z;
-            }
-          }
+          enzo::rt::detail::rt_zero_vec16_item(d_jobs, job_idx, v);
         });
     return;
   }
@@ -151,7 +127,7 @@ void ZeroRTGridJobsDevice(const std::vector<RTZeroGridJob> &jobs) {
         if (c < job.size) {
           std::uint64_t m = job.field_mask;
           while (m != 0ull) {
-            const int f = ctz64_dev(m);
+            const int f = enzo::rt::detail::ctz64_rt(m);
             m &= (m - 1ull);
             job.d_slab[static_cast<std::int64_t>(f) * job.fstride + c] = Real(0.0);
           }
@@ -338,12 +314,13 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
       continue;
     }
 
-    if (!g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
-      sl.kind = 2;
-      continue;
+    if (!g->IsBaryonsStrictlyDeviceResident()) {
+      if (!g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+        sl.kind = 2;
+        continue;
+      }
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     }
-
-    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     Real *const d_slab = g->GetDeviceBaryonSlab();
     const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
 

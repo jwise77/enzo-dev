@@ -45,6 +45,10 @@
 #include "RadiativeTransferParameters.h"
 #include "EnzoCFLHost.h"
 #include "EnzoScratchPool.h"
+#include "graph/CflDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "particles/RankParticleKernels.h"
 #include "phys_constants.h"
 #include "rk/RkTypes.h"
@@ -233,138 +237,12 @@ enzo::eos::EOSParams make_cfl_eos_params(int rank, Real TempUnits, Real VelUnits
 }
 
 // Device-callable cell CFL kernels shared by direct GPU and BrickBatch paths.
+using enzo::cfl::CflGridDesc;
+using enzo::cfl::CflScalarParams;
+using enzo::cfl::eval_accel_cfl_half_dt;
+using enzo::cfl::eval_ideal_hydro_cfl_cell;
+
 ENZO_BEGIN_DECLARE_TARGET
-
-// Computes the hydrodynamic CFL timestep (code time) for one cell in
-// PPM_DirectEuler, Zeus_Hydro, or HD_RK with no MHD, CR, or non-ideal EOS.
-// Inputs: read-only SoA baryon slab bslab strided by fs, cell index,
-// proper-scaling factor afloat, cell widths dx/dy/dz, grid velocity vg*,
-// and precomputed EOS scalars. Device-callable, noexcept, scalar-only math.
-inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::size_t cell, int rank,
-                                      Real dx, Real dy, Real dz, int dens_f, int ge_f, int v1_f,
-                                      int v2_f, int v3_f, int te_f, int de_f, int hi_f, int hii_f,
-                                      int hei_f, int heii_f, int heiii_f, int h2i_f, int h2ii_f,
-                                      bool is_hd_rk, bool use_de, bool use_h2_gamma,
-                                      bool have_h2_fields, Real temp_units_v, Real min_sup_v,
-                                      int max_vi, Real gamma_v, Real gm1_v, Real gm1_rk,
-                                      Real afloat, Real vgx, Real vgy, Real vgz, Real cfl,
-                                      Real tiny_v, Real huge_v) noexcept {
-  const Real rho = bslab[static_cast<std::size_t>(dens_f) * fs + cell];
-  const Real vx = bslab[static_cast<std::size_t>(v1_f) * fs + cell];
-  const Real vy =
-      (max_vi > 1 && v2_f >= 0) ? bslab[static_cast<std::size_t>(v2_f) * fs + cell] : Real(0.0);
-  const Real vz =
-      (max_vi > 2 && v3_f >= 0) ? bslab[static_cast<std::size_t>(v3_f) * fs + cell] : Real(0.0);
-  Real eint = Real(0.0);
-  if (use_de && ge_f >= 0) {
-    eint = bslab[static_cast<std::size_t>(ge_f) * fs + cell];
-  } else {
-    const Real te = (te_f >= 0) ? bslab[static_cast<std::size_t>(te_f) * fs + cell] : Real(0.0);
-    Real v2 = vx * vx;
-    if (max_vi > 1)
-      v2 += vy * vy;
-    if (max_vi > 2)
-      v2 += vz * vz;
-    eint = te - Real(0.5) * v2;
-  }
-  // HD_RK uses gm1_rk floor, proper spacings (dx*afloat), max-axis rate, and
-  // no grid-velocity shift or minimum pressure support.
-  if (is_hd_rk) {
-    const Real pres = gm1_rk * rho * eint;
-    const Real cs = enzo::sqrt(gamma_v * enzo::max(pres / rho, tiny_v));
-    const Real rx = (cs + enzo::abs(vx)) / (dx * afloat);
-    const Real ry = (rank > 1) ? (cs + enzo::abs(vy)) / (dy * afloat) : Real(0.0);
-    const Real rz = (rank > 2) ? (cs + enzo::abs(vz)) / (dz * afloat) : Real(0.0);
-    return cfl / enzo::max(enzo::max(rx, ry), enzo::max(rz, tiny_v));
-  }
-  // Ideal-gas pressure with NaN-safe tiny_v floor and optional Jeans support.
-  Real pres = gm1_v * rho * eint;
-  if (!(pres >= tiny_v))
-    pres = tiny_v;
-  if (min_sup_v > Real(0.0)) {
-    const Real min_p = min_sup_v * gm1_v * rho * rho;
-    if (pres < min_p)
-      pres = min_p;
-  }
-  // H2 rovibrational effective gamma1 (number-density weights: He 0.25, H2 0.5).
-  if (use_h2_gamma) {
-    Real num_dens = Real(0.0);
-    Real n_h2 = Real(0.0);
-    if (have_h2_fields) {
-      num_dens = bslab[static_cast<std::size_t>(hi_f) * fs + cell] +
-                 bslab[static_cast<std::size_t>(hii_f) * fs + cell] +
-                 bslab[static_cast<std::size_t>(de_f) * fs + cell] +
-                 Real(0.25) * (bslab[static_cast<std::size_t>(hei_f) * fs + cell] +
-                               bslab[static_cast<std::size_t>(heii_f) * fs + cell] +
-                               bslab[static_cast<std::size_t>(heiii_f) * fs + cell]);
-      n_h2 = Real(0.5) * (bslab[static_cast<std::size_t>(h2i_f) * fs + cell] +
-                          bslab[static_cast<std::size_t>(h2ii_f) * fs + cell]);
-    }
-    const Real nd = (num_dens == Real(0.0)) ? tiny_v : num_dens;
-    const Real temp = enzo::max(temp_units_v * pres / (nd + n_h2), Real(1.0));
-    const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp, nd, n_h2, gamma_v);
-    pres *= (gamma1 - Real(1.0)) / gm1_v;
-  }
-  // Godunov directional-sum CFL in the frame moving at grid velocity vg*.
-  const Real cs = enzo::max(enzo::sqrt(gamma_v * pres / rho), tiny_v);
-  Real dt_bar = huge_v;
-  if (rank == 1) {
-    dt_bar = dx * afloat / (cs + enzo::abs(vx - vgx));
-  } else if (rank == 2) {
-    dt_bar = afloat / ((cs + enzo::abs(vx - vgx)) / dx + (cs + enzo::abs(vy - vgy)) / dy);
-  } else {
-    dt_bar = afloat / ((cs + enzo::abs(vx - vgx)) / dx + (cs + enzo::abs(vy - vgy)) / dy +
-                       (cs + enzo::abs(vz - vgz)) / dz);
-  }
-  return dt_bar * cfl;
-}
-
-// Returns the acceleration-limited timestep 0.5 * min_d sqrt(dx_d / (|a_d| + tiny_v))
-// in code time for one cell of an SoA vector slab (stride elements per component).
-// Shared by self-gravity and radiation-pressure acceleration caps on GPU and host.
-inline Real eval_accel_cfl_half_dt(const Real *ax_base, std::size_t stride, std::size_t cell,
-                                   int rank, Real dx, Real dy, Real dz, int f0, int f1, int f2,
-                                   Real tiny_v) noexcept {
-  Real dta =
-      enzo::sqrt(dx / (enzo::abs(ax_base[static_cast<std::size_t>(f0) * stride + cell]) + tiny_v));
-  if (rank > 1 && f1 >= 0) {
-    const Real dty = enzo::sqrt(
-        dy / (enzo::abs(ax_base[static_cast<std::size_t>(f1) * stride + cell]) + tiny_v));
-    if (dty < dta)
-      dta = dty;
-  }
-  if (rank > 2 && f2 >= 0) {
-    const Real dtz = enzo::sqrt(
-        dz / (enzo::abs(ax_base[static_cast<std::size_t>(f2) * stride + cell]) + tiny_v));
-    if (dtz < dta)
-      dta = dtz;
-  }
-  return Real(0.5) * dta;
-}
-
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-struct CflGridDesc {
-  const Real *baryon_slab;
-  const Real *accel_slab;
-  std::size_t field_stride;
-  std::size_t accel_stride;
-  Real dx, dy, dz;
-  int dims0, dims1;
-  int s0, s1, s2;
-  int nx, ny, nz;
-  int act_s0, act_e0;
-  int act_s1, act_e1;
-  int act_s2, act_e2;
-  int total_cells;
-  int rank;
-  int has_baryon;
-  int has_accel;
-
-  constexpr bool in_active(int i, int j, int k) const noexcept {
-    return i >= act_s0 && i <= act_e0 && j >= act_s1 && j <= act_e1 && k >= act_s2 && k <= act_e2;
-  }
-};
-#endif
 
 /*
  * compute_cell_cfl_dt
@@ -1645,6 +1523,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 
   // Step 3: Direct GPU tiled CFL reduction when all local grids share FieldType.
   bool ran_direct_gpu_cfl = false;
+  bool pending_mesh_cfl = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && ideal_hydro_fast) {
     const int ref_nbf = first_local->NumberOfBaryonFields;
@@ -1683,50 +1562,70 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       const Real gm1_v = gamma_v - Real(1.0);
       const Real gm1_rk = enzo::max(gm1_v, tiny_v);
 
-      auto eval_cfl_cell = [=](const CflGridDesc &gd, std::int32_t /*item*/,
-                               std::int32_t lin) noexcept -> Real {
-        const int nxy = gd.nx * gd.ny;
-        const int lk = lin / nxy;
-        const int rem = lin - lk * nxy;
-        const int lj = rem / gd.nx;
-        const int li = rem - lj * gd.nx;
-        const std::size_t cell =
-            (static_cast<std::size_t>(gd.s2 + lk) * static_cast<std::size_t>(gd.dims1) +
-             static_cast<std::size_t>(gd.s1 + lj)) *
-                static_cast<std::size_t>(gd.dims0) +
-            static_cast<std::size_t>(gd.s0 + li);
-        Real local_dt = huge_v;
-        if (gd.has_baryon && DensNum >= 0) {
-          const Real dtc = eval_ideal_hydro_cfl_cell(
-              gd.baryon_slab, gd.field_stride, cell, gd.rank, gd.dx, gd.dy, gd.dz, DensNum, GENum,
-              Vel1Num, Vel2Num, Vel3Num, TENum, DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-              H2INum, H2IINum, is_hd_rk, use_de, use_h2_gamma, have_h2_fields, temp_units_v,
-              min_sup_v, max_vi, gamma_v, gm1_v, gm1_rk, afloat, vgx, vgy, vgz, cfl, tiny_v,
-              huge_v);
-          if (dtc < local_dt)
-            local_dt = dtc;
-        }
-        if (gd.has_accel) {
-          const Real dta_half = eval_accel_cfl_half_dt(
-              gd.accel_slab, gd.accel_stride, cell, gd.rank, gd.dx, gd.dy, gd.dz, 0, 1, 2, tiny_v);
-          if (dta_half < local_dt)
-            local_dt = dta_half;
-        }
-        if (check_rpres && gd.has_baryon && gd.in_active(gd.s0 + li, gd.s1 + lj, gd.s2 + lk)) {
-          const Real dtr_half =
-              eval_accel_cfl_half_dt(gd.baryon_slab, gd.field_stride, cell, gd.rank, gd.dx, gd.dy,
-                                     gd.dz, rp0, rp1, rp2, tiny_v);
-          if (dtr_half < local_dt)
-            local_dt = dtr_half;
-        }
-        return local_dt;
+      CflScalarParams cfl_sp{};
+      cfl_sp.dens_f = DensNum;
+      cfl_sp.ge_f = GENum;
+      cfl_sp.v1_f = Vel1Num;
+      cfl_sp.v2_f = Vel2Num;
+      cfl_sp.v3_f = Vel3Num;
+      cfl_sp.te_f = TENum;
+      cfl_sp.de_f = DeNum;
+      cfl_sp.hi_f = HINum;
+      cfl_sp.hii_f = HIINum;
+      cfl_sp.hei_f = HeINum;
+      cfl_sp.heii_f = HeIINum;
+      cfl_sp.heiii_f = HeIIINum;
+      cfl_sp.h2i_f = H2INum;
+      cfl_sp.h2ii_f = H2IINum;
+      cfl_sp.rp0 = rp0;
+      cfl_sp.rp1 = rp1;
+      cfl_sp.rp2 = rp2;
+      cfl_sp.max_vi = max_vi;
+      cfl_sp.is_hd_rk = is_hd_rk ? 1 : 0;
+      cfl_sp.use_de = use_de ? 1 : 0;
+      cfl_sp.use_h2_gamma = use_h2_gamma ? 1 : 0;
+      cfl_sp.have_h2_fields = have_h2_fields ? 1 : 0;
+      cfl_sp.check_rpres = check_rpres ? 1 : 0;
+      cfl_sp.temp_units_v = temp_units_v;
+      cfl_sp.min_sup_v = min_sup_v;
+      cfl_sp.gamma_v = gamma_v;
+      cfl_sp.gm1_v = gm1_v;
+      cfl_sp.gm1_rk = gm1_rk;
+      cfl_sp.afloat = afloat;
+      cfl_sp.vgx = vgx;
+      cfl_sp.vgy = vgy;
+      cfl_sp.vgz = vgz;
+      cfl_sp.cfl = cfl;
+      cfl_sp.tiny_v = tiny_v;
+      cfl_sp.huge_v = huge_v;
+
+      auto eval_cfl_cell = [cfl_sp](const CflGridDesc &gd, std::int32_t /*item*/,
+                                    std::int32_t lin) noexcept -> Real {
+        return enzo::cfl::eval_cfl_grid_item(gd, lin, cfl_sp);
       };
       auto count_cfl_cells = [](const CflGridDesc &gd) noexcept -> std::int32_t {
         return gd.total_cells;
       };
+      auto run_cfl_mesh_min = [&](const CflGridDesc *d_descs, const std::int32_t *d_toffs,
+                                  std::size_t n_descs, std::int32_t total_tiles) -> Real {
+#if defined(ENZO_GPU_GRAPHS)
+        Real dt_mesh = huge_v;
+        const bool defer = enzo::graph::async_pipeline_enabled();
+        if (enzo::sbc::runtime::try_launch_cfl_mesh_min_direct(
+                d_descs, d_toffs, n_descs, total_tiles, cfl_sp, dt_mesh, !defer)) {
+          if (defer) {
+            pending_mesh_cfl = true;
+          }
+          return dt_mesh;
+        }
+#endif
+        return enzo::batch::reduce_min_tiled_device<256>(d_descs, d_toffs, n_descs, total_tiles,
+                                                         count_cfl_cells, huge_v, eval_cfl_cell);
+      };
 
       struct CflLevelCache {
         bool valid = false;
+        bool in_use = false;
         int dev = -1;
         int level = -1;
         int num_grids = 0;
@@ -1762,23 +1661,33 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         enzo::device_pool::register_vram_cache_evictor([]() noexcept {
           for (int si = 0; si < kCflCacheSlots; ++si) {
             CflLevelCache &c = s_cfl_cache[si];
+            if (c.in_use) {
+              continue;
+            }
             if (c.d_slab != nullptr) {
               enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
               c.d_slab = nullptr;
               c.slab_bytes = 0;
             }
+            c.d_descs = nullptr;
+            c.d_toffs = nullptr;
             c.valid = false;
           }
         });
         enzo::device_pool::register_vram_cache_level_evictor([](int min_level) noexcept {
           for (int si = 0; si < kCflCacheSlots; ++si) {
             CflLevelCache &c = s_cfl_cache[si];
+            if (c.in_use) {
+              continue;
+            }
             if (c.level >= min_level || c.level < 0) {
               if (c.d_slab != nullptr) {
                 enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
                 c.d_slab = nullptr;
                 c.slab_bytes = 0;
               }
+              c.d_descs = nullptr;
+              c.d_toffs = nullptr;
               c.valid = false;
             }
           }
@@ -1791,15 +1700,17 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
       const std::uint64_t first_local_id = first_local->GetGridInstanceID();
       int cache_slot = -1;
       std::uint64_t oldest = ~std::uint64_t(0);
-      int evict = 0;
+      int evict = -1;
       for (int si = 0; si < active_slots; ++si) {
         const CflLevelCache &cand = s_cfl_cache[si];
-        if (!cand.valid || cand.cache_gen != cur_cache_gen) {
-          evict = si;
-          oldest = 0;
-        } else if (cand.last_use < oldest) {
-          oldest = cand.last_use;
-          evict = si;
+        if (!cand.in_use) {
+          if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+            evict = si;
+            oldest = 0;
+          } else if (cand.last_use < oldest) {
+            oldest = cand.last_use;
+            evict = si;
+          }
         }
         if (cand.valid && cand.dev == dev && cand.cache_gen == cur_cache_gen &&
             cand.level == level && cand.num_grids == NumberOfGrids && cand.ref_nbf == ref_nbf &&
@@ -1813,80 +1724,81 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         cache_slot = evict;
       }
 
-      CflLevelCache &c = s_cfl_cache[cache_slot];
-      if (c.valid && c.dev == dev && c.cache_gen == cur_cache_gen && c.level == level &&
-          c.num_grids == NumberOfGrids && c.ref_nbf == ref_nbf && c.full_grid == full_grid &&
-          c.check_accel == check_accel && c.first_local == first_local &&
-          c.first_local_id == first_local_id) {
-        bool hit = (ref_nbf <= MAX_NUMBER_OF_BARYON_FIELDS);
-        for (int g = 0; g < NumberOfGrids && hit; ++g) {
-          grid *gd = (Grids[g] != NULL) ? Grids[g]->GridData : NULL;
-          const std::size_t gu = static_cast<std::size_t>(g);
-          if (gd != c.grids[gu]) {
-            hit = false;
-            break;
-          }
-          if (gd == NULL) {
-            continue;
-          }
-          if (gd->GetGridInstanceID() != c.grid_ids[gu]) {
-            hit = false;
-            break;
-          }
-          if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
-            continue;
-          }
-          if (gd->GridDimension[0] != c.dims[gu * 3u + 0u] ||
-              gd->GridDimension[1] != c.dims[gu * 3u + 1u] ||
-              gd->GridDimension[2] != c.dims[gu * 3u + 2u] ||
-              gd->GetCellWidthSafe(0) != c.cell_widths[gu * 3u + 0u] ||
-              gd->GetCellWidthSafe(1) != c.cell_widths[gu * 3u + 1u] ||
-              gd->GetCellWidthSafe(2) != c.cell_widths[gu * 3u + 2u]) {
-            hit = false;
-            break;
-          }
-          if (full_grid) {
-            const int gd_eff_g =
-                (gd->EffectiveGhostZones > 0) ? gd->EffectiveGhostZones : NumberOfGhostZones;
-            if (gd_eff_g != c.eff_ghosts[gu]) {
+      if (cache_slot >= 0) {
+        CflLevelCache &c = s_cfl_cache[cache_slot];
+        enzo::device_pool::ScopedCacheSlotPin cfl_pin(c.in_use);
+        if (c.valid && c.d_slab != nullptr && c.dev == dev && c.cache_gen == cur_cache_gen &&
+            c.level == level && c.num_grids == NumberOfGrids && c.ref_nbf == ref_nbf &&
+            c.full_grid == full_grid && c.check_accel == check_accel &&
+            c.first_local == first_local && c.first_local_id == first_local_id) {
+          bool hit = (ref_nbf <= MAX_NUMBER_OF_BARYON_FIELDS);
+          for (int g = 0; g < NumberOfGrids && hit; ++g) {
+            grid *gd = (Grids[g] != NULL) ? Grids[g]->GridData : NULL;
+            const std::size_t gu = static_cast<std::size_t>(g);
+            if (gd != c.grids[gu]) {
+              hit = false;
+              break;
+            }
+            if (gd == NULL) {
+              continue;
+            }
+            if (gd->GetGridInstanceID() != c.grid_ids[gu]) {
+              hit = false;
+              break;
+            }
+            if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+              continue;
+            }
+            if (gd->GridDimension[0] != c.dims[gu * 3u + 0u] ||
+                gd->GridDimension[1] != c.dims[gu * 3u + 1u] ||
+                gd->GridDimension[2] != c.dims[gu * 3u + 2u] ||
+                gd->GetCellWidthSafe(0) != c.cell_widths[gu * 3u + 0u] ||
+                gd->GetCellWidthSafe(1) != c.cell_widths[gu * 3u + 1u] ||
+                gd->GetCellWidthSafe(2) != c.cell_widths[gu * 3u + 2u]) {
+              hit = false;
+              break;
+            }
+            if (full_grid) {
+              const int gd_eff_g =
+                  (gd->EffectiveGhostZones > 0) ? gd->EffectiveGhostZones : NumberOfGhostZones;
+              if (gd_eff_g != c.eff_ghosts[gu]) {
+                hit = false;
+                break;
+              }
+            }
+            if (c.d_bars[gu] != nullptr) {
+              if (gd->NumberOfBaryonFields != ref_nbf ||
+                  std::memcmp(gd->FieldType, c.ref_ft,
+                              static_cast<std::size_t>(ref_nbf) * sizeof(int)) != 0 ||
+                  static_cast<std::size_t>(gd->GetBaryonFieldStride()) != c.baryon_strides[gu] ||
+                  gd->GetDeviceBaryonSlab() != c.d_bars[gu] ||
+                  !gd->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+                hit = false;
+                break;
+              }
+            } else if (gd->NumberOfBaryonFields > 0) {
+              hit = false;
+              break;
+            }
+            if (c.d_accs[gu] != nullptr) {
+              if (gd->GetDeviceAccelSlab() != c.d_accs[gu] ||
+                  !gd->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kAccel)) {
+                hit = false;
+                break;
+              }
+            } else if (check_accel && gd->AccelerationField[0] != nullptr) {
               hit = false;
               break;
             }
           }
-          if (c.d_bars[gu] != nullptr) {
-            if (gd->NumberOfBaryonFields != ref_nbf ||
-                std::memcmp(gd->FieldType, c.ref_ft,
-                            static_cast<std::size_t>(ref_nbf) * sizeof(int)) != 0 ||
-                static_cast<std::size_t>(gd->GetBaryonFieldStride()) != c.baryon_strides[gu] ||
-                gd->GetDeviceBaryonSlab() != c.d_bars[gu] ||
-                !gd->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
-              hit = false;
-              break;
-            }
-          } else if (gd->NumberOfBaryonFields > 0) {
-            hit = false;
-            break;
-          }
-          if (c.d_accs[gu] != nullptr) {
-            if (gd->GetDeviceAccelSlab() != c.d_accs[gu] ||
-                !gd->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kAccel)) {
-              hit = false;
-              break;
-            }
-          } else if (check_accel && gd->AccelerationField[0] != nullptr) {
-            hit = false;
-            break;
-          }
-        }
-        if (hit) {
-          c.last_use = ++s_cfl_lru;
-          ran_direct_gpu_cfl = true;
-          if (c.n_descs > 0 && c.total_tiles > 0) {
-            const Real dt_mesh = enzo::batch::reduce_min_tiled_device<256>(
-                c.d_descs, c.d_toffs, c.n_descs, c.total_tiles, count_cfl_cells, huge_v,
-                eval_cfl_cell);
-            if (dt_mesh < dtMin) {
-              dtMin = dt_mesh;
+          if (hit) {
+            c.last_use = ++s_cfl_lru;
+            ran_direct_gpu_cfl = true;
+            if (c.n_descs > 0 && c.total_tiles > 0) {
+              const Real dt_mesh = run_cfl_mesh_min(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
+              if (dt_mesh < dtMin) {
+                dtMin = dt_mesh;
+              }
             }
           }
         }
@@ -1993,83 +1905,89 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
               const std::size_t sbytes = spack.total_bytes();
               const std::size_t cfl_budget =
                   enzo::device_pool::vram_cache_budget_bytes(0.02, std::size_t(64) * 1024u * 1024u);
-              if (cfl_budget > 0u && sbytes <= cfl_budget &&
-                  ref_nbf <= MAX_NUMBER_OF_BARYON_FIELDS) {
+              bool launched_cached_cfl = false;
+              if (cache_slot >= 0 && !s_cfl_cache[cache_slot].in_use && cfl_budget > 0u &&
+                  sbytes <= cfl_budget && ref_nbf <= MAX_NUMBER_OF_BARYON_FIELDS) {
+                CflLevelCache &c = s_cfl_cache[cache_slot];
+                enzo::device_pool::ScopedCacheSlotPin cfl_pin(c.in_use);
                 if (c.d_slab != nullptr) {
                   enzo::device_pool::free_device_slab(c.d_slab, c.slab_bytes);
+                  c.d_slab = nullptr;
+                  c.slab_bytes = 0;
+                  c.d_descs = nullptr;
+                  c.d_toffs = nullptr;
+                  c.valid = false;
                 }
                 void *d_raw = enzo::device_pool::alloc_device_slab(sbytes);
-                if (enzo::target::unified_memory_compiled()) {
-                  std::memcpy(d_raw, spack.host_base(), sbytes);
-                } else {
-                  enzo::device_pool::memcpy_h2d(d_raw, spack.host_base(), sbytes, level,
-                                                enzo::target::FieldGroupIndex::kCount);
-                }
-                auto *db = static_cast<char *>(d_raw);
-                c.valid = true;
-                c.dev = dev;
-                c.level = level;
-                c.num_grids = NumberOfGrids;
-                c.ref_nbf = ref_nbf;
-                c.full_grid = full_grid;
-                c.check_accel = check_accel;
-                c.cache_gen = cur_cache_gen;
-                c.first_local = first_local;
-                c.first_local_id = first_local_id;
-                c.last_use = ++s_cfl_lru;
-                c.d_slab = d_raw;
-                c.slab_bytes = sbytes;
-                c.d_descs = reinterpret_cast<const CflGridDesc *>(db + s_descs.offset);
-                c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
-                c.n_descs = h_descs.size();
-                c.total_tiles = total_tiles;
-                if (ref_nbf > 0) {
-                  std::memcpy(c.ref_ft, first_local->FieldType,
-                              static_cast<std::size_t>(ref_nbf) * sizeof(int));
-                }
-                c.grids.resize(static_cast<std::size_t>(NumberOfGrids));
-                c.grid_ids.assign(static_cast<std::size_t>(NumberOfGrids), 0u);
-                c.dims.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, 0);
-                c.cell_widths.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, FLOAT(0.0));
-                c.baryon_strides.assign(static_cast<std::size_t>(NumberOfGrids), 0u);
-                c.d_bars.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
-                c.d_accs.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
-                c.eff_ghosts.assign(static_cast<std::size_t>(NumberOfGrids), 0);
-                for (int g = 0; g < NumberOfGrids; ++g) {
-                  grid *gd = (Grids[g] != NULL) ? Grids[g]->GridData : NULL;
-                  const std::size_t gu = static_cast<std::size_t>(g);
-                  c.grids[gu] = gd;
-                  if (gd != NULL) {
-                    c.grid_ids[gu] = gd->GetGridInstanceID();
+                if (d_raw != nullptr) {
+                  spack.upload_to(d_raw, level, enzo::target::FieldGroupIndex::kCount);
+                  auto *db = static_cast<char *>(d_raw);
+                  c.valid = true;
+                  c.dev = dev;
+                  c.level = level;
+                  c.num_grids = NumberOfGrids;
+                  c.ref_nbf = ref_nbf;
+                  c.full_grid = full_grid;
+                  c.check_accel = check_accel;
+                  c.cache_gen = cur_cache_gen;
+                  c.first_local = first_local;
+                  c.first_local_id = first_local_id;
+                  c.last_use = ++s_cfl_lru;
+                  c.d_slab = d_raw;
+                  c.slab_bytes = sbytes;
+                  c.d_descs = reinterpret_cast<const CflGridDesc *>(db + s_descs.offset);
+                  c.d_toffs = reinterpret_cast<const std::int32_t *>(db + s_toffs.offset);
+                  c.n_descs = h_descs.size();
+                  c.total_tiles = total_tiles;
+                  if (ref_nbf > 0) {
+                    std::memcpy(c.ref_ft, first_local->FieldType,
+                                static_cast<std::size_t>(ref_nbf) * sizeof(int));
                   }
-                  if (gd != NULL && gd->ReturnProcessorNumber() == MyProcessorNumber) {
-                    for (int d = 0; d < 3; ++d) {
-                      c.dims[gu * 3u + static_cast<std::size_t>(d)] = gd->GridDimension[d];
-                      c.cell_widths[gu * 3u + static_cast<std::size_t>(d)] =
-                          gd->GetCellWidthSafe(d);
+                  c.grids.resize(static_cast<std::size_t>(NumberOfGrids));
+                  c.grid_ids.assign(static_cast<std::size_t>(NumberOfGrids), 0u);
+                  c.dims.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, 0);
+                  c.cell_widths.assign(static_cast<std::size_t>(NumberOfGrids) * 3u, FLOAT(0.0));
+                  c.baryon_strides.assign(static_cast<std::size_t>(NumberOfGrids), 0u);
+                  c.d_bars.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
+                  c.d_accs.assign(static_cast<std::size_t>(NumberOfGrids), nullptr);
+                  c.eff_ghosts.assign(static_cast<std::size_t>(NumberOfGrids), 0);
+                  for (int g = 0; g < NumberOfGrids; ++g) {
+                    grid *gd = (Grids[g] != NULL) ? Grids[g]->GridData : NULL;
+                    const std::size_t gu = static_cast<std::size_t>(g);
+                    c.grids[gu] = gd;
+                    if (gd != NULL) {
+                      c.grid_ids[gu] = gd->GetGridInstanceID();
                     }
-                    c.eff_ghosts[gu] = (gd->EffectiveGhostZones > 0) ? gd->EffectiveGhostZones
-                                                                     : NumberOfGhostZones;
-                    if (gd->NumberOfBaryonFields > 0) {
-                      c.baryon_strides[gu] = static_cast<std::size_t>(gd->GetBaryonFieldStride());
-                      c.d_bars[gu] = gd->GetDeviceBaryonSlab();
-                    }
-                    if (check_accel && gd->AccelerationField[0] != nullptr) {
-                      c.d_accs[gu] = gd->GetDeviceAccelSlab();
+                    if (gd != NULL && gd->ReturnProcessorNumber() == MyProcessorNumber) {
+                      for (int d = 0; d < 3; ++d) {
+                        c.dims[gu * 3u + static_cast<std::size_t>(d)] = gd->GridDimension[d];
+                        c.cell_widths[gu * 3u + static_cast<std::size_t>(d)] =
+                            gd->GetCellWidthSafe(d);
+                      }
+                      c.eff_ghosts[gu] = (gd->EffectiveGhostZones > 0) ? gd->EffectiveGhostZones
+                                                                       : NumberOfGhostZones;
+                      if (gd->NumberOfBaryonFields > 0) {
+                        c.baryon_strides[gu] = static_cast<std::size_t>(gd->GetBaryonFieldStride());
+                        c.d_bars[gu] = gd->GetDeviceBaryonSlab();
+                      }
+                      if (check_accel && gd->AccelerationField[0] != nullptr) {
+                        c.d_accs[gu] = gd->GetDeviceAccelSlab();
+                      }
                     }
                   }
+                  const Real dt_mesh =
+                      run_cfl_mesh_min(c.d_descs, c.d_toffs, c.n_descs, c.total_tiles);
+                  if (dt_mesh < dtMin) {
+                    dtMin = dt_mesh;
+                  }
+                  launched_cached_cfl = true;
                 }
-                const Real dt_mesh = enzo::batch::reduce_min_tiled_device<256>(
-                    c.d_descs, c.d_toffs, c.n_descs, c.total_tiles, count_cfl_cells, huge_v,
-                    eval_cfl_cell);
-                if (dt_mesh < dtMin) {
-                  dtMin = dt_mesh;
-                }
-              } else {
+              }
+              if (!launched_cached_cfl) {
                 spack.upload(level, enzo::target::FieldGroupIndex::kCount);
-                const Real dt_mesh = enzo::batch::reduce_min_tiled_device<256>(
-                    spack.device_ptr(s_descs), spack.device_ptr(s_toffs), h_descs.size(),
-                    total_tiles, count_cfl_cells, huge_v, eval_cfl_cell);
+                const Real dt_mesh =
+                    run_cfl_mesh_min(spack.device_ptr(s_descs), spack.device_ptr(s_toffs),
+                                     h_descs.size(), total_tiles);
                 if (dt_mesh < dtMin) {
                   dtMin = dt_mesh;
                 }
@@ -2209,8 +2127,22 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   // Step 5: Particle Courant limits; try rank-aggregated kernel first, else
   // batch GPU particle slots or reduce per grid on host.
   Real rank_dtp = huge_v;
+  Real merged_mesh_dt = huge_v;
+  bool merged_mesh_done = false;
   const bool rank_cfl_done = enzo::particles::ComputeRankParticleCflTimestepLevel(
-      Grids, NumberOfGrids, level, a, rank_dtp);
+      Grids, NumberOfGrids, level, a, rank_dtp, pending_mesh_cfl ? &merged_mesh_dt : nullptr,
+      pending_mesh_cfl ? &merged_mesh_done : nullptr);
+  if (pending_mesh_cfl) {
+#if defined(ENZO_GPU_GRAPHS)
+    if (!merged_mesh_done) {
+      enzo::sbc::runtime::finish_cfl_mesh_min_direct(merged_mesh_dt);
+    }
+#endif
+    if (merged_mesh_dt < dtMin) {
+      dtMin = merged_mesh_dt;
+    }
+    pending_mesh_cfl = false;
+  }
   if (rank_cfl_done && rank_dtp < dtMin) {
     dtMin = rank_dtp;
   }

@@ -898,6 +898,7 @@ set(ENZO_CORE_SOURCES
     MHDBlastInitialize.C
     Grid_MHDBlastInitializeGrid.C
     Grid_MHD_ProjectFace.C
+    Grid_MhdCtDevice.C
     Grid_ClearAvgElectricField.C
     ExternalBoundary_SetMagneticBoundary.C
     Grid_MHD_UpdateMagneticField.C
@@ -1018,7 +1019,9 @@ set(ENZO_CORE_SOURCES
     graph/LevelStepGraphBuilder.C
     graph/AdaptiveHostFreeController.C
     graph/HostFreeSubtreeEngine.C
+    graph/EvolveLevelHostFree.C
     graph/MorayWavefrontGraph.C
+    graph/SbcGraphRuntime.C
 )
 
 # Bundled UUID sources compiled only when ENZO_USE_UUID is ON
@@ -1138,6 +1141,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_GetProjectedBoundaryFluxes.C
     Grid_InterpolateBoundaryFromParent.C
     Grid_InterpolateFieldValues.C
+    Grid_MhdCtDevice.C
     Grid_PreparePotentialField.C
     Grid_ProjectSolutionToParentGrid.C
     Grid_RestoreEnergyConsistency.C

@@ -119,6 +119,7 @@
 #include "mctp/RankMCTracerStore.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "EvolveLevelHelpers.h"
+#include "graph/EvolveLevelHostFree.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -218,6 +219,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGr
 int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level, int NumberOfGrids,
                                   TopGridData *MetaData);
 
+int ComputeLevelMinTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtMinOut);
 int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtThisLevelSoFar,
                      Real *dtThisLevel, Real dtLevelAbove);
 
@@ -440,6 +442,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
   // Step 3: Subcycle grids on this level until elapsed time matches
   // `dtLevelAbove` (or once on level 0 / checkpoint restart entry).
+  if (level == 0 && CheckpointRestart == FALSE) {
+    enzo::graph::evaluate_host_free_subtree_controller(LevelArray, MetaData);
+  }
+  if (level > 0 && CheckpointRestart == FALSE) {
+    if (enzo::graph::try_evolve_level_host_free(MetaData, LevelArray, level, dtLevelAbove)) {
+      dtThisLevelSoFar[level] = dtLevelAbove;
+    }
+  }
 
   EXTRA_OUTPUT_MACRO(1, "Before Time Loop")
 
@@ -466,6 +476,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         Grids[grid1]->GridData->ResetCost();
 
+#ifdef TRANSFER
+      const Real dt_so_far_before = dtThisLevelSoFar[level];
+      const Real t_rebuild_before = TimeSinceRebuildHierarchy[level];
+#endif
       {
         enzo_omp::ScopedProfile prof_dt(enzo_omp::PROF_EL_DT, level);
         SetLevelTimeStep(Grids, NumberOfGrids, level, &dtThisLevelSoFar[level], &dtThisLevel[level],
@@ -485,8 +499,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* Currently (September 2023) this is only implemented for H2REG_STAR
     and NORMAL_STAR. MakeStars is completely ignored in all other star makers. */
 
+      if (level == 0) {
+        TopGridTimeStep = dtThisLevel[0];
+        dt0 = dtThisLevel[0];
+      }
+
       if ((STARMAKE_METHOD(H2REG_STAR) || STARMAKE_METHOD(NORMAL_STAR)) && (level == 0) &&
-          (StarFormationOncePerRootGridTimeStep)) {
+          (cycle == 0) && (StarFormationOncePerRootGridTimeStep)) {
         /* At top level, set Grid::MakeStars to 1 for all grids.
          Individual star maker routines will need to check
          whether or not each cell is the highest refined. */
@@ -505,7 +524,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* Streaming movie output (write after all parent grids are
        updated) */
 
-      WriteStreamData(LevelArray, level, MetaData, MovieCycleCount);
+      if (level > 0 || cycle == 0) {
+        WriteStreamData(LevelArray, level, MetaData, MovieCycleCount);
+      }
 
       /* Initialize the star particles */
 
@@ -534,8 +555,54 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       /* Solve the radiative transfer */
 
+      const FLOAT photon_time_before = PhotonTime;
       FLOAT GridTime = Grids[0]->GridData->ReturnTime() + dtThisLevel[level];
       EvolvePhotons(MetaData, LevelArray, GridTime, level);
+      if (LevelArray[level + 1] == NULL && PhotonTime > photon_time_before &&
+          (RadiativeTransferCoupledRateSolver || RadiationPressure)) {
+        bool need_bc_refresh = (RadiativeTransferCoupledRateSolver != FALSE);
+        // Allow post-RT CFL shrinks on fine AMR levels and unigrid (MaximumRefinementLevel == 0)
+        // root levels; AMR root levels without active subgrids must not subcycle mid-root-step.
+        if (level > 0 || MaximumRefinementLevel == 0) {
+          Real dt_post_rt = huge_number;
+          if (ComputeLevelMinTimeStep(Grids, NumberOfGrids, level, &dt_post_rt) == FAIL) {
+            ENZO_VFAIL("Error in post-EvolvePhotons ComputeLevelMinTimeStep ({}).\n", level)
+          }
+          if (level == 0 && dt_post_rt < huge_number) {
+            dt_post_rt *= RootGridCourantSafetyNumber;
+            if (MetaData->MaximumTopGridTimeStep > Real(0.0)) {
+              dt_post_rt = enzo::min(dt_post_rt, MetaData->MaximumTopGridTimeStep);
+            }
+          }
+          if (dt_post_rt > Real(0.0) && dt_post_rt < Real(0.95) * dtThisLevel[level]) {
+            const Real dt_old = dtThisLevel[level];
+            dtThisLevel[level] = dt_post_rt;
+            dtThisLevelSoFar[level] = dt_so_far_before + dt_post_rt;
+            TimeSinceRebuildHierarchy[level] = t_rebuild_before + dt_post_rt;
+            if (level == 0) {
+              TopGridTimeStep = dt_post_rt;
+              dt0 = dt_post_rt;
+            }
+            for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+              Grids[grid1]->GridData->SetTimeStep(dtThisLevel[level]);
+            }
+            need_bc_refresh = true;
+            if (MyProcessorNumber == ROOT_PROCESSOR) {
+              enzo::print(stderr,
+                          "EvolveLevel[{}]: post-EvolvePhotons CFL shrink dt {:g} -> {:g}\n", level,
+                          dt_old, dt_post_rt);
+            }
+          }
+        }
+        if (need_bc_refresh) {
+          if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    LevelArray[level]) == FAIL) {
+            ENZO_VFAIL("Error in SetBoundaryConditions after post-EvolvePhotons update ({}).\n",
+                       level)
+          }
+          record_populated_eff_g();
+        }
+      }
       TIMER_START(level_name);
 
 #endif /* TRANSFER */

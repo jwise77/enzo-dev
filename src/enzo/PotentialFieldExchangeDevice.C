@@ -31,6 +31,9 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -926,14 +929,21 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     const PotDestDesc *d_dests = cache.d_local_dests;
     const PotOverlapDesc *d_ovs = cache.d_local_ovs;
     const std::int32_t *d_toffs = cache.d_local_toffs;
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, cache.n_local_dests, cache.local_tiles, [=](std::int32_t d, std::int32_t idx) {
-          const PotDestDesc &dd = d_dests[d];
-          if (idx >= dd.n_shell) {
-            return;
-          }
-          enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
-        });
+    bool launched_local = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_local = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
+        d_dests, d_ovs, d_toffs, cache.n_local_dests, cache.local_tiles, true, do_avg);
+#endif
+    if (!launched_local) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, cache.n_local_dests, cache.local_tiles, [=](std::int32_t d, std::int32_t idx) {
+            const PotDestDesc &dd = d_dests[d];
+            if (idx >= dd.n_shell) {
+              return;
+            }
+            enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
+          });
+    }
     for (grid *dg : plan.local_dest_grids) {
       dg->MarkDeviceDirty(enzo::target::FieldGroupIndex::kPotential);
     }
@@ -950,14 +960,21 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     const PotDestDesc *d_dests = cache.d_recv_dests;
     const PotOverlapDesc *d_ovs = cache.d_recv_ovs;
     const std::int32_t *d_toffs = cache.d_recv_toffs;
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, cache.n_recv_dests, cache.recv_tiles, [=](std::int32_t d, std::int32_t idx) {
-          const PotDestDesc &dd = d_dests[d];
-          if (idx >= dd.n_shell) {
-            return;
-          }
-          enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
-        });
+    bool launched_recv = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_recv = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
+        d_dests, d_ovs, d_toffs, cache.n_recv_dests, cache.recv_tiles, true, do_avg);
+#endif
+    if (!launched_recv) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, cache.n_recv_dests, cache.recv_tiles, [=](std::int32_t d, std::int32_t idx) {
+            const PotDestDesc &dd = d_dests[d];
+            if (idx >= dd.n_shell) {
+              return;
+            }
+            enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
+          });
+    }
     for (grid *dg : plan.recv_dest_grids) {
       dg->MarkDeviceDirty(enzo::target::FieldGroupIndex::kPotential);
     }

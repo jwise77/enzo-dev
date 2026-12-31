@@ -42,4 +42,10 @@
 #define ENZO_GRAPH_GDIM_X() 1
 #endif
 
+#if defined(ENZO_GPU_GRAPH_CUDA)
+#define ENZO_GRAPH_LAUNCH_BOUNDS(max_t, min_b) __launch_bounds__(max_t, min_b)
+#else
+#define ENZO_GRAPH_LAUNCH_BOUNDS(max_t, min_b)
+#endif
+
 #endif  // ENZO_GRAPH_KERNEL_COMPAT_H_

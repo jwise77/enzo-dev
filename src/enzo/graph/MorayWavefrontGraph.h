@@ -33,6 +33,19 @@ struct MorayStepParams;
 struct RTDeviceGridCtx;
 }  // namespace enzo_rt
 
+namespace enzo::rt::detail {
+struct RTZeroGridJob;
+struct RTFinalizeSlimDesc;
+}  // namespace enzo::rt::detail
+
+namespace enzo::rt::lw_dev {
+struct LWGridDesc;
+struct LWGpuGridBox;
+struct LETGpuOctreeNode;
+struct LWStarDesc;
+struct LWGpuRelProxy;
+}  // namespace enzo::rt::lw_dev
+
 namespace enzo::graph {
 
 inline bool photon_soa_view_equal(const PhotonSoAView &a, const PhotonSoAView &b) noexcept {
@@ -46,6 +59,13 @@ inline bool photon_soa_view_equal(const PhotonSoAView &a, const PhotonSoAView &b
          a.GridFlatID == b.GridFlatID;
 }
 
+enum class MorayKernelMode : std::uint8_t {
+  kHiOnly = 0,
+  kIonizingSra = 1,
+  kIonizingSraNoSeg = 2,
+  kIonizingGeneral = 3,
+};
+
 struct MorayGraphKey {
   const enzo_rt::MorayStepParams *d_prm = nullptr;
   const enzo_rt::RTDeviceGridCtx *d_grid_ctx = nullptr;
@@ -53,9 +73,11 @@ struct MorayGraphKey {
   PhotonSoAView q1_view{};
   PhotonSoAView remote_view{};
   PhotonSoAView finished_view{};
+  PhotonSoAView paused_view{};
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
+  MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
   int cuda_while_blocks = 256;
 
@@ -64,9 +86,10 @@ struct MorayGraphKey {
            photon_soa_view_equal(q0_view, o.q0_view) && photon_soa_view_equal(q1_view, o.q1_view) &&
            photon_soa_view_equal(remote_view, o.remote_view) &&
            photon_soa_view_equal(finished_view, o.finished_view) &&
+           photon_soa_view_equal(paused_view, o.paused_view) &&
            d_grid_touched == o.d_grid_touched && d_need_grid == o.d_need_grid &&
-           d_grid_ray_segments == o.d_grid_ray_segments && burst_hops == o.burst_hops &&
-           cuda_while_blocks == o.cuda_while_blocks;
+           d_grid_ray_segments == o.d_grid_ray_segments && mode == o.mode &&
+           burst_hops == o.burst_hops && cuda_while_blocks == o.cuda_while_blocks;
   }
 };
 
@@ -77,11 +100,13 @@ struct MorayGraphLaunchConfig {
   PhotonSoAView q1_view{};
   PhotonSoAView remote_view{};
   PhotonSoAView finished_view{};
+  PhotonSoAView paused_view{};
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
+  MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
-  int cuda_while_blocks = 256;  // Fixed grid-stride block count for Tier A CUDA WHILE
+  int cuda_while_blocks = 0;  // 0 => auto SM-scaled grid-stride block count
 };
 
 struct MorayGraphRunResult {
@@ -101,14 +126,77 @@ class MorayWavefrontGraph {
   bool init(GpuGraphBackend *backend);
   bool is_initialized() const noexcept { return initialized_; }
 
-  // Executes ping-pong HI-only wavefront hops completely on GPU until an exact
-  // completion/bailout triggers. Reuses the cached GraphExecHandle across calls
-  // whenever slab pointers match.
+  // Executes ping-pong wavefront hops (HI-only or multi-species ionizing)
+  // completely on GPU until an exact completion/bailout triggers. Reuses the
+  // cached GraphExecHandle across calls whenever slab pointers & mode match.
+  MorayGraphRunResult run_wavefront_hops(const MorayGraphLaunchConfig &cfg,
+                                         DeviceMorayState &io_state, int max_launches = 16);
+
+  // Compatibility wrapper forwarding HI-only calls to `run_wavefront_hops`.
   MorayGraphRunResult run_hi_only_hops(const MorayGraphLaunchConfig &cfg,
-                                       DeviceMorayState &io_state, int max_launches = 16);
+                                       DeviceMorayState &io_state, int max_launches = 16) {
+    return run_wavefront_hops(cfg, io_state, max_launches);
+  }
 
   void invalidate() noexcept;
   void shutdown() noexcept;
+
+  // Direct stream-ordered auxiliary paused-ray & SuperSource launchers sharing `mod_moray_`.
+  bool try_regrid_paused(const enzo_rt::MorayStepParams *d_prm,
+                         const enzo_rt::RTDeviceGridCtx *d_grid_ctx, PhotonSoAView paused_v,
+                         std::int32_t n_begin, std::int32_t n_end, std::int32_t *d_counters,
+                         bool do_sync = true);
+  bool try_hash_accum_paused(PhotonSoAConstView paused_cv, std::int32_t chunk_beg,
+                             std::int32_t chunk_len, std::int32_t hash_mask,
+                             std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
+                             double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
+                             double *d_sum_w_rad, double *d_sum_w_ct, double *d_sum_w_et,
+                             std::int32_t *d_counts, std::int32_t *h_counts_pinned,
+                             std::uint8_t *d_ready_mask, const std::uint8_t *h_mask_upload,
+                             std::size_t mask_upload_bytes, std::int32_t ss_count,
+                             PhotonSoAView unready_v, std::int32_t unready_cap);
+  bool try_compact_merged(PhotonSoAConstView paused_cv, PhotonSoAView out_v,
+                          std::int32_t out_offset, std::int32_t n_unique,
+                          const std::int32_t *d_touched_slots, std::int32_t *d_head_ray,
+                          double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col,
+                          double *d_sum_w_rad, double *d_sum_w_ct, double *d_sum_w_et,
+                          const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
+                          std::int32_t ss_count, bool advance_parent_sid, bool do_sync = true);
+  // Fused stream-ordered hash accumulation + indirect compaction + single D2H(8B) sync.
+  bool try_hash_and_compact_paused(
+      PhotonSoAConstView paused_cv, std::int32_t chunk_beg, std::int32_t chunk_len,
+      std::int32_t hash_mask, std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
+      double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
+      double *d_sum_w_ct, double *d_sum_w_et, std::int32_t *d_counts, std::int32_t *h_counts_pinned,
+      std::uint8_t *d_ready_mask, const std::uint8_t *h_mask_upload, std::size_t mask_upload_bytes,
+      std::int32_t ss_count, PhotonSoAView unready_v, std::int32_t unready_cap, PhotonSoAView out_v,
+      std::int32_t out_offset, const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
+      bool advance_parent_sid);
+  bool try_ss_hist(PhotonSoAConstView q_v, std::int32_t n_rays, std::int32_t n_ss,
+                   std::int32_t *d_hist, std::int32_t *h_hist_pinned);
+  bool try_ss_hist_pair(PhotonSoAConstView act_v, std::int32_t n_act, PhotonSoAConstView pau_v,
+                        std::int32_t n_pau, std::int32_t n_ss, std::int32_t *d_hist,
+                        std::int32_t *h_hist_pinned);
+  bool try_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off, PhotonSoAConstView src_v,
+                      std::int32_t count, bool do_sync = true);
+  bool try_zero_rt_vec16(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                         const enzo::rt::detail::RTZeroGridJob *d_jobs, const std::int32_t *d_toffs,
+                         std::int32_t n_jobs, std::int32_t total_tiles, bool do_sync = true);
+  bool try_finalize_rt_slim(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                            const enzo::rt::detail::RTFinalizeSlimDesc *d_descs,
+                            const std::int32_t *d_toffs, enzo::Real *d_hi_max,
+                            enzo::Real *h_hi_max_pinned, std::size_t hi_max_bytes,
+                            std::int32_t n_grids, std::int32_t total_tiles);
+  bool try_lw_octree_rel_x4(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                            const enzo::rt::lw_dev::LWGridDesc *d_grids,
+                            const enzo::rt::lw_dev::LWGpuGridBox *d_boxes,
+                            const std::int32_t *d_toffs_x4, const std::uint8_t *d_ow,
+                            const enzo::rt::lw_dev::LETGpuOctreeNode *d_nodes,
+                            const enzo::rt::lw_dev::LWStarDesc *d_unique,
+                            enzo::rt::lw_dev::LWGpuRelProxy *d_rel, std::int32_t *d_proxy_cnts,
+                            std::int32_t n_grids, std::int32_t total_tiles_x4, std::int32_t mpg_i32,
+                            enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2, std::uint8_t p0,
+                            std::uint8_t p1, std::uint8_t p2, double theta_sq, float dil_r2_f);
 
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);
@@ -116,8 +204,22 @@ class MorayWavefrontGraph {
   GpuGraphBackend *backend_ = nullptr;
   ModuleHandle mod_moray_{};
   KernelHandle k_hop_hi_only_{};
+  KernelHandle k_hop_ion_sra_{};
+  KernelHandle k_hop_ion_sra_noseg_{};
+  KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
   KernelHandle k_ctrl_cond_{};
+  KernelHandle k_regrid_paused_{};
+  KernelHandle k_hash_accum_paused_{};
+  KernelHandle k_compact_merged_{};
+  KernelHandle k_compact_merged_ind_{};
+  KernelHandle k_ss_hist_{};
+  KernelHandle k_ss_hist_pair_{};
+  KernelHandle k_copy_slots_{};
+  KernelHandle k_rt_zero_vec16_{};
+  KernelHandle k_rt_finalize_slim_{};
+  KernelHandle k_lw_octree_walk_{};
+  KernelHandle k_lw_eval_rel_x4_{};
 
   bool initialized_ = false;
   bool graph_ready_ = false;
@@ -125,13 +227,39 @@ class MorayWavefrontGraph {
 
   std::optional<enzo::staging::StagingPack> pack_opt_;
   enzo::staging::Slice<DeviceMorayState> sl_state_{};
-  enzo::staging::Slice<PhotonSoAView> sl_views_{};
+  enzo::staging::Slice<DeviceMorayBindings> sl_bind_{};
+  enzo::staging::Slice<DeviceMorayViews> sl_views_{};
   enzo::staging::Slice<IndirectGroupCount> sl_gc_{};
   GraphExecHandle exec_{};
 };
 
+struct MorayGraphStats {
+  std::uint64_t hits = 0;
+  std::uint64_t misses = 0;
+  std::uint64_t launches = 0;
+  std::uint64_t hops = 0;
+  std::uint64_t non_hi_skips = 0;
+  std::uint64_t vram_evictions = 0;
+  std::uint64_t bail_done = 0;
+  std::uint64_t bail_need_grid = 0;
+  std::uint64_t bail_cap = 0;
+  std::uint64_t bail_paused = 0;
+  std::uint64_t bail_max_hops = 0;
+  std::uint64_t aux_regrid = 0;
+  std::uint64_t aux_hash = 0;
+  std::uint64_t aux_compact = 0;
+  std::uint64_t aux_sshist = 0;
+  std::uint64_t aux_zero_rt = 0;
+  std::uint64_t aux_fin_rt = 0;
+  std::uint64_t aux_lw_oct = 0;
+};
+
 // Process-global cached Moray wavefront graph (registered with invalidate_all_graph_caches).
 MorayWavefrontGraph &global_moray_wavefront_graph() noexcept;
+
+// Returns diagnostic counters for Moray GPU command graph usage.
+MorayGraphStats get_moray_graph_stats(bool reset = false) noexcept;
+void record_moray_non_hi_skip() noexcept;
 
 }  // namespace enzo::graph
 

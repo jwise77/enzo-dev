@@ -263,6 +263,8 @@ if (ENZO_GPU_GRAPHS_ENABLED)
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Moray_Impl.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/graph/DeviceMorayState.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/rt/MorayDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/rt/PausedRayDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/RadiativeTransferRayTables.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackage.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/PhotonPackageFields.def"
@@ -270,12 +272,59 @@ if (ENZO_GPU_GRAPHS_ENABLED)
     )
     add_library(enzo_graph_blob_moray STATIC "${_enzo_moray_graph_blob_src}")
     target_link_libraries(enzo_graph_blob_moray PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_sbc_graph_blob_src
+        SYMBOL enzo_sbc_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_SBC_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/CflDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/ParticleStarDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/PdfDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/RhDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/SbcDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/UfgDeviceKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoAccelKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoBoxGeometry.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoCICPrimitives.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHaloCopyBlock.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoProlongationKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoHollowShell3D.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/PotentialBatchTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_sbc STATIC "${_enzo_sbc_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_sbc PRIVATE enzo_lib_deps)
+
+    enzo_add_gpu_graph_blob(
+        OUT_SRC _enzo_cool_graph_blob_src
+        SYMBOL enzo_cool_blob
+        INTEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.clcpp"
+        CUDA_HIP_SRC "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool.cu"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernelCompat.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/graph/EnzoGraphKernels_Cool_Impl.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolKernels.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cooling/RateCoolTypes.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoDeviceIntrinsics.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/EnzoEOS.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoPhysConstants.h"
+            "${CMAKE_SOURCE_DIR}/src/include/EnzoGraphDeviceStd.h"
+    )
+    add_library(enzo_graph_blob_cool STATIC "${_enzo_cool_graph_blob_src}")
+    target_link_libraries(enzo_graph_blob_cool PRIVATE enzo_lib_deps)
 else()
     add_library(enzo_graph_blob_ppm INTERFACE)
     add_library(enzo_graph_blob_mg INTERFACE)
     add_library(enzo_graph_blob_clock INTERFACE)
     add_library(enzo_graph_blob_sched INTERFACE)
     add_library(enzo_graph_blob_moray INTERFACE)
+    add_library(enzo_graph_blob_sbc INTERFACE)
+    add_library(enzo_graph_blob_cool INTERFACE)
 endif()
 
 if (ENZO_OMP_OFFLOAD)
@@ -310,6 +359,8 @@ target_link_libraries(enzo_lib PUBLIC
     enzo_graph_blob_clock
     enzo_graph_blob_sched
     enzo_graph_blob_moray
+    enzo_graph_blob_sbc
+    enzo_graph_blob_cool
 )
 if (ENZO_OMP_OFFLOAD)
     # Auxiliary targets (e.g., enzohop) link enzo_lib and pull offload members lazily

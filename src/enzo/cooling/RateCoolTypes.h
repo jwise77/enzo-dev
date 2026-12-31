@@ -12,13 +12,17 @@
 #ifndef ENZO_RATE_COOL_TYPES_H_
 #define ENZO_RATE_COOL_TYPES_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <cstddef>
 #include <cstdint>
+#endif
 
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
 #include "cooling/CoupledDust.h"
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include "macros_and_parameters.h"
+#endif
 
 namespace enzo::cooling {
 
@@ -282,6 +286,14 @@ struct RateCoolParams {
   int dust_ot_fuv_shield = 0;
 };
 
+struct RateCoolBatchItem {
+  Real *bslab = nullptr;
+  std::size_t fstride = 0;
+  RateCoolFieldIdx fidx{};
+  RateCoolParams params{};
+};
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 /* Host-side API implemented in src/enzo/cooling/RateCoolDeviceTables.C */
 bool ForceLegacyFortranCooling() noexcept;
 void SetForceLegacyFortranCooling(bool force) noexcept;
@@ -326,13 +338,6 @@ RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], con
 int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
                         RateCoolParams params, bool on_device, int *stiff_count_out = nullptr);
 
-struct RateCoolBatchItem {
-  Real *bslab = nullptr;
-  std::size_t fstride = 0;
-  RateCoolFieldIdx fidx{};
-  RateCoolParams params{};
-};
-
 int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device,
                               std::uint32_t *warp_substeps_out = nullptr);
 int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
@@ -346,6 +351,7 @@ int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Rat
                    RateCoolParams params, bool on_device, int *stiff_count_out = nullptr);
 void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real *d_tgas,
                                     RateCoolFieldIdx fidx, RateCoolParams params);
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 }  // namespace enzo::cooling
 

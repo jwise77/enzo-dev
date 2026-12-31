@@ -30,6 +30,9 @@
 int RadiativeTransferWriteParameters(FILE *fptr) {
   enzo::ParamSection sec(fptr, "Radiative Transfer (Ray Tracing)");
   sec.write_full("dtPhoton", dtPhoton);
+  if (CheckpointRestart == TRUE) {
+    sec.write_full("PhotonTime", PhotonTime);
+  }
   // Load-balancing, sub-cell clustering, pressure, and optically thin options.
   sec.write("RadiativeTransferLoadBalance", RadiativeTransferLoadBalance);
   sec.write("RadiativeTransferLoadBalanceMaxReplicas", RadiativeTransferLoadBalanceMaxReplicas);

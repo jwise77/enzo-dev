@@ -611,6 +611,9 @@ class grid {
   int CopyBaryonFieldToOldBaryonField(bool copy_old_accel);
   static int CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids,
                                                   bool copy_old_accel = true);
+  static bool PrepareCopyOldDeviceDescs(grid *const grids[], int num_grids, bool copy_old_accel,
+                                        void *out_descs_vec);
+  static void MarkCopyOldTimeBatch(grid *const grids[], int num_grids);
   int CopyOldBaryonFieldToBaryonField();
 
   /* Copy potential field to baryon potential for output purposes. */
@@ -647,6 +650,8 @@ class grid {
   int ProjectSolutionToParentGrid(grid &ParentGrid);
   static int ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
                                               int npairs);
+  static int ProjectBaryonSolutionToParentGridBatchGpu(grid *const *Parents, grid *const *Subgrids,
+                                                       int npairs);
   static bool ExchangeAndProjectSolutionToParentDevice(int level, HierarchyEntry *Grids[],
                                                        int NumberOfGrids);
 
@@ -2005,7 +2010,8 @@ iveParticles;
                                const std::int64_t *const *GridGlobalStartPerGrid,
                                const Real *const *const *CellWidthTempPerGrid,
                                const int *GravityOnPerGrid, const int *NumberOfColoursPerGrid,
-                               const int *const *ColnumPerGrid, const Real *MinSupportCoeffPerGrid);
+                               const int *const *ColnumPerGrid, const Real *MinSupportCoeffPerGrid,
+                               int defer_copy_old_accel = -1);
 
   int xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
                   std::int64_t GridGlobalStart[], Real *CellWidthTemp[], int GravityOn,
@@ -2778,6 +2784,24 @@ iveParticles;
   }
 
   void RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode);
+  // O(1) inline fast-path check: true when kBaryons is strictly device-resident with no
+  // host-valid mirror and no pending lazy-zero masks (so GPU-only read/write passes need
+  // neither legacy pointer adoption nor residency state transitions).
+  bool IsBaryonsStrictlyDeviceResident() const noexcept {
+    return ProcessorNumber == MyProcessorNumber && NumberOfBaryonFields > 0 &&
+           BaryonSlab_ != NULL && BaryonFieldStride_ > 0 && ZeroBaryonFieldMask_ == 0 &&
+           ZeroBaryonFieldHostPendingMask_ == 0 &&
+           DeviceState_.residency(enzo::target::FieldGroupIndex::kBaryons) ==
+               enzo::target::Residency::kDeviceValid &&
+           DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kBaryons) != nullptr;
+  }
+  // True when field group `idx` currently holds a valid mirror on the GPU device.
+  bool IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex idx) const noexcept {
+    const auto r = DeviceState_.residency(idx);
+    return (r == enzo::target::Residency::kDeviceValid ||
+            r == enzo::target::Residency::kBothValid) &&
+           DeviceState_.device_ptr(idx) != nullptr;
+  }
   void RequireOnHost(std::uint32_t group_mask,
                      enzo::target::AccessMode mode = enzo::target::AccessMode::kReadOnly);
   std::size_t EvictFromDevice(std::uint32_t group_mask, bool discard_device = false);
@@ -3527,7 +3551,7 @@ iveParticles;
                             const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
                             int region_mode = 0, std::uint8_t *dep_tok = nullptr,
                             void *session_void = nullptr, int fallback_mode = 0,
-                            int *failed_flags = nullptr);
+                            int *failed_flags = nullptr, int fb_substeps = 1, int fb_sub_idx = 0);
   static void FinalizeRK2_BatchStage(grid *const grids[], int num_grids, int stage);
   int TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
                                Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,

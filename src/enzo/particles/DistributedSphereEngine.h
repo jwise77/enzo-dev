@@ -36,6 +36,7 @@
 #include "EnzoSubgridKernels.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
+#include "particles/DistributedSphereDeviceKernels.h"
 #include "typedefs.h"
 
 struct LevelHierarchyEntry;
@@ -44,9 +45,6 @@ struct TopGridData;
 namespace enzo::particles {
 
 inline constexpr int kMaxRadialBins = 16;
-ENZO_BEGIN_DECLARE_TARGET
-inline constexpr int kNumColourChannels = enzo::subgrid::kNumColourChannels;
-ENZO_END_DECLARE_TARGET
 
 // =====================================================================
 // Protocol 1A: Batched K-Bin Radial Shell Histogram Gather
@@ -159,111 +157,7 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
 // =====================================================================
 // Protocol 2: 1-Way NBX Proxy Scatter + Cell-Parallel Multi-Grid Sources
 // =====================================================================
-
-ENZO_BEGIN_DECLARE_TARGET
-
-enum class DistributedSourceMode : std::int32_t {
-  kSupernova = 0,         // SUPERNOVA or CONT_SUPERNOVA
-  kMbhThermal = 1,        // MBH_THERMAL (volumetric thermal energy d(rho*e_int))
-  kStroemgren = 2,        // STROEMGREN
-  kFormation = 3,         // FORMATION
-  kColorField = 4,        // COLOR_FIELD
-  kThermalSpecific = 5,   // Specific thermal energy injection d(e_int) = ramp * factor * u_spec
-  kThermalOverwrite = 6,  // Legacy HII thermal overwrite e_int = min(max_ge, u_target) inside 1.2*R
-  kIndividualStarFeedback =
-      7,  // Exact normalized overlap + conserved momentum & multi-element yields
-};
-
-struct SphereSourceProxyPOD {
-  Coord pos[3];
-  Real vel[3];
-  double ejecta_density;        // kIndividualStarFeedback: total ejecta mass [code mass]
-  double ejecta_metal_density;  // kIndividualStarFeedback: total metal mass [code mass]
-  double
-      ejecta_thermal_energy;  // kIndividualStarFeedback: thermal share (1-f_kin)*E_fb [code energy]
-  double mass_volume_scale;   // <= 0 => auto-calibrated V0 / V_leaf across [min_level, max_level]
-  double energy_volume_scale;  // <= 0 => auto-calibrated V0 / V_ramp across [min_level, max_level]
-  double formation_colour_dens[kNumColourChannels];
-  double ejecta_h_mass;         // kIndividualStarFeedback: H ejecta mass [code mass]
-  double ejecta_he_mass;        // kIndividualStarFeedback: He ejecta mass [code mass]
-  double ejecta_vrad;           // kIndividualStarFeedback: radial ejecta speed [code vel]
-  double inv_effective_volume;  // kIndividualStarFeedback: 1 / sum_{leaf} V_c f_ov(c) [code len^-3]
-  double mean_u[3];             // zero-net-momentum unit-vector shift across leaf stencil
-  double inv_rms_u;             // 1 / sqrt(mean |u - mean_u|^2) across leaf stencil
-  Real radius;
-  PINT source_id;
-  std::int32_t star_type;
-  std::int32_t mode;       // DistributedSourceMode
-  std::int32_t min_level;  // applies to levels [min_level, max_level]
-  std::int32_t max_level;
-  std::int32_t use_homogenized_formation_metals;
-  std::int32_t yield_offset;     // -1 when none; else offset into flat proxy_yields (code masses)
-  std::int32_t overlap_nsample;  // sub-cell midpoint quadrature samples per axis (e.g. 16)
-  std::int32_t pad32;
-};
-
-struct SourceGridDescriptorPOD {
-  Real *baryon_slab;
-  std::int64_t field_stride;
-  Coord grid_left[3];
-  Coord dx[3];
-  std::int32_t dims[3];
-  std::int32_t gs[3];
-  std::int32_t proxy_begin;
-  std::int32_t proxy_end;
-  Real max_ge;
-  Real fh;
-  Real d_to_h;
-  Real velocity_units;
-  Real whalen_max_vel;
-  Real tiny_val;
-  std::int32_t dual_energy;
-  std::int32_t is_zeus;
-  std::int32_t use_mhd;
-  std::int32_t multi_species;
-  std::int32_t metallicity_field;
-  std::int16_t f_dens;
-  std::int16_t f_te;
-  std::int16_t f_ge;
-  std::int16_t f_vx;
-  std::int16_t f_vy;
-  std::int16_t f_vz;
-  std::int16_t f_bx;
-  std::int16_t f_by;
-  std::int16_t f_bz;
-  std::int16_t f_de;
-  std::int16_t f_hi;
-  std::int16_t f_hii;
-  std::int16_t f_hei;
-  std::int16_t f_heii;
-  std::int16_t f_heiii;
-  std::int16_t f_hm;
-  std::int16_t f_h2i;
-  std::int16_t f_h2ii;
-  std::int16_t f_di;
-  std::int16_t f_dii;
-  std::int16_t f_hdi;
-  std::int16_t f_metal;
-  std::int16_t f_sn_colour;
-  std::int16_t f_mbh_col;
-  std::int16_t f_color_forbid;
-  std::int16_t legacy_colour_fields[kNumColourChannels];
-  std::int16_t pad16;
-  std::int32_t num_color_fields;
-  std::int16_t color_fields[MAX_NUMBER_OF_BARYON_FIELDS];
-  std::int32_t num_yield_fields;
-  std::int16_t yield_fields[MAX_NUMBER_OF_BARYON_FIELDS];
-};
-
-struct SourceSubBrickTilePOD {
-  std::int64_t cell_offset;
-  std::int32_t grid_desc_idx;
-  std::int32_t i0, j0, k0;
-  std::int32_t nx, ny, nz;
-  std::int32_t pad32;
-};
-
-ENZO_END_DECLARE_TARGET
+// (POD descriptors & single-source cell kernels live in DistributedSphereDeviceKernels.h.)
 
 enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
     LevelHierarchyEntry *LevelArray[], const Coord pos[3], Real radius, int min_level,

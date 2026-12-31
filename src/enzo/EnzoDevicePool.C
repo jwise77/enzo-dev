@@ -5,6 +5,9 @@
 ************************************************************************/
 
 #include "EnzoDevicePool.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -30,6 +33,7 @@
 
 #include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
+#include "graph/PdfDeviceKernels.h"
 
 namespace enzo::cooling {
 void free_device_tables() noexcept;
@@ -1114,15 +1118,29 @@ struct HostSlabRec {
   bool pinning_in_flight = false;
 };
 
+std::atomic<bool> g_host_pool_alive{false};
+std::atomic<bool> g_device_pool_alive{false};
+std::atomic<bool> g_staging_pool_alive{false};
+
+struct HostFreeEntry {
+  void *ptr = nullptr;
+  std::uint64_t busy_epoch = 0;
+};
+
 struct HostPoolState {
   std::mutex mtx;
   std::condition_variable pin_cv;
-  std::map<std::size_t, std::vector<void *>> pinned_free_bins;
-  std::map<std::size_t, std::vector<void *>> pageable_free_bins;
+  std::map<std::size_t, std::vector<HostFreeEntry>> pinned_free_bins;
+  std::map<std::size_t, std::vector<HostFreeEntry>> pageable_free_bins;
   std::unordered_map<const void *, HostSlabRec> live_slabs;
   std::size_t cached_bytes = 0;
 
-  ~HostPoolState() { release_all_locked(/*unregister_cuda=*/false); }
+  HostPoolState() noexcept { g_host_pool_alive.store(true, std::memory_order_release); }
+
+  ~HostPoolState() {
+    g_host_pool_alive.store(false, std::memory_order_release);
+    release_all_locked(/*unregister_cuda=*/false);
+  }
 
   // Releases all cached pinned and pageable host slabs back to the OS heap.
   // Caller must hold HostPoolState::mtx; pass unregister_cuda=false only during
@@ -1130,17 +1148,17 @@ struct HostPoolState {
   void release_all_locked(bool unregister_cuda) noexcept {
     for (auto &kv : pinned_free_bins) {
       const std::size_t b = kv.first;
-      for (void *p : kv.second) {
+      for (const HostFreeEntry &e : kv.second) {
         if (unregister_cuda) {
-          unregister_pinned_ptr(p, b);
+          unregister_pinned_ptr(e.ptr, b);
         }
-        std::free(p);
+        std::free(e.ptr);
       }
     }
     pinned_free_bins.clear();
     for (auto &kv : pageable_free_bins) {
-      for (void *p : kv.second) {
-        std::free(p);
+      for (const HostFreeEntry &e : kv.second) {
+        std::free(e.ptr);
       }
     }
     pageable_free_bins.clear();
@@ -1158,6 +1176,7 @@ struct DevFreeEntry {
   void *ptr = nullptr;
   bool from_arena = false;
   bool is_managed = false;
+  std::uint64_t busy_epoch = 0;
 };
 
 struct DevArenaChunk {
@@ -1203,7 +1222,10 @@ struct DevicePoolState {
 
   LiveSlabShard live_shards[kLiveShards];
 
+  DevicePoolState() noexcept { g_device_pool_alive.store(true, std::memory_order_release); }
+
   ~DevicePoolState() {
+    g_device_pool_alive.store(false, std::memory_order_release);
     release_native_locked(/*release_arenas=*/true);
     release_managed_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false);
   }
@@ -1424,13 +1446,19 @@ struct StagingSlot {
   int dev = -1;
   bool pinned = false;
   bool in_use = false;
+  std::uint64_t busy_epoch = 0;
 };
 
 struct StagingPoolState {
   std::mutex mtx;
   std::vector<StagingSlot> slots;
 
-  ~StagingPoolState() { release_all(/*unregister_cuda=*/false); }
+  StagingPoolState() noexcept { g_staging_pool_alive.store(true, std::memory_order_release); }
+
+  ~StagingPoolState() {
+    g_staging_pool_alive.store(false, std::memory_order_release);
+    release_all(/*unregister_cuda=*/false);
+  }
 
   // Frees all cached staging device/host pairs under StagingPoolState::mtx;
   // pass unregister_cuda=false only during static destructor teardown.
@@ -1473,13 +1501,9 @@ StagingPoolState &staging_pool() noexcept {
 thread_local std::vector<std::pair<void *, std::size_t>> *tls_batch_zero = nullptr;
 thread_local std::vector<ScopedBatchH2D::Item> *tls_batch_h2d = nullptr;
 
-struct ZeroSlabDesc {
-  void *ptr;
-  std::size_t bytes;
-  std::size_t word_offset;
-  std::size_t n_words;
-};
+using enzo::pdf::ZeroSlabDesc;
 #endif
+static std::atomic<BatchZeroLauncherFn> g_batch_zero_launcher{nullptr};
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
@@ -1600,9 +1624,23 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
   }
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
+#if defined(ENZO_GPU_GRAPHS)
+  // For small/medium pageable host sources (<= 64 KiB), CUDA cuMemcpyHtoDAsync copies
+  // synchronously out of h_src into driver staging before returning while staying 100%
+  // async and stream-ordered on the graph backend stream (zero cross-stream sync!).
+  if (bytes <= 65536u && enzo::graph::async_pipeline_enabled() && !is_host_slab_pinned(h_src)) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() && be->memcpy_h2d_async(d_dst, h_src, bytes)) {
+      done_via_bounce = true;
+    }
+  }
+  if (!done_via_bounce) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
+#endif
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
   // Route >= 64 KiB unpinned host payloads through the pinned DMA bounce ring.
-  if (bytes >= 65536u && try_pin && !is_host_slab_pinned(h_src)) {
+  if (!done_via_bounce && bytes >= 65536u && try_pin && !is_host_slab_pinned(h_src)) {
     const CudaPinRuntime::BounceH2DReq req{d_dst, h_src, bytes, false};
     done_via_bounce = cuda_pin_runtime().async_h2d_batch(&req, 1);
   }
@@ -1653,6 +1691,9 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
     std::memmove(h_dst, d_src, bytes);
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
@@ -1765,6 +1806,9 @@ std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
 std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,
                                            long long env_low_water_mb) noexcept {
   const std::size_t low = compute_evict_low_water_bytes(total_bytes, env_low_water_mb);
+  if (env_low_water_mb >= 0) {
+    return std::min(total_bytes, low * 2u);
+  }
   const std::size_t forty_pct = (total_bytes * 2u) / 5u;
   return std::max(low + (low / 2u), std::min(total_bytes, forty_pct));
 }
@@ -2361,7 +2405,7 @@ void *alloc_host_slab(std::size_t bytes) {
     std::lock_guard<std::mutex> lock(pool.mtx);
     auto it = pool.pageable_free_bins.find(bin);
     if (it != pool.pageable_free_bins.end() && !it->second.empty()) {
-      void *ptr = it->second.back();
+      void *ptr = it->second.back().ptr;
       it->second.pop_back();
       pool.cached_bytes -= bin;
       AtomicPoolStats &st = atomic_stats();
@@ -2389,14 +2433,27 @@ void *alloc_host_slab(std::size_t bytes) {
   return ptr;
 #else
   const std::size_t max_reuse = bin + (bin >> 2);  // <= 1.25x best-fit reuse
-  {
+  auto try_alloc_host_from_pool = [&]() -> void * {
+    const std::uint64_t cur_ep =
+#if defined(ENZO_GPU_GRAPHS)
+        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+        0u;
+#endif
     std::lock_guard<std::mutex> lock(pool.mtx);
     // Prefer already-pinned slabs within 1.25x of bin size to preserve DMA speed.
-    auto try_pop = [&](std::map<std::size_t, std::vector<void *>> &bins, bool is_pinned) -> void * {
+    auto try_pop = [&](std::map<std::size_t, std::vector<HostFreeEntry>> &bins,
+                       bool is_pinned) -> void * {
       for (auto it = bins.lower_bound(bin); it != bins.end() && it->first <= max_reuse; ++it) {
-        if (!it->second.empty()) {
-          void *ptr = it->second.back();
-          it->second.pop_back();
+        auto &vec = it->second;
+        for (std::size_t idx = vec.size(); idx > 0; --idx) {
+          const HostFreeEntry &fe = vec[idx - 1];
+          if (cur_ep != 0u && fe.busy_epoch == cur_ep) {
+            continue;
+          }
+          void *ptr = fe.ptr;
+          vec[idx - 1] = vec.back();
+          vec.pop_back();
           const std::size_t actual_bin = it->first;
           pool.cached_bytes -= actual_bin;
           pool.live_slabs[ptr] = HostSlabRec{actual_bin, is_pinned, is_pinned};
@@ -2418,7 +2475,19 @@ void *alloc_host_slab(std::size_t bytes) {
     if (void *p = try_pop(pool.pageable_free_bins, false)) {
       return p;
     }
+    return nullptr;
+  };
+  if (void *p = try_alloc_host_from_pool()) {
+    return p;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::has_dirty_stream()) {
+    enzo::graph::sync_active_backend_if_dirty();
+    if (void *p = try_alloc_host_from_pool()) {
+      return p;
+    }
+  }
+#endif
 
   // Cache miss: allocate fresh page-aligned backing (retrying once after trim).
   void *ptr = nullptr;
@@ -2454,6 +2523,9 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     std::free(ptr);
     return;
   }
+  if (!g_host_pool_alive.load(std::memory_order_acquire)) {
+    return;
+  }
   HostPoolState &pool = host_pool();
   std::size_t actual_bin = round_up_pool_bin(bytes);
 #if !(defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD))
@@ -2463,7 +2535,7 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
   if (actual_bin <= host_cap / 2) {
     std::lock_guard<std::mutex> lock(pool.mtx);
     if (pool.cached_bytes + actual_bin <= host_cap) {
-      pool.pageable_free_bins[actual_bin].push_back(ptr);
+      pool.pageable_free_bins[actual_bin].push_back(HostFreeEntry{ptr, 0u});
       pool.cached_bytes += actual_bin;
       return;
     }
@@ -2491,14 +2563,23 @@ void free_host_slab(void *ptr, std::size_t bytes) noexcept {
     // Retain slabs <= half the cache cap; oversized or over-cap slabs are freed.
     const std::size_t host_cap = host_pool_max_cached_bytes();
     if (actual_bin <= host_cap / 2 && pool.cached_bytes + actual_bin <= host_cap) {
+      const std::uint64_t bep =
+#if defined(ENZO_GPU_GRAPHS)
+          enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+          0u;
+#endif
       auto &bins = is_pinned ? pool.pinned_free_bins : pool.pageable_free_bins;
-      bins[actual_bin].push_back(ptr);
+      bins[actual_bin].push_back(HostFreeEntry{ptr, bep});
       pool.cached_bytes += actual_bin;
       return;
     }
     should_free = true;
   }
   if (should_free) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     if (is_pinned) {
       unregister_pinned_ptr(ptr, actual_bin);
     }
@@ -2550,20 +2631,34 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 
   // Step 1: shared bin/arena pop helper; releases bin mutex BEFORE
   // insert_live to preserve strict non-nested lock ordering.
-  auto try_pop_pool = [&](std::mutex &mtx,
-                          std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
-                          std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes,
-                          std::size_t arena_max_slab, bool is_managed_flag) noexcept -> void * {
+  auto try_pop_pool =
+      [&](std::mutex &mtx, std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> &bins,
+          std::vector<DevArenaChunk> &arenas, std::size_t &cached_bytes, std::size_t arena_max_slab,
+          bool is_managed_flag, bool *saw_busy_out) noexcept -> void * {
     void *found_ptr = nullptr;
     DevSlabRec found_rec{};
+    const std::uint64_t cur_ep =
+#if defined(ENZO_GPU_GRAPHS)
+        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+        0u;
+#endif
     {
       std::lock_guard<std::mutex> lock(mtx);
       // Scan free bins within [bin, 1.5*bin] on this device for best-fit reuse.
       for (auto it = bins.lower_bound({dev, bin});
            it != bins.end() && it->first.first == dev && it->first.second <= max_reuse; ++it) {
-        if (!it->second.empty()) {
-          const DevFreeEntry entry = it->second.back();
-          it->second.pop_back();
+        auto &vec = it->second;
+        for (std::size_t idx = vec.size(); idx > 0; --idx) {
+          if (cur_ep != 0u && vec[idx - 1].busy_epoch == cur_ep) {
+            if (saw_busy_out != nullptr) {
+              *saw_busy_out = true;
+            }
+            continue;
+          }
+          const DevFreeEntry entry = vec[idx - 1];
+          vec[idx - 1] = vec.back();
+          vec.pop_back();
           const std::size_t actual_bin = it->first.second;
           cached_bytes -= actual_bin;
           if (entry.from_arena) {
@@ -2578,6 +2673,9 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
           }
           found_ptr = entry.ptr;
           found_rec = DevSlabRec{actual_bin, entry.from_arena, is_managed_flag};
+          break;
+        }
+        if (found_ptr != nullptr) {
           break;
         }
       }
@@ -2609,25 +2707,43 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     return found_ptr;
   };
 
-  auto try_pop_managed = [&]() noexcept -> void * {
+  auto try_pop_managed = [&](bool *saw_busy = nullptr) noexcept -> void * {
     return try_pop_pool(pool.managed_mtx, pool.managed_free_bins, pool.managed_arena_chunks,
-                        pool.managed_cached_bytes, kManagedArenaMaxSlabBytes, true);
+                        pool.managed_cached_bytes, kManagedArenaMaxSlabBytes, true, saw_busy);
   };
-  auto try_pop_native = [&]() noexcept -> void * {
+  auto try_pop_native = [&](bool *saw_busy = nullptr) noexcept -> void * {
     return try_pop_pool(pool.native_mtx, pool.free_bins, pool.arena_chunks,
-                        pool.native_cached_bytes, kDevArenaMaxSlabBytes, false);
+                        pool.native_cached_bytes, kDevArenaMaxSlabBytes, false, saw_busy);
   };
 
   // Always prefer native VRAM bins when cached; only fall back to managed slabs
   // if explicitly requested or if native VRAM headroom check below fails.
   if (!want_managed) {
-    if (void *np = try_pop_native()) {
+    bool saw_busy = false;
+    if (void *np = try_pop_native(&saw_busy)) {
       return np;
     }
+#if defined(ENZO_GPU_GRAPHS)
+    if (saw_busy && enzo::graph::has_dirty_stream()) {
+      enzo::graph::sync_active_backend_if_dirty();
+      if (void *np = try_pop_native()) {
+        return np;
+      }
+    }
+#endif
   } else {
-    if (void *mp = try_pop_managed()) {
+    bool saw_busy = false;
+    if (void *mp = try_pop_managed(&saw_busy)) {
       return mp;
     }
+#if defined(ENZO_GPU_GRAPHS)
+    if (saw_busy && enzo::graph::has_dirty_stream()) {
+      enzo::graph::sync_active_backend_if_dirty();
+      if (void *mp = try_pop_managed()) {
+        return mp;
+      }
+    }
+#endif
   }
 
   // Step 2: check VRAM headroom (cached) and grow native arena if allowed.
@@ -2697,7 +2813,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   bool spill_to_managed = want_managed;
 #if defined(__unix__)
   if (!spill_to_managed && !has_vram_headroom(bin)) {
-    evict_registered_vram_caches();
+#if defined(ENZO_GPU_GRAPHS)
+    // Ensure no in-flight async graph/direct kernels still reference free-bin slabs before
+    // releasing standalone VRAM allocations back to the CUDA driver.
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
+    // Release idle pool free bins first so warm VRAM/graph caches are not evicted
+    // unnecessarily when DevPool itself is holding gigabytes of reusable free slabs.
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);
@@ -2705,6 +2827,20 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     {
       std::lock_guard<std::mutex> lock(pool.managed_mtx);
       pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
+    }
+    if (!has_vram_headroom(bin)) {
+      evict_registered_vram_caches();
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+      {
+        std::lock_guard<std::mutex> lock(pool.native_mtx);
+        pool.release_native_locked(/*release_arenas=*/false);
+      }
+      {
+        std::lock_guard<std::mutex> lock(pool.managed_mtx);
+        pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
+      }
     }
     if (!has_vram_headroom(bin)) {
       spill_to_managed = true;
@@ -2766,7 +2902,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     d_ptr = omp_target_alloc(bin, dev);
   }
   if (d_ptr == nullptr) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     evict_registered_vram_caches();
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);
@@ -2838,6 +2980,9 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     omp_target_free(d_ptr, dev);
     return;
   }
+  if (!g_device_pool_alive.load(std::memory_order_acquire)) {
+    return;
+  }
   const std::size_t max_cached = device_pool_max_cached_bytes();
   DevicePoolState &pool = device_pool_state();
   std::size_t actual_bin = round_up_pool_bin(bytes);
@@ -2869,7 +3014,14 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     }
     if (from_arena || (max_cached > 0 && actual_bin <= max_cached / 2 &&
                        pool.managed_cached_bytes + actual_bin <= max_cached)) {
-      pool.managed_free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, true});
+      const std::uint64_t bep =
+#if defined(ENZO_GPU_GRAPHS)
+          enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+          0u;
+#endif
+      pool.managed_free_bins[{dev, actual_bin}].push_back(
+          DevFreeEntry{d_ptr, from_arena, true, bep});
       pool.managed_cached_bytes += actual_bin;
       return;
     }
@@ -2891,7 +3043,13 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
     }
     if (from_arena || (max_cached > 0 && actual_bin <= max_cached / 2 &&
                        pool.native_cached_bytes + actual_bin <= max_cached)) {
-      pool.free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, false});
+      const std::uint64_t bep =
+#if defined(ENZO_GPU_GRAPHS)
+          enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+          0u;
+#endif
+      pool.free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, false, bep});
       pool.native_cached_bytes += actual_bin;
       return;
     }
@@ -2899,6 +3057,9 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
   }
   // Free oversized standalone allocations after releasing pool mutexes.
   if (should_free) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     if (is_managed) {
 #if defined(__unix__)
       cuda_pin_runtime().free_managed(d_ptr);
@@ -2977,6 +3138,15 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
         ScopedBatchH2D::Item{d_ptr, nullptr, bytes, 0, enzo::target::FieldGroupIndex::kCount});
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() && be->memset_d8_async(d_ptr, 0u, bytes)) {
+      return;
+    }
+  }
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
   if (cuda_pin_runtime().memset_zero_device(d_ptr, bytes)) {
     return;
@@ -3012,6 +3182,10 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
 #else
   std::memset(d_ptr, 0, bytes);
 #endif
+}
+
+void register_batch_zero_launcher(BatchZeroLauncherFn fn) noexcept {
+  g_batch_zero_launcher.store(fn, std::memory_order_release);
 }
 
 // Zero-fills `count` device buffers in one OpenMP target launch (or sequential
@@ -3079,44 +3253,24 @@ void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std:
   ScopedStagingBuffer stage(pack_bytes);
   std::memcpy(stage.host(), h_descs.data(), descs_bytes);
   std::memcpy(stage.host() + offs_off, h_offs.data(), offs_bytes);
-  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_descs = reinterpret_cast<const ZeroSlabDesc *>(stage.device());
   const auto *d_offs = reinterpret_cast<const std::size_t *>(stage.device() + offs_off);
+  if (auto fn = g_batch_zero_launcher.load(std::memory_order_acquire);
+      fn != nullptr &&
+      fn(stage.device(), stage.host(), pack_bytes, d_descs, d_offs, n_slabs, total_items)) {
+    return;
+  }
+  stage.upload(pack_bytes, 0, enzo::target::FieldGroupIndex::kCount);
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const int dev = enzo::target::target_device();
   // Binary-search d_offs per global work item to locate its target slab.
 #pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_descs, d_offs) \
     device(dev) firstprivate(n_slabs, total_items)
   for (std::size_t w = 0; w < total_items; ++w) {
-    std::size_t lo = 0;
-    std::size_t hi = n_slabs;
-    while (lo + 1 < hi) {
-      const std::size_t mid = lo + ((hi - lo) >> 1);
-      if (d_offs[mid] <= w) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    // Aligned slabs zero 64-bit words plus tail bytes; unaligned zero bytes.
-    const ZeroSlabDesc &sd = d_descs[lo];
-    const std::size_t local = w - sd.word_offset;
-    auto *raw = static_cast<unsigned char *>(sd.ptr);
-    if (sd.n_words > 0) {
-      if (local < sd.n_words) {
-        reinterpret_cast<std::uint64_t *>(raw)[local] = 0ULL;
-      } else {
-        for (std::size_t b = sd.n_words * sizeof(std::uint64_t); b < sd.bytes; ++b) {
-          raw[b] = 0U;
-        }
-      }
-    } else if ((reinterpret_cast<std::uintptr_t>(raw) & 7u) == 0) {
-      for (std::size_t b = 0; b < sd.bytes; ++b) {
-        raw[b] = 0U;
-      }
-    } else {
-      raw[local] = 0U;
-    }
+    enzo::pdf::zero_slabs_batch_item(d_descs, d_offs, n_slabs, w);
   }
 #else
   for (std::size_t i = 0; i < count; ++i) {
@@ -3244,6 +3398,9 @@ void ScopedBatchH2D::flush() {
     }
   }
   const auto t0 = std::chrono::steady_clock::now();
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   const bool ok = cuda_pin_runtime().async_h2d_batch(reqs.data(), n);
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
@@ -3337,13 +3494,27 @@ void memcpy_d2d([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *d_src
   }
   const int dev = enzo::target::target_device();
   const auto t0 = std::chrono::steady_clock::now();
-  const int rc = omp_target_memcpy(d_dst, const_cast<void *>(d_src), bytes, 0, 0, dev, dev);
+  bool done_async = false;
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() && be->memcpy_d2d_async(d_dst, d_src, bytes)) {
+      done_async = true;
+    }
+  }
+  if (!done_async) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
+#endif
+  if (!done_async) {
+    const int rc = omp_target_memcpy(d_dst, const_cast<void *>(d_src), bytes, 0, 0, dev, dev);
+    if (rc != 0) {
+      ENZO_VFAIL("EnzoDevicePool::memcpy_d2d failed (rc={}, bytes={}).\n", rc, bytes);
+    }
+  }
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();
-  if (rc != 0) {
-    ENZO_VFAIL("EnzoDevicePool::memcpy_d2d failed (rc={}, bytes={}).\n", rc, bytes);
-  }
   AtomicPoolStats &st = atomic_stats();
   st.d2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
   st.d2d_calls.fetch_add(1, std::memory_order_relaxed);
@@ -3375,36 +3546,59 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
   if (bytes == 0) {
     return;
   }
-  // Step 1: pick best-fit idle slot (same device, cap >= bytes) or largest.
+  // Step 1: pick best-fit idle slot (same device, cap >= bytes) or largest,
+  // skipping any slot still referenced by an in-flight async graph stream op.
   StagingPoolState &sp = staging_pool();
   const int cur_dev = enzo::target::gpu_active() ? enzo::target::target_device() : -1;
   StagingSlot local{};
   int chosen = -1;
-  {
-    std::lock_guard<std::mutex> lock(sp.mtx);
-    int best_fit = -1;
-    int largest_free = -1;
-    for (int i = 0; i < static_cast<int>(sp.slots.size()); ++i) {
-      const StagingSlot &s = sp.slots[static_cast<std::size_t>(i)];
-      if (s.in_use) {
-        continue;
-      }
-      if (s.cap >= bytes && s.dev == cur_dev) {
-        if (best_fit < 0 || s.cap < sp.slots[static_cast<std::size_t>(best_fit)].cap) {
-          best_fit = i;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const std::uint64_t cur_ep =
+#if defined(ENZO_GPU_GRAPHS)
+        enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+        0u;
+#endif
+    bool need_sync_retry = false;
+    {
+      std::lock_guard<std::mutex> lock(sp.mtx);
+      int best_fit = -1;
+      int largest_free = -1;
+      for (int i = 0; i < static_cast<int>(sp.slots.size()); ++i) {
+        const StagingSlot &s = sp.slots[static_cast<std::size_t>(i)];
+        if (s.in_use || (cur_ep != 0u && s.busy_epoch == cur_ep)) {
+          continue;
+        }
+        if (s.cap >= bytes && s.dev == cur_dev) {
+          if (best_fit < 0 || s.cap < sp.slots[static_cast<std::size_t>(best_fit)].cap) {
+            best_fit = i;
+          }
+        }
+        if (largest_free < 0 || s.cap > sp.slots[static_cast<std::size_t>(largest_free)].cap) {
+          largest_free = i;
         }
       }
-      if (largest_free < 0 || s.cap > sp.slots[static_cast<std::size_t>(largest_free)].cap) {
-        largest_free = i;
+      chosen = (best_fit >= 0) ? best_fit : largest_free;
+      if (chosen < 0) {
+        if (attempt == 0 && cur_ep != 0u && sp.slots.size() >= 32u) {
+          need_sync_retry = true;
+        } else {
+          chosen = static_cast<int>(sp.slots.size());
+          sp.slots.push_back(StagingSlot{});
+        }
+      }
+      if (!need_sync_retry) {
+        sp.slots[static_cast<std::size_t>(chosen)].in_use = true;
+        sp.slots[static_cast<std::size_t>(chosen)].busy_epoch = 0u;
+        local = sp.slots[static_cast<std::size_t>(chosen)];
       }
     }
-    chosen = (best_fit >= 0) ? best_fit : largest_free;
-    if (chosen < 0) {
-      chosen = static_cast<int>(sp.slots.size());
-      sp.slots.push_back(StagingSlot{});
+    if (!need_sync_retry) {
+      break;
     }
-    sp.slots[static_cast<std::size_t>(chosen)].in_use = true;
-    local = sp.slots[static_cast<std::size_t>(chosen)];
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
   }
 
   if (local.cap < bytes || local.dev != cur_dev || local.h_ptr == nullptr ||
@@ -3513,12 +3707,19 @@ ScopedStagingBuffer::ScopedStagingBuffer(std::size_t bytes) {
 // Releases the acquired staging slot back to the idle pool (in_use=false)
 // while retaining its host/device buffers and pinning state for reuse.
 ScopedStagingBuffer::~ScopedStagingBuffer() noexcept {
-  if (slot_id_ < 0) {
+  if (slot_id_ < 0 || !g_staging_pool_alive.load(std::memory_order_acquire)) {
     return;
   }
+  const std::uint64_t bep =
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::has_dirty_stream() ? enzo::graph::current_sync_epoch() : 0u;
+#else
+      0u;
+#endif
   StagingPoolState &sp = staging_pool();
   std::lock_guard<std::mutex> lock(sp.mtx);
   if (static_cast<std::size_t>(slot_id_) < sp.slots.size()) {
+    sp.slots[static_cast<std::size_t>(slot_id_)].busy_epoch = bep;
     sp.slots[static_cast<std::size_t>(slot_id_)].in_use = false;
   }
 }
@@ -3528,7 +3729,35 @@ void ScopedStagingBuffer::upload(std::size_t bytes, int level,
   if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() && be->memcpy_h2d_async(device_, host_, bytes)) {
+      return;
+    }
+  }
+#endif
   memcpy_h2d_impl(device_, host_, bytes, level, group, /*try_pin=*/false);
+}
+
+void ScopedStagingBuffer::upload_to(void *d_dst, std::size_t bytes, int level,
+                                    enzo::target::FieldGroupIndex group) const {
+  if (bytes == 0 || d_dst == nullptr || host_ == nullptr || d_dst == host_) {
+    return;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    std::memcpy(d_dst, host_, bytes);
+    return;
+  }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() && be->memcpy_h2d_async(d_dst, host_, bytes)) {
+      return;
+    }
+  }
+#endif
+  memcpy_h2d_impl(d_dst, host_, bytes, level, group, /*try_pin=*/false);
 }
 
 void ScopedStagingBuffer::download(std::size_t bytes, int level,
@@ -3544,6 +3773,15 @@ void ScopedStagingBuffer::upload_slice(std::size_t offset, std::size_t bytes, in
   if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::async_pipeline_enabled()) {
+    auto *be = enzo::graph::active_backend();
+    if (be != nullptr && be->is_available() &&
+        be->memcpy_h2d_async(device_ + offset, host_ + offset, bytes)) {
+      return;
+    }
+  }
+#endif
   memcpy_h2d_impl(device_ + offset, host_ + offset, bytes, level, group, /*try_pin=*/false);
 }
 
@@ -3559,6 +3797,9 @@ void ScopedStagingBuffer::download_slice(std::size_t offset, std::size_t bytes, 
 // managed device pools, evicting registered static VRAM caches and
 // invalidating vram_cache / clearing pressure latch.
 void trim_device_free_caches() noexcept {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   evict_registered_vram_caches();
   DevicePoolState &dp = device_pool_state();
   {
@@ -3759,6 +4000,9 @@ void evict_registered_vram_caches() noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   std::vector<void (*)() noexcept> cbs;
   {
     std::lock_guard<std::mutex> lock(reg.mtx);
@@ -3792,6 +4036,9 @@ void evict_registered_vram_caches_from_level(int min_level) noexcept {
   if (!reg.in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
     return;
   }
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   std::vector<void (*)(int) noexcept> cbs;
   {
     std::lock_guard<std::mutex> lock(reg.mtx);
@@ -3816,8 +4063,14 @@ std::size_t vram_cache_budget_bytes(double fraction, std::size_t max_cap_bytes,
   if (!query_vram_info_cached(0u, &free_b, &total_b) || total_b == 0u) {
     return max_cap_bytes;
   }
+  std::size_t eff_free = free_b;
+  if (g_device_pool_alive.load(std::memory_order_acquire)) {
+    DevicePoolState &dp = device_pool_state();
+    std::lock_guard<std::mutex> lock(dp.native_mtx);
+    eff_free = std::min(total_b, free_b + dp.native_cached_bytes);
+  }
   const std::size_t floor_margin = std::min(min_free_margin_bytes, total_b / 4u);
-  if (free_b < floor_margin || free_b < total_b / 10u) {
+  if (eff_free < floor_margin || eff_free < total_b / 10u) {
     return 0u;
   }
   const double raw = static_cast<double>(total_b) * fraction;
@@ -3928,6 +4181,9 @@ void MappedDeviceErrorFlag::ensure(int cur_dev) {
 }
 
 void MappedDeviceErrorFlag::release() noexcept {
+  if (pin_count > 0) {
+    return;
+  }
   if (d_ptr == nullptr && h_ptr == nullptr) {
     dev = -1;
     zero_copy = false;

@@ -221,6 +221,14 @@ void free_device_slab(void *d_ptr, std::size_t bytes) noexcept;
 void prefetch_managed_to_device(void *ptr, std::size_t bytes) noexcept;
 bool warmup_device() noexcept;
 void zero_device_slab(void *d_ptr, std::size_t bytes);
+// Registers an optional direct-driver launcher for `zero_device_slabs_batch`
+// (used by GPU graph runtimes without creating a hard link dependency from
+// `EnzoDevicePool.C` onto offline device blobs in standalone unit tests).
+using BatchZeroLauncherFn = bool (*)(void *d_stage, const void *h_stage, std::size_t pack_bytes,
+                                     const void *d_descs, const std::size_t *d_offs,
+                                     std::size_t n_slabs, std::size_t total_items);
+void register_batch_zero_launcher(BatchZeroLauncherFn fn) noexcept;
+
 void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count);
 
 // Thread-local RAII scope that collects zero_device_slab() calls on discrete GPU
@@ -298,6 +306,8 @@ class ScopedStagingBuffer {
 
   void upload(std::size_t bytes, int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
+  void upload_to(void *d_dst, std::size_t bytes, int level = 0,
+                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void download(std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void upload_slice(
@@ -326,6 +336,34 @@ void register_vram_cache_evictor(void (*cb)() noexcept);
 void evict_registered_vram_caches() noexcept;
 void register_vram_cache_level_evictor(void (*cb)(int min_level) noexcept);
 void evict_registered_vram_caches_from_level(int min_level) noexcept;
+
+// RAII pin protecting an active static VRAM cache slot from re-entrant eviction
+// during nested RequireOnDevice() / alloc_device_slab() calls on the call stack.
+class ScopedCacheSlotPin {
+ public:
+  ScopedCacheSlotPin() noexcept = default;
+  explicit ScopedCacheSlotPin(bool &in_use_flag) noexcept : flag_(&in_use_flag) { *flag_ = true; }
+  ~ScopedCacheSlotPin() noexcept { release(); }
+
+  void pin(bool &in_use_flag) noexcept {
+    release();
+    flag_ = &in_use_flag;
+    *flag_ = true;
+  }
+
+  void release() noexcept {
+    if (flag_ != nullptr) {
+      *flag_ = false;
+      flag_ = nullptr;
+    }
+  }
+
+  ScopedCacheSlotPin(const ScopedCacheSlotPin &) = delete;
+  ScopedCacheSlotPin &operator=(const ScopedCacheSlotPin &) = delete;
+
+ private:
+  bool *flag_ = nullptr;
+};
 
 // Computes a VRAM-proportional byte ceiling for a subsystem's static cache:
 // returns 0 when free VRAM is below min_free_margin_bytes or < 10% of total
@@ -356,8 +394,38 @@ struct MappedDeviceErrorFlag {
   std::int32_t *h_ptr = nullptr;
   std::int32_t *d_ptr = nullptr;
   int dev = -1;
+  int pin_count = 0;
   bool zero_copy = false;
   bool cuda_host_alloc = false;
+
+  // RAII pin preventing re-entrant VRAM cache evictors from releasing an active error flag.
+  class ScopedPin {
+   public:
+    ScopedPin() noexcept = default;
+    explicit ScopedPin(MappedDeviceErrorFlag &flag) noexcept : flag_(&flag) { ++flag_->pin_count; }
+    ~ScopedPin() noexcept { release(); }
+
+    void pin(MappedDeviceErrorFlag &flag) noexcept {
+      release();
+      flag_ = &flag;
+      ++flag_->pin_count;
+    }
+
+    void release() noexcept {
+      if (flag_ != nullptr) {
+        if (flag_->pin_count > 0) {
+          --flag_->pin_count;
+        }
+        flag_ = nullptr;
+      }
+    }
+
+    ScopedPin(const ScopedPin &) = delete;
+    ScopedPin &operator=(const ScopedPin &) = delete;
+
+   private:
+    MappedDeviceErrorFlag *flag_ = nullptr;
+  };
 
   void ensure(int cur_dev);
   void release() noexcept;

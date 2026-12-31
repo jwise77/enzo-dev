@@ -29,6 +29,9 @@
 #include "EnzoSubgridKernels.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "macros_and_parameters.h"
 #include "particles/RankParticleStore.h"
 #include "phys_constants.h"
@@ -46,57 +49,9 @@ inline enzo::Real sf_load_field(const enzo::Real *bslab, std::int64_t fs, std::i
   return (fidx >= 0) ? bslab[static_cast<std::int64_t>(fidx) * fs + cell] : enzo::Real(0);
 }
 
-// Tests if cell (i, j, k) lies inside any inclusive SubgridBox in subs[sub_start, sub_end).
-// Host/GPU helper with no allocation; callers pass device pointers inside target regions.
-inline bool sf_cell_in_subgrids(std::int32_t i, std::int32_t j, std::int32_t k,
-                                const SubgridBox *subs, std::int32_t sub_start,
-                                std::int32_t sub_end) noexcept {
-  for (std::int32_t s = sub_start; s < sub_end; ++s) {
-    const SubgridBox b = subs[s];
-    if (i >= b.is0 && i <= b.ie0 && j >= b.is1 && j <= b.ie1 && k >= b.is2 && k <= b.ie2) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// Computes unnormalized velocity differences (dvx, dvy, dvz) and sum div in code velocity units
-// around flattened cell idx on a grid with stride dims (dim0, dim1) and field stride fs.
-// Uses forward differences for face-centered ZEUS velocities and centered 2-cell diffs for
-// collocated solvers; missing f_vy/f_vz (< 0) fall back to f_vx_p. Callable on host or GPU.
-inline void sf_velocity_diffs(const enzo::Real *bslab, std::int64_t fs, std::int32_t idx,
-                              std::int32_t dim0, std::int32_t dim1, std::int16_t f_vx,
-                              std::int16_t f_vy, std::int16_t f_vz, bool is_zeus, enzo::Real &dvx,
-                              enzo::Real &dvy, enzo::Real &dvz, enzo::Real &div) noexcept {
-  const std::int32_t off_y = dim0;
-  const std::int32_t off_z = dim0 * dim1;
-  const enzo::Real *f_vx_p = bslab + static_cast<std::int64_t>(f_vx) * fs;
-  const enzo::Real *f_vy_p = (f_vy >= 0) ? (bslab + static_cast<std::int64_t>(f_vy) * fs) : f_vx_p;
-  const enzo::Real *f_vz_p = (f_vz >= 0) ? (bslab + static_cast<std::int64_t>(f_vz) * fs) : f_vx_p;
-  if (is_zeus) {
-    dvx = f_vx_p[idx + 1] - f_vx_p[idx];
-    dvy = f_vy_p[idx + off_y] - f_vy_p[idx];
-    dvz = f_vz_p[idx + off_z] - f_vz_p[idx];
-  } else {
-    dvx = f_vx_p[idx + 1] - f_vx_p[idx - 1];
-    dvy = f_vy_p[idx + off_y] - f_vy_p[idx - off_y];
-    dvz = f_vz_p[idx + off_z] - f_vz_p[idx - off_z];
-  }
-  div = dvx + dvy + dvz;
-}
-
-// Returns true when flattened cell idx has strictly negative velocity divergence (converging
-// flow), or trivially true if any velocity component index is absent (< 0). Device-callable.
-inline bool sf_cell_converging(const enzo::Real *bslab, std::int64_t fs, std::int32_t idx,
-                               std::int32_t dim0, std::int32_t dim1, std::int16_t f_vx,
-                               std::int16_t f_vy, std::int16_t f_vz, bool is_zeus) noexcept {
-  if (f_vx < 0 || f_vy < 0 || f_vz < 0) {
-    return true;
-  }
-  enzo::Real dvx = enzo::Real(0), dvy = enzo::Real(0), dvz = enzo::Real(0), div = enzo::Real(0);
-  sf_velocity_diffs(bslab, fs, idx, dim0, dim1, f_vx, f_vy, f_vz, is_zeus, dvx, dvy, dvz, div);
-  return div < enzo::Real(0);
-}
+using enzo::part_dev::sf_cell_converging;
+using enzo::part_dev::sf_cell_in_subgrids;
+using enzo::part_dev::sf_velocity_diffs;
 
 // Screens cell (i, j, k) against star-candidate criteria and populates cell_out in code units.
 // Inputs: SoA baryon slab bslab (field stride fs), filter parameters prm, and subgrid mask subs
@@ -1002,6 +957,9 @@ std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fst
   const std::int32_t nxy = nx * ny;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, d_subs, d_count, d_cands)
 #elif defined(_OPENMP)
@@ -1151,6 +1109,9 @@ enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
   // Pass 2: Conserved apply from delta -> baryon slab (preserving DualEnergy & MHD 0.5*B^2)
   if (on_device) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, delta, d_scale_fields)
 #elif defined(_OPENMP)
@@ -1288,42 +1249,36 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
     pack.zero_in(sl_subs);
   }
   pack.zero_in(sl_flags);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const StarCandidateBatchGrid *d_grids = pack.device_ptr(sl_grids);
   const enzo::batch::BatchTile *d_tiles = pack.device_ptr(sl_tiles);
   const SubgridBox *d_subs = pack.device_ptr(sl_subs);
   std::uint8_t *d_flags = pack.device_ptr(sl_flags);
 
+#if defined(ENZO_GPU_GRAPHS)
+  static_assert(sizeof(enzo::part_dev::StarFilterTilePOD) == sizeof(enzo::batch::BatchTile),
+                "StarFilterTilePOD size mismatch with BatchTile");
+  static_assert(offsetof(enzo::part_dev::StarFilterTilePOD, item_idx) ==
+                        offsetof(enzo::batch::BatchTile, item_idx) &&
+                    offsetof(enzo::part_dev::StarFilterTilePOD, elem_start) ==
+                        offsetof(enzo::batch::BatchTile, elem_start),
+                "StarFilterTilePOD layout mismatch with BatchTile");
+  if (enzo::target::gpu_active() &&
+      enzo::sbc::runtime::try_launch_star_filter_batch_direct(
+          pack.device_base(), pack.host_base(), pack.total_bytes(),
+          reinterpret_cast<const enzo::part_dev::StarFilterTilePOD *>(d_tiles), ntiles, d_grids,
+          d_subs, d_flags, pack.host_ptr(sl_flags), ng)) {
+    std::memcpy(has_candidate_out.data(), pack.host_ptr(sl_flags), ng);
+    return;
+  }
+#endif
+
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
   // Set byte flag d_flags[gi] = 1 for any eligible cell (idempotent write, no atomic needed).
   enzo::batch::for_each_tiled_batch<kTile>(
       d_tiles, ntiles, [d_grids, d_subs, d_flags](std::int32_t gi, std::int32_t c) noexcept {
-        const StarCandidateBatchGrid gd = d_grids[gi];
-        const std::int32_t nx = gd.ge0 - gd.gs0 + 1;
-        const std::int32_t ny = gd.ge1 - gd.gs1 + 1;
-        const std::int32_t nz = gd.ge2 - gd.gs2 + 1;
-        const std::int32_t nact = nx * ny * nz;
-        if (c >= nact) {
-          return;
-        }
-        std::int32_t ii, jj, kk;
-        enzo::geo::unflatten_3d_plane(c, nx, nx * ny, ii, jj, kk);
-        const std::int32_t i = ii + gd.gs0;
-        const std::int32_t j = jj + gd.gs1;
-        const std::int32_t k = kk + gd.gs2;
-
-        const std::int64_t fs = static_cast<std::int64_t>(gd.fstride);
-        const std::int32_t idx = (k * gd.dim1 + j) * gd.dim0 + i;
-        const enzo::Real rho = gd.bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
-        if (rho >= gd.rho_thresh &&
-            !sf_cell_in_subgrids(i, j, k, d_subs, gd.sub_start, gd.sub_start + gd.sub_count)) {
-          const bool pass =
-              !gd.check_div || sf_cell_converging(gd.bslab, fs, idx, gd.dim0, gd.dim1, gd.f_vx,
-                                                  gd.f_vy, gd.f_vz, gd.is_zeus != 0);
-          if (pass) {
-            d_flags[gi] = 1;
-          }
-        }
+        enzo::part_dev::sf_eval_batch_filter_cell(d_grids, d_subs, d_flags, gi, c);
       });
 
   pack.download_into(sl_flags, has_candidate_out.data(), ng, 0,
@@ -1426,6 +1381,9 @@ std::int32_t RunNormalStarFormationDevice(
 
   // Separate dm_grav_slab != nullptr branch avoids passing null into OpenMP is_device_ptr.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
   if (dm_grav_slab != nullptr) {
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, dm_grav_slab, d_subs, d_drain, d_append_records, d_append_count)
@@ -1558,6 +1516,9 @@ enzo::Real RunNormalStarFeedbackAppendedDevice(
   // Pass 2: Apply delta slab conservatively to baryon fields, then release device temporaries.
   if (on_device) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) \
     is_device_ptr(bslab, delta, d_scale_fields)
 #elif defined(_OPENMP)

@@ -24,6 +24,9 @@
 #include "EnzoBatchExec.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDevicePool.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -232,7 +235,7 @@ inline int shrink_and_check_acceptable(NodeT &u, const int *sig_ptr[3],
   if (static_cast<Real>(size) <= prm.min_edge_cubed) {
     return 1;
   }
-  if (size > prm.max_subgrid_size && prm.num_procs > 1) {
+  if (size > prm.max_subgrid_size && prm.enforce_max_size != 0) {
     return 0;
   }
   return (efficiency > prm.min_efficiency) ? 1 : 0;
@@ -620,6 +623,9 @@ void complete_proto_subtrees_device(const std::uint8_t *d_act, const GpuSubtreeN
   const int n_thr = n_blocks * 128;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active()) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute parallel for num_teams(n_blocks) thread_limit(128) device(dev) \
     is_device_ptr(d_act, d_roots, d_q_all, d_sig_all, d_d2_all, d_out_cnt)                         \
@@ -647,6 +653,9 @@ void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuPro
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active()) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
     const int dev = enzo::target::target_device();
 #pragma omp target teams distribute num_teams(total_teams) thread_limit(256) device(dev) \
     is_device_ptr(d_act, d_boxes, d_team_offs, d_sigs) firstprivate(num_boxes, total_teams)
@@ -962,6 +971,7 @@ void run_wave_bfs_and_create_subgrids(const std::uint8_t *d_act,
   prm.half_max_dir = static_cast<int>(0.5 * MAX_ANY_SINGLE_DIRECTION);
   prm.max_subgrid_size = MaximumSubgridSize;
   prm.num_procs = NumberOfProcessors;
+  prm.enforce_max_size = (NumberOfProcessors > 1 || enzo::target::gpu_active()) ? 1 : 0;
   prm.min_subgrid_edge = MinimumSubgridEdge;
 
   std::vector<GpuProtoBoxDesc> h_boxes;

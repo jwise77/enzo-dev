@@ -35,6 +35,79 @@ int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real
 int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 
+namespace {
+
+int ComputeLevelLocalMinTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                                 Real *dtLocalMin) {
+  Real dtMin = huge_number;
+  if (enzo::target::gpu_active()) {
+    dtMin = grid::ComputeTimeStepBatched(Grids, NumberOfGrids, level);
+  } else {
+    std::vector<grid *> local_grids;
+    local_grids.reserve(static_cast<std::size_t>(
+        NumberOfProcessors > 1 ? (NumberOfGrids / NumberOfProcessors + 16) : NumberOfGrids));
+    for (int grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      grid *gd = Grids[grid1]->GridData;
+      if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
+        local_grids.push_back(gd);
+      }
+    }
+    const int nloc = static_cast<int>(local_grids.size());
+    // Memoize level-wide unit conversions and cosmology expansion once across local grids.
+    enzo::hydro::LevelTimeStepCache lvl_cache{};
+    if (nloc > 0) {
+      lvl_cache.time = local_grids[0]->ReturnTime();
+      if (GetUnits(&lvl_cache.density_units, &lvl_cache.length_units, &lvl_cache.temperature_units,
+                   &lvl_cache.time_units, &lvl_cache.velocity_units, lvl_cache.time) == SUCCESS) {
+        bool cosmo_ok = true;
+        if (ComovingCoordinates) {
+          if (CosmologyComputeExpansionFactor(lvl_cache.time, &lvl_cache.a, &lvl_cache.dadt) ==
+              FAIL) {
+            cosmo_ok = false;
+          } else if (CosmologyComputeExpansionTimestep(lvl_cache.time, &lvl_cache.dt_expansion) ==
+                     SUCCESS) {
+            lvl_cache.has_dt_expansion = true;
+          }
+        }
+        lvl_cache.valid = cosmo_ok;
+      }
+    }
+    enzo::hydro::ScopedLevelTimeStepCache cache_guard(lvl_cache);
+    enzo_omp::ParallelExceptionGuard exc_guard;
+    Real dtGrid = huge_number;
+#ifdef _OPENMP
+#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : dtMin) private(dtGrid)
+#endif
+    for (int grid1 = 0; grid1 < nloc; grid1++) {
+      exc_guard.run([&]() -> int {
+        dtGrid = local_grids[static_cast<std::size_t>(grid1)]->ComputeTimeStep();
+        if (dtGrid < dtMin)
+          dtMin = dtGrid;
+        return SUCCESS;
+      });
+    }
+    if (exc_guard.check_or_rethrow() == FAIL) {
+      return FAIL;
+    }
+  }
+  *dtLocalMin = dtMin;
+  return SUCCESS;
+}
+
+}  // namespace
+
+// Computes the globally MPI-reduced minimum CFL/physics timestep across all grids on `level`
+// without mutating `dtThisLevelSoFar` or per-grid `dtFixed`. Used for post-EvolvePhotons CFL
+// re-checks when coupled photo-heating or radiation pressure abruptly shrinks the stable dt.
+int ComputeLevelMinTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtMinOut) {
+  Real dtLocalMin = huge_number;
+  if (ComputeLevelLocalMinTimeStep(Grids, NumberOfGrids, level, &dtLocalMin) == FAIL) {
+    return FAIL;
+  }
+  *dtMinOut = CommunicationMinValue(dtLocalMin);
+  return SUCCESS;
+}
+
 // Computes and assigns the shared integration timestep dtThisLevel (in code time
 // units) across all grids at AMR level, enforcing CFL/physics constraints, optional
 // dynamic conduction rebuild cadence (dtRebuildHierarchy), and dtLevelAbove sync
@@ -42,18 +115,32 @@ int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 // active, else OpenMP over Grids[0..NumberOfGrids-1], then global MPI_MIN reduction.
 int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtThisLevelSoFar,
                      Real *dtThisLevel, Real dtLevelAbove) {
-  Real dtGrid, dtActual;
+  Real dtActual;
   int grid1;
 
   LCAPERF_START("SetLevelTimeStep");  // SetTimeStep()
 
   if (level == 0) {
-    /* For root level, use dtLevelAbove. */
-
-    *dtThisLevel = dtLevelAbove;
-    *dtThisLevelSoFar = dtLevelAbove;
-    dtActual = dtLevelAbove;
-
+    if (*dtThisLevelSoFar > Real(0.0) && *dtThisLevelSoFar < dtLevelAbove) {
+      /* Subcycling root level after a post-RT CFL shrink on unigrid runs. */
+      Real dtMin = huge_number;
+      if (ComputeLevelLocalMinTimeStep(Grids, NumberOfGrids, level, &dtMin) == FAIL) {
+        return FAIL;
+      }
+      dtActual = CommunicationMinValue(dtMin) * RootGridCourantSafetyNumber;
+      *dtThisLevel = dtActual;
+      if (*dtThisLevelSoFar + *dtThisLevel * Real(1.05) >= dtLevelAbove) {
+        *dtThisLevel = dtLevelAbove - *dtThisLevelSoFar;
+        *dtThisLevelSoFar = dtLevelAbove;
+      } else {
+        *dtThisLevelSoFar += *dtThisLevel;
+      }
+    } else {
+      /* For root level, use dtLevelAbove. */
+      *dtThisLevel = dtLevelAbove;
+      *dtThisLevelSoFar = dtLevelAbove;
+      dtActual = dtLevelAbove;
+    }
   } else {
     /* Calculate timestep without conduction and get conduction separately later. */
 
@@ -70,55 +157,8 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
     /* Compute the minimum timestep for all grids. */
 
     Real dtMin = huge_number;
-    if (enzo::target::gpu_active()) {
-      dtMin = grid::ComputeTimeStepBatched(Grids, NumberOfGrids, level);
-    } else {
-      std::vector<grid *> local_grids;
-      local_grids.reserve(static_cast<std::size_t>(
-          NumberOfProcessors > 1 ? (NumberOfGrids / NumberOfProcessors + 16) : NumberOfGrids));
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        grid *gd = Grids[grid1]->GridData;
-        if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
-          local_grids.push_back(gd);
-        }
-      }
-      const int nloc = static_cast<int>(local_grids.size());
-      // Memoize level-wide unit conversions and cosmology expansion once across local grids.
-      enzo::hydro::LevelTimeStepCache lvl_cache{};
-      if (nloc > 0) {
-        lvl_cache.time = local_grids[0]->ReturnTime();
-        if (GetUnits(&lvl_cache.density_units, &lvl_cache.length_units,
-                     &lvl_cache.temperature_units, &lvl_cache.time_units, &lvl_cache.velocity_units,
-                     lvl_cache.time) == SUCCESS) {
-          bool cosmo_ok = true;
-          if (ComovingCoordinates) {
-            if (CosmologyComputeExpansionFactor(lvl_cache.time, &lvl_cache.a, &lvl_cache.dadt) ==
-                FAIL) {
-              cosmo_ok = false;
-            } else if (CosmologyComputeExpansionTimestep(lvl_cache.time, &lvl_cache.dt_expansion) ==
-                       SUCCESS) {
-              lvl_cache.has_dt_expansion = true;
-            }
-          }
-          lvl_cache.valid = cosmo_ok;
-        }
-      }
-      enzo::hydro::ScopedLevelTimeStepCache cache_guard(lvl_cache);
-      enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1) schedule(dynamic, 1) reduction(min : dtMin) private(dtGrid)
-#endif
-      for (grid1 = 0; grid1 < nloc; grid1++) {
-        exc_guard.run([&]() -> int {
-          dtGrid = local_grids[static_cast<std::size_t>(grid1)]->ComputeTimeStep();
-          if (dtGrid < dtMin)
-            dtMin = dtGrid;
-          return SUCCESS;
-        });
-      }
-      if (exc_guard.check_or_rethrow() == FAIL) {
-        return FAIL;
-      }
+    if (ComputeLevelLocalMinTimeStep(Grids, NumberOfGrids, level, &dtMin) == FAIL) {
+      return FAIL;
     }
     if (dynamic_hierarchy_rebuild) {
       /* Return conduction parameters to original values. */

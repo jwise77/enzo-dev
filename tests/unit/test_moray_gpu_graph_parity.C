@@ -676,6 +676,158 @@ void test_phase4b_moray_gpu_wavefront_graph() {
     std::printf("  [PASS] Live GPU Moray kMorayBailoutCapacity headroom protection\n");
   }
 
+  // --- 5. Multi-species ionizing (HI + HeI + HeII) GPU wavefront parity check ---
+  {
+    constexpr int kNfIon =
+        8;  // [0]=HI, [1]=HeI, [2]=HeII, [3]=kph0, [4]=kph1, [5]=kph2, [6]=gam, [7]=rseg
+    const std::size_t ion_bytes = static_cast<std::size_t>(kNfIon) * stride * sizeof(Real);
+    std::vector<Real> h_ion_init(static_cast<std::size_t>(kNfIon) * stride, Real(0.0));
+    for (int c = 0; c < kSz; ++c) {
+      h_ion_init[0 * stride + static_cast<std::size_t>(c)] = Real(0.76);
+      h_ion_init[1 * stride + static_cast<std::size_t>(c)] = Real(0.20);
+      h_ion_init[2 * stride + static_cast<std::size_t>(c)] = Real(0.04);
+    }
+
+    // 12 initial rays across all 12 level-0 pixels: 4 HI (20 eV), 4 HeI (35 eV), 4 HeII (65 eV).
+    constexpr std::size_t kIonRays = 12;
+    HostPhotonQueue ion_q;
+    ion_q.resize(kQCap);
+    for (std::size_t i = 0; i < kIonRays; ++i) {
+      const int sp = static_cast<int>(i % 3);
+      const Real en = (sp == 0) ? Real(20.0) : ((sp == 1) ? Real(35.0) : Real(65.0));
+      ion_q.Photons[i] = Real(1.0e5);
+      ion_q.Radius[i] = Coord(1.0e-4);
+      ion_q.SourcePositionX[i] = Coord(0.5);
+      ion_q.SourcePositionY[i] = Coord(0.5);
+      ion_q.SourcePositionZ[i] = Coord(0.5);
+      ion_q.ipix[i] = static_cast<std::int64_t>(i);
+      ion_q.level[i] = 0;
+      ion_q.Type[i] = sp;
+      ion_q.Energy[i] = en;
+      ion_q.CrossSection[i] = enzo_rt::FindCrossSectionInline(sp, en);
+      ion_q.EmissionTimeInterval[i] = Coord(0.1);
+      ion_q.CurrentTime[i] = Coord(0.0);
+      ion_q.GridFlatID[i] = 0;
+    }
+
+    // CPU reference via single-source MorayWalkSingleRayIonizing<true, true>.
+    std::vector<Real> ref_ion = h_ion_init;
+    enzo_rt::RTDeviceGridCtx ref_ictx = d_ctx_h;
+    ref_ictx.d_baryon_slab = ref_ion.data();
+    ref_ictx.f_hi = 0;
+    ref_ictx.f_hei = 1;
+    ref_ictx.f_heii = 2;
+    ref_ictx.f_kph0 = 3;
+    ref_ictx.f_kph1 = 4;
+    ref_ictx.f_kph2 = 5;
+    ref_ictx.f_gamma = 6;
+    ref_ictx.f_ray_seg = 7;
+
+    enzo_rt::MorayStepParams ref_iprm = ref_prm;
+    ref_iprm.RadiativeTransferHydrogenOnly = 0;
+    ref_iprm.RadiativeTransferAdaptiveTimestep = 1;
+    ref_iprm.ray_table.entries = rtd.entries.data();
+    ref_iprm.ray_table.level_offset = rtd.level_offset.data();
+    ref_iprm.ray_table.omega = rtd.omega.data();
+    ref_iprm.ray_table.dtheta = rtd.dtheta.data();
+    ref_iprm.ray_table.split_unit_factor = rtd.split_unit_factor.data();
+
+    HostPhotonQueue rq0 = ion_q, rq1, rrem, rfin, rpau;
+    rq1.resize(kQCap);
+    rrem.resize(kQCap);
+    rfin.resize(kQCap);
+    rpau.resize(kQCap);
+    std::int32_t r_act = static_cast<std::int32_t>(kIonRays);
+    int ion_ref_hops = 0;
+    unsigned long long ion_ref_rseg[1] = {0};
+    std::uint8_t ion_rtouch[1] = {0}, ion_rneed[1] = {0};
+    while (r_act > 0 && ion_ref_hops < 32) {
+      std::int32_t r_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0, 0};
+      const PhotonSoAConstView cv = enzo_rt::make_const_view(rq0.view());
+      const PhotonSoAView nv = rq1.view(), rv = rrem.view(), fv = rfin.view(), pv = rpau.view();
+      for (std::int32_t ri = 0; ri < r_act; ++ri) {
+        enzo_rt::MorayWalkSingleRayIonizing<true, true>(
+            &ref_iprm, &ref_ictx, ri, cv, nv, static_cast<std::int32_t>(kQCap), rv, 0, fv, 0, pv,
+            static_cast<std::int32_t>(kQCap), r_cnt, ion_rtouch, ion_rneed, ion_ref_rseg);
+      }
+      ++ion_ref_hops;
+      std::swap(rq0, rq1);
+      r_act = r_cnt[enzo_rt::kCntNext];
+    }
+
+    // Live GPU multi-species ionizing wavefront graph.
+    Real *d_ion = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ion_bytes));
+    enzo::device_pool::memcpy_h2d(d_ion, h_ion_init.data(), ion_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    enzo_rt::DevicePhotonQueue dpau;
+    dpau.ensure_capacity(kQCap);
+    dpau.rebind_full_capacity();
+    dq0.rebind_full_capacity();
+    dq1.rebind_full_capacity();
+    ion_q.upload_to_device(dq0, kIonRays);
+
+    enzo_rt::RTDeviceGridCtx d_ictx = ref_ictx;
+    d_ictx.d_baryon_slab = d_ion;
+    enzo_rt::MorayStepParams d_iprm = d_prm_h;
+    d_iprm.RadiativeTransferHydrogenOnly = 0;
+    d_iprm.RadiativeTransferAdaptiveTimestep = 1;
+    pack.copy_in_scalar(sl_prm, d_iprm);
+    pack.copy_in_scalar(sl_ctx, d_ictx);
+    pack.zero_in(sl_touch);
+    pack.zero_in(sl_need);
+    pack.zero_in(sl_rseg);
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+    MorayGraphLaunchConfig icfg = cfg;
+    icfg.paused_view = dpau.d_view;
+    icfg.mode = MorayKernelMode::kIonizingSra;
+    icfg.cuda_while_blocks = 0;
+
+    DeviceMorayState ist{};
+    ist.parity = 0;
+    ist.n_active = static_cast<std::int32_t>(kIonRays);
+    ist.max_hops = 32;
+    ist.q_cap = static_cast<std::int32_t>(kQCap);
+    ist.remote_cap = 0;
+    ist.finished_cap = 0;
+    ist.paused_cap = static_cast<std::int32_t>(kQCap);
+    const MorayGraphRunResult igr = mgraph.run_wavefront_hops(icfg, ist, /*max_launches=*/8);
+    check_true(igr.ok && (igr.bailout_mask & kMorayBailoutDone) != 0u,
+               "multi-species ionizing Moray graph completed cleanly");
+    check_true(igr.hops_executed == ion_ref_hops,
+               "multi-species ionizing Moray graph ran exact hop count");
+
+    std::vector<Real> gpu_ion(static_cast<std::size_t>(kNfIon) * stride, Real(0.0));
+    enzo::device_pool::memcpy_d2h(gpu_ion.data(), d_ion, ion_bytes, 0,
+                                  enzo::target::FieldGroupIndex::kBaryons);
+    double max_rel_k0 = 0.0, max_rel_k1 = 0.0, max_rel_k2 = 0.0, max_rel_g = 0.0;
+    for (int c = 0; c < kSz; ++c) {
+      auto err_at = [&](int f) {
+        const double rv = static_cast<double>(ref_ion[f * stride + static_cast<std::size_t>(c)]);
+        const double gv = static_cast<double>(gpu_ion[f * stride + static_cast<std::size_t>(c)]);
+        return std::abs(gv - rv) / std::max(std::abs(rv), 1.0);
+      };
+      max_rel_k0 = std::max(max_rel_k0, err_at(3));
+      max_rel_k1 = std::max(max_rel_k1, err_at(4));
+      max_rel_k2 = std::max(max_rel_k2, err_at(5));
+      max_rel_g = std::max(max_rel_g, err_at(6));
+    }
+    check_true(max_rel_k0 <= tol && max_rel_k1 <= tol && max_rel_k2 <= tol && max_rel_g <= tol,
+               "multi-species HI/HeI/HeII/gamma match CPU reference");
+    const unsigned long long ion_gpu_rseg =
+        pack.download_scalar(sl_rseg, 0, enzo::target::FieldGroupIndex::kCount);
+    check_true(ion_gpu_rseg == ion_ref_rseg[0],
+               "multi-species ionizing GPU ray-segment count matches CPU exactly");
+    std::printf(
+        "  [PASS] Live GPU Moray multi-species (HI/HeI/HeII) graph: launches=%d hops=%d rseg=%llu "
+        "max_rel=(%.2e,%.2e,%.2e,%.2e)\n",
+        igr.graph_launches, igr.hops_executed, ion_gpu_rseg, max_rel_k0, max_rel_k1, max_rel_k2,
+        max_rel_g);
+
+    dpau.release();
+    enzo::device_pool::free_device_slab(d_ion, ion_bytes);
+  }
+
   mgraph.shutdown();
   dq0.release();
   dq1.release();

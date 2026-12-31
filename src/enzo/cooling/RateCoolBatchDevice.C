@@ -10,22 +10,31 @@
 ************************************************************************/
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoExec.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "cooling/RateCoolDriverInternal.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+namespace enzo::graph::blobs {
+extern const unsigned char enzo_cool_blob[];
+extern const std::size_t enzo_cool_blob_size;
+}  // namespace enzo::graph::blobs
+#endif
 
 namespace enzo::cooling {
 
-using detail::rc_active_cell_coords;
-using detail::rc_active_dims;
 using detail::rc_ros_weighted_substeps;
-using detail::rc_run_rate_cool_cell;
 using detail::rc_run_rate_cool_rosenbrock_cell;
 using detail::RosBatchCellRef;
 using detail::RosCellRunResult;
@@ -33,10 +42,266 @@ using detail::select_cloudy_9species_rank_batch;
 
 namespace {
 
-struct StiffBatchWorkItem {
-  std::int32_t item_idx;
-  StiffCellWorkItem st;
+#if defined(ENZO_GPU_GRAPHS)
+struct CoolDirectRuntime {
+  enzo::graph::GpuGraphBackend *backend = nullptr;
+  enzo::graph::ModuleHandle mod{};
+  enzo::graph::KernelHandle r1[4]{};  // idx: 0->rank0, 1->rank3, 2->rank4, 3->rank5
+  enzo::graph::KernelHandle r2[4]{};
+  enzo::graph::KernelHandle r2_ind[4]{};
+  std::uint64_t r1_launches = 0;
+  std::uint64_t r2_launches = 0;
+  std::uint64_t r2_ind_launches = 0;
+  bool ready = false;
+  bool attempted = false;
+
+  static int rank_slot(int rank) noexcept {
+    switch (rank) {
+      case 3:
+        return 1;
+      case 4:
+        return 2;
+      case 5:
+        return 3;
+      default:
+        return 0;
+    }
+  }
+
+  void shutdown() noexcept {
+    if (backend != nullptr) {
+      for (int i = 0; i < 4; ++i) {
+        if (r1[i]) {
+          backend->destroy_kernel(r1[i]);
+          r1[i] = enzo::graph::KernelHandle{};
+        }
+        if (r2[i]) {
+          backend->destroy_kernel(r2[i]);
+          r2[i] = enzo::graph::KernelHandle{};
+        }
+        if (r2_ind[i]) {
+          backend->destroy_kernel(r2_ind[i]);
+          r2_ind[i] = enzo::graph::KernelHandle{};
+        }
+      }
+      if (mod) {
+        backend->unload_module(mod);
+        mod = enzo::graph::ModuleHandle{};
+      }
+    }
+    backend = nullptr;
+    ready = false;
+    attempted = false;
+  }
+
+  ~CoolDirectRuntime() { shutdown(); }
 };
+
+std::atomic<bool> g_cool_rt_alive{false};
+
+CoolDirectRuntime &cool_direct_rt() noexcept {
+  static CoolDirectRuntime inst = []() {
+    g_cool_rt_alive.store(true, std::memory_order_release);
+    return CoolDirectRuntime{};
+  }();
+  return inst;
+}
+
+void invalidate_cool_direct_rt() noexcept {
+  if (g_cool_rt_alive.load(std::memory_order_acquire)) {
+    cool_direct_rt().shutdown();
+  }
+}
+
+void print_cool_direct_profile() noexcept {
+  if (!g_cool_rt_alive.load(std::memory_order_acquire)) {
+    return;
+  }
+  const auto &rt = cool_direct_rt();
+  if (rt.r1_launches > 0 || rt.r2_launches > 0 || rt.r2_ind_launches > 0) {
+    auto *gbe = enzo::graph::active_backend();
+    const char *bname = (gbe != nullptr) ? gbe->name() : "NONE";
+    std::printf("[OMP_GPU_GRAPH] Cool (%s): r1=%llu r2=%llu r2_ind=%llu\n", bname,
+                static_cast<unsigned long long>(rt.r1_launches),
+                static_cast<unsigned long long>(rt.r2_launches),
+                static_cast<unsigned long long>(rt.r2_ind_launches));
+  }
+}
+
+bool ensure_cool_direct_rt() {
+  if (!enzo::graph::graphs_enabled()) {
+    return false;
+  }
+  auto &rt = cool_direct_rt();
+  if (rt.ready) {
+    return true;
+  }
+  if (rt.attempted) {
+    return false;
+  }
+  rt.attempted = true;
+  auto *gbe = enzo::graph::active_backend();
+  if (gbe == nullptr || !gbe->is_available() || enzo::graph::blobs::enzo_cool_blob_size == 0) {
+    return false;
+  }
+  rt.backend = gbe;
+  if (!rt.backend->load_module(enzo::graph::blobs::enzo_cool_blob,
+                               enzo::graph::blobs::enzo_cool_blob_size, rt.mod)) {
+    rt.shutdown();
+    rt.attempted = true;
+    return false;
+  }
+  bool ok = true;
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank0", rt.r1[0]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank3", rt.r1[1]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank4", rt.r1[2]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r1_rank5", rt.r1[3]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank0", rt.r2[0]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank3", rt.r2[1]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank4", rt.r2[2]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_rank5", rt.r2[3]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank0", rt.r2_ind[0]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank3", rt.r2_ind[1]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank4", rt.r2_ind[2]);
+  ok &= rt.backend->get_kernel(rt.mod, "enzo_rc_r2_ind_rank5", rt.r2_ind[3]);
+  if (!ok) {
+    rt.shutdown();
+    rt.attempted = true;
+    return false;
+  }
+  [[maybe_unused]] static const bool s_reg = []() {
+    enzo::graph::register_cache_invalidator(&invalidate_cool_direct_rt);
+    enzo_omp::register_profile_reporter(&print_cool_direct_profile);
+    return true;
+  }();
+  rt.ready = true;
+  return true;
+}
+
+bool try_dispatch_rate_cool_batch_direct(
+    int cloudy_9species_rank, const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items,
+    const CloudyGridCache *d_gc, bool gc_uniform, const std::int32_t *d_toffs, std::size_t chunk_n,
+    std::int32_t ntiles, StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt,
+    std::uint32_t *d_wsub, enzo::staging::StagingPack &meta_pack,
+    const enzo::staging::Slice<std::uint32_t> &sl_wsub, std::uint32_t *warp_substeps_dst) {
+  if (!ensure_cool_direct_rt()) {
+    return false;
+  }
+  auto &rt = cool_direct_rt();
+  auto *be = rt.backend;
+  if (!enzo::target::unified_memory_compiled() && meta_pack.total_bytes() > 0) {
+    if (!be->memcpy_h2d_async(meta_pack.device_base(), meta_pack.host_base(),
+                              meta_pack.total_bytes())) {
+      return false;
+    }
+  }
+  const int rslot = CoolDirectRuntime::rank_slot(cloudy_9species_rank);
+  const std::int32_t gc_unif_i32 = gc_uniform ? 1 : 0;
+  const std::int32_t cn_i32 = static_cast<std::int32_t>(chunk_n);
+  const enzo::graph::KernelArg args1[] = {
+      enzo::graph::KernelArg::from(d_tv),        enzo::graph::KernelArg::from(d_items),
+      enzo::graph::KernelArg::from(d_gc),        enzo::graph::KernelArg::from(gc_unif_i32),
+      enzo::graph::KernelArg::from(d_toffs),     enzo::graph::KernelArg::from(cn_i32),
+      enzo::graph::KernelArg::from(ntiles),      enzo::graph::KernelArg::from(d_queue),
+      enzo::graph::KernelArg::from(d_stiff_cnt), enzo::graph::KernelArg::from(d_wsub),
+  };
+  if (!be->launch_kernel(rt.r1[rslot],
+                         enzo::graph::Dim3{static_cast<std::uint32_t>(ntiles), 1u, 1u},
+                         enzo::graph::Dim3{128u, 1u, 1u}, 0u, args1, 10u)) {
+    be->sync();
+    return false;
+  }
+  ++rt.r1_launches;
+
+  // Zero-sync device-side Regime 2 dispatch: avoids the per-call D2H(4) + host sync
+  // between r1 and r2 by reading *d_stiff_cnt directly on the GPU (~2 us early return
+  // when n_stiff == 0, bit-identical grid-stride stiff loop when n_stiff > 0).
+  if (enzo::graph::async_pipeline_enabled()) {
+    const int num_sms = enzo::max<int>(1, enzo::device_pool::query_device_multiprocessor_count());
+    const std::uint32_t max_r2_blocks = static_cast<std::uint32_t>(num_sms) * 3u;
+    const std::uint32_t r2_blocks =
+        enzo::min<std::uint32_t>(static_cast<std::uint32_t>(ntiles), max_r2_blocks);
+    const enzo::graph::KernelArg args2_ind[] = {
+        enzo::graph::KernelArg::from(d_tv),        enzo::graph::KernelArg::from(d_items),
+        enzo::graph::KernelArg::from(d_gc),        enzo::graph::KernelArg::from(gc_unif_i32),
+        enzo::graph::KernelArg::from(d_queue),     enzo::graph::KernelArg::from(d_wsub),
+        enzo::graph::KernelArg::from(d_stiff_cnt),
+    };
+    if (!be->launch_kernel(rt.r2_ind[rslot], enzo::graph::Dim3{r2_blocks, 1u, 1u},
+                           enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2_ind, 7u)) {
+      be->sync();
+      return false;
+    }
+    ++rt.r2_ind_launches;
+    if (warp_substeps_dst != nullptr) {
+      const std::size_t wb = chunk_n * sizeof(std::uint32_t);
+      if (!enzo::target::unified_memory_compiled()) {
+        if (!be->memcpy_d2h_async(meta_pack.host_ptr(sl_wsub), d_wsub, wb) || !be->sync()) {
+          return false;
+        }
+        std::memcpy(warp_substeps_dst, meta_pack.host_ptr(sl_wsub), wb);
+      } else {
+        if (!be->sync()) {
+          return false;
+        }
+        std::memcpy(warp_substeps_dst, d_wsub, wb);
+      }
+    }
+    return true;
+  }
+
+  std::int32_t n_stiff = 0;
+  if (!enzo::target::unified_memory_compiled()) {
+    if (!be->memcpy_d2h_async(&n_stiff, d_stiff_cnt, sizeof(std::int32_t))) {
+      be->sync();
+      return false;
+    }
+  }
+  if (!be->sync()) {
+    return false;
+  }
+  if (enzo::target::unified_memory_compiled()) {
+    n_stiff = *d_stiff_cnt;
+  }
+
+  if (n_stiff > 0) {
+    const std::int32_t ns_padded = ((n_stiff + 31) / 32) * 32;
+    const std::uint32_t n_teams_stiff = static_cast<std::uint32_t>((ns_padded + 127) / 128);
+    const enzo::graph::KernelArg args2[] = {
+        enzo::graph::KernelArg::from(d_tv),    enzo::graph::KernelArg::from(d_items),
+        enzo::graph::KernelArg::from(d_gc),    enzo::graph::KernelArg::from(gc_unif_i32),
+        enzo::graph::KernelArg::from(d_queue), enzo::graph::KernelArg::from(d_wsub),
+        enzo::graph::KernelArg::from(n_stiff), enzo::graph::KernelArg::from(ns_padded),
+    };
+    if (!be->launch_kernel(rt.r2[rslot], enzo::graph::Dim3{n_teams_stiff, 1u, 1u},
+                           enzo::graph::Dim3{128u, 1u, 1u}, 0u, args2, 8u)) {
+      be->sync();
+      return false;
+    }
+    ++rt.r2_launches;
+  }
+
+  if (warp_substeps_dst != nullptr) {
+    const std::size_t wb = chunk_n * sizeof(std::uint32_t);
+    if (!enzo::target::unified_memory_compiled()) {
+      if (!be->memcpy_d2h_async(meta_pack.host_ptr(sl_wsub), d_wsub, wb) || !be->sync()) {
+        return false;
+      }
+      std::memcpy(warp_substeps_dst, meta_pack.host_ptr(sl_wsub), wb);
+    } else {
+      if (n_stiff > 0 && !be->sync()) {
+        return false;
+      }
+      std::memcpy(warp_substeps_dst, d_wsub, wb);
+    }
+  } else if (n_stiff > 0 && !enzo::graph::async_pipeline_enabled()) {
+    if (!be->sync()) {
+      return false;
+    }
+  }
+  return true;
+}
+#endif  // ENZO_GPU_GRAPHS
 
 // Launches the batched two-regime GPU solve_rate_cool kernels for one VRAM
 // chunk of grids using 128-cell tiles (kTile = 128) and Cloudy specialization
@@ -145,6 +410,7 @@ template <int kSpecCloudyRank>
     [[maybe_unused]] const int n_teams_stiff = static_cast<int>((ns_padded + 127u) / 128u);
     if (!hybrid_mode) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams_stiff) \
     num_threads(launch_nth_stiff) thread_limit(384)                       \
     is_device_ptr(d_tv, d_items, d_gc, d_queue, d_wsub) firstprivate(gc_uniform, r1_end)
@@ -171,6 +437,7 @@ template <int kSpecCloudyRank>
     } else if (n_sw <= r1_end) {
       /* Regime 1 already reached n_sw: launch dedicated Rosenbrock kernel over d_queue[0..ns). */
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams_stiff) \
     num_threads(launch_nth_stiff) thread_limit(128)                       \
     is_device_ptr(d_tv, d_items, d_gc, d_queue, d_wsub) firstprivate(gc_uniform)
@@ -208,6 +475,7 @@ template <int kSpecCloudyRank>
       enzo::device_pool::memcpy_h2d(d_ros_cnt, &zero_i32, sizeof(std::int32_t), 0,
                                     enzo::target::FieldGroupIndex::kCount);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams_stiff)   \
     num_threads(launch_nth_stiff) thread_limit(384)                         \
     is_device_ptr(d_tv, d_items, d_gc, d_queue, d_ros_q, d_ros_cnt, d_wsub) \
@@ -248,6 +516,7 @@ template <int kSpecCloudyRank>
         const std::size_t nr_padded = ((nr + 31u) / 32u) * 32u;
         [[maybe_unused]] const int n_teams_ros = static_cast<int>((nr_padded + 127u) / 128u);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+        enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(n_teams_ros) \
     num_threads(launch_nth_stiff) thread_limit(128)                     \
     is_device_ptr(d_tv, d_items, d_gc, d_ros_q, d_wsub) firstprivate(gc_uniform)
@@ -457,7 +726,6 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     if (warp_substeps_out != nullptr) {
       meta_pack.zero_in(sl_wsub);
     }
-    meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
     // Bind staged device pointers and allocate stiff queue only when BDF/Hybrid is active.
     const RateCoolTableView *d_tv =
@@ -484,33 +752,45 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     const int cloudy_9species_rank =
         select_cloudy_9species_rank_batch(tv, items + start_item, chunk_n);
 
-    switch (cloudy_9species_rank) {
-      case 3:
-        dispatch_rate_cool_batch_regimes<3>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
-      case 4:
-        dispatch_rate_cool_batch_regimes<4>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
-      case 5:
-        dispatch_rate_cool_batch_regimes<5>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
-      default:
-        dispatch_rate_cool_batch_regimes<0>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
-                                            ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack, sl_cnt,
-                                            chunk_chem_solver, chunk_n_sw);
-        break;
+    bool ran_direct = false;
+#if defined(ENZO_GPU_GRAPHS)
+    if (chunk_chem_solver == kChemSolverBDF) {
+      ran_direct = try_dispatch_rate_cool_batch_direct(
+          cloudy_9species_rank, d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n, ntiles, d_queue,
+          d_stiff_cnt, d_wsub, meta_pack, sl_wsub,
+          (warp_substeps_out != nullptr) ? (warp_substeps_out + start_item) : nullptr);
     }
+#endif
+    if (!ran_direct) {
+      meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      switch (cloudy_9species_rank) {
+        case 3:
+          dispatch_rate_cool_batch_regimes<3>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+        case 4:
+          dispatch_rate_cool_batch_regimes<4>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+        case 5:
+          dispatch_rate_cool_batch_regimes<5>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+        default:
+          dispatch_rate_cool_batch_regimes<0>(d_tv, d_items, d_gc, gc_uniform, d_toffs, chunk_n,
+                                              ntiles, d_queue, d_stiff_cnt, d_wsub, meta_pack,
+                                              sl_cnt, chunk_chem_solver, chunk_n_sw);
+          break;
+      }
 
-    // Step 5: Download optional per-grid warp-max substeps and free queue.
-    if (warp_substeps_out != nullptr) {
-      meta_pack.download_into(sl_wsub, warp_substeps_out + start_item, chunk_n, 0,
-                              enzo::target::FieldGroupIndex::kCount);
+      // Step 5: Download optional per-grid warp-max substeps and free queue.
+      if (warp_substeps_out != nullptr) {
+        meta_pack.download_into(sl_wsub, warp_substeps_out + start_item, chunk_n, 0,
+                                enzo::target::FieldGroupIndex::kCount);
+      }
     }
 
     if (d_queue != nullptr) {

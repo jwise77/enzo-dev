@@ -253,6 +253,7 @@ class RankStarTable {
   //   2. Scans NewStarScanDirty local grids (with GPU candidate pre-filter when active)
   //      and enrolls newly created star candidates in O(1) per special particle.
   int discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level = 0);
+  void prefetch_local_kinematics_async(int min_level = 0);
 
   // Enrolls active/new stars on a single grid (used by grid::FindAllStarParticles /
   // grid::FindNewStarParticles / grid::UpdateStarParticles direct callers and unit tests).

@@ -550,17 +550,23 @@ bool enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
   // Overlap same-rank parent->child marker copies while MPI messages are in flight.
   const int nloc = static_cast<int>(local_same_rank.size());
   CommunicationDirection = COMMUNICATION_SEND;
+  enzo_omp::ParallelExceptionGuard local_exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc > 1) schedule(dynamic, 16)
 #endif
   for (int idx = 0; idx < nloc; ++idx) {
-    const int g1 = local_same_rank[static_cast<std::size_t>(idx)];
-    Grids[level][g1]->GridData->SetSubgridMarkerFromParent(Grids[level][g1]->ParentGrid->GridData,
-                                                           level);
+    local_exc_guard.run([&]() -> int {
+      const int g1 = local_same_rank[static_cast<std::size_t>(idx)];
+      return Grids[level][g1]->GridData->SetSubgridMarkerFromParent(
+          Grids[level][g1]->ParentGrid->GridData, level);
+    });
   }
 
   if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+  if (local_exc_guard.check_or_rethrow() == FAIL) {
+    return false;
   }
 
   // Parallel direct unpack + pointer decode (eliminates SubgridMarkerPostParallelGZ).

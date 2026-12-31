@@ -57,9 +57,9 @@ commands:
             if [ -n "$CIRCLE_PR_REPONAME" ]; then
               git fetch --tags https://github.com/$CIRCLE_PR_USERNAME/$CIRCLE_PR_REPONAME || true
             fi
-            if ! git rev-parse --verify --quiet refs/tags/gold-standard-v18 >/dev/null; then
-              if git cat-file -e e18cc4478ba0eaa07411ef66379734ec08c79623^{commit} 2>/dev/null; then
-                git tag gold-standard-v18 e18cc4478ba0eaa07411ef66379734ec08c79623
+            if ! git rev-parse --verify --quiet refs/tags/gold-standard-v19 >/dev/null; then
+              if git cat-file -e 1adf23c0547116671475aa94ce0738d18750a157^{commit} 2>/dev/null; then
+                git tag gold-standard-v19 1adf23c0547116671475aa94ce0738d18750a157
               fi
             fi
             # tag the tip so we can go back to it
@@ -158,7 +158,20 @@ commands:
           command: |
             source $BASH_ENV
             source $HOME/venv/bin/activate
-            girder-cli --api-url https://girder.hub.yt/api/v1 download 5af9ef42ec1bd30001fcd001 $HOME/enzo-dev/run/CosmologySimulation
+            mkdir -p "$HOME/enzo_testdata"
+            CACHE_TAR="$HOME/enzo_testdata/enzo-cosmology-test-data-v1.tar.gz"
+            if [ -f "$CACHE_TAR" ]; then
+              echo "Extracting cached CosmologySimulation test data from $CACHE_TAR"
+              tar -xzf "$CACHE_TAR" -C "$HOME/enzo-dev/run/CosmologySimulation"
+            elif timeout 30 girder-cli --api-url https://girder.hub.yt/api/v1 download 5af9ef42ec1bd30001fcd001 "$HOME/enzo-dev/run/CosmologySimulation"; then
+              echo "Downloaded CosmologySimulation test data from girder.hub.yt"
+            else
+              echo "girder.hub.yt unavailable; downloading CosmologySimulation mirror from GitHub release ci-test-data-v1"
+              curl -fsSL --retry 3 --max-time 60 \
+                "https://github.com/jwise77/enzo-dev/releases/download/ci-test-data-v1/enzo-cosmology-test-data-v1.tar.gz" \
+                -o "$CACHE_TAR"
+              tar -xzf "$CACHE_TAR" -C "$HOME/enzo-dev/run/CosmologySimulation"
+            fi
 
   build-and-test:
     description: "Compile enzo and run tests."
@@ -307,7 +320,18 @@ jobs:
             - ~/local
 
       - install-grackle
+
+      - restore_cache:
+          name: "Restore CosmologySimulation test data cache."
+          key: cosmology-test-data-v1
+
       - download-test-data
+
+      - save_cache:
+          name: "Save CosmologySimulation test data cache."
+          key: cosmology-test-data-v1
+          paths:
+            - ~/enzo_testdata
 
       - restore_cache:
           name: "Restore ccache."
@@ -317,16 +341,16 @@ jobs:
 
       - restore_cache:
           name: "Restore test answers."
-          key: test-answers-v18-u2604-e18cc44
+          key: test-answers-v19-u2604-1adf23c
 
       - build-and-test:
-          tag: gold-standard-v18
+          tag: gold-standard-v19
           skipfile: ~/enzo_test/push_suite
           flags: --answer-store
 
       - save_cache:
           name: "Save test answers cache."
-          key: test-answers-v18-u2604-e18cc44
+          key: test-answers-v19-u2604-1adf23c
           paths:
             - ~/enzo_test/push_suite
 

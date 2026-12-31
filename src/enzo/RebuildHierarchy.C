@@ -1108,8 +1108,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COPYOLD, i + 1);
 #ifdef TRANSFER
-        enzo::rt::InheritRTRaySegmentsOnRebuild(TempLevelArray[i + 1], SubgridHierarchyPointer,
-                                                subgrids, MetaData, ChainingMesh);
+        if (RadiativeTransferLoadBalance != 0) {
+          enzo::rt::InheritRTRaySegmentsOnRebuild(TempLevelArray[i + 1], SubgridHierarchyPointer,
+                                                  subgrids, MetaData, ChainingMesh);
+        }
 #endif
         CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
         // Re-center cell-centered B1..B3 (preserving thermal energy in low-beta zones when
@@ -1416,9 +1418,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
        coarser levels <= `level`). */
     enzo::mpi::invalidate_level_neighborhood_plans(0);
   }
-  // Invalidate cached GPU command graphs and level epoch VRAM caches for rebuilt
-  // levels >= level, and proactively release VRAM slabs on rebuilt/derefined levels > level.
-  enzo::graph::invalidate_all_graph_caches();
+  // Invalidate cached GPU command graphs for rebuilt finer levels >= level + 1
+  // (level itself retains identical grids; PPM subfaces are keyed/refreshed live
+  // and MG on `level` has zero dependence on finer grids).
+  enzo::graph::invalidate_graph_caches_from_level(level + 1);
   enzo::device_pool::invalidate_level_epoch_caches(std::max(0, level));
   if (level + 1 < MAX_DEPTH_OF_HIERARCHY) {
     enzo::device_pool::evict_registered_vram_caches_from_level(level + 1);

@@ -150,6 +150,31 @@ class GpuGraphBackend {
   virtual bool instantiate(GraphHandle graph, GraphExecHandle &out_exec) = 0;
   virtual void destroy_exec(GraphExecHandle exec) noexcept = 0;
 
+  // Optional stream-ordered async H2D/D2H copies on the backend's execution stream
+  // (strictly ordered with launch() / sync()). Return false if unsupported
+  // so callers fall back cleanly to synchronous StagingPack transfers.
+  virtual bool memcpy_h2d_async(void * /*d_dst*/, const void * /*h_src*/, std::size_t /*bytes*/) {
+    return false;
+  }
+  virtual bool memcpy_d2h_async(void * /*h_dst*/, const void * /*d_src*/, std::size_t /*bytes*/) {
+    return false;
+  }
+  virtual bool memcpy_d2d_async(void * /*d_dst*/, const void * /*d_src*/, std::size_t /*bytes*/) {
+    return false;
+  }
+  virtual bool memset_d8_async(void * /*d_dst*/, std::uint8_t /*val*/, std::size_t /*bytes*/) {
+    return false;
+  }
+
+  // Optional stream-ordered direct kernel launch on the backend's execution stream
+  // (strictly ordered with launch() / memcpy_*_async() / sync()). Return false if
+  // unsupported so callers fall back cleanly to graph or OpenMP dispatch.
+  virtual bool launch_kernel(KernelHandle /*kern*/, Dim3 /*grid*/, Dim3 /*block*/,
+                             std::uint32_t /*shared_mem_bytes*/, const KernelArg * /*args*/,
+                             std::size_t /*num_args*/) {
+    return false;
+  }
+
   // Submit `exec` to the backend's dedicated execution queue and wait for completion.
   virtual bool launch(GraphExecHandle exec) = 0;
   virtual bool sync() = 0;
@@ -164,13 +189,31 @@ GpuGraphBackend *active_backend() noexcept;
 void set_runtime_enabled(int mode) noexcept;
 bool graphs_enabled() noexcept;
 
+// Deferred-sync async stream pipelining state for fire-and-forget direct CUDA kernels.
+// Controlled by ENZO_GPU_GRAPH_ASYNC (default enabled when graphs_enabled() is true).
+bool async_pipeline_enabled() noexcept;
+bool has_dirty_stream() noexcept;
+void mark_stream_dirty() noexcept;
+std::uint64_t current_sync_epoch() noexcept;
+void note_stream_synced() noexcept;
+void sync_active_backend_if_dirty() noexcept;
+
 // Registers a subsystem graph-cache cleanup callback invoked before backend shutdown
 // (e.g., PpmLevelGraphCache, GravityLevelGraphCache) so handles/slabs are released
 // while the driver context is still alive.
 void register_cache_invalidator(void (*fn)() noexcept);
 
-// Invalidates all registered subsystem graph caches (e.g., on RebuildHierarchy or shutdown).
+// Registers a level-scoped cache invalidator invoked on RebuildHierarchy(level)
+// so only entries at levels >= min_level (or untagged level < 0) are evicted
+// without unloading immutable compiled device modules or evicting coarser levels.
+void register_level_cache_invalidator(void (*fn)(int min_level) noexcept);
+
+// Invalidates all registered subsystem graph caches (full cleanup + module unload).
 void invalidate_all_graph_caches() noexcept;
+
+// Invalidates cached graph entries at AMR levels >= min_level while keeping
+// coarser levels warm and compiled GPU modules loaded.
+void invalidate_graph_caches_from_level(int min_level) noexcept;
 
 // Releases cached backend resources prior to process exit (optional; called automatically
 // at static destruction).

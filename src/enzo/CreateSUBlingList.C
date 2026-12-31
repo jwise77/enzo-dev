@@ -32,6 +32,9 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -53,6 +56,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "LevelAdjacencyCache.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 #include "CommunicationUtilities.h"
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
@@ -63,6 +67,11 @@ struct LevelSUBlingCacheEntry {
   bool valid = false;
   int active_borrows = 0;
   int rank = 0;
+  int num_coarse = 0;
+  LevelHierarchyEntry *coarse_head = nullptr;
+  LevelHierarchyEntry *child_head = nullptr;
+  std::uint64_t coarse_topo_ep = 0u;
+  std::uint64_t child_topo_ep = 0u;
   boundary_type left_bc[MAX_DIMENSION] = {};
   boundary_type right_bc[MAX_DIMENSION] = {};
   std::vector<HierarchyEntry *> coarse_entries;
@@ -200,6 +209,61 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   HierarchyEntry *NextGrid, *OtherGrid;
   HierarchyEntry **Grids, **ChildGrids;
 
+  // O(1) epoch-keyed cache fast-path BEFORE GenerateGridArray: skips two full
+  // linked-list traversals, heap allocations, and O(N_coarse + N_child) pointer scans
+  // whenever neither level's topology epoch nor list head changed since the last build.
+  const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
+  const std::uint64_t cur_coarse_ep = use_cache ? enzo::mpi::level_topology_epoch(level) : 0u;
+  const std::uint64_t cur_child_ep = (use_cache && level + 1 < MAX_DEPTH_OF_HIERARCHY)
+                                         ? enzo::mpi::level_topology_epoch(level + 1)
+                                         : 0u;
+  if (FluxCorrection != 0 && use_cache) {
+    LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
+    bool fast_hit =
+        ce.valid && ce.rank == MetaData->TopGridRank && cur_coarse_ep != 0u &&
+        ce.coarse_topo_ep == cur_coarse_ep && ce.child_topo_ep == cur_child_ep &&
+        ce.coarse_head == LevelArray[level] &&
+        ce.child_head == ((level + 1 < MAX_DEPTH_OF_HIERARCHY) ? LevelArray[level + 1] : nullptr);
+    if (fast_hit) {
+      for (int d = 0; d < MetaData->TopGridRank; ++d) {
+        if (ce.left_bc[d] != MetaData->LeftFaceBoundaryCondition[d] ||
+            ce.right_bc[d] != MetaData->RightFaceBoundaryCondition[d]) {
+          fast_hit = false;
+          break;
+        }
+      }
+    }
+    if (fast_hit && ce.coarse_head != nullptr) {
+      if (ce.coarse_grids.empty() || ce.coarse_head->GridData != ce.coarse_grids[0] ||
+          ce.coarse_head->GridData->GetGridInstanceID() != ce.coarse_instance_ids[0] ||
+          ce.coarse_head->GridHierarchyEntry != ce.coarse_entries[0] ||
+          ce.coarse_head->GridHierarchyEntry->NextGridNextLevel != ce.coarse_child_ptrs[0]) {
+        fast_hit = false;
+      }
+    }
+    if (fast_hit && ce.child_head != nullptr) {
+      if (ce.child_grids.empty() || ce.child_head->GridData != ce.child_grids[0] ||
+          ce.child_head->GridData->GetGridInstanceID() != ce.child_instance_ids[0] ||
+          ce.child_head->GridHierarchyEntry != ce.child_entries[0]) {
+        fast_hit = false;
+      }
+    }
+    if (fast_hit) {
+      const int nc = ce.num_coarse;
+      if (ce.active_borrows == 0) {
+        if (nc > 0) {
+          memcpy(*SUBlingList, ce.cached_heads.data(),
+                 static_cast<std::size_t>(nc) * sizeof(LevelHierarchyEntry *));
+        }
+        ce.active_borrows += 1;
+        g_borrowed_subling_lists.emplace_back(*SUBlingList, level);
+      } else {
+        clone_cached_subling_nodes_owned(ce, nc, *SUBlingList);
+      }
+      return SUCCESS;
+    }
+  }
+
   // Step 1: Build flat grid pointer arrays for level and level + 1.
 
   NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
@@ -215,7 +279,6 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
   // Per-level cache keyed on HierarchyEntry*, grid*, monotonic GridInstanceID_,
   // NextGridNextLevel links, and BCs. Returns a zero-allocation borrowed node view.
-  const bool use_cache = (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY && MetaData != nullptr);
   if (use_cache) {
     LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
     bool hit = ce.valid && ce.rank == MetaData->TopGridRank &&
@@ -275,52 +338,105 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   // Step 2: Collect (coarse_id, subling_id) pairs for locally owned coarse
   // grids into a growable packed buffer (2 ints per pair).
 
-  const int SUBlingArrayIncr = 2 * NumberOfChildGrids;
-  int SUBlingArraySize = SUBlingArrayIncr;
-  int *SUBlingIDs = new int[SUBlingArraySize];
-
+  int *SUBlingIDs = NULL;
   int *GlobalSUBlingIDs = NULL;  // Complete list after MPI_Allgatherv
-  int *NewList = NULL;           // Temporary list when reallocating
 
   count = 0;
   LocalNumberOfSUBlings = 0;
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
-        // Not sure if the sibling list includes itself, so compare pointers
-        if (Grids[grid1]->GridData != SiblingList[grid1].GridList[grid2]) {
-          othergrid_id = SiblingList[grid1].GridList[grid2]->GetGridID();
-          OtherGrid = Grids[othergrid_id];
-          if (Grids[grid1]->GridData->CheckForSharedFace(
-                  OtherGrid->GridData, MetaData->LeftFaceBoundaryCondition,
-                  MetaData->RightFaceBoundaryCondition) == TRUE) {
-            NextGrid = OtherGrid->NextGridNextLevel;
-            while (NextGrid) {
-              if (Grids[grid1]->GridData->CheckForSharedFace(
-                      NextGrid->GridData, MetaData->LeftFaceBoundaryCondition,
+#ifdef _OPENMP
+  if (NumberOfGrids >= 64) {
+    const int nthreads = omp_get_max_threads();
+    std::vector<std::vector<int>> thread_pairs(static_cast<std::size_t>(nthreads));
+#pragma omp parallel num_threads(nthreads)
+    {
+      const int tid = omp_get_thread_num();
+      auto &tp = thread_pairs[static_cast<std::size_t>(tid)];
+#pragma omp for schedule(static)
+      for (int g1 = 0; g1 < NumberOfGrids; g1++) {
+        if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          for (int g2 = 0; g2 < SiblingList[g1].NumberOfSiblings; g2++) {
+            if (Grids[g1]->GridData != SiblingList[g1].GridList[g2]) {
+              const int og_id = SiblingList[g1].GridList[g2]->GetGridID();
+              HierarchyEntry *og = Grids[og_id];
+              if (Grids[g1]->GridData->CheckForSharedFace(
+                      og->GridData, MetaData->LeftFaceBoundaryCondition,
                       MetaData->RightFaceBoundaryCondition) == TRUE) {
-                LocalNumberOfSUBlings++;
-                SUBlingIDs[count++] = grid1;
-                SUBlingIDs[count++] = NextGrid->GridData->GetGridID();
+                HierarchyEntry *ng = og->NextGridNextLevel;
+                while (ng) {
+                  if (Grids[g1]->GridData->CheckForSharedFace(
+                          ng->GridData, MetaData->LeftFaceBoundaryCondition,
+                          MetaData->RightFaceBoundaryCondition) == TRUE) {
+                    tp.push_back(g1);
+                    tp.push_back(ng->GridData->GetGridID());
+                  }
+                  ng = ng->NextGridThisLevel;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    std::size_t total_ints = 0;
+    for (const auto &tp : thread_pairs) {
+      total_ints += tp.size();
+    }
+    count = static_cast<int>(total_ints);
+    LocalNumberOfSUBlings = count / 2;
+    SUBlingIDs = new int[total_ints > 0 ? total_ints : 1u];
+    int pos = 0;
+    for (const auto &tp : thread_pairs) {
+      if (!tp.empty()) {
+        memcpy(SUBlingIDs + pos, tp.data(), tp.size() * sizeof(int));
+        pos += static_cast<int>(tp.size());
+      }
+    }
+  } else
+#endif
+  {
+    const int SUBlingArrayIncr = (NumberOfChildGrids > 0) ? (2 * NumberOfChildGrids) : 2;
+    int SUBlingArraySize = SUBlingArrayIncr;
+    SUBlingIDs = new int[SUBlingArraySize];
+    int *NewList = NULL;  // Temporary list when reallocating
 
-                // If SUBlingIDs[] has become too large, allocate some
-                // more memory
-                if (count >= SUBlingArraySize) {
-                  SUBlingArraySize += SUBlingArrayIncr;
-                  NewList = new int[SUBlingArraySize];
-                  memcpy(NewList, SUBlingIDs, count * sizeof(int));
-                  delete[] SUBlingIDs;
-                  SUBlingIDs = NewList;
-                }  // ENDIF gridcount >= SUBlingArraySize
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
+          // Not sure if the sibling list includes itself, so compare pointers
+          if (Grids[grid1]->GridData != SiblingList[grid1].GridList[grid2]) {
+            othergrid_id = SiblingList[grid1].GridList[grid2]->GetGridID();
+            OtherGrid = Grids[othergrid_id];
+            if (Grids[grid1]->GridData->CheckForSharedFace(
+                    OtherGrid->GridData, MetaData->LeftFaceBoundaryCondition,
+                    MetaData->RightFaceBoundaryCondition) == TRUE) {
+              NextGrid = OtherGrid->NextGridNextLevel;
+              while (NextGrid) {
+                if (Grids[grid1]->GridData->CheckForSharedFace(
+                        NextGrid->GridData, MetaData->LeftFaceBoundaryCondition,
+                        MetaData->RightFaceBoundaryCondition) == TRUE) {
+                  LocalNumberOfSUBlings++;
+                  SUBlingIDs[count++] = grid1;
+                  SUBlingIDs[count++] = NextGrid->GridData->GetGridID();
 
-              }  // ENDIF SharedFace(grid/subgrid)
-              NextGrid = NextGrid->NextGridThisLevel;
-            }  // ENDWHILE NextGrid
-          }  // ENDIF SharedFace(othergrid/grid)
-        }  // ENDIF othergrid != grid
-      }  // ENDFOR grid2
-    }  // ENDIF MyProcessorNumber == ProcessorNumber
-  }  // ENDFOR grid1
+                  // If SUBlingIDs[] has become too large, allocate some
+                  // more memory
+                  if (count >= SUBlingArraySize) {
+                    SUBlingArraySize += SUBlingArrayIncr;
+                    NewList = new int[SUBlingArraySize];
+                    memcpy(NewList, SUBlingIDs, count * sizeof(int));
+                    delete[] SUBlingIDs;
+                    SUBlingIDs = NewList;
+                  }  // ENDIF gridcount >= SUBlingArraySize
+
+                }  // ENDIF SharedFace(grid/subgrid)
+                NextGrid = NextGrid->NextGridThisLevel;
+              }  // ENDWHILE NextGrid
+            }  // ENDIF SharedFace(othergrid/grid)
+          }  // ENDIF othergrid != grid
+        }  // ENDFOR grid2
+      }  // ENDIF MyProcessorNumber == ProcessorNumber
+    }  // ENDFOR grid1
+  }
 
   // Step 3: Gather remote (coarse_id, subling_id) pairs across MPI ranks
   // (in serial, alias the local buffer directly).
@@ -380,6 +496,11 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     LevelSUBlingCacheEntry &ce = g_subling_cache[static_cast<std::size_t>(level)];
     ce.valid = true;
     ce.rank = MetaData->TopGridRank;
+    ce.num_coarse = NumberOfGrids;
+    ce.coarse_head = LevelArray[level];
+    ce.child_head = (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? LevelArray[level + 1] : nullptr;
+    ce.coarse_topo_ep = cur_coarse_ep;
+    ce.child_topo_ep = cur_child_ep;
     for (int d = 0; d < MAX_DIMENSION; ++d) {
       ce.left_bc[d] = MetaData->LeftFaceBoundaryCondition[d];
       ce.right_bc[d] = MetaData->RightFaceBoundaryCondition[d];

@@ -21,6 +21,9 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "macros_and_parameters.h"
 
 namespace enzo::batch {
@@ -117,6 +120,9 @@ template <std::int32_t kTile, std::int64_t kTileStride, std::int32_t kRegCapTL, 
                                                   std::int32_t total_tiles, WrapFn fn, int dev,
                                                   int launch_nth = kTile) {
   const std::size_t nthr = static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(kTile);
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for num_teams(total_tiles) num_threads(launch_nth) \
     thread_limit(kRegCapTL) dist_schedule(static, kTile) device(dev) is_device_ptr(toffs)       \
     firstprivate(fn, nthr, num_items)
@@ -159,6 +165,9 @@ inline void for_each_tile_offsets_batch(const std::int32_t *d_tile_offs, std::si
       detail::launch_tile_offsets_regcap<kTile, kTileStride, kRegCapTL>(toffs, num_items,
                                                                         total_tiles, fn, dev);
     } else {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(kTile) \
     dist_schedule(static, kTile) device(dev) is_device_ptr(toffs)                           \
     firstprivate(fn, nthr, num_items)
@@ -254,6 +263,9 @@ inline ScalarT reduce_min_tiled_device(const DescT *d_descs, const std::int32_t 
     const int dev = enzo::target::target_device();
     const auto fn_cnt = enzo::exec::detail::wrap_offload_callable(count_of);
     const auto fn_eval = enzo::exec::detail::wrap_offload_callable(eval_fn);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for num_teams(total_tiles) thread_limit(kTile)       \
     dist_schedule(static, kTile) device(dev) is_device_ptr(d_descs, d_toffs) reduction(min : acc) \
     firstprivate(fn_cnt, fn_eval, nthr, num_items)
@@ -345,6 +357,9 @@ inline void for_each_tiled_batch(const BatchTile *d_tiles, std::size_t num_tiles
     const int nteams =
         static_cast<int>((num_tiles < static_cast<std::size_t>(INT32_MAX)) ? num_tiles : INT32_MAX);
     const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for num_teams(nteams) thread_limit(kTile) \
     dist_schedule(static, kTile) device(dev) is_device_ptr(dt) firstprivate(fn, nthr)
     for (std::size_t wi = 0; wi < nthr; ++wi) {
@@ -423,6 +438,9 @@ inline void for_each_segmented(const OffsetT *d_prefix, std::size_t n_seg, Offse
   if (enzo::target::gpu_active()) {
     const int dev = enzo::target::target_device();
     const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr(dp) \
     firstprivate(fn, n_seg, total_work)
     for (OffsetT w = 0; w < total_work; ++w) {
