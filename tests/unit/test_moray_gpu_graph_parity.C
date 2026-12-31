@@ -820,9 +820,9 @@ void test_phase4b_moray_gpu_wavefront_graph() {
                "multi-species ionizing GPU ray-segment count matches CPU exactly");
     std::printf(
         "  [PASS] Live GPU Moray multi-species (HI/HeI/HeII) graph: launches=%d hops=%d rseg=%llu "
-        "max_rel=(%.2e,%.2e,%.2e,%.2e)\n",
-        igr.graph_launches, igr.hops_executed, ion_gpu_rseg, max_rel_k0, max_rel_k1, max_rel_k2,
-        max_rel_g);
+        "(ref=%llu) max_rel=(%.2e,%.2e,%.2e,%.2e)\n",
+        igr.graph_launches, igr.hops_executed, ion_gpu_rseg, ion_ref_rseg[0], max_rel_k0,
+        max_rel_k1, max_rel_k2, max_rel_g);
 
     dpau.release();
     enzo::device_pool::free_device_slab(d_ion, ion_bytes);

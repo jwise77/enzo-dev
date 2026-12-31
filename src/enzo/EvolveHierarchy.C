@@ -51,6 +51,7 @@
 #include "EnzoHydroConfig.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -210,6 +211,11 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
   Temp = LevelArray[0];
 
   PrintMemoryUsage("Enter EH");
+#ifdef USE_MPI
+  if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
+    enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
+  }
+#endif
 
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();

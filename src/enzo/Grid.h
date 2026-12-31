@@ -540,6 +540,7 @@ class grid {
 
   FLOAT ReturnTime() { return Time; };
   FLOAT ReturnOldTime() { return OldTime; };
+  void SetOldTime(FLOAT NewOldTime) noexcept { OldTime = NewOldTime; };
   Real ReturnTimeStep() { return dtFixed; };
   // Get the volume of one cell on this grid
   Real GetVCell() { return CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0]; };
@@ -634,6 +635,7 @@ class grid {
 
   /* Baryons: return pointer to the BoundaryFluxes of this grid */
 
+  fluxes *ReturnBoundaryFluxesPtr() const noexcept { return BoundaryFluxes; };
   int ReturnFluxDims(fluxes &f, int RefinementFactors[]);
 
   /* Baryons: prepare and clear the accumulated boundary fluxes for this grid.
@@ -1787,6 +1789,7 @@ iveParticles;
   }
   void ResetCost(int i) { ObservedCost[i] = 0.0; }
   Real ReturnCost(int i) { return ObservedCost[i]; }
+  void SetCost(Real a, int i) { ObservedCost[i] = a; }
   Real ReturnEstimatedCost(int i) { return EstimatedCost[i]; }
   void SetEstimatedCost(Real a, int i) { EstimatedCost[i] = a; }
   void AddToCost(int i, double a) {

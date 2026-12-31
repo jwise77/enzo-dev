@@ -13,6 +13,7 @@
 ************************************************************************/
 
 #include <stdio.h>
+#include <algorithm>
 #include <cstring>
 #include <vector>
 #include "performance.h"
@@ -22,6 +23,7 @@
 #include "EnzoExec.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
+#include "graph/GraphCacheUtils.h"
 #include "graph/PdfDeviceKernels.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
@@ -557,9 +559,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   const int icr_l = CRModel;
 
   // Stage host descriptors and 256-cell tile offsets onto device for batched dispatch.
-#if defined(ENZO_GPU_GRAPHS)
-  if (!need_p && HydroMethod != Zeus_Hydro && dense_grids.empty() &&
-      enzo::graph::graphs_enabled()) {
+  if (!need_p && HydroMethod != Zeus_Hydro && dense_grids.empty()) {
     thread_local std::vector<enzo::pdf::ComovingFastGridDesc> h_fast;
     h_fast.clear();
     h_fast.reserve(ng);
@@ -575,10 +575,58 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     fpack.allocate();
     fpack.copy_in(sf_descs, h_fast);
     fpack.copy_in(sf_toffs, h_toffs);
-    if (enzo::sbc::runtime::try_launch_comoving_fast_direct(
-            fpack.device_base(), fpack.host_base(), fpack.total_bytes(), fpack.device_ptr(sf_descs),
-            fpack.device_ptr(sf_toffs), ng, total_tiles, idual_l, icr_l)) {
-      return true;
+    const auto *d_fdescs = fpack.device_ptr(sf_descs);
+    const auto *d_ftoffs = fpack.device_ptr(sf_toffs);
+    enzo::batch::dispatch_with_staging(
+        fpack,
+        [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+            [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+          return enzo::graph::graphs_enabled() &&
+                 enzo::sbc::runtime::try_launch_comoving_fast_direct(d_stage, h_stage, h2d_bytes,
+                                                                     d_fdescs, d_ftoffs, ng,
+                                                                     total_tiles, idual_l, icr_l);
+#else
+          return false;
+#endif
+        },
+        [&]() {
+          enzo::batch::for_each_tile_offsets_batch<256>(
+              d_ftoffs, ng, total_tiles,
+              [d_fdescs, idual_l, icr_l](std::int32_t seg, std::int32_t local_i32) noexcept {
+                enzo::pdf::comoving_fast_item(d_fdescs, seg, local_i32, idual_l, icr_l);
+              });
+        });
+    return true;
+  }
+
+  // Persistent 4-slot pinned staging ring avoids per-substep StagingPack pool churn
+  // and eliminates host-DMA lifetime hazards on async direct launches.
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::graph::graphs_enabled()) {
+    static enzo::graph::AsyncStagingRing<4> s_comov_ring;
+    const std::size_t descs_bytes = ng * sizeof(ComovingGridDesc);
+    const std::size_t toffs_off = enzo::staging::align128(descs_bytes);
+    const std::size_t toffs_bytes = h_toffs.size() * sizeof(std::int32_t);
+    const std::size_t total_bytes = enzo::staging::align128(toffs_off + toffs_bytes);
+    const bool um = enzo::target::unified_memory_compiled();
+    if (auto *slot = s_comov_ring.acquire(total_bytes);
+        slot != nullptr && slot->h_buf != nullptr && slot->device_or_host() != nullptr) {
+      std::memcpy(slot->h_buf, h_descs.data(), descs_bytes);
+      std::memcpy(slot->h_buf + toffs_off, h_toffs.data(), toffs_bytes);
+      std::uint8_t *d_base = slot->device_or_host();
+      const auto *d_descs_ring = reinterpret_cast<const ComovingGridDesc *>(d_base);
+      const auto *d_toffs_ring = reinterpret_cast<const std::int32_t *>(d_base + toffs_off);
+      if (enzo::sbc::runtime::try_launch_comoving_full_direct(
+              d_base, slot->h_buf, um ? std::size_t(0) : total_bytes, d_descs_ring, d_toffs_ring,
+              ng, total_tiles, ep, gterm, need_p, idual_l, imethod_l, icr_l,
+              !dense_grids.empty())) {
+        enzo::graph::AsyncStagingRing<4>::mark_busy(slot);
+        for (grid *dg : dense_grids) {
+          dg->MarkDenseOutputSlopesDeviceModified();
+        }
+        return true;
+      }
     }
   }
 #endif
@@ -592,17 +640,6 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
 
   const auto *d_descs = pack.device_ptr(s_descs);
   const auto *d_toffs = pack.device_ptr(s_toffs);
-
-#if defined(ENZO_GPU_GRAPHS)
-  if (enzo::sbc::runtime::try_launch_comoving_full_direct(
-          pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, ng,
-          total_tiles, ep, gterm, need_p, idual_l, imethod_l, icr_l)) {
-    for (grid *dg : dense_grids) {
-      dg->MarkDenseOutputSlopesDeviceModified();
-    }
-    return true;
-  }
-#endif
 
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 

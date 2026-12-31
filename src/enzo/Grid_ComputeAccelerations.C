@@ -18,6 +18,7 @@
 #include "macros_and_parameters.h"
 #include "phys_constants.h"
 #include "EnzoAccelKernels.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
@@ -210,6 +211,41 @@ namespace {
 using enzo::accel::GravPotAccelGridDesc;
 using enzo::accel::GravRadPresGridDesc;
 
+struct GravAccelLevelCache {
+  bool valid = false;
+  bool in_use = false;
+  int dev = -1;
+  int level = -1;
+  int num_grids = 0;
+  bool do_rpres = false;
+  std::uint64_t cache_gen = 0;
+  const grid *first_grid = nullptr;
+  std::uint64_t first_grid_id = 0;
+  std::uint64_t last_use = 0;
+  void *d_slab = nullptr;
+  std::size_t slab_bytes = 0;
+  const GravPotAccelGridDesc *d_pg = nullptr;
+  const std::int32_t *d_pt = nullptr;
+  std::size_t n_pg = 0;
+  std::int32_t pt_tiles = 0;
+  const GravRadPresGridDesc *d_rg = nullptr;
+  const std::int32_t *d_rt = nullptr;
+  std::size_t n_rg = 0;
+  std::int32_t rt_tiles = 0;
+  std::vector<grid *> grids;
+  std::vector<std::uint64_t> grid_ids;
+  std::vector<int> gmf_dims;
+  std::vector<FLOAT> gmf_le;
+  std::vector<FLOAT> gmf_dx;
+  std::vector<const Real *> d_pots;
+  std::vector<const Real *> d_accs;
+  std::vector<const Real *> d_bars;
+};
+constexpr int kGravAccelCacheSlots = 32;
+static GravAccelLevelCache s_grav_cache[kGravAccelCacheSlots];
+static std::uint64_t s_grav_lru = 0;
+static bool s_grav_evictor_registered = false;
+
 }  // namespace
 
 /*
@@ -354,40 +390,6 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
 
   // 32-slot associative LRU persistent VRAM epoch cache for level gravity acceleration descriptors
   // (stores unscaled gmf_cs in pd.dx/dy/dz so live a_full is applied as a scalar with 0 H2D).
-  struct GravAccelLevelCache {
-    bool valid = false;
-    int dev = -1;
-    int level = -1;
-    int num_grids = 0;
-    bool do_rpres = false;
-    bool in_use = false;
-    std::uint64_t cache_gen = 0;
-    const grid *first_grid = nullptr;
-    std::uint64_t first_grid_id = 0;
-    std::uint64_t last_use = 0;
-    void *d_slab = nullptr;
-    std::size_t slab_bytes = 0;
-    const GravPotAccelGridDesc *d_pg = nullptr;
-    const std::int32_t *d_pt = nullptr;
-    std::size_t n_pg = 0;
-    std::int32_t pt_tiles = 0;
-    const GravRadPresGridDesc *d_rg = nullptr;
-    const std::int32_t *d_rt = nullptr;
-    std::size_t n_rg = 0;
-    std::int32_t rt_tiles = 0;
-    std::vector<grid *> grids;
-    std::vector<std::uint64_t> grid_ids;
-    std::vector<int> gmf_dims;
-    std::vector<FLOAT> gmf_le;
-    std::vector<FLOAT> gmf_dx;
-    std::vector<const Real *> d_pots;
-    std::vector<const Real *> d_accs;
-    std::vector<const Real *> d_bars;
-  };
-  constexpr int kGravAccelCacheSlots = 32;
-  static GravAccelLevelCache s_grav_cache[kGravAccelCacheSlots];
-  static std::uint64_t s_grav_lru = 0;
-  static bool s_grav_evictor_registered = false;
   if (!s_grav_evictor_registered) {
     s_grav_evictor_registered = true;
     enzo::device_pool::register_vram_cache_evictor([]() noexcept {
@@ -451,7 +453,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     int evict = 0;
     for (int si = 0; si < active_slots; ++si) {
       const GravAccelLevelCache &cand = s_grav_cache[si];
-      if (!cand.valid || cand.cache_gen != cur_cache_gen) {
+      if (!cand.valid ||
+          cand.cache_gen != enzo::device_pool::level_epoch_cache_generation(cand.level)) {
         evict = si;
         oldest = 0;
       } else if (cand.last_use < oldest) {
@@ -795,3 +798,42 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       has_rp ? pack.device_ptr(s_rt) : nullptr, has_rp ? h_rp_grids.size() : 0u,
       has_rp ? h_rp_toffs.back() : 0);
 }
+
+namespace enzo::graph {
+
+bool get_cached_grav_accel_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                                 [[maybe_unused]] const grid *first_grid,
+                                 GravAccelCacheSnap &out) noexcept {
+  out = GravAccelCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (level < 0 || num_grids <= 0 || first_grid == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t fg_id = first_grid->GetGridInstanceID();
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kGravAccelCacheSlots);
+  for (int si = 0; si < active_slots; ++si) {
+    const auto &c = s_grav_cache[si];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.level == level &&
+        c.num_grids == num_grids && c.first_grid == first_grid && c.first_grid_id == fg_id) {
+      out.valid = true;
+      out.d_pg = c.d_pg;
+      out.d_pt = c.d_pt;
+      out.n_pg = static_cast<std::int32_t>(c.n_pg);
+      out.pt_tiles = c.pt_tiles;
+      out.d_rg = c.d_rg;
+      out.d_rt = c.d_rt;
+      out.n_rg = static_cast<std::int32_t>(c.n_rg);
+      out.rt_tiles = c.rt_tiles;
+      out.do_rpres = c.do_rpres;
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

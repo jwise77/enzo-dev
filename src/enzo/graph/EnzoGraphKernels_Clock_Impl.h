@@ -16,11 +16,13 @@
 
 #include "CosmologyDevice.h"
 #include "EnzoAccelKernels.h"
+#include "EnzoBoxGeometry.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoEOS.h"
 #include "EnzoTraits.h"
 #include "graph/DeviceSubtreeState.h"
 #include "graph/EnzoGraphKernelCompat.h"
+#include "graph/HostFreePhysicsMath.h"
 
 namespace enzo::graph::clock_detail {
 
@@ -109,19 +111,15 @@ ENZO_GRAPH_GLOBAL void enzo_graph_cfl_reduce_level(
   const int nx = gd.dims[0];
   const int ny = gd.dims[1];
 
+  const int axy = ax * ay;
   Real loc_min = Real(1.0e20);
   for (int idx = lid; idx < tot; idx += bdim) {
-    const int k_loc = idx / (ax * ay);
-    const int rem = idx - k_loc * (ax * ay);
-    const int j_loc = rem / ax;
-    const int i_loc = rem - j_loc * ax;
+    int i_loc = 0, j_loc = 0, k_loc = 0;
+    enzo::geo::unflatten_3d_plane(idx, ax, axy, i_loc, j_loc, k_loc);
     const int ix = gd.start[0] + i_loc;
     const int iy = (gd.rank > 1) ? (gd.start[1] + j_loc) : 0;
     const int iz = (gd.rank > 2) ? (gd.start[2] + k_loc) : 0;
-    const std::size_t cell = (static_cast<std::size_t>(iz) * static_cast<std::size_t>(ny) +
-                              static_cast<std::size_t>(iy)) *
-                                 static_cast<std::size_t>(nx) +
-                             static_cast<std::size_t>(ix);
+    const std::size_t cell = enzo::geo::grid_offset_3d(ix, iy, iz, nx, ny);
     const Real dt_c = enzo::graph::clock_detail::compute_cell_hydro_dt(gd, cell, a_cur, courant);
     if (dt_c < loc_min) {
       loc_min = dt_c;
@@ -179,18 +177,13 @@ ENZO_GRAPH_GLOBAL void enzo_graph_clock_update_level(
   }
 
   d_state->dt_min_scratch[level] = dt_min;
-  Coord dt_actual = static_cast<Coord>(dt_min);
   const Coord dt_so_far = d_state->dt_so_far[level];
   const Coord dt_parent = d_state->dt_parent[level];
 
   // Exact SetLevelTimeStep.C 1.05x snapping rule (avoids tiny trailing subcycles).
   Coord dt_so_far_next = dt_so_far;
-  if (dt_so_far + dt_actual * Coord(1.05) >= dt_parent) {
-    dt_actual = dt_parent - dt_so_far;
-    dt_so_far_next = dt_parent;
-  } else {
-    dt_so_far_next = dt_so_far + dt_actual;
-  }
+  const Coord dt_actual = enzo::graph::hf_math::compute_snapped_timestep(
+      static_cast<Coord>(dt_min), dt_so_far, dt_parent, dt_so_far_next);
 
   if (!(dt_actual > Coord(0.0))) {
     enzo::graph::clock_detail::clock_mark_numeric_bailout(*d_state, level);
@@ -292,23 +285,19 @@ ENZO_GRAPH_GLOBAL void enzo_graph_compute_accel_level(
   const std::size_t p_sy = static_cast<std::size_t>(gd.pot_dims[0]);
   const std::size_t p_sz =
       static_cast<std::size_t>(gd.pot_dims[0]) * static_cast<std::size_t>(gd.pot_dims[1]);
+  const std::size_t nxy = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
   const std::size_t lid = static_cast<std::size_t>(ENZO_GRAPH_LID_X());
   const std::size_t bdim = static_cast<std::size_t>(ENZO_GRAPH_BDIM_X());
   for (std::size_t idx = lid; idx < ncells; idx += bdim) {
-    const int k =
-        static_cast<int>(idx / (static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny)));
-    const std::size_t rem = idx - static_cast<std::size_t>(k) * static_cast<std::size_t>(nx) *
-                                      static_cast<std::size_t>(ny);
-    const int j = static_cast<int>(rem / static_cast<std::size_t>(nx));
-    const int i =
-        static_cast<int>(rem - static_cast<std::size_t>(j) * static_cast<std::size_t>(nx));
-    const int pi = i + gd.pot_offset[0];
-    const int pj = j + gd.pot_offset[1];
-    const int pk = k + gd.pot_offset[2];
+    std::size_t ui = 0, uj = 0, uk = 0;
+    enzo::geo::unflatten_3d_plane(idx, static_cast<std::size_t>(nx), nxy, ui, uj, uk);
+    const int pi = static_cast<int>(ui) + gd.pot_offset[0];
+    const int pj = static_cast<int>(uj) + gd.pot_offset[1];
+    const int pk = static_cast<int>(uk) + gd.pot_offset[2];
     if (pi >= kHalo && pi < gd.pot_dims[0] - kHalo && pj >= kHalo && pj < gd.pot_dims[1] - kHalo &&
         pk >= kHalo && pk < gd.pot_dims[2] - kHalo) {
-      const std::size_t sidx = static_cast<std::size_t>(pk) * p_sz +
-                               static_cast<std::size_t>(pj) * p_sy + static_cast<std::size_t>(pi);
+      const std::size_t sidx =
+          enzo::geo::grid_offset_3d(pi, pj, pk, gd.pot_dims[0], gd.pot_dims[1]);
       enzo::accel::compute_potential_gradient_cell(gd.pot_slab, gd.accel_slab, sidx, idx,
                                                    gd.accel_stride, p_sy, p_sz, gd.dx[0], gd.dx[1],
                                                    gd.dx[2], 1);
@@ -336,9 +325,11 @@ ENZO_GRAPH_GLOBAL void enzo_graph_comoving_expand_level(
   if (!(a_h > Coord(0.0)) || dadt_h == Coord(0.0)) {
     return;
   }
-  const Real coef_full = static_cast<Real>(dt_l * dadt_h / a_h);
-  const Real vfac = (Real(1.0) - Real(0.5) * coef_full) / (Real(1.0) + Real(0.5) * coef_full);
-  const Real efac = (Real(1.0) - coef_full) / (Real(1.0) + coef_full);
+  const auto pade =
+      enzo::graph::hf_math::compute_comoving_pade_factors(a_h, dadt_h, static_cast<Real>(dt_l));
+  const Real coef_full = pade.c_coef;
+  const Real vfac = pade.vfac;
+  const Real efac = pade.efac;
 
   const enzo::graph::LevelGridDeviceDesc gd = d_grids[g];
   Real *bslab = gd.baryon_slab;
@@ -449,19 +440,15 @@ ENZO_GRAPH_GLOBAL void enzo_graph_ufg_restrict_level(
   const int lid = ENZO_GRAPH_LID_X();
   const int bdim = ENZO_GRAPH_BDIM_X();
 
+  const int lxy = lx * ly;
   for (int idx = lid; idx < tot; idx += bdim) {
-    const int ck_l = idx / (lx * ly);
-    const int rem = idx - ck_l * (lx * ly);
-    const int cj_l = rem / lx;
-    const int ci_l = rem - cj_l * lx;
+    int ci_l = 0, cj_l = 0, ck_l = 0;
+    enzo::geo::unflatten_3d_plane(idx, lx, lxy, ci_l, cj_l, ck_l);
     const int ci = ov.coarse_start[0] + ci_l;
     const int cj = ov.coarse_start[1] + cj_l;
     const int ck = ov.coarse_start[2] + ck_l;
     const std::size_t ccell =
-        (static_cast<std::size_t>(ck) * static_cast<std::size_t>(ov.coarse_dims[1]) +
-         static_cast<std::size_t>(cj)) *
-            static_cast<std::size_t>(ov.coarse_dims[0]) +
-        static_cast<std::size_t>(ci);
+        enzo::geo::grid_offset_3d(ci, cj, ck, ov.coarse_dims[0], ov.coarse_dims[1]);
 
     Real sum_d = Real(0.0);
     Real sum_de = Real(0.0);
@@ -476,10 +463,7 @@ ENZO_GRAPH_GLOBAL void enzo_graph_ufg_restrict_level(
         for (int di = 0; di < rx; ++di) {
           const int fi = ov.fine_start[0] + ci_l * rx + di;
           const std::size_t fcell =
-              (static_cast<std::size_t>(fk) * static_cast<std::size_t>(ov.fine_dims[1]) +
-               static_cast<std::size_t>(fj)) *
-                  static_cast<std::size_t>(ov.fine_dims[0]) +
-              static_cast<std::size_t>(fi);
+              enzo::geo::grid_offset_3d(fi, fj, fk, ov.fine_dims[0], ov.fine_dims[1]);
           const Real fd =
               ov.fine_baryon[static_cast<std::size_t>(ov.dens_idx) * ov.fine_stride + fcell];
           sum_d += fd;
@@ -547,10 +531,7 @@ ENZO_GRAPH_GLOBAL void enzo_graph_ufg_restrict_level(
           for (int di = 0; di < rx; ++di) {
             const int fi = ov.fine_start[0] + ci_l * rx + di;
             const std::size_t fcell =
-                (static_cast<std::size_t>(fk) * static_cast<std::size_t>(ov.fine_dims[1]) +
-                 static_cast<std::size_t>(fj)) *
-                    static_cast<std::size_t>(ov.fine_dims[0]) +
-                static_cast<std::size_t>(fi);
+                enzo::geo::grid_offset_3d(fi, fj, fk, ov.fine_dims[0], ov.fine_dims[1]);
             sum_c += ov.fine_baryon[static_cast<std::size_t>(f) * ov.fine_stride + fcell];
           }
         }

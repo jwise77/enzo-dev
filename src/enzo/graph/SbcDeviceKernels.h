@@ -226,7 +226,7 @@ ENZO_SBC_ALWAYS_INLINE void write_r2_soa_ghost_2x2x2(Real *dst_f, std::size_t gd
 }
 
 // Single-source device `(field, shell)` kernel for r=2 SecondOrderA/NGP prolongation.
-template <bool OnlyNew, bool AllowSlopes = true>
+template <bool OnlyNew, bool AllowSlopes = true, bool OnlyOld = false>
 ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
     const InterpSubDesc *d_subs, const InterpFieldMeta *d_metas, std::int32_t *d_err, Real tiny_val,
     Real eps_denom, std::int32_t sub_idx, std::int32_t lin, bool use_ov_coef = false,
@@ -278,8 +278,8 @@ ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
         OnlyNew
             ? pnew_f
             : (sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride));
-    const bool use_only_new = OnlyNew || (eff_c1 == Real(0.0) && eff_c2 == Real(1.0));
-    const bool use_only_old = !OnlyNew && (eff_c2 == Real(0.0) && eff_c1 == Real(1.0));
+    const bool use_only_new = OnlyNew || (!OnlyOld && eff_c1 == Real(0.0) && eff_c2 == Real(1.0));
+    const bool use_only_old = OnlyOld || (!OnlyNew && eff_c2 == Real(0.0) && eff_c1 == Real(1.0));
     for (int k1 = 0; k1 < 2; ++k1) {
       const int ck = ck_lo + k1;
       if (ck < 0 || ck >= sd.gd2) {
@@ -326,6 +326,13 @@ ENZO_SBC_ALWAYS_INLINE void prolong_r2_soa_field_shell_item(
   Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
   if constexpr (OnlyNew) {
     const InterpField3DLoader single_p{pnew_f, pd0_s, pplane_s};
+    enzo::prolong::compute_second_order_a_slopes_3d(single_p, sd.ps0 + sd.psc0 + i,
+                                                    sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
+                                                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
+  } else if constexpr (OnlyOld) {
+    const Real *pold_f =
+        sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride);
+    const InterpField3DLoader single_p{pold_f, pd0_s, pplane_s};
     enzo::prolong::compute_second_order_a_slopes_3d(single_p, sd.ps0 + sd.psc0 + i,
                                                     sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
                                                     tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
@@ -399,6 +406,71 @@ ENZO_SBC_ALWAYS_INLINE void sbc_restore_de_shell_item(const InterpSubDesc *d_sub
       }
     }
   }
+}
+
+struct ParentPackDesc {
+  const Real *d_pnew = nullptr;
+  const Real *d_pold = nullptr;
+  const Real *d_ps0 = nullptr;
+  const Real *d_ps1 = nullptr;
+  int pnew_stride = 0;
+  int pold_stride = 0;
+  int ps_stride = 0;
+  int pd0 = 1, pd1 = 1;
+  int ps0 = 0, ps1 = 0, ps2 = 0;
+  int ptd0 = 1, ptd1 = 1, ptd2 = 1;
+  int ptplane = 1;
+  int ptsz = 1;
+  int nbf = 0;
+  Real coef1 = Real(0.0);
+  Real coef2 = Real(1.0);
+  std::uint64_t pos_field_mask0 = 0u;
+  std::uint64_t pos_field_mask1 = 0u;
+  std::size_t buf_offset = 0;
+};
+
+ENZO_SBC_ALWAYS_INLINE void pack_parent_box_item(const ParentPackDesc *d_descs, Real *d_send,
+                                                 std::int32_t item_idx, std::int32_t lin) noexcept {
+  const ParentPackDesc pd = d_descs[item_idx];
+  const int ptsz = pd.ptsz;
+  if (lin >= pd.nbf * ptsz) {
+    return;
+  }
+  const int f = lin / ptsz;
+  const int cell = lin - f * ptsz;
+  const int k = cell / pd.ptplane;
+  const int rem = cell - k * pd.ptplane;
+  const int j = rem / pd.ptd0;
+  const int i = rem - j * pd.ptd0;
+  Real val = Real(0.0);
+  if (pd.d_pnew != nullptr) {
+    const std::size_t p_idx =
+        enzo::geo::grid_offset_3d(pd.ps0 + i, pd.ps1 + j, pd.ps2 + k, pd.pd0, pd.pd1);
+    const Real vnew =
+        pd.d_pnew[static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.pnew_stride) + p_idx];
+    if (pd.coef1 == Real(0.0)) {
+      val = vnew;
+    } else {
+      const Real vold =
+          pd.d_pold[static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.pold_stride) + p_idx];
+      const bool has_sl = (pd.d_ps0 != nullptr && pd.d_ps1 != nullptr && pd.ps_stride > 0);
+      const Real s0 =
+          has_sl ? pd.d_ps0[static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.ps_stride) +
+                            p_idx]
+                 : Real(0.0);
+      const Real s1 =
+          has_sl ? pd.d_ps1[static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.ps_stride) +
+                            p_idx]
+                 : Real(0.0);
+      const bool is_pos =
+          (f < 64) ? (((pd.pos_field_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) != 0u)
+                   : ((f < 128) && (((pd.pos_field_mask1 >> static_cast<unsigned>(f - 64)) &
+                                     std::uint64_t(1)) != 0u));
+      val = enzo::prolong::eval_temporal_parent_cell(vold, vnew, s0, s1, has_sl, pd.coef1, pd.coef2,
+                                                     is_pos);
+    }
+  }
+  d_send[pd.buf_offset + static_cast<std::size_t>(lin)] = val;
 }
 
 #undef ENZO_SBC_ALWAYS_INLINE

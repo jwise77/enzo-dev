@@ -44,7 +44,9 @@
 #include "EnzoMpiTags.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "graph/UfgDeviceKernels.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
@@ -260,7 +262,9 @@ void run_project_solution_batch_gpu(const std::vector<ProjPairDesc> &h_pairs,
     if (slot < 0) {
       for (int k = 0; k < active_slots; ++k) {
         if (!g_proj_parent_cache[k].in_use &&
-            (!g_proj_parent_cache[k].valid || g_proj_parent_cache[k].cache_gen != cur_cache_gen)) {
+            (!g_proj_parent_cache[k].valid ||
+             g_proj_parent_cache[k].cache_gen !=
+                 enzo::device_pool::level_epoch_cache_generation(g_proj_parent_cache[k].level))) {
           slot = k;
           break;
         }
@@ -879,19 +883,33 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
     recv_spans.push_back({p, p_off, total_recv_elems - p_off});
   }
 
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true);
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool ipc_ready = gipc.ensure_initialized();
+  bool all_ipc_send = ipc_ready;
+  bool all_ipc_recv = ipc_ready;
+  if (ipc_ready) {
+    for (const PeerSpan &ss : send_spans) {
+      if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+        all_ipc_send = false;
+        break;
+      }
+    }
+    for (const PeerSpan &rs : recv_spans) {
+      if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+        all_ipc_recv = false;
+        break;
+      }
+    }
+  }
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true, all_ipc_send);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true, all_ipc_recv);
 
-  std::vector<MPI_Request> reqs;
-  reqs.reserve(send_spans.size() + recv_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kUfgProject;
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
 
-  // Step 1: Pre-post non-blocking receives before GPU projection+D2H.
-  for (const PeerSpan &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer, kTag,
-                           MPI_COMM_WORLD, reqs);
-  }
+  // Step 1: Prepare hybrid NVLink IPC / MPI receives before GPU projection.
+  gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, kTag, MPI_COMM_WORLD);
 
   // Step 2: Project cross-rank subgrids on GPU directly into send_slab, D2H once, and send.
   if (!flat_sends.empty()) {
@@ -1005,17 +1023,12 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
       h_pairs.push_back(pd);
     }
 
-    // Restrict all outbound subgrids into send_slab on GPU, D2H once, and post sends.
+    // Restrict all outbound subgrids into send_slab on GPU and dispatch via NVLink IPC / MPI.
     run_project_solution_batch_gpu(h_pairs, h_metas, h_nbf_toffs, h_cell_toffs, level);
-    send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kBaryons);
-
-    for (const PeerSpan &ss : send_spans) {
-      enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
-                             MPI_COMM_WORLD, reqs);
-    }
+    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kBaryons);
   }
 
-  // Step 3: Overlap rank-local GPU projection while MPI is in flight.
+  // Step 3: Overlap rank-local GPU projection while IPC/MPI is in flight.
   if (!local_parents.empty()) {
     if (grid::ProjectSolutionToParentGridBatch(local_parents.data(), local_subs.data(),
                                                static_cast<int>(local_parents.size())) == FAIL) {
@@ -1023,13 +1036,9 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
     }
   }
 
-  // Step 4: Wait, upload received boxes once, and unpack into parents on GPU.
-  if (!reqs.empty()) {
-    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // Step 4: Wait on inbound receives (direct NVLink IPC or MPI+H2D) and unpack on GPU.
+  gpu_ipc_xfer.finish_recv(send_slab, recv_slab, level, enzo::target::FieldGroupIndex::kBaryons);
   if (!flat_recvs.empty()) {
-    recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kBaryons);
-
     std::vector<ProjUnpackDesc> h_unpacks;
     std::vector<ProjFieldMeta> h_metas;
     std::vector<std::int32_t> h_toffs{0};
@@ -1135,6 +1144,7 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
           });
     }
   }
+  gpu_ipc_xfer.finish_send();
 #endif  // USE_MPI
 
   return true;
@@ -1649,3 +1659,56 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
   return SUCCESS;
 }
+
+namespace enzo::graph {
+
+bool get_cached_ufg_proj_level([[maybe_unused]] int parent_level,
+                               [[maybe_unused]] const grid *first_child,
+                               UfgProjCacheSnap &out) noexcept {
+  out = UfgProjCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (parent_level < 0 || parent_level + 1 >= MAX_DEPTH_OF_HIERARCHY || first_child == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const int sub_lvl = parent_level + 1;
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(sub_lvl);
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kProjParentCacheSlots);
+  for (int k = 0; k < active_slots; ++k) {
+    const ProjParentLevelCache &c = g_proj_parent_cache[k];
+    if (!c.valid || c.dev != dev || c.level != sub_lvl || c.cache_gen != cur_gen ||
+        c.d_meta == nullptr || c.npairs <= 0) {
+      continue;
+    }
+    bool ok = true;
+    for (int i = 0; ok && i < c.npairs; ++i) {
+      const std::size_t iu = static_cast<std::size_t>(i);
+      grid *par = c.parents[iu];
+      grid *sub = c.subs[iu];
+      if (par == nullptr || sub == nullptr || par->GetGridInstanceID() != c.parent_ids[iu] ||
+          sub->GetGridInstanceID() != c.sub_ids[iu] ||
+          par->GetDeviceBaryonSlab() != c.d_parent[iu] ||
+          sub->GetDeviceBaryonSlab() != c.d_child[iu]) {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      continue;
+    }
+    out.valid = true;
+    out.d_pairs = c.d_pairs;
+    out.d_metas = c.d_metas;
+    out.d_nbf_offs = c.d_nbf_offs;
+    out.d_cell_offs = c.d_cell_offs;
+    out.npairs = c.npairs;
+    out.total_nbf_tiles = c.total_nbf_tiles;
+    out.total_cell_tiles = c.total_cell_tiles;
+    return true;
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

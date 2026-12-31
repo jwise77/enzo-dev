@@ -31,6 +31,51 @@ struct PpmStepControl {
   std::int32_t *d_fb_used_ext = nullptr;
 };
 
+// Fixed-address device binding block for topology-independent `SharedPpmGraph`
+// replay across arbitrary AMR levels, grid counts, and Strang `ixyz` permutations.
+struct PpmGraphLiveBind {
+  const PpmGridDesc *d_descs = nullptr;
+  const std::size_t *d_offs = nullptr;
+  const Real *d_cw = nullptr;
+  const int *d_colnum = nullptr;
+  Real *d_ws = nullptr;
+  Real *d_col_ws = nullptr;
+  const PpmSweepParams *d_base_sp = nullptr;
+  PpmStepControl *d_ctrl = nullptr;
+  std::int32_t *d_err_ext = nullptr;
+  std::int32_t *d_fb_used_ext = nullptr;
+  const void *d_copy_old = nullptr;
+  const std::int32_t *d_copy_old_toffs = nullptr;
+  const PpmSubgridFaceDesc *d_subfaces[3] = {nullptr, nullptr, nullptr};
+  const std::size_t *d_subface_offs[3] = {nullptr, nullptr, nullptr};
+  std::uint64_t total_face_elems[3] = {0, 0, 0};
+  std::int32_t subface_counts[3] = {0, 0, 0};
+  const std::int32_t *d_pad1_256[3] = {nullptr, nullptr, nullptr};
+  std::int32_t n_pad1_256[3] = {0, 0, 0};
+  const std::int32_t *d_iface_128[3] = {nullptr, nullptr, nullptr};
+  std::int32_t n_iface_128[3] = {0, 0, 0};
+  const std::int32_t *d_iface_256[3] = {nullptr, nullptr, nullptr};
+  std::int32_t n_iface_256[3] = {0, 0, 0};
+  const std::int32_t *d_s5_128[3] = {nullptr, nullptr, nullptr};
+  std::int32_t n_s5_128[3] = {0, 0, 0};
+  const std::int32_t *d_s6_256[3] = {nullptr, nullptr, nullptr};
+  std::int32_t n_s6_256[3] = {0, 0, 0};
+  std::int32_t step_dir[3] = {0, 1, 2};
+  std::int32_t step_prune0[3] = {-1, -1, -1};
+  std::int32_t step_prune1[3] = {-1, -1, -1};
+  std::int32_t step_is_last_pruned[3] = {0, 0, 0};
+  std::uint64_t total_cells = 0;
+  Real dt_override = Real(0.0);
+  std::int32_t use_dt_override = 0;
+  std::int32_t ng = 0;
+  std::int32_t max_ncolors = 0;
+  std::int32_t n_copy_old = 0;
+  std::int32_t n_copy_old_tiles = 0;
+  std::int32_t prob_type = 0;
+  std::int32_t self_grav = 0;
+  std::int32_t do_fb = 0;
+};
+
 ENZO_BEGIN_DECLARE_TARGET
 
 /* 27 scalar 3D workspace slots per cell (reused cleanly across sweep stages). */

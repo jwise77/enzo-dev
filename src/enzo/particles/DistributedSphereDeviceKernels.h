@@ -20,6 +20,7 @@
 #include <cstdint>
 #endif
 
+#include "EnzoBoxGeometry.h"
 #include "EnzoEOS.h"
 #include "EnzoSubgridKernels.h"
 #include "EnzoTarget.h"
@@ -204,15 +205,9 @@ ENZO_DSE_FORCEINLINE Real dse_spherical_ramp(Real r_over_r0) noexcept {
 ENZO_DSE_FORCEINLINE void dse_signed_min_image(Coord cell_coord, Coord src_coord, Coord dom_w,
                                                bool periodic, Coord &abs_d_out,
                                                int &sign_out) noexcept {
-  const Coord raw = cell_coord - src_coord;
-  int s = (raw > static_cast<Coord>(0)) ? 1 : ((raw < static_cast<Coord>(0)) ? -1 : 0);
-  Coord ad = (raw >= static_cast<Coord>(0)) ? raw : -raw;
-  if (periodic && dom_w - ad < ad) {
-    ad = dom_w - ad;
-    s = -s;
-  }
-  abs_d_out = ad;
-  sign_out = s;
+  const Coord d = enzo::geo::signed_min_image(cell_coord - src_coord, dom_w, periodic);
+  sign_out = (d > static_cast<Coord>(0)) ? 1 : ((d < static_cast<Coord>(0)) ? -1 : 0);
+  abs_d_out = (d >= static_cast<Coord>(0)) ? d : -d;
 }
 
 // Stack-array-free (maxLOCAL = 0) sub-cell fractional volume overlap in [0, 1] between cell box

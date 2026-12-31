@@ -19,9 +19,6 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "EnzoDevicePool.h"
-#if defined(ENZO_GPU_GRAPHS)
-#include "graph/GpuGraphBackend.h"
-#endif
 #include "EnzoParticleSlabLayout.h"
 #include "EnzoScratchPool.h"
 #include "particles/RankParticleStore.h"
@@ -2719,9 +2716,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
 //   concurrent pointer reallocation across OpenMP worker threads.
 // =========================================================================
 void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode) {
-#if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::sync_active_backend_if_dirty();
-#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
   // Step 1: Remote rank shortcut and parallel-safe adoption gate.
   if (ProcessorNumber != MyProcessorNumber) {
     if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {

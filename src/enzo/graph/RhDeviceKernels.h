@@ -20,7 +20,6 @@
 #endif
 
 #include "EnzoBoxGeometry.h"
-#include "EnzoDeviceIntrinsics.h"
 #include "EnzoEOS.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
@@ -396,32 +395,6 @@ ENZO_RH_ALWAYS_INLINE int rh_flag_k2_eval_cell(const FlagGridDesc *d_grids,
 
   d_act[gd.act_off + static_cast<std::size_t>(aidx)] = out_f;
   return (out_f != 0) ? 1 : 0;
-}
-
-// Warp-coalesced per-grid flagged-cell count accumulation for rh_flag_k2.
-// Uses single-source `EnzoDeviceIntrinsics.h` (`warp_match_any_i32`), which
-// emits hardware `match.any.sync` on Volta+ (SM >= 7.0) and a uniform
-// shuffle+ballot loop on Pascal (SM < 7.0), with atomic fallback elsewhere.
-ENZO_RH_ALWAYS_INLINE void rh_flag_k2_accumulate_count(std::int32_t grid_idx, int hit_val,
-                                                       int *d_counts) noexcept {
-#if defined(__NVPTX__)
-  const std::uint32_t active = enzo::device::warp_active_mask();
-  const std::uint32_t hit_mask = enzo::device::warp_ballot_nz(active, hit_val != 0);
-  if (hit_mask != 0u) {
-    const std::uint32_t peer_mask =
-        enzo::device::warp_match_any_i32(active, static_cast<std::int32_t>(grid_idx));
-    const std::uint32_t same_hits = peer_mask & hit_mask;
-    const std::uint32_t leader = peer_mask & (~peer_mask + 1u);
-    const std::uint32_t lane_bit = 1u << static_cast<std::uint32_t>(enzo::device::warp_lane_id());
-    if (lane_bit == leader && same_hits != 0u) {
-      enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx], __builtin_popcount(same_hits));
-    }
-  }
-#else
-  if (hit_val != 0) {
-    enzo::device::atomic_fetch_add_i32(&d_counts[grid_idx], 1);
-  }
-#endif
 }
 
 enum IfvMethodCode : std::uint8_t {

@@ -379,10 +379,12 @@ class SendRecvSlabPair {
  public:
   SendRecvSlabPair() noexcept = default;
 
-  // Allocates count * sizeof(T) bytes according to on_dev, USM compilation, and
-  // ENZO_GPU_AWARE_MPI (no allocation when count == 0). Dual host and device
-  // slabs are allocated only for non-USM, non-GPU-aware device staging.
-  SendRecvSlabPair(std::size_t count, bool on_dev) : count_(count), on_dev_(on_dev) {
+  // Allocates count * sizeof(T) bytes according to on_dev, USM compilation,
+  // ENZO_GPU_AWARE_MPI, and device_only (no allocation when count == 0). Dual
+  // host and device slabs are allocated only for non-USM, non-GPU-aware,
+  // non-device_only staging.
+  SendRecvSlabPair(std::size_t count, bool on_dev, bool device_only = false)
+      : count_(count), on_dev_(on_dev) {
     if (count == 0) {
       return;
     }
@@ -390,9 +392,12 @@ class SendRecvSlabPair {
     const bool usm = enzo::target::unified_memory_compiled();
     if (on_dev && !usm) {
 #ifdef ENZO_GPU_AWARE_MPI
+      (void)device_only;
       device_ = SendRecvSlab::alloc_device(bytes);
 #else
-      host_ = SendRecvSlab::alloc_host(bytes);
+      if (!device_only) {
+        host_ = SendRecvSlab::alloc_host(bytes);
+      }
       device_ = SendRecvSlab::alloc_device(bytes);
 #endif
     } else {

@@ -281,6 +281,7 @@ struct RateCoolParams {
   Real dens_units_cgs = Real(1.0);
   Real time_units_s = Real(1.0);
   Real dx_proper_cgs = Real(0.0);
+  Real box_proper_cgs = Real(1.0);
   Real dust_g0_bg = Real(0.0);
   Real fuv_temp_cutoff = Real(0.0);
   int dust_ot_fuv_shield = 0;
@@ -291,6 +292,25 @@ struct RateCoolBatchItem {
   std::size_t fstride = 0;
   RateCoolFieldIdx fidx{};
   RateCoolParams params{};
+};
+
+struct RcActiveCell {
+  std::int32_t item_idx = 0;
+  std::int32_t aidx = 0;
+};
+
+// Fixed-address device binding for topology-independent host-free cooling graph replay.
+struct CloudyGridCache;
+struct StiffBatchWorkItem;
+struct HfCoolBind {
+  const RateCoolTableView *d_tv = nullptr;
+  const RateCoolBatchItem *d_items = nullptr;
+  const CloudyGridCache *d_gc = nullptr;
+  const std::int32_t *d_toffs = nullptr;
+  StiffBatchWorkItem *d_queue = nullptr;
+  std::int32_t *d_stiff_cnt = nullptr;
+  std::int32_t n_items = 0;
+  std::int32_t ntiles = 0;
 };
 
 #if !defined(ENZO_GPU_GRAPH_DEVICE)

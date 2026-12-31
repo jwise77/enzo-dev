@@ -19,6 +19,7 @@
 #endif
 
 #include "EnzoBoxGeometry.h"
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoEOS.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
@@ -146,39 +147,7 @@ struct ComovingGridDesc {
 ENZO_BEGIN_DECLARE_TARGET
 
 ENZO_HD inline void pdf_atomic_add(Real *dst, Real val) noexcept {
-#if defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  if constexpr (sizeof(Real) == 4) {
-    auto *ap = reinterpret_cast<volatile global atomic_uint *>(to_global(dst));
-    std::uint32_t expected = atomic_load_explicit(ap, memory_order_relaxed);
-    for (;;) {
-      const float next_f = as_float(expected) + static_cast<float>(val);
-      const std::uint32_t desired = as_uint(next_f);
-      if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
-                                                memory_order_relaxed)) {
-        break;
-      }
-    }
-  } else {
-    auto *ap = reinterpret_cast<volatile global atomic_ulong *>(to_global(dst));
-    std::uint64_t expected = atomic_load_explicit(ap, memory_order_relaxed);
-    for (;;) {
-      const double next_d = as_double(expected) + static_cast<double>(val);
-      const std::uint64_t desired = as_ulong(next_d);
-      if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
-                                                memory_order_relaxed)) {
-        break;
-      }
-    }
-  }
-#elif defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicAdd(dst, val);
-#else
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-  *dst += val;
-#endif
+  enzo::device::atomic_add_real(dst, val);
 }
 
 ENZO_HD inline bool is_cell_covered_by_subbox(int ci, int cj, int ck, int box_start, int box_end,
@@ -602,6 +571,81 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
           -c0 * d_ob[static_cast<std::size_t>(gd.v3) * ofs + idx];
       gd.d_s1[static_cast<std::size_t>(gd.v3) * ds + idx] += -c1 * w_arr[idx];
     }
+  }
+}
+
+// Specialized zero-CALL ideal-gas DualEnergy comoving expansion cell kernel (no dense output,
+// no MHD/CR/Zeus/EOSType>0). Avoids loading unused `te_old/v1_old/v2_old/v3_old` fields and
+// eliminates 3x inlined `compute_cell_pressure`/`compute_rk_eos_mode2` register bloat.
+template <bool HasH2>
+ENZO_HD
+#if defined(__clang__) || defined(__GNUC__)
+    __attribute__((always_inline))
+#endif
+    inline void apply_comoving_ideal_de_cell(const ComovingGridDesc &gd, std::size_t idx,
+                                             Real gamma, Real tiny_val, Real min_support_coeff,
+                                             Real temp_units, Real gterm) noexcept {
+  Real *const d_b = gd.d_b;
+  const Real *const d_ob = gd.d_ob;
+  const std::size_t fs = gd.fs;
+  const std::size_t ofs = gd.ofs;
+
+  Real *const d_arr = d_b + static_cast<std::size_t>(gd.dens) * fs;
+  Real *const e_arr = d_b + static_cast<std::size_t>(gd.te) * fs;
+  Real *const ge_arr = d_b + static_cast<std::size_t>(gd.ge) * fs;
+  Real *const u_arr = d_b + static_cast<std::size_t>(gd.v1) * fs;
+
+  const Real d_now = d_arr[idx];
+  const Real ge_now = ge_arr[idx];
+  const Real c_new = (d_ob != nullptr) ? Real(0.5) : Real(1.0);
+  const Real c_old = (d_ob != nullptr) ? Real(0.5) : Real(0.0);
+  const Real rho_m =
+      c_new * d_now +
+      ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.dens) * ofs + idx] : Real(0.0));
+  const Real ge_m =
+      c_new * ge_now +
+      ((d_ob != nullptr) ? c_old * d_ob[static_cast<std::size_t>(gd.ge) * ofs + idx] : Real(0.0));
+
+  const Real gm1 = gamma - Real(1.0);
+  Real pres = enzo::eos::apply_floor(gm1 * rho_m * ge_m, tiny_val);
+  const Real min_p = min_support_coeff * gm1 * rho_m * rho_m;
+  if (pres < min_p) {
+    pres = min_p;
+  }
+
+  if constexpr (HasH2) {
+    Real nd = Real(0.0);
+    Real nh2 = Real(0.0);
+    if (gd.de >= 0 && gd.hi >= 0 && gd.hii >= 0 && gd.hei >= 0 && gd.heii >= 0 && gd.heiii >= 0 &&
+        gd.h2i >= 0 && gd.h2ii >= 0) {
+      const Real hei = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hei, c_new, c_old);
+      const Real heii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heii, c_new, c_old);
+      const Real heiii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.heiii, c_new, c_old);
+      const Real hi = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hi, c_new, c_old);
+      const Real hii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.hii, c_new, c_old);
+      const Real de = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.de, c_new, c_old);
+      const Real h2i = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.h2i, c_new, c_old);
+      const Real h2ii = comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.h2ii, c_new, c_old);
+      nd = Real(0.25) * (hei + heii + heiii) + hi + hii + de;
+      nh2 = Real(0.5) * (h2i + h2ii);
+    }
+    if (enzo::abs(gm1) > Real(10.0) * enzo::real_epsilon) {
+      const Real nd_eff = (nd == Real(0.0)) ? tiny_val : nd;
+      const Real temp = enzo::max(temp_units * pres / (nd_eff + nh2), Real(1.0));
+      const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp, nd_eff, nh2, gamma);
+      pres *= (gamma1 - Real(1.0)) / gm1;
+    }
+  }
+
+  ge_arr[idx] = ge_now * gd.efac;
+  const Real e_cur = e_arr[idx] * gd.efac;
+  e_arr[idx] = enzo::max(e_cur - gd.coef * gterm * pres / d_now, Real(0.5) * e_cur);
+  u_arr[idx] *= gd.vfac;
+  if (gd.rank > 1) {
+    d_b[static_cast<std::size_t>(gd.v2) * fs + idx] *= gd.vfac;
+  }
+  if (gd.rank > 2) {
+    d_b[static_cast<std::size_t>(gd.v3) * fs + idx] *= gd.vfac;
   }
 }
 

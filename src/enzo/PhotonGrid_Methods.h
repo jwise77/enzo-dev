@@ -16,6 +16,53 @@ void DeleteSubgridMarker() {
 void SetSubgridMarkerBorrowed(grid **sm) noexcept {
   SubgridMarker = sm;
 };
+bool HasSubgridMarker() const noexcept {
+  return SubgridMarker != NULL;
+};
+void ResetActiveSubgridMarkerToSelf() noexcept {
+  if (MyProcessorNumber != ProcessorNumber || SubgridMarker == NULL) {
+    return;
+  }
+  const int d0 = GridDimension[0];
+  const int d1 = GridDimension[1];
+  const int i0 = GridStartIndex[0];
+  const int nx = GridEndIndex[0] - i0 + 1;
+  const int j0 = (GridRank > 1) ? GridStartIndex[1] : 0;
+  const int j1 = (GridRank > 1) ? GridEndIndex[1] : 0;
+  const int k0 = (GridRank > 2) ? GridStartIndex[2] : 0;
+  const int k1 = (GridRank > 2) ? GridEndIndex[2] : 0;
+  for (int k = k0; k <= k1; ++k) {
+    for (int j = j0; j <= j1; ++j) {
+      std::fill_n(SubgridMarker + (k * d1 + j) * d0 + i0, nx, this);
+    }
+  }
+};
+void PrepareSubgridMarkerSelf(bool zero_ghosts) {
+  if (MyProcessorNumber != ProcessorNumber) {
+    return;
+  }
+  std::size_t sz = 1u;
+  for (int dim = 0; dim < GridRank; ++dim) {
+    sz *= static_cast<std::size_t>(GridDimension[dim]);
+  }
+  if (SubgridMarker == NULL) {
+    SubgridMarker = new grid *[sz];
+  }
+  if (zero_ghosts) {
+    std::fill_n(SubgridMarker, sz, static_cast<grid *>(NULL));
+  }
+  ResetActiveSubgridMarkerToSelf();
+};
+bool CanSelfWrapSubgridMarker() const noexcept {
+  for (int dim = 0; dim < GridRank; ++dim) {
+    const FLOAT dw = DomainRightEdge[dim] - DomainLeftEdge[dim];
+    const FLOAT span = static_cast<FLOAT>(GridDimension[dim]) * CellWidth[dim][0];
+    if (span >= dw - CellWidth[dim][0]) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /* Identify radiation pressure fields */
 

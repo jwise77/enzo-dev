@@ -19,6 +19,7 @@
 #ifndef ENZO_GRAPH_MORAY_WAVEFRONT_GRAPH_H_
 #define ENZO_GRAPH_MORAY_WAVEFRONT_GRAPH_H_
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -27,6 +28,7 @@
 #include "PhotonPackage.h"
 #include "graph/DeviceMorayState.h"
 #include "graph/GpuGraphBackend.h"
+#include "graph/GraphLaunchHelpers.h"
 
 namespace enzo_rt {
 struct MorayStepParams;
@@ -80,6 +82,7 @@ struct MorayGraphKey {
   MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
   int cuda_while_blocks = 256;
+  bool in_graph_merge = false;
 
   bool operator==(const MorayGraphKey &o) const noexcept {
     return d_prm == o.d_prm && d_grid_ctx == o.d_grid_ctx &&
@@ -89,7 +92,8 @@ struct MorayGraphKey {
            photon_soa_view_equal(paused_view, o.paused_view) &&
            d_grid_touched == o.d_grid_touched && d_need_grid == o.d_need_grid &&
            d_grid_ray_segments == o.d_grid_ray_segments && mode == o.mode &&
-           burst_hops == o.burst_hops && cuda_while_blocks == o.cuda_while_blocks;
+           burst_hops == o.burst_hops && cuda_while_blocks == o.cuda_while_blocks &&
+           in_graph_merge == o.in_graph_merge;
   }
 };
 
@@ -101,18 +105,36 @@ struct MorayGraphLaunchConfig {
   PhotonSoAView remote_view{};
   PhotonSoAView finished_view{};
   PhotonSoAView paused_view{};
+  PhotonSoAView paused_unready_view{};
   std::uint8_t *d_grid_touched = nullptr;
   std::uint8_t *d_need_grid = nullptr;
   unsigned long long *d_grid_ray_segments = nullptr;
   MorayKernelMode mode = MorayKernelMode::kHiOnly;
   int burst_hops = 16;
   int cuda_while_blocks = 0;  // 0 => auto SM-scaled grid-stride block count
+  bool in_graph_merge = false;
+
+  // Optional in-graph SuperSource frontier merge scratch pointers (when `in_graph_merge == true`).
+  std::int32_t *d_ss_hist = nullptr;
+  std::uint8_t *d_ready_mask = nullptr;
+  const std::int32_t *d_ss_parent = nullptr;
+  const std::uint8_t *d_ss_valid = nullptr;
+  std::int32_t *d_head_ray = nullptr;
+  std::int32_t *d_touched_slots = nullptr;
+  double *d_sum_photons = nullptr;
+  double *d_sum_w_edti = nullptr;
+  double *d_sum_w_col = nullptr;
+  double *d_sum_w_rad = nullptr;
+  double *d_sum_w_ct = nullptr;
+  double *d_sum_w_et = nullptr;
+  std::int32_t *d_merge_counts = nullptr;
 };
 
 struct MorayGraphRunResult {
   bool ok = false;
   std::uint32_t bailout_mask = kMorayBailoutNone;
   int hops_executed = 0;
+  int merges_executed = 0;
   int graph_launches = 0;
 };
 
@@ -124,7 +146,14 @@ class MorayWavefrontGraph {
   MorayWavefrontGraph &operator=(const MorayWavefrontGraph &) = delete;
 
   bool init(GpuGraphBackend *backend);
+  bool ensure_ready() noexcept;
   bool is_initialized() const noexcept { return initialized_; }
+
+  // High-level stream-ordered staging & sync helpers for Moray host callers so
+  // `Grid_WalkPhotonPackage.C` never reaches into raw `active_backend()` driver calls.
+  bool upload_async(void *d_dst, const void *h_src, std::size_t bytes) noexcept;
+  bool memset_zero_async(void *d_dst, std::size_t bytes) noexcept;
+  bool sync_stream() noexcept;
 
   // Executes ping-pong wavefront hops (HI-only or multi-species ionizing)
   // completely on GPU until an exact completion/bailout triggers. Reuses the
@@ -172,6 +201,18 @@ class MorayWavefrontGraph {
       std::int32_t ss_count, PhotonSoAView unready_v, std::int32_t unready_cap, PhotonSoAView out_v,
       std::int32_t out_offset, const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
       bool advance_parent_sid);
+  // Single-sync on-device frontier merge: ss_hist -> compute_frontier_ready -> hash_accum ->
+  // compact_merged_ind -> D2H(8B d_counts), eliminating per-frontier ss_hist D2H & ready_mask H2D.
+  bool try_frontier_merge_paused(PhotonSoAConstView paused_cv, std::int32_t n_paused,
+                                 std::int32_t hash_mask, std::int32_t *d_head_ray,
+                                 std::int32_t *d_touched_slots, double *d_sum_photons,
+                                 double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
+                                 double *d_sum_w_ct, double *d_sum_w_et, std::int32_t *d_counts,
+                                 std::int32_t *h_counts_pinned, std::int32_t *d_ss_hist,
+                                 std::uint8_t *d_ready_mask, std::int32_t ss_count,
+                                 PhotonSoAView unready_v, std::int32_t unready_cap,
+                                 PhotonSoAView out_v, std::int32_t out_offset,
+                                 const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid);
   bool try_ss_hist(PhotonSoAConstView q_v, std::int32_t n_rays, std::int32_t n_ss,
                    std::int32_t *d_hist, std::int32_t *h_hist_pinned);
   bool try_ss_hist_pair(PhotonSoAConstView act_v, std::int32_t n_act, PhotonSoAConstView pau_v,
@@ -179,6 +220,14 @@ class MorayWavefrontGraph {
                         std::int32_t *h_hist_pinned);
   bool try_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off, PhotonSoAConstView src_v,
                       std::int32_t count, bool do_sync = true);
+  // Direct NVLink GPU IPC unpack: splits incoming compacted PhotonSoA directly in VRAM into
+  // active (`cur_v[cur_off..]`) and paused (`pau_v[pau_off..]`, decoding GridFlatID) queues,
+  // returning out_cnts[5] = {n_act, n_pau, non_hi, non_ion, any_need_grid}.
+  bool try_unpack_ipc_rays(PhotonSoAConstView src_v, std::int32_t count, PhotonSoAView cur_v,
+                           std::int32_t cur_off, PhotonSoAView pau_v, std::int32_t pau_off,
+                           const void *d_grid_ctx, std::uint8_t *d_need_grid,
+                           std::int32_t total_grids, std::int32_t hi_type, std::int32_t heii_type,
+                           std::int32_t out_cnts[5]);
   bool try_zero_rt_vec16(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
                          const enzo::rt::detail::RTZeroGridJob *d_jobs, const std::int32_t *d_toffs,
                          std::int32_t n_jobs, std::int32_t total_tiles, bool do_sync = true);
@@ -200,22 +249,34 @@ class MorayWavefrontGraph {
 
  private:
   bool ensure_graph_built(const MorayGraphLaunchConfig &cfg);
+  std::array<KernelBinding, 28> kernel_bindings() noexcept;
 
   GpuGraphBackend *backend_ = nullptr;
-  ModuleHandle mod_moray_{};
+  BlobModuleLoader loader_{};
   KernelHandle k_hop_hi_only_{};
   KernelHandle k_hop_ion_sra_{};
   KernelHandle k_hop_ion_sra_noseg_{};
   KernelHandle k_hop_ion_gen_{};
   KernelHandle k_ctrl_indirect_{};
   KernelHandle k_ctrl_cond_{};
+  KernelHandle k_super_init_cond_{};
+  KernelHandle k_super_hop_cond_{};
+  KernelHandle k_super_merge_cond_{};
   KernelHandle k_regrid_paused_{};
   KernelHandle k_hash_accum_paused_{};
   KernelHandle k_compact_merged_{};
   KernelHandle k_compact_merged_ind_{};
   KernelHandle k_ss_hist_{};
   KernelHandle k_ss_hist_pair_{};
+  KernelHandle k_frontier_ready_{};
+  KernelHandle k_regrid_paused_ind_{};
+  KernelHandle k_zero_merge_scratch_{};
+  KernelHandle k_ss_hist_ind_{};
+  KernelHandle k_frontier_ready_ind_{};
+  KernelHandle k_hash_accum_paused_ind_{};
+  KernelHandle k_compact_merged_ind_state_{};
   KernelHandle k_copy_slots_{};
+  KernelHandle k_unpack_ipc_rays_{};
   KernelHandle k_rt_zero_vec16_{};
   KernelHandle k_rt_finalize_slim_{};
   KernelHandle k_lw_octree_walk_{};
@@ -226,6 +287,8 @@ class MorayWavefrontGraph {
   MorayGraphKey key_{};
 
   std::optional<enzo::staging::StagingPack> pack_opt_;
+  std::optional<enzo::staging::StagingPack> ipc_unpack_pack_;
+  enzo::staging::Slice<std::int32_t> sl_ipc_cnts_{};
   enzo::staging::Slice<DeviceMorayState> sl_state_{};
   enzo::staging::Slice<DeviceMorayBindings> sl_bind_{};
   enzo::staging::Slice<DeviceMorayViews> sl_views_{};
@@ -238,6 +301,7 @@ struct MorayGraphStats {
   std::uint64_t misses = 0;
   std::uint64_t launches = 0;
   std::uint64_t hops = 0;
+  std::uint64_t in_graph_merges = 0;
   std::uint64_t non_hi_skips = 0;
   std::uint64_t vram_evictions = 0;
   std::uint64_t bail_done = 0;

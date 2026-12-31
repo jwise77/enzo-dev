@@ -6,9 +6,12 @@
 
 #include "graph/HostFreeSubtreeEngine.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include "graph/GraphLaunchHelpers.h"
 
 namespace enzo::graph {
 
@@ -19,13 +22,18 @@ extern const std::size_t enzo_sched_blob_size;
 }  // namespace blobs
 #endif
 
-#if defined(ENZO_GPU_GRAPHS)
 namespace {
 
-inline std::uint32_t ceil_div_u32(std::uint64_t n, std::uint32_t blk) noexcept {
-  return static_cast<std::uint32_t>((n + static_cast<std::uint64_t>(blk) - 1ULL) /
-                                    static_cast<std::uint64_t>(blk));
+std::array<KernelBinding, 3> make_sched_bindings(KernelHandle &k_ind, KernelHandle &k_handoff,
+                                                 KernelHandle &k_cond) noexcept {
+  return {{
+      {"enzo_subtree_scheduler_indirect_table", &k_ind, false, false},
+      {"enzo_subtree_post_step_handoff", &k_handoff, false, false},
+      {"enzo_subtree_scheduler_cond", &k_cond, true, false},
+  }};
 }
+
+#if defined(ENZO_GPU_GRAPHS)
 
 // Validates that a level's PPM configuration is supported by Tier B+ indirect dispatch.
 // Unsupported options (flattening, diffusion, steepening, conservative reconstruction,
@@ -54,8 +62,9 @@ inline bool tier_b_plus_ppm_supported(const LevelPpmSubgraphInputs &p, bool ppm_
   return true;
 }
 
+#endif  // defined(ENZO_GPU_GRAPHS)
+
 }  // namespace
-#endif
 
 bool HostFreeSubtreeEngine::init([[maybe_unused]] GpuGraphBackend *backend,
                                  [[maybe_unused]] bool load_ppm) {
@@ -71,21 +80,15 @@ bool HostFreeSubtreeEngine::init([[maybe_unused]] GpuGraphBackend *backend,
     shutdown();
     return false;
   }
-  if (!backend_->load_module(blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, mod_sched_)) {
+  const auto bindings =
+      make_sched_bindings(k_sched_indirect_table_, k_post_step_handoff_, k_sched_cond_);
+  BlobModuleLoader loader;
+  if (!loader.load(backend_, blobs::enzo_sched_blob, blobs::enzo_sched_blob_size, bindings.data(),
+                   bindings.size())) {
     shutdown();
     return false;
   }
-  bool ok = true;
-  ok &= backend_->get_kernel(mod_sched_, "enzo_subtree_scheduler_indirect_table",
-                             k_sched_indirect_table_);
-  ok &= backend_->get_kernel(mod_sched_, "enzo_subtree_post_step_handoff", k_post_step_handoff_);
-  if (backend_->supports_conditional_nodes()) {
-    backend_->get_kernel(mod_sched_, "enzo_subtree_scheduler_cond", k_sched_cond_);
-  }
-  if (!ok) {
-    shutdown();
-    return false;
-  }
+  mod_sched_ = loader.primary_module();
   initialized_ = true;
   return true;
 #endif
@@ -107,15 +110,14 @@ void HostFreeSubtreeEngine::invalidate_epoch() noexcept {
 void HostFreeSubtreeEngine::shutdown() noexcept {
   invalidate_epoch();
   if (backend_ != nullptr) {
-    auto dk = [&](KernelHandle &k) {
-      if (k) {
-        backend_->destroy_kernel(k);
-        k = KernelHandle{};
+    const auto bindings =
+        make_sched_bindings(k_sched_indirect_table_, k_post_step_handoff_, k_sched_cond_);
+    for (const auto &b : bindings) {
+      if (*b.slot) {
+        backend_->destroy_kernel(*b.slot);
+        *b.slot = KernelHandle{};
       }
-    };
-    dk(k_sched_indirect_table_);
-    dk(k_sched_cond_);
-    dk(k_post_step_handoff_);
+    }
     if (mod_sched_) {
       backend_->unload_module(mod_sched_);
       mod_sched_ = ModuleHandle{};
@@ -178,59 +180,48 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
     const std::uint64_t *d_sh = cp.device_ptr(sl_sh);
     const std::uint64_t *d_uh = cp.device_ptr(sl_uh);
 
-    NodeHandle n_while{};
-    GraphHandle while_body{};
-    if (ok) {
-      ok &= backend_->add_while_node(root_graph, while_cond, nullptr, 0, n_while, while_body);
+    GraphRecorder root_rec(backend_, root_graph);
+    if (!ok) {
+      root_rec.fail();
     }
+    GraphRecorder while_rec = root_rec.add_while_node(while_cond);
+    const std::uint64_t wh_val = while_cond.value;
+    const std::int32_t lc32 = spec.l_crit;
+    const std::int32_t nl32 = n_levels;
+    while_rec.add_kernel(k_sched_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0u, d_state_, wh_val, d_sh,
+                         d_uh, lc32, nl32);
 
-    NodeHandle w_tail{};
-    if (ok) {
-      const std::uint64_t wh_val = while_cond.value;
-      const std::int32_t lc32 = spec.l_crit;
-      const std::int32_t nl32 = n_levels;
-      const KernelArg sargs[] = {
-          KernelArg::from(d_state_), KernelArg::from(wh_val), KernelArg::from(d_sh),
-          KernelArg::from(d_uh),     KernelArg::from(lc32),   KernelArg::from(nl32),
-      };
-      ok &= backend_->add_kernel_node(while_body, k_sched_cond_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0,
-                                      sargs, sizeof(sargs) / sizeof(sargs[0]), nullptr, 0, w_tail);
-    }
-
-    for (int s = 0; ok && s < n_levels; ++s) {
+    for (int s = 0; while_rec.ok() && s < n_levels; ++s) {
       LevelStepGraphInputs lin = spec.levels[static_cast<std::size_t>(s)];
       lin.d_state = d_state_;
-      NodeHandle n_if{};
-      GraphHandle if_body{};
-      ok &= backend_->add_if_node(while_body, if_step[static_cast<std::size_t>(s)], &w_tail, 1,
-                                  n_if, if_body);
-      if (ok) {
+      GraphRecorder if_rec = while_rec.add_if_node(if_step[static_cast<std::size_t>(s)]);
+      if (if_rec.ok()) {
         NodeHandle b_tail{};
-        ok &= level_builder_.append_level_step_nodes(if_body, lin, b_tail);
-        if (ok) {
+        if (!level_builder_.append_level_step_nodes(if_rec.graph(), lin, b_tail)) {
+          if_rec.fail();
+        } else {
+          if_rec.set_last(b_tail);
           const std::int32_t lvl32 = lin.level;
-          const KernelArg hargs[] = {KernelArg::from(d_state_), KernelArg::from(lvl32)};
-          NodeHandle n_ho{};
-          ok &= backend_->add_kernel_node(if_body, k_post_step_handoff_, Dim3{1, 1, 1},
-                                          Dim3{1, 1, 1}, 0, hargs, 2, b_tail ? &b_tail : nullptr,
-                                          b_tail ? 1u : 0u, n_ho);
+          if_rec.add_kernel(k_post_step_handoff_, Dim3{1, 1, 1}, Dim3{1, 1, 1}, 0u, d_state_,
+                            lvl32);
         }
       }
-      w_tail = n_if;
+      if (!if_rec.ok()) {
+        while_rec.fail();
+        break;
+      }
 
-      if (ok && s < n_levels - 1) {
-        NodeHandle n_uif{};
-        GraphHandle uif_body{};
-        ok &= backend_->add_if_node(while_body, if_ufg[static_cast<std::size_t>(s)], &w_tail, 1,
-                                    n_uif, uif_body);
-        if (ok) {
-          NodeHandle u_tail{};
-          ok &= level_builder_.append_level_ufg_nodes(uif_body, lin, u_tail);
+      if (s < n_levels - 1) {
+        GraphRecorder uif_rec = while_rec.add_if_node(if_ufg[static_cast<std::size_t>(s)]);
+        NodeHandle u_tail{};
+        if (!uif_rec.ok() || !level_builder_.append_level_ufg_nodes(uif_rec.graph(), lin, u_tail)) {
+          while_rec.fail();
+          break;
         }
-        w_tail = n_uif;
       }
     }
 
+    ok = root_rec.ok() && while_rec.ok();
     if (ok) {
       ok = backend_->instantiate(root_graph, exec_);
     }
@@ -299,8 +290,7 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
       rg.accel_idx = add_spec(lin.level, 0, static_cast<std::uint32_t>(lin.ng));
     }
     if (lin.ppm.enabled) {
-      rg.ppm_init_idx = add_spec(
-          lin.level, 0, ceil_div_u32(static_cast<std::uint64_t>(lin.ppm.total_cells), 256u));
+      rg.ppm_init_idx = add_spec(lin.level, 0, make_grid_1d(lin.ppm.total_cells, 256u).x);
       for (int step = 0; step < lin.ppm.max_rank; ++step) {
         const int dir = (lin.ppm.ixyz + step) % lin.ppm.max_rank;
         if (!lin.ppm.any_active_dir[dir]) {
@@ -351,85 +341,52 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
     return false;
   }
 
-  NodeHandle tail{};
-  auto append_ind = [&](KernelHandle k, int spec_idx, Dim3 block, const KernelArg *args,
-                        std::size_t nargs) -> bool {
+  GraphRecorder rec(backend_, graph);
+  auto append_ind = [&](KernelHandle k, int spec_idx, Dim3 block, const auto &...args) {
     if (spec_idx < 0 || h_specs[static_cast<std::size_t>(spec_idx)].active_gx == 0u) {
-      return true;
+      return;
     }
-    NodeHandle next{};
-    if (!backend_->add_indirect_kernel_node(graph, k, d_gcs + spec_idx, block, 0, args, nargs,
-                                            tail ? &tail : nullptr, tail ? 1u : 0u, next)) {
-      return false;
-    }
-    tail = next;
-    return true;
+    rec.add_indirect_kernel(k, d_gcs + spec_idx, block, 0u, args...);
   };
 
   const int n_ticks = (spec.burst_ticks > 0) ? spec.burst_ticks : 16;
   const std::int32_t n_specs32 = static_cast<std::int32_t>(h_specs.size());
-  bool ok = true;
+  constexpr Dim3 kOne{1u, 1u, 1u};
+  constexpr Dim3 kBlk128{128u, 1u, 1u};
+  constexpr Dim3 kBlk256{256u, 1u, 1u};
 
-  for (int tick = 0; ok && tick < n_ticks; ++tick) {
+  for (int tick = 0; rec.ok() && tick < n_ticks; ++tick) {
     // 1. Scheduler tick updates d_gcs[0..n_specs-1] for the single active level/phase.
-    {
-      const KernelArg sargs[] = {KernelArg::from(d_state_), KernelArg::from(d_specs),
-                                 KernelArg::from(d_gcs), KernelArg::from(n_specs32)};
-      NodeHandle n_sc{};
-      ok &= backend_->add_kernel_node(graph, k_sched_indirect_table_, Dim3{1, 1, 1}, Dim3{1, 1, 1},
-                                      0, sargs, 4, tail ? &tail : nullptr, tail ? 1u : 0u, n_sc);
-      tail = n_sc;
-    }
+    rec.add_kernel(k_sched_indirect_table_, kOne, kOne, 0u, d_state_, d_specs, d_gcs, n_specs32);
 
     // 2. Indirect per-level Step(L) and Ufg(L) nodes (inactive levels skip in hardware).
-    for (int s = 0; ok && s < n_levels; ++s) {
+    for (int s = 0; rec.ok() && s < n_levels; ++s) {
       const auto &lin = spec.levels[static_cast<std::size_t>(s)];
       const auto &rg = ranges[static_cast<std::size_t>(s)];
       const std::int32_t ng32 = lin.ng;
       const std::int32_t lvl32 = lin.level;
 
       // CFL
-      {
-        const KernelArg args[] = {KernelArg::from(lin.d_grids),  KernelArg::from(d_state_),
-                                  KernelArg::from(lin.d_wg_scr), KernelArg::from(lin.d_grid_dt),
-                                  KernelArg::from(ng32),         KernelArg::from(lvl32)};
-        ok &= append_ind(ck.cfl, rg.cfl_idx, Dim3{256, 1, 1}, args, 6);
-      }
+      append_ind(ck.cfl, rg.cfl_idx, kBlk256, lin.d_grids, d_state_, lin.d_wg_scr, lin.d_grid_dt,
+                 ng32, lvl32);
       // Clock + Cosmology
-      if (ok) {
-        const KernelArg args[] = {KernelArg::from(d_state_), KernelArg::from(lin.d_cosmo),
-                                  KernelArg::from(lin.d_grid_dt), KernelArg::from(ng32),
-                                  KernelArg::from(lvl32)};
-        ok &= append_ind(ck.clock_upd, rg.clock_idx, Dim3{1, 1, 1}, args, 5);
-      }
+      append_ind(ck.clock_upd, rg.clock_idx, kOne, d_state_, lin.d_cosmo, lin.d_grid_dt, ng32,
+                 lvl32);
       // CopyOld (guarded against kBailoutNumeric)
-      if (ok && rg.copy_old_idx >= 0) {
-        const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(d_state_),
-                                  KernelArg::from(ng32)};
-        ok &= append_ind(ck.copy_old, rg.copy_old_idx, Dim3{256, 1, 1}, args, 3);
-      }
+      append_ind(ck.copy_old, rg.copy_old_idx, kBlk256, lin.d_grids, d_state_, ng32);
       // Accel (guarded against kBailoutNumeric)
-      if (ok && rg.accel_idx >= 0) {
-        const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(d_state_),
-                                  KernelArg::from(ng32)};
-        ok &= append_ind(ck.accel, rg.accel_idx, Dim3{256, 1, 1}, args, 3);
-      }
+      append_ind(ck.accel, rg.accel_idx, kBlk256, lin.d_grids, d_state_, ng32);
       // 3-axis PPM sweep reading d_state_->ppm_ctrl[lvl] directly on device
-      if (ok && rg.ppm_init_idx >= 0) {
+      if (rec.ok() && rg.ppm_init_idx >= 0) {
         const auto &p = lin.ppm;
         enzo::ppm::PpmStepControl *d_ppm_ctrl = &d_state_->ppm_ctrl[lin.level];
         const std::uint64_t tc_u64 = static_cast<std::uint64_t>(p.total_cells);
         const std::int32_t png32 = p.ng;
         const std::int32_t prob32 = p.base_sp.problem_type;
         const std::int32_t sg32 = p.base_sp.self_gravity;
-        {
-          const KernelArg args[] = {KernelArg::from(p.d_descs), KernelArg::from(p.d_offs),
-                                    KernelArg::from(p.d_ws),    KernelArg::from(png32),
-                                    KernelArg::from(tc_u64),    KernelArg::from(prob32),
-                                    KernelArg::from(sg32)};
-          ok &= append_ind(pk.init_pressure, rg.ppm_init_idx, Dim3{256, 1, 1}, args, 7);
-        }
-        for (int step = 0; ok && step < p.max_rank; ++step) {
+        append_ind(pk.init_pressure, rg.ppm_init_idx, kBlk256, p.d_descs, p.d_offs, p.d_ws, png32,
+                   tc_u64, prob32, sg32);
+        for (int step = 0; rec.ok() && step < p.max_rank; ++step) {
           const std::int32_t dir32 = (p.ixyz + step) % p.max_rank;
           if (!p.any_active_dir[dir32]) {
             continue;
@@ -443,81 +400,38 @@ bool HostFreeSubtreeEngine::build_epoch([[maybe_unused]] const SubtreeEpochBuild
           const std::int32_t do_fb = 0;
           const Real *null_col = nullptr;
 
-          const KernelArg args2[] = {
-              KernelArg::from(p.d_descs),   KernelArg::from(p.d_pad1_256[step]),
-              KernelArg::from(p.d_cw),      KernelArg::from(p.d_ws),
-              KernelArg::from(p.d_base_sp), KernelArg::from(png32),
-              KernelArg::from(nt2),         KernelArg::from(tc_u64),
-              KernelArg::from(dir32),       KernelArg::from(prune0),
-              KernelArg::from(prune1),
-          };
-          ok &= append_ind(pk.stage2_unif_clean, rg.ppm_s2_idx[step], Dim3{256, 1, 1}, args2, 11);
-
-          const KernelArg args3[] = {
-              KernelArg::from(p.d_descs),   KernelArg::from(p.d_iface_128[step]),
-              KernelArg::from(p.d_cw),      KernelArg::from(p.d_ws),
-              KernelArg::from(p.d_base_sp), KernelArg::from(d_ppm_ctrl),
-              KernelArg::from(png32),       KernelArg::from(nt3),
-              KernelArg::from(tc_u64),      KernelArg::from(dir32),
-              KernelArg::from(prune0),      KernelArg::from(prune1),
-              KernelArg::from(do_fb),
-          };
-          ok &= append_ind(pk.stage3_twoshock, rg.ppm_s3_idx[step], Dim3{128, 1, 1}, args3, 13);
-
-          const KernelArg args5[] = {
-              KernelArg::from(p.d_descs),   KernelArg::from(p.d_s5_128[step]),
-              KernelArg::from(p.d_cw),      KernelArg::from(p.d_colnum),
-              KernelArg::from(p.d_ws),      KernelArg::from(null_col),
-              KernelArg::from(p.d_base_sp), KernelArg::from(d_ppm_ctrl),
-              KernelArg::from(png32),       KernelArg::from(nt5),
-              KernelArg::from(tc_u64),      KernelArg::from(dir32),
-              KernelArg::from(prune0),      KernelArg::from(prune1),
-              KernelArg::from(last_pr),
-          };
-          ok &= append_ind(pk.stage5, rg.ppm_s5_idx[step], Dim3{128, 1, 1}, args5, 15);
-
-          if (ok && rg.ppm_s6_idx[step] >= 0) {
+          append_ind(pk.stage2_unif_clean, rg.ppm_s2_idx[step], kBlk256, p.d_descs,
+                     p.d_pad1_256[step], p.d_cw, p.d_ws, p.d_base_sp, png32, nt2, tc_u64, dir32,
+                     prune0, prune1);
+          append_ind(pk.stage3_twoshock, rg.ppm_s3_idx[step], kBlk128, p.d_descs,
+                     p.d_iface_128[step], p.d_cw, p.d_ws, p.d_base_sp, d_ppm_ctrl, png32, nt3,
+                     tc_u64, dir32, prune0, prune1, do_fb);
+          append_ind(pk.stage5, rg.ppm_s5_idx[step], kBlk128, p.d_descs, p.d_s5_128[step], p.d_cw,
+                     p.d_colnum, p.d_ws, null_col, p.d_base_sp, d_ppm_ctrl, png32, nt5, tc_u64,
+                     dir32, prune0, prune1, last_pr);
+          if (rg.ppm_s6_idx[step] >= 0) {
             const std::int32_t nt6 = p.n_s6_256[step];
-            const KernelArg args6[] = {
-                KernelArg::from(p.d_descs),  KernelArg::from(p.d_s6_256[step]),
-                KernelArg::from(p.d_ws),     KernelArg::from(p.d_base_sp),
-                KernelArg::from(d_ppm_ctrl), KernelArg::from(png32),
-                KernelArg::from(nt6),        KernelArg::from(tc_u64),
-                KernelArg::from(dir32),      KernelArg::from(prune0),
-                KernelArg::from(prune1),     KernelArg::from(last_pr),
-            };
-            ok &= append_ind(pk.stage6, rg.ppm_s6_idx[step], Dim3{256, 1, 1}, args6, 12);
+            append_ind(pk.stage6, rg.ppm_s6_idx[step], kBlk256, p.d_descs, p.d_s6_256[step], p.d_ws,
+                       p.d_base_sp, d_ppm_ctrl, png32, nt6, tc_u64, dir32, prune0, prune1, last_pr);
           }
         }
       }
       // Comoving
-      if (ok && rg.comoving_idx >= 0) {
-        const KernelArg args[] = {KernelArg::from(lin.d_grids), KernelArg::from(d_state_),
-                                  KernelArg::from(ng32), KernelArg::from(lvl32)};
-        ok &= append_ind(ck.comoving, rg.comoving_idx, Dim3{256, 1, 1}, args, 4);
-      }
+      append_ind(ck.comoving, rg.comoving_idx, kBlk256, lin.d_grids, d_state_, ng32, lvl32);
       // AdvanceClock & Post-step handoff
-      if (ok) {
-        const KernelArg args[] = {KernelArg::from(d_state_), KernelArg::from(lvl32)};
-        ok &= append_ind(ck.adv_clock, rg.adv_idx, Dim3{1, 1, 1}, args, 2);
-        ok &= append_ind(k_post_step_handoff_, rg.handoff_idx, Dim3{1, 1, 1}, args, 2);
-      }
+      append_ind(ck.adv_clock, rg.adv_idx, kOne, d_state_, lvl32);
+      append_ind(k_post_step_handoff_, rg.handoff_idx, kOne, d_state_, lvl32);
 
       // UFG(L)
-      if (ok && s < n_levels - 1) {
-        if (rg.ufg_res_idx >= 0) {
-          const std::int32_t nov32 = lin.n_ufg_ov;
-          const KernelArg args[] = {KernelArg::from(lin.d_ufg_ovs), KernelArg::from(nov32)};
-          ok &= append_ind(ck.ufg_restrict, rg.ufg_res_idx, Dim3{256, 1, 1}, args, 2);
-        }
-        if (ok && rg.ufg_fin_idx >= 0) {
-          const KernelArg args[] = {KernelArg::from(d_state_), KernelArg::from(lvl32)};
-          ok &= append_ind(ck.ufg_fin, rg.ufg_fin_idx, Dim3{1, 1, 1}, args, 2);
-        }
+      if (s < n_levels - 1) {
+        const std::int32_t nov32 = lin.n_ufg_ov;
+        append_ind(ck.ufg_restrict, rg.ufg_res_idx, kBlk256, lin.d_ufg_ovs, nov32);
+        append_ind(ck.ufg_fin, rg.ufg_fin_idx, kOne, d_state_, lvl32);
       }
     }
   }
 
+  bool ok = rec.ok();
   if (ok) {
     ok = backend_->instantiate(graph, exec_);
   }

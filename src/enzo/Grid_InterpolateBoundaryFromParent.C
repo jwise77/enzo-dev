@@ -40,6 +40,7 @@
 #include "EnzoScratchPool.h"
 #include "MhdCtDeviceKernels.h"
 #include "graph/SbcDeviceKernels.h"
+#include "graph/HfLevelCacheSnapshots.h"
 #if defined(ENZO_GPU_GRAPHS)
 #include "graph/SbcGraphRuntime.h"
 #endif
@@ -59,6 +60,7 @@
 #include "EnzoMpiTags.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 
 /* function prototypes */
 
@@ -86,13 +88,6 @@ extern "C" void FORTRAN_NAME(combine3d)(Real *source1, Real *weight1, Real *sour
                                         int *ddim2, int *ddim3, int *sstart1, int *sstart2,
                                         int *sstart3, int *dstart1, int *dstart2, int *dstart3,
                                         int *ivel_flag, int *irefine);
-
-#if defined(ENZO_GPU_GRAPHS)
-namespace enzo::graph::blobs {
-extern const unsigned char enzo_sbc_blob[];
-extern const std::size_t enzo_sbc_blob_size;
-}  // namespace enzo::graph::blobs
-#endif
 
 /* InterpolateBoundaryFromParent function */
 int MakeFieldConservative(field_type field);
@@ -1274,8 +1269,14 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
   }
 
   // Step 3: Resolve local parent baryon slabs with memoized device residency transitions.
-  const std::uint32_t pmask =
-      same_time ? enzo::target::kBaryons : (enzo::target::kBaryons | enzo::target::kOldBaryons);
+  // Always bind true OldBaryonSlab when present on parent (even at same_time) so cached
+  // SbcParentLevelCache descriptors remain valid for temporal-blend replays on subsequent
+  // substeps (prolong_r2_new ignores d_pold when coef1 == 0).
+  const bool have_parent_old = (parent->GetBoundaryTargetOldFieldHost(in.target, 0) != NULL ||
+                                parent->GetDeviceOldBaryonSlab() != nullptr);
+  const std::uint32_t pmask = (!same_time || have_parent_old)
+                                  ? (enzo::target::kBaryons | enzo::target::kOldBaryons)
+                                  : enzo::target::kBaryons;
   if (parent != pmemo.prev_parent || pmask != pmemo.prev_pmask || pmemo.prev_parent_accel) {
     parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
     pmemo.prev_parent = parent;
@@ -1284,8 +1285,9 @@ void resolve_gpu_subgrid_device_slabs(const InterpPrepInput &in, ParentDeviceRes
   }
   sd.d_pnew = parent->GetDeviceBaryonSlab();
   sd.pnew_stride = parent->GetBaryonFieldStride();
-  sd.d_pold = same_time ? sd.d_pnew : parent->GetDeviceOldBaryonSlab();
-  sd.pold_stride = same_time ? sd.pnew_stride : parent->GetOldBaryonFieldStride();
+  sd.d_pold = (!same_time || have_parent_old) ? parent->GetDeviceOldBaryonSlab() : sd.d_pnew;
+  sd.pold_stride =
+      (!same_time || have_parent_old) ? parent->GetOldBaryonFieldStride() : sd.pnew_stride;
   if (sd.d_pold == nullptr) {
     sd.d_pold = sd.d_pnew;
     sd.pold_stride = sd.pnew_stride;
@@ -1581,7 +1583,7 @@ struct SbcParentLevelCache {
   const std::int32_t *d_toffs_f = nullptr;
   Real *d_ov_coefs = nullptr;
 #if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::GraphExecHandle exec_new{};
+  enzo::sbc::runtime::ScopedSbcGraphExec exec_new{};
   std::int32_t *graph_d_err = nullptr;
   int new_hits = 0;
 #endif
@@ -1606,17 +1608,11 @@ static std::uint64_t g_sbc_parent_lru_clock = 0;
 static enzo::device_pool::MappedDeviceErrorFlag g_sbc_err_flag;
 static bool g_sbc_cache_hooks_registered = false;
 
-inline void destroy_sbc_slot_graphs(SbcParentLevelCache &c) noexcept {
+inline void destroy_sbc_slot_graphs([[maybe_unused]] SbcParentLevelCache &c) noexcept {
 #if defined(ENZO_GPU_GRAPHS)
-  auto *gbe = enzo::sbc::runtime::backend_if_ready();
-  if (gbe != nullptr && c.exec_new) {
-    gbe->destroy_exec(c.exec_new);
-  }
-  c.exec_new = enzo::graph::GraphExecHandle{};
+  c.exec_new.reset();
   c.graph_d_err = nullptr;
   c.new_hits = 0;
-#else
-  (void)c;
 #endif
 }
 
@@ -1649,14 +1645,13 @@ inline bool try_launch_sbc_cached_graph(SbcParentLevelCache &c, bool all_only_ne
   // direct stream-ordered launch_kernel avoids both cuGraphInstantiate and H2D overhead.
   if (all_only_new && c.any_de && c.ntiles_de > 0) {
     ++c.new_hits;
-    if (c.exec_new && enzo::sbc::runtime::try_launch_sbc_graph(c.exec_new)) {
+    if (c.exec_new && c.exec_new.launch()) {
       return true;
     }
     if (!c.exec_new && c.new_hits >= 4 &&
-        enzo::sbc::runtime::try_build_sbc_new_graph(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f,
-                                                    c.d_err, c.count, c.ntiles_f, c.ntiles_de,
-                                                    tiny_val, eps_denom, c.exec_new)) {
-      return enzo::sbc::runtime::try_launch_sbc_graph(c.exec_new);
+        c.exec_new.build_new(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f, c.d_err, c.count,
+                             c.ntiles_f, c.ntiles_de, tiny_val, eps_denom)) {
+      return c.exec_new.launch();
     }
   }
   return enzo::sbc::runtime::try_launch_sbc_prolong_r2_direct(
@@ -2608,6 +2603,9 @@ std::int32_t launch_gpu_interp_conservative_4stage(GpuInterpBatchPlan &plan) {
   const InterpFieldMeta *d_metas = pack.device_ptr(s_metas);
   const int dev = enzo::target::target_device();
 
+  // pack.upload() may enqueue small H2D transfers asynchronously on the graph
+  // backend stream; sync before dispatching OpenMP target kernels on stream 0.
+  enzo::device_pool::sync_async_stream_if_dirty();
   launch_gpu_conservative_blend_and_mult(d_subs, d_metas, nb, plan.max_ptsz, dev);
   launch_gpu_conservative_soa_corners(d_subs, d_metas, d_err, nb, plan.any_second_order_a,
                                       plan.max_nbf_ncorners, dev);
@@ -4634,6 +4632,45 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     return false;
   }
 
+  // O(ng) single-owner fast-path for consolidated levels (e.g. L7-L12): skips
+  // partition_host_parent_boundary_items and heap allocations completely on all ranks!
+  if (NumberOfProcessors > 1 && NumberOfGrids > 0 && NumberOfGrids <= 256 && Grids[0] != nullptr &&
+      Grids[0]->GridData != nullptr && Grids[0]->ParentGrid != nullptr &&
+      Grids[0]->ParentGrid->GridData != nullptr) {
+    const int owner = Grids[0]->GridData->ReturnProcessorNumber();
+    if (owner >= 0 && owner < NumberOfProcessors &&
+        Grids[0]->ParentGrid->GridData->ReturnProcessorNumber() == owner) {
+      bool all_same = true;
+      for (int g1 = 1; g1 < NumberOfGrids; ++g1) {
+        if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr ||
+            Grids[g1]->ParentGrid == nullptr || Grids[g1]->ParentGrid->GridData == nullptr ||
+            Grids[g1]->GridData->ReturnProcessorNumber() != owner ||
+            Grids[g1]->ParentGrid->GridData->ReturnProcessorNumber() != owner) {
+          all_same = false;
+          break;
+        }
+      }
+      if (all_same) {
+        if (MyProcessorNumber != owner) {
+          return true;
+        }
+        thread_local std::vector<int> s_all_idx;
+        if (static_cast<int>(s_all_idx.size()) < NumberOfGrids) {
+          const int prev = static_cast<int>(s_all_idx.size());
+          s_all_idx.resize(static_cast<std::size_t>(NumberOfGrids));
+          for (int k = prev; k < NumberOfGrids; ++k) {
+            s_all_idx[static_cast<std::size_t>(k)] = k;
+          }
+        }
+        if (grid::InterpolateBoundaryFromParentBatch(Grids, s_all_idx.data(), NumberOfGrids,
+                                                     target) == FAIL) {
+          ENZO_FAIL("Error in grid::InterpolateBoundaryFromParentBatch (single-owner fast path).");
+        }
+        return true;
+      }
+    }
+  }
+
   std::vector<RemoteParentItem> local_items;
   std::vector<std::vector<RemoteParentItem>> send_by_peer;
   std::vector<std::vector<RemoteParentItem>> recv_by_peer;
@@ -4669,26 +4706,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
   std::sort(send_peers.begin(), send_peers.end());
   std::sort(recv_peers.begin(), recv_peers.end());
 
-  struct ParentPackDesc {
-    const Real *d_pnew = nullptr;
-    const Real *d_pold = nullptr;
-    const Real *d_ps0 = nullptr;
-    const Real *d_ps1 = nullptr;
-    int pnew_stride = 0;
-    int pold_stride = 0;
-    int ps_stride = 0;
-    int pd0 = 1, pd1 = 1;
-    int ps0 = 0, ps1 = 0, ps2 = 0;
-    int ptd0 = 1, ptd1 = 1, ptd2 = 1;
-    int ptplane = 1;
-    int ptsz = 1;
-    int nbf = 0;
-    Real coef1 = Real(0.0);
-    Real coef2 = Real(1.0);
-    std::uint64_t pos_field_mask0 = 0u;
-    std::uint64_t pos_field_mask1 = 0u;
-    std::size_t buf_offset = 0;
-  };
+  using ParentPackDesc = enzo::sbc::ParentPackDesc;
   struct PeerSpan {
     int peer = 0;
     std::size_t offset = 0;
@@ -4725,21 +4743,33 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 
   const enzo::target::FieldGroupIndex xfer_grp =
       accel_mode ? enzo::target::FieldGroupIndex::kAccel : enzo::target::FieldGroupIndex::kBaryons;
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true);
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool ipc_ready = gipc.ensure_initialized();
+  bool all_ipc_send = ipc_ready;
+  bool all_ipc_recv = ipc_ready;
+  if (ipc_ready) {
+    for (const PeerSpan &ss : send_spans) {
+      if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+        all_ipc_send = false;
+        break;
+      }
+    }
+    for (const PeerSpan &rs : recv_spans) {
+      if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+        all_ipc_recv = false;
+        break;
+      }
+    }
+  }
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, /*on_dev=*/true, all_ipc_send);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, /*on_dev=*/true, all_ipc_recv);
 
-  std::vector<MPI_Request> recv_reqs;
-  std::vector<MPI_Request> send_reqs;
-  recv_reqs.reserve(recv_spans.size());
-  send_reqs.reserve(send_spans.size());
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
   constexpr int kTag = enzo::mpi::Tag::kParentBoundary;
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
 
-  // Step 1: Pre-post non-blocking receives before GPU pack+D2H.
-  for (const PeerSpan &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer, kTag,
-                           MPI_COMM_WORLD, recv_reqs);
-  }
+  // Step 1: Prepare hybrid NVLink IPC / MPI receives before GPU pack.
+  gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, kTag, MPI_COMM_WORLD);
 
   // Step 2: GPU-pack and time-blend outgoing parent sub-boxes, D2H once, and send.
   if (!flat_sends.empty()) {
@@ -4847,80 +4877,38 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
         },
         256);
 
+    enzo::staging::StagingPack pack;
     if (h_toffs.back() > 0) {
-      enzo::staging::StagingPack pack;
       const auto s_descs = pack.reserve<ParentPackDesc>(h_descs);
       const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
       pack.allocate();
       pack.copy_in(s_descs, h_descs);
       pack.copy_in(s_toffs, h_toffs);
-      pack.upload(level, enzo::target::FieldGroupIndex::kCount);
 
       const ParentPackDesc *d_descs = pack.device_ptr(s_descs);
       const std::int32_t *d_toffs = pack.device_ptr(s_toffs);
       Real *d_send = send_slab.device_ptr();
 
-      // Launch 256-thread tiled pack kernel writing pre-blended parent slices into `d_send`.
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_toffs, h_descs.size(), h_toffs.back(), [=](std::int32_t item_idx, std::int32_t lin) {
-            const ParentPackDesc pd = d_descs[item_idx];
-            const int ptsz = pd.ptsz;
-            if (lin >= pd.nbf * ptsz) {
-              return;
-            }
-            const int f = lin / ptsz;
-            const int cell = lin - f * ptsz;
-            const int k = cell / pd.ptplane;
-            const int rem = cell - k * pd.ptplane;
-            const int j = rem / pd.ptd0;
-            const int i = rem - j * pd.ptd0;
-            Real val = Real(0.0);
-            if (pd.d_pnew != nullptr) {
-              const std::size_t p_idx =
-                  enzo::geo::grid_offset_3d(pd.ps0 + i, pd.ps1 + j, pd.ps2 + k, pd.pd0, pd.pd1);
-              const Real vnew =
-                  pd.d_pnew[static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.pnew_stride) +
-                            p_idx];
-              if (pd.coef1 == Real(0.0)) {
-                val = vnew;
-              } else {
-                // Blend parent cell temporally on GPU (cubic Hermite when slopes are valid).
-                const Real vold = pd.d_pold[static_cast<std::size_t>(f) *
-                                                static_cast<std::size_t>(pd.pold_stride) +
-                                            p_idx];
-                const bool has_sl =
-                    (pd.d_ps0 != nullptr && pd.d_ps1 != nullptr && pd.ps_stride > 0);
-                const Real s0 = has_sl ? pd.d_ps0[static_cast<std::size_t>(f) *
-                                                      static_cast<std::size_t>(pd.ps_stride) +
-                                                  p_idx]
-                                       : Real(0.0);
-                const Real s1 = has_sl ? pd.d_ps1[static_cast<std::size_t>(f) *
-                                                      static_cast<std::size_t>(pd.ps_stride) +
-                                                  p_idx]
-                                       : Real(0.0);
-                const bool is_pos =
-                    (f < 64)
-                        ? (((pd.pos_field_mask0 >> static_cast<unsigned>(f)) & std::uint64_t(1)) !=
-                           0u)
-                        : ((f < 128) && (((pd.pos_field_mask1 >> static_cast<unsigned>(f - 64)) &
-                                          std::uint64_t(1)) != 0u));
-                val = enzo::prolong::eval_temporal_parent_cell(vold, vnew, s0, s1, has_sl, pd.coef1,
-                                                               pd.coef2, is_pos);
-              }
-            }
-            d_send[pd.buf_offset + static_cast<std::size_t>(lin)] = val;
-          });
+      bool launched_native = false;
+#if defined(ENZO_GPU_GRAPHS)
+      launched_native = enzo::sbc::runtime::try_launch_sbc_pack_parent_boxes_direct(
+          pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_send,
+          h_descs.size(), h_toffs.back());
+#endif
+      if (!launched_native) {
+        pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+        // Launch 256-thread tiled pack kernel writing pre-blended parent slices into `d_send`.
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, h_descs.size(), h_toffs.back(), [=](std::int32_t item_idx, std::int32_t lin) {
+              enzo::sbc::pack_parent_box_item(d_descs, d_send, item_idx, lin);
+            });
+      }
     }
 
-    send_slab.sync_d2h(level, xfer_grp);
-    // Post non-blocking MPI sends for each packed peer span from the GPU staging slab.
-    for (const PeerSpan &ss : send_spans) {
-      enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer, kTag,
-                             MPI_COMM_WORLD, send_reqs);
-    }
+    gpu_ipc_xfer.send(send_slab, level, xfer_grp);
   }
 
-  // Step 3: Overlap rank-local GPU prolongation while MPI transfers are in flight.
+  // Step 3: Overlap rank-local GPU prolongation while IPC/MPI transfers are in flight.
   if (!local_grids.empty()) {
     if (grid::InterpolateBoundaryFromParentBatch(
             Grids, local_grids.data(), static_cast<int>(local_grids.size()), target) == FAIL) {
@@ -4928,12 +4916,9 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
     }
   }
 
-  // Step 4: Wait on inbound receives first, upload and prolong overlapped with send drain.
-  if (!recv_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // Step 4: Wait on inbound receives (direct NVLink IPC or MPI+H2D) and prolong.
+  gpu_ipc_xfer.finish_recv(send_slab, recv_slab, level, xfer_grp);
   if (!flat_recvs.empty()) {
-    recv_slab.sync_h2d(level, xfer_grp);
     std::vector<InterpPrepInput> remote_preps;
     remote_preps.reserve(flat_recvs.size());
     int cached_dens_f = -1;
@@ -4996,9 +4981,7 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
       ENZO_FAIL("Error in run_interp_boundary_batch_gpu (remote parent batch).");
     }
   }
-  if (!send_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  gpu_ipc_xfer.finish_send();
 #endif  // USE_MPI
 
   return true;
@@ -5006,3 +4989,78 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
 }
 
 }  // namespace enzo::amr
+
+namespace enzo::graph {
+
+bool get_cached_sbc_parent_level([[maybe_unused]] int level, [[maybe_unused]] int num_grids,
+                                 [[maybe_unused]] const grid *first_child,
+                                 [[maybe_unused]] bool accel_target,
+                                 SbcParentCacheSnap &out) noexcept {
+  out = SbcParentCacheSnap{};
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (level <= 0 || num_grids <= 0 || first_child == nullptr) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  const std::uint64_t cur_gen = enzo::device_pool::level_epoch_cache_generation(level);
+  const std::uint64_t par_gen = enzo::device_pool::level_epoch_cache_generation(level - 1);
+  const std::uint64_t fc_id = first_child->GetGridInstanceID();
+  const enzo::amr::BoundaryFieldTarget tgt = accel_target
+                                                 ? enzo::amr::BoundaryFieldTarget::Acceleration
+                                                 : enzo::amr::BoundaryFieldTarget::Baryons;
+  const int active_slots = enzo::device_pool::vram_cache_max_slots(kSbcParentCacheSlots);
+  for (int k = 0; k < active_slots; ++k) {
+    const auto &c = g_sbc_parent_cache[k];
+    if (c.valid && c.dev == dev && c.cache_gen == cur_gen && c.parent_cache_gen == par_gen &&
+        c.target == tgt && c.count == num_grids && !c.children.empty() &&
+        c.children[0] == first_child && c.child_ids[0] == fc_id && c.d_meta != nullptr) {
+      bool slabs_ok = (static_cast<int>(c.parents.size()) == num_grids &&
+                       static_cast<int>(c.d_pold.size()) == num_grids &&
+                       static_cast<int>(c.d_pnew.size()) == num_grids &&
+                       static_cast<int>(c.d_child.size()) == num_grids);
+      for (int s = 0; slabs_ok && s < num_grids; ++s) {
+        grid *ch = c.children[static_cast<std::size_t>(s)];
+        grid *pa = c.parents[static_cast<std::size_t>(s)];
+        if (ch == nullptr || pa == nullptr) {
+          slabs_ok = false;
+          break;
+        }
+        const Real *exp_ch = ch->GetDeviceBoundaryTargetSlab(tgt);
+        const Real *exp_pn = pa->GetDeviceBoundaryTargetSlab(tgt);
+        const Real *exp_po = accel_target ? ((pa->GetOldAccelerationFieldHost(0) != NULL &&
+                                              pa->GetDeviceOldAccelSlab() != nullptr)
+                                                 ? pa->GetDeviceOldAccelSlab()
+                                                 : exp_pn)
+                                          : pa->GetDeviceOldBaryonSlab();
+        if (exp_ch == nullptr || exp_pn == nullptr || exp_po == nullptr ||
+            c.d_child[static_cast<std::size_t>(s)] != exp_ch ||
+            c.d_pnew[static_cast<std::size_t>(s)] != exp_pn ||
+            c.d_pold[static_cast<std::size_t>(s)] != exp_po) {
+          slabs_ok = false;
+          break;
+        }
+      }
+      if (!slabs_ok) {
+        continue;
+      }
+      out.valid = true;
+      out.d_subs = c.d_subs;
+      out.d_metas = c.d_metas;
+      out.d_toffs = c.d_toffs;
+      out.d_toffs_f = c.d_toffs_f;
+      out.d_err = c.d_err;
+      out.d_ov_coefs = c.d_ov_coefs;
+      out.count = c.count;
+      out.any_de = c.any_de;
+      out.ntiles_f = c.ntiles_f;
+      out.ntiles_de = c.ntiles_de;
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+}  // namespace enzo::graph

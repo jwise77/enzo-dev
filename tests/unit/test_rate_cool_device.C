@@ -670,6 +670,8 @@ void verify_cloudy_rank_parity() {
   p.zr = Real(2.5);
   p.dx_cgs = Real(1.0e20);
   p.xbase1 = Real(1.0e22);
+  p.dx_proper_cgs = Real(1.0e20);
+  p.box_proper_cgs = Real(1.0e22);
   p.dt = Real(1.0e-3);
   p.tolerance = (sizeof(Real) == 4) ? Real(1.0e-5) : Real(1.0e-10);
 
@@ -1107,6 +1109,8 @@ void test_case9_h2_limiter_level_convergence_and_subcycles() {
   p.comp2 = Real(2.73);
   p.dx_cgs = LU;
   p.xbase1 = LU;
+  p.dx_proper_cgs = LU;
+  p.box_proper_cgs = LU;
   p.tolerance = (sizeof(Real) == 4) ? Real(1.0e-5) : Real(1.0e-10);
 
   struct RegimeCase {
@@ -1697,6 +1701,8 @@ void test_case14_rosenbrock_cloudy_rt_and_edge_cases() {
   p.comp2 = Real(10.0);
   p.dx_cgs = Real(1.0e20);
   p.xbase1 = Real(1.0e22);
+  p.dx_proper_cgs = Real(1.0e20);
+  p.box_proper_cgs = Real(1.0e22);
   p.dt = Real(1.0e-3);
   p.chem_solver = kChemSolverRosenbrock;
   p.rosenbrock_max_subcycles = 1000;
@@ -2373,6 +2379,70 @@ void test_case17_stiff_h2_dissociation_and_parity() {
   RateData.k31 = saved_k31;
 }
 
+// Verify WG11 Sobolev H2 self-shielding uses proper lengths (dx_proper_cgs, box_proper_cgs)
+// instead of comoving xbase1, and includes the 0.5 factor converting dom * H2I (= 2 n_H2) to n_H2.
+void test_case18_wg11_sobolev_proper_nh2() {
+  const int saved_comov = ComovingCoordinates;
+  ComovingCoordinates = 1;
+  const int dims[3] = {4, 4, 4};
+  const int st[3] = {0, 0, 0};
+  const int en[3] = {3, 3, 3};
+  // z = 20 => a_phys = 1/21, comoving xbase1 = 21 * len_units.
+  const Real aye = Real(1.0);
+  const Real a_units = Real(1.0 / 21.0);
+  const Real len_units = Real(1.0e23);
+  const Real dx_code = Real(0.01);
+  const Real dens_units = Real(1.0e-24);
+  const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
+      dims, st, en, 3, Real(1.0e-3), dx_code, aye, a_units, dens_units, len_units, Real(1.0),
+      Real(1.0e14), 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, Real(0.0), Real(0.0), Real(0.0), 0);
+  ComovingCoordinates = saved_comov;
+
+  const auto rel_ok = [](double a, double b, double tol) {
+    return std::fabs(a - b) <= tol * std::max(1.0e-30, std::fabs(b));
+  };
+
+  const double expect_dx_prop = static_cast<double>(dx_code) * static_cast<double>(len_units);
+  REQUIRE(rel_ok(rcp.dx_proper_cgs, expect_dx_prop, 1.0e-5));
+  REQUIRE(rel_ok(rcp.box_proper_cgs, static_cast<double>(len_units), 1.0e-5));
+  REQUIRE(rel_ok(rcp.dx_cgs / rcp.dx_proper_cgs, 21.0, 1.0e-4));
+  REQUIRE(rel_ok(rcp.xbase1 / rcp.box_proper_cgs, 21.0, 1.0e-4));
+
+  // Verify factor-of-0.5 on dom * H2I and proper box-length cap (l_sob = box_proper_cgs).
+  const Real d = Real(1.0);
+  const Real H2I = Real(2.0e-3);  // rho_H2 / m_H = 2 * n_H2
+  const Real dom = Real(1.0e-6);  // n_H2 = 0.5 * dom * H2I = 1.0e-9 cm^-3
+  const Real tgas = Real(300.0);
+  const Real tiny_div = Real(1.0e-30);
+  const Real f_cap = enzo::cooling::rc_eval_sobolev_h2_shielding(
+      rcp.dx_proper_cgs, d, H2I, tiny_div, rcp.box_proper_cgs, dom, tgas, 2);
+  const double expected_N_H2_cap =
+      0.5 * static_cast<double>(dom) * static_cast<double>(H2I) * static_cast<double>(len_units);
+  const double expected_x_cap = 2.0e-15 * expected_N_H2_cap;
+  const double b_dop = 1.0e-5 * std::sqrt((kboltz / mh) * static_cast<double>(tgas));
+  const double sq1x = std::sqrt(1.0 + expected_x_cap);
+  const double expected_f_cap = 0.965 * std::exp(-1.1 * std::log(1.0 + expected_x_cap / b_dop)) +
+                                0.035 * std::exp(-8.5e-4 * sq1x) / sq1x;
+  REQUIRE(rel_ok(f_cap, expected_f_cap, 1.0e-4));
+
+  // Verify cell-width Sobolev regime (l_sob = dx_proper_cgs * d / (2 * |divrho|)).
+  const Real divrho = Real(0.5);
+  const Real f_cell = enzo::cooling::rc_eval_sobolev_h2_shielding(rcp.dx_proper_cgs, d, H2I, divrho,
+                                                                  rcp.box_proper_cgs, dom, tgas, 2);
+  const double expected_l_cell = expect_dx_prop * static_cast<double>(d) / (2.0 * divrho);
+  const double expected_x_cell =
+      2.0e-15 * 0.5 * static_cast<double>(dom) * static_cast<double>(H2I) * expected_l_cell;
+  const double sq1xc = std::sqrt(1.0 + expected_x_cell);
+  const double expected_f_cell = 0.965 * std::exp(-1.1 * std::log(1.0 + expected_x_cell / b_dop)) +
+                                 0.035 * std::exp(-8.5e-4 * sq1xc) / sq1xc;
+  REQUIRE(rel_ok(f_cell, expected_f_cell, 1.0e-4));
+
+  // Must be strictly less shielded than the legacy comoving/missing-0.5 formula (42x larger N_H2).
+  const Real f_legacy = enzo::cooling::rc_eval_sobolev_h2_shielding(
+      rcp.dx_cgs, d, Real(2.0) * H2I, divrho, rcp.xbase1, dom, tgas, 2);
+  REQUIRE(f_cell > f_legacy);
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -2426,6 +2496,7 @@ int main(int argc, char *argv[]) {
     test_case15_parameter_roundtrip();
     test_case16_rosenbrock_review_regressions();
     test_case17_stiff_h2_dissociation_and_parity();
+    test_case18_wg11_sobolev_proper_nh2();
     std::printf("PASS: test_rate_cool_device (mode=%s, prec=%d-bit)\n",
                 enzo::target::gpu_active() ? "gpu" : "cpu", static_cast<int>(sizeof(Real) * 8));
   }

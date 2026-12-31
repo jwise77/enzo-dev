@@ -466,6 +466,7 @@ void RankParticleStore::shutdown() noexcept {
     level_first_grid_[l] = 0;
   }
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = 0;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = 0;
   initialized_ = false;
@@ -1579,6 +1580,7 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
   host_non_dm_slots_.clear();
   host_non_dm_slots_valid_ = false;
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
 
   // Prune special-ID hash table entries and staged mutations belonging to unbound suffix slots.
   if (clamped_min == 0) {
@@ -2004,6 +2006,7 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
   num_particles_ = particle_cursor;
   num_local_grids_ = grid_cursor;
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
 
   rebuild_special_table_from_range(prefix_particles, num_particles_);
   for (int g = prefix_grids; g < num_local_grids_; ++g) {
@@ -4449,6 +4452,7 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
   num_particles_ = p_cursor;
   num_local_grids_ = g_cursor;
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
 
   // Read coalesced hyperslabs from each distinct source .cpuSSSS /RankParticles group.
   const char *dir_prefix_ptr = restart_dir_prefix.empty() ? nullptr : restart_dir_prefix.c_str();

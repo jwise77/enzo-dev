@@ -18,10 +18,9 @@
 #include <cstring>
 #endif
 
-#include "EnzoDeviceIntrinsics.h"
-#include "EnzoTarget.h"
 #include "EnzoBoxGeometry.h"
 #include "EnzoDeviceIntrinsics.h"
+#include "EnzoTarget.h"
 #include "EnzoTypes.h"
 #include "PhotonPackage.h"
 #include "rt/MorayDeviceKernels.h"
@@ -68,58 +67,17 @@ ENZO_HD inline bool paused_ray_keys_match(const PhotonSoAConstView &v, std::int3
 
 ENZO_HD inline std::int32_t paused_atomic_cas_i32(std::int32_t *ptr, std::int32_t expected,
                                                   std::int32_t desired) noexcept {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  return static_cast<std::int32_t>(atomicCAS(
-      reinterpret_cast<int *>(ptr), static_cast<int>(expected), static_cast<int>(desired)));
-#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  auto *ap = reinterpret_cast<volatile global atomic_int *>(to_global(ptr));
-  int exp_i = static_cast<int>(expected);
-  atomic_compare_exchange_strong_explicit(ap, &exp_i, static_cast<int>(desired),
-                                          memory_order_relaxed, memory_order_relaxed);
-  return static_cast<std::int32_t>(exp_i);
-#else
-  std::int32_t exp_v = expected;
-  __atomic_compare_exchange_n(ptr, &exp_v, desired, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
-  return exp_v;
-#endif
+  return static_cast<std::int32_t>(
+      enzo::device::atomic_cas_i32(reinterpret_cast<int *>(ptr), expected, desired));
 }
 
 ENZO_HD inline std::int32_t paused_atomic_load_i32(const std::int32_t *ptr) noexcept {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
   return static_cast<std::int32_t>(
-      atomicAdd(reinterpret_cast<int *>(const_cast<std::int32_t *>(ptr)), 0));
-#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  auto *ap =
-      reinterpret_cast<volatile global atomic_int *>(to_global(const_cast<std::int32_t *>(ptr)));
-  return static_cast<std::int32_t>(atomic_load_explicit(ap, memory_order_relaxed));
-#else
-  return __atomic_load_n(ptr, __ATOMIC_RELAXED);
-#endif
+      enzo::device::atomic_load_relaxed_i32(reinterpret_cast<const int *>(ptr)));
 }
 
 ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
-#if defined(ENZO_GPU_GRAPH_DEVICE) && (defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__))
-  atomicAdd(ptr, val);
-#elif defined(ENZO_GPU_GRAPH_LEVEL_ZERO) && \
-    (defined(__OPENCL_VERSION__) || defined(__OPENCL_CPP_VERSION__))
-  auto *ap = reinterpret_cast<volatile global atomic_ulong *>(to_global(ptr));
-  std::uint64_t expected = atomic_load_explicit(ap, memory_order_relaxed);
-  for (;;) {
-    const double next_d = as_double(expected) + val;
-    const std::uint64_t desired = as_ulong(next_d);
-    if (atomic_compare_exchange_weak_explicit(ap, &expected, desired, memory_order_relaxed,
-                                              memory_order_relaxed)) {
-      break;
-    }
-  }
-#else
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-  *ptr += val;
-#endif
+  enzo::device::atomic_add_real(ptr, val);
 }
 
 [[gnu::always_inline]] ENZO_HD inline void regrid_paused_ray_item(
@@ -174,7 +132,8 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
     const std::uint8_t *d_ready_mask, std::int32_t ss_count, const PhotonSoAView &unready_v,
     std::int32_t unready_cap) noexcept {
   const std::int32_t ri = chunk_beg + k;
-  if (paused_cv.Photons[ri] <= enzo::Real(0.0)) {
+  const enzo::Real phot = paused_cv.Photons[ri];
+  if (phot <= enzo::Real(0.0)) {
     return;
   }
   const std::int32_t sid = paused_cv.SuperSourceID[ri];
@@ -214,7 +173,7 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
     }
 
     if (cur == ri || paused_ray_keys_match(paused_cv, cur, ipix, sid, lvl, typ, fid, energy)) {
-      const double w = static_cast<double>(paused_cv.Photons[ri]);
+      const double w = static_cast<double>(phot);
       const double wedti = w * static_cast<double>(paused_cv.EmissionTimeInterval[ri]);
       const double wcol = w * static_cast<double>(paused_cv.ColumnDensity[ri]);
       const double wrad = w * static_cast<double>(paused_cv.Radius[ri]);
@@ -222,7 +181,9 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
       const double wet = w * static_cast<double>(paused_cv.EmissionTime[ri]);
       paused_atomic_add_f64(&d_sum_photons[slot], w);
       paused_atomic_add_f64(&d_sum_w_edti[slot], wedti);
-      paused_atomic_add_f64(&d_sum_w_col[slot], wcol);
+      if (wcol != 0.0) {
+        paused_atomic_add_f64(&d_sum_w_col[slot], wcol);
+      }
       paused_atomic_add_f64(&d_sum_w_rad[slot], wrad);
       paused_atomic_add_f64(&d_sum_w_ct[slot], wct);
       paused_atomic_add_f64(&d_sum_w_et[slot], wet);
@@ -230,6 +191,10 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
     }
     slot = (slot + 1) & hash_mask;
   }
+}
+
+ENZO_HD inline double rt_fast_div_f64(double a, double b) noexcept {
+  return enzo::device::fast_div_f64(a, b);
 }
 
 [[gnu::always_inline]] ENZO_HD inline void compact_merged_item(
@@ -255,7 +220,7 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
   d_sum_w_ct[slot] = 0.0;
   d_sum_w_et[slot] = 0.0;
 
-  const double inv_p = (sum_p > 0.0) ? (1.0 / sum_p) : 0.0;
+  const double inv_p = (sum_p > 0.0) ? rt_fast_div_f64(1.0, sum_p) : 0.0;
   const enzo::Coord merged_edti = (sum_p > 0.0) ? static_cast<enzo::Coord>(sum_dt * inv_p)
                                                 : paused_cv.EmissionTimeInterval[rep];
   const enzo::Real merged_col =
@@ -295,25 +260,12 @@ struct alignas(16) RTZeroVec16 {
 };
 
 ENZO_HD inline int ctz64_rt(std::uint64_t x) noexcept {
-#if defined(__CUDA_ARCH__)
-  return __ffsll(static_cast<long long>(x)) - 1;
-#elif defined(__GNUC__) || defined(__clang__)
-  return __builtin_ctzll(x);
-#else
-  int c = 0;
-  while ((x & 1ull) == 0ull) {
-    x >>= 1;
-    ++c;
-  }
-  return c;
-#endif
+  return enzo::device::ctz_u64(x);
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item(const RTZeroGridJob *d_jobs,
-                                                              std::int32_t job_idx,
-                                                              std::int32_t v) noexcept {
+[[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item_job(const RTZeroGridJob &job,
+                                                                  std::int32_t v) noexcept {
   constexpr std::int32_t kElemsPerVec = static_cast<std::int32_t>(16u / sizeof(enzo::Real));
-  const RTZeroGridJob job = d_jobs[job_idx];
   const std::int32_t nvec = (job.size + kElemsPerVec - 1) / kElemsPerVec;
   if (v < nvec) {
     const std::int64_t vstride = job.fstride / kElemsPerVec;
@@ -326,6 +278,12 @@ ENZO_HD inline int ctz64_rt(std::uint64_t x) noexcept {
       vslab[static_cast<std::int64_t>(f) * vstride + v] = z;
     }
   }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rt_zero_vec16_item(const RTZeroGridJob *d_jobs,
+                                                              std::int32_t job_idx,
+                                                              std::int32_t v) noexcept {
+  rt_zero_vec16_item_job(d_jobs[job_idx], v);
 }
 
 struct RTFinalizeSlimDesc {
@@ -360,7 +318,7 @@ ENZO_HD inline enzo::Real safe_rt_div(enzo::Real num, double denom) noexcept {
     }
   }
   constexpr double kMaxVal = (sizeof(enzo::Real) == 4) ? 1.0e35 : 1.0e300;
-  double q = static_cast<double>(num) / denom;
+  double q = rt_fast_div_f64(static_cast<double>(num), denom);
   if (q > kMaxVal)
     q = kMaxVal;
   else if (q < -kMaxVal)
@@ -394,14 +352,43 @@ ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double deno
   const enzo::Real kph_v = kphHI[index];
   const enzo::Real gam_v = gamma[index];
   if (kph_v != enzo::Real(0) || gam_v != enzo::Real(0)) {
-    const double denom_hi = d_factor * static_cast<double>(hi[index]);
-    const bool use_f = (sizeof(enzo::Real) == 4 && denom_hi >= 1.0e-30 && denom_hi <= 1.0e30);
-    const float inv_hi = use_f ? (1.0f / static_cast<float>(denom_hi)) : 0.0f;
-    if (kph_v != enzo::Real(0)) {
-      kphHI[index] = safe_rt_scale(kph_v, inv_hi, denom_hi, use_f);
-    }
-    if (gam_v != enzo::Real(0)) {
-      gamma[index] = safe_rt_scale(gam_v, inv_hi, denom_hi, use_f);
+    if constexpr (sizeof(enzo::Real) == 4) {
+      const float denom_f = static_cast<float>(d_factor) * static_cast<float>(hi[index]);
+      if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
+        const float inv_hi = 1.0f / denom_f;
+        if (kph_v != enzo::Real(0)) {
+          float q = static_cast<float>(kph_v) * inv_hi;
+          if (q > 1.0e35f)
+            q = 1.0e35f;
+          else if (q < -1.0e35f)
+            q = -1.0e35f;
+          kphHI[index] = static_cast<enzo::Real>(q);
+        }
+        if (gam_v != enzo::Real(0)) {
+          float q = static_cast<float>(gam_v) * inv_hi;
+          if (q > 1.0e35f)
+            q = 1.0e35f;
+          else if (q < -1.0e35f)
+            q = -1.0e35f;
+          gamma[index] = static_cast<enzo::Real>(q);
+        }
+      } else {
+        const double denom_hi = d_factor * static_cast<double>(hi[index]);
+        if (kph_v != enzo::Real(0)) {
+          kphHI[index] = safe_rt_div(kph_v, denom_hi);
+        }
+        if (gam_v != enzo::Real(0)) {
+          gamma[index] = safe_rt_div(gam_v, denom_hi);
+        }
+      }
+    } else {
+      const double denom_hi = d_factor * static_cast<double>(hi[index]);
+      if (kph_v != enzo::Real(0)) {
+        kphHI[index] = safe_rt_div(kph_v, denom_hi);
+      }
+      if (gam_v != enzo::Real(0)) {
+        gamma[index] = safe_rt_div(gam_v, denom_hi);
+      }
     }
   }
 
@@ -466,11 +453,10 @@ ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double deno
   }
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item(const RTFinalizeSlimDesc *d_descs,
-                                                                 enzo::Real *d_hi_max,
-                                                                 std::int32_t lo,
-                                                                 std::int32_t rem) noexcept {
-  const RTFinalizeSlimDesc &d = d_descs[lo];
+[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item_desc(const RTFinalizeSlimDesc &d,
+                                                                      enzo::Real *d_hi_max,
+                                                                      std::int32_t lo,
+                                                                      std::int32_t rem) noexcept {
   if (rem >= d.nact) {
     return;
   }
@@ -504,6 +490,13 @@ ENZO_HD inline enzo::Real safe_rt_scale(enzo::Real num, float inv_f, double deno
   if (d_hi_max != nullptr && static_cast<std::int32_t>(index) == d.max_kph_idx) {
     d_hi_max[lo] = hi_ptr[index];
   }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rt_finalize_slim_item(const RTFinalizeSlimDesc *d_descs,
+                                                                 enzo::Real *d_hi_max,
+                                                                 std::int32_t lo,
+                                                                 std::int32_t rem) noexcept {
+  rt_finalize_slim_item_desc(d_descs[lo], d_hi_max, lo, rem);
 }
 
 ENZO_END_DECLARE_TARGET

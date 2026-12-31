@@ -192,8 +192,8 @@ c -------------------------------------------------------------------
 !   dom (= urho*aye**3/mass_h) converts proper code density to cm^-3.
 !   Optional RADIATION shielding applies exponential HI/HeI/HeII
 !   attenuation (iradshield == 1), Sobolev-like H2 self-shielding
-!   (Wolcott-Green+ 2011, 2019; iradshield == 2 or 3) using dx_cgs and
-!   xbase1, and Shull & van Steenberg (1985) secondary ionizations for
+!   (Wolcott-Green+ 2011, 2019; iradshield == 2 or 3) using proper
+!   dx_proper_cgs and box_proper_cgs, and Shull & van Steenberg (1985)
 !   iradtype == 8 (with coolunit and tbase1). When ithreebody == 0 and
 !   USE_DENSITY_DEPENDENT_H2_DISSOCIATION_RATE is defined, k13 uses
 !   the 7-parameter k13dd density-dependent dissociation fit.
@@ -231,7 +231,8 @@ c -------------------------------------------------------------------
      &                k56, k13dd, k24shield, k25shield, k26shield,
      &                k31shield, h2dust, ncrn, ncrd1, ncrd2,
      &                t1, t2, tdef, logtem, indixe,
-     &                dom, coolunit, tbase1, xbase1, dx_cgs, iradtrans,
+     &                dom, coolunit, tbase1, box_proper_cgs,
+     &                dx_proper_cgs, iradtrans,
      &                kdissH2I, itmask)
 ! -------------------------------------------------------------------
 
@@ -245,7 +246,7 @@ c -------------------------------------------------------------------
      &          idust, ndratec, iradtrans
         R_PREC temstart, temend, tgas1d(in), dom,
      &          dtemstart, dtemend
-        real*8 coolunit, tbase1, xbase1, dx_cgs
+        real*8 coolunit, tbase1, box_proper_cgs, dx_proper_cgs
         logical(kind=4) itmask(imax)
 
 !     Chemistry rates as a function of temperature
@@ -536,8 +537,9 @@ c     Exclude directions with (drho/ds > 0)
                   endif
                 enddo
 c     (rho / divrho) is the Sobolev-like length in cell widths
-                l_sobolev = min(dx_cgs * d(i,j,k) / (2.0_RKIND*abs(divrho)), xbase1)
-                N_H2 = dom*H2I(i,j,k) * l_sobolev
+                l_sobolev = min(dx_proper_cgs * d(i,j,k) /
+     &               (2.0_RKIND*abs(divrho)), box_proper_cgs)
+                N_H2 = 0.5_RKIND * dom * H2I(i,j,k) * l_sobolev
 c               if (N_H2.gt.1e14 .and. divrho.gt.100*tiny) then
 c                  write(6,*) "test"
 c               endif
