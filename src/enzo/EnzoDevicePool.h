@@ -154,8 +154,11 @@ struct VramInfoCache {
     const std::uint64_t calls = info_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
     const std::size_t delta = info_alloc_delta.fetch_add(need_bytes, std::memory_order_relaxed);
     const bool ample_headroom = (c_free >= (std::size_t(4) << 30));
-    const std::uint64_t max_calls = ample_headroom ? 2048ull : kMaxCachedCalls;
-    const std::int64_t max_age_ns = ample_headroom ? 500'000'000ll : kMaxAgeNs;
+    const bool large_headroom = (c_free >= (std::size_t(8) << 30));
+    const std::uint64_t max_calls =
+        large_headroom ? 32768ull : (ample_headroom ? 2048ull : kMaxCachedCalls);
+    const std::int64_t max_age_ns =
+        large_headroom ? 2'000'000'000ll : (ample_headroom ? 500'000'000ll : kMaxAgeNs);
     if (c_tot > 0 && calls < max_calls && delta < kMaxAllocDelta &&
         need_bytes < kMaxAllocDelta - delta) {
       if (now_ns - snap_ns < max_age_ns) {
@@ -221,6 +224,34 @@ void free_device_slab(void *d_ptr, std::size_t bytes) noexcept;
 void prefetch_managed_to_device(void *ptr, std::size_t bytes) noexcept;
 bool warmup_device() noexcept;
 void zero_device_slab(void *d_ptr, std::size_t bytes);
+// Registers an optional direct-driver launcher for `zero_device_slabs_batch`
+// (used by GPU graph runtimes without creating a hard link dependency from
+// `EnzoDevicePool.C` onto offline device blobs in standalone unit tests).
+using BatchZeroLauncherFn = bool (*)(void *d_stage, const void *h_stage, std::size_t pack_bytes,
+                                     const void *d_descs, const std::size_t *d_offs,
+                                     std::size_t n_slabs, std::size_t total_items);
+void register_batch_zero_launcher(BatchZeroLauncherFn fn) noexcept;
+
+// Optional stream-ordered async driver callbacks registered once by `GpuGraphBackend`
+// at backend initialization so `EnzoDevicePool.C`, `EnzoBatchExec.h`, and `Grid_SlabManagement.C`
+// never include `graph/GpuGraphBackend.h` directly.
+struct DeviceStreamOps {
+  bool (*async_pipeline_enabled)() noexcept = nullptr;
+  bool (*has_dirty_stream)() noexcept = nullptr;
+  std::uint64_t (*current_sync_epoch)() noexcept = nullptr;
+  void (*sync_if_dirty)() noexcept = nullptr;
+  bool (*memcpy_h2d_async)(void *d_dst, const void *h_src, std::size_t bytes) noexcept = nullptr;
+  bool (*memcpy_d2h_async)(void *h_dst, const void *d_src, std::size_t bytes) noexcept = nullptr;
+  bool (*memcpy_d2d_async)(void *d_dst, const void *d_src, std::size_t bytes) noexcept = nullptr;
+  bool (*memset_d8_async)(void *d_dst, std::uint8_t val, std::size_t bytes) noexcept = nullptr;
+  bool (*upload_h2d_ring_async)(void *d_dst, const void *h_src,
+                                std::size_t bytes) noexcept = nullptr;
+};
+
+void register_device_stream_ops(const DeviceStreamOps &ops) noexcept;
+const DeviceStreamOps &device_stream_ops() noexcept;
+void sync_async_stream_if_dirty() noexcept;
+
 void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count);
 
 // Thread-local RAII scope that collects zero_device_slab() calls on discrete GPU
@@ -273,11 +304,50 @@ class ScopedBatchH2D {
   bool active_ = false;
 };
 
+// Thread-local RAII scope that defers free_host_slab / free_device_slab calls during
+// bulk grid teardown (e.g., RebuildHierarchy CleanUp & CopyZonesFromOldGrids deletion),
+// amortizing HostPool/DevPool mutex acquisition into one lock per pool and running
+// over-cap pageable std::free calls in parallel OpenMP outside all pool locks.
+class ScopedBatchSlabFree {
+ public:
+  ScopedBatchSlabFree() noexcept;
+  ~ScopedBatchSlabFree() noexcept;
+
+  ScopedBatchSlabFree(const ScopedBatchSlabFree &) = delete;
+  ScopedBatchSlabFree &operator=(const ScopedBatchSlabFree &) = delete;
+
+  void flush() noexcept;
+  void enqueue_host(void *ptr, std::size_t bytes) noexcept {
+    try {
+      host_items_.emplace_back(ptr, bytes);
+    } catch (...) {
+    }
+  }
+  void enqueue_dev(void *ptr, std::size_t bytes) noexcept {
+    try {
+      dev_items_.emplace_back(ptr, bytes);
+    } catch (...) {
+    }
+  }
+
+ private:
+  std::vector<std::pair<void *, std::size_t>> host_items_;
+  std::vector<std::pair<void *, std::size_t>> dev_items_;
+  ScopedBatchSlabFree *prev_ = nullptr;
+  bool active_ = false;
+};
+
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2d(void *d_dst, const void *d_src, std::size_t bytes);
+// Records H2D/D2H bytes performed directly through the active GPU graph backend stream
+// so device-pool transfer telemetry stays accurate across both pool and async-graph paths.
+void record_external_h2d(std::size_t bytes, enzo::target::FieldGroupIndex group =
+                                                enzo::target::FieldGroupIndex::kCount) noexcept;
+void record_external_d2h(std::size_t bytes, enzo::target::FieldGroupIndex group =
+                                                enzo::target::FieldGroupIndex::kCount) noexcept;
 
 // Reusable, monotonically-growing pinned-host + device staging buffer pair.
 // Thread-safe and reentrant: each live ScopedStagingBuffer checks out a distinct
@@ -298,6 +368,8 @@ class ScopedStagingBuffer {
 
   void upload(std::size_t bytes, int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
+  void upload_to(void *d_dst, std::size_t bytes, int level = 0,
+                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void download(std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void upload_slice(
@@ -326,6 +398,36 @@ void register_vram_cache_evictor(void (*cb)() noexcept);
 void evict_registered_vram_caches() noexcept;
 void register_vram_cache_level_evictor(void (*cb)(int min_level) noexcept);
 void evict_registered_vram_caches_from_level(int min_level) noexcept;
+// Monotonic generation incremented on every full or per-level VRAM cache eviction.
+std::uint64_t vram_eviction_generation() noexcept;
+
+// RAII pin protecting an active static VRAM cache slot from re-entrant eviction
+// during nested RequireOnDevice() / alloc_device_slab() calls on the call stack.
+class ScopedCacheSlotPin {
+ public:
+  ScopedCacheSlotPin() noexcept = default;
+  explicit ScopedCacheSlotPin(bool &in_use_flag) noexcept : flag_(&in_use_flag) { *flag_ = true; }
+  ~ScopedCacheSlotPin() noexcept { release(); }
+
+  void pin(bool &in_use_flag) noexcept {
+    release();
+    flag_ = &in_use_flag;
+    *flag_ = true;
+  }
+
+  void release() noexcept {
+    if (flag_ != nullptr) {
+      *flag_ = false;
+      flag_ = nullptr;
+    }
+  }
+
+  ScopedCacheSlotPin(const ScopedCacheSlotPin &) = delete;
+  ScopedCacheSlotPin &operator=(const ScopedCacheSlotPin &) = delete;
+
+ private:
+  bool *flag_ = nullptr;
+};
 
 // Computes a VRAM-proportional byte ceiling for a subsystem's static cache:
 // returns 0 when free VRAM is below min_free_margin_bytes or < 10% of total
@@ -356,8 +458,38 @@ struct MappedDeviceErrorFlag {
   std::int32_t *h_ptr = nullptr;
   std::int32_t *d_ptr = nullptr;
   int dev = -1;
+  int pin_count = 0;
   bool zero_copy = false;
   bool cuda_host_alloc = false;
+
+  // RAII pin preventing re-entrant VRAM cache evictors from releasing an active error flag.
+  class ScopedPin {
+   public:
+    ScopedPin() noexcept = default;
+    explicit ScopedPin(MappedDeviceErrorFlag &flag) noexcept : flag_(&flag) { ++flag_->pin_count; }
+    ~ScopedPin() noexcept { release(); }
+
+    void pin(MappedDeviceErrorFlag &flag) noexcept {
+      release();
+      flag_ = &flag;
+      ++flag_->pin_count;
+    }
+
+    void release() noexcept {
+      if (flag_ != nullptr) {
+        if (flag_->pin_count > 0) {
+          --flag_->pin_count;
+        }
+        flag_ = nullptr;
+      }
+    }
+
+    ScopedPin(const ScopedPin &) = delete;
+    ScopedPin &operator=(const ScopedPin &) = delete;
+
+   private:
+    MappedDeviceErrorFlag *flag_ = nullptr;
+  };
 
   void ensure(int cur_dev);
   void release() noexcept;

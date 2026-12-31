@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "EnzoTarget.h"
+#include "graph/ParticleStarDeviceKernels.h"
 #include "macros_and_parameters.h"
 
 class grid;
@@ -125,14 +126,7 @@ struct RankParticleSoAView {
   int num_attrs;
 };
 
-struct SpecialStarStatePOD {
-  Coord pos[3];
-  Real vel[3];
-  Real mass;
-  Real attr[3];
-  int num_attrs;
-  int valid;
-};
+using SpecialStarStatePOD = enzo::part_dev::SpecialStarStatePOD;
 
 // Device scatter, gather & append-splice kernel entry points implemented in RankParticleDeviceOps.C.
 void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int num_patches,
@@ -145,6 +139,13 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
                                    const Coord *d_pz, const Real *d_vx, const Real *d_vy,
                                    const Real *d_vz, const Real *d_mass, const Real *d_a0,
                                    const Real *d_a1, const Real *d_a2, SpecialStarStatePOD *h_out);
+
+bool LaunchGatherSpecialStarStatesAsync(const int *h_slots, int num_slots, int ndim, int nattr,
+                                        const Coord *d_px, const Coord *d_py, const Coord *d_pz,
+                                        const Real *d_vx, const Real *d_vy, const Real *d_vz,
+                                        const Real *d_mass, const Real *d_a0, const Real *d_a1,
+                                        const Real *d_a2, void *d_stage, void *h_stage,
+                                        std::size_t idx_aligned);
 
 void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, int new_suffix_count,
                                   int ndim, int nattr, const DeviceSpliceGridRangePOD *h_ranges,
@@ -236,6 +237,11 @@ class RankParticleStore {
     return level_first_grid_[level];
   }
   std::uint64_t grid_layout_epoch() const noexcept { return grid_layout_epoch_; }
+  std::uint64_t grid_topology_epoch() const noexcept { return grid_topology_epoch_; }
+  std::uint64_t level_layout_epoch(int level) const noexcept {
+    return (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level_layout_epoch_[level]
+                                                          : grid_layout_epoch_;
+  }
   std::uint64_t level_kinematics_epoch(int level) const noexcept {
     if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY)
       return 0u;
@@ -266,6 +272,7 @@ class RankParticleStore {
   bool read_special_star_state(int slot, Coord pos_out[3], Real vel_out[3], Real &mass_out,
                                Real attrs_out[3], int &num_attrs_out);
   void read_special_star_states_batch(const int *slots, int count, SpecialStarStatePOD *out);
+  void prefetch_special_star_states_async(const int *slots, int count);
   bool mirror_update_special(PINT identifier, grid *hint_grid, const Coord pos[3],
                              const Real vel[3], Real code_mass, int ptype, const Real attrs[3]);
   void flush_pending_device_mirrors();
@@ -432,6 +439,8 @@ class RankParticleStore {
   enzo::target::Residency accel_residency_[MAX_DEPTH_OF_HIERARCHY] = {};
   std::uint64_t level_kinematics_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
   std::uint64_t grid_layout_epoch_ = 0u;
+  std::uint64_t grid_topology_epoch_ = 0u;
+  std::uint64_t level_layout_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
   int level_offsets_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   int level_first_grid_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   std::vector<int> grid_offsets_;

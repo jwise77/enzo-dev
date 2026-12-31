@@ -25,6 +25,7 @@
 #include "EnzoBoxGeometry.h"
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDeviceStaging.h"
+#include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -40,6 +41,8 @@
 #include "EnzoOpenMP.h"
 #include "star/IndividualStarParams.h"
 #include "LevelHierarchy.h"
+#include "rt/PausedRayDeviceKernels.h"
+#include "graph/MorayWavefrontGraph.h"
 
 #ifdef TRANSFER
 namespace enzo::rt {
@@ -48,133 +51,12 @@ extern bool g_last_moray_step_ionizing_only;
 
 namespace {
 
-// OpenMP target region containing pure-value RT and FUV/PE finalization kernels.
+using enzo::rt::detail::finalize_rt_cell;
+using enzo::rt::detail::RTFinalizeSlimDesc;
+using enzo::rt::detail::safe_rt_div;
+
+// OpenMP target region containing pure-value FUV/PE finalization kernels.
 ENZO_BEGIN_DECLARE_TARGET
-// Divides num by denom in double precision to avoid FP32 intermediate overflow or
-// underflow, returning zero for zero numerators or non-positive denominators and
-// clamping magnitudes to 1e35 (FP32) or 1e300 (FP64). Device-callable noexcept.
-inline Real safe_rt_div(Real num, double denom) noexcept {
-  if (num == Real(0) || denom <= 0.0)
-    return Real(0);
-  if constexpr (sizeof(Real) == 4) {
-    if (denom >= 1.0e-30 && denom <= 1.0e30) {
-      float q = static_cast<float>(num) / static_cast<float>(denom);
-      if (q > 1.0e35f)
-        q = 1.0e35f;
-      else if (q < -1.0e35f)
-        q = -1.0e35f;
-      return static_cast<Real>(q);
-    }
-  }
-  constexpr double kMaxVal = (sizeof(Real) == 4) ? 1.0e35 : 1.0e300;
-  double q = static_cast<double>(num) / denom;
-  if (q > kMaxVal)
-    q = kMaxVal;
-  else if (q < -kMaxVal)
-    q = -kMaxVal;
-  return static_cast<Real>(q);
-}
-
-inline Real safe_rt_scale(Real num, float inv_f, double denom_d, bool use_f) noexcept {
-  if (num == Real(0) || denom_d <= 0.0)
-    return Real(0);
-  if constexpr (sizeof(Real) == 4) {
-    if (use_f) {
-      float q = static_cast<float>(num) * inv_f;
-      if (q > 1.0e35f)
-        q = 1.0e35f;
-      else if (q < -1.0e35f)
-        q = -1.0e35f;
-      return static_cast<Real>(q);
-    }
-  }
-  return safe_rt_div(num, denom_d);
-}
-
-// Finalizes accumulated Moray photo-ionization, photo-heating, and optional
-// He / H2 / H- / H2+ dissociation rates at cell index by dividing each sum by
-// d_factor * species_density (with a 0.25 factor for HeI/HeII, reflecting
-// m_He / m_H = 4 in Enzo mass-density fields). Skips species loads and writes
-// when accumulated rates are zero (identical to safe_rt_div(0, denom) == 0).
-inline void finalize_rt_cell(std::size_t index, double d_factor, bool do_he, bool do_ms2,
-                             bool do_kdiss, const Real *hi, Real *kphHI, Real *gamma,
-                             const Real *hei, Real *kphHeI, const Real *heii, Real *kphHeII,
-                             const Real *h2i, Real *kdissH2I, const Real *hm, Real *kphHM,
-                             const Real *h2ii, Real *kdissH2II) noexcept {
-  const Real kph_v = kphHI[index];
-  const Real gam_v = gamma[index];
-  if (kph_v != Real(0) || gam_v != Real(0)) {
-    const double denom_hi = d_factor * static_cast<double>(hi[index]);
-    const bool use_f = (sizeof(Real) == 4 && denom_hi >= 1.0e-30 && denom_hi <= 1.0e30);
-    const float inv_hi = use_f ? (1.0f / static_cast<float>(denom_hi)) : 0.0f;
-    if (kph_v != Real(0)) {
-      kphHI[index] = safe_rt_scale(kph_v, inv_hi, denom_hi, use_f);
-    }
-    if (gam_v != Real(0)) {
-      gamma[index] = safe_rt_scale(gam_v, inv_hi, denom_hi, use_f);
-    }
-  }
-
-  if (do_he) {
-    const Real kph1_v = kphHeI[index];
-    if (kph1_v != Real(0)) {
-      if constexpr (sizeof(Real) == 4) {
-        const float denom_f = 0.25f * static_cast<float>(d_factor) * static_cast<float>(hei[index]);
-        if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
-          float q = static_cast<float>(kph1_v) / denom_f;
-          if (q > 1.0e35f)
-            q = 1.0e35f;
-          else if (q < -1.0e35f)
-            q = -1.0e35f;
-          kphHeI[index] = static_cast<Real>(q);
-        } else {
-          kphHeI[index] = safe_rt_div(kph1_v, 0.25 * d_factor * static_cast<double>(hei[index]));
-        }
-      } else {
-        kphHeI[index] = safe_rt_div(kph1_v, 0.25 * d_factor * static_cast<double>(hei[index]));
-      }
-    }
-    const Real kph2_v = kphHeII[index];
-    if (kph2_v != Real(0)) {
-      if constexpr (sizeof(Real) == 4) {
-        const float denom_f =
-            0.25f * static_cast<float>(d_factor) * static_cast<float>(heii[index]);
-        if (denom_f >= 1.0e-30f && denom_f <= 1.0e30f) {
-          float q = static_cast<float>(kph2_v) / denom_f;
-          if (q > 1.0e35f)
-            q = 1.0e35f;
-          else if (q < -1.0e35f)
-            q = -1.0e35f;
-          kphHeII[index] = static_cast<Real>(q);
-        } else {
-          kphHeII[index] = safe_rt_div(kph2_v, 0.25 * d_factor * static_cast<double>(heii[index]));
-        }
-      } else {
-        kphHeII[index] = safe_rt_div(kph2_v, 0.25 * d_factor * static_cast<double>(heii[index]));
-      }
-    }
-  }
-  if (do_ms2) {
-    if (do_kdiss) {
-      const Real kd_v = kdissH2I[index];
-      if (kd_v != Real(0)) {
-        kdissH2I[index] = safe_rt_div(kd_v, d_factor * static_cast<double>(h2i[index]));
-      }
-    }
-    if (kphHM != nullptr && hm != nullptr) {
-      const Real hm_v = kphHM[index];
-      if (hm_v != Real(0)) {
-        kphHM[index] = safe_rt_div(hm_v, d_factor * static_cast<double>(hm[index]));
-      }
-    }
-    if (kdissH2II != nullptr && h2ii != nullptr) {
-      const Real kd2_v = kdissH2II[index];
-      if (kd2_v != Real(0)) {
-        kdissH2II[index] = safe_rt_div(kd2_v, d_factor * static_cast<double>(h2ii[index]));
-      }
-    }
-  }
-}
 
 struct RTFinalizeFUVParams {
   enzo::pe::PEUnitContext pe_ctx{};
@@ -292,24 +174,6 @@ RTFinalizeFUVParams build_fuv_finalize_params(Real DensityUnits, Real LengthUnit
   return fp;
 }
 
-struct RTFinalizeSlimDesc {
-  Real *d_slab = nullptr;
-  std::int64_t field_stride = 0;
-  Real factor = Real(1);
-  std::int32_t dim0 = 0, dim1 = 0;
-  std::int32_t gs0 = 0, gs1 = 0, gs2 = 0;
-  std::int32_t nx = 0, nxy = 0, nact = 0;
-  enzo::device::FastDiv32 fd_nx{};
-  enzo::device::FastDiv32 fd_nxy{};
-  std::int32_t max_kph_idx = -1;
-  std::int16_t f_hi = -1, f_hei = -1, f_heii = -1, f_h2i = -1, f_hm = -1, f_h2ii = -1;
-  std::int16_t f_kphHI = -1, f_gamma = -1, f_kphHeI = -1, f_kphHeII = -1;
-  std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
-  std::uint8_t do_he = 0;
-  std::uint8_t do_ms2 = 0;
-  std::uint8_t do_kdiss = 0;
-};
-
 struct RTFinalizeGridDesc {
   Real *d_slab = nullptr;
   std::int64_t field_stride = 0;
@@ -403,14 +267,6 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
   // Step 3: Collect eligible grids in parallel across host OpenMP threads, ensure baryon
   // slabs reside on device, and resolve species and RT field indices.
-  struct FinPrepSlot {
-    std::uint8_t active = 0;
-    std::uint8_t err = 0;
-    RTFinalizeGridDesc d{};
-  };
-  static std::vector<FinPrepSlot> prep;
-  prep.resize(static_cast<std::size_t>(ngrids));
-
   // Pre-resolve common species/RT field indices once from the first local grid to avoid 37k
   // redundant linear FieldType scans on every RT substep.
   struct RefFinLayout {
@@ -449,6 +305,227 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     break;
   }
 
+  // Fast path when FUV photoelectric heating is inactive: populate RTFinalizeSlimDesc directly
+  // in parallel and scatter straight into pinned StagingPack memory, eliminating 4 intermediate
+  // passes (~17 MB/step) over RTFinalizeGridDesc / descs / slim_descs.
+  if (!fuv_prm.active) {
+    const bool skip_non_ion_ms2 = enzo::rt::g_last_moray_step_ionizing_only;
+    enzo::rt::g_last_moray_step_ionizing_only = false;
+
+    struct SlimPrepSlot {
+      std::uint8_t active = 0;
+      std::uint8_t err = 0;
+      RTFinalizeSlimDesc d{};
+    };
+    enzo::ScratchScope scratch_slim;
+    SlimPrepSlot *const prep_slim =
+        scratch_slim.alloc<SlimPrepSlot>(static_cast<std::size_t>(ngrids));
+
+#ifdef _OPENMP
+#pragma omp parallel for if (ngrids >= 64) schedule(static)
+#endif
+    for (int gi = 0; gi < ngrids; gi++) {
+      SlimPrepSlot &sl = prep_slim[static_cast<std::size_t>(gi)];
+      sl.active = 0;
+      sl.err = 0;
+      grid *g = grids[gi];
+      if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
+        continue;
+      if (g->RadiationPresent() != TRUE)
+        continue;
+
+      if (!g->IsBaryonsStrictlyDeviceResident()) {
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
+
+      const bool use_ref = (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
+                            std::memcmp(g->FieldType, ref_fl.ft,
+                                        static_cast<std::size_t>(ref_fl.nbf) * sizeof(int)) == 0);
+      int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1, HMNum = -1,
+          H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+      int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
+          kphHMNum = -1, kdissH2IINum = -1;
+      if (use_ref) {
+        HINum = ref_fl.HINum;
+        HeINum = ref_fl.HeINum;
+        HeIINum = ref_fl.HeIINum;
+        HMNum = ref_fl.HMNum;
+        H2INum = ref_fl.H2INum;
+        H2IINum = ref_fl.H2IINum;
+        kphHINum = ref_fl.kphHINum;
+        gammaNum = ref_fl.gammaNum;
+        kphHeINum = ref_fl.kphHeINum;
+        kphHeIINum = ref_fl.kphHeIINum;
+        kdissH2INum = ref_fl.kdissH2INum;
+        kphHMNum = ref_fl.kphHMNum;
+        kdissH2IINum = ref_fl.kdissH2IINum;
+      } else {
+        if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                     H2IINum, DINum, DIINum, HDINum) == FAIL) {
+          sl.err = 1;
+          continue;
+        }
+        if (MultiSpecies <= 1) {
+          HMNum = H2INum = H2IINum = -1;
+        }
+        g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                           kphHMNum, kdissH2IINum);
+      }
+
+      Real CellVolume = Real(1.0);
+      for (int dim = 0; dim < g->GridRank; dim++)
+        CellVolume *= g->CellWidth[dim][0];
+
+      RTFinalizeSlimDesc &dst = sl.d;
+      dst.d_slab = g->GetDeviceBaryonSlab();
+      dst.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      dst.factor = DensityConversion * CellVolume;
+      dst.dim0 = static_cast<std::int32_t>(g->GridDimension[0]);
+      dst.dim1 = static_cast<std::int32_t>(g->GridDimension[1]);
+      dst.gs0 = static_cast<std::int32_t>(g->GridStartIndex[0]);
+      dst.gs1 = static_cast<std::int32_t>(g->GridStartIndex[1]);
+      dst.gs2 = static_cast<std::int32_t>(g->GridStartIndex[2]);
+      dst.nx = static_cast<std::int32_t>(g->GridEndIndex[0] - g->GridStartIndex[0] + 1);
+      const std::int32_t ny =
+          static_cast<std::int32_t>(g->GridEndIndex[1] - g->GridStartIndex[1] + 1);
+      const std::int32_t nz =
+          static_cast<std::int32_t>(g->GridEndIndex[2] - g->GridStartIndex[2] + 1);
+      dst.nxy = dst.nx * ny;
+      dst.nact = dst.nxy * nz;
+      dst.fd_nx = enzo::device::make_fast_div32(dst.nx);
+      dst.fd_nxy = enzo::device::make_fast_div32(dst.nxy);
+      dst.max_kph_idx =
+          (g->IndexOfMaximumkph >= 0) ? static_cast<std::int32_t>(g->IndexOfMaximumkph) : -1;
+      dst.f_hi = static_cast<std::int16_t>(HINum);
+      dst.f_hei = static_cast<std::int16_t>(HeINum);
+      dst.f_heii = static_cast<std::int16_t>(HeIINum);
+      dst.f_h2i = static_cast<std::int16_t>(H2INum);
+      dst.f_hm = static_cast<std::int16_t>(HMNum);
+      dst.f_h2ii = static_cast<std::int16_t>(H2IINum);
+      dst.f_kphHI = static_cast<std::int16_t>(kphHINum);
+      dst.f_gamma = static_cast<std::int16_t>(gammaNum);
+      dst.f_kphHeI = static_cast<std::int16_t>(kphHeINum);
+      dst.f_kphHeII = static_cast<std::int16_t>(kphHeIINum);
+      dst.f_kdissH2I = static_cast<std::int16_t>(kdissH2INum);
+      dst.f_kphHM = static_cast<std::int16_t>(kphHMNum);
+      dst.f_kdissH2II =
+          (RadiativeTransferH2IIDiss != FALSE) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
+      dst.do_he = (RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
+      const std::uint8_t do_ms2_base = (MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
+      dst.do_kdiss =
+          (do_ms2_base && !RadiativeTransferUseH2Shielding && !RadiativeTransferOpticallyThinH2)
+              ? 1
+              : 0;
+      dst.do_ms2 = (do_ms2_base != 0 && (!skip_non_ion_ms2 || dst.do_kdiss != 0)) ? 1 : 0;
+      sl.active = 1;
+    }
+
+    constexpr std::int32_t kTile = 256;
+    thread_local std::vector<int> active_src_idx;
+    thread_local std::vector<std::int32_t> h_toffs_slim;
+    active_src_idx.clear();
+    active_src_idx.reserve(static_cast<std::size_t>(ngrids));
+    h_toffs_slim.clear();
+    h_toffs_slim.reserve(static_cast<std::size_t>(ngrids) + 1u);
+    h_toffs_slim.push_back(0);
+    std::int32_t running_tiles = 0;
+    std::int64_t total_cells_slim = 0;
+    bool any_max_slim = false;
+    for (int gi = 0; gi < ngrids; gi++) {
+      const SlimPrepSlot &sl = prep_slim[static_cast<std::size_t>(gi)];
+      if (sl.err != 0) {
+        ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+      }
+      if (sl.active != 0) {
+        active_src_idx.push_back(gi);
+        const std::int32_t nact = sl.d.nact;
+        total_cells_slim += static_cast<std::int64_t>(nact);
+        running_tiles += (nact > 0) ? ((nact + kTile - 1) / kTile) : 0;
+        h_toffs_slim.push_back(running_tiles);
+        if (sl.d.max_kph_idx >= 0) {
+          any_max_slim = true;
+        }
+      }
+    }
+
+    const std::size_t ng_slim = active_src_idx.size();
+    if (ng_slim == 0 || total_cells_slim <= 0)
+      return SUCCESS;
+
+    enzo::staging::StagingPack pack_slim;
+    auto s_descs = pack_slim.reserve<RTFinalizeSlimDesc>(ng_slim);
+    auto s_toffs = pack_slim.reserve<std::int32_t>(h_toffs_slim.size());
+    enzo::staging::Slice<Real> s_hi_max_slim{};
+    if (any_max_slim) {
+      s_hi_max_slim = pack_slim.reserve<Real>(ng_slim);
+    }
+    pack_slim.allocate();
+    RTFinalizeSlimDesc *const h_dst = pack_slim.host_ptr(s_descs);
+    const int *const src_idx_p = active_src_idx.data();
+    const SlimPrepSlot *const prep_p = prep_slim;
+#ifdef _OPENMP
+#pragma omp parallel for if (ng_slim >= 256) schedule(static)
+#endif
+    for (std::size_t i = 0; i < ng_slim; ++i) {
+      h_dst[i] = prep_p[src_idx_p[i]].d;
+    }
+    pack_slim.copy_in(s_toffs, h_toffs_slim);
+    if (any_max_slim) {
+      pack_slim.zero_in(s_hi_max_slim);
+    }
+
+    const auto *d_descs = pack_slim.device_ptr(s_descs);
+    const auto *d_toffs = pack_slim.device_ptr(s_toffs);
+    auto *d_hi_max = any_max_slim ? pack_slim.device_ptr(s_hi_max_slim) : nullptr;
+    bool direct_dl = false;
+    enzo::batch::dispatch_with_staging(
+        pack_slim,
+        [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+            [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+          auto *h_hi_max_p = any_max_slim ? pack_slim.host_ptr(s_hi_max_slim) : nullptr;
+          const std::size_t hi_max_bytes = any_max_slim ? (ng_slim * sizeof(Real)) : 0u;
+          if (enzo::graph::global_moray_wavefront_graph().try_finalize_rt_slim(
+                  d_stage, h_stage, h2d_bytes, d_descs, d_toffs, d_hi_max, h_hi_max_p, hi_max_bytes,
+                  static_cast<std::int32_t>(ng_slim), h_toffs_slim.back())) {
+            direct_dl = any_max_slim;
+            return true;
+          }
+#endif
+          return false;
+        },
+        [&]() {
+          enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
+              d_toffs, ng_slim, h_toffs_slim.back(),
+              [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+                enzo::rt::detail::rt_finalize_slim_item(d_descs, d_hi_max, lo, rem);
+              });
+        });
+    if (any_max_slim) {
+      if (!direct_dl) {
+        pack_slim.download_slice(s_hi_max_slim);
+      }
+      const auto *h_hi_max = pack_slim.host_ptr(s_hi_max_slim);
+      for (std::size_t i = 0; i < ng_slim; ++i) {
+        if (h_dst[i].max_kph_idx >= 0) {
+          grid *ag = grids[src_idx_p[i]];
+          ag->MaximumkphIfront =
+              safe_rt_div(ag->MaximumkphIfront,
+                          static_cast<double>(h_dst[i].factor) * static_cast<double>(h_hi_max[i]));
+        }
+      }
+    }
+    return SUCCESS;
+  }
+
+  struct FinPrepSlot {
+    std::uint8_t active = 0;
+    std::uint8_t err = 0;
+    RTFinalizeGridDesc d{};
+  };
+  enzo::ScratchScope scratch_fin;
+  FinPrepSlot *const prep = scratch_fin.alloc<FinPrepSlot>(static_cast<std::size_t>(ngrids));
+
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
 #endif
@@ -463,7 +540,9 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     if (!rad_present && !want_fuv_bg_only)
       continue;
 
-    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    if (!g->IsBaryonsStrictlyDeviceResident()) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
 
     const bool use_ref = (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
                           std::memcmp(g->FieldType, ref_fl.ft,
@@ -601,8 +680,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     sl.active = 1;
   }
 
-  static std::vector<RTFinalizeGridDesc> descs;
-  static std::vector<grid *> active_grids;
+  thread_local std::vector<RTFinalizeGridDesc> descs;
+  thread_local std::vector<grid *> active_grids;
   descs.clear();
   active_grids.clear();
   descs.reserve(static_cast<std::size_t>(ngrids));
@@ -640,12 +719,10 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   }
 
   // Step 5: Map each tile element back to its active 3D index and apply RT rate
-  // division followed by optional FUV/PE updates on device-resident SoA slabs.
-  // Specialize on `!fuv_prm.active` with a compact FastDiv32 descriptor and
-  // ionizing-only MS2 skip to cut descriptor traffic, integer divisions, and wasted kphHM loads.
+  // division followed by FUV/PE updates on device-resident SoA slabs.
   enzo::staging::StagingPack pack;
   enzo::staging::Slice<Real> s_hi_max{};
-  if (fuv_prm.active) {
+  {
     auto s_descs = pack.reserve(descs);
     auto s_toffs = pack.reserve(h_toffs);
     if (any_max) {
@@ -715,105 +792,6 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
                                  sptr(d.f_metal), sptr(d.f_sn_colour), sptr(d.f_fuv), sptr(d.f_pe),
                                  sptr(d.f_dust[0]), sptr(d.f_dust[1]), sptr(d.f_dust[2]),
                                  sptr(d.f_dust[3]), sptr(d.f_dust[4]), sptr(d.f_dust[5]));
-          }
-        });
-  } else {
-    const bool skip_non_ion_ms2 = enzo::rt::g_last_moray_step_ionizing_only;
-    enzo::rt::g_last_moray_step_ionizing_only = false;
-    thread_local std::vector<RTFinalizeSlimDesc> slim_descs;
-    slim_descs.resize(ng);
-    const RTFinalizeGridDesc *const src_arr = descs.data();
-    RTFinalizeSlimDesc *const dst_arr = slim_descs.data();
-#ifdef _OPENMP
-#pragma omp parallel for if (ng >= 256) schedule(static)
-#endif
-    for (std::size_t i = 0; i < ng; ++i) {
-      const RTFinalizeGridDesc &src = src_arr[i];
-      RTFinalizeSlimDesc &dst = dst_arr[i];
-      dst.d_slab = src.d_slab;
-      dst.field_stride = src.field_stride;
-      dst.factor = src.factor;
-      dst.dim0 = src.dim0;
-      dst.dim1 = src.dim1;
-      dst.gs0 = src.gs0;
-      dst.gs1 = src.gs1;
-      dst.gs2 = src.gs2;
-      dst.nx = src.nx;
-      dst.nxy = src.nx * src.ny;
-      dst.nact = dst.nxy * src.nz;
-      dst.fd_nx = enzo::device::make_fast_div32(dst.nx);
-      dst.fd_nxy = enzo::device::make_fast_div32(dst.nxy);
-      dst.max_kph_idx = src.max_kph_idx;
-      dst.f_hi = src.f_hi;
-      dst.f_hei = src.f_hei;
-      dst.f_heii = src.f_heii;
-      dst.f_h2i = src.f_h2i;
-      dst.f_hm = src.f_hm;
-      dst.f_h2ii = src.f_h2ii;
-      dst.f_kphHI = src.f_kphHI;
-      dst.f_gamma = src.f_gamma;
-      dst.f_kphHeI = src.f_kphHeI;
-      dst.f_kphHeII = src.f_kphHeII;
-      dst.f_kdissH2I = src.f_kdissH2I;
-      dst.f_kphHM = src.f_kphHM;
-      dst.f_kdissH2II = src.f_kdissH2II;
-      dst.do_he = src.do_he;
-      dst.do_kdiss = src.do_kdiss;
-      dst.do_ms2 = (src.do_ms2 != 0 && (!skip_non_ion_ms2 || src.do_kdiss != 0)) ? 1 : 0;
-    }
-
-    auto s_descs = pack.reserve(slim_descs);
-    auto s_toffs = pack.reserve(h_toffs);
-    if (any_max) {
-      s_hi_max = pack.reserve<Real>(ng);
-    }
-    pack.allocate();
-    pack.copy_in(s_descs, slim_descs);
-    pack.copy_in(s_toffs, h_toffs);
-    if (any_max) {
-      pack.zero_in(s_hi_max);
-    }
-    pack.upload();
-
-    const auto *d_descs = pack.device_ptr(s_descs);
-    const auto *d_toffs = pack.device_ptr(s_toffs);
-    auto *d_hi_max = any_max ? pack.device_ptr(s_hi_max) : nullptr;
-
-    enzo::batch::for_each_tile_offsets_batch<kTile, kTile, 1024>(
-        d_toffs, ng, h_toffs.back(),
-        [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
-          const RTFinalizeSlimDesc &d = d_descs[lo];
-          if (rem >= d.nact)
-            return;
-          int ii = 0, jj = 0, kk = 0;
-          enzo::device::unflatten_3d_fast(rem, d.nx, d.nxy, d.fd_nx, d.fd_nxy, ii, jj, kk);
-          const std::size_t index =
-              enzo::geo::grid_offset_3d(ii + d.gs0, jj + d.gs1, kk + d.gs2, d.dim0, d.dim1);
-
-          Real *const slab = d.d_slab;
-          const std::int64_t fs = d.field_stride;
-          const bool do_he = (d.do_he != 0);
-          const bool do_ms2 = (d.do_ms2 != 0);
-          const bool do_kdiss = (d.do_kdiss != 0);
-          const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
-          const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
-          const Real *hi_ptr = slab + static_cast<std::int64_t>(d.f_hi) * fs;
-          finalize_rt_cell(
-              index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss, hi_ptr,
-              slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
-              slab + static_cast<std::int64_t>(d.f_gamma) * fs,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
-              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
-              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
-              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
-              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
-              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
-              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
-              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
-          if (d_hi_max != nullptr && static_cast<std::int32_t>(index) == d.max_kph_idx) {
-            d_hi_max[lo] = hi_ptr[index];
           }
         });
   }
@@ -1046,6 +1024,7 @@ int grid::CountRadiationCells(void) {
     const std::int32_t workers = (sz < kMaxWorkers) ? sz : kMaxWorkers;
     std::int32_t ncells = 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for num_teams(32) thread_limit(256) \
     is_device_ptr(d_kph) reduction(+ : ncells)
 #elif defined(_OPENMP)

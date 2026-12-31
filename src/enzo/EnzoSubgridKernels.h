@@ -11,6 +11,7 @@
 #ifndef ENZO_SUBGRID_KERNELS_H_
 #define ENZO_SUBGRID_KERNELS_H_
 
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +21,14 @@
 #include "phys_constants.h"
 
 Real bondi_alpha(Real x);
+#else
+#include "EnzoTarget.h"
+#include "EnzoTraits.h"
+#include "EnzoTypes.h"
+#ifndef PARTICLE_TYPE_SINGLE_STAR
+#define PARTICLE_TYPE_SINGLE_STAR 5
+#endif
+#endif
 
 namespace enzo {
 namespace subgrid {
@@ -36,9 +45,9 @@ inline constexpr Real kStarMassThresholdSnapTol = static_cast<Real>(16) * enzo::
 
 /* Target metal field resolver: PopIII -> SNColour (fallback Metallicity);
    all other star types -> Metallicity (fallback SNColour). */
-inline int ResolveStarMetalField(int metal_num, int sn_colour_num, int star_type) noexcept {
+ENZO_HD inline int ResolveStarMetalField(int metal_num, int sn_colour_num, int star_type) noexcept {
   const int abs_t = (star_type < 0) ? -star_type : star_type;
-  if (abs_t == PopIII) {
+  if (abs_t == PARTICLE_TYPE_SINGLE_STAR) {
     return (sn_colour_num >= 0) ? sn_colour_num : metal_num;
   }
   return (metal_num >= 0) ? metal_num : sn_colour_num;
@@ -47,13 +56,19 @@ inline int ResolveStarMetalField(int metal_num, int sn_colour_num, int star_type
 /* Exact sigmoid identity for 0.98 * (0.5 - 0.5 * tanh(10 * (r/R - 1))),
    shared by volume calibration and CPU/GPU deposition kernels without NVPTX
    __nv_tanh call stack frames. */
-inline double FeedbackSphereRampDouble(double r_over_r0) noexcept {
+ENZO_HD inline double FeedbackSphereRampDouble(double r_over_r0) noexcept {
   const double two_x = 20.0 * (r_over_r0 - 1.0);
+#if defined(ENZO_GPU_GRAPH_DEVICE)
+  const double sig = (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + exp(two_x))));
+#else
   const double sig =
       (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + std::exp(two_x))));
+#endif
   return kFeedbackSphereRampNorm * sig;
 }
 ENZO_END_DECLARE_TARGET
+
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
 
 struct DiscreteSphereVolumeStats {
   double leaf_volume_code = 0.0;
@@ -353,6 +368,8 @@ inline bool ExtractCellCenteredGasVelocity(int hydro_method, Real *const *baryon
 
 /* Compute uniform grid cell volume across active GridRank dimensions. */
 Real ComputeGridCellVolume(int grid_rank, const FLOAT *const cell_width[MAX_DIMENSION]);
+
+#endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 }  // namespace subgrid
 }  // namespace enzo

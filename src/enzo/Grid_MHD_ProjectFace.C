@@ -19,12 +19,14 @@
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoExec.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "MhdCtDeviceKernels.h"
 #include "fortran.def"
 #include "mpi/EnzoMpiExchange.h"
 
@@ -241,123 +243,209 @@ int grid::MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]) {
   if (ProcessorNumber == MyProcessorNumber &&
       (CommunicationDirection == COMMUNICATION_SEND ||
        CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
-    // Step 3: Average subgrid AvgElectricField edges onto ParentGrid.ElectricField.
-    if (MHD_ProjectE == TRUE) {
-      int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
-      int MHDeParentEndIndex[3][3];
-      Real RefineInv;
-
-      for (field = 0; field < 3; field++) {
-        if (MHD_ProjectThisFace[field] == TRUE)
-          continue;
-
-        for (dim = 0; dim < 3; dim++) {
-          MHDeDim[field][dim] = Dim[dim] + ((field == dim)                       ? 0
-                                            : (MHD_ProjectThisFace[dim] == TRUE) ? 0
-                                                                                 : 1);
-          MHDeParentEndIndex[field][dim] =
-              ParentEndIndex[dim] + ((field == dim)                       ? 0
-                                     : (MHD_ProjectThisFace[dim] == TRUE) ? 0
-                                                                          : 1);
-          MHDeParentDim[field][dim] = ParentDim[dim] + ((field == dim) ? 0 : 1);
-          MHDeParentSize[field] *= MHDeParentDim[field][dim];
-        }
-
-        if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
-          if (ParentGrid.ElectricField[field] != NULL) {
-            ParentGrid.FreeElectricFieldSlot(field);
+    bool handled_on_gpu = false;
+    if (enzo::target::gpu_active() && ParentGrid.ProcessorNumber == MyProcessorNumber) {
+      this->EnsureMHDSlabAdopted();
+      ParentGrid.EnsureMHDSlabAdopted();
+      this->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+      ParentGrid.RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      const Real *d_sub_mhd = this->GetDeviceMHDSlab();
+      Real *d_par_mhd = ParentGrid.GetDeviceMHDSlab();
+      if (d_sub_mhd != nullptr && d_par_mhd != nullptr) {
+        if (MHD_ProjectE == TRUE) {
+          enzo::mhd_ct::ProjectMhdCtDesc pd{};
+          int ntot = 0;
+          for (int f = 0; f < 3; ++f) {
+            pd.ps[f] = ParentStartIndex[f];
+            pd.ss[f] = SubgridStartIndex[f];
+            pd.rf[f] = (f < GridRank) ? Refinement[f] : 1;
+            if (MHD_ProjectThisFace[f] == TRUE) {
+              pd.n[f] = 0;
+              continue;
+            }
+            pd.src[f] = d_sub_mhd + this->GetMHDFieldOffset(6 + f);
+            pd.dst[f] = d_par_mhd + ParentGrid.GetMHDFieldOffset(3 + f);
+            const int end0 =
+                ParentEndIndex[0] + ((f == 0 || MHD_ProjectThisFace[0] == TRUE) ? 0 : 1);
+            const int end1 =
+                ParentEndIndex[1] + ((f == 1 || MHD_ProjectThisFace[1] == TRUE) ? 0 : 1);
+            const int end2 =
+                ParentEndIndex[2] + ((f == 2 || MHD_ProjectThisFace[2] == TRUE) ? 0 : 1);
+            pd.pnx[f] = end0 - ParentStartIndex[0] + 1;
+            pd.pny[f] = end1 - ParentStartIndex[1] + 1;
+            pd.pnz[f] = end2 - ParentStartIndex[2] + 1;
+            pd.n[f] = pd.pnx[f] * pd.pny[f] * pd.pnz[f];
+            pd.pd0[f] = ParentDim[0] + ((f == 0) ? 0 : 1);
+            pd.pd1[f] = ParentDim[1] + ((f == 1) ? 0 : 1);
+            pd.sd0[f] = ElectricDims[f][0];
+            pd.sd1[f] = ElectricDims[f][1];
+            pd.w[f] = Real(1.0) / Real(Refinement[f]);
+            ntot += pd.n[f];
           }
-          ParentGrid.ElectricField[field] = new Real[MHDeParentSize[field]];
-          for (i = 0; i < MHDeParentSize[field]; i++)
-            ParentGrid.ElectricField[field][i] = 0.0;
+          pd.ntot = ntot;
+          enzo::mhd_ct::launch_project_electric_field(pd, /*run_on_gpu=*/true);
         }
-
-        for (k = ParentStartIndex[2]; k <= MHDeParentEndIndex[field][2]; k++)
-          for (j = ParentStartIndex[1]; j <= MHDeParentEndIndex[field][1]; j++)
-            for (i = ParentStartIndex[0]; i <= MHDeParentEndIndex[field][0]; i++) {
-              pindex = i + MHDeParentDim[field][0] * (j + MHDeParentDim[field][1] * k);
-              ParentGrid.ElectricField[field][pindex] = 0.0;
+        if (MHD_ProjectB == TRUE) {
+          enzo::mhd_ct::ProjectMhdCtDesc pd{};
+          int ntot = 0;
+          for (int f = 0; f < 3; ++f) {
+            pd.ps[f] = ParentStartIndex[f];
+            pd.ss[f] = SubgridStartIndex[f];
+            pd.rf[f] = (f < GridRank) ? Refinement[f] : 1;
+            if (ThisIsAFaceProjection == TRUE && MHD_ProjectThisFace[f] != TRUE) {
+              pd.n[f] = 0;
+              continue;
             }
-      }
-
-      // Accumulate with weight 1/Refinement[field]; stride by 1 along edge, r across it.
-      for (field = 0; field < 3; field++) {
-        if (MHD_ProjectThisFace[field] == TRUE)
-          continue;
-
-        RefineInv = 1.0 / Refinement[field];
-        for (k = 0; k < MHDeDim[field][2]; k += ((field == 2) ? 1 : Refinement[2])) {
-          k1 = k / Refinement[2];
-          for (j = 0; j < MHDeDim[field][1]; j += ((field == 1) ? 1 : Refinement[1])) {
-            j1 = j / Refinement[1];
-            pindex = ParentStartIndex[0] + (j1 + ParentStartIndex[1]) * MHDeParentDim[field][0] +
-                     (k1 + ParentStartIndex[2]) * MHDeParentDim[field][1] * MHDeParentDim[field][0];
-            gindex = SubgridStartIndex[0] + (j + SubgridStartIndex[1]) * ElectricDims[field][0] +
-                     (k + SubgridStartIndex[2]) * ElectricDims[field][1] * ElectricDims[field][0];
-            for (i = 0; i < MHDeDim[field][0]; i += ((field == 0) ? 1 : Refinement[0])) {
-              i1 = i / Refinement[0];
-              ParentGrid.ElectricField[field][pindex + i1] +=
-                  AvgElectricField[field][gindex + i] * RefineInv;
-            }
+            pd.src[f] = d_sub_mhd + this->GetMHDFieldOffset(f);
+            pd.dst[f] = d_par_mhd + ParentGrid.GetMHDFieldOffset(f);
+            const int add0 = (f == 0) ? ((MHD_ProjectThisFace[0] == TRUE) ? 0 : 1) : 0;
+            const int add1 = (f == 1) ? ((MHD_ProjectThisFace[1] == TRUE) ? 0 : 1) : 0;
+            const int add2 = (f == 2) ? ((MHD_ProjectThisFace[2] == TRUE) ? 0 : 1) : 0;
+            pd.pnx[f] = (ParentEndIndex[0] + add0) - ParentStartIndex[0] + 1;
+            pd.pny[f] = (ParentEndIndex[1] + add1) - ParentStartIndex[1] + 1;
+            pd.pnz[f] = (ParentEndIndex[2] + add2) - ParentStartIndex[2] + 1;
+            pd.n[f] = pd.pnx[f] * pd.pny[f] * pd.pnz[f];
+            pd.pd0[f] = ParentDim[0] + ((f == 0) ? 1 : 0);
+            pd.pd1[f] = ParentDim[1] + ((f == 1) ? 1 : 0);
+            pd.sd0[f] = MagneticDims[f][0];
+            pd.sd1[f] = MagneticDims[f][1];
+            pd.w[f] = RelativeVolume * Real(Refinement[f]);
+            ntot += pd.n[f];
           }
+          pd.ntot = ntot;
+          enzo::mhd_ct::launch_project_magnetic_field(pd, /*run_on_gpu=*/true);
         }
-      }
-    }
-
-    // Step 4: Average subgrid face MagneticField onto coincident ParentGrid face.
-    if (MHD_ProjectB == TRUE) {
-      int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1}, MHDParentEndIndex[3][3];
-
-      for (field = 0; field < 3; field++) {
-        if (ThisIsAFaceProjection == TRUE && MHD_ProjectThisFace[field] != TRUE) {
-          continue;
-        }
-
-        for (dim = 0; dim < 3; dim++) {
-          MHDDim[field][dim] =
-              Dim[dim] + ((field == dim) ? ((MHD_ProjectThisFace[field] == TRUE) ? 0 : 1) : 0);
-          MHDParentEndIndex[field][dim] =
-              ParentEndIndex[dim] +
-              ((field == dim) ? ((MHD_ProjectThisFace[field] == TRUE) ? 0 : 1) : 0);
-          MHDParentDim[field][dim] = ParentDim[dim] + ((field == dim) ? 1 : 0);
-          MHDParentSize[field] *= MHDParentDim[field][dim];
-        }
-
-        if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
-          ParentGrid.FreeMagneticFieldSlot(field);
-          ParentGrid.MagneticField[field] = new Real[MHDParentSize[field]];
-        }
-
-        for (k = ParentStartIndex[2]; k <= MHDParentEndIndex[field][2]; k++)
-          for (j = ParentStartIndex[1]; j <= MHDParentEndIndex[field][1]; j++)
-            for (i = ParentStartIndex[0]; i <= MHDParentEndIndex[field][0]; i++) {
-              pindex = i + (k * MHDParentDim[field][1] + j) * MHDParentDim[field][0];
-              ParentGrid.MagneticField[field][pindex] = 0.0;
-            }
-
-        // Stride by Refinement[field] along normal axis; weight = transverse area inverse.
-        skipi = (field == 0) ? Refinement[0] : 1;
-        skipj = (field == 1) ? Refinement[1] : 1;
-        skipk = (field == 2) ? Refinement[2] : 1;
-        const Real weight = RelativeVolume * Refinement[field];
-
-        for (k = 0; k < MHDDim[field][2]; k += skipk) {
-          k1 = k / Refinement[2];
-          for (j = 0; j < MHDDim[field][1]; j += skipj) {
-            j1 = j / Refinement[1];
-            pindex = ParentStartIndex[0] + (j1 + ParentStartIndex[1]) * MHDParentDim[field][0] +
-                     (k1 + ParentStartIndex[2]) * MHDParentDim[field][0] * MHDParentDim[field][1];
-            gindex = SubgridStartIndex[0] + (j + SubgridStartIndex[1]) * MagneticDims[field][0] +
-                     (k + SubgridStartIndex[2]) * MagneticDims[field][0] * MagneticDims[field][1];
-            for (i = 0; i < MHDDim[field][0]; i += skipi) {
-              i1 = i / Refinement[0];
-              ParentGrid.MagneticField[field][pindex + i1] +=
-                  MagneticField[field][gindex + i] * weight;
-            }
-          }
-        }
+        handled_on_gpu = true;
       }
     }
+    if (!handled_on_gpu) {
+      if (enzo::target::gpu_active()) {
+        if (ProcessorNumber == MyProcessorNumber) {
+          this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+        }
+        if (ParentGrid.ProcessorNumber == MyProcessorNumber) {
+          ParentGrid.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+        }
+      }
+      // Step 3: Average subgrid AvgElectricField edges onto ParentGrid.ElectricField.
+      if (MHD_ProjectE == TRUE) {
+        int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
+        int MHDeParentEndIndex[3][3];
+        Real RefineInv;
+
+        for (field = 0; field < 3; field++) {
+          if (MHD_ProjectThisFace[field] == TRUE)
+            continue;
+
+          for (dim = 0; dim < 3; dim++) {
+            MHDeDim[field][dim] = Dim[dim] + ((field == dim)                       ? 0
+                                              : (MHD_ProjectThisFace[dim] == TRUE) ? 0
+                                                                                   : 1);
+            MHDeParentEndIndex[field][dim] =
+                ParentEndIndex[dim] + ((field == dim)                       ? 0
+                                       : (MHD_ProjectThisFace[dim] == TRUE) ? 0
+                                                                            : 1);
+            MHDeParentDim[field][dim] = ParentDim[dim] + ((field == dim) ? 0 : 1);
+            MHDeParentSize[field] *= MHDeParentDim[field][dim];
+          }
+
+          if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
+            if (ParentGrid.ElectricField[field] != NULL) {
+              ParentGrid.FreeElectricFieldSlot(field);
+            }
+            ParentGrid.ElectricField[field] = new Real[MHDeParentSize[field]];
+            for (i = 0; i < MHDeParentSize[field]; i++)
+              ParentGrid.ElectricField[field][i] = 0.0;
+          }
+
+          for (k = ParentStartIndex[2]; k <= MHDeParentEndIndex[field][2]; k++)
+            for (j = ParentStartIndex[1]; j <= MHDeParentEndIndex[field][1]; j++)
+              for (i = ParentStartIndex[0]; i <= MHDeParentEndIndex[field][0]; i++) {
+                pindex = i + MHDeParentDim[field][0] * (j + MHDeParentDim[field][1] * k);
+                ParentGrid.ElectricField[field][pindex] = 0.0;
+              }
+        }
+
+        // Accumulate with weight 1/Refinement[field]; stride by 1 along edge, r across it.
+        for (field = 0; field < 3; field++) {
+          if (MHD_ProjectThisFace[field] == TRUE)
+            continue;
+
+          RefineInv = 1.0 / Refinement[field];
+          for (k = 0; k < MHDeDim[field][2]; k += ((field == 2) ? 1 : Refinement[2])) {
+            k1 = k / Refinement[2];
+            for (j = 0; j < MHDeDim[field][1]; j += ((field == 1) ? 1 : Refinement[1])) {
+              j1 = j / Refinement[1];
+              pindex =
+                  ParentStartIndex[0] + (j1 + ParentStartIndex[1]) * MHDeParentDim[field][0] +
+                  (k1 + ParentStartIndex[2]) * MHDeParentDim[field][1] * MHDeParentDim[field][0];
+              gindex = SubgridStartIndex[0] + (j + SubgridStartIndex[1]) * ElectricDims[field][0] +
+                       (k + SubgridStartIndex[2]) * ElectricDims[field][1] * ElectricDims[field][0];
+              for (i = 0; i < MHDeDim[field][0]; i += ((field == 0) ? 1 : Refinement[0])) {
+                i1 = i / Refinement[0];
+                ParentGrid.ElectricField[field][pindex + i1] +=
+                    AvgElectricField[field][gindex + i] * RefineInv;
+              }
+            }
+          }
+        }
+      }
+
+      // Step 4: Average subgrid face MagneticField onto coincident ParentGrid face.
+      if (MHD_ProjectB == TRUE) {
+        int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1}, MHDParentEndIndex[3][3];
+
+        for (field = 0; field < 3; field++) {
+          if (ThisIsAFaceProjection == TRUE && MHD_ProjectThisFace[field] != TRUE) {
+            continue;
+          }
+
+          for (dim = 0; dim < 3; dim++) {
+            MHDDim[field][dim] =
+                Dim[dim] + ((field == dim) ? ((MHD_ProjectThisFace[field] == TRUE) ? 0 : 1) : 0);
+            MHDParentEndIndex[field][dim] =
+                ParentEndIndex[dim] +
+                ((field == dim) ? ((MHD_ProjectThisFace[field] == TRUE) ? 0 : 1) : 0);
+            MHDParentDim[field][dim] = ParentDim[dim] + ((field == dim) ? 1 : 0);
+            MHDParentSize[field] *= MHDParentDim[field][dim];
+          }
+
+          if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
+            ParentGrid.FreeMagneticFieldSlot(field);
+            ParentGrid.MagneticField[field] = new Real[MHDParentSize[field]];
+          }
+
+          for (k = ParentStartIndex[2]; k <= MHDParentEndIndex[field][2]; k++)
+            for (j = ParentStartIndex[1]; j <= MHDParentEndIndex[field][1]; j++)
+              for (i = ParentStartIndex[0]; i <= MHDParentEndIndex[field][0]; i++) {
+                pindex = i + (k * MHDParentDim[field][1] + j) * MHDParentDim[field][0];
+                ParentGrid.MagneticField[field][pindex] = 0.0;
+              }
+
+          // Stride by Refinement[field] along normal axis; weight = transverse area inverse.
+          skipi = (field == 0) ? Refinement[0] : 1;
+          skipj = (field == 1) ? Refinement[1] : 1;
+          skipk = (field == 2) ? Refinement[2] : 1;
+          const Real weight = RelativeVolume * Refinement[field];
+
+          for (k = 0; k < MHDDim[field][2]; k += skipk) {
+            k1 = k / Refinement[2];
+            for (j = 0; j < MHDDim[field][1]; j += skipj) {
+              j1 = j / Refinement[1];
+              pindex = ParentStartIndex[0] + (j1 + ParentStartIndex[1]) * MHDParentDim[field][0] +
+                       (k1 + ParentStartIndex[2]) * MHDParentDim[field][0] * MHDParentDim[field][1];
+              gindex = SubgridStartIndex[0] + (j + SubgridStartIndex[1]) * MagneticDims[field][0] +
+                       (k + SubgridStartIndex[2]) * MagneticDims[field][0] * MagneticDims[field][1];
+              for (i = 0; i < MHDDim[field][0]; i += skipi) {
+                i1 = i / Refinement[0];
+                ParentGrid.MagneticField[field][pindex + i1] +=
+                    MagneticField[field][gindex + i] * weight;
+              }
+            }
+          }
+        }
+      }
+    }  // if (!handled_on_gpu)
   }
 
   // Step 5: Send/receive cross-rank buffer, clear face flags, and free third-party slots.
@@ -408,14 +496,18 @@ int grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondit
     }
   }
 
-  // Ensure host residency of local subgrid and parent MHD-CT arrays before projection.
-  if (MyProcessorNumber == ProcessorNumber &&
-      CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
-    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
-  }
-  if (MyProcessorNumber == ParentGrid.ProcessorNumber &&
-      CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
-    ParentGrid.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+  // Ensure host residency for cross-rank pairs (local GPU pairs stay device-resident in Shift).
+  const bool local_gpu_pair = enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber &&
+                              ParentGrid.ProcessorNumber == MyProcessorNumber;
+  if (!local_gpu_pair) {
+    if (MyProcessorNumber == ProcessorNumber &&
+        CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
+      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    }
+    if (MyProcessorNumber == ParentGrid.ProcessorNumber &&
+        CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
+      ParentGrid.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+    }
   }
 
   // Sweep all 27 periodic shifts, skipping non-zero offsets on non-periodic/inactive axes.

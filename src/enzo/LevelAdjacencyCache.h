@@ -27,4 +27,16 @@ bool ConsumeBorrowedSublingList(LevelHierarchyEntry **subling_list) noexcept;
 void InvalidateCachedHostPotentialPlans() noexcept;
 void InvalidateCachedHostPotentialPlan(int level) noexcept;
 
+void BeginDeferredGridDestructorInvalidation() noexcept;
+void EndDeferredGridDestructorInvalidation() noexcept;
+
+struct ScopedDeferredGridDestructorInvalidation {
+  ScopedDeferredGridDestructorInvalidation() noexcept { BeginDeferredGridDestructorInvalidation(); }
+  ~ScopedDeferredGridDestructorInvalidation() noexcept { EndDeferredGridDestructorInvalidation(); }
+  ScopedDeferredGridDestructorInvalidation(const ScopedDeferredGridDestructorInvalidation &) =
+      delete;
+  ScopedDeferredGridDestructorInvalidation &operator=(
+      const ScopedDeferredGridDestructorInvalidation &) = delete;
+};
+
 #endif  // ENZO_LEVEL_ADJACENCY_CACHE_H_

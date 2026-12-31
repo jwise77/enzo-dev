@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -57,6 +58,9 @@
 #include "EnzoParticleSlabLayout.h"
 #include "EnzoScratchPool.h"
 #include "EnzoTraits.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "h5utilities.h"
 #include "mpi/EnzoMpi.h"
 
@@ -66,6 +70,35 @@ int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 
 namespace enzo::particles {
+
+namespace {
+
+// Async direct-CUDA prefetch state for special-star SoA gathers (guarded by
+// RankParticleStore::residency_mtx_). Uses a pooled ScopedStagingBuffer whose
+// destructor stamps busy_epoch automatically when released back to EnzoDevicePool.
+struct StarGatherPrefetchState {
+  bool valid = false;
+  std::uint64_t layout_epoch = 0u;
+  std::uint64_t launch_sync_epoch = 0u;
+  std::size_t idx_aligned = 0u;
+  std::vector<int> dev_slots;
+  std::uint8_t lvl_mask[MAX_DEPTH_OF_HIERARCHY] = {};
+  std::uint64_t kin_epochs[MAX_DEPTH_OF_HIERARCHY] = {};
+  std::unique_ptr<enzo::device_pool::ScopedStagingBuffer> stg;
+
+  void clear() noexcept {
+    valid = false;
+    dev_slots.clear();
+    stg.reset();
+  }
+};
+
+StarGatherPrefetchState &star_gather_prefetch() noexcept {
+  static StarGatherPrefetchState st;
+  return st;
+}
+
+}  // namespace
 
 namespace {
 
@@ -428,10 +461,12 @@ void RankParticleStore::shutdown() noexcept {
     level_residency_[l] = enzo::target::Residency::kUnallocated;
     accel_residency_[l] = enzo::target::Residency::kUnallocated;
     ++level_kinematics_epoch_[l];
+    ++level_layout_epoch_[l];
     level_offsets_[l] = 0;
     level_first_grid_[l] = 0;
   }
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = 0;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = 0;
   initialized_ = false;
@@ -459,6 +494,7 @@ void RankParticleStore::shutdown() noexcept {
 //   Step 5: Free staged device/host append buffer and reset capacity state.
 // ============================================================================
 void RankParticleStore::free_all_buffers() noexcept {
+  star_gather_prefetch().clear();
   // Step 1: Release 3D coordinate positions and velocities (device freed only if discrete).
   for (int d = 0; d < 3; ++d) {
     if (h_pos_[d] != nullptr) {
@@ -1537,12 +1573,14 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
     host_grid_meta_dirty_[lvl] = false;
     host_grid_idx_unpermuted_[lvl] = false;
     ++level_kinematics_epoch_[lvl];
+    ++level_layout_epoch_[lvl];
     level_offsets_[lvl + 1] = prefix_particles;
     level_first_grid_[lvl + 1] = prefix_grids;
   }
   host_non_dm_slots_.clear();
   host_non_dm_slots_valid_ = false;
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
 
   // Prune special-ID hash table entries and staged mutations belonging to unbound suffix slots.
   if (clamped_min == 0) {
@@ -1959,6 +1997,7 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
       level_residency_[lvl] = enzo::target::Residency::kHostValid;
     }
     ++level_kinematics_epoch_[lvl];
+    ++level_layout_epoch_[lvl];
   }
 
   // Step 6: Commit CSR totals, rebuild special-ID index, and bind suffix grid views.
@@ -1967,6 +2006,7 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
   num_particles_ = particle_cursor;
   num_local_grids_ = grid_cursor;
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
 
   rebuild_special_table_from_range(prefix_particles, num_particles_);
   for (int g = prefix_grids; g < num_local_grids_; ++g) {
@@ -2173,6 +2213,7 @@ void RankParticleStore::mark_level_host_dirty(int level) noexcept {
                                 ? enzo::target::Residency::kBothValid
                                 : enzo::target::Residency::kHostValid;
   ++level_kinematics_epoch_[level];
+  star_gather_prefetch().clear();
 }
 
 // Marks a non-empty level's particle SoA device-dirty (kBothValid on unified memory,
@@ -2310,6 +2351,7 @@ void RankParticleStore::require_level_on_host_locked(int level, enzo::target::Ac
   if (mode == enzo::target::AccessMode::kWriteOverwrite) {
     level_residency_[level] = enzo::target::Residency::kHostValid;
     ++level_kinematics_epoch_[level];
+    star_gather_prefetch().clear();
     return;
   }
 
@@ -2789,6 +2831,10 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
   if (append_buffer_.empty() && dev_app_n <= 0 && !has_tombstones_) {
     lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
     return;
+  }
+  {
+    std::lock_guard<std::mutex> rlock(residency_mtx_);
+    star_gather_prefetch().clear();
   }
 
   const int flush_lvl = std::max(0, std::min(min_level, lowest_mutated_level_));
@@ -3491,8 +3537,50 @@ void RankParticleStore::read_special_star_states_batch(const int *slots, int cou
     return;
   }
   if (!pending_device_mirrors_.empty()) {
+    star_gather_prefetch().clear();
     flush_pending_device_mirrors_locked();
   }
+#if defined(ENZO_GPU_GRAPHS)
+  {
+    auto &pf = star_gather_prefetch();
+    bool pf_hit = pf.valid && pf.stg != nullptr && pf.layout_epoch == grid_layout_epoch_ &&
+                  pf.dev_slots == dev_slots;
+    if (pf_hit) {
+      for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        if (pf.lvl_mask[l] != 0u && pf.kin_epochs[l] != level_kinematics_epoch_[l]) {
+          pf_hit = false;
+          break;
+        }
+      }
+    }
+    if (pf_hit) {
+      if (enzo::graph::current_sync_epoch() == pf.launch_sync_epoch) {
+        enzo::graph::sync_active_backend_if_dirty();
+      }
+      const auto *pf_out =
+          reinterpret_cast<const SpecialStarStatePOD *>(pf.stg->host() + pf.idx_aligned);
+      for (int k = 0; k < n_dev; ++k) {
+        const int idx = dev_idx[static_cast<std::size_t>(k)];
+        const int s = dev_slots[static_cast<std::size_t>(k)];
+        const SpecialStarStatePOD &r = pf_out[k];
+        for (int d = 0; d < rank_ndim_; ++d) {
+          h_pos_[d][s] = r.pos[d];
+          h_vel_[d][s] = r.vel[d];
+        }
+        h_mass_[s] = r.mass;
+        for (int a = 0; a < n_attr_read; ++a) {
+          h_attr_[a][s] = r.attr[a];
+        }
+        out[idx] = r;
+      }
+      pf.clear();
+      return;
+    }
+    if (pf.valid) {
+      pf.clear();
+    }
+  }
+#endif
   std::vector<SpecialStarStatePOD> dev_out(static_cast<std::size_t>(n_dev));
   GatherSpecialStarStatesDevice(
       dev_slots.data(), n_dev, max_dev_lvl, rank_ndim_, num_attrs_,
@@ -3515,6 +3603,61 @@ void RankParticleStore::read_special_star_states_batch(const int *slots, int cou
     }
     out[idx] = r;
   }
+}
+
+void RankParticleStore::prefetch_special_star_states_async(const int *slots, int count) {
+#if defined(ENZO_GPU_GRAPHS)
+  if (slots == nullptr || count <= 0 || !enzo::target::gpu_active() ||
+      enzo::target::unified_memory_compiled() || !enzo::graph::graphs_enabled()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  auto &pf = star_gather_prefetch();
+  pf.clear();
+  if (!initialized_ || !pending_device_mirrors_.empty()) {
+    return;
+  }
+  pf.dev_slots.reserve(static_cast<std::size_t>(count));
+  std::memset(pf.lvl_mask, 0, sizeof(pf.lvl_mask));
+  for (int i = 0; i < count; ++i) {
+    const int s = slots[i];
+    if (s < 0 || s >= num_particles_) {
+      continue;
+    }
+    const int lvl = static_cast<int>(h_level_[s]);
+    if (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY && !is_host_valid_state(level_residency_[lvl]) &&
+        is_device_valid_state(level_residency_[lvl])) {
+      pf.dev_slots.push_back(s);
+      pf.lvl_mask[lvl] = 1u;
+      pf.kin_epochs[lvl] = level_kinematics_epoch_[lvl];
+    }
+  }
+  const int n_dev = static_cast<int>(pf.dev_slots.size());
+  if (n_dev <= 0) {
+    return;
+  }
+  const std::size_t idx_bytes = static_cast<std::size_t>(n_dev) * sizeof(int);
+  const std::size_t idx_aligned = (idx_bytes + 63u) & ~static_cast<std::size_t>(63u);
+  const std::size_t out_bytes = static_cast<std::size_t>(n_dev) * sizeof(SpecialStarStatePOD);
+  pf.stg = std::make_unique<enzo::device_pool::ScopedStagingBuffer>(idx_aligned + out_bytes);
+  if (!LaunchGatherSpecialStarStatesAsync(
+          pf.dev_slots.data(), n_dev, rank_ndim_, num_attrs_,
+          (rank_ndim_ > 0) ? d_pos_[0] : nullptr, (rank_ndim_ > 1) ? d_pos_[1] : nullptr,
+          (rank_ndim_ > 2) ? d_pos_[2] : nullptr, (rank_ndim_ > 0) ? d_vel_[0] : nullptr,
+          (rank_ndim_ > 1) ? d_vel_[1] : nullptr, (rank_ndim_ > 2) ? d_vel_[2] : nullptr, d_mass_,
+          (num_attrs_ > 0) ? d_attr_[0] : nullptr, (num_attrs_ > 1) ? d_attr_[1] : nullptr,
+          (num_attrs_ > 2) ? d_attr_[2] : nullptr, pf.stg->device(), pf.stg->host(), idx_aligned)) {
+    pf.clear();
+    return;
+  }
+  pf.layout_epoch = grid_layout_epoch_;
+  pf.launch_sync_epoch = enzo::graph::current_sync_epoch();
+  pf.idx_aligned = idx_aligned;
+  pf.valid = true;
+#else
+  (void)slots;
+  (void)count;
+#endif
 }
 
 // ============================================================================
@@ -3548,6 +3691,7 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   if (!initialized_) {
     return false;
   }
+  star_gather_prefetch().clear();
   int slot = find_special_slot(identifier);
   if (slot < 0 && hint_grid != nullptr && hint_grid->IsStoreBackedParticleSlice()) {
     const int gidx = hint_grid->GetParticleStoreLocalGridIdx();
@@ -4301,12 +4445,14 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
                                                        : enzo::target::Residency::kHostValid)
             : enzo::target::Residency::kUnallocated;
     ++level_kinematics_epoch_[l];
+    ++level_layout_epoch_[l];
   }
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = p_cursor;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = g_cursor;
   num_particles_ = p_cursor;
   num_local_grids_ = g_cursor;
   ++grid_layout_epoch_;
+  ++grid_topology_epoch_;
 
   // Read coalesced hyperslabs from each distinct source .cpuSSSS /RankParticles group.
   const char *dir_prefix_ptr = restart_dir_prefix.empty() ? nullptr : restart_dir_prefix.c_str();

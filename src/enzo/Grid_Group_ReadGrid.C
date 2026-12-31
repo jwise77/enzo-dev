@@ -885,13 +885,6 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
     }  // end: loop over fields
 
-    if (ReadEverything == TRUE) {
-      h5_status = H5Gclose(old_fields);
-      if (h5_status == h5_error) {
-        ENZO_FAIL("Error closing OldFields group");
-      }
-    }
-
     if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       //
       // Define some local variables for MHD.
@@ -904,34 +897,126 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
         this->AllocateMHDSlab(true);
 
+        auto dataset_matches_dims = [](hid_t grp, const char *dname, int rank,
+                                       const hsize_t *expected) -> bool {
+          if (H5Lexists(grp, dname, H5P_DEFAULT) <= 0) {
+            return false;
+          }
+          hid_t did = H5Dopen(grp, dname);
+          if (did < 0) {
+            return false;
+          }
+          hid_t sid = H5Dget_space(did);
+          bool ok = false;
+          if (sid >= 0) {
+            const int nd = H5Sget_simple_extent_ndims(sid);
+            if (nd == rank) {
+              hsize_t actual[MAX_DIMENSION] = {0, 0, 0};
+              if (H5Sget_simple_extent_dims(sid, actual, NULL) == rank) {
+                ok = true;
+                for (int d = 0; d < rank; ++d) {
+                  if (actual[d] != expected[d]) {
+                    ok = false;
+                    break;
+                  }
+                }
+              }
+            }
+            H5Sclose(sid);
+          }
+          H5Dclose(did);
+          return ok;
+        };
+
         //
-        // Read Magnetic Field.
+        // Read Magnetic Field (full ghost-inclusive slab on checkpoints when present).
         //
+        bool read_full_mhd = false;
         for (field = 0; field < 3; field++) {
-          for (int dim = 0; dim < 3; dim++)
-            MHDActive[dim] = MHDEndIndex[field][dim] - MHDStartIndex[field][dim] + 1;
-
-          for (int dim = 0; dim < GridRank; dim++)
-            MHDOutDims[GridRank - dim - 1] = MHDActive[dim];
-
           if (MagneticField[field] == NULL) {
             ENZO_FAIL("ReadGridHDF5: Not enough memory! Lost it on the MagneticField read.");
           }
 
-          this->read_dataset(GridRank, MHDOutDims, MHDLabel[field], group_id,
-                             enzo::hdf5_mem_type<Real>(), (void *)MHDtmp, TRUE,
-                             MagneticField[field], MHDActive, MHDStartIndex[field],
-                             MHDEndIndex[field], MagneticDims[field]);
+          hsize_t FullMHDOutDims[3] = {0, 0, 0};
+          for (int dim = 0; dim < GridRank; dim++) {
+            FullMHDOutDims[GridRank - dim - 1] = MagneticDims[field][dim];
+          }
+          if (ReadEverything == TRUE &&
+              dataset_matches_dims(group_id, MHDLabel[field], GridRank, FullMHDOutDims)) {
+            this->read_dataset(GridRank, FullMHDOutDims, MHDLabel[field], group_id,
+                               enzo::hdf5_mem_type<Real>(), (void *)MagneticField[field], FALSE,
+                               NULL, NULL);
+            read_full_mhd = true;
+          } else {
+            for (int dim = 0; dim < 3; dim++)
+              MHDActive[dim] = MHDEndIndex[field][dim] - MHDStartIndex[field][dim] + 1;
 
-        }  //End Read Magnetic Field
-        //allocate centeredB and ElectricField
+            for (int dim = 0; dim < GridRank; dim++)
+              MHDOutDims[GridRank - dim - 1] = MHDActive[dim];
 
-        if (this->CenterMagneticField() == FAIL)
-          ENZO_FAIL("error with CenterMagneticField , second call.");
+            this->read_dataset(GridRank, MHDOutDims, MHDLabel[field], group_id,
+                               enzo::hdf5_mem_type<Real>(), (void *)MHDtmp, TRUE,
+                               MagneticField[field], MHDActive, MHDStartIndex[field],
+                               MHDEndIndex[field], MagneticDims[field]);
+          }
+        }  // End Read Magnetic Field
+
+        // Restore OldMagneticField, ElectricField, and AvgElectricField on full checkpoints.
+        if (ReadEverything == TRUE) {
+          if (H5Lexists(old_fields, MHDLabel[0], H5P_DEFAULT) > 0) {
+            this->EnsureOldMHDSlab();
+            for (field = 0; field < 3; field++) {
+              hsize_t FullMHDOutDims[3] = {0, 0, 0};
+              for (int dim = 0; dim < GridRank; dim++) {
+                FullMHDOutDims[GridRank - dim - 1] = MagneticDims[field][dim];
+              }
+              if (OldMagneticField[field] != NULL &&
+                  dataset_matches_dims(old_fields, MHDLabel[field], GridRank, FullMHDOutDims)) {
+                this->read_dataset(GridRank, FullMHDOutDims, MHDLabel[field], old_fields,
+                                   enzo::hdf5_mem_type<Real>(), (void *)OldMagneticField[field],
+                                   FALSE, NULL, NULL);
+              }
+            }
+          }
+          for (field = 0; field < 3; field++) {
+            hsize_t FullElecOutDims[3] = {0, 0, 0};
+            for (int dim = 0; dim < GridRank; dim++) {
+              FullElecOutDims[GridRank - dim - 1] = ElectricDims[field][dim];
+            }
+            if (ElectricField[field] != NULL &&
+                dataset_matches_dims(group_id, MHDeLabel[field], GridRank, FullElecOutDims)) {
+              this->read_dataset(GridRank, FullElecOutDims, MHDeLabel[field], group_id,
+                                 enzo::hdf5_mem_type<Real>(), (void *)ElectricField[field], FALSE,
+                                 NULL, NULL);
+            }
+            char avg_name[30];
+            enzo::format_to_buf(avg_name, "AvgElec{}", field);
+            if (AvgElectricField[field] != NULL &&
+                dataset_matches_dims(group_id, avg_name, GridRank, FullElecOutDims)) {
+              this->read_dataset(GridRank, FullElecOutDims, avg_name, group_id,
+                                 enzo::hdf5_mem_type<Real>(), (void *)AvgElectricField[field],
+                                 FALSE, NULL, NULL);
+            }
+          }
+        }
+
+        // Re-center BaryonField[B1..3] from active faces on standard restarts; preserve
+        // exact checkpoint BaryonField (including ghost zones) when full MHD faces were read.
+        if (!read_full_mhd) {
+          if (this->CenterMagneticField() == FAIL)
+            ENZO_FAIL("error with CenterMagneticField , second call.");
+        }
 
         delete[] MHDtmp;
 
-      }  //processor
+      }  // processor
+    }
+
+    if (ReadEverything == TRUE) {
+      h5_status = H5Gclose(old_fields);
+      if (h5_status == h5_error) {
+        ENZO_FAIL("Error closing OldFields group");
+      }
     }
 
   }  // end:   if (NumberOfBaryonFields > 0 && ReadData &&

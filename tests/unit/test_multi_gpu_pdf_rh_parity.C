@@ -52,6 +52,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "units.h"
@@ -1718,6 +1719,70 @@ void TestHostGravitySessionsAndAbaCaches() {
   }
 }
 
+// Group 10: NodeGpuIpcP2P collective symmetry (C2) & multi-span (> kNumSlots)
+// ring flush safety (I3).
+void TestNodeGpuIpcCollectiveAndMultiSpan() {
+#ifdef USE_MPI
+  // Before collective init, calling non-collective ensure_initialized() on only
+  // rank 0 must return false without entering node_comm collectives or deadlocking.
+  if (MyProcessorNumber == 0) {
+    auto &gipc0 = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+    auto &gipc1 = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kSecondary);
+    REQUIRE(!gipc0.ensure_initialized());
+    REQUIRE(!gipc1.ensure_initialized());
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  // Now initialize both channels collectively across all ranks.
+  if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
+    enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
+  }
+
+  // If intra-node GPU IPC is enabled on >= 2 ranks, verify that sending 4
+  // single-shot spans (> kNumSlots = 2) to the same peer flushes eagerly
+  // without deadlocking and delivers bit-exact payloads.
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const int peer_r = (MyProcessorNumber == 0) ? 1 : 0;
+  if (NumberOfProcessors >= 2 && gipc.enabled() && MyProcessorNumber <= 1 &&
+      gipc.is_intra_node_peer(peer_r)) {
+    constexpr std::size_t kSpans = 4;
+    constexpr std::size_t kElemsPerSpan = 64;
+    constexpr std::size_t kTotalElems = kSpans * kElemsPerSpan;
+    constexpr std::size_t kBytes = kTotalElems * sizeof(std::uint64_t);
+    std::vector<std::uint64_t> h_buf(kTotalElems, 0u);
+    void *d_buf = enzo::device_pool::alloc_device_slab(kBytes);
+    REQUIRE(d_buf != nullptr);
+    if (MyProcessorNumber == 0) {
+      for (std::size_t i = 0; i < kTotalElems; ++i) {
+        h_buf[i] = 0xCAFE0000ULL + static_cast<std::uint64_t>(i);
+      }
+      enzo::device_pool::memcpy_h2d(d_buf, h_buf.data(), kBytes);
+      std::vector<enzo::mpi::GpuIpcPeerSpan> sends;
+      for (std::size_t s = 0; s < kSpans; ++s) {
+        sends.push_back({1, s * kElemsPerSpan, kElemsPerSpan});
+      }
+      gipc.send_device_spans_single(sends, d_buf, sizeof(std::uint64_t));
+    } else if (MyProcessorNumber == 1) {
+      std::vector<enzo::mpi::GpuIpcPeerSpan> recvs;
+      for (std::size_t s = 0; s < kSpans; ++s) {
+        recvs.push_back({0, s * kElemsPerSpan, kElemsPerSpan});
+      }
+      gipc.wait_and_copy_device_recvs_single(recvs, d_buf, sizeof(std::uint64_t));
+      enzo::device_pool::memcpy_d2h(h_buf.data(), d_buf, kBytes);
+      for (std::size_t i = 0; i < kTotalElems; ++i) {
+        REQUIRE(h_buf[i] == (0xCAFE0000ULL + static_cast<std::uint64_t>(i)));
+      }
+    }
+    enzo::device_pool::free_device_slab(d_buf, kBytes);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+  if (MyProcessorNumber == 0) {
+    std::fprintf(stdout,
+                 "  [PASS] Group 10: NodeGpuIpcP2P collective symmetry & multi-span ring flush\n");
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1738,6 +1803,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
         mpi_size, static_cast<int>(enzo_omp::max_threads()), enzo::target::gpu_active() ? 1 : 0);
   }
 
+  TestNodeGpuIpcCollectiveAndMultiSpan();
   TestDevicePoolHelpers();
   TestMultiRankPotentialExchange();
   TestMultiRankPDFStages();

@@ -49,8 +49,26 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
   // Precompute per-level current times once so surviving stars skip hydration cleanly.
   FLOAT lvl_times[MAX_DEPTH_OF_HIERARCHY];
   const FLOAT default_time = LevelArray[level]->GridData->ReturnTime();
+  FLOAT max_lvl_time = default_time;
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     lvl_times[l] = (LevelArray[l] != NULL) ? LevelArray[l]->GridData->ReturnTime() : default_time;
+    if (lvl_times[l] > max_lvl_time) {
+      max_lvl_time = lvl_times[l];
+    }
+  }
+
+  // O(1) idle fast-path when no active star can have reached its lifetime endpoint yet and
+  // no local star added feedback this step.
+  const auto &fs = table.ensure_fast_summary();
+  if (local_added_feedback.empty() && max_lvl_time <= fs.min_death_time) {
+    if (NumberOfProcessors > 1) {
+      if (table.apply_removals_collective(removals, LevelArray, MetaData, 0) == FAIL) {
+        LCAPERF_STOP("StarParticleDeath");
+        return FAIL;
+      }
+    }
+    LCAPERF_STOP("StarParticleDeath");
+    return SUCCESS;
   }
 
   const auto &recs = table.records();

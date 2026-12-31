@@ -41,6 +41,9 @@
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -237,6 +240,13 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
   const PotDestDesc *d_dests = pack.device_ptr(s_d);
   const PotOverlapDesc *d_overlaps = pack.device_ptr(s_o);
   const std::int32_t *d_toffs = pack.device_ptr(s_t);
+
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
+          d_dests, d_overlaps, d_toffs, nd, h_toffs.back(), override_do_avg, do_avg_override)) {
+    return SUCCESS;
+  }
+#endif
 
   enzo::batch::for_each_tile_offsets_batch<256>(
       d_toffs, nd, h_toffs.back(), [=](std::int32_t d, std::int32_t idx) {

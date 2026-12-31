@@ -43,7 +43,13 @@
 #include "EnzoGravXrank.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "MhdCtDeviceKernels.h"
+#include "graph/RhDeviceKernels.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -233,19 +239,7 @@ struct XrankUnpackDesc {
   std::size_t buf_off = 0;
 };
 
-struct CopyZoneBoxDesc {
-  const Real *src_slab;
-  Real *dst_slab;
-  std::size_t src_stride;
-  std::size_t dst_stride;
-  int sdim0, sdim1;
-  int ddim0, ddim1;
-  int s0, s1, s2;
-  int ds0, ds1, ds2;
-  int d0, d1, d2;
-  int plane, box;
-  int nbf, total;
-};
+using CopyZoneBoxDesc = enzo::rh_dev::CopyZoneBoxDesc;
 
 }  // namespace
 
@@ -842,21 +836,33 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
     recv_spans.push_back({kv.first, peer_off, total_recv - peer_off});
   }
 
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, /*on_dev=*/true);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, /*on_dev=*/true);
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool ipc_ready = gipc.ensure_initialized();
+  bool all_ipc_send = ipc_ready;
+  bool all_ipc_recv = ipc_ready;
+  if (ipc_ready) {
+    for (const auto &ss : send_spans) {
+      if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+        all_ipc_send = false;
+        break;
+      }
+    }
+    for (const auto &rs : recv_spans) {
+      if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+        all_ipc_recv = false;
+        break;
+      }
+    }
+  }
+  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send, /*on_dev=*/true, all_ipc_send);
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv, /*on_dev=*/true, all_ipc_recv);
 
   constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-  std::vector<MPI_Request> recv_reqs;
-  std::vector<MPI_Request> send_reqs;
-  recv_reqs.reserve(recv_spans.size());
-  send_reqs.reserve(send_spans.size());
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
 
-  // 1) Pre-post non-blocking receives before GPU pack+D2H so inbound transfers progress early.
-  for (const auto &rs : recv_spans) {
-    enzo::mpi::irecv_large(recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
-                           kCopyOldTag, MPI_COMM_WORLD, recv_reqs);
-  }
+  // 1) Prepare hybrid NVLink IPC / MPI receives before GPU pack.
+  gpu_ipc_xfer.prepare(send_spans, recv_spans, recv_slab, mpi_real, kCopyOldTag, MPI_COMM_WORLD);
 
   // 2) Pack all outbound sub-boxes directly from device kBaryons + 1 D2H.
   if (h_ptoffs.back() > 0 && send_slab.bytes() > 0) {
@@ -890,26 +896,19 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
           out_buf[pd.buf_off + static_cast<std::size_t>(elem)] =
               pd.src_slab[static_cast<std::size_t>(f) * pd.src_stride + si0];
         });
-    send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kBaryons);
   }
 
-  // 3) Post coalesced P2P send requests.
-  for (const auto &ss : send_spans) {
-    enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
-                           kCopyOldTag, MPI_COMM_WORLD, send_reqs);
-  }
+  // 3) Dispatch direct NVLink GPU IPC sends (or D2H + MPI fallback for inter-node peers).
+  gpu_ipc_xfer.send(send_slab, 0, enzo::target::FieldGroupIndex::kBaryons);
 
   // 4) Overlap rank-local device-to-device CopyZonesFromOldGridsBatchDevice.
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
   }
 
-  // 5) Wait on inbound receives first, upload and scatter overlapped with outbound send drain.
-  if (!recv_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(recv_reqs.size()), recv_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // 5) Complete inbound receives (direct NVLink IPC or MPI+H2D) and scatter on GPU.
+  gpu_ipc_xfer.finish_recv(send_slab, recv_slab, 0, enzo::target::FieldGroupIndex::kBaryons);
   if (h_utoffs.back() > 0 && recv_slab.bytes() > 0) {
-    recv_slab.sync_h2d(0, enzo::target::FieldGroupIndex::kBaryons);
     enzo::staging::StagingPack upack;
     const auto s_u = upack.reserve(h_unpacks);
     const auto s_t = upack.reserve(h_utoffs);
@@ -941,10 +940,8 @@ int grid::CopyZonesFromOldGridsBatch(const LocalCopyPair *local_pairs, int local
               in_buf[ud.buf_off + static_cast<std::size_t>(elem)];
         });
   }
-  // Drain outbound sends after inbound face scattering finishes.
-  if (!send_reqs.empty()) {
-    MPI_Waitall(static_cast<int>(send_reqs.size()), send_reqs.data(), MPI_STATUSES_IGNORE);
-  }
+  // Drain any fallback MPI outbound sends after inbound face scattering finishes.
+  gpu_ipc_xfer.finish_send();
 #else
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
@@ -997,7 +994,125 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   h_toffs.reserve(static_cast<std::size_t>(count) + 1);
   h_toffs.push_back(0);
 
-  {
+  // Fast parallel steady-state path: when count >= 128 and every eligible pair's src/dst
+  // are already strictly device-resident with matching 3D schemas, compute overlap descriptors
+  // across OpenMP threads without serializing on RequireOnDevice checks.
+  bool all_fast_resident = (count >= 128);
+  if (all_fast_resident) {
+    for (int p = 0; p < count; ++p) {
+      grid *src = pairs[p].src;
+      grid *dst = pairs[p].dst;
+      if (src == NULL || dst == NULL) {
+        continue;
+      }
+      if (dst->ProcessorNumber != MyProcessorNumber || src->ProcessorNumber != MyProcessorNumber ||
+          dst->NumberOfBaryonFields <= 0) {
+        continue;
+      }
+      if (dst->GridRank != 3 || src->NumberOfBaryonFields != dst->NumberOfBaryonFields ||
+          !src->IsBaryonsStrictlyDeviceResident() || !dst->IsBaryonsStrictlyDeviceResident() ||
+          src->GetDeviceBaryonSlab() == nullptr || dst->GetDeviceBaryonSlab() == nullptr) {
+        all_fast_resident = false;
+        break;
+      }
+    }
+  }
+
+  if (all_fast_resident) {
+    static thread_local std::vector<CopyZoneBoxDesc> cand_boxes;
+    static thread_local std::vector<std::uint8_t> cand_valid;
+    cand_boxes.resize(static_cast<std::size_t>(count));
+    cand_valid.assign(static_cast<std::size_t>(count), 0u);
+    CopyZoneBoxDesc *const cand_boxes_ptr = cand_boxes.data();
+    std::uint8_t *const cand_valid_ptr = cand_valid.data();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int p = 0; p < count; ++p) {
+      grid *src = pairs[p].src;
+      grid *dst = pairs[p].dst;
+      if (src == NULL || dst == NULL || dst->ProcessorNumber != MyProcessorNumber ||
+          src->ProcessorNumber != MyProcessorNumber || dst->NumberOfBaryonFields <= 0) {
+        continue;
+      }
+      FLOAT GridLeft[3], GridRight[3];
+      bool overlaps = true;
+      for (int dim = 0; dim < 3; ++dim) {
+        GridLeft[dim] = dst->CellLeftEdge[dim][0];
+        GridRight[dim] = dst->CellLeftEdge[dim][dst->GridDimension[dim] - 1] +
+                         dst->CellWidth[dim][dst->GridDimension[dim] - 1];
+        if (GridLeft[dim] >= src->GridRightEdge[dim] || GridRight[dim] <= src->GridLeftEdge[dim]) {
+          overlaps = false;
+          break;
+        }
+      }
+      if (!overlaps) {
+        continue;
+      }
+      int Start[3] = {0, 0, 0};
+      int StartOther[3] = {0, 0, 0};
+      int Dim[3] = {1, 1, 1};
+      for (int dim = 0; dim < 3; ++dim) {
+        if (dst->GridDimension[dim] > 1) {
+          const FLOAT Left = enzo::max(GridLeft[dim], src->GridLeftEdge[dim]);
+          const FLOAT Right = enzo::min(GridRight[dim], src->GridRightEdge[dim]);
+          Start[dim] = enzo::nint((Left - GridLeft[dim]) / dst->CellWidth[dim][0]);
+          const int End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
+          if (End - Start[dim] < 0) {
+            overlaps = false;
+            break;
+          }
+          Dim[dim] = End - Start[dim] + 1;
+          StartOther[dim] = enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
+        }
+      }
+      if (!overlaps) {
+        continue;
+      }
+      CopyZoneBoxDesc bd{};
+      bd.src_slab = src->GetDeviceBaryonSlab();
+      bd.dst_slab = dst->GetDeviceBaryonSlab();
+      bd.src_stride = static_cast<std::size_t>(src->GetBaryonFieldStride());
+      bd.dst_stride = static_cast<std::size_t>(dst->GetBaryonFieldStride());
+      bd.sdim0 = src->GridDimension[0];
+      bd.sdim1 = src->GridDimension[1];
+      bd.ddim0 = dst->GridDimension[0];
+      bd.ddim1 = dst->GridDimension[1];
+      bd.s0 = StartOther[0];
+      bd.s1 = StartOther[1];
+      bd.s2 = StartOther[2];
+      bd.ds0 = Start[0];
+      bd.ds1 = Start[1];
+      bd.ds2 = Start[2];
+      bd.d0 = Dim[0];
+      bd.d1 = Dim[1];
+      bd.d2 = Dim[2];
+      bd.plane = Dim[0] * Dim[1];
+      bd.box = bd.plane * Dim[2];
+      bd.nbf = dst->NumberOfBaryonFields;
+      bd.total = bd.box * bd.nbf;
+      if (bd.total > 0) {
+        cand_boxes_ptr[static_cast<std::size_t>(p)] = bd;
+        cand_valid_ptr[static_cast<std::size_t>(p)] = 1u;
+      }
+    }
+    for (int p = 0; p < count; ++p) {
+      if (cand_valid[static_cast<std::size_t>(p)] == 0u) {
+        continue;
+      }
+#ifdef TRANSFER
+      grid *src = pairs[p].src;
+      grid *dst = pairs[p].dst;
+      if (src->RTFieldsDirty || src->HasRadiation)
+        dst->MarkRTFieldsDirty();
+      if (src->kdissH2IDirty || src->kdissH2IActiveNonZero)
+        dst->MarkKdissH2IDirty();
+#endif
+      const CopyZoneBoxDesc &bd = cand_boxes[static_cast<std::size_t>(p)];
+      h_boxes.push_back(bd);
+      enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(bd.box), 256);
+    }
+  } else {
     // Step 3: Filter rank-local 3D pairs and compute src/dst overlap extents.
     enzo::device_pool::ScopedBatchH2D batch_h2d;
     for (int p = 0; p < count; ++p) {
@@ -1054,8 +1169,12 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
 
       // Require device kBaryons slabs (flushing to host copy if unavailable) and
       // record a flat CopyZoneBoxDesc plus its cumulative 256-cell tile offset.
-      src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-      dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      if (!src->IsBaryonsStrictlyDeviceResident()) {
+        src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      }
+      if (!dst->IsBaryonsStrictlyDeviceResident()) {
+        dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
       const Real *src_slab = src->GetDeviceBaryonSlab();
       Real *dst_slab = dst->GetDeviceBaryonSlab();
       if (src_slab == nullptr || dst_slab == nullptr) {
@@ -1116,28 +1235,27 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   pack.allocate();
   pack.copy_in(s_boxes, h_boxes);
   pack.copy_in(s_toffs, h_toffs);
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_boxes = pack.device_ptr(s_boxes);
   const auto *d_toffs = pack.device_ptr(s_toffs);
 
-  enzo::batch::for_each_tile_offsets_batch<256>(
-      d_toffs, h_boxes.size(), h_toffs.back(),
-      [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
-        const CopyZoneBoxDesc bd = d_boxes[box_idx];
-        const int cell_idx = static_cast<int>(cell_idx_i32);
-        if (cell_idx >= bd.box)
-          return;
-        int i = 0, j = 0, k = 0;
-        enzo::geo::unflatten_3d_plane(cell_idx, bd.d0, bd.plane, i, j, k);
-        const std::size_t si0 =
-            enzo::geo::grid_offset_3d(i + bd.s0, j + bd.s1, k + bd.s2, bd.sdim0, bd.sdim1);
-        const std::size_t di0 =
-            enzo::geo::grid_offset_3d(i + bd.ds0, j + bd.ds1, k + bd.ds2, bd.ddim0, bd.ddim1);
-        for (int f = 0; f < bd.nbf; ++f) {
-          bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
-              bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
-        }
+  enzo::batch::dispatch_with_staging(
+      pack,
+      [&]([[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+          [[maybe_unused]] std::size_t h2d_bytes) -> bool {
+#if defined(ENZO_GPU_GRAPHS)
+        return enzo::sbc::runtime::try_launch_rh_copy_zones_direct(
+            d_stage, h_stage, h2d_bytes, d_boxes, d_toffs, h_boxes.size(), h_toffs.back());
+#else
+        return false;
+#endif
+      },
+      [&]() {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, h_boxes.size(), h_toffs.back(),
+            [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
+              enzo::rh_dev::copy_zone_box_item(d_boxes, box_idx, cell_idx_i32);
+            });
       });
 
   return SUCCESS;
@@ -1439,7 +1557,14 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
   if (!isShearing) {
     const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod)) &&
+    const bool mhd_ct_gpu_res =
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
+    if (enzo::target::gpu_active() &&
+        (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod) ||
+         (OtherGrid->ProcessorNumber == MyProcessorNumber && mhd_ct_gpu_res)) &&
         (OtherGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL)) {
       const auto xfer_grp = accel_mode ? enzo::target::FieldGroupIndex::kAccel
                                        : enzo::target::FieldGroupIndex::kBaryons;
@@ -1680,34 +1805,74 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
         MHDOtherDim[field][dim] = OtherDim[dim] + ((field == dim) ? 1 : 0);
       }
 
-    if (enzo::target::gpu_active()) {
-      if (OtherGrid->ProcessorNumber == MyProcessorNumber) {
-        OtherGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+    bool copied_mhd_gpu = false;
+    const bool mhd_ct_copy_gpu_res =
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        this->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kBaryons) ||
+        OtherGrid->IsFieldGroupDeviceValid(enzo::target::FieldGroupIndex::kMhdCt);
+    if (enzo::target::gpu_active() && OtherGrid->ProcessorNumber == MyProcessorNumber &&
+        mhd_ct_copy_gpu_res) {
+      OtherGrid->EnsureMHDSlabAdopted();
+      this->EnsureMHDSlabAdopted();
+      OtherGrid->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+      this->RequireOnDevice(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      const Real *d_src_mhd = OtherGrid->GetDeviceMHDSlab();
+      Real *d_dst_mhd = this->GetDeviceMHDSlab();
+      if (d_src_mhd != nullptr && d_dst_mhd != nullptr) {
+        enzo::mhd_ct::CopyMagDesc c{};
+        c.src_mhd = d_src_mhd;
+        c.dst_mhd = d_dst_mhd;
+        int ntot = 0;
+        for (int f = 0; f < 3; ++f) {
+          c.soff[f] = OtherGrid->GetMHDFieldOffset(f);
+          c.doff[f] = this->GetMHDFieldOffset(f);
+          c.n[f] = MHDDim[f][0] * MHDDim[f][1] * MHDDim[f][2];
+          c.md0[f] = MHDDim[f][0];
+          c.md1[f] = MHDDim[f][1];
+          c.dd0[f] = MagneticDims[f][0];
+          c.dd1[f] = MagneticDims[f][1];
+          c.sd0[f] = MHDOtherDim[f][0];
+          c.sd1[f] = MHDOtherDim[f][1];
+          c.st[f] = Start[f];
+          c.so[f] = StartOther[f];
+          ntot += c.n[f];
+        }
+        c.ntot = ntot;
+        enzo::mhd_ct::launch_copy_magnetic_field(c, /*run_on_gpu=*/true);
+        copied_mhd_gpu = true;
       }
-      this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
     }
 
-    for (field = 0; field < 3; field++) {
-      if (MagneticField[field] == NULL)
-        ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
+    if (!copied_mhd_gpu) {
+      if (enzo::target::gpu_active()) {
+        if (OtherGrid->ProcessorNumber == MyProcessorNumber) {
+          OtherGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+        }
+        this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
+      }
 
-      for (k = 0; k < MHDDim[field][2]; k++)
-        for (j = 0; j < MHDDim[field][1]; j++)
-          for (i = 0; i < MHDDim[field][0]; i++) {
-            thisindex = ((i + Start[0] + MHDShift[field][0]) +
-                         (j + Start[1] + MHDShift[field][1]) * MagneticDims[field][0] +
-                         (k + Start[2] + MHDShift[field][2]) * MagneticDims[field][1] *
-                             MagneticDims[field][0]);
+      for (field = 0; field < 3; field++) {
+        if (MagneticField[field] == NULL)
+          ENZO_VFAIL("Severe Error: Grid_CopyZonesFromGrid.  MagneticField[{}] == NULL..\n", field);
 
-            otherindex = ((i + StartOther[0] + MHDShift[field][0]) +
-                          (j + StartOther[1] + MHDShift[field][1]) * (MHDOtherDim[field][0]) +
-                          (k + StartOther[2] + MHDShift[field][2]) *
-                              (MHDOtherDim[field][0] * MHDOtherDim[field][1]));
+        for (k = 0; k < MHDDim[field][2]; k++)
+          for (j = 0; j < MHDDim[field][1]; j++)
+            for (i = 0; i < MHDDim[field][0]; i++) {
+              thisindex = ((i + Start[0] + MHDShift[field][0]) +
+                           (j + Start[1] + MHDShift[field][1]) * MagneticDims[field][0] +
+                           (k + Start[2] + MHDShift[field][2]) * MagneticDims[field][1] *
+                               MagneticDims[field][0]);
 
-            //MagneticField[field][thisindex] = ((dccCounter < 0 )? 0 : OtherGrid->MagneticField[field][otherindex]);
-            MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
-          }  //i
-    }  //field
+              otherindex = ((i + StartOther[0] + MHDShift[field][0]) +
+                            (j + StartOther[1] + MHDShift[field][1]) * (MHDOtherDim[field][0]) +
+                            (k + StartOther[2] + MHDShift[field][2]) *
+                                (MHDOtherDim[field][0] * MHDOtherDim[field][1]));
+
+              MagneticField[field][thisindex] = OtherGrid->MagneticField[field][otherindex];
+            }  //i
+      }  //field
+    }
 
     /* Clean up if we have transfered data. */
   }  //UseMHDCT

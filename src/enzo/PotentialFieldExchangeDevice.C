@@ -31,6 +31,9 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -43,6 +46,7 @@
 #include "TopGridData.h"
 #include "communication.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "mpi/EnzoMpiNodeShmP2P.h"
 
@@ -867,9 +871,15 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
   const auto &cache = *plan.dev_cache;
 
+  auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+  const bool use_gpu_ipc = gipc.ensure_initialized();
+  enzo::mpi::GpuPeerSpanExchange<Real> gpu_ipc_xfer(enzo::mpi::GpuIpcChannelId::kDefault);
   std::vector<MPI_Request> requests;
   const bool use_direct_p2p = (NumberOfProcessors <= 4);
-  if (use_direct_p2p) {
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.prepare(plan.send_spans, plan.recv_spans, recv_slab, mpi_real, kPotFaceTag,
+                         MPI_COMM_WORLD);
+  } else if (use_direct_p2p) {
     requests.reserve(plan.send_spans.size() + plan.recv_spans.size());
     for (const auto &rs : plan.recv_spans) {
       if (rs.count > 0) {
@@ -879,34 +889,45 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     }
   }
 
-  // Step 1: Pack all outbound boundary faces using cached descriptors + 1 D2H.
+  // Step 1: Pack all outbound boundary faces using cached descriptors + NVLink IPC (or D2H).
   if (cache.send_tiles > 0 && plan.total_send_elems > 0) {
     const PotFacePackDesc *d_faces = cache.d_send_faces;
     const std::int32_t *d_toffs = cache.d_send_toffs;
     Real *out_buf = send_slab.device_ptr();
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, cache.n_send_faces, cache.send_tiles, [=](std::int32_t fi, std::int32_t idx) {
-          const PotFacePackDesc fd = d_faces[fi];
-          if (fd.d_src == nullptr) {
-            return;
-          }
-          const int tot = fd.d0 * fd.d1 * fd.d2;
-          if (idx >= tot) {
-            return;
-          }
-          int i = 0;
-          int j = 0;
-          int k = 0;
-          enzo::geo::unflatten_3d_plane(idx, fd.d0, fd.d0 * fd.d1, i, j, k);
-          const std::size_t sidx =
-              enzo::geo::grid_offset_3d(i + fd.so0, j + fd.so1, k + fd.so2, fd.odim0, fd.odim1);
-          out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
-        });
-    send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kPotential);
+    bool launched_pack = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_pack = enzo::sbc::runtime::try_launch_pot_pack_faces_direct(
+        d_faces, d_toffs, out_buf, cache.n_send_faces, cache.send_tiles);
+#endif
+    if (!launched_pack) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, cache.n_send_faces, cache.send_tiles, [=](std::int32_t fi, std::int32_t idx) {
+            const PotFacePackDesc fd = d_faces[fi];
+            if (fd.d_src == nullptr) {
+              return;
+            }
+            const int tot = fd.d0 * fd.d1 * fd.d2;
+            if (idx >= tot) {
+              return;
+            }
+            int i = 0;
+            int j = 0;
+            int k = 0;
+            enzo::geo::unflatten_3d_plane(idx, fd.d0, fd.d0 * fd.d1, i, j, k);
+            const std::size_t sidx =
+                enzo::geo::grid_offset_3d(i + fd.so0, j + fd.so1, k + fd.so2, fd.odim0, fd.odim1);
+            out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
+          });
+    }
+    if (!use_gpu_ipc) {
+      send_slab.sync_d2h(level, enzo::target::FieldGroupIndex::kPotential);
+    }
   }
 
-  // Step 2: Launch direct P2P for <= 4 ranks or MPI-3 neighborhood collective otherwise.
-  if (use_direct_p2p) {
+  // Step 2: Launch direct NVLink GPU IPC, direct P2P (<= 4 ranks), or MPI-3 collective.
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.send(send_slab, level, enzo::target::FieldGroupIndex::kPotential);
+  } else if (use_direct_p2p) {
     for (const auto &ss : plan.send_spans) {
       if (ss.count > 0) {
         enzo::mpi::isend_large(send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
@@ -921,46 +942,68 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                                                     kPotFaceTag, MPI_COMM_WORLD, requests);
   }
 
-  // Step 3: Overlap rank-local shell copies on GPU while MPI transfers are in flight.
+  // Step 3: Overlap rank-local shell copies on GPU while IPC/MPI transfers are in flight.
   if (cache.local_tiles > 0) {
     const PotDestDesc *d_dests = cache.d_local_dests;
     const PotOverlapDesc *d_ovs = cache.d_local_ovs;
     const std::int32_t *d_toffs = cache.d_local_toffs;
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, cache.n_local_dests, cache.local_tiles, [=](std::int32_t d, std::int32_t idx) {
-          const PotDestDesc &dd = d_dests[d];
-          if (idx >= dd.n_shell) {
-            return;
-          }
-          enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
-        });
+    bool launched_local = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_local = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
+        d_dests, d_ovs, d_toffs, cache.n_local_dests, cache.local_tiles, true, do_avg);
+#endif
+    if (!launched_local) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, cache.n_local_dests, cache.local_tiles, [=](std::int32_t d, std::int32_t idx) {
+            const PotDestDesc &dd = d_dests[d];
+            if (idx >= dd.n_shell) {
+              return;
+            }
+            enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
+          });
+    }
     for (grid *dg : plan.local_dest_grids) {
       dg->MarkDeviceDirty(enzo::target::FieldGroupIndex::kPotential);
     }
   }
 
-  // Step 4: Complete MPI transfers.
-  if (!requests.empty()) {
+  // Step 4: Complete IPC/MPI transfers.
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.finish_recv(send_slab, recv_slab, level,
+                             enzo::target::FieldGroupIndex::kPotential);
+  } else if (!requests.empty()) {
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
 
-  // Step 5: 1 H2D + cached-descriptor scatter/average for inbound cross-rank faces.
+  // Step 5: Cached-descriptor scatter/average for inbound cross-rank faces (zero H2D on IPC).
   if (cache.recv_tiles > 0 && plan.total_recv_elems > 0) {
-    recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kPotential);
+    if (!use_gpu_ipc) {
+      recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kPotential);
+    }
     const PotDestDesc *d_dests = cache.d_recv_dests;
     const PotOverlapDesc *d_ovs = cache.d_recv_ovs;
     const std::int32_t *d_toffs = cache.d_recv_toffs;
-    enzo::batch::for_each_tile_offsets_batch<256>(
-        d_toffs, cache.n_recv_dests, cache.recv_tiles, [=](std::int32_t d, std::int32_t idx) {
-          const PotDestDesc &dd = d_dests[d];
-          if (idx >= dd.n_shell) {
-            return;
-          }
-          enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
-        });
+    bool launched_recv = false;
+#if defined(ENZO_GPU_GRAPHS)
+    launched_recv = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
+        d_dests, d_ovs, d_toffs, cache.n_recv_dests, cache.recv_tiles, true, do_avg);
+#endif
+    if (!launched_recv) {
+      enzo::batch::for_each_tile_offsets_batch<256>(
+          d_toffs, cache.n_recv_dests, cache.recv_tiles, [=](std::int32_t d, std::int32_t idx) {
+            const PotDestDesc &dd = d_dests[d];
+            if (idx >= dd.n_shell) {
+              return;
+            }
+            enzo::grav::apply_pot_boundary_shell_cell(dd, d_ovs, idx, true, do_avg);
+          });
+    }
     for (grid *dg : plan.recv_dest_grids) {
       dg->MarkDeviceDirty(enzo::target::FieldGroupIndex::kPotential);
     }
+  }
+  if (use_gpu_ipc) {
+    gpu_ipc_xfer.finish_send();
   }
 #else
   if (!plan.local_dests.empty()) {

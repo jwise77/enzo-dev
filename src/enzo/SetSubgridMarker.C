@@ -19,6 +19,7 @@
 #include <string.h>
 #include "ErrorExceptions.h"
 #include "EnzoLevelPipeline.h"
+#include "EnzoOpenMP.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -31,9 +32,12 @@
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "LevelAdjacencyCache.h"
 #include "communication.h"
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
@@ -44,7 +48,10 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
                      int UpdateReplicatedGridsOnly);
 
 namespace {
-int g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+// Start dirty at level 0 so the first EnsureSubgridMarkerValid call always
+// materializes SubgridMarker across the full hierarchy even when initial
+// RebuildHierarchy(0) is skipped (e.g., CheckpointRestart == TRUE).
+int g_subgrid_marker_dirty_level = 0;
 }  // namespace
 
 void MarkSubgridMarkerDirtyFromLevel(int level) noexcept {
@@ -108,10 +115,6 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   if (!RadiativeTransfer)
     return SUCCESS;
 
-  if (!UpdateReplicatedGridsOnly && enzo::max(level, 0) <= g_subgrid_marker_dirty_level) {
-    g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
-  }
-
   int i, grid1, grid2, StartLevel;
   HierarchyEntry *Subgrid;
 
@@ -126,6 +129,14 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   // SubgridMarkerPostParallelGZ never runs and coarser levels (< StartLevel) are never read.
 
   StartLevel = enzo::max(level, 0);
+  if (!UpdateReplicatedGridsOnly) {
+    // Expand down to the dirty watermark so coarser parent levels are guaranteed
+    // allocated before child ghost zones copy Parent->SubgridMarker.
+    if (g_subgrid_marker_dirty_level < StartLevel) {
+      StartLevel = g_subgrid_marker_dirty_level;
+    }
+    g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+  }
   const int gen_start = (NumberOfProcessors == 1) ? StartLevel : 0;
 
   for (i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
@@ -138,7 +149,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
   }
 
   // Initialize SubgridMarker only on root grid
-  if (level == 0 && NumberOfGrids[0] > 0) {
+  if (StartLevel == 0 && NumberOfGrids[0] > 0) {
     const int n0 = NumberOfGrids[0];
 #ifdef _OPENMP
 #pragma omp parallel for if (n0 > 1) schedule(dynamic, 1)
@@ -177,10 +188,126 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     if (nlev == 0)
       continue;
 
-    // Step 3: Build chaining mesh and run the four SubgridMarker passes.
+    // Step 3: On incremental rebuilds from StartLevel > 0, grids on StartLevel itself
+    // were NOT modified (only StartLevel+1..Lmax were rebuilt). If every owned StartLevel
+    // grid across all ranks already holds a populated SubgridMarker, its parent and sibling
+    // ghost zones are invariant: reset active cells to `this` and restamp child subgrids in
+    // one fused OpenMP pass, skipping Pass 2 (MPI parent GZ) & Pass 4 (siblings).
+    bool start_level_active_only =
+        (i == StartLevel && StartLevel > 0 && nlev > 1 && !UpdateReplicatedGridsOnly);
+    if (start_level_active_only) {
+      int loc_ok = 1;
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        grid *const g = Grids[i][grid1]->GridData;
+        if (g->ReturnProcessorNumber() == MyProcessorNumber && !g->HasSubgridMarker()) {
+          loc_ok = 0;
+          break;
+        }
+      }
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        int glb_ok = loc_ok;
+        MPI_Allreduce(&loc_ok, &glb_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+        loc_ok = glb_ok;
+      }
+#endif
+      start_level_active_only = (loc_ok != 0);
+    }
+    if (start_level_active_only) {
+#ifdef _OPENMP
+      const int sm_chunk = (nlev >= 64) ? 16 : 1;
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(Subgrid)
+#endif
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        grid *const g = Grids[i][grid1]->GridData;
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        g->ResetActiveSubgridMarkerToSelf();
+        Subgrid = Grids[i][grid1]->NextGridNextLevel;
+        while (Subgrid != NULL) {
+          g->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
+          Subgrid = Subgrid->NextGridThisLevel;
+        }
+      }
+      continue;
+    }
 
-    FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
-    {
+    // Run the four SubgridMarker passes; reuse CreateSiblingList's cached
+    // CSR sibling table on full-level updates instead of building a throwaway ChainingMesh.
+    const bool use_cached_siblings = (!UpdateReplicatedGridsOnly);
+
+    // Fused 4-pass fast path (single-rank or any rank-symmetric multi-rank level with zero
+    // cross-rank parent-child pairs, e.g. consolidated fine levels): every owned grid on
+    // level `i` writes exclusively to its own SubgridMarker while reading only immutable
+    // local level-(i-1) parent markers and child/sibling bounding boxes, keeping markers hot
+    // in L1/L2 cache instead of streaming DRAM 4 separate times.
+    bool all_parents_local = (NumberOfProcessors == 1);
+    if (!all_parents_local && use_cached_siblings) {
+      all_parents_local = true;
+      if (i > 0) {
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (Grids[i][grid1]->GridData->ReturnProcessorNumber() !=
+              Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber()) {
+            all_parents_local = false;
+            break;
+          }
+        }
+      }
+    }
+    if (all_parents_local && use_cached_siblings) {
+      std::vector<SiblingGridList> sib_arr(static_cast<std::size_t>(nlev));
+      CreateSiblingList(Grids[i], nlev, sib_arr.data(), /*StaticLevelZero=*/0, &MetaData, i);
+      if (i > 0) {
+        CommunicationDirection = COMMUNICATION_SEND;
+      }
+#ifdef _OPENMP
+      const int sm_chunk = (nlev >= 64) ? 16 : 1;
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(Subgrid, grid2)
+#endif
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        grid *const g = Grids[i][grid1]->GridData;
+        if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        // 1. Self (+ allocate without wasted ghost zero-fill on i > 0 when non-self-wrapping).
+        if (i > 0 && !g->CanSelfWrapSubgridMarker()) {
+          g->PrepareSubgridMarkerSelf(/*zero_ghosts=*/false);
+        } else {
+          g->CheckForOverlap(g, MetaData.LeftFaceBoundaryCondition,
+                             MetaData.RightFaceBoundaryCondition,
+                             &grid::SetSubgridMarkerFromSibling);
+        }
+        // 2. Parent ghost zones (reads finished level i-1 markers).
+        if (i > 0) {
+          g->SetSubgridMarkerFromParent(Grids[i][grid1]->ParentGrid->GridData, i);
+        }
+        // 3. Child subgrids (active region).
+        Subgrid = Grids[i][grid1]->NextGridNextLevel;
+        while (Subgrid != NULL) {
+          g->SetSubgridMarkerFromSubgrid(Subgrid->GridData);
+          Subgrid = Subgrid->NextGridThisLevel;
+        }
+        // 4. Sibling ghost zones.
+        const SiblingGridList &sl = sib_arr[static_cast<std::size_t>(grid1)];
+        for (grid2 = 0; grid2 < sl.NumberOfSiblings; grid2++) {
+          if (g != sl.GridList[grid2]) {
+            g->CheckForOverlap(sl.GridList[grid2], MetaData.LeftFaceBoundaryCondition,
+                               MetaData.RightFaceBoundaryCondition,
+                               &grid::SetSubgridMarkerFromSibling);
+          }
+        }
+      }
+      if (!ConsumeBorrowedSiblingList(sib_arr.data())) {
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          delete[] sib_arr[static_cast<std::size_t>(grid1)].GridList;
+        }
+      }
+      continue;
+    }
+
+    if (!use_cached_siblings) {
+      FastSiblingLocatorInitialize(&ChainingMesh, MetaData.TopGridRank, MetaData.TopGridDims);
       std::vector<grid *> lev_ptrs(static_cast<std::size_t>(nlev));
       for (grid1 = 0; grid1 < nlev; grid1++)
         lev_ptrs[static_cast<std::size_t>(grid1)] = Grids[i][grid1]->GridData;
@@ -228,15 +355,22 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
 
       if (!any_remote_parent) {
         CommunicationDirection = COMMUNICATION_SEND;
+        enzo_omp::ParallelExceptionGuard parent_exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk)
 #endif
         for (grid1 = 0; grid1 < nlev; grid1++) {
-          if (UpdateMask[i][grid1] &&
-              Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-            Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
-                Grids[i][grid1]->ParentGrid->GridData, i);
-          }
+          parent_exc_guard.run([&]() -> int {
+            if (UpdateMask[i][grid1] &&
+                Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+              return Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                  Grids[i][grid1]->ParentGrid->GridData, i);
+            }
+            return SUCCESS;
+          });
+        }
+        if (parent_exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
       } else if (!enzo::level::LevelPipeline::ExchangeSubgridMarkerFromParentLevel(
                      Grids, NumberOfGrids, UpdateMask[i], i)) {
@@ -262,17 +396,25 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
                   Grids[i][grid1]->ParentGrid->GridData, i);
           }
         }
+        enzo_omp::ParallelExceptionGuard local_parent_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (nlev > 1) schedule(dynamic, 1)
 #endif
         for (grid1 = 0; grid1 < nlev; grid1++) {
-          if (UpdateMask[i][grid1]) {
-            const int gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
-            const int pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
-            if (gp == pp && gp == MyProcessorNumber)
-              Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
-                  Grids[i][grid1]->ParentGrid->GridData, i);
-          }
+          local_parent_exc.run([&]() -> int {
+            if (UpdateMask[i][grid1]) {
+              const int gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
+              const int pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+              if (gp == pp && gp == MyProcessorNumber) {
+                return Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
+                    Grids[i][grid1]->ParentGrid->GridData, i);
+              }
+            }
+            return SUCCESS;
+          });
+        }
+        if (local_parent_exc.check_or_rethrow() == FAIL) {
+          return FAIL;
         }
 
         /* Third stage: Receive and process data */
@@ -323,27 +465,52 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     /* 4. Mark ghost zones with any siblings for level>0 because we
        have to treat the domain boundaries differntly */
 
+    if (use_cached_siblings) {
+      std::vector<SiblingGridList> sib_arr(static_cast<std::size_t>(nlev));
+      CreateSiblingList(Grids[i], nlev, sib_arr.data(), /*StaticLevelZero=*/0, &MetaData, i);
+#ifdef _OPENMP
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(grid2)
+#endif
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        if (UpdateMask[i][grid1] &&
+            Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          const SiblingGridList &sl = sib_arr[static_cast<std::size_t>(grid1)];
+          for (grid2 = 0; grid2 < sl.NumberOfSiblings; grid2++)
+            if (Grids[i][grid1]->GridData != sl.GridList[grid2])
+              Grids[i][grid1]->GridData->CheckForOverlap(
+                  sl.GridList[grid2], MetaData.LeftFaceBoundaryCondition,
+                  MetaData.RightFaceBoundaryCondition, &grid::SetSubgridMarkerFromSibling);
+        }
+      }
+      if (!ConsumeBorrowedSiblingList(sib_arr.data())) {
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          delete[] sib_arr[static_cast<std::size_t>(grid1)].GridList;
+        }
+      }
+    } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(grid2, SiblingList)
 #endif
-    for (grid1 = 0; grid1 < nlev; grid1++) {
-      if (UpdateMask[i][grid1] &&
-          Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-        /* Get a list of possible siblings from the chaining mesh */
+      for (grid1 = 0; grid1 < nlev; grid1++) {
+        if (UpdateMask[i][grid1] &&
+            Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          /* Get a list of possible siblings from the chaining mesh */
 
-        Grids[i][grid1]->GridData->FastSiblingLocatorFindSiblings(
-            &ChainingMesh, &SiblingList, MetaData.LeftFaceBoundaryCondition,
-            MetaData.RightFaceBoundaryCondition);
+          Grids[i][grid1]->GridData->FastSiblingLocatorFindSiblings(
+              &ChainingMesh, &SiblingList, MetaData.LeftFaceBoundaryCondition,
+              MetaData.RightFaceBoundaryCondition);
 
-        for (grid2 = 0; grid2 < SiblingList.NumberOfSiblings; grid2++)
-          if (Grids[i][grid1]->GridData != SiblingList.GridList[grid2])
-            Grids[i][grid1]->GridData->CheckForOverlap(
-                SiblingList.GridList[grid2], MetaData.LeftFaceBoundaryCondition,
-                MetaData.RightFaceBoundaryCondition, &grid::SetSubgridMarkerFromSibling);
+          for (grid2 = 0; grid2 < SiblingList.NumberOfSiblings; grid2++)
+            if (Grids[i][grid1]->GridData != SiblingList.GridList[grid2])
+              Grids[i][grid1]->GridData->CheckForOverlap(
+                  SiblingList.GridList[grid2], MetaData.LeftFaceBoundaryCondition,
+                  MetaData.RightFaceBoundaryCondition, &grid::SetSubgridMarkerFromSibling);
 
-        delete[] SiblingList.GridList;
+          delete[] SiblingList.GridList;
 
-      }  // ENDIF UpdateMask
+        }  // ENDIF UpdateMask
+      }
+      FastSiblingLocatorFinalize(&ChainingMesh);
     }
 
 #define NO_DEBUG
@@ -352,8 +519,6 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
       Temp->GridData->CheckSubgridMarker();
     }
 #endif
-
-    FastSiblingLocatorFinalize(&ChainingMesh);
 
   }  // ENDFOR levels
 

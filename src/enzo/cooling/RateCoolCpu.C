@@ -236,7 +236,6 @@ template bool rc_rosenbrock_solve_cell<12, false, 0>(const RateCoolTableView &,
                                                      Real, Real, Real, Real, Real, Real, double,
                                                      Real, Real, const CloudyGridCache *,
                                                      Real) noexcept;
-namespace detail {
 template bool rc_run_rate_cool_cell<0>(const RateCoolTableView &, const RateCoolParams &,
                                        const RateCoolFieldIdx &, Real *, std::size_t,
                                        StiffCellWorkItem &, bool, int, int, const CloudyGridCache *,
@@ -253,6 +252,7 @@ template bool rc_run_rate_cool_cell<5>(const RateCoolTableView &, const RateCool
                                        const RateCoolFieldIdx &, Real *, std::size_t,
                                        StiffCellWorkItem &, bool, int, int, const CloudyGridCache *,
                                        bool) noexcept;
+namespace detail {
 template RosCellRunResult rc_run_rate_cool_rosenbrock_cell<0>(
     const RateCoolTableView &, const RateCoolParams &, const RateCoolFieldIdx &, Real *,
     std::size_t, StiffCellWorkItem &, const CloudyGridCache *, bool) noexcept;

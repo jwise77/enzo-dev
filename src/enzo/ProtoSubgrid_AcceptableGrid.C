@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "ErrorExceptions.h"
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -59,13 +60,13 @@ int ProtoSubgrid::AcceptableSubgrid() {
   //size *= 8;
 
   /* Subgrid is acceptable if it is efficient enough or small enough,
-     but if we are using multiple processors, then make sure it is
-     not too big (for good load balancing). */
+     but if we are using multiple processors or GPU offload, make sure
+     it is not too big (for load balancing and GPU VRAM fit). */
 
   if (size <= enzo::pow(Real(MinimumSubgridEdge), GridRank))
     return TRUE;
 
-  if (size > MaximumSubgridSize && NumberOfProcessors > 1)
+  if (size > MaximumSubgridSize && (NumberOfProcessors > 1 || enzo::target::gpu_active()))
     return FALSE;
 
   if (efficiency > MinimumEfficiency)

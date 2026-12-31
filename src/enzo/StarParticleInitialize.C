@@ -173,15 +173,16 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
 
   /* Update feedback flags locally on RankStarTable and mirror any changed state in O(1).
-     Hoist GetUnits once for TimeNow and fast-path classic POD star types without hydrating
-     full Star objects on every subcycle. */
+     Fast-exit in O(1) when TimeNow falls inside the cached classic-POD no-transition window,
+     otherwise hoist GetUnits once for TimeNow and fast-path classic POD star types. */
   bool local_flag_changed = false;
   const int nloc = table.num_local_stars();
-  if (nloc > 0) {
+  const bool first_restart = (MetaData->FirstTimestepAfterRestart != FALSE);
+  if (nloc > 0 &&
+      (first_restart || !table.can_skip_init_flag_scan(TimeNow, static_cast<Real>(0)))) {
     Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
     GetUnits(&du, &lu, &tu, &time_u, &vu, TimeNow);
     const Real inv_myr_code = time_u / static_cast<Real>(Myr_s);
-    const bool first_restart = (MetaData->FirstTimestepAfterRestart != FALSE);
     const auto &recs = table.records();
     for (int i = 0; i < nloc; ++i) {
       const auto &rec = recs[static_cast<std::size_t>(i)];
@@ -238,6 +239,9 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
         table.star_to_record(s, i, /*mark_dirty=*/true);
         local_flag_changed = true;
       }
+    }
+    if (!local_flag_changed && !first_restart) {
+      table.record_clean_init_flag_scan(TimeNow, inv_myr_code);
     }
   }
   if (local_flag_changed) {

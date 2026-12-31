@@ -15,6 +15,7 @@
 /
 ************************************************************************/
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -328,17 +329,7 @@ const RateCoolTableView *get_cached_device_table_view_ptr() noexcept {
 }  // namespace detail
 
 using detail::RateCoolDeviceArgs;
-using detail::rc_active_cell_coords;
-using detail::rc_active_dims;
-using detail::rc_compute_dust_g0_cell;
-using detail::rc_compute_ke_spec;
-using detail::rc_compute_mag_spec;
-using detail::rc_eval_dust_diagnostics_cell;
-using detail::rc_load_cell_state;
-using detail::rc_load_field;
-using detail::rc_load_pe_edot;
 using detail::rc_run_multi_cool_cell;
-using detail::rc_run_rate_cool_cell;
 using detail::rc_run_rate_cool_rosenbrock_cell;
 using detail::rc_run_single_grid_bdf_cell;
 using detail::rc_run_single_grid_ros_cell;
@@ -755,6 +746,7 @@ void run_single_grid_gpu_chem_regimes(const RateCoolTableView &tv, Real *bslab, 
     enzo::device_pool::memcpy_h2d(d_stiff_cnt, &zero_i32, sizeof(std::int32_t), 0,
                                   enzo::target::FieldGroupIndex::kCount);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(bslab, tgas_field, d_args, d_stiff_cnt)
 #endif
@@ -792,6 +784,7 @@ void run_single_grid_gpu_chem_regimes(const RateCoolTableView &tv, Real *bslab, 
 
   // Regime 1: fast BDF subcycles over all active cells with atomic stiff-cell compaction.
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) is_device_ptr( \
         bslab, tgas_field, d_args, d_queue, d_stiff_cnt) firstprivate(r1_end, hybrid_mode)
 #endif
@@ -850,6 +843,7 @@ void run_single_grid_gpu_chem_regimes(const RateCoolTableView &tv, Real *bslab, 
       enzo::device_pool::memcpy_h2d(d_ros_cnt, &zero_i32, sizeof(std::int32_t), 0,
                                     enzo::target::FieldGroupIndex::kCount);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) is_device_ptr( \
         bslab, tgas_field, d_args, d_queue, d_ros_q, d_ros_cnt) firstprivate(r1_end, n_sw)
 #endif
@@ -1008,6 +1002,7 @@ int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
   std::int32_t *d_stiff_cnt = dev.d_stiff_cnt;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(bslab, d_args, d_queue, d_stiff_cnt)
 #endif
@@ -1156,6 +1151,7 @@ int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_ti
   Real *d_ct = guard.d_ct;
   RateCoolDeviceArgs *d_args = guard.d_args;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(bslab, d_args, d_ct)
 #endif
@@ -1223,6 +1219,7 @@ int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
   std::int32_t *d_stiff_cnt = dev.d_stiff_cnt;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(bslab, d_args, d_queue, d_stiff_cnt)
 #endif
@@ -1574,6 +1571,7 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
   enzo::device_pool::memcpy_h2d(d_args, &h_args, sizeof(RateCoolDeviceArgs), 0,
                                 enzo::target::FieldGroupIndex::kCount);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(bslab, d_tgas, d_args)
 #endif
@@ -1631,3 +1629,15 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
 }
 
 }  // namespace enzo::cooling
+
+#if defined(ENZO_GPU_GRAPHS)
+namespace enzo::graph {
+
+const enzo::cooling::RateCoolTableView *get_cached_rate_cool_device_tv() noexcept {
+  auto &c = enzo::cooling::table_cache();
+  std::lock_guard<std::mutex> lk(c.mtx);
+  return c.valid ? c.d_tv_dev : nullptr;
+}
+
+}  // namespace enzo::graph
+#endif

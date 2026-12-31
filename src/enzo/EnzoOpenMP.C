@@ -7,8 +7,10 @@
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
-#include <cstdlib>
 #include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <vector>
 #include "macros_and_parameters.h"
 #include "fortran.def"
 #include "EnzoDevicePool.h"
@@ -37,6 +39,30 @@ static const char *kProfNames[PROF_COUNT] = {
     "RT_OvTear",   "RT_OvBcast",  "RT_TrWalk",   "RT_TrAsync",  "RT_TrMerge",   "RT_TrT2Red",
     "RT_TrRed",    "RT_InitFin",  "RT_TempFlds", "RT_SuperSrc", "RH_Share",     "RH_LB",
     "Grackle",     "DEV_H2D",     "DEV_D2H",     "DEV_Alloc"};
+
+static std::mutex &profile_reporter_mutex() noexcept {
+  static std::mutex mtx;
+  return mtx;
+}
+
+static std::vector<void (*)() noexcept> &profile_reporters() noexcept {
+  static std::vector<void (*)() noexcept> vec;
+  return vec;
+}
+
+void register_profile_reporter(void (*fn)() noexcept) {
+  if (fn == nullptr) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(profile_reporter_mutex());
+  auto &vec = profile_reporters();
+  for (auto existing : vec) {
+    if (existing == fn) {
+      return;
+    }
+  }
+  vec.push_back(fn);
+}
 
 // Evaluates ENZO_OMP_PROFILE purely locally (zero MPI so lazy calls inside
 // ScopedProfile constructors or OpenMP regions can never deadlock).
@@ -245,6 +271,18 @@ void profile_report() {
         static_cast<double>(g_prof_bytes[PROF_DEV_ALLOC]) * kInvMiB, alloc_calls);
   }
   enzo::device_pool::print_transfer_report(grand_tot);
+  {
+    std::vector<void (*)() noexcept> reps;
+    {
+      std::lock_guard<std::mutex> lock(profile_reporter_mutex());
+      reps = profile_reporters();
+    }
+    for (auto fn : reps) {
+      if (fn != nullptr) {
+        fn();
+      }
+    }
+  }
   std::fflush(stdout);
 }
 }  // namespace enzo_omp
