@@ -732,6 +732,7 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     p.imcool = grid_metal_cooling;
     p.dx_cgs = static_cast<Real>(static_cast<double>(dx_val) * ep.d_xbase1);
     p.dx_proper_cgs = static_cast<Real>(static_cast<double>(dx_val) * ep.len_units);
+    p.box_proper_cgs = static_cast<Real>(ep.len_units);
     p.avgsighp = static_cast<Real>(ep.hi_shield_base * static_cast<double>(dx_val));
     p.avgsighep = static_cast<Real>(ep.hei_shield_base * static_cast<double>(dx_val));
     p.avgsighe2p = static_cast<Real>(ep.heii_shield_base * static_cast<double>(dx_val));

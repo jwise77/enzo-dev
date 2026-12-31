@@ -281,6 +281,7 @@ struct RateCoolParams {
   Real dens_units_cgs = Real(1.0);
   Real time_units_s = Real(1.0);
   Real dx_proper_cgs = Real(0.0);
+  Real box_proper_cgs = Real(1.0);
   Real dust_g0_bg = Real(0.0);
   Real fuv_temp_cutoff = Real(0.0);
   int dust_ot_fuv_shield = 0;

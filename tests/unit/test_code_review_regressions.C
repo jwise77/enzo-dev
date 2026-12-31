@@ -1218,6 +1218,8 @@ void test_round4_regressions() {
     p.dom = Real(1.0e8);
     p.dx_cgs = Real(1.0e18);
     p.xbase1 = Real(1.0e18);
+    p.dx_proper_cgs = Real(1.0e18);
+    p.box_proper_cgs = Real(1.0e18);
     p.utem = Real(1.0);
     p.gamma = Real(5.0 / 3.0);
     p.temstart = Real(1.0);
