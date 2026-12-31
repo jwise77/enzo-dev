@@ -3940,6 +3940,9 @@ struct MorayTransportPhaseAccess {
     const bool use_gpu_ipc_rt = false;
 #endif
     // Outer MPI-hop loop: append incoming rays to VRAM queue or sort host queue.
+#if defined(USE_MPI) && defined(ENZO_GPU_GRAPHS)
+    bool ipc_peers_were_active = true;
+#endif
     for (;;) {
       std::int32_t ipc_rem_cnt = 0;
 #if defined(USE_MPI) && defined(ENZO_GPU_GRAPHS)
@@ -4352,10 +4355,10 @@ struct MorayTransportPhaseAccess {
                 mst.parity = 0;
                 mst.n_active = static_cast<std::int32_t>(n_active);
                 mst.hop_count = 0;
-                mst.max_hops =
-                    (use_gpu_ipc_rt && NumberOfProcessors > 2 && ipc_multi_wave_hops > 0)
-                        ? ipc_multi_wave_hops
-                        : 256;
+                mst.max_hops = (use_gpu_ipc_rt && NumberOfProcessors > 2 && ipc_peers_were_active &&
+                                ipc_multi_wave_hops > 0)
+                                   ? ipc_multi_wave_hops
+                                   : 256;
                 mst.q_cap = static_cast<std::int32_t>(std::min(d_cur_q.capacity, d_nxt_q.capacity));
                 mst.remote_cap = accum_rem_cap;
                 mst.finished_cap = accum_fin_cap;
@@ -4501,7 +4504,7 @@ struct MorayTransportPhaseAccess {
                   } else if (use_gpu_ipc_rt && NumberOfProcessors > 2 && any_err == 0 &&
                              n_active > 0 &&
                              ((gres.bailout_mask & enzo::graph::kMorayBailoutRemoteFlush) != 0u ||
-                              (ipc_multi_wave_hops > 0 &&
+                              (ipc_peers_were_active && ipc_multi_wave_hops > 0 &&
                                (gres.bailout_mask & enzo::graph::kMorayBailoutMaxHops) != 0u))) {
                     // Bounded-wavefront multi-rank overlap: break out of local loop with live
                     // rays intact in d_cur_q so all P GPUs exchange cross-rank rays over NVSwitch
@@ -4801,6 +4804,7 @@ struct MorayTransportPhaseAccess {
           std::vector<std::int32_t> peer_recv_cnt(static_cast<std::size_t>(NumberOfProcessors), 0);
           std::int64_t global_sent = my_out_total;
           std::int64_t global_active = static_cast<std::int64_t>(wave_rem_active);
+          std::int64_t peer_sent_or_active = 0;
           std::int64_t peer_paused_sum = 0;
           int paused_rank_cnt = (gpu_paused_cnt > 0) ? 1 : 0;
           for (int p = 0; p < NumberOfProcessors; ++p) {
@@ -4818,7 +4822,11 @@ struct MorayTransportPhaseAccess {
             peer_paused_sum += static_cast<std::int64_t>(recv_meta[base + 2u]);
             global_sent += static_cast<std::int64_t>(recv_meta[base + 3u]);
             global_active += static_cast<std::int64_t>(recv_meta[base + 4u]);
+            peer_sent_or_active += static_cast<std::int64_t>(recv_meta[base + 3u]) +
+                                   static_cast<std::int64_t>(recv_meta[base + 4u]) +
+                                   static_cast<std::int64_t>(peer_send_cnt[static_cast<std::size_t>(p)]);
           }
+          ipc_peers_were_active = (peer_sent_or_active > 0);
           ipc_peer_paused_known = true;
           ipc_ranks_with_paused = paused_rank_cnt;
           ipc_peer_paused_cnt =
@@ -5007,6 +5015,11 @@ struct MorayTransportPhaseAccess {
       if (global_merges > 0) {
         last_eager_paused = gpu_paused_cnt;
 #ifdef USE_MPI
+#if defined(ENZO_GPU_GRAPHS)
+        if (ipc_peer_paused_known) {
+          ipc_peers_were_active = (ipc_ranks_with_paused > 1 || gpu_paused_cnt == 0);
+        }
+#endif
         if (use_async_rt_gpu) {
           rt_gpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
         }

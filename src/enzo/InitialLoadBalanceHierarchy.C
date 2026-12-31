@@ -652,6 +652,36 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
       }
     }
 
+    // On P >= 3 discrete GPUs with LoadBalancing == 5 and a concentrated deep AMR core
+    // (one brick carrying > 35% of subcycle-weighted L6+ work plus consolidated L8..Lmax),
+    // deduct coarse L1..L5 load from the deep-core owner so it sheds non-core coarse bricks
+    // onto the other P-1 GPUs (reducing deep-owner MG/Hydro/Cooling/RT straggler waits).
+    int deep_core_brick = -1;
+    double deep_core_share = 1.0;
+    if (LoadBalancing == 5 && P >= 3 && n_bricks >= 2 * P && enzo::target::gpu_active() &&
+        !enzo::target::unified_memory_compiled() && tot_work[kBuckets - 1] > 0.0) {
+      int best_db = 0;
+      for (int b = 1; b < n_bricks; ++b) {
+        if (b_work[static_cast<std::size_t>(b)][kBuckets - 1] >
+            b_work[static_cast<std::size_t>(best_db)][kBuckets - 1]) {
+          best_db = b;
+        }
+      }
+      if (b_work[static_cast<std::size_t>(best_db)][kBuckets - 1] >
+          0.35 * tot_work[kBuckets - 1]) {
+        deep_core_brick = best_db;
+        deep_core_share = 0.50;
+        if (const char *env = std::getenv("ENZO_LB_DEEP_COARSE_SHARE");
+            env != nullptr && env[0] != '\0') {
+          char *end = nullptr;
+          const double v = std::strtod(env, &end);
+          if (end != env && v >= 0.10 && v <= 1.0) {
+            deep_core_share = v;
+          }
+        }
+      }
+    }
+
     auto eval_assign = [&](const std::vector<int> &asgn, double out_imb[kBuckets],
                            int &out_cuts) -> double {
       std::vector<std::array<double, kBuckets>> rw(static_cast<std::size_t>(P),
@@ -665,27 +695,40 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
               b_work[static_cast<std::size_t>(b)][static_cast<std::size_t>(bk)];
         }
       }
+      const int deep_p = (deep_core_brick >= 0 && deep_core_share < 0.999)
+                             ? asgn[static_cast<std::size_t>(deep_core_brick)]
+                             : -1;
+      const double other_share =
+          (deep_p >= 0) ? ((static_cast<double>(P) - deep_core_share) / static_cast<double>(P - 1))
+                        : 1.0;
       double score = 0.0;
       for (int bk = 0; bk < kBuckets; ++bk) {
         if (tot_work[static_cast<std::size_t>(bk)] <= 0.0) {
           out_imb[bk] = 1.0;
           continue;
         }
+        const double mean_w = tot_work[static_cast<std::size_t>(bk)] / static_cast<double>(P);
         double max_r = 0.0;
+        double max_norm = 0.0;
         for (int p = 0; p < P; ++p) {
-          max_r = std::max(max_r, rw[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)]);
+          const double w = rw[static_cast<std::size_t>(p)][static_cast<std::size_t>(bk)];
+          max_r = std::max(max_r, w);
+          const double sh = (deep_p >= 0 && bk < kBuckets - 1)
+                                ? ((p == deep_p) ? deep_core_share : other_share)
+                                : 1.0;
+          max_norm = std::max(max_norm, w / (mean_w * sh));
         }
-        out_imb[bk] =
-            max_r / (tot_work[static_cast<std::size_t>(bk)] / static_cast<double>(P));
-        score += kWeights[bk] * out_imb[bk];
+        out_imb[bk] = max_r / mean_w;
+        score += kWeights[bk] * max_norm;
       }
       if (tot_mem > 0.0) {
-        double max_m = 0.0;
+        const double mean_m = tot_mem / static_cast<double>(P);
+        double max_m_norm = 0.0;
         for (int p = 0; p < P; ++p) {
-          max_m = std::max(max_m, rm[static_cast<std::size_t>(p)]);
+          const double sh = (deep_p >= 0) ? ((p == deep_p) ? deep_core_share : other_share) : 1.0;
+          max_m_norm = std::max(max_m_norm, rm[static_cast<std::size_t>(p)] / (mean_m * sh));
         }
-        const double mem_imb = max_m / (tot_mem / static_cast<double>(P));
-        score += 0.25 * mem_imb;
+        score += 0.25 * max_m_norm;
       }
       int cuts = 0;
       for (const FaceEdge &fe : face_edges) {
@@ -751,7 +794,10 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
 
     // Multi-start steepest-descent 2-opt swap + 1-move refinement for n_bricks <= 256.
     if (n_bricks >= P && n_bricks <= 256) {
-      const int max_per_rank = (n_bricks + P - 1) / P + 1;
+      const int max_per_rank =
+          (deep_core_brick >= 0 && deep_core_share < 0.999)
+              ? ((n_bricks - 1 + (P - 1) - 1) / (P - 1) + 1)
+              : ((n_bricks + P - 1) / P + 1);
       auto refine = [&](std::vector<int> asgn) {
         double cur_imb[kBuckets] = {};
         int cur_cuts = 0;
