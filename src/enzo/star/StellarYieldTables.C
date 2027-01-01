@@ -319,10 +319,15 @@ StellarYieldTableSet &StellarYieldTableSet::instance() noexcept {
 
 void StellarYieldTableSet::clear() noexcept {
   loaded_ = false;
+  sms_loaded_ = false;
+  sms_loaded_filename_.clear();
   sn_.clear();
   wind_.clear();
   agb_.clear();
   pop3_.clear();
+  for (int m = 0; m < 3; ++m) {
+    sms_[m].clear();
+  }
 }
 
 // Lazily opens the HDF5 yield table on ROOT_PROCESSOR, loads /SN, /Wind, /PopIII, and optional
@@ -398,6 +403,86 @@ double StellarYieldTableSet::interpolate_yield_msun(YieldTableKind kind, double 
     return agb_.interpolate(birth_mass_msun, metallicity, atomic_number, allow_mass_extrapolation);
   }
   return wind_.interpolate(birth_mass_msun, metallicity, atomic_number, allow_mass_extrapolation);
+}
+
+// Loads `/SMS_10pct`, `/SMS_50pct`, and `/SMS_COcore` from the Nandal et al. (2025b) HDF5
+// bundle on ROOT_PROCESSOR and broadcasts all three YieldGrid2D tables across MPI_COMM_WORLD.
+// Must be called collectively by all MPI ranks outside OpenMP parallel regions.
+int StellarYieldTableSet::ensure_sms_loaded(const std::string &filename,
+                                            const std::string &preferred_dir) {
+  const std::string fname = filename.empty() ? "input/nandal_2026_sms_yields.h5" : filename;
+  if (sms_loaded_ && sms_loaded_filename_ == fname) {
+    return SUCCESS;
+  }
+  if (sms_loaded_) {
+    for (int m = 0; m < 3; ++m) {
+      sms_[m].clear();
+    }
+    sms_loaded_ = false;
+    sms_loaded_filename_.clear();
+  }
+  int root_ok = 1;
+  std::string err_msg;
+
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    const std::string path = ResolveIndividualStarTablePath(fname, preferred_dir);
+    const hid_t fid = H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    if (fid < 0) {
+      root_ok = 0;
+      err_msg = "Failed to open SMS yield HDF5 table " + path;
+    } else {
+      const char *kGroups[3] = {"SMS_10pct", "SMS_50pct", "SMS_COcore"};
+      for (int m = 0; m < 3 && root_ok != 0; ++m) {
+        if (!LoadGroupOnRoot(fid, kGroups[m], /*optional_group=*/false, sms_[m], err_msg)) {
+          root_ok = 0;
+        }
+      }
+      H5Fclose(fid);
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(&root_ok, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (root_ok != 0) {
+      for (int m = 0; m < 3; ++m) {
+        BroadcastYieldGrid(sms_[m]);
+      }
+    } else {
+      int err_len = (MyProcessorNumber == ROOT_PROCESSOR) ? static_cast<int>(err_msg.size()) : 0;
+      MPI_Bcast(&err_len, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+      if (err_len > 0) {
+        if (MyProcessorNumber != ROOT_PROCESSOR) {
+          err_msg.assign(static_cast<std::size_t>(err_len), '\0');
+        }
+        MPI_Bcast(err_msg.data(), err_len, MPI_CHAR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+      }
+    }
+  }
+#endif
+
+  if (root_ok == 0) {
+    ENZO_VFAIL("StellarYieldTableSet::ensure_sms_loaded failed: {}\n", err_msg.c_str());
+  }
+  sms_loaded_ = true;
+  sms_loaded_filename_ = fname;
+  return SUCCESS;
+}
+
+// Evaluates Nandal et al. (2025b) SMS yield [Msun] for the requested mass-loss mode and
+// atomic_number (< 0 total ejecta, 0 total metals, >= 1 element Z). Read-only and thread-safe
+// on host after ensure_sms_loaded().
+double StellarYieldTableSet::interpolate_sms_yield_msun(SmsMassLossMode mode, double mass_msun,
+                                                        double metallicity,
+                                                        int atomic_number) const {
+  if (!sms_loaded_) {
+    ENZO_FAIL(
+        "StellarYieldTableSet::interpolate_sms_yield_msun called before ensure_sms_loaded().\n");
+  }
+  const int idx = static_cast<int>(mode);
+  const YieldGrid2D &tbl = sms_[(idx >= 0 && idx < 3) ? idx : 0];
+  return tbl.interpolate(mass_msun, metallicity, atomic_number,
+                         /*allow_mass_extrapolation=*/true);
 }
 
 }  // namespace enzo::star

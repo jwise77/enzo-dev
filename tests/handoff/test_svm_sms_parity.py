@@ -176,5 +176,56 @@ class TestSvmParity(unittest.TestCase):
                         self.assertLess(float(np.max(np.abs(got_prob - enzo_prob))), 1.0e-12)
 
 
+class TestSmsYieldParity(unittest.TestCase):
+    """Part B (Phase 1.4): Cross-code Nandal+ (2025b) SMS CNO yield & remnant parity."""
+
+    def test_sms_cno_yield_parity_all_modes(self):
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        bundle = os.path.join(repo_root, "input", "nandal_2026_sms_yields.h5")
+        if not os.path.isfile(bundle):
+            self.skipTest(f"Missing SMS yield bundle: {bundle}")
+
+        enzo_bin = os.environ.get("ENZO_SMS_TEST_BIN")
+        pasta_bin = os.environ.get("PASTA_SMS_TEST_BIN")
+        pasta_cwd = os.environ.get("PASTA_SMS_WORKDIR", repo_root)
+        groups = ["SMS_10pct", "SMS_50pct", "SMS_COcore"]
+        masses = np.array([3000.0, 7000.0], dtype=np.float64)
+
+        with h5py.File(bundle, "r") as h5f, tempfile.TemporaryDirectory(prefix="sms_par_") as tmp:
+            for mode, grp_name in enumerate(groups):
+                g = h5f[grp_name]
+                m_grid = np.asarray(g["M"][...], dtype=np.float64)
+                y_grid = np.asarray(g["yields"][:, 0, :], dtype=np.float64)
+                # atomic_numbers = [-1, 0, 1, 2, 6, 7, 8, 10, 11, 12]
+                ref = np.column_stack([
+                    masses,
+                    np.interp(masses, m_grid, y_grid[:, 0]),  # Mej
+                    np.interp(masses, m_grid, y_grid[:, 1]),  # Metal_Mtot
+                    np.interp(masses, m_grid, y_grid[:, 4]),  # C
+                    np.interp(masses, m_grid, y_grid[:, 5]),  # N
+                    np.interp(masses, m_grid, y_grid[:, 6]),  # O
+                    masses - np.interp(masses, m_grid, y_grid[:, 0]),  # M_rem
+                ])
+                enzo_vals = None
+                for label, binary, cwd in [
+                    ("enzo", enzo_bin, repo_root),
+                    ("pasta", pasta_bin, pasta_cwd),
+                ]:
+                    if not binary or not os.path.isfile(binary):
+                        continue
+                    out_path = os.path.join(tmp, f"{label}_m{mode}.txt")
+                    subprocess.run([binary, "--eval-sms", str(mode), out_path], check=True, cwd=cwd)
+                    got = np.loadtxt(out_path, dtype=np.float64)
+                    rel = np.max(np.abs(got - ref) / np.maximum(np.abs(ref), 1.0))
+                    self.assertLess(float(rel), 1.0e-10, f"{label}/{grp_name}: rel={rel:.3e}")
+                    if label == "enzo":
+                        enzo_vals = got
+                    elif label == "pasta" and enzo_vals is not None:
+                        cross = float(
+                            np.max(np.abs(got - enzo_vals) / np.maximum(np.abs(enzo_vals), 1.0))
+                        )
+                        self.assertLess(cross, 1.0e-10, f"cross/{grp_name}: rel={cross:.3e}")
+
+
 if __name__ == "__main__":
     unittest.main()

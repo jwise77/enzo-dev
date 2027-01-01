@@ -69,6 +69,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
     ParticleClass = 0;
     NotEjectedMass = 0;
     MassToBeEjected = 0;
+    SMSEjectedMass = 0;
     eta_disk = 1 - sqrt(1 - 2.0 / (3.0 * R_ISCO(SmartStarSpin)));
     mass_in_accretion_sphere = 0;
     epsilon_deltat = 1.0;
@@ -100,6 +101,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
     AccretionRate = part->AccretionRate;
     NotEjectedMass = part->NotEjectedMass;
     MassToBeEjected = part->MassToBeEjected;
+    SMSEjectedMass = part->SMSEjectedMass;
     eta_disk = 1 - sqrt(1 - 2.0 / (3.0 * R_ISCO(SmartStarSpin)));
     epsilon_deltat = part->epsilon_deltat;
     beta_jet = part->beta_jet;
@@ -188,6 +190,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
 
   static int FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
   Real NotEjectedMass, eta_disk, mass_in_accretion_sphere, MassToBeEjected;
+  Real SMSEjectedMass;
   Real beta_jet, epsilon_deltat;
   Real Accreted_angmom[MAX_DIMENSION];
   Real InfluenceRadius;

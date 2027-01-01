@@ -90,6 +90,14 @@ add_test(
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 
+add_executable(test_sms_yield_tables unit/test_sms_yield_tables.C)
+target_link_libraries(test_sms_yield_tables PRIVATE enzo_lib)
+add_test(
+    NAME test_sms_yield_tables
+    COMMAND test_sms_yield_tables
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if (Python3_Interpreter_FOUND)
     execute_process(
@@ -114,7 +122,7 @@ if (Python3_Interpreter_FOUND)
                     "${CMAKE_SOURCE_DIR}/tests/handoff/test_svm_sms_parity.py"
         )
         set_tests_properties(test_handoff_svm_parity PROPERTIES
-            ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>"
+            ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>;ENZO_SMS_TEST_BIN=$<TARGET_FILE:test_sms_yield_tables>"
         )
     endif()
 endif()
@@ -150,6 +158,16 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     )
     set_tests_properties(test_dcbh_svm_classifier_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_sms_yield_tables_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_sms_yield_tables>
+                ${MPIEXEC_POSTFLAGS}
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
+    set_tests_properties(test_sms_yield_tables_mpi2 PROPERTIES
         ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
     )
     add_test(

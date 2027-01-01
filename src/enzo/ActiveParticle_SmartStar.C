@@ -11,6 +11,7 @@
 #include <cstring>
 #include "phys_constants.h"
 #include "ActiveParticle.h"
+#include "EnzoChemicalRegistry.h"
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
 #include "EnzoSubgridKernels.h"
@@ -19,6 +20,9 @@
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankActiveParticleTable.h"
 #include "star/DcbhSvmClassifier.h"
+#include "star/IndividualStarFeedback.h"
+#include "star/IndividualStarParams.h"
+#include "star/StellarYieldTables.h"
 #ifdef USE_GRACKLE
 #include "GrackleSupport.h"
 #endif
@@ -102,6 +106,7 @@ int ActiveParticleType_SmartStar::InitializeParticleType() {
   ah.push_back(new VectorHandler<ap, Real, &ap::AccretionRateTime>("AccretionRateTime", 0));
   ah.push_back(new Handler<ap, int, &ap::TimeIndex>("TimeIndex"));
   ah.push_back(new Handler<ap, Real, &ap::oldmass>("oldmass"));
+  ah.push_back(new Handler<ap, Real, &ap::SMSEjectedMass>("SMSEjectedMass"));
 
   if (PopIIIInitialMassFunction)
     SmartStarPopIII_IMFInitialize();
@@ -115,6 +120,12 @@ int ActiveParticleType_SmartStar::InitializeParticleType() {
     }
     enzo::star::DcbhSvmModelSet::instance().ensure_loaded(SmartStarSVMModelFile,
                                                           SmartStarSVMSubset);
+  }
+  if (SmartStarSMSWindFeedback > 0) {
+    if (SmartStarSMSYieldsFilename == nullptr || SmartStarSMSYieldsFilename[0] == '\0') {
+      ENZO_FAIL("SmartStarSMSWindFeedback > 0 requires non-empty SmartStarSMSYieldsFilename.");
+    }
+    enzo::star::StellarYieldTableSet::instance().ensure_sms_loaded(SmartStarSMSYieldsFilename);
   }
 
   if (debug) {
@@ -668,6 +679,7 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         np->RadiationLifetime = 2e7 * yr_s / data.TimeUnits;
         np->StellarAge = 0.0;
         np->NotEjectedMass = 0.0;
+        np->SMSEjectedMass = 0.0;
         np->Mass = 0.0;
         np->oldmass = 0.0;
       }  // i
@@ -1720,6 +1732,9 @@ FLOAT ActiveParticleType_SmartStar::ComputeFeedbackRadius(FLOAT Time, FLOAT dx, 
       (Age < ProtostellarLifetime * yr_s / TimeUnits)) {
     return radius;
   }
+  if (ParticleClass == SMS && SmartStarSMSWindFeedback > 0) {
+    return enzo::max(radius, FLOAT(3.5) * dx);
+  }
   if (ParticleClass == POPIII && Age > RadiationLifetime && Age * TimeUnits / Myr_s > 1e-3) {
     return enzo::max(static_cast<FLOAT>(PopIIISupernovaRadius * pc_cm / LengthUnits),
                      FLOAT(3.5) * dx);
@@ -1788,6 +1803,13 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
   auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
   ap_table.sync_from_hierarchy(LevelArray);
   const auto &local_ss = ap_table.entries(SmartStarID);
+
+  const bool sms_winds_enabled = (SmartStarSMSWindFeedback > 0);
+  const std::vector<field_type> yield_channel_fields =
+      sms_winds_enabled ? enzo::star::BuildIndividualStarYieldChannels()
+                        : std::vector<field_type>{};
+  std::vector<double> local_proxy_yields;
+  bool aabb_built_all_levels = false;
 
   std::vector<enzo::particles::SphereSourceProxyPOD> fb_sources;
   std::vector<enzo::particles::ActiveParticleRemovalAction> removals;
@@ -1868,6 +1890,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       src.mode = static_cast<std::int32_t>(mode);
       src.min_level = ThisLevel;
       src.max_level = ThisLevel;
+      src.yield_offset = -1;
       fb_sources.push_back(src);
     };
 
@@ -1905,9 +1928,145 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       continue;
     }
 
-    /* 2. SMS direct collapse to DCBH at end of life */
+    /* 2. SMS CNO wind/envelope feedback (Nandal et al. 2025b) and collapse to DCBH */
     if (SS->ParticleClass == SMS) {
-      if (Age > SS->RadiationLifetime && Age * TimeUnits / Myr_s > 1e-3) {
+      const bool at_collapse = (Age > SS->RadiationLifetime && Age * TimeUnits / Myr_s > 1e-3);
+      if (sms_winds_enabled) {
+        const auto &yields = enzo::star::StellarYieldTableSet::instance();
+        if (!yields.sms_loaded()) {
+          return FAIL;
+        }
+        const double cur_mass_msun = std::max(0.0, SS->Mass * MassConversion / SolarMass);
+        const double already_ej_msun =
+            std::max(0.0, static_cast<double>(SS->SMSEjectedMass) * MassConversion / SolarMass);
+        const double m_tot_msun = cur_mass_msun + already_ej_msun;
+        const double age_end = static_cast<double>(Age + dt);
+        const double tau_sms = SS->RadiationLifetime;
+        double f_cum = 0.0;
+        if (SmartStarSMSWindFeedback == 2) {
+          f_cum = at_collapse ? 1.0 : 0.0;
+        } else if (at_collapse) {
+          f_cum = 1.0;
+        } else if (tau_sms > 0.0 && age_end > 0.75 * tau_sms) {
+          f_cum = std::clamp((age_end - 0.75 * tau_sms) / (0.25 * tau_sms), 0.0, 1.0);
+        }
+
+        if (f_cum > 0.0 && m_tot_msun > 0.0 && cur_mass_msun > 0.0) {
+          const auto smode = static_cast<enzo::star::SmsMassLossMode>(SmartStarSMSMassLossMode);
+          const double z_star = std::max(0.0, static_cast<double>(SS->Metallicity));
+          const bool is_pop3 = (z_star < static_cast<double>(PopIIIMetalCriticalFraction));
+          const double y_mej =
+              std::max(0.0, yields.interpolate_sms_yield_msun(smode, m_tot_msun, z_star, -1));
+          // Retain >= 1e-6 Msun so the collapsed DCBH stays above the 1e-10 deletion floor.
+          const double max_drain_msun = std::max(0.0, cur_mass_msun - 1.0e-6);
+          const double dm_ej_msun =
+              std::clamp(f_cum * y_mej - already_ej_msun, 0.0, max_drain_msun);
+          if (dm_ej_msun > 0.0 && y_mej > 0.0) {
+            const double frac_step = dm_ej_msun / y_mej;
+            const double dm_metal_msun =
+                std::min(dm_ej_msun, frac_step * std::max(0.0, yields.interpolate_sms_yield_msun(
+                                                                   smode, m_tot_msun, z_star, 0)));
+            double dm_h_msun = frac_step * std::max(0.0, yields.interpolate_sms_yield_msun(
+                                                             smode, m_tot_msun, z_star, 1));
+            double dm_he_msun = frac_step * std::max(0.0, yields.interpolate_sms_yield_msun(
+                                                              smode, m_tot_msun, z_star, 2));
+            const double target_prim_msun = std::max(0.0, dm_ej_msun - dm_metal_msun);
+            const double raw_prim_msun = dm_h_msun + dm_he_msun;
+            if (raw_prim_msun > 0.0) {
+              const double prim_scale = target_prim_msun / raw_prim_msun;
+              dm_h_msun *= prim_scale;
+              dm_he_msun *= prim_scale;
+            } else {
+              const double fh =
+                  std::clamp(static_cast<double>(CoolData.HydrogenFractionByMass), 0.0, 1.0);
+              dm_h_msun = fh * target_prim_msun;
+              dm_he_msun = (1.0 - fh) * target_prim_msun;
+            }
+
+            const double msun_to_code_mass = (MassUnits > 0.0) ? (SolarMass / MassUnits) : 0.0;
+            const double energy_units_erg =
+                MassUnits * static_cast<double>(VelocityUnits) * static_cast<double>(VelocityUnits);
+            const double erg_to_code_energy =
+                (energy_units_erg > 0.0) ? (1.0 / energy_units_erg) : 0.0;
+            const double v_wind_cms =
+                std::max(0.0, static_cast<double>(SmartStarSMSWindVelocityKmS)) * km_cm;
+            const double e_wind_code =
+                0.5 * (dm_ej_msun * SolarMass) * v_wind_cms * v_wind_cms * erg_to_code_energy;
+
+            if (!aabb_built_all_levels) {
+              enzo::particles::HierarchyAABBIndex::instance().ensure_built(
+                  LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+              aabb_built_all_levels = true;
+            }
+            enzo::particles::SphereSourceProxyPOD prx{};
+            for (int d = 0; d < 3; ++d) {
+              prx.pos[d] = pos[d];
+              prx.vel[d] = vel[d];
+            }
+            prx.ejecta_density = dm_ej_msun * msun_to_code_mass;
+            prx.ejecta_metal_density = dm_metal_msun * msun_to_code_mass;
+            prx.ejecta_h_mass = dm_h_msun * msun_to_code_mass;
+            prx.ejecta_he_mass = dm_he_msun * msun_to_code_mass;
+            prx.radius =
+                static_cast<Real>(SS->ComputeFeedbackRadius(Time, dx, LengthUnits, TimeUnits));
+            prx.source_id = SS->ReturnID();
+            prx.star_type = is_pop3 ? PopIII : NormalStar;
+            prx.mode = static_cast<std::int32_t>(
+                enzo::particles::DistributedSourceMode::kIndividualStarFeedback);
+            prx.min_level = 0;
+            prx.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
+            prx.overlap_nsample = enzo::star::GlobalIndividualStarParams().feedback_overlap_sample;
+
+            const std::size_t prev_sz = local_proxy_yields.size();
+            if (!yield_channel_fields.empty()) {
+              prx.yield_offset = static_cast<std::int32_t>(prev_sz);
+              for (field_type ft : yield_channel_fields) {
+                double ym = 0.0;
+                if (ft == ::Metallicity ||
+                    (ft == SNColour && is_pop3 && PopIIISupernovaUseColour != 0) ||
+                    (ft == MetalPopIIIDensity && is_pop3) || ft == MetalWindMassiveDensity) {
+                  ym = dm_metal_msun;
+                } else if (enzo::chem::is_primary_element_density(ft) ||
+                           (is_pop3 && enzo::chem::is_pop3_element_density(ft))) {
+                  const int anum = enzo::chem::element_atomic_number(ft);
+                  if (anum >= 3 && anum <= enzo::chem::kMaxAtomicNumber) {
+                    ym = frac_step * std::max(0.0, yields.interpolate_sms_yield_msun(
+                                                       smode, m_tot_msun, z_star, anum));
+                  }
+                }
+                local_proxy_yields.push_back(ym * msun_to_code_mass);
+              }
+            } else {
+              prx.yield_offset = -1;
+            }
+
+            const double kin_frac = (e_wind_code > 0.0) ? 1.0 : 0.0;
+            bool norm_ok = enzo::particles::NormalizeIndividualStarSourceProxy(
+                LevelArray, prx, e_wind_code, kin_frac);
+            if (!norm_ok) {
+              const Real coarse_fallback_r =
+                  std::max(prx.radius,
+                           static_cast<Real>(0.75 * static_cast<double>(dx) *
+                                             std::pow(static_cast<double>(RefineBy), ThisLevel)));
+              prx.radius = coarse_fallback_r;
+              norm_ok = enzo::particles::NormalizeIndividualStarSourceProxy(LevelArray, prx,
+                                                                            e_wind_code, kin_frac);
+            }
+            if (norm_ok) {
+              fb_sources.push_back(prx);
+              const double dm_part = dm_ej_msun * SolarMass / MassConversion;
+              SS->Mass = std::max(0.0, SS->Mass - dm_part);
+              if (SS->oldmass >= Real(0.0)) {
+                SS->oldmass = std::max(Real(0.0), SS->oldmass - static_cast<Real>(dm_part));
+              }
+              SS->SMSEjectedMass += static_cast<Real>(dm_part);
+            } else {
+              local_proxy_yields.resize(prev_sz);
+            }
+          }
+        }
+      }
+      if (at_collapse) {
         SS->ParticleClass = BH;
         SS->StellarAge = SS->RadiationLifetime;
         SS->RadiationLifetime = 1e20;
@@ -2191,7 +2350,13 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
   }
 
   // Step 6: Execute distributed sources and collectively delete expired/PISN particles.
-  if (enzo::particles::ExecuteMultiGridSources(LevelArray, ThisLevel, fb_sources) == FAIL) {
+  const int exec_call_level = sms_winds_enabled ? 0 : ThisLevel;
+  const std::vector<field_type> *ych_ptr =
+      (sms_winds_enabled && !yield_channel_fields.empty()) ? &yield_channel_fields : nullptr;
+  const std::vector<double> *yval_ptr =
+      (sms_winds_enabled && !yield_channel_fields.empty()) ? &local_proxy_yields : nullptr;
+  if (enzo::particles::ExecuteMultiGridSources(LevelArray, exec_call_level, fb_sources, -1, ych_ptr,
+                                               yval_ptr) == FAIL) {
     return FAIL;
   }
   return ap_table.apply_removals_collective(removals, LevelArray, ThisLevel);
@@ -2281,7 +2446,8 @@ int ActiveParticleType_SmartStar::UpdateAccretionRateStats(FLOAT dx,
             SS->ParticleClass = SMS;
           } else {
             Real Age = Time - SS->BirthTime;
-            if (Age * TimeUnits / yr_s > 1e4 && SS->ParticleClass == SMS) {
+            if (Age * TimeUnits / yr_s > 1e4 && SS->ParticleClass == SMS &&
+                SS->SMSEjectedMass <= Real(0.0)) {
               if (debug) {
                 enzo::print(
                     "{}: WARNING: ParticleClass switching from SMS to POPIII (deltatime = {:f} "
