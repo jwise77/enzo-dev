@@ -3541,15 +3541,27 @@ bool get_cached_pdf_levels(int level, int num_grids, const grid *first_grid, Pdf
     return nullptr;
   };
   const Pgm2aLevelCache *c2a = find_c2a();
-  if (c2a == nullptr && NumberOfProcessors <= 1 && Grids != nullptr && SiblingList != nullptr &&
-      MetaData != nullptr) {
-    // When a finer-level RebuildHierarchy invalidated only Pgm2a (descendant baryon
-    // deposit descriptors) while Pgm1/Pgm2b/COMF remain valid, rebuild Pgm2a's cached
-    // descriptor pack asynchronously on demand so host-free execution stays active.
-    if (enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(Grids, 0, num_grids, SiblingList,
-                                                            MetaData, level, FLOAT(0.5),
-                                                            /*build_cache_only=*/true)) {
-      c2a = find_c2a();
+  if (c2a == nullptr && Grids != nullptr && SiblingList != nullptr && MetaData != nullptr) {
+    bool local_single_owner = (NumberOfProcessors <= 1);
+    if (!local_single_owner) {
+      local_single_owner = true;
+      for (int gi = 0; gi < num_grids; ++gi) {
+        if (Grids[gi] == nullptr || Grids[gi]->GridData == nullptr ||
+            Grids[gi]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+          local_single_owner = false;
+          break;
+        }
+      }
+    }
+    if (local_single_owner) {
+      // When a finer-level RebuildHierarchy invalidated only Pgm2a (descendant baryon
+      // deposit descriptors) while Pgm1/Pgm2b/COMF remain valid, rebuild Pgm2a's cached
+      // descriptor pack asynchronously on demand so host-free execution stays active.
+      if (enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(Grids, 0, num_grids, SiblingList,
+                                                              MetaData, level, FLOAT(0.5),
+                                                              /*build_cache_only=*/true)) {
+        c2a = find_c2a();
+      }
     }
   }
   if (c2a == nullptr) {

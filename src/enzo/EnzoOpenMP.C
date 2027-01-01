@@ -50,12 +50,31 @@ static std::vector<void (*)() noexcept> &profile_reporters() noexcept {
   return vec;
 }
 
+static std::vector<void (*)() noexcept> &collective_profile_reporters() noexcept {
+  static std::vector<void (*)() noexcept> vec;
+  return vec;
+}
+
 void register_profile_reporter(void (*fn)() noexcept) {
   if (fn == nullptr) {
     return;
   }
   std::lock_guard<std::mutex> lock(profile_reporter_mutex());
   auto &vec = profile_reporters();
+  for (auto existing : vec) {
+    if (existing == fn) {
+      return;
+    }
+  }
+  vec.push_back(fn);
+}
+
+void register_collective_profile_reporter(void (*fn)() noexcept) {
+  if (fn == nullptr) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(profile_reporter_mutex());
+  auto &vec = collective_profile_reporters();
   for (auto existing : vec) {
     if (existing == fn) {
       return;
@@ -216,6 +235,19 @@ void profile_report() {
     MPI_Reduce(loc_calls, max_calls, PROF_COUNT, MPI_LONG_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
   }
 #endif
+
+  {
+    std::vector<void (*)() noexcept> creps;
+    {
+      std::lock_guard<std::mutex> lock(profile_reporter_mutex());
+      creps = collective_profile_reporters();
+    }
+    for (auto fn : creps) {
+      if (fn != nullptr) {
+        fn();
+      }
+    }
+  }
 
   if (my_rank != 0) {
     return;

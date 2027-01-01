@@ -1319,8 +1319,8 @@ class RankParticleRebinAccess {
       const int num_base_grids = static_cast<int>(state.grids.size());
       const bool do_async_fuse_hist =
           (state.async_fuse_hist && keep_all_on_device && !do_inplace_collapse &&
-           NumberOfProcessors == 1 && !enzo::target::unified_memory_compiled() &&
-           num_base_grids > 0
+           (NumberOfProcessors == 1 || state.single_owner_proc >= 0) &&
+           !enzo::target::unified_memory_compiled() && num_base_grids > 0
 #if defined(ENZO_GPU_GRAPHS)
            && enzo::graph::graphs_enabled() && enzo::graph::async_pipeline_enabled()
 #else
@@ -1915,25 +1915,29 @@ class RankParticleRebinAccess {
       }
       // Consume async-fused classify -> histogram -> pinned D2H(gcnts) queued during
       // ClassifySubgridParticles with a single stream sync (already overlapped with host RH work).
-      if (state.async_hist != nullptr && state.async_hist->active && state.async_hist->G == G) {
+      if (state.async_hist != nullptr && state.async_hist->active) {
 #if defined(ENZO_GPU_GRAPHS)
         enzo::graph::sync_active_backend_if_dirty();
 #endif
         auto &ah = *state.async_hist;
         ah.active = false;
         ah.cls_stage.reset();
-        ctx.gpu_chunk_len = ah.chunk_len;
-        ctx.gpu_b_eff = ah.b_eff;
-        if (G == 1) {
-          ctx.loc_grid_counts[0] = n_old;
-        } else if (ah.hpack.has_value()) {
-          std::memcpy(ctx.loc_grid_counts.data(), ah.hpack->host_ptr(ah.s_gcnts),
-                      static_cast<std::size_t>(G) * sizeof(int));
-          ctx.d_saved_gprocs = ah.d_saved_gprocs;
-          ctx.gpu_bhist_slab = std::move(ah.bhist_slab);
-          ah.bhist_slab.reset();
+        if (ah.G == G && (NumberOfProcessors == 1 || ctx.single_owner_commit)) {
+          ctx.gpu_chunk_len = ah.chunk_len;
+          ctx.gpu_b_eff = ah.b_eff;
+          if (G == 1) {
+            ctx.loc_grid_counts[0] = n_old;
+          } else if (ah.hpack.has_value()) {
+            std::memcpy(ctx.loc_grid_counts.data(), ah.hpack->host_ptr(ah.s_gcnts),
+                        static_cast<std::size_t>(G) * sizeof(int));
+            ctx.d_saved_gprocs = ah.d_saved_gprocs;
+            ctx.gpu_bhist_slab = std::move(ah.bhist_slab);
+            ah.bhist_slab.reset();
+          }
+          return;
         }
-        return;
+        ah.bhist_slab.reset();
+        ah.hpack.reset();
       }
       if (n_old <= 0 || G <= 0) {
         return;

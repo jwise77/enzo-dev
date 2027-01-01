@@ -717,12 +717,16 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     bool flushed_static_proxies = (level > MaximumStaticSubgridLevel);
     int deepest_built_level = level;
-    // On single-rank non-LB5 runs without method-8 individual-star must-refine flagging,
-    // defer RankStarTable / RankStarChemicalTable migration until after the level loop so
-    // intermediate level commits do not repeatedly scan/re-sort star tables.
+    // On single-rank or single-owner GPU-consolidated deep subtrees without method-8
+    // individual-star must-refine flagging, defer RankStarTable / RankStarChemicalTable
+    // migration until after the level loop so intermediate level commits do not repeatedly
+    // scan/re-sort star tables.
+    const bool single_owner_consolidated_rh =
+        (single_owner_rh_subtree && !use_lb5_transit_hold && gpu_discrete_rh && level >= 2 &&
+         enzo::lb::GpuConsolidateCellThreshold() > 0);
     const bool can_defer_star_table_migrate =
-        (NumberOfProcessors == 1 && LoadBalancing != 5 && !use_lb5_transit_hold &&
-         !has_method8_flagging && EnabledActiveParticlesCount == 0);
+        (((NumberOfProcessors == 1 && LoadBalancing != 5) || single_owner_consolidated_rh) &&
+         !use_lb5_transit_hold && !has_method8_flagging && EnabledActiveParticlesCount == 0);
     bool deferred_star_table_dirty = false;
     bool deferred_star_kin_synced = true;
     // Reuse SubgridClassifyState across levels so host vector capacities stay warm.
@@ -867,12 +871,25 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
       const bool lb5_active = (LoadBalancing == 5 && LevelArray[i + 1] != NULL &&
                                i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
-      // On single-rank non-LB5 discrete GPU runs, chain classify + histogram + async D2H(gcnts)
-      // with zero host sync so it overlaps with FastSiblingLocator, IFV prolongation, and CopyZones.
+      // On single-rank non-LB5 runs or single-owner consolidated deep GPU levels (where LB=5
+      // Bisect/Solve skip classify_state and move 0 grids), chain classify + histogram + async
+      // D2H(gcnts) with zero host sync so it overlaps with FastSiblingLocator, IFV, and CopyZones.
+      bool lb5_child_consolidated = false;
+      if (lb5_active && single_owner_consolidated_rh && LevelArray[i + 1] != NULL) {
+        const std::int64_t cons_thresh = enzo::lb::GpuConsolidateCellThreshold();
+        std::int64_t child_act = 0;
+        for (LevelHierarchyEntry *t = LevelArray[i + 1]; t != NULL; t = t->NextGridThisLevel) {
+          if (t->GridData != NULL) {
+            child_act += static_cast<std::int64_t>(t->GridData->GetActiveSize());
+          }
+        }
+        lb5_child_consolidated = (child_act > 0 && child_act < cons_thresh);
+      }
       const bool async_fuse_hist =
-          (NumberOfProcessors == 1 && !lb5_active && enzo::target::gpu_active() &&
-           !enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled() &&
-           enzo::graph::async_pipeline_enabled());
+          (((NumberOfProcessors == 1 && !lb5_active) ||
+            (single_owner_rh_subtree && (!lb5_active || lb5_child_consolidated))) &&
+           enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+           enzo::graph::graphs_enabled() && enzo::graph::async_pipeline_enabled());
       if (need_subgrid_rebin) {
         tt0 = ReturnWallTime();
         {
@@ -1309,18 +1326,21 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           enzo_omp::ScopedProfile prof_rh_commit(enzo_omp::PROF_RH_COLLECT, i + 1);
           const bool keep_static_local = (i < MaximumStaticSubgridLevel);
           bool commit_kin_synced = false;
+          const bool defer_star_now = (can_defer_star_table_migrate && !lb5_any_moved);
           if (enzo::particles::CommitClassifiedParticles(
                   LevelArray, MetaData, i, subgrid_classify_state, keep_static_local, nullptr,
                   /*sync_remote_counts=*/false,
                   /*hold_deep_transit=*/use_lb5_transit_hold,
-                  /*defer_star_migrate=*/can_defer_star_table_migrate,
+                  /*defer_star_migrate=*/defer_star_now,
                   &commit_kin_synced) == FAIL) {
             clear_lb5_pre_rebuild();
             ENZO_FAIL("Error in CommitClassifiedParticles.\n");
           }
-          if (can_defer_star_table_migrate) {
+          if (defer_star_now) {
             deferred_star_table_dirty = true;
             deferred_star_kin_synced = deferred_star_kin_synced && commit_kin_synced;
+          } else if (deferred_star_table_dirty) {
+            deferred_star_table_dirty = false;
           }
           if (i == MaximumStaticSubgridLevel) {
             flushed_static_proxies = true;
