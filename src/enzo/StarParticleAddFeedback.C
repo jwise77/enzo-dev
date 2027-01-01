@@ -206,6 +206,15 @@ void StarParticleCheckLocalFeedbackOnLevel(TopGridData *MetaData, LevelHierarchy
 
 int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                             std::vector<std::uint8_t> &local_added_feedback_out,
+                            const int *prefused_fb_flags);
+
+int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                            std::vector<std::uint8_t> &local_added_feedback_out) {
+  return StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback_out, nullptr);
+}
+
+int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                            std::vector<std::uint8_t> &local_added_feedback_out,
                             const int *prefused_fb_flags) {
   auto &table = enzo::particles::RankStarTable::instance();
   const int nloc = table.num_local_stars();
