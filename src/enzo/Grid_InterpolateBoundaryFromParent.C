@@ -1609,6 +1609,7 @@ struct SbcParentLevelCache {
 static SbcParentLevelCache g_sbc_parent_cache[kSbcParentCacheSlots];
 static std::uint64_t g_sbc_parent_lru_clock = 0;
 static enzo::device_pool::MappedDeviceErrorFlag g_sbc_err_flag;
+static bool g_sbc_uncached_err_pending = false;
 static bool g_sbc_cache_hooks_registered = false;
 
 inline void destroy_sbc_slot_graphs(SbcParentLevelCache &c) noexcept {
@@ -1702,6 +1703,16 @@ void flush_sbc_parent_deferred_error_slot(SbcParentLevelCache &c) {
 void flush_all_sbc_parent_deferred_errors() {
   for (int k = 0; k < kSbcParentCacheSlots; ++k) {
     flush_sbc_parent_deferred_error_slot(g_sbc_parent_cache[k]);
+  }
+  if (g_sbc_uncached_err_pending) {
+    g_sbc_uncached_err_pending = false;
+    if (g_sbc_err_flag.device_ptr() != nullptr) {
+      const std::int32_t h_err = g_sbc_err_flag.read_and_clear();
+      if (h_err != 0) {
+        ENZO_VFAIL("P{}: Device error ({}) interpolating remote/uncached parent boundary.\n",
+                   MyProcessorNumber, h_err);
+      }
+    }
   }
 }
 
@@ -1989,7 +2000,12 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
 
     pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-    auto *d_err = pack.device_ptr(s_err);
+    ensure_sbc_parent_cache_hooks_registered();
+    g_sbc_err_flag.ensure(enzo::target::target_device());
+    const bool use_zc_err =
+        (g_sbc_err_flag.is_zero_copy() && g_sbc_err_flag.device_ptr() != nullptr &&
+         enzo::device_pool::in_deferred_gpu_error_window());
+    auto *d_err = use_zc_err ? g_sbc_err_flag.device_ptr() : pack.device_ptr(s_err);
     const auto *d_subs = pack.device_ptr(s_subs);
     const auto *d_metas = pack.device_ptr(s_metas);
     const auto *d_toffs = pack.device_ptr(s_toffs);
@@ -2255,7 +2271,12 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
           });
     }
 
-    h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
+    if (use_zc_err) {
+      g_sbc_uncached_err_pending = true;
+      h_err = g_sbc_err_flag.read_and_clear();
+    } else {
+      h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
+    }
   }
   return h_err;
 }

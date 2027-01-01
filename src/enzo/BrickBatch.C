@@ -1344,48 +1344,81 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
         }
       }
 
-      // Allocate device/host super-buffers, pre-post P2P receives for <= 4 ranks, pack on
-      // GPU + D2H sync, then post P2P sends or cached non-blocking neighborhood collective.
-      st->send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems, true);
-      st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, true);
-
-      const bool use_direct_p2p = (nranks <= 4);
-      if (use_direct_p2p) {
-        st->requests.reserve(send_spans.size() + recv_spans.size());
-        for (const PeerSpan &rs : recv_spans) {
-          enzo::mpi::irecv_large(st->recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
-                                 kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
-        }
-      }
-
-      if (!send_blocks.empty()) {
-        PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
-                       st->send_slab.device_ptr(), true);
-        st->send_slab.sync_d2h(level, st->xfer_grp);
-      }
-
-      if (use_direct_p2p) {
+      // Prefer direct NVLink GPU IPC (zero D2H/H2D!) when intra-node peers are available;
+      // fall back to host-staged P2P/neighborhood MPI only for inter-node/non-IPC peers.
+      auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+      const bool ipc_ready = gipc.ensure_initialized();
+      bool all_ipc_send = ipc_ready;
+      bool all_ipc_recv = ipc_ready;
+      if (ipc_ready) {
         for (const PeerSpan &ss : send_spans) {
-          enzo::mpi::isend_large(st->send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
-                                 kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+          if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+            all_ipc_send = false;
+            break;
+          }
         }
+        for (const PeerSpan &rs : recv_spans) {
+          if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+            all_ipc_recv = false;
+            break;
+          }
+        }
+      }
+      st->send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems, true, all_ipc_send);
+      st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, true, all_ipc_recv);
+      st->use_gpu_ipc = ipc_ready;
+
+      if (st->use_gpu_ipc) {
+        st->gpu_ipc_xfer.prepare(send_spans, recv_spans, st->recv_slab, mpi_real,
+                                 kCoalescedHaloTag, MPI_COMM_WORLD);
+        if (!send_blocks.empty()) {
+          PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                         st->send_slab.device_ptr(), true);
+        }
+        bool defer_ipc_flush = false;
+#if defined(ENZO_GPU_GRAPHS)
+        defer_ipc_flush = (!st->local_blocks.empty() && enzo::graph::async_pipeline_enabled());
+#endif
+        st->gpu_ipc_xfer.send(st->send_slab, level, st->xfer_grp, defer_ipc_flush);
       } else {
-        // Key cached `MPI_Ineighbor_alltoallv` topology on slot, level, fields, ghost depth.
-        const auto slot_kind = accel_mode ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
-                                          : enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon;
-        const int key_nfields =
-            (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
-                ? Grids[StartGrid]->GridData->GetBoundaryTargetNumFields(target)
-                : 0;
-        const int key_gz =
-            (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
-                ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
-                : 0;
-        const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz,
-                                                    StartGrid};
-        enzo::mpi::exchange_peer_spans_collective_async(
-            nb_key, st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans,
-            mpi_real, kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+        const bool use_direct_p2p = (nranks <= 4);
+        if (use_direct_p2p) {
+          st->requests.reserve(send_spans.size() + recv_spans.size());
+          for (const PeerSpan &rs : recv_spans) {
+            enzo::mpi::irecv_large(st->recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real,
+                                   rs.peer, kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+          }
+        }
+
+        if (!send_blocks.empty()) {
+          PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                         st->send_slab.device_ptr(), true);
+          st->send_slab.sync_d2h(level, st->xfer_grp);
+        }
+
+        if (use_direct_p2p) {
+          for (const PeerSpan &ss : send_spans) {
+            enzo::mpi::isend_large(st->send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real,
+                                   ss.peer, kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+          }
+        } else {
+          // Key cached `MPI_Ineighbor_alltoallv` topology on slot, level, fields, ghost depth.
+          const auto slot_kind = accel_mode ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
+                                            : enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon;
+          const int key_nfields =
+              (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
+                  ? Grids[StartGrid]->GridData->GetBoundaryTargetNumFields(target)
+                  : 0;
+          const int key_gz =
+              (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
+                  ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
+                  : 0;
+          const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz,
+                                                      StartGrid};
+          enzo::mpi::exchange_peer_spans_collective_async(
+              nb_key, st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans,
+              mpi_real, kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+        }
       }
     }
 #endif
