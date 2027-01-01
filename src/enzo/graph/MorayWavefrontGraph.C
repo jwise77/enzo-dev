@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 #include "EnzoDevicePool.h"
@@ -86,6 +87,7 @@ bool MorayWavefrontGraph::init([[maybe_unused]] GpuGraphBackend *backend) {
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_compact_merged_ind_state",
                              k_compact_merged_ind_state_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_copy_slots", k_copy_slots_);
+  ok &= backend_->get_kernel(mod_moray_, "enzo_moray_emit_rays", k_emit_rays_);
   ok &= backend_->get_kernel(mod_moray_, "enzo_moray_count_remote_peers", k_count_remote_peers_);
   ok &=
       backend_->get_kernel(mod_moray_, "enzo_moray_scatter_remote_peers", k_scatter_remote_peers_);
@@ -136,6 +138,9 @@ void MorayWavefrontGraph::invalidate() noexcept {
   ipc_unpack_pack_.reset();
   ipc_peer_pack_.reset();
   ipc_peer_cap_ = 0;
+  emit_pack_.reset();
+  emit_bin_cap_ = 0;
+  emit_busy_epoch_ = 0u;
 }
 
 void MorayWavefrontGraph::shutdown() noexcept {
@@ -197,6 +202,7 @@ void MorayWavefrontGraph::shutdown() noexcept {
     dk(k_hash_accum_paused_ind_);
     dk(k_compact_merged_ind_state_);
     dk(k_copy_slots_);
+    dk(k_emit_rays_);
     dk(k_count_remote_peers_);
     dk(k_scatter_remote_peers_);
     dk(k_unpack_ipc_rays_);
@@ -1217,6 +1223,78 @@ bool MorayWavefrontGraph::try_copy_slots([[maybe_unused]] PhotonSoAView dst_v,
   if (!backend_->launch_kernel(k_copy_slots_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
     return false;
   }
+  if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
+    return false;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_emit_rays([[maybe_unused]] const MorayGpuEmitBinPOD *h_bins,
+                                        [[maybe_unused]] std::int32_t n_bins,
+                                        [[maybe_unused]] std::int32_t total_rays,
+                                        [[maybe_unused]] PhotonSoAView dst_v,
+                                        [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (total_rays <= 0 || n_bins <= 0 || h_bins == nullptr) {
+    return true;
+  }
+  if (!graphs_enabled()) {
+    return false;
+  }
+  if (!initialized_) {
+    GpuGraphBackend *be = active_backend();
+    if (be == nullptr || !init(be)) {
+      return false;
+    }
+  }
+  if (!k_emit_rays_) {
+    return false;
+  }
+  if (!emit_pack_.has_value() || emit_bin_cap_ < n_bins) {
+    if (emit_busy_epoch_ != 0u && emit_busy_epoch_ == current_sync_epoch()) {
+      sync_active_backend_if_dirty();
+    }
+    emit_pack_.reset();
+    const std::int32_t cap = std::max<std::int32_t>(n_bins + n_bins / 4 + 64, 512);
+    auto &pk = emit_pack_.emplace();
+    sl_emit_bins_ = pk.reserve<MorayGpuEmitBinPOD>(static_cast<std::size_t>(cap));
+    pk.allocate();
+    if (pk.host_ptr(sl_emit_bins_) == nullptr || pk.device_ptr(sl_emit_bins_) == nullptr) {
+      emit_pack_.reset();
+      emit_bin_cap_ = 0;
+      return false;
+    }
+    emit_bin_cap_ = cap;
+    emit_busy_epoch_ = 0u;
+  } else if (emit_busy_epoch_ != 0u && emit_busy_epoch_ == current_sync_epoch()) {
+    sync_active_backend_if_dirty();
+  }
+  const std::size_t bytes = static_cast<std::size_t>(n_bins) * sizeof(MorayGpuEmitBinPOD);
+  auto *h_dst = emit_pack_->host_ptr(sl_emit_bins_);
+  auto *d_dst = emit_pack_->device_ptr(sl_emit_bins_);
+  std::memcpy(h_dst, h_bins, bytes);
+  const bool discrete = !enzo::target::unified_memory_compiled();
+  if (discrete) {
+    if (!backend_->memcpy_h2d_async(d_dst, h_dst, bytes)) {
+      return false;
+    }
+    enzo::device_pool::record_external_h2d(bytes, enzo::target::FieldGroupIndex::kRtFields);
+  }
+  const MorayGpuEmitBinPOD *d_bins_cptr = d_dst;
+  const std::uint32_t gx = static_cast<std::uint32_t>((total_rays + 255) / 256);
+  const KernelArg args[] = {
+      KernelArg::from(d_bins_cptr),
+      KernelArg::from(n_bins),
+      KernelArg::from(total_rays),
+      KernelArg::from(dst_v),
+  };
+  if (!backend_->launch_kernel(k_emit_rays_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+    return false;
+  }
+  emit_busy_epoch_ = current_sync_epoch();
   if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
     return false;
   }

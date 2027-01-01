@@ -45,6 +45,7 @@
 
 #include "EnzoDeviceStaging.h"
 #include "EnzoTypes.h"
+#include "graph/DeviceMorayState.h"
 #include "rt/EnzoRTLoadBalance.h"
 #include "rt/SuperSourceBuilder.h"
 
@@ -191,6 +192,19 @@ class RTLoadBalanceOverlay {
   int EmitSubstepPhotons(HierarchyEntry **Grids[], const int *nGrids,
                          const std::vector<CoalescedEmitter> &local_emitters,
                          const enzo_rt::SuperSourceTable *ss_table);
+
+  // Pending GPU-direct HEALPix emission bins queued by `EmitSubstepPhotons` for consumption by
+  // `grid::EvolvePhotonsSoADDA` (avoids host SoA population, 37k-grid gather scan, and MiB H2D).
+  bool has_pending_gpu_emit() const noexcept { return pending_gpu_emit_active_; }
+  const std::vector<enzo::graph::MorayGpuEmitBinPOD> &pending_gpu_emits() const noexcept {
+    return pending_gpu_emits_;
+  }
+  std::int32_t pending_gpu_emit_rays() const noexcept { return pending_gpu_emit_rays_; }
+  void ClearPendingGpuEmits() noexcept {
+    pending_gpu_emit_active_ = false;
+    pending_gpu_emit_rays_ = 0;
+    pending_gpu_emits_.clear();
+  }
 
   // Binds CPU / GPU transport descriptors for a Tier-2 secondary replica on `MyProcessorNumber`.
   bool BindSecondaryReplicaCPU(int flat_id, Tier2HostReplicaView &out_view);
@@ -428,6 +442,9 @@ class RTLoadBalanceOverlay {
   int gated_off_backoff_ = 16;
   int gated_off_total_grids_ = -1;
   int gated_off_expected_substeps_ = -1;
+  bool pending_gpu_emit_active_ = false;
+  std::int32_t pending_gpu_emit_rays_ = 0;
+  std::vector<enzo::graph::MorayGpuEmitBinPOD> pending_gpu_emits_;
 };
 
 }  // namespace enzo::rt

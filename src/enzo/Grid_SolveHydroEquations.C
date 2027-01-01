@@ -482,8 +482,18 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
 
   if (ComovingCoordinates) {
     const FLOAT t_half = Time + 0.5 * dtFixed;
-    if (CosmologyComputeExpansionFactor(t_half, &a, &dadt) == FAIL)
-      return FAIL;
+    thread_local bool s_have_a = false;
+    thread_local FLOAT s_last_t_half = FLOAT(0.0);
+    thread_local FLOAT s_last_a = FLOAT(1.0);
+    if (s_have_a && t_half == s_last_t_half) {
+      a = s_last_a;
+    } else {
+      if (CosmologyComputeExpansionFactor(t_half, &a, &dadt) == FAIL)
+        return FAIL;
+      s_last_t_half = t_half;
+      s_last_a = a;
+      s_have_a = true;
+    }
   }
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {

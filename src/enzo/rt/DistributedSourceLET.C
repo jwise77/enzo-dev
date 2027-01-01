@@ -212,8 +212,16 @@ struct Box3D {
 // Clusters local grid AABBs into up to 4 tight bounding boxes (by octant of grid center)
 // so periodic wrap-around domains never collapse to the whole box unless grids span all octants.
 int build_local_target_boxes(grid *const *grids, int ngrids, Box3D out_boxes[4]) {
-  std::vector<Box3D> raw;
-  raw.reserve(static_cast<std::size_t>(std::max(0, ngrids)));
+  if (grids == nullptr || ngrids <= 0) {
+    return 0;
+  }
+  // Single-pass zero-allocation quadrant AABB accumulation (replaces 9k-element heap vector).
+  const Coord mid0 = static_cast<Coord>(0.5) * (DomainLeftEdge[0] + DomainRightEdge[0]);
+  const Coord mid1 = static_cast<Coord>(0.5) * (DomainLeftEdge[1] + DomainRightEdge[1]);
+  Box3D small_raw[4];
+  int raw_cnt = 0;
+  Box3D quads[4];
+  bool quad_used[4] = {false, false, false, false};
   for (int i = 0; i < ngrids; ++i) {
     grid *g = grids[i];
     if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -224,24 +232,10 @@ int build_local_target_boxes(grid *const *grids, int ngrids, Box3D out_boxes[4])
       b.lo[d] = g->GetGridLeftEdge(d);
       b.hi[d] = g->GetGridRightEdge(d);
     }
-    raw.push_back(b);
-  }
-  if (raw.empty()) {
-    return 0;
-  }
-  if (raw.size() <= 4) {
-    for (std::size_t i = 0; i < raw.size(); ++i) {
-      out_boxes[i] = raw[i];
+    if (raw_cnt < 4) {
+      small_raw[raw_cnt] = b;
     }
-    return static_cast<int>(raw.size());
-  }
-
-  // Partition into 4 quadrants along the two widest domain axes.
-  Coord mid0 = static_cast<Coord>(0.5) * (DomainLeftEdge[0] + DomainRightEdge[0]);
-  Coord mid1 = static_cast<Coord>(0.5) * (DomainLeftEdge[1] + DomainRightEdge[1]);
-  Box3D quads[4];
-  bool quad_used[4] = {false, false, false, false};
-  for (const Box3D &b : raw) {
+    ++raw_cnt;
     const Coord cx = static_cast<Coord>(0.5) * (b.lo[0] + b.hi[0]);
     const Coord cy = static_cast<Coord>(0.5) * (b.lo[1] + b.hi[1]);
     const int q = ((cx >= mid0) ? 1 : 0) | ((cy >= mid1) ? 2 : 0);
@@ -254,6 +248,15 @@ int build_local_target_boxes(grid *const *grids, int ngrids, Box3D out_boxes[4])
         quads[q].hi[d] = std::max(quads[q].hi[d], b.hi[d]);
       }
     }
+  }
+  if (raw_cnt == 0) {
+    return 0;
+  }
+  if (raw_cnt <= 4) {
+    for (int i = 0; i < raw_cnt; ++i) {
+      out_boxes[i] = small_raw[i];
+    }
+    return raw_cnt;
   }
   int cnt = 0;
   for (int q = 0; q < 4; ++q) {
@@ -1031,14 +1034,38 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
   // Step 2: Gather rank-local luminous sources BEFORE the single fused metadata Allgather
   // on local cache miss so cache validation, global source count, band flags, and direct-leaf
-  // Allgatherv counts complete in ONE collective instead of three. Defer local octree build
-  // until after the global cache-hit check succeeds in missing.
+  // Allgatherv counts complete in ONE collective instead of three. When only eval_photon_time
+  // or star/AP epochs advanced without changing any local luminous leaf bit-for-bit, promote
+  // back to local_cache_hit = 1 to skip MPI_Allgatherv, octree rebuild, and GPU LET upload.
   if (local_cache_hit == 0) {
+    const bool can_leaf_match =
+        (valid_ && boxes_match && ot_mode_sig == cached_ot_mode_sig_ && req_theta == theta_lw_);
+    std::vector<LocalPointLeaf> prev_leaves;
+    if (can_leaf_match) {
+      prev_leaves.swap(local_leaves_);
+    }
     for (int d = 0; d < 3; ++d) {
       dom_w_[d] = DomainRightEdge[d] - DomainLeftEdge[d];
       per_[d] = (RadiativeTransferPeriodicBoundary != 0) && IsDomainPeriodicAxis(d);
     }
     gather_local_luminous_sources(eval_photon_time);
+    if (can_leaf_match && local_leaves_.size() == prev_leaves.size()) {
+      bool leaves_identical = true;
+      for (std::size_t i = 0; i < local_leaves_.size(); ++i) {
+        const LocalPointLeaf &a = local_leaves_[i];
+        const LocalPointLeaf &b = prev_leaves[i];
+        if (a.sort_id != b.sort_id || a.local_ord != b.local_ord || a.pos[0] != b.pos[0] ||
+            a.pos[1] != b.pos[1] || a.pos[2] != b.pos[2] || a.band_r2[0] != b.band_r2[0] ||
+            a.band_r2[1] != b.band_r2[1] || a.band_r2[2] != b.band_r2[2] ||
+            a.band_r2[3] != b.band_r2[3]) {
+          leaves_identical = false;
+          break;
+        }
+      }
+      if (leaves_identical) {
+        local_cache_hit = 1;
+      }
+    }
   }
 
   // Scan local leaves to flag presence of IR/H2+ and FUV bands.
@@ -1081,6 +1108,9 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       }
     }
     if (global_hit != 0) {
+      cached_star_epoch_ = star_ep;
+      cached_ap_epoch_ = ap_ep;
+      cached_photon_time_ = eval_photon_time;
       return SUCCESS;
     }
     global_source_count_ = glb_cnt;
@@ -1090,6 +1120,9 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 #endif
   {
     if (local_cache_hit != 0) {
+      cached_star_epoch_ = star_ep;
+      cached_ap_epoch_ = ap_ep;
+      cached_photon_time_ = eval_photon_time;
       return SUCCESS;
     }
     global_source_count_ = my_cnt;

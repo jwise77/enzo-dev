@@ -1044,48 +1044,53 @@ int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
       h_rdescs.push_back(RadCountDesc{d_kph, sz});
       enzo::batch::append_tile_offset(h_rtoffs, sz, 256);
     }
-    if (h_rdescs.empty() || h_rtoffs.back() <= 0) {
-      continue;
-    }
-
-    enzo::staging::StagingPack pack;
-    const auto s_descs = pack.reserve(h_rdescs);
-    const auto s_toffs = pack.reserve(h_rtoffs);
-    const auto s_hit = pack.reserve<std::int32_t>(1);
-    pack.allocate();
-    pack.copy_in(s_descs, h_rdescs);
-    pack.copy_in(s_toffs, h_rtoffs);
-    pack.zero_in(s_hit);
-
-    const auto *d_descs = pack.device_ptr(s_descs);
-    const auto *d_toffs = pack.device_ptr(s_toffs);
-    auto *d_hit = pack.device_ptr(s_hit);
     std::int32_t hit = 0;
-    bool direct_ok = false;
+    if (!h_rdescs.empty() && h_rtoffs.back() > 0) {
+      enzo::staging::StagingPack pack;
+      const auto s_descs = pack.reserve(h_rdescs);
+      const auto s_toffs = pack.reserve(h_rtoffs);
+      const auto s_hit = pack.reserve<std::int32_t>(1);
+      pack.allocate();
+      pack.copy_in(s_descs, h_rdescs);
+      pack.copy_in(s_toffs, h_rtoffs);
+      pack.zero_in(s_hit);
+
+      const auto *d_descs = pack.device_ptr(s_descs);
+      const auto *d_toffs = pack.device_ptr(s_toffs);
+      auto *d_hit = pack.device_ptr(s_hit);
+      bool direct_ok = false;
 #if defined(ENZO_GPU_GRAPHS)
-    direct_ok = enzo::sbc::runtime::try_launch_rt_find_max_rad_level_direct(
-        pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_hit,
-        pack.host_ptr(s_hit), h_rdescs.size(), h_rtoffs.back());
-    if (direct_ok) {
-      hit = *pack.host_ptr(s_hit);
-    }
+      direct_ok = enzo::sbc::runtime::try_launch_rt_find_max_rad_level_direct(
+          pack.device_base(), pack.host_base(), pack.total_bytes(), d_descs, d_toffs, d_hit,
+          pack.host_ptr(s_hit), h_rdescs.size(), h_rtoffs.back());
+      if (direct_ok) {
+        hit = *pack.host_ptr(s_hit);
+      }
 #endif
-    if (!direct_ok) {
-      pack.upload(0, enzo::target::FieldGroupIndex::kCount);
-      enzo::batch::for_each_tile_offsets_batch<256>(
-          d_toffs, h_rdescs.size(), h_rtoffs.back(),
-          [d_descs, d_hit](std::int32_t gidx, std::int32_t cidx) noexcept {
-            const RadCountDesc gd = d_descs[gidx];
-            if (cidx >= 0 && cidx < gd.size && gd.d_kph[cidx] > Real(1.0) && d_hit[0] == 0) {
+      if (!direct_ok) {
+        pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, h_rdescs.size(), h_rtoffs.back(),
+            [d_descs, d_hit](std::int32_t gidx, std::int32_t cidx) noexcept {
+              const RadCountDesc gd = d_descs[gidx];
+              if (cidx >= 0 && cidx < gd.size && gd.d_kph[cidx] > Real(1.0) && d_hit[0] == 0) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-              d_hit[0] = 1;
-            }
-          });
-      hit = pack.download_scalar(s_hit, 0, enzo::target::FieldGroupIndex::kCount);
+                d_hit[0] = 1;
+              }
+            });
+        hit = pack.download_scalar(s_hit, 0, enzo::target::FieldGroupIndex::kCount);
+      }
     }
-    if (hit != 0) {
+    int global_hit = (hit != 0) ? 1 : 0;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      int loc_hit = global_hit;
+      MPI_Allreduce(&loc_hit, &global_hit, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
+    }
+#endif
+    if (global_hit != 0) {
       return l;
     }
   }

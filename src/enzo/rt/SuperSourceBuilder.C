@@ -10,6 +10,7 @@
 #endif
 
 #include "rt/SuperSourceBuilder.h"
+#include "graph/DeviceMorayState.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1060,6 +1061,45 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
   }
 }
 
+#ifdef TRANSFER
+namespace {
+
+// Single-source Moray energy-band classifier: maps photon energy [eV] directly to its Moray
+// ray package type (-2 = invalid/undefined, -1 = optically-thin transport skip).
+inline std::int32_t ClassifyMorayEnergyBin(Real energy, bool fuv_pe_enabled, bool ray_fuv,
+                                           bool ray_ir, bool ray_lw, bool ray_ion) noexcept {
+  if (fuv_pe_enabled && energy >= static_cast<Real>(FUV_threshold_energy_eV) &&
+      energy < enzo_rt::kEnergyThresholds[LW]) {
+    return ray_fuv ? FUVPEHEATING : -1;
+  }
+  if (energy < enzo_rt::kEnergyThresholds[LW]) {
+    const bool use_ir_flag = (energy < static_cast<Real>(FUV_threshold_energy_eV));
+    if (use_ir_flag ? !ray_ir : !ray_lw) {
+      return -1;
+    }
+    return (energy >= Real(0.01)) ? IR : -2;
+  }
+  if (energy < enzo_rt::kEnergyThresholds[iHI]) {
+    return ray_lw ? LW : -1;
+  }
+  if (!ray_ion) {
+    return -1;
+  }
+  if (energy < enzo_rt::kEnergyThresholds[iHeI]) {
+    return iHI;
+  }
+  if (energy < enzo_rt::kEnergyThresholds[iHeII]) {
+    return iHeI;
+  }
+  if (energy < enzo_rt::kEnergyThresholds[XRAYS]) {
+    return iHeII;
+  }
+  return (energy >= enzo_rt::kEnergyThresholds[XRAYS]) ? XRAYS : -2;
+}
+
+}  // namespace
+#endif  // TRANSFER
+
 // Shared span-based HEALPix photon ray emitter invoked by `grid::Shine` (arbitrary bin counts)
 // and `ShineCoalescedEmitter` (inline coalesced bins with optional Tier-2 replica sharding).
 // Appends initialized ray packages directly onto `host_grid->ReturnPhotonPackages()`.
@@ -1144,46 +1184,14 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   const bool ray_lw = (RadiativeTransferOpticallyThinH2 == FALSE);
   const bool ray_ion = (RadiativeTransferNoIonisingRadiation == FALSE);
 
-  // Step 2: Source-agnostic Moray energy-band classifier: maps photon energy [eV] directly to
-  // its Moray ray package type (-2 = invalid/undefined, -1 = optically-thin transport skip).
-  auto classify_moray_energy_bin = [&](Real energy) noexcept -> std::int32_t {
-    if (fuv_pe_enabled && energy >= static_cast<Real>(FUV_threshold_energy_eV) &&
-        energy < enzo_rt::kEnergyThresholds[LW]) {
-      return ray_fuv ? FUVPEHEATING : -1;
-    }
-    if (energy < enzo_rt::kEnergyThresholds[LW]) {
-      const bool use_ir_flag = (energy < static_cast<Real>(FUV_threshold_energy_eV));
-      if (use_ir_flag ? !ray_ir : !ray_lw) {
-        return -1;
-      }
-      return (energy >= Real(0.01)) ? IR : -2;
-    }
-    if (energy < enzo_rt::kEnergyThresholds[iHI]) {
-      return ray_lw ? LW : -1;
-    }
-    // Map ionizing bands above 13.6 eV to HI, HeI, HeII, or X-ray when ionizing RT is active.
-    if (!ray_ion) {
-      return -1;
-    }
-    if (energy < enzo_rt::kEnergyThresholds[iHeI]) {
-      return iHI;
-    }
-    if (energy < enzo_rt::kEnergyThresholds[iHeII]) {
-      return iHeI;
-    }
-    if (energy < enzo_rt::kEnergyThresholds[XRAYS]) {
-      return iHeII;
-    }
-    return (energy >= enzo_rt::kEnergyThresholds[XRAYS]) ? XRAYS : -2;
-  };
-
-  // Convert each active energy bin to photons per ray package and look up its cross-section.
+  // Step 2: Convert each active energy bin to photons per ray package and look up its cross-section.
   for (int ebin = 0; ebin < energy_bins; ++ebin) {
     const Real energy = energy_arr[ebin];
     if (energy <= Real(0.0)) {
       continue;
     }
-    std::int32_t this_type = classify_moray_energy_bin(energy);
+    std::int32_t this_type =
+        ClassifyMorayEnergyBin(energy, fuv_pe_enabled, ray_fuv, ray_ir, ray_lw, ray_ion);
     if (this_type == -1) {
       continue;
     }
@@ -1400,6 +1408,80 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
 #else
   return SUCCESS;
 #endif
+}
+
+int AppendCoalescedEmitterGpuBins(
+    [[maybe_unused]] int host_flat_id, [[maybe_unused]] const CoalescedEmitter &emitter,
+    [[maybe_unused]] const enzo_rt::SuperSourceTable *ss_table,
+    [[maybe_unused]] std::vector<enzo::graph::MorayGpuEmitBinPOD> &out_bins,
+    [[maybe_unused]] std::int64_t &io_total_rays) {
+#ifdef TRANSFER
+  const int energy_bins = std::clamp<int>(emitter.energy_bins, 0, kMaxInlineEmitterBins);
+  if (energy_bins <= 0 || emitter.eff_luminosity <= 0.0) {
+    return SUCCESS;
+  }
+  const std::int32_t min_level = static_cast<std::int32_t>(RadiativeTransferInitialHEALPixLevel);
+  const std::int64_t base_packages = enzo_rt::HealpixNpix(min_level);
+  if (base_packages <= 0 || base_packages > static_cast<std::int64_t>(INT32_MAX)) {
+    return FAIL;
+  }
+  const std::int32_t ss_id = (RadiativeTransferSourceClustering && ss_table != nullptr &&
+                              ss_table->Valid(emitter.super_source_id))
+                                 ? emitter.super_source_id
+                                 : -1;
+  const bool fuv_pe_enabled = enzo::rt::IsFUVPhotoelectricHeatingEnabled();
+  const bool ray_fuv = enzo::rt::IsRayTracedFUVActive();
+  const bool ray_ir = enzo::rt::IsRayTracedIRActive();
+  const bool ray_lw = (RadiativeTransferOpticallyThinH2 == FALSE);
+  const bool ray_ion = (RadiativeTransferNoIonisingRadiation == FALSE);
+
+  for (int ebin = 0; ebin < energy_bins; ++ebin) {
+    const Real energy = emitter.energy[static_cast<std::size_t>(ebin)];
+    if (energy <= Real(0.0)) {
+      continue;
+    }
+    std::int32_t this_type =
+        ClassifyMorayEnergyBin(energy, fuv_pe_enabled, ray_fuv, ray_ir, ray_lw, ray_ion);
+    if (this_type == -1) {
+      continue;
+    }
+    if (this_type < 0) {
+      enzo::print(stderr, "Undefined energy bin found\n");
+      return FAIL;
+    }
+    const Real photons_per_package = static_cast<Real>(
+        emitter.eff_luminosity * static_cast<double>(emitter.sed[static_cast<std::size_t>(ebin)]) *
+        static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
+    if (RadiativeTransferTraceSpectrum && this_type != FUVPEHEATING) {
+      this_type = TRACINGSPECTRUM;
+    }
+    if (RadiativeTransferHydrogenOnly && this_type >= iHI && this_type <= iHeII) {
+      this_type = 0;
+    }
+    if (!std::isnan(photons_per_package) && photons_per_package > Real(0.0)) {
+      const double xsec = (this_type < 4) ? static_cast<double>(FindCrossSection(this_type, energy))
+                                          : static_cast<double>(tiny_number);
+      enzo::graph::MorayGpuEmitBinPOD pod{};
+      pod.photons_per_pkg = photons_per_package;
+      pod.energy = energy;
+      pod.cross_section = xsec;
+      pod.src_x = emitter.pos[0];
+      pod.src_y = emitter.pos[1];
+      pod.src_z = emitter.pos[2];
+      pod.dt_photon = dtPhoton;
+      pod.photon_time = PhotonTime;
+      pod.type = this_type;
+      pod.min_level = min_level;
+      pod.super_source_id = ss_id;
+      pod.grid_flat_id = static_cast<std::int32_t>(host_flat_id);
+      pod.base_packages = static_cast<std::int32_t>(base_packages);
+      pod.out_offset = static_cast<std::int32_t>(io_total_rays);
+      out_bins.push_back(pod);
+      io_total_rays += base_packages;
+    }
+  }
+#endif
+  return SUCCESS;
 }
 
 SuperSourceManager &SuperSourceManager::instance() noexcept {
@@ -1639,8 +1721,19 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
                                               LevelHierarchyEntry *LevelArray[], bool force_rebuild,
                                               [[maybe_unused]] bool emitters_are_rank_partitioned) {
 #ifdef TRANSFER
-  // Step 1: Snapshot emitter bindings for substep cache validation across substeps 2..K_sub.
+  const bool enable_floor = (RadiativeTransferSubCellSourceClustering != FALSE);
+
+  // Step 1: Snapshot emitter bindings for substep cache validation across substeps 2..K_sub
+  // and consecutive adaptive-RT EvolvePhotons calls when emitters & hierarchy are unchanged.
+  auto emitter_is_replicated = [&](const CoalescedEmitter &em) noexcept -> std::uint8_t {
+    return (grid_is_replicated != nullptr && em.host_flat_id >= 0 &&
+            em.host_flat_id < total_flat_grids && grid_is_replicated[em.host_flat_id] != 0)
+               ? 1u
+               : 0u;
+  };
   auto save_cached_bindings = [&]() {
+    cached_enable_floor_ = enable_floor;
+    cached_merge_radius_ = RadiativeTransferPhotonMergeRadius;
     cached_bindings_.resize(local_emitters.size());
     for (std::size_t k = 0; k < local_emitters.size(); ++k) {
       CachedEmitterBinding &cb = cached_bindings_[k];
@@ -1648,25 +1741,43 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       cb.pos[0] = local_emitters[k].pos[0];
       cb.pos[1] = local_emitters[k].pos[1];
       cb.pos[2] = local_emitters[k].pos[2];
+      cb.eff_luminosity = local_emitters[k].eff_luminosity;
+      cb.lw_luminosity = local_emitters[k].lw_luminosity;
+      cb.host_dx = local_emitters[k].host_dx;
+      cb.owner_rank = local_emitters[k].owner_rank;
+      cb.is_replicated = emitter_is_replicated(local_emitters[k]);
       cb.super_source_id = local_emitters[k].super_source_id;
     }
   };
 
   if (!force_rebuild && valid_) {
-    // Fast substep cache hit: verify emitter count/hosts/positions are unchanged across substeps
-    // 2..K_sub and re-bind `super_source_id` onto the refreshed `local_emitters` vector!
-    bool local_same = (cached_bindings_.size() == local_emitters.size());
+    // Fast substep cache hit: verify emitter count, hosts, positions, luminosities, cell widths,
+    // replication state, and tree parameters are unchanged, then re-bind `super_source_id`.
+    const SuperSourceEntry *expected_tree =
+        current_arena_.empty() ? nullptr : current_arena_.data();
+    bool local_same = (cached_bindings_.size() == local_emitters.size() &&
+                       cached_enable_floor_ == enable_floor &&
+                       cached_merge_radius_ == RadiativeTransferPhotonMergeRadius &&
+                       SourceClusteringTree == expected_tree);
     if (local_same) {
       for (std::size_t k = 0; k < local_emitters.size(); ++k) {
         const CachedEmitterBinding &cb = cached_bindings_[k];
-        if (local_emitters[k].host_flat_id != cb.host_flat_id) {
+        const CoalescedEmitter &em = local_emitters[k];
+        if (em.host_flat_id != cb.host_flat_id || em.owner_rank != cb.owner_rank ||
+            em.host_dx != cb.host_dx || emitter_is_replicated(em) != cb.is_replicated) {
           local_same = false;
           break;
         }
-        const double tol =
-            1.0e-5 * std::max(1.0e-12, static_cast<double>(local_emitters[k].host_dx));
+        const double lum_tol = 1.0e-6 * std::max(1.0, std::fabs(cb.eff_luminosity));
+        const double lw_tol = 1.0e-6 * std::max(1.0, std::fabs(cb.lw_luminosity));
+        if (std::fabs(em.eff_luminosity - cb.eff_luminosity) > lum_tol ||
+            std::fabs(em.lw_luminosity - cb.lw_luminosity) > lw_tol) {
+          local_same = false;
+          break;
+        }
+        const double tol = 1.0e-5 * std::max(1.0e-12, static_cast<double>(em.host_dx));
         for (int d = 0; d < 3; ++d) {
-          if (std::fabs(static_cast<double>(local_emitters[k].pos[d] - cb.pos[d])) > tol) {
+          if (std::fabs(static_cast<double>(em.pos[d] - cb.pos[d])) > tol) {
             local_same = false;
             break;
           }
@@ -1688,6 +1799,20 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
     if (all_same) {
       for (std::size_t k = 0; k < local_emitters.size(); ++k) {
         local_emitters[k].super_source_id = cached_bindings_[k].super_source_id;
+      }
+      if (raw_inputs != nullptr && !current_arena_.empty()) {
+        for (const RawEmitterInput &ri : *raw_inputs) {
+          if (ri.raw_rs != nullptr) {
+            const std::int32_t sid = FindLeafIDInTable(
+                current_table_, ri.pos, static_cast<enzo::Coord>(0),
+                RadiativeTransferPhotonMergeRadius, DomainLeftEdge, DomainRightEdge,
+                RadiativeTransferPeriodicBoundary != FALSE);
+            ri.raw_rs->SuperSource =
+                (sid >= 0 && static_cast<std::size_t>(sid) < current_arena_.size())
+                    ? &current_arena_[static_cast<std::size_t>(sid)]
+                    : nullptr;
+          }
+        }
       }
       return SUCCESS;
     }
@@ -1752,8 +1877,6 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
     }
   }
 #endif
-
-  const bool enable_floor = (RadiativeTransferSubCellSourceClustering != FALSE);
 
   // Step 3: With at most one global emitter, skip tree build and only update carry-over rays.
   if (glob_count <= 1) {

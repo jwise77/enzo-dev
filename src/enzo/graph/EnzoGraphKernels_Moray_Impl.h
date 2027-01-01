@@ -492,6 +492,45 @@ ENZO_GRAPH_GLOBAL void enzo_moray_count_remote_peers(
 }
 
 ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_emit_rays(
+    ENZO_GRAPH_CPTR(enzo::graph::MorayGpuEmitBinPOD) d_bins, std::int32_t n_bins,
+    std::int32_t total_rays, PhotonSoAView dst_v) {
+  const std::int32_t ridx = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (ridx >= total_rays || n_bins <= 0) {
+    return;
+  }
+  std::int32_t lo = 0;
+  std::int32_t hi = n_bins;
+  while (lo + 1 < hi) {
+    const std::int32_t mid = lo + ((hi - lo) >> 1);
+    if (d_bins[mid].out_offset <= ridx) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const enzo::graph::MorayGpuEmitBinPOD eb = d_bins[lo];
+  const std::int64_t ipix = static_cast<std::int64_t>(ridx - eb.out_offset);
+  dst_v.Photons[ridx] = eb.photons_per_pkg;
+  dst_v.Radius[ridx] = enzo::Coord(0);
+  dst_v.SourcePositionX[ridx] = eb.src_x;
+  dst_v.SourcePositionY[ridx] = eb.src_y;
+  dst_v.SourcePositionZ[ridx] = eb.src_z;
+  dst_v.ipix[ridx] = ipix;
+  dst_v.level[ridx] = eb.min_level;
+  dst_v.Type[ridx] = eb.type;
+  dst_v.Energy[ridx] = eb.energy;
+  dst_v.CrossSection[ridx] = eb.cross_section;
+  dst_v.ColumnDensity[ridx] = enzo::Real(0);
+  dst_v.SourcePositionDiff[ridx] = enzo::Real(0);
+  dst_v.EmissionTimeInterval[ridx] = eb.dt_photon;
+  dst_v.EmissionTime[ridx] = eb.photon_time;
+  dst_v.CurrentTime[ridx] = eb.photon_time;
+  dst_v.SuperSourceID[ridx] = eb.super_source_id;
+  dst_v.GridFlatID[ridx] = eb.grid_flat_id;
+}
+
+ENZO_MORAY_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_scatter_remote_peers(
     PhotonSoAConstView src_v, std::int32_t count,
     ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx, std::int32_t total_grids,

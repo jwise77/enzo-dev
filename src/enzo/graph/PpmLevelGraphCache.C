@@ -1682,18 +1682,27 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     }
     // Refresh live grid descriptors (slab pointers, cosmology scalars, and dt when
     // non-uniform), comoving cell widths `a(t)*dx`, and subgrid flux pointers.
-    if (entry->host_dma_epoch != 0u && entry->host_dma_epoch == current_sync_epoch()) {
-      sync_active_backend_if_dirty();
-    }
-    entry->host_dma_epoch = 0u;
+    // Sync host staging buffer lazily ONLY if at least one slice actually changed.
+    bool host_buf_synced = false;
+    auto ensure_host_buf_free = [&]() {
+      if (!host_buf_synced) {
+        if (entry->host_dma_epoch != 0u && entry->host_dma_epoch == current_sync_epoch()) {
+          sync_active_backend_if_dirty();
+        }
+        entry->host_dma_epoch = 0u;
+        host_buf_synced = true;
+      }
+    };
     if (ppm_live_descs_changed(entry->meta_pack.host_ptr(entry->sl_descs), req.h_descs, req.ng,
                                req.uniform_level_dt)) {
+      ensure_host_buf_free();
       entry->meta_pack.copy_in(entry->sl_descs, req.h_descs, static_cast<std::size_t>(req.ng));
       upload_slice_fast(be, entry->meta_pack, entry->sl_descs, &entry->host_dma_epoch);
     }
     if (req.h_cw_all != nullptr && req.cw_count > 0) {
       const std::size_t cw_bytes = req.cw_count * sizeof(Real);
       if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_cw), req.h_cw_all, cw_bytes) != 0) {
+        ensure_host_buf_free();
         entry->meta_pack.copy_in(entry->sl_cw, req.h_cw_all, req.cw_count);
         upload_slice_fast(be, entry->meta_pack, entry->sl_cw, &entry->host_dma_epoch);
       }
@@ -1704,6 +1713,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
             req.subface_counts[d] * sizeof(enzo::ppm::PpmSubgridFaceDesc);
         if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_sf[d]), req.h_subfaces[d], sf_bytes) !=
             0) {
+          ensure_host_buf_free();
           entry->meta_pack.copy_in(entry->sl_sf[d], req.h_subfaces[d], req.subface_counts[d]);
           upload_slice_fast(be, entry->meta_pack, entry->sl_sf[d], &entry->host_dma_epoch);
         }
@@ -1713,6 +1723,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
       const std::size_t co_bytes = req.copy_old_count * sizeof(PpmCopyOldDesc);
       if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_copy_old), req.h_copy_old, co_bytes) !=
           0) {
+        ensure_host_buf_free();
         entry->meta_pack.copy_in(entry->sl_copy_old, req.h_copy_old, req.copy_old_count);
         upload_slice_fast(be, entry->meta_pack, entry->sl_copy_old, &entry->host_dma_epoch);
       }

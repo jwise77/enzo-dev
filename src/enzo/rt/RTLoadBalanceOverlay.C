@@ -42,6 +42,9 @@ extern "C" {
 #include "EnzoHydroConfig.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#endif
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -3337,12 +3340,30 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
     [[maybe_unused]] const std::vector<CoalescedEmitter> &local_emitters,
     [[maybe_unused]] const enzo_rt::SuperSourceTable *ss_table) {
 #ifdef TRANSFER
+  ClearPendingGpuEmits();
+#if defined(ENZO_GPU_GRAPHS) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  const bool try_gpu_direct_emit =
+      !active_ && RadiativeTransferAdaptiveTimestep != FALSE &&
+      RadiativeTransferSourceRadius == Real(0.0) &&
+      RadiativeTransferTraceSpectrum == FALSE &&
+#if USE_H2II_LOOKUP
+      !enzo::rt::NeedsH2IIRadiationField() &&
+#endif
+      enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+      enzo::graph::graphs_enabled();
+#else
+  const bool try_gpu_direct_emit = false;
+#endif
   if (local_emitters.empty()) {
+    if (try_gpu_direct_emit) {
+      pending_gpu_emit_active_ = true;
+    }
     return SUCCESS;
   }
   struct EmitTask {
     grid *host_g = nullptr;
     int em_idx = -1;
+    int fid = -1;
     int r_cnt = 1;
     int my_slot = 0;
     const std::uint8_t *cone_tbl = nullptr;
@@ -3367,7 +3388,7 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
     }
     if (!active_) {
       if (host_g->ReturnProcessorNumber() == MyProcessorNumber) {
-        tasks.push_back(EmitTask{host_g, ei, 1, 0, nullptr});
+        tasks.push_back(EmitTask{host_g, ei, fid, 1, 0, nullptr});
       }
       continue;
     }
@@ -3377,10 +3398,57 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
       continue;
     }
     const std::uint8_t *cone_tbl = (r_cnt > 1) ? ConeToReplicaTable(fid) : nullptr;
-    tasks.push_back(EmitTask{host_g, ei, r_cnt, my_slot, cone_tbl});
+    tasks.push_back(EmitTask{host_g, ei, fid, r_cnt, my_slot, cone_tbl});
   }
   if (tasks.empty()) {
+    if (try_gpu_direct_emit) {
+      pending_gpu_emit_active_ = true;
+    }
     return SUCCESS;
+  }
+
+  // GPU-direct isotropic emission: build compact MorayGpuEmitBinPOD descriptors (~48 KiB)
+  // instead of populating multi-MiB host PhotonPackageSoA arrays across local grids.
+  if (try_gpu_direct_emit) {
+    bool all_isotropic_valid = true;
+    for (const EmitTask &t : tasks) {
+      const CoalescedEmitter &em = local_emitters[static_cast<std::size_t>(t.em_idx)];
+      if (t.fid < 0 || em.src_type == Beamed) {
+        all_isotropic_valid = false;
+        break;
+      }
+    }
+    if (all_isotropic_valid) {
+      if (tasks.size() > 1u) {
+        std::sort(tasks.begin(), tasks.end(), [](const EmitTask &a, const EmitTask &b) {
+          if (a.fid != b.fid) {
+            return a.fid < b.fid;
+          }
+          return a.em_idx < b.em_idx;
+        });
+      }
+      pending_gpu_emits_.reserve(tasks.size() * 3u);
+      std::int64_t total_rays = 0;
+      bool bins_ok = true;
+      for (const EmitTask &t : tasks) {
+        if (AppendCoalescedEmitterGpuBins(t.fid,
+                                          local_emitters[static_cast<std::size_t>(t.em_idx)],
+                                          ss_table, pending_gpu_emits_, total_rays) == FAIL) {
+          ClearPendingGpuEmits();
+          return FAIL;
+        }
+        if (total_rays > 2097152) {
+          bins_ok = false;
+          break;
+        }
+      }
+      if (bins_ok) {
+        pending_gpu_emit_rays_ = static_cast<std::int32_t>(total_rays);
+        pending_gpu_emit_active_ = true;
+        return SUCCESS;
+      }
+      ClearPendingGpuEmits();
+    }
   }
   if (tasks.size() == 1u) {
     const EmitTask &t = tasks[0];
@@ -5111,6 +5179,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 // optionally frees `cpu_node_arena_`, restores saved `Time`/`OldTime`/`dtFixed` and
 // `home_procs_` on Tier-1 proxy grids, and resets active overlay flags without MPI traffic.
 void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept {
+  ClearPendingGpuEmits();
   FinishPendingKalmanAllgather();
   if (!active_) {
     if (release_shared_arena) {

@@ -211,6 +211,9 @@ class MorayWavefrontGraph {
                         std::int32_t *h_hist_pinned);
   bool try_copy_slots(PhotonSoAView dst_v, std::int32_t dst_off, PhotonSoAConstView src_v,
                       std::int32_t count, bool do_sync = true);
+  // Direct GPU HEALPix initial ray emission from compact MorayGpuEmitBinPOD descriptors.
+  bool try_emit_rays(const MorayGpuEmitBinPOD *h_bins, std::int32_t n_bins,
+                     std::int32_t total_rays, PhotonSoAView dst_v, bool do_sync = false);
   // Multi-rank GPU IPC outgoing ray bucketing: count outgoing remote rays per destination MPI rank
   // directly in VRAM, then scatter into per-peer compact PhotonSoAViews inside d_send_buf.
   bool try_count_remote_peers(PhotonSoAConstView src_v, std::int32_t count, const void *d_grid_ctx,
@@ -290,6 +293,7 @@ class MorayWavefrontGraph {
   KernelHandle k_hash_accum_paused_ind_{};
   KernelHandle k_compact_merged_ind_state_{};
   KernelHandle k_copy_slots_{};
+  KernelHandle k_emit_rays_{};
   KernelHandle k_count_remote_peers_{};
   KernelHandle k_scatter_remote_peers_{};
   KernelHandle k_unpack_ipc_rays_{};
@@ -317,6 +321,10 @@ class MorayWavefrontGraph {
   std::int32_t ipc_peer_cap_ = 0;
   enzo::staging::Slice<std::int32_t> sl_ipc_peer_cnts_{};
   enzo::staging::Slice<PhotonSoAView> sl_ipc_peer_views_{};
+  std::optional<enzo::staging::StagingPack> emit_pack_;
+  std::int32_t emit_bin_cap_ = 0;
+  enzo::staging::Slice<MorayGpuEmitBinPOD> sl_emit_bins_{};
+  std::uint64_t emit_busy_epoch_ = 0u;
   enzo::staging::Slice<DeviceMorayState> sl_state_{};
   enzo::staging::Slice<DeviceMorayBindings> sl_bind_{};
   enzo::staging::Slice<DeviceMorayViews> sl_views_{};

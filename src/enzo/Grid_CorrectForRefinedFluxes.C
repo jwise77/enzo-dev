@@ -63,6 +63,7 @@
 #include "LevelAdjacencyCache.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiGpuIpcP2P.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -2691,7 +2692,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int NumberOfSubgrids[],
     [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
     [[maybe_unused]] LevelHierarchyEntry *SUBlingList[], [[maybe_unused]] TopGridData *MetaData) {
-#if defined(BITWISE_IDENTICALITY) || defined(FORCE_MSG_PROGRESS)
+#if defined(BITWISE_IDENTICALITY) || defined(FORCE_MSG_PROGRESS) || !defined(USE_MPI)
   return false;
 #else
   if (NumberOfGrids <= 0 || NumberOfProcessors <= 1 || !enzo::target::gpu_active() ||
@@ -2704,6 +2705,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     grid *child = nullptr;
     fluxes *init_flux = nullptr;
     fluxes *bf_flux = nullptr;
+    int parent_g1 = 0;
+    int sub_idx = -1;
     int parent_idx = 0;
     bool is_subling = false;
     int rf[MAX_DIMENSION] = {1, 1, 1};
@@ -2715,6 +2718,73 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     std::size_t buf_offset = 0;
     std::size_t total_elems = 0;
   };
+
+  struct PeerSpan {
+    int peer = 0;
+    std::size_t offset = 0;
+    std::size_t count = 0;
+  };
+
+  // Per-level epoch-keyed topology & geometry plan cache for cross-rank UFG flux exchange:
+  // skips O(N_grids + N_subgrids + N_sublings) serial scans and compute_flux_geom across
+  // unchanged subcycles between RebuildHierarchy calls while re-binding live SubgridFluxesEstimate
+  // and FluxDeviceSlab pointers every step.
+  struct CachedUfgAllRanksPlan {
+    bool valid = false;
+    std::uint64_t lvl_sib_ep = 0u;
+    std::uint64_t ch_sib_ep = 0u;
+    std::uint64_t lvl_topo_ep = 0u;
+    std::uint64_t ch_topo_ep = 0u;
+    int num_grids = 0;
+    grid *first_grid = nullptr;
+    std::uint64_t first_grid_id = 0u;
+    grid *last_grid = nullptr;
+    std::uint64_t last_grid_id = 0u;
+    grid *first_child = nullptr;
+    std::uint64_t first_child_id = 0u;
+    int ref_rank = -1;
+    int ref_nbf = -1;
+    int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0;
+    std::vector<int> local_flux_grids;
+    std::vector<grid *> local_check_children;
+    std::vector<std::pair<int, int>> local_check_sfe;
+    std::vector<PeerSpan> send_spans;
+    std::vector<PeerSpan> recv_spans;
+    std::vector<RemoteFluxItem> flat_sends;
+    std::vector<RemoteFluxItem> flat_recvs;
+    std::vector<grid *> recv_touched_parents;
+    std::size_t total_send_elems = 0u;
+    std::size_t total_recv_elems = 0u;
+  };
+  static CachedUfgAllRanksPlan s_ufg_ar_plans[MAX_DEPTH_OF_HIERARCHY];
+
+  const bool plan_cacheable = (level >= 0 && level + 1 < MAX_DEPTH_OF_HIERARCHY);
+  const std::uint64_t cur_lvl_sib_ep = plan_cacheable ? GetLevelSiblingEpoch(level) : 0u;
+  const std::uint64_t cur_ch_sib_ep = plan_cacheable ? GetLevelSiblingEpoch(level + 1) : 0u;
+  const std::uint64_t cur_lvl_topo_ep = plan_cacheable ? enzo::mpi::level_topology_epoch(level) : 0u;
+  const std::uint64_t cur_ch_topo_ep =
+      plan_cacheable ? enzo::mpi::level_topology_epoch(level + 1) : 0u;
+  grid *const g_first = Grids[0]->GridData;
+  grid *const g_last = Grids[NumberOfGrids - 1]->GridData;
+  grid *g_first_ch = nullptr;
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    if (Grids[g1]->NextGridNextLevel != nullptr) {
+      g_first_ch = Grids[g1]->NextGridNextLevel->GridData;
+      break;
+    }
+  }
+  CachedUfgAllRanksPlan *const cp = plan_cacheable ? &s_ufg_ar_plans[level] : nullptr;
+  bool plan_hit =
+      (cp != nullptr && cp->valid && cur_lvl_sib_ep != 0u && cur_ch_sib_ep != 0u &&
+       cur_lvl_topo_ep != 0u && cur_ch_topo_ep != 0u && cp->lvl_sib_ep == cur_lvl_sib_ep &&
+       cp->ch_sib_ep == cur_ch_sib_ep && cp->lvl_topo_ep == cur_lvl_topo_ep &&
+       cp->ch_topo_ep == cur_ch_topo_ep && cp->num_grids == NumberOfGrids &&
+       cp->first_grid == g_first && cp->first_grid_id == g_first->GetGridInstanceID() &&
+       cp->last_grid == g_last && cp->last_grid_id == g_last->GetGridInstanceID() &&
+       cp->first_child == g_first_ch &&
+       (g_first_ch == nullptr || cp->first_child_id == g_first_ch->GetGridInstanceID()));
 
   // Compute parent-resolution downsampled face dimensions and packed offsets per axis.
   auto compute_flux_geom = [&](grid *parent, grid *child, RemoteFluxItem &it) -> bool {
@@ -2760,16 +2830,17 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     return elems > 0;
   };
 
-  // Scan all level grids to validate uniform local parent field schemas and classify
-  // proper subgrid and external SUBling pairs into local, outbound, and inbound sets.
+  // Scan all level grids (or fast-hit cached plan) to validate uniform local parent field
+  // schemas and classify proper subgrid and external SUBling pairs into local, outbound, and inbound.
   const int nranks = std::max(1, NumberOfProcessors);
-  std::vector<int> local_flux_grids;
-  local_flux_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
-  std::vector<std::vector<RemoteFluxItem>> send_by_peer(static_cast<std::size_t>(nranks));
-  std::vector<std::vector<RemoteFluxItem>> recv_by_peer(static_cast<std::size_t>(nranks));
-  std::vector<int> send_peers;
-  std::vector<int> recv_peers;
-  std::vector<grid *> recv_touched_parents;
+  std::vector<int> local_flux_grids_tmp;
+  std::vector<PeerSpan> send_spans_tmp;
+  std::vector<PeerSpan> recv_spans_tmp;
+  std::vector<RemoteFluxItem> flat_sends_tmp;
+  std::vector<RemoteFluxItem> flat_recvs_tmp;
+  std::vector<grid *> recv_touched_parents_tmp;
+  std::size_t total_send_elems = 0;
+  std::size_t total_recv_elems = 0;
 
   int ref_rank = -1;
   int ref_nbf = -1;
@@ -2778,109 +2849,118 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   int B1Num = 0, B2Num = 0, B3Num = 0;
   int loc_ok = 1;
 
-  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
-    grid *parent = Grids[g1]->GridData;
-    const int p_proc = parent->ProcessorNumber;
-    // Verify every local parent shares one (GridRank, NumberOfBaryonFields, FieldType) schema.
-    if (p_proc == MyProcessorNumber) {
-      local_flux_grids.push_back(g1);
-      if (parent->NumberOfBaryonFields > 0) {
-        if (ref_nbf < 0) {
-          ref_rank = parent->GridRank;
-          ref_nbf = parent->NumberOfBaryonFields;
-          for (int f = 0; f < ref_nbf; ++f) {
-            ref_ft[f] = parent->FieldType[f];
-          }
-          if (parent->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
-                                                 B1Num, B2Num, B3Num) == FAIL) {
-            loc_ok = 0;
-          }
-        } else if (parent->GridRank != ref_rank || parent->NumberOfBaryonFields != ref_nbf) {
+  if (plan_hit) {
+    ref_rank = cp->ref_rank;
+    ref_nbf = cp->ref_nbf;
+    if (ref_nbf > 0) {
+      std::memcpy(ref_ft, cp->ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int));
+    }
+    DensNum = cp->DensNum;
+    GENum = cp->GENum;
+    Vel1Num = cp->Vel1Num;
+    Vel2Num = cp->Vel2Num;
+    Vel3Num = cp->Vel3Num;
+    TENum = cp->TENum;
+    B1Num = cp->B1Num;
+    B2Num = cp->B2Num;
+    B3Num = cp->B3Num;
+    total_send_elems = cp->total_send_elems;
+    total_recv_elems = cp->total_recv_elems;
+    for (grid *child : cp->local_check_children) {
+      if (child->BoundaryFluxes == nullptr) {
+        child->PrepareBoundaryFluxes();
+      }
+      if (!child->BoundaryFluxes->FluxDeviceValid ||
+          child->BoundaryFluxes->FluxDeviceSlab == nullptr) {
+        loc_ok = 0;
+        break;
+      }
+    }
+    if (loc_ok != 0) {
+      for (const auto &gs : cp->local_check_sfe) {
+        if (SubgridFluxesEstimate[gs.first][gs.second] == nullptr) {
           loc_ok = 0;
-        } else {
-          for (int f = 0; f < ref_nbf; ++f) {
-            if (parent->FieldType[f] != ref_ft[f]) {
+          break;
+        }
+      }
+    }
+    if (loc_ok != 0) {
+      for (const RemoteFluxItem &it : cp->flat_sends) {
+        grid *child = it.child;
+        if (child->BoundaryFluxes == nullptr) {
+          child->PrepareBoundaryFluxes();
+        }
+        if (!child->BoundaryFluxes->FluxDeviceValid ||
+            child->BoundaryFluxes->FluxDeviceSlab == nullptr) {
+          loc_ok = 0;
+          break;
+        }
+      }
+    }
+    if (loc_ok != 0) {
+      for (RemoteFluxItem &it : cp->flat_recvs) {
+        const int g1 = it.parent_g1;
+        const int bf_slot = NumberOfSubgrids[g1] - 1;
+        fluxes *bf_flux = (bf_slot >= 0) ? SubgridFluxesEstimate[g1][bf_slot] : nullptr;
+        fluxes *init_f = it.is_subling ? bf_flux : SubgridFluxesEstimate[g1][it.sub_idx];
+        if (init_f == nullptr) {
+          loc_ok = 0;
+          break;
+        }
+        it.init_flux = init_f;
+        it.bf_flux = bf_flux;
+      }
+    }
+    if (!cp->recv_spans.empty() && ref_nbf <= 0) {
+      loc_ok = 0;
+    }
+  } else {
+    local_flux_grids_tmp.reserve(static_cast<std::size_t>(NumberOfGrids));
+    std::vector<std::vector<RemoteFluxItem>> send_by_peer(static_cast<std::size_t>(nranks));
+    std::vector<std::vector<RemoteFluxItem>> recv_by_peer(static_cast<std::size_t>(nranks));
+    std::vector<int> send_peers;
+    std::vector<int> recv_peers;
+    std::vector<grid *> local_check_children_tmp;
+    std::vector<std::pair<int, int>> local_check_sfe_tmp;
+
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      grid *parent = Grids[g1]->GridData;
+      const int p_proc = parent->ProcessorNumber;
+      if (p_proc == MyProcessorNumber) {
+        local_flux_grids_tmp.push_back(g1);
+        if (parent->NumberOfBaryonFields > 0) {
+          if (ref_nbf < 0) {
+            ref_rank = parent->GridRank;
+            ref_nbf = parent->NumberOfBaryonFields;
+            for (int f = 0; f < ref_nbf; ++f) {
+              ref_ft[f] = parent->FieldType[f];
+            }
+            if (parent->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
+                                                   TENum, B1Num, B2Num, B3Num) == FAIL) {
               loc_ok = 0;
-              break;
+            }
+          } else if (parent->GridRank != ref_rank || parent->NumberOfBaryonFields != ref_nbf) {
+            loc_ok = 0;
+          } else {
+            for (int f = 0; f < ref_nbf; ++f) {
+              if (parent->FieldType[f] != ref_ft[f]) {
+                loc_ok = 0;
+                break;
+              }
             }
           }
         }
       }
-    }
 
-    const int bf_slot = (p_proc == MyProcessorNumber) ? (NumberOfSubgrids[g1] - 1) : -1;
-    fluxes *bf_flux = (bf_slot >= 0) ? SubgridFluxesEstimate[g1][bf_slot] : nullptr;
-    const int cur_parent_idx = static_cast<int>(recv_touched_parents.size());
-    bool parent_has_recv = false;
+      const int bf_slot = (p_proc == MyProcessorNumber) ? (NumberOfSubgrids[g1] - 1) : -1;
+      fluxes *bf_flux = (bf_slot >= 0) ? SubgridFluxesEstimate[g1][bf_slot] : nullptr;
+      const int cur_parent_idx = static_cast<int>(recv_touched_parents_tmp.size());
+      bool parent_has_recv = false;
 
-    // Classify proper child subgrids (local validation, outbound sends, or inbound recvs).
-    HierarchyEntry *NextGrid = Grids[g1]->NextGridNextLevel;
-    int sub_idx = 0;
-    while (NextGrid != nullptr) {
-      grid *child = NextGrid->GridData;
-      const int c_proc = child->ProcessorNumber;
-      if (c_proc == p_proc && c_proc == MyProcessorNumber && parent->NumberOfBaryonFields > 0 &&
-          child->NumberOfBaryonFields > 0) {
-        if (child->NumberOfBaryonFields != ref_nbf || child->GridRank != ref_rank) {
-          loc_ok = 0;
-        } else {
-          if (child->BoundaryFluxes == nullptr) {
-            child->PrepareBoundaryFluxes();
-          }
-          if (!child->BoundaryFluxes->FluxDeviceValid ||
-              child->BoundaryFluxes->FluxDeviceSlab == nullptr ||
-              SubgridFluxesEstimate[g1][sub_idx] == nullptr) {
-            loc_ok = 0;
-          }
-        }
-      } else if (c_proc != p_proc) {
-        // Cross-rank proper subgrid: queue outbound send on child or inbound recv on parent.
-        if (c_proc == MyProcessorNumber) {
-          RemoteFluxItem it{};
-          if (compute_flux_geom(parent, child, it)) {
-            if (child->BoundaryFluxes == nullptr) {
-              child->PrepareBoundaryFluxes();
-            }
-            if (!child->BoundaryFluxes->FluxDeviceValid ||
-                child->BoundaryFluxes->FluxDeviceSlab == nullptr) {
-              loc_ok = 0;
-            }
-            it.is_subling = false;
-            auto &vec = send_by_peer[static_cast<std::size_t>(p_proc)];
-            if (vec.empty()) {
-              send_peers.push_back(p_proc);
-            }
-            vec.push_back(it);
-          }
-        } else if (p_proc == MyProcessorNumber) {
-          RemoteFluxItem it{};
-          if (compute_flux_geom(parent, child, it)) {
-            fluxes *init_f = SubgridFluxesEstimate[g1][sub_idx];
-            if (init_f == nullptr) {
-              loc_ok = 0;
-            }
-            it.init_flux = init_f;
-            it.bf_flux = bf_flux;
-            it.parent_idx = cur_parent_idx;
-            it.is_subling = false;
-            auto &vec = recv_by_peer[static_cast<std::size_t>(c_proc)];
-            if (vec.empty()) {
-              recv_peers.push_back(c_proc);
-            }
-            vec.push_back(it);
-            parent_has_recv = true;
-          }
-        }
-      }
-      NextGrid = NextGrid->NextGridThisLevel;
-      sub_idx++;
-    }
-
-    // Classify external SUBling neighbors (excluding proper subgrids handled above).
-    LevelHierarchyEntry *NextEntry = SUBlingList[g1];
-    while (NextEntry != nullptr) {
-      if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[g1]) {
-        grid *child = NextEntry->GridData;
+      HierarchyEntry *NextGrid = Grids[g1]->NextGridNextLevel;
+      int sub_idx = 0;
+      while (NextGrid != nullptr) {
+        grid *child = NextGrid->GridData;
         const int c_proc = child->ProcessorNumber;
         if (c_proc == p_proc && c_proc == MyProcessorNumber && parent->NumberOfBaryonFields > 0 &&
             child->NumberOfBaryonFields > 0) {
@@ -2891,12 +2971,15 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
               child->PrepareBoundaryFluxes();
             }
             if (!child->BoundaryFluxes->FluxDeviceValid ||
-                child->BoundaryFluxes->FluxDeviceSlab == nullptr || bf_flux == nullptr) {
+                child->BoundaryFluxes->FluxDeviceSlab == nullptr ||
+                SubgridFluxesEstimate[g1][sub_idx] == nullptr) {
               loc_ok = 0;
+            } else {
+              local_check_children_tmp.push_back(child);
+              local_check_sfe_tmp.emplace_back(g1, sub_idx);
             }
           }
         } else if (c_proc != p_proc) {
-          // Cross-rank SUBling: enqueue outbound send on child owner or inbound recv on parent.
           if (c_proc == MyProcessorNumber) {
             RemoteFluxItem it{};
             if (compute_flux_geom(parent, child, it)) {
@@ -2907,7 +2990,9 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
                   child->BoundaryFluxes->FluxDeviceSlab == nullptr) {
                 loc_ok = 0;
               }
-              it.is_subling = true;
+              it.parent_g1 = g1;
+              it.sub_idx = sub_idx;
+              it.is_subling = false;
               auto &vec = send_by_peer[static_cast<std::size_t>(p_proc)];
               if (vec.empty()) {
                 send_peers.push_back(p_proc);
@@ -2917,13 +3002,16 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
           } else if (p_proc == MyProcessorNumber) {
             RemoteFluxItem it{};
             if (compute_flux_geom(parent, child, it)) {
-              if (bf_flux == nullptr) {
+              fluxes *init_f = SubgridFluxesEstimate[g1][sub_idx];
+              if (init_f == nullptr) {
                 loc_ok = 0;
               }
-              it.init_flux = bf_flux;
+              it.init_flux = init_f;
               it.bf_flux = bf_flux;
+              it.parent_g1 = g1;
+              it.sub_idx = sub_idx;
               it.parent_idx = cur_parent_idx;
-              it.is_subling = true;
+              it.is_subling = false;
               auto &vec = recv_by_peer[static_cast<std::size_t>(c_proc)];
               if (vec.empty()) {
                 recv_peers.push_back(c_proc);
@@ -2933,19 +3021,156 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
             }
           }
         }
+        NextGrid = NextGrid->NextGridThisLevel;
+        sub_idx++;
       }
-      NextEntry = NextEntry->NextGridThisLevel;
+
+      LevelHierarchyEntry *NextEntry = SUBlingList[g1];
+      while (NextEntry != nullptr) {
+        if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[g1]) {
+          grid *child = NextEntry->GridData;
+          const int c_proc = child->ProcessorNumber;
+          if (c_proc == p_proc && c_proc == MyProcessorNumber && parent->NumberOfBaryonFields > 0 &&
+              child->NumberOfBaryonFields > 0) {
+            if (child->NumberOfBaryonFields != ref_nbf || child->GridRank != ref_rank) {
+              loc_ok = 0;
+            } else {
+              if (child->BoundaryFluxes == nullptr) {
+                child->PrepareBoundaryFluxes();
+              }
+              if (!child->BoundaryFluxes->FluxDeviceValid ||
+                  child->BoundaryFluxes->FluxDeviceSlab == nullptr || bf_flux == nullptr) {
+                loc_ok = 0;
+              } else {
+                local_check_children_tmp.push_back(child);
+                local_check_sfe_tmp.emplace_back(g1, bf_slot);
+              }
+            }
+          } else if (c_proc != p_proc) {
+            if (c_proc == MyProcessorNumber) {
+              RemoteFluxItem it{};
+              if (compute_flux_geom(parent, child, it)) {
+                if (child->BoundaryFluxes == nullptr) {
+                  child->PrepareBoundaryFluxes();
+                }
+                if (!child->BoundaryFluxes->FluxDeviceValid ||
+                    child->BoundaryFluxes->FluxDeviceSlab == nullptr) {
+                  loc_ok = 0;
+                }
+                it.parent_g1 = g1;
+                it.sub_idx = -1;
+                it.is_subling = true;
+                auto &vec = send_by_peer[static_cast<std::size_t>(p_proc)];
+                if (vec.empty()) {
+                  send_peers.push_back(p_proc);
+                }
+                vec.push_back(it);
+              }
+            } else if (p_proc == MyProcessorNumber) {
+              RemoteFluxItem it{};
+              if (compute_flux_geom(parent, child, it)) {
+                if (bf_flux == nullptr) {
+                  loc_ok = 0;
+                }
+                it.init_flux = bf_flux;
+                it.bf_flux = bf_flux;
+                it.parent_g1 = g1;
+                it.sub_idx = -1;
+                it.parent_idx = cur_parent_idx;
+                it.is_subling = true;
+                auto &vec = recv_by_peer[static_cast<std::size_t>(c_proc)];
+                if (vec.empty()) {
+                  recv_peers.push_back(c_proc);
+                }
+                vec.push_back(it);
+                parent_has_recv = true;
+              }
+            }
+          }
+        }
+        NextEntry = NextEntry->NextGridThisLevel;
+      }
+
+      if (parent_has_recv) {
+        recv_touched_parents_tmp.push_back(parent);
+      }
     }
 
-    if (parent_has_recv) {
-      recv_touched_parents.push_back(parent);
+    if (!recv_peers.empty() && ref_nbf <= 0) {
+      loc_ok = 0;
+    }
+    std::sort(send_peers.begin(), send_peers.end());
+    std::sort(recv_peers.begin(), recv_peers.end());
+    send_spans_tmp.reserve(send_peers.size());
+    for (int p : send_peers) {
+      const std::size_t p_off = total_send_elems;
+      for (RemoteFluxItem &it : send_by_peer[static_cast<std::size_t>(p)]) {
+        it.buf_offset = total_send_elems;
+        total_send_elems += it.total_elems;
+        flat_sends_tmp.push_back(it);
+      }
+      send_spans_tmp.push_back({p, p_off, total_send_elems - p_off});
+    }
+    recv_spans_tmp.reserve(recv_peers.size());
+    for (int p : recv_peers) {
+      const std::size_t p_off = total_recv_elems;
+      for (RemoteFluxItem &it : recv_by_peer[static_cast<std::size_t>(p)]) {
+        it.buf_offset = total_recv_elems;
+        total_recv_elems += it.total_elems;
+        flat_recvs_tmp.push_back(it);
+      }
+      recv_spans_tmp.push_back({p, p_off, total_recv_elems - p_off});
+    }
+
+    if (cp != nullptr && loc_ok != 0 && cur_lvl_sib_ep != 0u && cur_ch_sib_ep != 0u &&
+        cur_lvl_topo_ep != 0u && cur_ch_topo_ep != 0u) {
+      cp->valid = true;
+      cp->lvl_sib_ep = cur_lvl_sib_ep;
+      cp->ch_sib_ep = cur_ch_sib_ep;
+      cp->lvl_topo_ep = cur_lvl_topo_ep;
+      cp->ch_topo_ep = cur_ch_topo_ep;
+      cp->num_grids = NumberOfGrids;
+      cp->first_grid = g_first;
+      cp->first_grid_id = g_first->GetGridInstanceID();
+      cp->last_grid = g_last;
+      cp->last_grid_id = g_last->GetGridInstanceID();
+      cp->first_child = g_first_ch;
+      cp->first_child_id = (g_first_ch != nullptr) ? g_first_ch->GetGridInstanceID() : 0u;
+      cp->ref_rank = ref_rank;
+      cp->ref_nbf = ref_nbf;
+      if (ref_nbf > 0) {
+        std::memcpy(cp->ref_ft, ref_ft, static_cast<std::size_t>(ref_nbf) * sizeof(int));
+      }
+      cp->DensNum = DensNum;
+      cp->GENum = GENum;
+      cp->Vel1Num = Vel1Num;
+      cp->Vel2Num = Vel2Num;
+      cp->Vel3Num = Vel3Num;
+      cp->TENum = TENum;
+      cp->B1Num = B1Num;
+      cp->B2Num = B2Num;
+      cp->B3Num = B3Num;
+      cp->local_flux_grids = std::move(local_flux_grids_tmp);
+      cp->local_check_children = std::move(local_check_children_tmp);
+      cp->local_check_sfe = std::move(local_check_sfe_tmp);
+      cp->send_spans = std::move(send_spans_tmp);
+      cp->recv_spans = std::move(recv_spans_tmp);
+      cp->flat_sends = std::move(flat_sends_tmp);
+      cp->flat_recvs = std::move(flat_recvs_tmp);
+      cp->recv_touched_parents = std::move(recv_touched_parents_tmp);
+      cp->total_send_elems = total_send_elems;
+      cp->total_recv_elems = total_recv_elems;
+      plan_hit = true;
     }
   }
 
-  // Rank-symmetric eligibility gate: fall back to host 3-phase MPI if any rank fails.
-  if (!recv_peers.empty() && ref_nbf <= 0) {
-    loc_ok = 0;
-  }
+  const std::vector<int> &local_flux_grids = plan_hit ? cp->local_flux_grids : local_flux_grids_tmp;
+  const std::vector<PeerSpan> &send_spans = plan_hit ? cp->send_spans : send_spans_tmp;
+  const std::vector<PeerSpan> &recv_spans = plan_hit ? cp->recv_spans : recv_spans_tmp;
+  const std::vector<RemoteFluxItem> &flat_sends = plan_hit ? cp->flat_sends : flat_sends_tmp;
+  const std::vector<RemoteFluxItem> &flat_recvs = plan_hit ? cp->flat_recvs : flat_recvs_tmp;
+  std::vector<grid *> &recv_touched_parents =
+      plan_hit ? cp->recv_touched_parents : recv_touched_parents_tmp;
 
 #ifdef USE_MPI
   int glob_ok = loc_ok;
@@ -2968,7 +3193,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
 #endif
 
   // Fast path when this rank has zero cross-rank flux peers: run local GPU batch directly.
-  if (send_peers.empty() && recv_peers.empty()) {
+  if (send_spans.empty() && recv_spans.empty()) {
     if (!local_flux_grids.empty()) {
       return UpdateFromFinerGridsFluxLevelDevice(
           Grids, local_flux_grids.data(), static_cast<int>(local_flux_grids.size()),
@@ -2978,42 +3203,6 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   }
 
 #ifdef USE_MPI
-  // Sort send/recv peers in ascending rank order and build contiguous peer slab spans.
-  std::sort(send_peers.begin(), send_peers.end());
-  std::sort(recv_peers.begin(), recv_peers.end());
-
-  struct PeerSpan {
-    int peer = 0;
-    std::size_t offset = 0;
-    std::size_t count = 0;
-  };
-  std::vector<PeerSpan> send_spans;
-  std::vector<RemoteFluxItem> flat_sends;
-  std::size_t total_send_elems = 0;
-  send_spans.reserve(send_peers.size());
-  for (int p : send_peers) {
-    const std::size_t p_off = total_send_elems;
-    for (RemoteFluxItem &it : send_by_peer[static_cast<std::size_t>(p)]) {
-      it.buf_offset = total_send_elems;
-      total_send_elems += it.total_elems;
-      flat_sends.push_back(it);
-    }
-    send_spans.push_back({p, p_off, total_send_elems - p_off});
-  }
-
-  std::vector<PeerSpan> recv_spans;
-  std::vector<RemoteFluxItem> flat_recvs;
-  std::size_t total_recv_elems = 0;
-  recv_spans.reserve(recv_peers.size());
-  for (int p : recv_peers) {
-    const std::size_t p_off = total_recv_elems;
-    for (RemoteFluxItem &it : recv_by_peer[static_cast<std::size_t>(p)]) {
-      it.buf_offset = total_recv_elems;
-      total_recv_elems += it.total_elems;
-      flat_recvs.push_back(it);
-    }
-    recv_spans.push_back({p, p_off, total_recv_elems - p_off});
-  }
 
   auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
   const bool ipc_ready = gipc.ensure_initialized();

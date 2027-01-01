@@ -103,11 +103,13 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
   const Real unchangedLimit = 0.1 * PhotonCourantFactor * huge_number;
   const Real lowerLimit = MaxDTDecrease * LastPhotonDT[0];
 
-  // Step 2: Search for the finest level with radiation and overlap its MPI_MAX reduction.
+  // Step 2: Search for the finest level with radiation (GPU path reduces per level to exit early).
   maxLevel = -1;
+  bool max_level_is_global = false;
 #ifdef TRANSFER
   if (enzo::target::gpu_active()) {
     maxLevel = FindMaxRadiationLevelDevice(LevelArray);
+    max_level_is_global = true;
   } else
 #endif
   {
@@ -124,11 +126,10 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
       }
     }
   }
-  // Use blocking coll/tuned MPI_Allreduce instead of libnbc MPI_Iallreduce because
-  // GetUnits and CosmologyComputeExpansionFactor take < 1 us, far less than libnbc overhead.
+  // Use blocking coll/tuned MPI_Allreduce only when maxLevel was computed rank-locally.
   int global_max_level = maxLevel;
 #ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
+  if (NumberOfProcessors > 1 && !max_level_is_global) {
     MPI_Allreduce(&maxLevel, &global_max_level, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
   }
 #endif

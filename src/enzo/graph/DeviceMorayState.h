@@ -112,6 +112,25 @@ struct DeviceMorayViews {
   PhotonSoAView v[6];            // [0]=q0, [1]=q1, [2]=remote, [3]=finished, [4]=p0, [5]=p1
 };
 
+// Compact per-(emitter, energy-bin) descriptor uploaded once per RT substep (~48 KiB vs ~6 MiB)
+// so `enzo_moray_emit_rays` populates initial isotropic HEALPix rays directly inside VRAM.
+struct MorayGpuEmitBinPOD {
+  enzo::Real photons_per_pkg = enzo::Real(0);
+  enzo::Real energy = enzo::Real(0);
+  ENZO_PHOTON_F64_T cross_section = ENZO_PHOTON_F64_ZERO;
+  enzo::Coord src_x = enzo::Coord(0);
+  enzo::Coord src_y = enzo::Coord(0);
+  enzo::Coord src_z = enzo::Coord(0);
+  enzo::Coord dt_photon = enzo::Coord(0);
+  enzo::Coord photon_time = enzo::Coord(0);
+  std::int32_t type = 0;
+  std::int32_t min_level = 0;
+  std::int32_t super_source_id = -1;
+  std::int32_t grid_flat_id = -1;
+  std::int32_t base_packages = 0;
+  std::int32_t out_offset = 0;
+};
+
 // Action returned by unified wavefront + SuperSource frontier merge controller.
 inline constexpr std::int32_t kMorayActionStop = 0;
 inline constexpr std::int32_t kMorayActionHop = 1;

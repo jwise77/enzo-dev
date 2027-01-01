@@ -2284,8 +2284,13 @@ struct MorayTransportPhaseAccess {
       }
     };
 
-    /* Gather initial rays from all local grids into g_queue_a */
-    gather_local_rays(g_queue_a);
+    /* Gather initial rays from all local grids into g_queue_a (skipped when GPU-direct
+       emission queued compact MorayGpuEmitBinPOD descriptors directly for VRAM synthesis). */
+    if (rt_overlay.has_pending_gpu_emit()) {
+      g_queue_a.clear();
+    } else {
+      gather_local_rays(g_queue_a);
+    }
     if (enzo_omp::profile_enabled()) {
       enzo_omp::profile_add(enzo_omp::PROF_RT_TR_RED, 0,
                             std::max(0.0, enzo_omp::profile_wtime() - t_rt_ctx0));
@@ -3544,6 +3549,52 @@ struct MorayTransportPhaseAccess {
     PhotonPackageSoA gpu_recv_paused_host;
     std::vector<std::uint8_t> gpu_ready_sid_mask;
 
+#if defined(ENZO_GPU_GRAPHS)
+    if (rt_overlay.has_pending_gpu_emit()) {
+      const auto &gpu_bins = rt_overlay.pending_gpu_emits();
+      const std::int32_t n_emit_rays = rt_overlay.pending_gpu_emit_rays();
+      if (n_emit_rays > 0 && !gpu_bins.empty()) {
+        bool pre_act_emit = false;
+        int prev_fid = -1;
+        for (const auto &eb : gpu_bins) {
+          if (eb.grid_flat_id != prev_fid) {
+            prev_fid = eb.grid_flat_id;
+            if (activate_grid_on_device(eb.grid_flat_id)) {
+              pre_act_emit = true;
+            }
+          }
+          if (hi_only_step && eb.type != iHI) {
+            hi_only_step = false;
+          }
+          if (ionizing_only_step && (eb.type < iHI || eb.type > iHeII)) {
+            ionizing_only_step = false;
+          }
+        }
+        if (pre_act_emit) {
+          sync_activated_dctx();
+        }
+        const std::size_t n_act = static_cast<std::size_t>(n_emit_rays);
+        const std::size_t next_cap = std::max<std::size_t>(4u * n_act, 1024u);
+        const std::size_t graph_headroom_cap =
+            (n_act <= 16384u)
+                ? std::min<std::size_t>(kMaxRaysPerLaunch,
+                                        std::max<std::size_t>(16u * n_act, 4096u))
+                : next_cap;
+        d_cur_q.size = n_act;
+        d_cur_q.ensure_capacity(std::max<std::size_t>(n_act, graph_headroom_cap));
+        d_cur_q.rebind_full_capacity();
+        if (!enzo::graph::global_moray_wavefront_graph().try_emit_rays(
+                gpu_bins.data(), static_cast<std::int32_t>(gpu_bins.size()), n_emit_rays,
+                d_cur_q.d_view, /*do_sync=*/false)) {
+          ENZO_FAIL("Moray GPU direct emission failed.\n");
+        }
+        d_cur_has_vram_rays = true;
+        vram_cur_count = n_act;
+      }
+      rt_overlay.ClearPendingGpuEmits();
+    }
+#endif
+
     auto ensure_paused_regridded = [&]() {
       if (gpu_paused_cnt > gpu_paused_regridded) {
         bool ran_direct = false;
@@ -3586,20 +3637,28 @@ struct MorayTransportPhaseAccess {
         enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
         enzo::graph::graphs_enabled() &&
         enzo::mpi::env_flag_enabled("ENZO_RT_GPU_IPC", true)) {
-      auto &gipc_rt = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
-      bool peers_ok = gipc_rt.ensure_initialized();
-      if (peers_ok && !gipc_rt.mpi_cuda_active()) {
-        for (int p = 0; p < NumberOfProcessors; ++p) {
-          if (p != MyProcessorNumber && !gipc_rt.is_intra_node_peer(p)) {
-            peers_ok = false;
-            break;
+      // Cache global NVLink IPC eligibility once per communicator size (eliminating 179
+      // synchronous MPI_Allreduce barriers/cycle once peers and VRAM capacity are verified).
+      static int s_ipc_rt_cached_np = -1;
+      static bool s_ipc_rt_cached_ok = false;
+      if (s_ipc_rt_cached_np != NumberOfProcessors) {
+        auto &gipc_rt = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+        bool peers_ok = gipc_rt.ensure_initialized();
+        if (peers_ok && !gipc_rt.mpi_cuda_active()) {
+          for (int p = 0; p < NumberOfProcessors; ++p) {
+            if (p != MyProcessorNumber && !gipc_rt.is_intra_node_peer(p)) {
+              peers_ok = false;
+              break;
+            }
           }
         }
+        int loc_ok = (peers_ok && kMaxRaysPerLaunch >= 2097152u) ? 1 : 0;
+        int all_ok = 0;
+        MPI_Allreduce(&loc_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+        s_ipc_rt_cached_np = NumberOfProcessors;
+        s_ipc_rt_cached_ok = (all_ok != 0);
       }
-      int loc_ok = (peers_ok && kMaxRaysPerLaunch >= 2097152u) ? 1 : 0;
-      int all_ok = 0;
-      MPI_Allreduce(&loc_ok, &all_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-      use_gpu_ipc_rt = (all_ok != 0);
+      use_gpu_ipc_rt = s_ipc_rt_cached_ok;
     }
 #endif
     const bool use_async_rt_gpu =
@@ -7420,20 +7479,26 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   }
 #endif
   if (use_gpu_moray) {
-    const std::size_t n0 = g_queue_a.size();
-    for (std::size_t i = 0; i < n0; i++) {
-      if (g_queue_a.Type[i] == TRACINGSPECTRUM) {
-        use_gpu_moray = false;
-        break;
+    // When TraceSpectrum is off and adaptive timestepping is on (no carry-over rays), no rank
+    // can ever hold a TRACINGSPECTRUM ray, skipping an unnecessary 178/cyc MPI_Allreduce barrier.
+    const bool need_trace_scan =
+        (RadiativeTransferTraceSpectrum != FALSE || RadiativeTransferAdaptiveTimestep == FALSE);
+    if (need_trace_scan) {
+      const std::size_t n0 = g_queue_a.size();
+      for (std::size_t i = 0; i < n0; i++) {
+        if (g_queue_a.Type[i] == TRACINGSPECTRUM) {
+          use_gpu_moray = false;
+          break;
+        }
       }
-    }
 #ifdef USE_MPI
-    if (NumberOfProcessors > 1) {
-      int gpu_flag = use_gpu_moray ? 1 : 0;
-      CommunicationAllReduceValues(&gpu_flag, 1, MPI_MIN);
-      use_gpu_moray = (gpu_flag != 0);
-    }
+      if (NumberOfProcessors > 1) {
+        int gpu_flag = use_gpu_moray ? 1 : 0;
+        CommunicationAllReduceValues(&gpu_flag, 1, MPI_MIN);
+        use_gpu_moray = (gpu_flag != 0);
+      }
 #endif
+    }
   }
   if (use_gpu_moray) {
     MorayGpuTransportState gpu;

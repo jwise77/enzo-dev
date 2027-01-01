@@ -5215,11 +5215,190 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
   return SUCCESS;
 }
 
+// Per-level cached PpmBatchHostPlan avoiding O(N_grids) host metadata rebuilds across
+// unchanged AMR subcycles (only refreshing live slab pointers, dt, units, cw, and flux slabs).
+struct CachedPpmHostPlan {
+  bool valid = false;
+  bool use_gpu = false;
+  std::uint64_t level_epoch = 0u;
+  std::uint64_t child_epoch = 0u;
+  int in_ngrids = 0;
+  PpmBatchHostPlan plan;
+};
+
+// Attempts an O(N_grids) lock-free/OpenMP live-pointer refresh of a cached level plan.
+// Returns true on verified cache hit; returns false if topology, subgrid counts, or grid
+// identities changed (caller falls back to full build_ppm_subbatch_plan).
+bool try_refresh_cached_ppm_plan(const PpmSubbatchInput &in, bool use_gpu, int level,
+                                 CachedPpmHostPlan &cache) {
+  if (!use_gpu || MCTracerParams.Enabled || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY ||
+      !cache.valid || !cache.use_gpu || cache.in_ngrids != in.NumberOfGrids ||
+      static_cast<int>(cache.plan.h_descs.size()) != in.NumberOfGrids || in.NumberOfGrids <= 0) {
+    return false;
+  }
+  const std::uint64_t ep = GetLevelSiblingEpoch(level);
+  const std::uint64_t child_ep =
+      (level + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(level + 1) : 0u;
+  if (ep == 0u || ep != cache.level_epoch || child_ep != cache.child_epoch) {
+    return false;
+  }
+  const int ng = in.NumberOfGrids;
+  auto &h_descs = cache.plan.h_descs;
+  auto &active_grids = cache.plan.active_grids;
+  auto &h_cw_all = cache.plan.h_cw_all;
+  auto &h_subfaces = cache.plan.h_subfaces;
+
+  // Verify 1:1 grid identity, uniform time, subgrid counts, and strict device residency.
+  const FLOAT t0 = in.Grids[0]->ReturnTime();
+  bool uniform_time = true;
+  bool all_dev_ready = true;
+  for (int gidx = 0; gidx < ng; ++gidx) {
+    grid *g = in.Grids[gidx];
+    if (g == nullptr || g != active_grids[static_cast<std::size_t>(gidx)] ||
+        g->ReturnProcessorNumber() != MyProcessorNumber) {
+      return false;
+    }
+    const auto &gd = h_descs[static_cast<std::size_t>(gidx)];
+    const int nsub = (in.NumberOfSubgridsPerGrid != nullptr) ? in.NumberOfSubgridsPerGrid[gidx] : 0;
+    if (nsub != gd.subgrid_count[0]) {
+      return false;
+    }
+    if (g->ReturnTime() != t0) {
+      uniform_time = false;
+    }
+    const int grav_on = (in.GravityOnPerGrid != nullptr) ? in.GravityOnPerGrid[gidx] : 0;
+    const bool has_accel = (grav_on != 0 && g->HasAccelerationField(0));
+    if (!g->IsBaryonsStrictlyDeviceResident()) {
+      all_dev_ready = false;
+    }
+    if (has_accel &&
+        !g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kAccel)) {
+      all_dev_ready = false;
+    }
+    for (int s = 0; s < nsub; ++s) {
+      fluxes *sf = in.SubgridFluxesPerGrid[gidx][s];
+      if (sf == nullptr) {
+        return false;
+      }
+      if (!sf->FluxDeviceValid || sf->FluxDeviceSlab == nullptr) {
+        all_dev_ready = false;
+      }
+    }
+  }
+  if (!uniform_time) {
+    return false;
+  }
+  const auto &bsp = cache.plan.base_sp;
+  if (in.Grids[0]->ReturnPPMDiffusionParameter() != bsp.ppm_diffusion ||
+      in.Grids[0]->ReturnPPMFlatteningParameter() != bsp.ppm_flattening ||
+      in.Grids[0]->ReturnPPMSteepeningParameter() != bsp.ppm_steepening) {
+    return false;
+  }
+
+  // Ensure any non-resident slabs on the host thread before parallel descriptor refresh.
+  if (!all_dev_ready) {
+    for (int gidx = 0; gidx < ng; ++gidx) {
+      grid *g = in.Grids[gidx];
+      const int grav_on = (in.GravityOnPerGrid != nullptr) ? in.GravityOnPerGrid[gidx] : 0;
+      const bool has_accel = (grav_on != 0 && g->HasAccelerationField(0));
+      if (!g->IsBaryonsStrictlyDeviceResident()) {
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
+      if (has_accel) {
+        g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      }
+      const int nsub =
+          (in.NumberOfSubgridsPerGrid != nullptr) ? in.NumberOfSubgridsPerGrid[gidx] : 0;
+      const int rank = g->GetGridRank();
+      const int nbf = g->ReturnNumberOfBaryonFields();
+      for (int s = 0; s < nsub; ++s) {
+        fluxes *sf = in.SubgridFluxesPerGrid[gidx][s];
+        if (sf != nullptr && (!sf->FluxDeviceValid || sf->FluxDeviceSlab == nullptr)) {
+          if (sf->FluxHostSlab == nullptr && sf->FluxDeviceSlab == nullptr) {
+            AllocateFluxesSlab(sf, rank, nbf, true, true);
+          }
+          RequireFluxesOnDevice(sf, rank, nbf, enzo::target::AccessMode::kWriteOverwrite);
+        }
+      }
+    }
+  }
+
+  Real c_DensityUnits = 1, c_LengthUnits = 1, c_TemperatureUnits = 1, c_TimeUnits = 1,
+       c_VelocityUnits = 1;
+  if (MultiSpecies > 1 || EOSType > 0) {
+    if (GetUnits(&c_DensityUnits, &c_LengthUnits, &c_TemperatureUnits, &c_TimeUnits,
+                 &c_VelocityUnits, t0) == FAIL) {
+      ENZO_FAIL("SolvePPM_DE_Batch: GetUnits failed.\n");
+    }
+  }
+
+#ifdef _OPENMP
+#pragma omp parallel for if (ng >= 64) schedule(static)
+#endif
+  for (int gidx = 0; gidx < ng; ++gidx) {
+    grid *g = in.Grids[gidx];
+    auto &gd = h_descs[static_cast<std::size_t>(gidx)];
+    const int grav_on = (in.GravityOnPerGrid != nullptr) ? in.GravityOnPerGrid[gidx] : 0;
+    const bool has_accel = (grav_on != 0 && g->HasAccelerationField(0));
+    gd.baryon_slab = g->GetDeviceBaryonSlab();
+    gd.baryon_stride = static_cast<std::size_t>(g->GetBaryonFieldStride());
+    gd.accel_slab = has_accel ? g->GetDeviceAccelSlab() : nullptr;
+    gd.accel_stride = has_accel ? static_cast<std::size_t>(g->GetAccelFieldStride()) : 0;
+    gd.gravity_on = has_accel ? 1 : 0;
+    gd.dt = g->ReturnTimeStep();
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      const Real *src_cw = in.CellWidthTempPerGrid[gidx][d];
+      Real *dst_cw = h_cw_all.data() + gd.cw_offset[d];
+      std::memcpy(dst_cw, src_cw, static_cast<std::size_t>(gd.dims[d]) * sizeof(Real));
+    }
+    const Real min_sup =
+        (in.MinSupportCoeffPerGrid != nullptr) ? in.MinSupportCoeffPerGrid[gidx] : Real(0.0);
+    gd.eos_p = enzo::eos::make_cell_eos_params_with_units(
+        gd.rank, static_cast<double>(c_DensityUnits), static_cast<double>(c_VelocityUnits),
+        c_TemperatureUnits, min_sup, CRModel);
+    const int nsub = gd.subgrid_count[0];
+    for (int s = 0; s < nsub; ++s) {
+      fluxes *sf = in.SubgridFluxesPerGrid[gidx][s];
+      if (sf == nullptr) {
+        continue;
+      }
+      for (int d = 0; d < gd.rank; ++d) {
+        auto &fd = h_subfaces[d][static_cast<std::size_t>(gd.subgrid_offset[d] + s)];
+        fd.d_flux_slab = sf->FluxDeviceSlab;
+        fd.h_flux_slab = sf->FluxHostSlab;
+      }
+    }
+  }
+  return true;
+}
+
 // Validates, stages, and dispatches one PPM_DE sub-batch on CPU or GPU.
 int run_ppm_subbatch(const PpmSubbatchInput &in, int CycleNumber, bool use_gpu,
                      bool is_chunked = false, int defer_copy_old_accel = -1) {
-  thread_local PpmBatchHostPlan plan;
-  build_ppm_subbatch_plan(in, use_gpu, plan);
+  thread_local PpmBatchHostPlan fallback_plan;
+  thread_local CachedPpmHostPlan lvl_plans[MAX_DEPTH_OF_HIERARCHY];
+  const int lvl = (use_gpu && !is_chunked && in.NumberOfGrids > 0 && in.Grids[0] != nullptr)
+                      ? in.Grids[0]->GetLevel()
+                      : -1;
+  PpmBatchHostPlan *plan_ptr = &fallback_plan;
+  if (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY && !MCTracerParams.Enabled) {
+    CachedPpmHostPlan &cache = lvl_plans[lvl];
+    if (!try_refresh_cached_ppm_plan(in, use_gpu, lvl, cache)) {
+      build_ppm_subbatch_plan(in, use_gpu, cache.plan);
+      const std::uint64_t ep = GetLevelSiblingEpoch(lvl);
+      const std::uint64_t child_ep =
+          (lvl + 1 < MAX_DEPTH_OF_HIERARCHY) ? GetLevelSiblingEpoch(lvl + 1) : 0u;
+      cache.valid = (ep != 0u && static_cast<int>(cache.plan.h_descs.size()) == in.NumberOfGrids);
+      cache.use_gpu = use_gpu;
+      cache.level_epoch = ep;
+      cache.child_epoch = child_ep;
+      cache.in_ngrids = in.NumberOfGrids;
+    }
+    plan_ptr = &cache.plan;
+  } else {
+    build_ppm_subbatch_plan(in, use_gpu, fallback_plan);
+  }
+  PpmBatchHostPlan &plan = *plan_ptr;
   if (plan.h_descs.empty() || plan.total_cells == 0) {
     if (defer_copy_old_accel >= 0) {
       if (grid::CopyBaryonFieldToOldBaryonFieldBatch(in.Grids, in.NumberOfGrids,

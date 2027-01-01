@@ -41,6 +41,10 @@ struct LevelHierarchyEntry;
 struct RadiationSourceEntry;
 struct SuperSourceEntry;
 
+namespace enzo::graph {
+struct MorayGpuEmitBinPOD;
+}
+
 namespace enzo::rt {
 
 // Target-region helper mapping 3D ray directions to base-48 HEALPix nest cone indices.
@@ -171,6 +175,13 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
                           const enzo_rt::SuperSourceTable *ss_table, int num_replicas = 1,
                           int my_replica_slot = 0, const std::uint8_t *cone_to_replica = nullptr);
 
+// Converts an isotropic coalesced emitter (src_type != Beamed, SourceRadius == 0, non-sharded)
+// into compact `MorayGpuEmitBinPOD` descriptors for direct GPU HEALPix emission in VRAM.
+int AppendCoalescedEmitterGpuBins(int host_flat_id, const CoalescedEmitter &emitter,
+                                  const enzo_rt::SuperSourceTable *ss_table,
+                                  std::vector<enzo::graph::MorayGpuEmitBinPOD> &out_bins,
+                                  std::int64_t &io_total_rays);
+
 // Persistent substep-cached SuperSourceTable & GPU device view manager.
 class SuperSourceManager {
  public:
@@ -217,6 +228,11 @@ class SuperSourceManager {
     std::int32_t host_flat_id = -1;
     enzo::Coord pos[3] = {static_cast<enzo::Coord>(0), static_cast<enzo::Coord>(0),
                           static_cast<enzo::Coord>(0)};
+    double eff_luminosity = 0.0;
+    double lw_luminosity = 0.0;
+    enzo::Real host_dx = static_cast<enzo::Real>(0);
+    int owner_rank = -1;
+    std::uint8_t is_replicated = 0;
     std::int32_t super_source_id = -1;
   };
 
@@ -227,6 +243,8 @@ class SuperSourceManager {
   std::vector<SuperSourceEntry> current_arena_;
   std::vector<SuperSourceEntry> prev_arena_;
   std::vector<CachedEmitterBinding> cached_bindings_;
+  bool cached_enable_floor_ = false;
+  enzo::Real cached_merge_radius_ = static_cast<enzo::Real>(0);
 
   void *d_ss_slab_ = nullptr;
   void *h_ss_slab_ = nullptr;

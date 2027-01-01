@@ -126,7 +126,10 @@ bool grid::PrepareCopyOldDeviceDescs([[maybe_unused]] grid *const grids[],
     if (g == nullptr || g->ProcessorNumber != MyProcessorNumber) {
       continue;
     }
-    g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+    if (!g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kOldBaryons) ||
+        g->DeviceState_.is_host_valid(enzo::target::FieldGroupIndex::kOldBaryons)) {
+      g->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
+    }
     const std::size_t n_b = static_cast<std::size_t>(g->NumberOfBaryonFields) *
                             static_cast<std::size_t>(g->BaryonFieldStride_);
     if (n_b > 0) {
@@ -134,7 +137,10 @@ bool grid::PrepareCopyOldDeviceDescs([[maybe_unused]] grid *const grids[],
           enzo::graph::PpmCopyOldDesc{g->GetDeviceOldBaryonSlab(), g->GetDeviceBaryonSlab(), n_b});
     }
     if (copy_sab_global && g->NumberOfBaryonFields > 0) {
-      g->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
+      if (!g->DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kOldAccel) ||
+          g->DeviceState_.is_host_valid(enzo::target::FieldGroupIndex::kOldAccel)) {
+        g->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
+      }
       const std::size_t n_a = static_cast<std::size_t>(g->GridRank) *
                               static_cast<std::size_t>(g->OldAccelFieldStride_);
       if (n_a > 0) {

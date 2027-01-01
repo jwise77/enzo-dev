@@ -1115,6 +1115,12 @@ bool try_hit_persistent_mg_cache(int cache_level, int dev, std::uint64_t cur_cac
   if (!hit) {
     return false;
   }
+  if (!fast_pot_plan_match) {
+    c.lvl_epoch = cur_lvl_epoch;
+    c.pot_rebind_gen = cur_rebind_gen;
+    c.pot_dests_ptr = h_pot_dests;
+    c.pot_overlaps_ptr = h_pot_overlaps;
+  }
 
   Real rhs_scale_mult = Real(1.0);
   if (h_rhs_scales != nullptr && num_patches > 0) {

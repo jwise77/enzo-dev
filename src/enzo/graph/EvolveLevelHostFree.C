@@ -474,6 +474,7 @@ struct SharedHfGraphKey {
   int mg_bucket_patches = 32;
   int mg_persist_teams = 0;
   bool mg_use_persistent = false;
+  bool mg_all_persistent = false;
   bool mg_use_nowf = true;
   bool self_grav = false;
   bool use_cool = false;
@@ -487,7 +488,8 @@ struct SharedHfGraphKey {
     return cool_rslot == o.cool_rslot && riemann_solver == o.riemann_solver &&
            mg_outer_launches == o.mg_outer_launches && mg_bucket_patches == o.mg_bucket_patches &&
            mg_persist_teams == o.mg_persist_teams && mg_use_persistent == o.mg_use_persistent &&
-           mg_use_nowf == o.mg_use_nowf && self_grav == o.self_grav && use_cool == o.use_cool &&
+           mg_all_persistent == o.mg_all_persistent && mg_use_nowf == o.mg_use_nowf &&
+           self_grav == o.self_grav && use_cool == o.use_cool &&
            use_star_filt == o.use_star_filt && use_comov == o.use_comov &&
            ppm_colors == o.ppm_colors && ppm_de == o.ppm_de && ppm_fb == o.ppm_fb;
   }
@@ -3089,6 +3091,7 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, HfLeafEpoch &ep, bool is
   gkey.riemann_solver = ppm.riemann_solver;
   gkey.mg_outer_launches = (SelfGravity && mg.valid) ? mg.outer_launches : 0;
   gkey.mg_use_persistent = (SelfGravity && mg.valid && mg.is_persistent);
+  gkey.mg_all_persistent = gkey.mg_use_persistent;
   gkey.mg_persist_teams = gkey.mg_use_persistent ? mg.n_persist : 0;
   int mg_bkt = 32;
   if (SelfGravity && mg.valid && !mg.is_persistent) {
@@ -3552,22 +3555,24 @@ SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
         ok &= add_node(sbody, mg_pk, static_cast<std::uint32_t>(key.mg_persist_teams), 1024u, aps,
                        2u, s_tail);
       }
-      const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
-      const std::uint32_t mg_gx = static_cast<std::uint32_t>(key.mg_bucket_patches);
-      for (int it = 0; ok && it < key.mg_outer_launches; ++it) {
-        const std::int32_t it_arg = (it == 0) ? 0 : -1;
-        const std::int32_t use_sh = (it == 0) ? 0 : 1;
-        const KernelArg alp[] = {KernelArg::from(wg->d_mg_bind), KernelArg::from(it_arg),
-                                 KernelArg::from(use_sh), KernelArg::from(scr_st)};
-        ok &= add_node(sbody, mg_lp_k, mg_gx, 1024u, alp, 4u, s_tail);
-        if (ok) {
-          const std::int32_t wp = (it == 0) ? 0 : 1;
-          const KernelArg ash[] = {KernelArg::from(wg->d_mg_bind), KernelArg::from(wp)};
-          ok &= add_node(sbody, kt.mg_pot_shell_ind, kGrid256, 256u, ash, 2u, s_tail);
-        }
-        if (ok && it + 1 < key.mg_outer_launches) {
-          const KernelArg ast[] = {KernelArg::from(wg->d_mg_bind)};
-          ok &= add_node(sbody, kt.mg_step_iter_ind, 1u, 1u, ast, 1u, s_tail);
+      if (ok && !key.mg_all_persistent) {
+        const KernelHandle &mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
+        const std::uint32_t mg_gx = static_cast<std::uint32_t>(key.mg_bucket_patches);
+        for (int it = 0; ok && it < key.mg_outer_launches; ++it) {
+          const std::int32_t it_arg = (it == 0) ? 0 : -1;
+          const std::int32_t use_sh = (it == 0) ? 0 : 1;
+          const KernelArg alp[] = {KernelArg::from(wg->d_mg_bind), KernelArg::from(it_arg),
+                                   KernelArg::from(use_sh), KernelArg::from(scr_st)};
+          ok &= add_node(sbody, mg_lp_k, mg_gx, 1024u, alp, 4u, s_tail);
+          if (ok) {
+            const std::int32_t wp = (it == 0) ? 0 : 1;
+            const KernelArg ash[] = {KernelArg::from(wg->d_mg_bind), KernelArg::from(wp)};
+            ok &= add_node(sbody, kt.mg_pot_shell_ind, kGrid256, 256u, ash, 2u, s_tail);
+          }
+          if (ok && it + 1 < key.mg_outer_launches) {
+            const KernelArg ast[] = {KernelArg::from(wg->d_mg_bind)};
+            ok &= add_node(sbody, kt.mg_step_iter_ind, 1u, 1u, ast, 1u, s_tail);
+          }
         }
       }
     }
@@ -4706,16 +4711,19 @@ HfLeafBurstOutcome try_evolve_subtree_full_physics_host_free_impl(
       const int max_bkt = std::max(shared_key.mg_bucket_patches, cmp.mg_bucket_patches);
       const int max_ol = std::max(shared_key.mg_outer_launches, cmp.mg_outer_launches);
       const bool any_pers = shared_key.mg_use_persistent || cmp.mg_use_persistent;
+      const bool all_pers = shared_key.mg_all_persistent && cmp.mg_all_persistent;
       const int max_pt = std::max(shared_key.mg_persist_teams, cmp.mg_persist_teams);
       const bool all_nowf = shared_key.mg_use_nowf && cmp.mg_use_nowf;
       shared_key.mg_bucket_patches = max_bkt;
       shared_key.mg_outer_launches = max_ol;
       shared_key.mg_use_persistent = any_pers;
+      shared_key.mg_all_persistent = all_pers;
       shared_key.mg_persist_teams = max_pt;
       shared_key.mg_use_nowf = all_nowf;
       cmp.mg_bucket_patches = max_bkt;
       cmp.mg_outer_launches = max_ol;
       cmp.mg_use_persistent = any_pers;
+      cmp.mg_all_persistent = all_pers;
       cmp.mg_persist_teams = max_pt;
       cmp.mg_use_nowf = all_nowf;
       if (!(shared_key == cmp)) {
