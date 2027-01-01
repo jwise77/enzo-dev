@@ -307,6 +307,7 @@ class MorayWavefrontGraph {
 
   bool initialized_ = false;
   bool graph_ready_ = false;
+  bool bind_views_uploaded_ = false;
   MorayGraphKey key_{};
 
   std::optional<enzo::staging::StagingPack> pack_opt_;

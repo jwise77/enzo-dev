@@ -1302,18 +1302,60 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   // Dense isotropic path emits all `base_packages` rays per bin; filtered path indexes them.
   const std::size_t nbins = active_bins.size();
   if (src_type != Beamed && !shard_sectors) {
-    const std::size_t total_new = nbins * static_cast<std::size_t>(base_packages);
+    const std::size_t bp = static_cast<std::size_t>(base_packages);
+    const std::size_t total_new = nbins * bp;
     const std::size_t base_off = pkg_soa.size();
     pkg_soa.resize_uninit(base_off + total_new);
     const PhotonSoAView v = pkg_soa.view();
+    // Contiguous column-wise fills eliminate 17-stream scattered store stalls across SoA arrays.
+    std::fill_n(v.Radius + base_off, total_new, FLOAT(0.0));
+    std::fill_n(v.level + base_off, total_new, min_level);
+    std::fill_n(v.ColumnDensity + base_off, total_new, Real(0.0));
+    std::fill_n(v.EmissionTimeInterval + base_off, total_new, dtPhoton);
+    std::fill_n(v.EmissionTime + base_off, total_new, PhotonTime);
+    std::fill_n(v.CurrentTime + base_off, total_new, PhotonTime);
+    std::fill_n(v.SuperSourceID + base_off, total_new, ss_id);
+    std::fill_n(v.GridFlatID + base_off, total_new, static_cast<std::int32_t>(-1));
+    if (!has_src_radius) {
+      std::fill_n(v.SourcePositionX + base_off, total_new, src_x);
+      std::fill_n(v.SourcePositionY + base_off, total_new, src_y);
+      std::fill_n(v.SourcePositionZ + base_off, total_new, src_z);
+      std::fill_n(v.SourcePositionDiff + base_off, total_new, Real(0.0));
+    }
     for (std::size_t bi = 0; bi < nbins; ++bi) {
       const EmitBin &eb = active_bins[bi];
-      const std::size_t bin_off = base_off + bi * static_cast<std::size_t>(base_packages);
-#ifdef _OPENMP
-#pragma omp parallel for if (base_packages >= 768) schedule(static)
-#endif
-      for (std::int64_t ray = 0; ray < base_packages; ++ray) {
-        emit_ray_slot(v, bin_off + static_cast<std::size_t>(ray), ray, eb);
+      const std::size_t bin_off = base_off + bi * bp;
+      std::fill_n(v.Photons + bin_off, bp, eb.photons_per_pkg);
+      std::fill_n(v.Type + bin_off, bp, eb.type);
+      std::fill_n(v.Energy + bin_off, bp, eb.energy);
+      std::fill_n(v.CrossSection + bin_off, bp, eb.cross_section);
+      for (std::size_t r = 0; r < bp; ++r) {
+        v.ipix[bin_off + r] = static_cast<std::int64_t>(r);
+      }
+      if (has_src_radius) {
+        if (bi == 0u) {
+          for (std::int64_t ray = 0; ray < base_packages; ++ray) {
+            enzo_rt::RayDirData rd;
+            ray_table.GetRayDir(min_level, ray, rd);
+            const FLOAT fx = rad_scale_x * rd.u[0];
+            const FLOAT fy = rad_scale_y * rd.u[1];
+            const FLOAT fz = rad_scale_z * rd.u[2];
+            const std::size_t idx = bin_off + static_cast<std::size_t>(ray);
+            v.SourcePositionX[idx] = src_x + fx;
+            v.SourcePositionY[idx] = src_y + fy;
+            v.SourcePositionZ[idx] = src_z + fz;
+            v.SourcePositionDiff[idx] = static_cast<Real>(std::sqrt(fx * fx + fy * fy + fz * fz));
+          }
+        } else {
+          std::memcpy(v.SourcePositionX + bin_off, v.SourcePositionX + base_off,
+                      bp * sizeof(FLOAT));
+          std::memcpy(v.SourcePositionY + bin_off, v.SourcePositionY + base_off,
+                      bp * sizeof(FLOAT));
+          std::memcpy(v.SourcePositionZ + bin_off, v.SourcePositionZ + base_off,
+                      bp * sizeof(FLOAT));
+          std::memcpy(v.SourcePositionDiff + bin_off, v.SourcePositionDiff + base_off,
+                      bp * sizeof(Real));
+        }
       }
     }
   } else {

@@ -132,6 +132,7 @@ void MorayWavefrontGraph::invalidate() noexcept {
   graph_ready_ = false;
   key_ = MorayGraphKey{};
   pack_opt_.reset();
+  bind_views_uploaded_ = false;
   ipc_unpack_pack_.reset();
   ipc_peer_pack_.reset();
   ipc_peer_cap_ = 0;
@@ -517,54 +518,68 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   }
 
   pk.copy_in_scalar(sl_state_, io_state);
-  DeviceMorayBindings h_bind{};
-  h_bind.d_prm = cfg.d_prm;
-  h_bind.d_grid_ctx = cfg.d_grid_ctx;
-  h_bind.d_grid_touched = cfg.d_grid_touched;
-  h_bind.d_need_grid = cfg.d_need_grid;
-  h_bind.d_grid_ray_segments = cfg.d_grid_ray_segments;
-  h_bind.d_ss_hist = cfg.d_ss_hist;
-  h_bind.d_ready_mask = cfg.d_ready_mask;
-  h_bind.d_ss_parent = cfg.d_ss_parent;
-  h_bind.d_ss_valid = cfg.d_ss_valid;
-  h_bind.d_head_ray = cfg.d_head_ray;
-  h_bind.d_touched_slots = cfg.d_touched_slots;
-  h_bind.d_sum_photons = cfg.d_sum_photons;
-  h_bind.d_sum_w_edti = cfg.d_sum_w_edti;
-  h_bind.d_sum_w_col = cfg.d_sum_w_col;
-  h_bind.d_merge_counts = cfg.d_merge_counts;
-  pk.copy_in_scalar(sl_bind_, h_bind);
-  auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
-    return PhotonSoAConstView{v.Photons,
-                              v.Radius,
-                              v.SourcePositionX,
-                              v.SourcePositionY,
-                              v.SourcePositionZ,
-                              v.ipix,
-                              v.level,
-                              v.Type,
-                              v.Energy,
-                              v.CrossSection,
-                              v.ColumnDensity,
-                              v.SourcePositionDiff,
-                              v.EmissionTimeInterval,
-                              v.EmissionTime,
-                              v.CurrentTime,
-                              v.SuperSourceID,
-                              v.GridFlatID};
-  };
-  DeviceMorayViews *h_views = pk.host_ptr(sl_views_);
-  h_views->cur_cv[0] = to_const_view(cfg.q0_view);
-  h_views->cur_cv[1] = to_const_view(cfg.q1_view);
-  h_views->pau_cv[0] = to_const_view(cfg.paused_view);
-  h_views->pau_cv[1] = to_const_view(cfg.paused_unready_view);
-  h_views->v[0] = cfg.q0_view;
-  h_views->v[1] = cfg.q1_view;
-  h_views->v[2] = cfg.remote_view;
-  h_views->v[3] = cfg.finished_view;
-  h_views->v[4] = cfg.paused_view;
-  h_views->v[5] = cfg.paused_unready_view;
-  const std::size_t upload_bytes = sl_views_.offset + sl_views_.bytes;
+  DeviceMorayBindings *h_bind_slot = pk.host_ptr(sl_bind_);
+  DeviceMorayViews *h_views_slot = pk.host_ptr(sl_views_);
+  DeviceMorayBindings new_bind{};
+  new_bind.d_prm = cfg.d_prm;
+  new_bind.d_grid_ctx = cfg.d_grid_ctx;
+  new_bind.d_grid_touched = cfg.d_grid_touched;
+  new_bind.d_need_grid = cfg.d_need_grid;
+  new_bind.d_grid_ray_segments = cfg.d_grid_ray_segments;
+  new_bind.d_ss_hist = cfg.d_ss_hist;
+  new_bind.d_ready_mask = cfg.d_ready_mask;
+  new_bind.d_ss_parent = cfg.d_ss_parent;
+  new_bind.d_ss_valid = cfg.d_ss_valid;
+  new_bind.d_head_ray = cfg.d_head_ray;
+  new_bind.d_touched_slots = cfg.d_touched_slots;
+  new_bind.d_sum_photons = cfg.d_sum_photons;
+  new_bind.d_sum_w_edti = cfg.d_sum_w_edti;
+  new_bind.d_sum_w_col = cfg.d_sum_w_col;
+  new_bind.d_merge_counts = cfg.d_merge_counts;
+  const bool views_same =
+      bind_views_uploaded_ &&
+      std::memcmp(h_bind_slot, &new_bind, sizeof(DeviceMorayBindings)) == 0 &&
+      h_views_slot->v[0].Photons == cfg.q0_view.Photons &&
+      h_views_slot->v[1].Photons == cfg.q1_view.Photons &&
+      h_views_slot->v[2].Photons == cfg.remote_view.Photons &&
+      h_views_slot->v[3].Photons == cfg.finished_view.Photons &&
+      h_views_slot->v[4].Photons == cfg.paused_view.Photons &&
+      h_views_slot->v[5].Photons == cfg.paused_unready_view.Photons;
+  std::size_t upload_bytes = sl_state_.bytes;
+  if (!views_same) {
+    *h_bind_slot = new_bind;
+    auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
+      return PhotonSoAConstView{v.Photons,
+                                v.Radius,
+                                v.SourcePositionX,
+                                v.SourcePositionY,
+                                v.SourcePositionZ,
+                                v.ipix,
+                                v.level,
+                                v.Type,
+                                v.Energy,
+                                v.CrossSection,
+                                v.ColumnDensity,
+                                v.SourcePositionDiff,
+                                v.EmissionTimeInterval,
+                                v.EmissionTime,
+                                v.CurrentTime,
+                                v.SuperSourceID,
+                                v.GridFlatID};
+    };
+    h_views_slot->cur_cv[0] = to_const_view(cfg.q0_view);
+    h_views_slot->cur_cv[1] = to_const_view(cfg.q1_view);
+    h_views_slot->pau_cv[0] = to_const_view(cfg.paused_view);
+    h_views_slot->pau_cv[1] = to_const_view(cfg.paused_unready_view);
+    h_views_slot->v[0] = cfg.q0_view;
+    h_views_slot->v[1] = cfg.q1_view;
+    h_views_slot->v[2] = cfg.remote_view;
+    h_views_slot->v[3] = cfg.finished_view;
+    h_views_slot->v[4] = cfg.paused_view;
+    h_views_slot->v[5] = cfg.paused_unready_view;
+    upload_bytes = sl_views_.offset + sl_views_.bytes;
+    bind_views_uploaded_ = true;
+  }
   if (enzo::target::unified_memory_compiled() ||
       !backend_->memcpy_h2d_async(pk.device_base(), pk.host_base(), upload_bytes)) {
     pk.upload(0, enzo::target::FieldGroupIndex::kCount);

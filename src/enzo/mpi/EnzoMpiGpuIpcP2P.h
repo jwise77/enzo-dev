@@ -264,6 +264,7 @@ class NodeGpuIpcP2P {
     CUstream local_stream = nullptr;
     CUevent local_handoff_ev = nullptr;
     CUevent local_send_done_ev = nullptr;
+    CUevent local_recv_done_ev = nullptr;
     CuIpcMemHandle my_handle{};
     int local_alloc_ok = 0;
     if (fn_stream_create_(&local_stream, kCuStreamNonBlocking) == kCudaSuccess &&
@@ -272,6 +273,7 @@ class NodeGpuIpcP2P {
       if (fn_event_create_ != nullptr) {
         (void)fn_event_create_(&local_handoff_ev, kCuEventDisableTiming);
         (void)fn_event_create_(&local_send_done_ev, kCuEventDisableTiming);
+        (void)fn_event_create_(&local_recv_done_ev, kCuEventDisableTiming);
       }
       local_alloc_ok = 1;
     }
@@ -283,6 +285,9 @@ class NodeGpuIpcP2P {
       }
       if (local_send_done_ev != nullptr && fn_event_destroy_ != nullptr) {
         (void)fn_event_destroy_(local_send_done_ev);
+      }
+      if (local_recv_done_ev != nullptr && fn_event_destroy_ != nullptr) {
+        (void)fn_event_destroy_(local_recv_done_ev);
       }
       if (local_dptr != 0) {
         (void)fn_mem_free_(local_dptr);
@@ -329,6 +334,9 @@ class NodeGpuIpcP2P {
       }
       if (local_send_done_ev != nullptr && fn_event_destroy_ != nullptr) {
         (void)fn_event_destroy_(local_send_done_ev);
+      }
+      if (local_recv_done_ev != nullptr && fn_event_destroy_ != nullptr) {
+        (void)fn_event_destroy_(local_recv_done_ev);
       }
       (void)fn_mem_free_(local_dptr);
       (void)fn_stream_destroy_(local_stream);
@@ -417,6 +425,7 @@ class NodeGpuIpcP2P {
     ipc_stream_ = local_stream;
     handoff_ev_ = local_handoff_ev;
     send_done_ev_ = local_send_done_ev;
+    recv_done_ev_ = local_recv_done_ev;
     peer_recv_bases_ = std::move(peer_bases);
     mapped_ = mapped;
     mapped_bytes_ = ctrl_bytes;
@@ -477,6 +486,8 @@ class NodeGpuIpcP2P {
         return;
       }
       (void)bind_context();
+      flush_pending_sends();
+      flush_pending_recvs();
       if (ipc_stream_ != nullptr && fn_stream_sync_ != nullptr) {
         (void)fn_stream_sync_(ipc_stream_);
       }
@@ -503,6 +514,10 @@ class NodeGpuIpcP2P {
       if (send_done_ev_ != nullptr && fn_event_destroy_ != nullptr) {
         (void)fn_event_destroy_(send_done_ev_);
         send_done_ev_ = nullptr;
+      }
+      if (recv_done_ev_ != nullptr && fn_event_destroy_ != nullptr) {
+        (void)fn_event_destroy_(recv_done_ev_);
+        recv_done_ev_ = nullptr;
       }
       if (ipc_stream_ != nullptr && fn_stream_destroy_ != nullptr) {
         (void)fn_stream_destroy_(ipc_stream_);
@@ -547,6 +562,214 @@ class NodeGpuIpcP2P {
     return is_intra_node_peer(world_peer) && nbytes > 0 && nbytes <= slot_bytes_;
   }
 
+  // Non-blocking poll for deferred single-shot sends; releases peer ready_seq
+  // immediately once send_done_ev_ signals without blocking the CPU.
+  void try_poll_pending_sends() noexcept {
+#if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (pending_send_count_ == 0 || !enabled_ || send_done_ev_ == nullptr ||
+        fn_event_query_ == nullptr) {
+      return;
+    }
+    if (fn_event_query_(send_done_ev_) == kCudaSuccess) {
+      for (std::size_t i = 0; i < pending_send_count_; ++i) {
+        ctrl_at(my_node_rank_, pending_dst_nrs_[i])
+            .ready_seq.store(pending_next_seqs_[i], std::memory_order_release);
+      }
+      const double dt =
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - pending_send_t0_)
+              .count();
+      send_bytes_ += pending_send_bytes_;
+      send_calls_ += pending_send_count_;
+      send_time_s_ += dt;
+      pending_send_count_ = 0;
+      pending_send_bytes_ = 0;
+    }
+#endif
+  }
+
+  // Non-blocking poll for deferred zero-copy receives; releases peer done_seq
+  // immediately once recv_done_ev_ has signaled without blocking the CPU.
+  void try_poll_pending_recvs() noexcept {
+#if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (pending_recv_count_ == 0 || !enabled_ || !pending_recv_event_recorded_ ||
+        recv_done_ev_ == nullptr || fn_event_query_ == nullptr) {
+      return;
+    }
+    if (fn_event_query_(recv_done_ev_) == kCudaSuccess) {
+      for (std::size_t i = 0; i < pending_recv_count_; ++i) {
+        ctrl_at(pending_recv_src_nrs_[i], my_node_rank_)
+            .done_seq.store(pending_recv_seqs_[i], std::memory_order_release);
+      }
+      recv_bytes_ += pending_recv_bytes_;
+      recv_calls_ += pending_recv_count_;
+      pending_recv_count_ = 0;
+      pending_recv_bytes_ = 0;
+      pending_recv_event_recorded_ = false;
+    }
+#endif
+  }
+
+  // Releases peer done_seq immediately when the caller has already synchronized
+  // the consumer GPU stream (zero CUDA event record or extra sync overhead).
+  void complete_recvs_already_synced() noexcept {
+#if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (pending_recv_count_ == 0 || !enabled_) {
+      return;
+    }
+    for (std::size_t i = 0; i < pending_recv_count_; ++i) {
+      ctrl_at(pending_recv_src_nrs_[i], my_node_rank_)
+          .done_seq.store(pending_recv_seqs_[i], std::memory_order_release);
+    }
+    recv_bytes_ += pending_recv_bytes_;
+    recv_calls_ += pending_recv_count_;
+    pending_recv_count_ = 0;
+    pending_recv_bytes_ = 0;
+    pending_recv_event_recorded_ = false;
+#endif
+  }
+
+  // Completes any deferred zero-copy single-shot receives, releasing peer done_seq
+  // once recv_done_ev_ (recorded on the consumer stream) has signaled.
+  void flush_pending_recvs() noexcept {
+#if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (pending_recv_count_ == 0 || !enabled_) {
+      return;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    (void)bind_context();
+    if (pending_recv_event_recorded_ && recv_done_ev_ != nullptr && fn_event_sync_ != nullptr) {
+      (void)fn_event_sync_(recv_done_ev_);
+    } else {
+#if defined(ENZO_GPU_GRAPHS)
+      enzo::graph::sync_active_backend_if_dirty();
+#endif
+    }
+    for (std::size_t i = 0; i < pending_recv_count_; ++i) {
+      ctrl_at(pending_recv_src_nrs_[i], my_node_rank_)
+          .done_seq.store(pending_recv_seqs_[i], std::memory_order_release);
+    }
+    const double dt =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    recv_bytes_ += pending_recv_bytes_;
+    recv_calls_ += pending_recv_count_;
+    recv_time_s_ += dt;
+    pending_recv_count_ = 0;
+    pending_recv_bytes_ = 0;
+    pending_recv_event_recorded_ = false;
+#endif
+  }
+
+  // Acquires direct pointers into this rank's local NVLink IPC receive slots without
+  // an intermediate D2D copy or CPU stream sync. While waiting for peer ready_seq values,
+  // concurrently polls pending outbound sends so ready_seq publishes with minimum latency.
+  // Caller MUST invoke mark_recvs_consumed_on_active_stream() right after enqueuing the
+  // consumer kernel(s) on the active graph stream.
+  bool acquire_device_recvs_single(const std::vector<GpuIpcPeerSpan> &spans,
+                                   std::size_t elem_bytes,
+                                   void **out_slot_ptrs) noexcept {
+#if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    const std::size_t n = spans.size();
+    if (n == 0 || n > static_cast<std::size_t>(kMaxNodeRanks) || out_slot_ptrs == nullptr ||
+        !enabled_ || recv_done_ev_ == nullptr || fn_event_record_ == nullptr ||
+        fn_event_sync_ == nullptr) {
+      return false;
+    }
+    if (pending_recv_count_ > 0) {
+      flush_pending_recvs();
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    (void)bind_context();
+    std::uint8_t ready_flag[kMaxNodeRanks];
+    int src_nrs[kMaxNodeRanks];
+    std::uint64_t want_seqs[kMaxNodeRanks];
+    std::size_t active_n = 0;
+    std::uint64_t total_bytes = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      out_slot_ptrs[i] = nullptr;
+      const std::size_t nbytes = spans[i].elem_count * elem_bytes;
+      if (nbytes == 0) {
+        continue;
+      }
+      const int src_nr = world_to_node_[static_cast<std::size_t>(spans[i].peer)];
+      const std::uint64_t nxt = recv_seq_[static_cast<std::size_t>(src_nr)] + 1u;
+      recv_seq_[static_cast<std::size_t>(src_nr)] = nxt;
+      ready_flag[active_n] = 0;
+      src_nrs[active_n] = src_nr;
+      want_seqs[active_n] = nxt;
+      total_bytes += nbytes;
+      ++active_n;
+    }
+    std::size_t remaining = active_n;
+    unsigned idle_spins = 0;
+    while (remaining > 0) {
+      try_poll_pending_sends();
+      bool progressed = false;
+      std::size_t ai = 0;
+      for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t nbytes = spans[i].elem_count * elem_bytes;
+        if (nbytes == 0) {
+          continue;
+        }
+        if (!ready_flag[ai]) {
+          PeerCtrl &c = ctrl_at(src_nrs[ai], my_node_rank_);
+          if (c.ready_seq.load(std::memory_order_acquire) >= want_seqs[ai]) {
+            out_slot_ptrs[i] = reinterpret_cast<void *>(my_slot_dptr(src_nrs[ai], want_seqs[ai]));
+            ready_flag[ai] = 1;
+            --remaining;
+            progressed = true;
+          }
+        }
+        ++ai;
+      }
+      if (!progressed && remaining > 0) {
+        pause_or_yield(idle_spins);
+      } else {
+        idle_spins = 0;
+      }
+    }
+    if (pending_send_count_ > 0) {
+      flush_pending_sends();
+    }
+    const double dt_acq =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    recv_time_s_ += dt_acq;
+    for (std::size_t ai = 0; ai < active_n; ++ai) {
+      pending_recv_src_nrs_[ai] = src_nrs[ai];
+      pending_recv_seqs_[ai] = want_seqs[ai];
+    }
+    pending_recv_count_ = active_n;
+    pending_recv_bytes_ = total_bytes;
+    pending_recv_event_recorded_ = false;
+    return true;
+#else
+    (void)spans;
+    (void)elem_bytes;
+    (void)out_slot_ptrs;
+    return false;
+#endif
+  }
+
+  // Records recv_done_ev_ on the active GPU graph stream immediately after the consumer
+  // kernel(s) reading direct IPC receive slots have been enqueued (zero CPU sync).
+  void mark_recvs_consumed_on_active_stream() noexcept {
+#if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (pending_recv_count_ == 0 || !enabled_) {
+      return;
+    }
+    (void)bind_context();
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::GpuGraphBackend *be = enzo::graph::active_backend();
+    void *be_stream = (be != nullptr) ? be->native_stream() : nullptr;
+    if (be_stream != nullptr && recv_done_ev_ != nullptr && fn_event_record_ != nullptr &&
+        fn_event_record_(recv_done_ev_, static_cast<CUstream>(be_stream)) == kCudaSuccess) {
+      pending_recv_event_recorded_ = true;
+      return;
+    }
+#endif
+    flush_pending_recvs();
+#endif
+  }
+
   // Completes any deferred single-shot IPC sends queued with defer_flush=true,
   // releasing peer ready_seq values once the NVLink copy event finishes.
   void flush_pending_sends() noexcept {
@@ -584,6 +807,9 @@ class NodeGpuIpcP2P {
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (spans.empty() || d_send_base == nullptr || !enabled_) {
       return;
+    }
+    if (pending_recv_count_ > 0) {
+      try_poll_pending_recvs();
     }
     if (pending_send_count_ > 0) {
       flush_pending_sends();
@@ -690,6 +916,9 @@ class NodeGpuIpcP2P {
     if (n == 0 || d_recv_base == nullptr || !enabled_) {
       return;
     }
+    if (pending_recv_count_ > 0) {
+      flush_pending_recvs();
+    }
     const auto t0 = std::chrono::steady_clock::now();
     (void)bind_context();
     const CUdeviceptr dst_base = reinterpret_cast<CUdeviceptr>(d_recv_base);
@@ -779,6 +1008,12 @@ class NodeGpuIpcP2P {
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if ((send_spans.empty() && recv_spans.empty()) || !enabled_) {
       return;
+    }
+    if (pending_recv_count_ > 0) {
+      flush_pending_recvs();
+    }
+    if (pending_send_count_ > 0) {
+      flush_pending_sends();
     }
     const auto t0 = std::chrono::steady_clock::now();
 #if defined(ENZO_GPU_GRAPHS)
@@ -1043,6 +1278,7 @@ class NodeGpuIpcP2P {
     }
     fn_event_record_ = reinterpret_cast<FnEventRecord>(dlsym(h, "cuEventRecord"));
     fn_event_sync_ = reinterpret_cast<FnEventSync>(dlsym(h, "cuEventSynchronize"));
+    fn_event_query_ = reinterpret_cast<FnEventQuery>(dlsym(h, "cuEventQuery"));
     fn_stream_wait_event_ = reinterpret_cast<FnStreamWaitEvent>(dlsym(h, "cuStreamWaitEvent"));
     return fn_ctx_get_current_ != nullptr && fn_ctx_set_current_ != nullptr &&
            fn_primary_ctx_retain_ != nullptr && fn_mem_alloc_ != nullptr &&
@@ -1093,6 +1329,7 @@ class NodeGpuIpcP2P {
   using FnEventDestroy = CUresult (*)(CUevent);
   using FnEventRecord = CUresult (*)(CUevent, CUstream);
   using FnEventSync = CUresult (*)(CUevent);
+  using FnEventQuery = CUresult (*)(CUevent);
   using FnStreamWaitEvent = CUresult (*)(CUstream, CUevent, unsigned int);
 
   FnCtxGetCurrent fn_ctx_get_current_ = nullptr;
@@ -1112,6 +1349,7 @@ class NodeGpuIpcP2P {
   FnEventDestroy fn_event_destroy_ = nullptr;
   FnEventRecord fn_event_record_ = nullptr;
   FnEventSync fn_event_sync_ = nullptr;
+  FnEventQuery fn_event_query_ = nullptr;
   FnStreamWaitEvent fn_stream_wait_event_ = nullptr;
 #endif
 
@@ -1128,11 +1366,18 @@ class NodeGpuIpcP2P {
   CUstream ipc_stream_ = nullptr;
   CUevent handoff_ev_ = nullptr;
   CUevent send_done_ev_ = nullptr;
+  CUevent recv_done_ev_ = nullptr;
   int pending_dst_nrs_[kMaxNodeRanks] = {};
   std::uint64_t pending_next_seqs_[kMaxNodeRanks] = {};
   std::size_t pending_send_count_ = 0;
   std::uint64_t pending_send_bytes_ = 0;
   std::chrono::steady_clock::time_point pending_send_t0_{};
+  int pending_recv_src_nrs_[kMaxNodeRanks] = {};
+  std::uint64_t pending_recv_seqs_[kMaxNodeRanks] = {};
+  std::size_t pending_recv_count_ = 0;
+  std::uint64_t pending_recv_bytes_ = 0;
+  std::chrono::steady_clock::time_point pending_recv_t0_{};
+  bool pending_recv_event_recorded_ = false;
   CUdeviceptr my_recv_base_ = 0;
   std::vector<CUdeviceptr> peer_recv_bases_;
   std::vector<int> world_to_node_;
