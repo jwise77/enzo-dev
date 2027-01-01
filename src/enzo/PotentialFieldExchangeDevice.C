@@ -631,6 +631,47 @@ struct CachedPotPlan {
 
 CachedPotPlan g_cached_pot_plans[2][MAX_DEPTH_OF_HIERARCHY];
 
+// Strictly collective, geometry-hashed record of whether a level has zero cross-rank
+// potential overlaps. Never mutated by rank-local invalidations (`grid::~grid()`), so
+// every MPI rank makes the exact same collective vs. zero-MPI branching decision.
+struct SymZeroXrankRecord {
+  bool valid = false;
+  bool zero_xrank = false;
+  int num_grids = 0;
+  int bc[6] = {};
+  std::uint64_t geom_hash = 0u;
+};
+
+SymZeroXrankRecord g_sym_zero_xrank[2][MAX_DEPTH_OF_HIERARCHY];
+
+inline std::uint64_t fnv1a_mix_u64(std::uint64_t h, std::uint64_t v) noexcept {
+  h ^= v;
+  return h * 1099511628211ull;
+}
+
+std::uint64_t compute_rank_sym_pot_geom_hash(HierarchyEntry *Grids[], int NumberOfGrids) noexcept {
+  std::uint64_t h = 14695981039346656037ull;
+  h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(NumberOfGrids));
+  for (int g = 0; g < NumberOfGrids; ++g) {
+    grid *gd = Grids[g]->GridData;
+    h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(
+                             gd->ReturnProcessorNumber())));
+    for (int d = 0; d < 3; ++d) {
+      h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(
+                               static_cast<std::uint32_t>(gd->GetGridDimension(d))));
+      const double le = static_cast<double>(gd->GetGridLeftEdge(d));
+      const double re = static_cast<double>(gd->GetGridRightEdge(d));
+      std::uint64_t le_bits = 0u;
+      std::uint64_t re_bits = 0u;
+      std::memcpy(&le_bits, &le, sizeof(le_bits));
+      std::memcpy(&re_bits, &re, sizeof(re_bits));
+      h = fnv1a_mix_u64(h, le_bits);
+      h = fnv1a_mix_u64(h, re_bits);
+    }
+  }
+  return h;
+}
+
 }  // namespace
 
 // Purpose:
@@ -767,11 +808,31 @@ LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, Hiera
       }
     }
   }
-  // When every grid on this level belongs to one rank (or on a rank-symmetric cache hit
-  // whose plan already recorded global_xrank_overlaps == 0), zero cross-rank overlaps exist
-  // globally so both the cache-hit gate and any pointer-rebind rebuild skip MPI_Allreduce.
-  const bool rank_sym_zero_xrank =
-      single_owner_level || (hit && entry.plan.global_xrank_overlaps == 0);
+  const bool have_sym_geom =
+      (use_gpu && NumberOfProcessors > 1 && MetaData != nullptr && Grids != nullptr &&
+       NumberOfGrids > 0 && MetaData->TopGridRank == 3);
+  SymZeroXrankRecord &sym_rec = g_sym_zero_xrank[mode_slot][slot];
+  std::uint64_t cur_geom_hash = 0u;
+  bool sym_rec_zero = false;
+  if (have_sym_geom && !single_owner_level) {
+    cur_geom_hash = compute_rank_sym_pot_geom_hash(Grids, NumberOfGrids);
+    if (sym_rec.valid && sym_rec.num_grids == NumberOfGrids && sym_rec.geom_hash == cur_geom_hash) {
+      bool bc_ok = true;
+      for (int d = 0; d < 3; ++d) {
+        if (sym_rec.bc[d] != static_cast<int>(MetaData->LeftFaceBoundaryCondition[d]) ||
+            sym_rec.bc[3 + d] != static_cast<int>(MetaData->RightFaceBoundaryCondition[d])) {
+          bc_ok = false;
+          break;
+        }
+      }
+      sym_rec_zero = bc_ok && sym_rec.zero_xrank;
+    }
+  }
+  // When every grid on this level belongs to one rank (or on a strictly collective
+  // rank-symmetric geometry match that already proved global_xrank_overlaps == 0),
+  // zero cross-rank overlaps exist globally so both the cache-hit gate and any
+  // local rebuild skip MPI_Allreduce identically across all ranks.
+  const bool rank_sym_zero_xrank = single_owner_level || sym_rec_zero;
   bool cache_hit = hit && ptrs_ok;
 #ifdef USE_MPI
   // Keep multi-rank GPU rebuilds collective since BuildLevelPotentialExchangePlan
@@ -796,6 +857,16 @@ LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, Hiera
   // Step 3: Rebuild potential exchange plan and snapshot its ABA-safe fingerprint.
   BuildLevelPotentialExchangePlanImpl(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan,
                                       use_gpu, rank_sym_zero_xrank);
+  if (have_sym_geom && !single_owner_level && !rank_sym_zero_xrank) {
+    sym_rec.valid = true;
+    sym_rec.zero_xrank = (entry.plan.global_xrank_overlaps == 0);
+    sym_rec.num_grids = NumberOfGrids;
+    for (int d = 0; d < 3; ++d) {
+      sym_rec.bc[d] = static_cast<int>(MetaData->LeftFaceBoundaryCondition[d]);
+      sym_rec.bc[3 + d] = static_cast<int>(MetaData->RightFaceBoundaryCondition[d]);
+    }
+    sym_rec.geom_hash = cur_geom_hash;
+  }
   ++entry.plan.rebind_generation;
   entry.valid = (MetaData != nullptr && Grids != nullptr && SiblingList != nullptr &&
                  NumberOfGrids > 0 && MetaData->TopGridRank == 3);
