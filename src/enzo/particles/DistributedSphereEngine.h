@@ -146,6 +146,12 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
 // =====================================================================
 // (POD descriptors & single-source cell kernels live in DistributedSphereDeviceKernels.h.)
 
+class HierarchyAABBIndex;
+
+enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVHPrepared(
+    const HierarchyAABBIndex &aabb, const Coord pos[3], Real radius, int min_level, int max_level,
+    Real reach_multiplier = static_cast<Real>(1.2));
+
 enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
     LevelHierarchyEntry *LevelArray[], const Coord pos[3], Real radius, int min_level,
     int max_level, Real reach_multiplier = static_cast<Real>(1.2));

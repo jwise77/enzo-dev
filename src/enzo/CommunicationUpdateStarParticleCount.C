@@ -291,8 +291,8 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
 int CommunicationUpdateStarParticleCountFused(HierarchyEntry *Grids[], TopGridData *MetaData,
                                               int NumberOfGrids,
                                               int TotalStarParticleCountPrevious[],
-                                              const int extra_flags_in[2], int extra_flags_out[2]) {
+                                              const int extra_flags_in[4], int extra_flags_out[4]) {
   return CommunicationUpdateStarParticleCountImpl(Grids, MetaData, NumberOfGrids,
                                                   TotalStarParticleCountPrevious, extra_flags_in,
-                                                  extra_flags_out, 2);
+                                                  extra_flags_out, 4);
 }

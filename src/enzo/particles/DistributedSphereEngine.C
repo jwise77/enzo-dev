@@ -1984,8 +1984,6 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 // Computes uncovered AMR leaf, ramp-weighted, and capped 1/r^2-weighted discrete sphere
 // volumes (code units) across [min_level, max_level] using HierarchyAABBIndex without reading
 // baryon fields. Returns zeroed stats when radius <= 0 or radius < dx_finest.
-namespace {
-
 // Inner read-only LBVH sphere-volume integrator using an already-built `HierarchyAABBIndex`.
 enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVHPrepared(
     const HierarchyAABBIndex &aabb, const Coord pos[3], Real radius, int min_level, int max_level,
@@ -2216,8 +2214,6 @@ enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVHPrepare
   }
   return stats;
 }
-
-}  // namespace
 
 enzo::subgrid::DiscreteSphereVolumeStats ComputeUncoveredSphereVolumeLBVH(
     LevelHierarchyEntry *LevelArray[], const Coord pos[3], Real radius, int min_level,

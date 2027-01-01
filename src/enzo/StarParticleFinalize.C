@@ -45,11 +45,13 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
 int CommunicationUpdateStarParticleCountFused(HierarchyEntry *Grids[], TopGridData *MetaData,
                                               int NumberOfGrids,
                                               int TotalStarParticleCountPrevious[],
-                                              const int extra_flags_in[2], int extra_flags_out[2]);
-bool StarParticleHasLocalFeedbackOnLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-                                         int level);
+                                              const int extra_flags_in[4], int extra_flags_out[4]);
+void StarParticleCheckLocalFeedbackOnLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                                           int level, bool &out_need_fb, bool &out_need_shells,
+                                           bool &out_need_summary_risk);
 int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                            std::vector<std::uint8_t> &local_added_feedback_out);
+                            std::vector<std::uint8_t> &local_added_feedback_out,
+                            const int *prefused_fb_flags = nullptr);
 int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                                      int level);
@@ -340,12 +342,18 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   bool skip_fb_fused = false;
   bool skip_death_fused = false;
   bool discovered_pre_fuse = false;
+  bool has_prefused_fb = false;
+  int prefused_fb_flags[3] = {0, 0, 0};
   if (can_fuse_collectives) {
     if (table.discover_and_sync_local(LevelArray, level) == FAIL) {
       ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
     }
     discovered_pre_fuse = true;
-    const bool loc_need_fb = StarParticleHasLocalFeedbackOnLevel(MetaData, LevelArray, level);
+    bool loc_need_fb = false;
+    bool loc_need_shells = false;
+    bool loc_need_sum_risk = false;
+    StarParticleCheckLocalFeedbackOnLevel(MetaData, LevelArray, level, loc_need_fb, loc_need_shells,
+                                          loc_need_sum_risk);
     FLOAT max_lvl_time = TimeNow;
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       if (LevelArray[l] != NULL) {
@@ -361,8 +369,9 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
       table.mark_local_summary_mutated();
     }
     const bool loc_need_death = (max_lvl_time > fs.min_death_time) || had_sum_mut;
-    const int loc_extra[2] = {loc_need_fb ? 1 : 0, loc_need_death ? 1 : 0};
-    int glb_extra[2] = {loc_extra[0], loc_extra[1]};
+    const int loc_extra[4] = {loc_need_fb ? 1 : 0, loc_need_death ? 1 : 0,
+                              loc_need_shells ? 1 : 0, loc_need_sum_risk ? 1 : 0};
+    int glb_extra[4] = {loc_extra[0], loc_extra[1], loc_extra[2], loc_extra[3]};
     {
       enzo::lb::ScopedCallbackTimer lb_star_bar_timer(LoadBalancing == 5, [&](double dt) noexcept {
         enzo::lb::RecordSubcycleStarBarrierSec(level, dt);
@@ -377,6 +386,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     if (!any_count_changed) {
       skip_fb_fused = (glb_extra[0] == 0);
       skip_death_fused = (glb_extra[0] == 0 && glb_extra[1] == 0);
+      has_prefused_fb = true;
+      prefused_fb_flags[0] = (glb_extra[0] != 0) ? 1 : 0;
+      prefused_fb_flags[1] = (glb_extra[2] != 0) ? 1 : 0;
+      prefused_fb_flags[2] = (glb_extra[3] != 0) ? 1 : 0;
     }
   } else {
     enzo::lb::ScopedCallbackTimer lb_star_bar_timer(LoadBalancing == 5, [&](double dt) noexcept {
@@ -423,7 +436,8 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   if (skip_fb_fused) {
     LastSupernovaTime = TimeNow;
   } else {
-    if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback) == FAIL) {
+    if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback,
+                                has_prefused_fb ? prefused_fb_flags : nullptr) == FAIL) {
       return FAIL;
     }
   }

@@ -265,6 +265,18 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
       }
     }
     if (all_parents_local && use_cached_siblings) {
+      bool any_local_on_lvl = (NumberOfProcessors == 1);
+      if (!any_local_on_lvl) {
+        for (grid1 = 0; grid1 < nlev; grid1++) {
+          if (Grids[i][grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+            any_local_on_lvl = true;
+            break;
+          }
+        }
+      }
+      if (!any_local_on_lvl) {
+        continue;
+      }
       std::vector<SiblingGridList> sib_arr(static_cast<std::size_t>(nlev));
       CreateSiblingList(Grids[i], nlev, sib_arr.data(), /*StaticLevelZero=*/0, &MetaData, i);
       if (i > 0) {
