@@ -683,7 +683,8 @@ int ReadParticles(ActiveParticleList<ActiveParticleType> &OutList, int &offset,
     // Scalar/fixed-array datasets; WillDelete stays zero-initialized to drop stale flags.
     size = Count * (*it)->element_size;
     _buffer = buffer = new char[size]();
-    if (strcmp(_name, "WillDelete") == 0) {
+    if (strcmp(_name, "WillDelete") == 0 ||
+        (strcmp(_name, "SMSEjectedMass") == 0 && H5Lexists(node, _name, H5P_DEFAULT) <= 0)) {
       buffer[0] = (char)(0);
     } else {
       APClass::ReadDataset(ndims, dims, _name, node, (*it)->hdf5type, buffer);

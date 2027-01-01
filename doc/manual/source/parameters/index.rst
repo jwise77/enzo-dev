@@ -3555,6 +3555,18 @@ SmartStar Feedback
 ``SmartStarSVMPromoteDirectBH`` (external)
     When set to 1 alongside ``SmartStarSVMSeeding > 0``, halos passing the SVM gate spawn a direct-collapse black hole (``BH``) immediately instead of an intermediate supermassive star (``SMS``). Default: 0
 
+``SmartStarSMSWindFeedback`` (external)
+    Enables Nandal et al. (2025b, 2026) supermassive-star CNO wind and pre-collapse envelope yields inside ``ActiveParticle_SmartStar`` feedback: 0 disables SMS wind injection (legacy behavior), 1 injects continuous late-burning winds over 75% to 100% of ``SmartStarSMSLifetime``, and 2 ejects the envelope at collapse. Default: 0
+
+``SmartStarSMSMassLossMode`` (external)
+    Selects the Nandal et al. (2025b) Table 1 envelope mass-loss prescription: 0 for 10% of ``Mtot`` (``/SMS_10pct``), 1 for 50% of ``Mtot`` (``/SMS_50pct``), and 2 for the envelope above the CO core (``/SMS_COcore``). Default: 0
+
+``SmartStarSMSYieldsFilename`` (external)
+    Path to the portable HDF5 bundle (``nandal_2026_sms_yields.h5``) storing the three Nandal et al. (2025b) Table 1 yield groups, loaded on the root rank and broadcast via MPI. Default: ``input/nandal_2026_sms_yields.h5``
+
+``SmartStarSMSWindVelocityKmS`` (external)
+    Outflow velocity in km/s used to compute the kinetic energy of supermassive-star envelope winds. Default: 300.0
+
 ``SmartStarJetVelocity`` (external)
     The velocity that the jets are ejected at. Typically jets are observed to travel at a substantial fraction of the speed of light -
     especially those ejected during periods of high accretion. However,

@@ -273,6 +273,7 @@ void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a) {
   StellarAge = most_massive->StellarAge;
   RadiationLifetime = most_massive->RadiationLifetime;
   NotEjectedMass += a->NotEjectedMass;
+  SMSEjectedMass += a->SMSEjectedMass;
 
   /*
    * SMS + PopIII -> SMS

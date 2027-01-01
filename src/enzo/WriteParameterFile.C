@@ -894,6 +894,10 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("SmartStarSVMThreshold", SmartStarSVMThreshold);
     sec.write("SmartStarSVMApertureRadiusPc", SmartStarSVMApertureRadiusPc);
     sec.write("SmartStarSVMPromoteDirectBH", SmartStarSVMPromoteDirectBH);
+    sec.write("SmartStarSMSWindFeedback", SmartStarSMSWindFeedback);
+    sec.write("SmartStarSMSMassLossMode", SmartStarSMSMassLossMode);
+    sec.write_if_set("SmartStarSMSYieldsFilename", SmartStarSMSYieldsFilename);
+    sec.write("SmartStarSMSWindVelocityKmS", SmartStarSMSWindVelocityKmS);
   }
 
   /* ==========================================================================

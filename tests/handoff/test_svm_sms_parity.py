@@ -176,5 +176,88 @@ class TestSvmParity(unittest.TestCase):
                         self.assertLess(float(np.max(np.abs(got_prob - enzo_prob))), 1.0e-12)
 
 
+class TestSmsYieldParity(unittest.TestCase):
+    """Part B (Phase 1.4): Cross-code Nandal+ (2025b) SMS CNO yield & remnant parity."""
+
+    def test_sms_cno_yield_parity_all_modes(self):
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        bundle = os.path.join(repo_root, "input", "nandal_2026_sms_yields.h5")
+        if not os.path.isfile(bundle):
+            self.skipTest(f"Missing SMS yield bundle: {bundle}")
+
+        enzo_bin = os.environ.get("ENZO_SMS_TEST_BIN")
+        pasta_bin = os.environ.get("PASTA_SMS_TEST_BIN")
+        pasta_cwd = os.environ.get("PASTA_SMS_WORKDIR", repo_root)
+        groups = ["SMS_10pct", "SMS_50pct", "SMS_COcore"]
+        masses = np.array([3000.0, 7000.0], dtype=np.float64)
+
+        with h5py.File(bundle, "r") as h5f, tempfile.TemporaryDirectory(prefix="sms_par_") as tmp:
+            for mode, grp_name in enumerate(groups):
+                g = h5f[grp_name]
+                m_grid = np.asarray(g["M"][...], dtype=np.float64)
+                z_grid = np.asarray(g["Z"][...], dtype=np.float64)
+                anums = np.asarray(g["atomic_numbers"][...], dtype=np.int64)
+                y_grid = np.asarray(g["yields"][:, 0, :], dtype=np.float64)
+
+                # Standalone HDF5 bundle invariants (validated even without compiled test binaries).
+                self.assertGreater(m_grid.size, 1)
+                self.assertTrue(np.all(np.isfinite(m_grid)) and np.all(m_grid > 0.0))
+                self.assertTrue(np.all(np.diff(m_grid) > 0.0))
+                self.assertTrue(np.all(np.isfinite(z_grid)) and np.all(z_grid >= 0.0))
+                self.assertTrue(np.all(np.isfinite(y_grid)) and np.all(y_grid >= 0.0))
+                # atomic_numbers = [-1, 0, 1, 2, 6, 7, 8, 10, 11, 12]
+                self.assertEqual(int(anums[0]), -1)
+                self.assertEqual(int(anums[1]), 0)
+                self.assertEqual(int(anums[2]), 1)
+                self.assertEqual(int(anums[3]), 2)
+                self.assertEqual(int(anums[4]), 6)
+                self.assertEqual(int(anums[5]), 7)
+                self.assertEqual(int(anums[6]), 8)
+                self.assertEqual(int(anums[7]), 10)
+                m_ej_tab = y_grid[:, 0]
+                m_met_tab = y_grid[:, 1]
+                m_h_tab = y_grid[:, 2]
+                m_he_tab = y_grid[:, 3]
+                m_cno_ne = y_grid[:, 4] + y_grid[:, 5] + y_grid[:, 6] + y_grid[:, 7]
+                self.assertTrue(np.all(m_ej_tab < m_grid), f"{grp_name}: Mej >= M")
+                self.assertTrue(
+                    np.all(np.abs((m_h_tab + m_he_tab + m_met_tab) - m_ej_tab) <= 1.0e-12 * m_ej_tab),
+                    f"{grp_name}: H + He + Metal_Mtot != Mej",
+                )
+                self.assertTrue(
+                    np.all(np.abs(m_cno_ne - m_met_tab) <= 1.0e-12 * np.maximum(m_met_tab, 1.0)),
+                    f"{grp_name}: C + N + O + Ne != Metal_Mtot",
+                )
+
+                ref = np.column_stack([
+                    masses,
+                    np.interp(masses, m_grid, y_grid[:, 0]),  # Mej
+                    np.interp(masses, m_grid, y_grid[:, 1]),  # Metal_Mtot
+                    np.interp(masses, m_grid, y_grid[:, 4]),  # C
+                    np.interp(masses, m_grid, y_grid[:, 5]),  # N
+                    np.interp(masses, m_grid, y_grid[:, 6]),  # O
+                    masses - np.interp(masses, m_grid, y_grid[:, 0]),  # M_rem
+                ])
+                enzo_vals = None
+                for label, binary, cwd in [
+                    ("enzo", enzo_bin, repo_root),
+                    ("pasta", pasta_bin, pasta_cwd),
+                ]:
+                    if not binary or not os.path.isfile(binary):
+                        continue
+                    out_path = os.path.join(tmp, f"{label}_m{mode}.txt")
+                    subprocess.run([binary, "--eval-sms", str(mode), out_path], check=True, cwd=cwd)
+                    got = np.loadtxt(out_path, dtype=np.float64)
+                    rel = np.max(np.abs(got - ref) / np.maximum(np.abs(ref), 1.0))
+                    self.assertLess(float(rel), 1.0e-10, f"{label}/{grp_name}: rel={rel:.3e}")
+                    if label == "enzo":
+                        enzo_vals = got
+                    elif label == "pasta" and enzo_vals is not None:
+                        cross = float(
+                            np.max(np.abs(got - enzo_vals) / np.maximum(np.abs(enzo_vals), 1.0))
+                        )
+                        self.assertLess(cross, 1.0e-10, f"cross/{grp_name}: rel={cross:.3e}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1192,6 +1192,10 @@ EXTERN char *SmartStarSVMSubset;
 EXTERN Real SmartStarSVMThreshold;
 EXTERN Real SmartStarSVMApertureRadiusPc;
 EXTERN int SmartStarSVMPromoteDirectBH;
+EXTERN int SmartStarSMSWindFeedback;
+EXTERN int SmartStarSMSMassLossMode;
+EXTERN char *SmartStarSMSYieldsFilename;
+EXTERN Real SmartStarSMSWindVelocityKmS;
 
 /* For EnzoTiming Behavior */
 EXTERN int TimingCycleSkip;  // Frequency of timing data dumps.

@@ -90,6 +90,14 @@ add_test(
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 
+add_executable(test_sms_yield_tables unit/test_sms_yield_tables.C)
+target_link_libraries(test_sms_yield_tables PRIVATE enzo_lib)
+add_test(
+    NAME test_sms_yield_tables
+    COMMAND test_sms_yield_tables
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if (Python3_Interpreter_FOUND)
     execute_process(
@@ -114,7 +122,7 @@ if (Python3_Interpreter_FOUND)
                     "${CMAKE_SOURCE_DIR}/tests/handoff/test_svm_sms_parity.py"
         )
         set_tests_properties(test_handoff_svm_parity PROPERTIES
-            ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>"
+            ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>;ENZO_SMS_TEST_BIN=$<TARGET_FILE:test_sms_yield_tables>"
         )
     endif()
 endif()
@@ -150,6 +158,16 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     )
     set_tests_properties(test_dcbh_svm_classifier_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_sms_yield_tables_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_sms_yield_tables>
+                ${MPIEXEC_POSTFLAGS}
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
+    set_tests_properties(test_sms_yield_tables_mpi2 PROPERTIES
         ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
     )
     add_test(
@@ -792,6 +810,7 @@ set(_enzo_lib_unit_tests
     test_upstream_issue_fixes
     test_uvb_table_override
     test_dcbh_svm_classifier
+    test_sms_yield_tables
     test_omp_target_pool_residency
     test_multigrid_cic_device
     test_ppm_single_source_parity
@@ -871,6 +890,7 @@ if (ENZO_OMP_OFFLOAD)
         test_gpu_graph_abstractions
         test_code_review_regressions
         test_smartstar_and_ap_transfer
+        test_sms_yield_tables
         test_multi_gpu_pdf_rh_parity
         test_rk_mhd_single_source_parity
         test_rk_low_mach_riemann
@@ -905,6 +925,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_gpu_graph_abstractions.C
         unit/test_code_review_regressions.C
         unit/test_smartstar_and_ap_transfer.C
+        unit/test_sms_yield_tables.C
         unit/test_multi_gpu_pdf_rh_parity.C
         unit/test_rk_mhd_single_source_parity.C
         unit/test_rk_low_mach_riemann.C

@@ -36,6 +36,12 @@ enum class YieldTableKind : int {
   kPopIIISN = 2,
 };
 
+enum class SmsMassLossMode : int {
+  kTenPercent = 0,
+  kFiftyPercent = 1,
+  kAboveCOCore = 2,
+};
+
 struct YieldGrid2D {
   bool present = false;
   int nm = 0;
@@ -77,15 +83,23 @@ class StellarYieldTableSet {
   static StellarYieldTableSet &instance() noexcept;
 
   bool is_loaded() const noexcept { return loaded_; }
+  bool sms_loaded() const noexcept {
+    return sms_loaded_ && sms_[0].present && sms_[1].present && sms_[2].present;
+  }
   void clear() noexcept;
 
   // Loads `IndividualStarYields.h5` on ROOT_PROCESSOR and broadcasts across MPI_COMM_WORLD.
   int ensure_loaded(const std::string &filename = "", const std::string &preferred_dir = "");
 
+  // Loads Nandal et al. (2025b, arXiv:2502.04435) SMS CNO wind/envelope yields
+  // (`/SMS_10pct`, `/SMS_50pct`, `/SMS_COcore`) on ROOT_PROCESSOR and broadcasts collectively.
+  int ensure_sms_loaded(const std::string &filename = "", const std::string &preferred_dir = "");
+
   const YieldGrid2D &sn_table() const noexcept { return sn_; }
   const YieldGrid2D &wind_table() const noexcept { return wind_; }
   const YieldGrid2D &agb_table() const noexcept { return agb_; }
   const YieldGrid2D &pop3_table() const noexcept { return pop3_; }
+  const YieldGrid2D &sms_table(SmsMassLossMode mode) const;
 
   // Evaluates yield [Msun] selecting AGB (M <= agb_threshold) vs massive Wind (M > agb_threshold),
   // CCSN, or Pop III automatically.
@@ -93,12 +107,19 @@ class StellarYieldTableSet {
                                 int atomic_number, double agb_threshold_msun,
                                 bool allow_mass_extrapolation) const;
 
+  // Evaluates SMS yield [Msun] for Nandal et al. (2025b) mass-loss mode (linear extrapolation).
+  double interpolate_sms_yield_msun(SmsMassLossMode mode, double mass_msun, double metallicity,
+                                    int atomic_number) const;
+
  private:
   bool loaded_ = false;
+  bool sms_loaded_ = false;
+  std::string sms_loaded_filename_;
   YieldGrid2D sn_;
   YieldGrid2D wind_;
   YieldGrid2D agb_;
   YieldGrid2D pop3_;
+  YieldGrid2D sms_[3];
 };
 
 }  // namespace enzo::star

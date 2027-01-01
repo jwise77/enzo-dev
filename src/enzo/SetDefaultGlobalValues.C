@@ -1198,6 +1198,10 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   SmartStarSVMThreshold = 0.0;
   SmartStarSVMApertureRadiusPc = 50.0;
   SmartStarSVMPromoteDirectBH = 0;
+  SmartStarSMSWindFeedback = 0;
+  SmartStarSMSMassLossMode = 0;
+  SmartStarSMSYieldsFilename = const_cast<char *>("input/nandal_2026_sms_yields.h5");
+  SmartStarSMSWindVelocityKmS = 300.0;
   /* Gas drag parameters */
   UseGasDrag = 0;
   GasDragCoefficient = 0.;

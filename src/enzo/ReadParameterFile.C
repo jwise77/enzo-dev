@@ -33,6 +33,7 @@
 #include "star/DcbhSvmClassifier.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
+#include "star/StellarYieldTables.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "HPRefinementParameters.h"
@@ -1645,6 +1646,13 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "SmartStarSVMThreshold", SmartStarSVMThreshold);
   ret += enzo::read_param(line, "SmartStarSVMApertureRadiusPc", SmartStarSVMApertureRadiusPc);
   ret += enzo::read_param(line, "SmartStarSVMPromoteDirectBH", SmartStarSVMPromoteDirectBH);
+  ret += enzo::read_param(line, "SmartStarSMSWindFeedback", SmartStarSMSWindFeedback);
+  ret += enzo::read_param(line, "SmartStarSMSMassLossMode", SmartStarSMSMassLossMode);
+  if (enzo::read_param_str(line, "SmartStarSMSYieldsFilename", dummy, MAX_LINE_LENGTH) == 1) {
+    SmartStarSMSYieldsFilename = dummy;
+    ret++;
+  }
+  ret += enzo::read_param(line, "SmartStarSMSWindVelocityKmS", SmartStarSMSWindVelocityKmS);
   ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment",
                           SmartStarSuperEddingtonAdjustment);
   ret += enzo::read_param(line, "SmartStarJetVelocity", SmartStarJetVelocity);
@@ -1838,6 +1846,23 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
     ENZO_FAIL(
         "SmartStarSVMSeeding > 0 requires non-empty SmartStarSVMModelFile and "
         "SmartStarSVMSubset.\n");
+  }
+  if (SmartStarSMSWindFeedback < 0 || SmartStarSMSWindFeedback > 2) {
+    ENZO_VFAIL("SmartStarSMSWindFeedback = {} must be 0 (off), 1 (continuous), or 2 (collapse).\n",
+               SmartStarSMSWindFeedback);
+  }
+  if (SmartStarSMSMassLossMode < 0 || SmartStarSMSMassLossMode > 2) {
+    ENZO_VFAIL("SmartStarSMSMassLossMode = {} must be 0 (10%), 1 (50%), or 2 (CO-core).\n",
+               SmartStarSMSMassLossMode);
+  }
+  if (!std::isfinite(static_cast<double>(SmartStarSMSWindVelocityKmS)) ||
+      SmartStarSMSWindVelocityKmS < Real(0.0)) {
+    ENZO_VFAIL("SmartStarSMSWindVelocityKmS = {:g} must be finite and >= 0.\n",
+               SmartStarSMSWindVelocityKmS);
+  }
+  if (SmartStarSMSWindFeedback > 0 &&
+      (SmartStarSMSYieldsFilename == nullptr || SmartStarSMSYieldsFilename[0] == '\0')) {
+    ENZO_FAIL("SmartStarSMSWindFeedback > 0 requires non-empty SmartStarSMSYieldsFilename.\n");
   }
 
   // Step 1: Enable active particles, validate hierarchy I/O and
@@ -2699,6 +2724,9 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
   if (SmartStarSVMSeeding > 0) {
     enzo::star::DcbhSvmModelSet::instance().ensure_loaded(SmartStarSVMModelFile,
                                                           SmartStarSVMSubset);
+  }
+  if (SmartStarSMSWindFeedback > 0) {
+    enzo::star::StellarYieldTableSet::instance().ensure_sms_loaded(SmartStarSMSYieldsFilename);
   }
 
   return SUCCESS;
