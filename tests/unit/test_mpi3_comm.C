@@ -81,6 +81,8 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 int CheckForStopNext(const TopGridData &MetaData, int Restart, int &Stop, int &StoppedByStopNext);
+int PollFileDirectedOutputSignals(TopGridData *MetaData, int &WriteOutput, int &ExitEnzo,
+                                  int &CheckpointDump);
 
 void my_exit(int status) {
 #ifdef USE_MPI
@@ -2131,6 +2133,127 @@ void test_check_for_stop_next() {
   }
 }
 
+void test_poll_file_directed_output_signals() {
+  char orig_cwd[4096];
+  check(getcwd(orig_cwd, sizeof(orig_cwd)) != nullptr, "getcwd succeeded for stopNow test");
+
+  char tmpdir[256] = "/tmp/enzo_stopnow_test_XXXXXX";
+  int mk_ok = 1;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    if (mkdtemp(tmpdir) == nullptr) {
+      mk_ok = 0;
+    }
+  }
+  CommunicationBroadcastValue(&mk_ok, ROOT_PROCESSOR);
+  check(mk_ok == 1, "mkdtemp succeeded on root processor for stopNow test");
+  if (mk_ok != 1) {
+    return;
+  }
+#ifdef USE_MPI
+  MPI_Bcast(tmpdir, static_cast<int>(sizeof(tmpdir)), MPI_CHAR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+
+  if (chdir(tmpdir) != 0) {
+    check(false, "chdir into stopNow scratch dir succeeded");
+    return;
+  }
+
+  auto touch_file_on_root = [](const char *fname) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      FILE *fp = std::fopen(fname, "w");
+      check(fp != nullptr, "created signal file on root");
+      if (fp != nullptr) {
+        std::fclose(fp);
+      }
+    }
+    CommunicationBarrier();
+  };
+
+  const int saved_fdo = FileDirectedOutput;
+  TopGridData meta{};
+  meta.SubcycleSkipDataDump = 0;
+  meta.SubcycleLastDataDump = 0;
+  meta.SubcycleNumber = 5;
+
+  // 1. FileDirectedOutput == FALSE: stopNow is ignored and stays on disk.
+  touch_file_on_root("stopNow");
+  FileDirectedOutput = FALSE;
+  int write_out = FALSE, exit_enzo = FALSE, ckpt_dump = FALSE;
+  check(PollFileDirectedOutputSignals(&meta, write_out, exit_enzo, ckpt_dump) == SUCCESS,
+        "PollFileDirectedOutputSignals succeeds when FileDirectedOutput == FALSE");
+  check(write_out == FALSE && exit_enzo == FALSE && ckpt_dump == FALSE,
+        "stopNow ignored when FileDirectedOutput == FALSE");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("stopNow", F_OK) == 0, "stopNow preserved when FileDirectedOutput == FALSE");
+  }
+  CommunicationBarrier();
+
+  // 2. stopNow with FileDirectedOutput == TRUE: triggers checkpoint dump + exit on all ranks.
+  FileDirectedOutput = TRUE;
+  write_out = FALSE;
+  exit_enzo = FALSE;
+  ckpt_dump = FALSE;
+  check(PollFileDirectedOutputSignals(&meta, write_out, exit_enzo, ckpt_dump) == SUCCESS,
+        "PollFileDirectedOutputSignals succeeds for stopNow");
+  check(write_out == TRUE && exit_enzo == TRUE && ckpt_dump == TRUE,
+        "stopNow sets WriteOutput=TRUE, ExitEnzo=TRUE, and CheckpointDump=TRUE on all ranks");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("stopNow", F_OK) == -1, "stopNow unlinked after triggering checkpoint stop");
+  }
+  CommunicationBarrier();
+
+  // 3. outputNow: triggers interpolated output (CheckpointDump remains FALSE, ExitEnzo FALSE).
+  touch_file_on_root("outputNow");
+  write_out = FALSE;
+  exit_enzo = FALSE;
+  ckpt_dump = FALSE;
+  check(PollFileDirectedOutputSignals(&meta, write_out, exit_enzo, ckpt_dump) == SUCCESS,
+        "PollFileDirectedOutputSignals succeeds for outputNow");
+  check(write_out == TRUE && exit_enzo == FALSE && ckpt_dump == FALSE,
+        "outputNow sets WriteOutput=TRUE with ExitEnzo=FALSE and CheckpointDump=FALSE");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("outputNow", F_OK) == -1, "outputNow unlinked after triggering output");
+  }
+  CommunicationBarrier();
+
+  // 4. checkpointDump: triggers checkpoint output without exiting.
+  touch_file_on_root("checkpointDump");
+  write_out = FALSE;
+  exit_enzo = FALSE;
+  ckpt_dump = FALSE;
+  check(PollFileDirectedOutputSignals(&meta, write_out, exit_enzo, ckpt_dump) == SUCCESS,
+        "PollFileDirectedOutputSignals succeeds for checkpointDump");
+  check(write_out == TRUE && exit_enzo == FALSE && ckpt_dump == TRUE,
+        "checkpointDump sets WriteOutput=TRUE, CheckpointDump=TRUE, and ExitEnzo=FALSE");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("checkpointDump", F_OK) == -1, "checkpointDump unlinked after triggering dump");
+  }
+  CommunicationBarrier();
+
+  // 5. No signal files present: flags remain FALSE.
+  write_out = FALSE;
+  exit_enzo = FALSE;
+  ckpt_dump = FALSE;
+  check(PollFileDirectedOutputSignals(&meta, write_out, exit_enzo, ckpt_dump) == SUCCESS,
+        "PollFileDirectedOutputSignals succeeds when no signal files exist");
+  check(write_out == FALSE && exit_enzo == FALSE && ckpt_dump == FALSE,
+        "all signal flags remain FALSE when no signal files exist");
+
+  FileDirectedOutput = saved_fdo;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    unlink("stopNow");
+    unlink("outputNow");
+    unlink("checkpointDump");
+  }
+  CommunicationBarrier();
+  check(chdir(orig_cwd) == 0, "restored original working directory after stopNow test");
+  CommunicationBarrier();
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(rmdir(tmpdir) == 0, "cleaned up stopNow scratch dir");
+  }
+}
+
 // Verifies epoch-isolated known_peer_exchange_p2p (multi-epoch, ascending src_rank),
 // persistent isend_init_large / irecv_init_large reuse, and PhotonAsyncSession
 // reset_for_reuse() Mattern termination across repeated cascades.
@@ -2322,6 +2445,7 @@ int main(int argc, char *argv[]) {
   test_unified_communication_transpose();
   test_pr10f_nonblocking_combine_and_failfast();
   test_check_for_stop_next();
+  test_poll_file_directed_output_signals();
   test_known_peer_p2p_and_persistent_large();
 
   enzo::mpi::invalidate_level_neighborhood_plans();

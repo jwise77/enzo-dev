@@ -51,7 +51,7 @@ EXTERN int LoadBalancingMaxLevel;
 EXTERN int HybridParallelRootGridSplit;
 
 /* FileDirectedOutput checks for file existence:
-   stopNow (writes, stops), stopNext (stops after next top-grid output),
+   stopNow (writes checkpoint, stops), stopNext (stops after next top-grid output),
    outputNow, subcycleCount, checkpointDump */
 EXTERN int FileDirectedOutput;
 

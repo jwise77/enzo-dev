@@ -528,10 +528,10 @@ have a look at :ref:`controlling_data_output` for more information.
     same manner as the previous parameter. Default: none
 ``FileDirectedOutput``
     If this parameter is set to 1, Enzo will check for runtime signal
-    files (``outputNow``, ``stopNow``, ``subcycleCount``, and
-    ``checkpointDump`` at the finest level, and ``stopNext`` after
-    synchronized top-grid outputs).  (See :ref:`force_output_now`.)
-    Default 1.
+    files (``outputNow``, ``stopNow`` [writes a checkpoint dump and exits],
+    ``subcycleCount``, and ``checkpointDump`` at the finest level, and
+    ``stopNext`` after synchronized top-grid outputs).  (See
+    :ref:`force_output_now`.)  Default 1.
 ``TracerParticleOn``
     This parameter is used to set the velocities of the tracer
     particles equal to the gas velocities in the current cells.
