@@ -17,6 +17,7 @@
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankActiveParticleTable.h"
+#include "star/DcbhSvmClassifier.h"
 #ifdef TRANSFER
 #include "RadiationSource.h"
 #endif
@@ -100,6 +101,11 @@ int ActiveParticleType_SmartStar::InitializeParticleType() {
 
   if (PopIIIInitialMassFunction)
     SmartStarPopIII_IMFInitialize();
+
+  if (SmartStarSVMSeeding > 0) {
+    enzo::star::DcbhSvmModelSet::instance().ensure_loaded(SmartStarSVMModelFile,
+                                                          SmartStarSVMSubset);
+  }
 
   if (debug) {
     enzo::print("SmartStar Initialisation complete\n");
@@ -299,10 +305,167 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         const Real accrate = thisGrid->ConvergentMassFlowGauss(
             data.DensNum, data.Vel1Num, dx * ACCRETIONRADIUS, centralpos, cellvel, -1, -1, -1);
 
-        /* Classify candidate star particle: POPII, SMS, or POPIII. */
+        /* Classify candidate star particle: POPII, SMS (accr or SVM), or POPIII. */
         int stellar_type = -99999;
         if (HasMetalField && data.TotalMetals[index] > PopIIIMetalCriticalFraction) {
           stellar_type = POPII;
+        } else if (SmartStarSVMSeeding > 0 && dx_pc < SMS_RESOLUTION) {
+          const double r_ap_code =
+              static_cast<double>(SmartStarSVMApertureRadiusPc) * pc_cm / data.LengthUnits;
+          const double r_ap_cgs = static_cast<double>(SmartStarSVMApertureRadiusPc) * pc_cm;
+          const double cell_vol_cgs = std::pow(static_cast<double>(dx) * data.LengthUnits, 3.0);
+          const double d_rho = static_cast<double>(density[index]) * data.DensityUnits;
+          const double d_temp = static_cast<double>(
+              (CellTemperature > Real(0.0)) ? CellTemperature : data.Temperature[index]);
+          const double d_z = HasMetalField ? static_cast<double>(data.TotalMetals[index]) : 0.0;
+          const double d_h2 =
+              (data.H2Fraction != NULL) ? static_cast<double>(data.H2Fraction[index]) : 0.0;
+          const double d_mdot_gs =
+              static_cast<double>(accrate) *
+              (data.DensityUnits * std::pow(data.LengthUnits, 3.0) / data.TimeUnits);
+          const double sphere_vol_cgs = (4.0 / 3.0) * pi * std::pow(r_ap_cgs, 3.0);
+
+          double sum_m_gas = 0.0;
+          double sum_m_dm = 0.0;
+          double sum_m_star = 0.0;
+          double sum_vr_m = 0.0;
+          double sum_v2_m = 0.0;
+          double sum_jvec_gas[3] = {0.0, 0.0, 0.0};
+          double sum_vx = 0.0;
+          double sum_vy = 0.0;
+          double sum_vz = 0.0;
+          const int nx = thisGrid->GridDimension[0];
+          const int ny = thisGrid->GridDimension[1];
+          const int span =
+              std::max(1, static_cast<int>(std::ceil(r_ap_code / static_cast<double>(dx))));
+          const int i0 = std::max(thisGrid->GridStartIndex[0], i - span);
+          const int i1 = std::min(thisGrid->GridEndIndex[0], i + span);
+          const int j0 = std::max(thisGrid->GridStartIndex[1], j - span);
+          const int j1 = std::min(thisGrid->GridEndIndex[1], j + span);
+          const int k0 = std::max(thisGrid->GridStartIndex[2], k - span);
+          const int k1 = std::min(thisGrid->GridEndIndex[2], k + span);
+          const double r_ap_sq = r_ap_code * r_ap_code;
+          const double v_unit_cgs = data.LengthUnits / data.TimeUnits;
+          for (int kk = k0; kk <= k1; ++kk) {
+            const double dz_c =
+                (thisGrid->CellLeftEdge[2][kk] + 0.5 * thisGrid->CellWidth[2][kk]) - centralpos[2];
+            for (int jj = j0; jj <= j1; ++jj) {
+              const double dy_c =
+                  (thisGrid->CellLeftEdge[1][jj] + 0.5 * thisGrid->CellWidth[1][jj]) -
+                  centralpos[1];
+              for (int ii = i0; ii <= i1; ++ii) {
+                const double dx_c =
+                    (thisGrid->CellLeftEdge[0][ii] + 0.5 * thisGrid->CellWidth[0][ii]) -
+                    centralpos[0];
+                const double r2 = dx_c * dx_c + dy_c * dy_c + dz_c * dz_c;
+                if (r2 > r_ap_sq || r2 <= 0.0) {
+                  continue;
+                }
+                const int idx_s = (kk * ny + jj) * nx + ii;
+                const double mg =
+                    static_cast<double>(density[idx_s]) * data.DensityUnits * cell_vol_cgs;
+                const double vx =
+                    (static_cast<double>(velx[idx_s]) - static_cast<double>(cellvel[0])) *
+                    v_unit_cgs;
+                const double vy =
+                    (static_cast<double>(vely[idx_s]) - static_cast<double>(cellvel[1])) *
+                    v_unit_cgs;
+                const double vz =
+                    (static_cast<double>(velz[idx_s]) - static_cast<double>(cellvel[2])) *
+                    v_unit_cgs;
+                const double r_cgs = std::sqrt(r2) * data.LengthUnits;
+                const double rx = dx_c * data.LengthUnits;
+                const double ry = dy_c * data.LengthUnits;
+                const double rz = dz_c * data.LengthUnits;
+                const double vr = (rx * vx + ry * vy + rz * vz) / r_cgs;
+                sum_m_gas += mg;
+                if (data.DarkMatterDensity != NULL) {
+                  sum_m_dm += static_cast<double>(data.DarkMatterDensity[idx_s]) *
+                              data.DensityUnits * cell_vol_cgs;
+                }
+                sum_vr_m += mg * vr;
+                sum_v2_m += mg * (vx * vx + vy * vy + vz * vz);
+                sum_vx += mg * vx;
+                sum_vy += mg * vy;
+                sum_vz += mg * vz;
+                sum_jvec_gas[0] += mg * (ry * vz - rz * vy);
+                sum_jvec_gas[1] += mg * (rz * vx - rx * vz);
+                sum_jvec_gas[2] += mg * (rx * vy - ry * vx);
+              }
+            }
+          }
+          // Count enclosed DM and star particles within the aperture when present.
+          for (int p = 0; p < thisGrid->NumberOfParticles; ++p) {
+            const double dxp = thisGrid->ParticlePosition[0][p] - centralpos[0];
+            const double dyp = thisGrid->ParticlePosition[1][p] - centralpos[1];
+            const double dzp = thisGrid->ParticlePosition[2][p] - centralpos[2];
+            if (dxp * dxp + dyp * dyp + dzp * dzp > r_ap_sq) {
+              continue;
+            }
+            const double mp_cgs = static_cast<double>(thisGrid->ParticleMass[p]) *
+                                  data.DensityUnits * std::pow(data.LengthUnits, 3.0);
+            if (thisGrid->ParticleType[p] == PARTICLE_TYPE_DARK_MATTER ||
+                thisGrid->ParticleType[p] == PARTICLE_TYPE_MUST_REFINE) {
+              if (data.DarkMatterDensity == NULL) {
+                sum_m_dm += mp_cgs;
+              }
+            } else {
+              sum_m_star += mp_cgs;
+            }
+          }
+          if (data.DarkMatterDensity == NULL && sum_m_dm <= 0.0) {
+            sum_m_dm = sum_m_gas;
+          }
+          const double m_tot_cgs =
+              std::max(sum_m_gas + sum_m_dm + sum_m_star, cell_vol_cgs * d_rho);
+          const double m_gas_safe = std::max(sum_m_gas, cell_vol_cgs * d_rho);
+          const double v_mean_x = sum_vx / m_gas_safe;
+          const double v_mean_y = sum_vy / m_gas_safe;
+          const double v_mean_z = sum_vz / m_gas_safe;
+          const double v_rms2 =
+              std::max(0.0, sum_v2_m / m_gas_safe -
+                                (v_mean_x * v_mean_x + v_mean_y * v_mean_y + v_mean_z * v_mean_z));
+          const double j_mag =
+              std::sqrt(sum_jvec_gas[0] * sum_jvec_gas[0] + sum_jvec_gas[1] * sum_jvec_gas[1] +
+                        sum_jvec_gas[2] * sum_jvec_gas[2]);
+          const double v_circ = std::sqrt(GravConst * m_tot_cgs / r_ap_cgs);
+          const double lambda_gas =
+              (m_gas_safe > 0.0 && v_circ > 0.0)
+                  ? (j_mag / (std::sqrt(2.0) * m_gas_safe * r_ap_cgs * v_circ))
+                  : 0.0;
+          // Convert RateData.k31 [s^-1] to J_LW [erg s^-1 cm^-2 Hz^-1 sr^-1] via
+          // k31 = 1.42e-12 * J21 (Pries & Wise 2026 Eq. 2 / Abel et al. 1997).
+          const double j_lw_cgs =
+              (RateData.k31 > 0.0) ? (static_cast<double>(RateData.k31) / 1.42e-12 * 1.0e-21) : 0.0;
+
+          enzo::star::DcbhHaloFeatureInputs feat;
+          feat.mass_msun = m_tot_cgs / SolarMass;
+          feat.density_cgs = (sum_m_gas > 0.0) ? (sum_m_gas / sphere_vol_cgs) : d_rho;
+          feat.temp_k = d_temp;
+          feat.metallicity = d_z;
+          feat.h2_fraction = d_h2;
+          feat.rad_vel_cms = (sum_m_gas > 0.0) ? (sum_vr_m / sum_m_gas) : 0.0;
+          feat.j_lw_cgs = j_lw_cgs;
+          feat.sp_gas = lambda_gas;
+          feat.sp_dm = lambda_gas;
+          feat.rms_vel_kms = std::sqrt(v_rms2) / 1.0e5;
+          feat.radial_mass_flux_gs = d_mdot_gs;
+          feat.av_dmdz = 0.0;
+          feat.stellar_mass_msun = sum_m_star / SolarMass;
+
+          const auto &svm = enzo::star::DcbhSvmModelSet::instance().ensure_loaded(
+              SmartStarSVMModelFile, SmartStarSVMSubset);
+          const int cyc_key = static_cast<int>(
+              std::llround(static_cast<double>(thisGrid->ReturnTime()) /
+                           std::max(static_cast<double>(thisGrid->ReturnTimeStep()), 1.0e-30)));
+          const std::uint64_t seed_key =
+              enzo::star::DcbhSvmModel::make_seed_key(data.GridID, index, cyc_key);
+          if (svm.passes_gate(feat, SmartStarSVMSeeding, static_cast<double>(SmartStarSVMThreshold),
+                              seed_key)) {
+            stellar_type = (SmartStarSVMPromoteDirectBH != 0) ? BH : SMS;
+          } else if (data.H2Fraction != NULL && data.H2Fraction[index] > PopIIIH2CriticalFraction) {
+            stellar_type = POPIII;
+          }
         } else if ((accrate * yr_s * ConverttoSolar / data.TimeUnits >
                     CRITICAL_ACCRETION_RATE * 10.0) &&
                    (dx_pc < SMS_RESOLUTION)) {

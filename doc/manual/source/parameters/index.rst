@@ -3537,6 +3537,24 @@ SmartStar Feedback
     This is the lifetime for a supermassive star in years. After this time has elapsed a SmartStar particle which is behaving like a SMS will collapse
     directly into a black hole with no supernova event. Default: 1e6
 
+``SmartStarSVMSeeding`` (external)
+    Enables the Pries & Wise (2026) Support Vector Machine heavy-seed classifier inside ``ActiveParticle_SmartStar`` formation: 0 disables the classifier (legacy accretion-rate criterion), 1 enables deterministic decision-score thresholding (``f > SmartStarSVMThreshold``), and 2 enables deterministic Platt-scaled probabilistic seeding. Default: 0
+
+``SmartStarSVMModelFile`` (external)
+    Path to the portable HDF5 bundle (``pries_wise_2026_svm.h5``) containing the 12 trained Support Vector Machine models from Pries & Wise (2026), loaded on the root rank and broadcast via MPI. Default: ``input/pries_wise_2026_svm.h5``
+
+``SmartStarSVMSubset`` (external)
+    Name of the model group under ``/Models/`` inside ``SmartStarSVMModelFile`` to evaluate (for example, ``star_main``, ``star_full``, ``gas_main``, ``gas_full``, ``dm_main``, or ``dm_full``). Default: ``star_main``
+
+``SmartStarSVMThreshold`` (external)
+    Decision-score threshold when ``SmartStarSVMSeeding = 1``, or minimum Platt probability threshold when ``SmartStarSVMSeeding = 2``. Default: 0.0
+
+``SmartStarSVMApertureRadiusPc`` (external)
+    Physical aperture radius in parsecs used to gather local gas, dark-matter, stellar, and Lyman-Werner halo features for the SmartStar SVM classifier. Default: 50.0
+
+``SmartStarSVMPromoteDirectBH`` (external)
+    When set to 1 alongside ``SmartStarSVMSeeding > 0``, halos passing the SVM gate spawn a direct-collapse black hole (``BH``) immediately instead of an intermediate supermassive star (``SMS``). Default: 0
+
 ``SmartStarJetVelocity`` (external)
     The velocity that the jets are ejected at. Typically jets are observed to travel at a substantial fraction of the speed of light -
     especially those ejected during periods of high accretion. However,

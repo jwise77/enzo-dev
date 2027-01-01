@@ -1186,6 +1186,12 @@ EXTERN Real SmartStarJetVelocity;
 EXTERN Real SmartStarSpin;
 EXTERN int SmartStarSuperEddingtonAdjustment;
 EXTERN Real SmartStarSMSLifetime;
+EXTERN int SmartStarSVMSeeding;
+EXTERN char *SmartStarSVMModelFile;
+EXTERN char *SmartStarSVMSubset;
+EXTERN Real SmartStarSVMThreshold;
+EXTERN Real SmartStarSVMApertureRadiusPc;
+EXTERN int SmartStarSVMPromoteDirectBH;
 
 /* For EnzoTiming Behavior */
 EXTERN int TimingCycleSkip;  // Frequency of timing data dumps.

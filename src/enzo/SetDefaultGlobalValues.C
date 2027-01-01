@@ -1192,6 +1192,12 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   SmartStarSuperEddingtonAdjustment = TRUE;
   SmartStarSpin = 0.674351;    // This gives eta_disk = 0.1
   SmartStarSMSLifetime = 1e6;  // 1 Myr
+  SmartStarSVMSeeding = 0;
+  SmartStarSVMModelFile = const_cast<char *>("input/pries_wise_2026_svm.h5");
+  SmartStarSVMSubset = const_cast<char *>("star_main");
+  SmartStarSVMThreshold = 0.0;
+  SmartStarSVMApertureRadiusPc = 50.0;
+  SmartStarSVMPromoteDirectBH = 0;
   /* Gas drag parameters */
   UseGasDrag = 0;
   GasDragCoefficient = 0.;

@@ -1630,6 +1630,18 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   }
   ret += enzo::read_param(line, "SmartStarSMSLifetime", SmartStarSMSLifetime);
+  ret += enzo::read_param(line, "SmartStarSVMSeeding", SmartStarSVMSeeding);
+  if (enzo::read_param_str(line, "SmartStarSVMModelFile", dummy, MAX_LINE_LENGTH) == 1) {
+    SmartStarSVMModelFile = dummy;
+    ret++;
+  }
+  if (enzo::read_param_str(line, "SmartStarSVMSubset", dummy, MAX_LINE_LENGTH) == 1) {
+    SmartStarSVMSubset = dummy;
+    ret++;
+  }
+  ret += enzo::read_param(line, "SmartStarSVMThreshold", SmartStarSVMThreshold);
+  ret += enzo::read_param(line, "SmartStarSVMApertureRadiusPc", SmartStarSVMApertureRadiusPc);
+  ret += enzo::read_param(line, "SmartStarSVMPromoteDirectBH", SmartStarSVMPromoteDirectBH);
   ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment",
                           SmartStarSuperEddingtonAdjustment);
   ret += enzo::read_param(line, "SmartStarJetVelocity", SmartStarJetVelocity);
