@@ -3543,7 +3543,7 @@ SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
                                KernelArg::from(ih_v),         KernelArg::from(ch_v),
                                KernelArg::from(sh_v),         KernelArg::from(th_v),
                                KernelArg::from(uh_v)};
-    ok &= add_node(wbody, kt.wcycle_dispatch, 1u, 1u, adisp, 7u, w_tail);
+    ok &= add_node(wbody, kt.wcycle_dispatch, 1u, 128u, adisp, 7u, w_tail);
   }
 
   // Sibling 1: IF(init_h) -> Phase 0 Step-2 ClearBoundaryFluxes + SetBoundaryConditions.
