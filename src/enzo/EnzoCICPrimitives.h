@@ -351,6 +351,55 @@ ENZO_HD inline void gather_cic_3d_vec3(Coord px, Coord py, Coord pz, Real vx, Re
            (az_f[c11] * dx + az_f[c11 + i_step] * om_dx) * w11;
 }
 
+// Trilinearly gather a scalar mesh field (e.g. PotentialField) at a particle's
+// half-step drifted position (px + half_coef*vx, ...). Coordinates and left edges
+// le0..2 are in code length units with uniform spacing 1/inv_dx; output inherits
+// mesh field units. Target-offloadable read-only kernel with register-only state.
+ENZO_HD inline Real gather_cic_3d_scalar(Coord px, Coord py, Coord pz, Real vx, Real vy, Real vz,
+                                         Real half_coef, Coord le0, Coord le1, Coord le2,
+                                         Coord inv_dx, int dim0, int dim1, int dim2,
+                                         const Real *field) noexcept {
+  const Coord half = Coord(0.5001);
+  const Coord edge0 = Coord(dim0) - half;
+  const Coord edge1 = Coord(dim1) - half;
+  const Coord edge2 = Coord(dim2) - half;
+
+  Coord xp = (px + static_cast<Coord>(half_coef * vx) - le0) * inv_dx;
+  Coord yp = (py + static_cast<Coord>(half_coef * vy) - le1) * inv_dx;
+  Coord zp = (pz + static_cast<Coord>(half_coef * vz) - le2) * inv_dx;
+  xp = cic_min(cic_max(xp, half), edge0);
+  yp = cic_min(cic_max(yp, half), edge1);
+  zp = cic_min(cic_max(zp, half), edge2);
+
+  int i1 = 0, j1 = 0, k1 = 0;
+  Real dx = Real(1.0), dy = Real(1.0), dz = Real(1.0);
+  cic_index_and_weight(xp, Coord(0.5), Coord(1.0), dim0, i1, dx);
+  cic_index_and_weight(yp, Coord(0.5), Coord(1.0), dim1, j1, dy);
+  cic_index_and_weight(zp, Coord(0.5), Coord(1.0), dim2, k1, dz);
+  const Real om_dx = Real(1.0) - dx;
+  const Real om_dy = Real(1.0) - dy;
+  const Real om_dz = Real(1.0) - dz;
+
+  const Real w00 = dy * dz;
+  const Real w01 = om_dy * dz;
+  const Real w10 = dy * om_dz;
+  const Real w11 = om_dy * om_dz;
+
+  const int plane = dim0 * dim1;
+  const int i_step = (dim0 > 1) ? 1 : 0;
+  const int j_step = (dim1 > 1) ? dim0 : 0;
+  const int k_step = (dim2 > 1) ? plane : 0;
+  const int c00 = k1 * plane + j1 * dim0 + i1;
+  const int c01 = c00 + j_step;
+  const int c10 = c00 + k_step;
+  const int c11 = c10 + j_step;
+
+  return (field[c00] * dx + field[c00 + i_step] * om_dx) * w00 +
+         (field[c01] * dx + field[c01 + i_step] * om_dx) * w01 +
+         (field[c10] * dx + field[c10 + i_step] * om_dx) * w10 +
+         (field[c11] * dx + field[c11 + i_step] * om_dx) * w11;
+}
+
 // End target-offloadable CIC/NGP particle deposit and gather primitives.
 ENZO_END_DECLARE_TARGET
 

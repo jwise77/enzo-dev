@@ -81,10 +81,17 @@ int grid::ComputeAccelerations(int level) {
 
     this->DeleteParticleAcceleration();
 
-    // Fused drift-plus-CIC path applies to 3D non-Zeus grids with regular particles only.
+    // Fused drift-plus-CIC path applies to 3D non-Zeus grids with regular particles only
+    // (including optional gravitational potential interpolation when ComputePotential != 0).
+    const bool want_pot = (ComputePotential != 0);
+    const bool has_pot =
+        !want_pot || ((PotentialField != NULL || this->GetDevicePotentialField() != nullptr) &&
+                      GravitatingMassFieldDimension[0] > 0 &&
+                      GravitatingMassFieldDimension[1] > 0 &&
+                      GravitatingMassFieldDimension[2] > 0);
     const bool use_fused_cic =
-        (NumberOfParticles > 0 && NumberOfActiveParticles == 0 && GridRank == 3 &&
-         !ComputePotential && ProblemType != 29 && DiffType == DIFFERENCE_TYPE_NORMAL &&
+        (NumberOfParticles > 0 && NumberOfActiveParticles == 0 && GridRank == 3 && has_pot &&
+         ProblemType != 29 && DiffType == DIFFERENCE_TYPE_NORMAL &&
          AccelerationField[0] != NULL && AccelerationField[1] != NULL &&
          AccelerationField[2] != NULL && GravitatingMassFieldCellSize > 0 &&
          ParticleVelocity[0] != NULL && ParticleVelocity[1] != NULL && ParticleVelocity[2] != NULL);
@@ -99,7 +106,7 @@ int grid::ComputeAccelerations(int level) {
         }
       }
       const Real half_coef = (Real(0.5) * dtFixed) / a_exp;
-      this->AllocateParticleAccelSlab(NumberOfParticles, false, false);
+      this->AllocateParticleAccelSlab(NumberOfParticles, want_pot, false);
 
       const FLOAT le0 = CellLeftEdge[0][0];
       const FLOAT le1 = CellLeftEdge[1][0];
@@ -108,10 +115,19 @@ int grid::ComputeAccelerations(int level) {
       const int dim0 = GridDimension[0];
       const int dim1 = GridDimension[1];
       const int dim2 = GridDimension[2];
+      const FLOAT ple0 = want_pot ? GravitatingMassFieldLeftEdge[0] : FLOAT(0.0);
+      const FLOAT ple1 = want_pot ? GravitatingMassFieldLeftEdge[1] : FLOAT(0.0);
+      const FLOAT ple2 = want_pot ? GravitatingMassFieldLeftEdge[2] : FLOAT(0.0);
+      const int pdim0 = want_pot ? GravitatingMassFieldDimension[0] : 1;
+      const int pdim1 = want_pot ? GravitatingMassFieldDimension[1] : 1;
+      const int pdim2 = want_pot ? GravitatingMassFieldDimension[2] : 1;
 
       if (enzo::target::gpu_active()) {
         // GPU fused CIC gather: acquire read-only field/particle slabs and overwrite ParticleAccel.
         this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+        if (want_pot) {
+          this->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+        }
         this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
         this->RequireOnDevice(enzo::target::kParticleAccel,
                               enzo::target::AccessMode::kWriteOverwrite);
@@ -124,15 +140,22 @@ int grid::ComputeAccelerations(int level) {
         const Real *ax_f = this->GetDeviceAccelerationField(0);
         const Real *ay_f = this->GetDeviceAccelerationField(1);
         const Real *az_f = this->GetDeviceAccelerationField(2);
+        const Real *pot_f = want_pot ? this->GetDevicePotentialField() : nullptr;
         Real *pax = this->GetDeviceParticleAcceleration(0);
         Real *pay = this->GetDeviceParticleAcceleration(1);
         Real *paz = this->GetDeviceParticleAcceleration(2);
+        Real *ppot = want_pot ? this->GetDeviceParticleAcceleration(3) : nullptr;
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
         enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int p) {
           enzo::cic::gather_cic_3d_vec3(px[p], py[p], pz[p], vx[p], vy[p], vz[p], half_coef, le0,
                                         le1, le2, fact, dim0, dim1, dim2, ax_f, ay_f, az_f, pax[p],
                                         pay[p], paz[p]);
+          if (want_pot && pot_f != nullptr && ppot != nullptr) {
+            ppot[p] = enzo::cic::gather_cic_3d_scalar(px[p], py[p], pz[p], vx[p], vy[p], vz[p],
+                                                      half_coef, ple0, ple1, ple2, fact, pdim0,
+                                                      pdim1, pdim2, pot_f);
+          }
         });
       } else {
         // Host fused CIC gather using static OpenMP parallel loop when particle count >= 2048.
@@ -145,9 +168,11 @@ int grid::ComputeAccelerations(int level) {
         const Real *ax_f = AccelerationField[0];
         const Real *ay_f = AccelerationField[1];
         const Real *az_f = AccelerationField[2];
+        const Real *pot_f = want_pot ? PotentialField : nullptr;
         Real *pax = ParticleAcceleration[0];
         Real *pay = ParticleAcceleration[1];
         Real *paz = ParticleAcceleration[2];
+        Real *ppot = want_pot ? ParticleAcceleration[3] : nullptr;
 
         [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 #ifdef _OPENMP
@@ -157,6 +182,11 @@ int grid::ComputeAccelerations(int level) {
           enzo::cic::gather_cic_3d_vec3(px[p], py[p], pz[p], vx[p], vy[p], vz[p], half_coef, le0,
                                         le1, le2, fact, dim0, dim1, dim2, ax_f, ay_f, az_f, pax[p],
                                         pay[p], paz[p]);
+          if (want_pot && pot_f != nullptr && ppot != nullptr) {
+            ppot[p] = enzo::cic::gather_cic_3d_scalar(px[p], py[p], pz[p], vx[p], vy[p], vz[p],
+                                                      half_coef, ple0, ple1, ple2, fact, pdim0,
+                                                      pdim1, pdim2, pot_f);
+          }
         }
       }
     } else {
@@ -275,8 +305,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   // Step 1: Guard GPU offload, SelfGravity, non-Zeus hydro, and problem-type preconditions.
   if (!enzo::target::gpu_active() || !SelfGravity || NumberOfGrids <= 0 || Grids == NULL)
     return false;
-  if (level > MaximumGravityRefinementLevel || HydroMethod == Zeus_Hydro || ComputePotential ||
-      ProblemType == 29) {
+  if (level > MaximumGravityRefinementLevel || HydroMethod == Zeus_Hydro || ProblemType == 29) {
     return false;
   }
 #ifdef SMOOTH_ACCEL
