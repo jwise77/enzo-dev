@@ -98,6 +98,14 @@ add_test(
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 
+add_executable(test_nuclear_cutout_trigger unit/test_nuclear_cutout_trigger.C)
+target_link_libraries(test_nuclear_cutout_trigger PRIVATE enzo_lib)
+add_test(
+    NAME test_nuclear_cutout_trigger
+    COMMAND test_nuclear_cutout_trigger
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if (Python3_Interpreter_FOUND)
     execute_process(
@@ -123,6 +131,11 @@ if (Python3_Interpreter_FOUND)
         )
         set_tests_properties(test_handoff_svm_parity PROPERTIES
             ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>;ENZO_SMS_TEST_BIN=$<TARGET_FILE:test_sms_yield_tables>"
+        )
+        add_test(
+            NAME test_handoff_cutout_conservation
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_SOURCE_DIR}/tests/handoff/test_cutout_conservation.py"
         )
     endif()
 endif()
@@ -168,6 +181,16 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     )
     set_tests_properties(test_sms_yield_tables_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_nuclear_cutout_trigger_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_nuclear_cutout_trigger>
+                ${MPIEXEC_POSTFLAGS}
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
+    set_tests_properties(test_nuclear_cutout_trigger_mpi2 PROPERTIES
         ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
     )
     add_test(
@@ -811,6 +834,7 @@ set(_enzo_lib_unit_tests
     test_uvb_table_override
     test_dcbh_svm_classifier
     test_sms_yield_tables
+    test_nuclear_cutout_trigger
     test_omp_target_pool_residency
     test_multigrid_cic_device
     test_ppm_single_source_parity
@@ -891,6 +915,7 @@ if (ENZO_OMP_OFFLOAD)
         test_code_review_regressions
         test_smartstar_and_ap_transfer
         test_sms_yield_tables
+        test_nuclear_cutout_trigger
         test_multi_gpu_pdf_rh_parity
         test_rk_mhd_single_source_parity
         test_rk_low_mach_riemann
@@ -926,6 +951,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_code_review_regressions.C
         unit/test_smartstar_and_ap_transfer.C
         unit/test_sms_yield_tables.C
+        unit/test_nuclear_cutout_trigger.C
         unit/test_multi_gpu_pdf_rh_parity.C
         unit/test_rk_mhd_single_source_parity.C
         unit/test_rk_low_mach_riemann.C

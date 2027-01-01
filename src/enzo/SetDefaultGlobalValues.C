@@ -28,6 +28,7 @@
 #include "cooling/CoupledDust.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
+#include "NuclearCutoutTrigger.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
@@ -1221,6 +1222,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   enzo::dust::ResetCoupledDustDefaults();
   enzo::star::ResetIndividualStarParamsDefaults();
   enzo::star::ResetPopIIINSMParamsDefaults();
+  enzo::handoff::ResetNuclearCutoutConfigDefaults();
 
   return SUCCESS;
 }

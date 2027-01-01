@@ -42,6 +42,7 @@
 
 #include "EnzoTiming.h"
 #include "EnzoChemicalRegistry.h"
+#include "NuclearCutoutTrigger.h"
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
 #include "performance.h"
@@ -780,6 +781,14 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
                      ImplicitSolver,
 #endif
                      Restart);
+    }
+
+    if (enzo::handoff::MaybeTriggerNuclearCutoutDump(&TopGrid, LevelArray, MetaData, Exterior,
+#ifdef TRANSFER
+                                                     ImplicitSolver,
+#endif
+                                                     Restart) == FAIL) {
+      ENZO_FAIL("Error in MaybeTriggerNuclearCutoutDump.");
     }
 
     int StoppedByStopNext = FALSE;

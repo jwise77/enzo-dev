@@ -24,6 +24,7 @@
 #include "EnzoHydroConfig.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
+#include "NuclearCutoutTrigger.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "HPRefinementParameters.h"
@@ -899,6 +900,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write_if_set("SmartStarSMSYieldsFilename", SmartStarSMSYieldsFilename);
     sec.write("SmartStarSMSWindVelocityKmS", SmartStarSMSWindVelocityKmS);
   }
+  enzo::handoff::WriteNuclearCutoutParams(fptr);
 
   /* ==========================================================================
      17. Radiation & Radiative Transfer

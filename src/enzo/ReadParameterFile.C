@@ -34,6 +34,7 @@
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
 #include "star/StellarYieldTables.h"
+#include "NuclearCutoutTrigger.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "HPRefinementParameters.h"
@@ -1653,6 +1654,7 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   }
   ret += enzo::read_param(line, "SmartStarSMSWindVelocityKmS", SmartStarSMSWindVelocityKmS);
+  ret += enzo::handoff::ReadNuclearCutoutParam(line);
   ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment",
                           SmartStarSuperEddingtonAdjustment);
   ret += enzo::read_param(line, "SmartStarJetVelocity", SmartStarJetVelocity);
@@ -1864,6 +1866,7 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
       (SmartStarSMSYieldsFilename == nullptr || SmartStarSMSYieldsFilename[0] == '\0')) {
     ENZO_FAIL("SmartStarSMSWindFeedback > 0 requires non-empty SmartStarSMSYieldsFilename.\n");
   }
+  enzo::handoff::ValidateNuclearCutoutConfig();
 
   // Step 1: Enable active particles, validate hierarchy I/O and
   // MultiRefineRegion, rewind `fptr`, initialize restart `Forcing`, and check SGS.
