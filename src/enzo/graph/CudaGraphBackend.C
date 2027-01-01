@@ -527,16 +527,19 @@ class CudaGraphBackend final : public GpuGraphBackend {
       return false;
     }
     std::lock_guard<std::mutex> lock(stream_mtx_);
+    // Dispatch `kern_a` (typically a wide cooperative/straggler kernel requiring co-resident SMs)
+    // directly on `stream_` FIRST so it claims its SM block slots before `kern_b` (on `aux_stream_`
+    // behind `ev_fork_`) fills the remaining slots, preventing hardware head-of-line blocking.
     bool ok = (fn_event_record_(ev_fork_, stream_) == kCudaSuccess) &&
               (fn_stream_wait_event_(aux_stream_, ev_fork_, 0u) == kCudaSuccess);
     if (ok) {
       ok = (fn_launch_kernel_(static_cast<CUfunction>(kern_a.impl), grid_a.x, grid_a.y, grid_a.z,
-                              block_a.x, block_a.y, block_a.z, smem_a, aux_stream_, pa, nullptr) ==
+                              block_a.x, block_a.y, block_a.z, smem_a, stream_, pa, nullptr) ==
             kCudaSuccess);
     }
     if (ok) {
       ok = (fn_launch_kernel_(static_cast<CUfunction>(kern_b.impl), grid_b.x, grid_b.y, grid_b.z,
-                              block_b.x, block_b.y, block_b.z, smem_b, stream_, pb, nullptr) ==
+                              block_b.x, block_b.y, block_b.z, smem_b, aux_stream_, pb, nullptr) ==
             kCudaSuccess);
     }
     if (ok) {
