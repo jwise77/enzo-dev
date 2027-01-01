@@ -118,6 +118,7 @@ struct MgHybridHeavyLaunchDesc {
   int num_coop = 0;
   int num_coop_shell = 0;
   int coop_k = 0;
+  int coop_wave_cap = 0;
   int num_heavy = 0;
   int num_patches = 0;
   int norm_tpp = 32;

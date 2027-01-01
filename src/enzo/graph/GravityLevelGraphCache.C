@@ -2312,40 +2312,40 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
             : 0;
     const int rem_light = active_light - active_coop;
     const std::int32_t oit32 = static_cast<std::int32_t>(outer_it);
-    if (active_coop > 0 && rem_light > 0) {
-      const std::int32_t nc32 = static_cast<std::int32_t>(active_coop);
+    const int wave_cap = (desc.coop_wave_cap > 0) ? std::min(16, desc.coop_wave_cap) : 16;
+    const KernelHandle k_lp =
+        (!desc.allow_light_wf && kt.light_patches_nowf) ? kt.light_patches_nowf : kt.light_patches;
+    if (active_coop > 0) {
       const std::int32_t ck32 = static_cast<std::int32_t>(desc.coop_k);
-      const std::int32_t use_sh_c = ((outer_it > 0) ? 1 : 0) | cb_flag_bit;
-      const KernelArg acp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
-                               KernelArg::from(nc32), KernelArg::from(use_sh_c),
-                               KernelArg::from(ck32)};
-      const std::int32_t nl32 = static_cast<std::int32_t>(active_light);
-      const std::int32_t use_sh_l = ((outer_it > 0) ? 1 : 0) | cb_flag_bit | (active_coop << 4);
-      const KernelArg alp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
-                               KernelArg::from(nl32), KernelArg::from(use_sh_l),
-                               KernelArg::from(scr_st)};
-      const KernelHandle k_lp =
-          (!desc.allow_light_wf && kt.light_patches_nowf) ? kt.light_patches_nowf : kt.light_patches;
-      if (!be->launch_kernel_pair_concurrent(
-              kt.coop_patches,
-              Dim3{static_cast<std::uint32_t>(active_coop * desc.coop_k), 1u, 1u},
-              Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, acp, 5u, k_lp,
-              Dim3{static_cast<std::uint32_t>(rem_light), 1u, 1u},
-              Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, alp, 5u)) {
-        return false;
-      }
-    } else if (active_coop > 0) {
-      const std::int32_t nc32 = static_cast<std::int32_t>(active_coop);
-      const std::int32_t ck32 = static_cast<std::int32_t>(desc.coop_k);
-      const std::int32_t use_sh = ((outer_it > 0) ? 1 : 0) | cb_flag_bit;
-      const KernelArg acp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
-                               KernelArg::from(nc32), KernelArg::from(use_sh),
-                               KernelArg::from(ck32)};
-      if (!be->launch_kernel(kt.coop_patches,
-                             Dim3{static_cast<std::uint32_t>(active_coop * desc.coop_k), 1u, 1u},
-                             Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, acp,
-                             5u)) {
-        return false;
+      for (int coff = 0; coff < active_coop; coff += wave_cap) {
+        const int w_cnt = std::min(wave_cap, active_coop - coff);
+        const bool is_last_wave = (coff + w_cnt >= active_coop);
+        const std::int32_t nc32 = static_cast<std::int32_t>(w_cnt);
+        const std::int32_t use_sh_c = ((outer_it > 0) ? 1 : 0) | cb_flag_bit | (coff << 4);
+        const KernelArg acp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
+                                 KernelArg::from(nc32), KernelArg::from(use_sh_c),
+                                 KernelArg::from(ck32)};
+        if (is_last_wave && rem_light > 0) {
+          const std::int32_t nl32 = static_cast<std::int32_t>(active_light);
+          const std::int32_t use_sh_l = ((outer_it > 0) ? 1 : 0) | cb_flag_bit | (active_coop << 4);
+          const KernelArg alp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
+                                   KernelArg::from(nl32), KernelArg::from(use_sh_l),
+                                   KernelArg::from(scr_st)};
+          if (!be->launch_kernel_pair_concurrent(
+                  kt.coop_patches, Dim3{static_cast<std::uint32_t>(w_cnt * desc.coop_k), 1u, 1u},
+                  Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, acp, 5u, k_lp,
+                  Dim3{static_cast<std::uint32_t>(rem_light), 1u, 1u},
+                  Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, alp, 5u)) {
+            return false;
+          }
+        } else {
+          if (!be->launch_kernel(kt.coop_patches,
+                                 Dim3{static_cast<std::uint32_t>(w_cnt * desc.coop_k), 1u, 1u},
+                                 Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, acp,
+                                 5u)) {
+            return false;
+          }
+        }
       }
     } else if (rem_light > 0) {
       const std::int32_t nl32 = static_cast<std::int32_t>(active_light);
@@ -2353,8 +2353,6 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
       const KernelArg alp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
                                KernelArg::from(nl32), KernelArg::from(use_sh),
                                KernelArg::from(scr_st)};
-      const KernelHandle k_lp =
-          (!desc.allow_light_wf && kt.light_patches_nowf) ? kt.light_patches_nowf : kt.light_patches;
       if (!be->launch_kernel(k_lp, Dim3{static_cast<std::uint32_t>(rem_light), 1u, 1u},
                              Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, alp,
                              5u)) {

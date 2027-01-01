@@ -955,6 +955,7 @@ struct MultiRankMGLevelCache {
   int num_coop = 0;
   int num_coop_shell = 0;
   int coop_k = 0;
+  int coop_wave_cap = 0;
   int num_heavy = 0;
   int norm_tpp = 32;
   int light_tpb = 1024;
@@ -1475,6 +1476,7 @@ int MultigridSolverPersistentDevice(
       hdesc.num_coop = mc.num_coop;
       hdesc.num_coop_shell = mc.num_coop_shell;
       hdesc.coop_k = mc.coop_k;
+      hdesc.coop_wave_cap = mc.coop_wave_cap;
       hdesc.num_heavy = mc.num_heavy;
       hdesc.num_patches = mc.num_patches;
       hdesc.norm_tpp = mc.norm_tpp;
@@ -2125,27 +2127,85 @@ int MultigridSolverPersistentDevice(
         }
         return 49152;
       }();
-      const int max_c =
+      static const int s_l15_coop_max_waves = []() noexcept -> int {
+        const char *env = std::getenv("ENZO_MG_L15_COOP_MAX_WAVES");
+        if (env != nullptr && env[0] != '\0') {
+          const long v = std::strtol(env, nullptr, 10);
+          if (v >= 1 && v <= 64) {
+            return static_cast<int>(v);
+          }
+        }
+        return 16;
+      }();
+      static const int s_l15_coop_extra_min = []() noexcept -> int {
+        const char *env = std::getenv("ENZO_MG_L15_COOP_EXTRA_MIN_CELLS");
+        if (env != nullptr && env[0] != '\0') {
+          const long v = std::strtol(env, nullptr, 10);
+          if (v >= 0) {
+            return static_cast<int>(v);
+          }
+        }
+        return 262144;
+      }();
+      const int base_wave_cap =
           (s_l15_coop_k > 1 && s_l15_coop_min > 0 && nt > 0) ? std::min(16, nt / s_l15_coop_k) : 0;
+      const int max_c_probe = base_wave_cap * s_l15_coop_max_waves;
+      int nc_probe = 0;
+      int nc_sh_probe = 0;
+      for (int i = 0; i < num_light && nc_probe < max_c_probe; ++i) {
+        const int thresh = (nc_probe < base_wave_cap) ? s_l15_coop_min : s_l15_coop_extra_min;
+        if (h_descs[static_cast<std::size_t>(h_light_patches[static_cast<std::size_t>(i)])]
+                .size[0] >= thresh) {
+          ++nc_probe;
+        } else {
+          break;
+        }
+      }
+      for (int i = 0; i < num_light_shell && nc_sh_probe < max_c_probe; ++i) {
+        const int thresh = (nc_sh_probe < base_wave_cap) ? s_l15_coop_min : s_l15_coop_extra_min;
+        if (h_descs[static_cast<std::size_t>(h_light_shell_patches[static_cast<std::size_t>(i)])]
+                .size[0] >= thresh) {
+          ++nc_sh_probe;
+        } else {
+          break;
+        }
+      }
+      // When giant stragglers require multiple cooperative waves at coop_k == 16 (e.g., L1),
+      // step down to coop_k == 8 so each wave runs 2x more patches concurrently across SMs
+      // with half the cross-SM barrier contention (unless explicitly overridden via env var).
+      static const bool s_l15_coop_k_env = []() noexcept {
+        const char *env = std::getenv("ENZO_MG_L15_COOP_K");
+        return (env != nullptr && env[0] != '\0');
+      }();
+      const bool multi_wave_giant =
+          (!s_l15_coop_k_env && s_l15_coop_k == 16 &&
+           (nc_probe > base_wave_cap || nc_sh_probe > base_wave_cap));
+      const int eff_coop_k = multi_wave_giant ? 8 : s_l15_coop_k;
+      const int wave_cap =
+          (eff_coop_k > 1 && s_l15_coop_min > 0 && nt > 0) ? std::min(16, nt / eff_coop_k) : 0;
+      const int max_c = wave_cap * s_l15_coop_max_waves;
       int nc = 0;
       int nc_sh = 0;
       for (int i = 0; i < num_light && nc < max_c; ++i) {
+        const int thresh = (nc < wave_cap) ? s_l15_coop_min : s_l15_coop_extra_min;
         if (h_descs[static_cast<std::size_t>(h_light_patches[static_cast<std::size_t>(i)])]
-                .size[0] >= s_l15_coop_min) {
+                .size[0] >= thresh) {
           ++nc;
         } else {
           break;
         }
       }
       for (int i = 0; i < num_light_shell && nc_sh < max_c; ++i) {
+        const int thresh = (nc_sh < wave_cap) ? s_l15_coop_min : s_l15_coop_extra_min;
         if (h_descs[static_cast<std::size_t>(h_light_shell_patches[static_cast<std::size_t>(i)])]
-                .size[0] >= s_l15_coop_min) {
+                .size[0] >= thresh) {
           ++nc_sh;
         } else {
           break;
         }
       }
-      hdesc.coop_k = (nc > 0 || nc_sh > 0) ? s_l15_coop_k : 0;
+      hdesc.coop_k = (nc > 0 || nc_sh > 0) ? eff_coop_k : 0;
+      hdesc.coop_wave_cap = wave_cap;
       hdesc.num_coop = nc;
       hdesc.num_coop_shell = nc_sh;
     }
@@ -2168,11 +2228,22 @@ int MultigridSolverPersistentDevice(
     hdesc.between_iters_ctx = between_iters_ctx;
     hdesc.mr_track = mr_track;
     bool any_light_wf = false;
-    for (int li = 0; li < num_light; ++li) {
+    const int wf_start = (hdesc.coop_k > 1) ? hdesc.num_coop : 0;
+    for (int li = wf_start; li < num_light; ++li) {
       if (h_descs[static_cast<std::size_t>(h_light_patches[static_cast<std::size_t>(li)])]
               .size[0] >= enzo::grav::kMgWavefrontMinCells) {
         any_light_wf = true;
         break;
+      }
+    }
+    if (!any_light_wf) {
+      const int wf_sh_start = (hdesc.coop_k > 1) ? hdesc.num_coop_shell : 0;
+      for (int li = wf_sh_start; li < num_light_shell; ++li) {
+        if (h_descs[static_cast<std::size_t>(h_light_shell_patches[static_cast<std::size_t>(li)])]
+                .size[0] >= enzo::grav::kMgWavefrontMinCells) {
+          any_light_wf = true;
+          break;
+        }
       }
     }
     hdesc.allow_light_wf = any_light_wf;
@@ -2220,6 +2291,7 @@ int MultigridSolverPersistentDevice(
         mc.num_coop = hdesc.num_coop;
         mc.num_coop_shell = hdesc.num_coop_shell;
         mc.coop_k = hdesc.coop_k;
+        mc.coop_wave_cap = hdesc.coop_wave_cap;
         mc.num_heavy = hdesc.num_heavy;
         mc.norm_tpp = hdesc.norm_tpp;
         mc.light_tpb = hdesc.light_tpb;

@@ -111,7 +111,9 @@ ENZO_GRAPH_GLOBAL void enzo_mg_coop_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersist
   const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
   const bool use_sh = ((use_shell_list & 1) != 0);
   const bool gate_active = ((use_shell_list & 2) == 0);
-  const int p = use_sh ? d_ctrl->light_shell_patches[slot] : d_ctrl->light_patches[slot];
+  const std::int32_t patch_off = (use_shell_list >> 4);
+  const int p = use_sh ? d_ctrl->light_shell_patches[patch_off + slot]
+                       : d_ctrl->light_patches[patch_off + slot];
   if (gate_active && eff_it >= 1 && enzo::device::load_coherent(&d_ctrl->descs[p].active) == 0) {
     return;
   }
