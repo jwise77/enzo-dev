@@ -230,7 +230,8 @@ class MorayWavefrontGraph {
                            std::int32_t cur_off, PhotonSoAView pau_v, std::int32_t pau_off,
                            const void *d_grid_ctx, std::uint8_t *d_need_grid,
                            std::int32_t total_grids, std::int32_t hi_type,
-                           std::int32_t heii_type, std::int32_t out_cnts[5]);
+                           std::int32_t heii_type, std::int32_t out_cnts[5],
+                           bool do_sync = true);
   // Batched multi-peer NVSwitch unpack: unpacks `num_batches` peer SoAs back-to-back on the
   // active CUDA stream with a single zero and an optional final D2H+sync (`do_sync=false`
   // pipelines directly into the next wavefront launch when no paused/non-ionizing rays exist).

@@ -294,8 +294,39 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
       std::uint8_t err = 0;
       RTFinalizeSlimDesc d{};
     };
+    struct CachedFinSlimEntry {
+      const grid *g = nullptr;
+      const Real *d_slab = nullptr;
+      std::int64_t field_stride = 0;
+      int nbf = 0;
+      int dim0 = 0;
+      int dim1 = 0;
+      int dim2 = 0;
+      std::uint8_t do_he = 0;
+      std::uint8_t do_kdiss = 0;
+      Real cell_vol = Real(0.0);
+      RTFinalizeSlimDesc desc{};
+    };
     static std::vector<SlimPrepSlot> prep_slim;
+    static std::vector<CachedFinSlimEntry> s_fin_cache;
+    static std::uint64_t s_fin_cache_sig = 0u;
+    // Fast topology signature: if ngrids or first/last grid pointer shifts, resize cache cleanly.
+    const std::uint64_t cur_sig =
+        (static_cast<std::uint64_t>(ngrids) << 32) ^
+        reinterpret_cast<std::uintptr_t>(grids[0]) ^
+        (reinterpret_cast<std::uintptr_t>(grids[ngrids - 1]) << 1);
+    if (s_fin_cache.size() != static_cast<std::size_t>(ngrids) || cur_sig != s_fin_cache_sig) {
+      s_fin_cache.assign(static_cast<std::size_t>(ngrids), CachedFinSlimEntry{});
+      s_fin_cache_sig = cur_sig;
+    }
     prep_slim.resize(static_cast<std::size_t>(ngrids));
+    const std::uint8_t do_he_cur = (RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
+    const std::uint8_t do_ms2_base = (MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
+    const std::uint8_t do_kdiss_cur =
+        (do_ms2_base && !RadiativeTransferUseH2Shielding && !RadiativeTransferOpticallyThinH2) ? 1
+                                                                                                : 0;
+    const std::uint8_t do_ms2_cur =
+        (do_ms2_base != 0 && (!skip_non_ion_ms2 || do_kdiss_cur != 0)) ? 1 : 0;
 
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids >= 64) schedule(static)
@@ -312,6 +343,23 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
       if (!g->IsBaryonsStrictlyDeviceResident()) {
         g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      }
+
+      const Real *const d_slab = g->GetDeviceBaryonSlab();
+      const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      CachedFinSlimEntry &ce = s_fin_cache[static_cast<std::size_t>(gi)];
+      if (ce.g == g && ce.d_slab == d_slab && ce.field_stride == fstride &&
+          ce.nbf == g->NumberOfBaryonFields && ce.dim0 == g->GridDimension[0] &&
+          ce.dim1 == g->GridDimension[1] && ce.dim2 == g->GridDimension[2] &&
+          ce.do_he == do_he_cur && ce.do_kdiss == do_kdiss_cur) {
+        RTFinalizeSlimDesc &dst = sl.d;
+        dst = ce.desc;
+        dst.factor = DensityConversion * ce.cell_vol;
+        dst.max_kph_idx =
+            (g->IndexOfMaximumkph >= 0) ? static_cast<std::int32_t>(g->IndexOfMaximumkph) : -1;
+        dst.do_ms2 = do_ms2_cur;
+        sl.active = 1;
+        continue;
       }
 
       const bool use_ref = (ref_fl.valid && g->NumberOfBaryonFields == ref_fl.nbf &&
@@ -353,8 +401,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
         CellVolume *= g->CellWidth[dim][0];
 
       RTFinalizeSlimDesc &dst = sl.d;
-      dst.d_slab = g->GetDeviceBaryonSlab();
-      dst.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      dst.d_slab = const_cast<Real *>(d_slab);
+      dst.field_stride = fstride;
       dst.factor = DensityConversion * CellVolume;
       dst.dim0 = static_cast<std::int32_t>(g->GridDimension[0]);
       dst.dim1 = static_cast<std::int32_t>(g->GridDimension[1]);
@@ -386,13 +434,20 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
       dst.f_kphHM = static_cast<std::int16_t>(kphHMNum);
       dst.f_kdissH2II =
           (RadiativeTransferH2IIDiss != FALSE) ? static_cast<std::int16_t>(kdissH2IINum) : -1;
-      dst.do_he = (RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
-      const std::uint8_t do_ms2_base = (MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
-      dst.do_kdiss =
-          (do_ms2_base && !RadiativeTransferUseH2Shielding && !RadiativeTransferOpticallyThinH2)
-              ? 1
-              : 0;
-      dst.do_ms2 = (do_ms2_base != 0 && (!skip_non_ion_ms2 || dst.do_kdiss != 0)) ? 1 : 0;
+      dst.do_he = do_he_cur;
+      dst.do_kdiss = do_kdiss_cur;
+      dst.do_ms2 = do_ms2_cur;
+      ce.g = g;
+      ce.d_slab = d_slab;
+      ce.field_stride = fstride;
+      ce.nbf = g->NumberOfBaryonFields;
+      ce.dim0 = g->GridDimension[0];
+      ce.dim1 = g->GridDimension[1];
+      ce.dim2 = g->GridDimension[2];
+      ce.do_he = do_he_cur;
+      ce.do_kdiss = do_kdiss_cur;
+      ce.cell_vol = CellVolume;
+      ce.desc = dst;
       sl.active = 1;
     }
 

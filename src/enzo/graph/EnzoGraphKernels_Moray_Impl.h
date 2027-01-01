@@ -599,10 +599,10 @@ ENZO_GRAPH_GLOBAL void enzo_moray_unpack_ipc_rays(
       enzo_rt::copy_photon_slot(cur_v, static_cast<std::size_t>(cur_off + pos), src_v,
                                 static_cast<std::size_t>(i));
       const std::int32_t rtype = src_v.Type[i];
-      if (rtype != hi_type) {
+      if (rtype != hi_type && d_out_cnts[2] == 0) {
         d_out_cnts[2] = 1;
       }
-      if (rtype < hi_type || rtype > heii_type) {
+      if ((rtype < hi_type || rtype > heii_type) && d_out_cnts[3] == 0) {
         d_out_cnts[3] = 1;
       }
       if (d_grid_ctx != nullptr && d_need_grid != nullptr) {
@@ -610,8 +610,12 @@ ENZO_GRAPH_GLOBAL void enzo_moray_unpack_ipc_rays(
         if (ctx.is_local != 0 && ctx.valid != 0 &&
             (ctx.d_baryon_slab == nullptr ||
              ctx.all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy)) {
-          d_need_grid[raw_fid] = 1;
-          d_out_cnts[4] = 1;
+          if (d_need_grid[raw_fid] == 0) {
+            d_need_grid[raw_fid] = 1;
+          }
+          if (d_out_cnts[4] == 0) {
+            d_out_cnts[4] = 1;
+          }
         }
       }
     }

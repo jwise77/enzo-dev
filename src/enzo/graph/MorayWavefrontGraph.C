@@ -1443,7 +1443,8 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays(
     [[maybe_unused]] PhotonSoAView pau_v, [[maybe_unused]] std::int32_t pau_off,
     [[maybe_unused]] const void *d_grid_ctx, [[maybe_unused]] std::uint8_t *d_need_grid,
     [[maybe_unused]] std::int32_t total_grids, [[maybe_unused]] std::int32_t hi_type,
-    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5]) {
+    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5],
+    [[maybe_unused]] bool do_sync) {
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
 #else
@@ -1464,6 +1465,21 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays(
   }
   if (!k_unpack_ipc_rays_) {
     return false;
+  }
+  if (!do_sync && d_need_grid == nullptr && k_copy_slots_) {
+    const std::uint32_t gx = static_cast<std::uint32_t>((count + 255) / 256);
+    const KernelArg args[] = {
+        KernelArg::from(cur_v),
+        KernelArg::from(cur_off),
+        KernelArg::from(src_v),
+        KernelArg::from(count),
+    };
+    if (!backend_->launch_kernel(k_copy_slots_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
+                                 4u)) {
+      return false;
+    }
+    out_cnts[0] = count;
+    return true;
   }
   if (!ipc_unpack_pack_.has_value()) {
     auto &pk = ipc_unpack_pack_.emplace();
@@ -1490,14 +1506,18 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays(
                                12u)) {
     return false;
   }
-  if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, 5u * sizeof(std::int32_t))) {
-    return false;
-  }
-  if (!backend_->sync()) {
-    return false;
-  }
-  for (int k = 0; k < 5; ++k) {
-    out_cnts[k] = h_cnts[k];
+  if (do_sync) {
+    if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, 5u * sizeof(std::int32_t))) {
+      return false;
+    }
+    if (!backend_->sync()) {
+      return false;
+    }
+    for (int k = 0; k < 5; ++k) {
+      out_cnts[k] = h_cnts[k];
+    }
+  } else {
+    out_cnts[0] = count;
   }
   return true;
 #endif
@@ -1532,6 +1552,33 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays_multi(
   }
   if (!k_unpack_ipc_rays_) {
     return false;
+  }
+  // Fast zero-atomic direct copy path when caller guaranteed all inbound rays are active
+  // ionizing rays and no lazy grid-activation check is needed (`!do_sync && d_need_grid == nullptr`).
+  // Eliminates `memset_d8_async`, warp-atomic cursor contention, and `d_out_cnts[2]` L2 write thrash.
+  if (!do_sync && d_need_grid == nullptr && k_copy_slots_) {
+    std::int32_t running_off = 0;
+    for (int b = 0; b < num_batches; ++b) {
+      const std::int32_t cnt = counts[b];
+      if (cnt <= 0) {
+        continue;
+      }
+      const std::int32_t dst_off = cur_off + running_off;
+      const std::uint32_t gx = static_cast<std::uint32_t>((cnt + 255) / 256);
+      const KernelArg args[] = {
+          KernelArg::from(cur_v),
+          KernelArg::from(dst_off),
+          KernelArg::from(src_views[b]),
+          KernelArg::from(cnt),
+      };
+      if (!backend_->launch_kernel(k_copy_slots_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
+                                   4u)) {
+        return false;
+      }
+      running_off += cnt;
+    }
+    out_cnts[0] = running_off;
+    return true;
   }
   if (!ipc_unpack_pack_.has_value()) {
     auto &pk = ipc_unpack_pack_.emplace();

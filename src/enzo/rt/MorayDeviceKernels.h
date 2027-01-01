@@ -1970,7 +1970,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
           DeviceAtomicAdd(&p_gamma[cidx], dg_sum);
           r_col += col_spec * ddr_t * col_unit;
 
-          if ((patch_flags & 2u) != 0u && r_col > min_tau_if) {
+          if ((patch_flags & 2u) != 0u && r_col > min_tau_if && ifront_p[cidx] == 0) {
             ifront_p[cidx] = 1;
           }
 
