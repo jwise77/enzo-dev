@@ -104,6 +104,25 @@ std::int64_t GpuConsolidateCellThreshold() noexcept;
 // onto that consolidated owner rank (enabling 100% parent co-location and Host-Free W-cycles).
 bool GpuPullDeepParentsEnabled() noexcept;
 
+// Grid box metadata for periodic sibling-overlap connected-component snapping on GPU fine levels.
+struct SiblingIslandGrid {
+  double le[3] = {0.0, 0.0, 0.0};
+  double re[3] = {0.0, 0.0, 0.0};
+  double pad[3] = {0.0, 0.0, 0.0};
+  std::int64_t act = 0;
+  int proc = 0;
+};
+
+// Snaps small (`comp_act <= max_comp_frac * tot_act`) rank-straddling periodic sibling-overlap
+// connected components onto their least-loaded participating rank to eliminate tiny cross-rank
+// gravity/sibling seams without overloading heavy ranks. Returns total reassigned grids.
+int SnapSmallCutSiblingIslands(std::vector<SiblingIslandGrid> &grids, int num_ranks,
+                               const double dom_le[3], const double dom_re[3],
+                               double max_comp_frac, int *out_islands = nullptr);
+
+// Minimum fine level eligible for GPU sibling-island snapping (ENZO_LB5_GPU_SIB_ISLAND_MIN_LVL).
+int GpuSibIslandMinLevel() noexcept;
+
 // Computes LoadBalancing = 5 processor assignment & inherited stiffness (eta, P) for
 // SubgridHierarchyPointer[0..num_subgrids-1] on `fine_level = parent_level + 1` using the
 // already-built `chaining_mesh` and `TempLevelArray[fine_level]`.

@@ -112,11 +112,21 @@ struct LevelPotentialExchangePlan {
   const grid *cached_patch_ov_first = nullptr;
   const grid *cached_patch_ov_last = nullptr;
   DeviceCache *dev_cache = nullptr;
+  Real *cached_d_send = nullptr;
+  Real *cached_d_recv = nullptr;
+  Real *cached_h_send = nullptr;
+  Real *cached_h_recv = nullptr;
+  std::size_t cached_d_send_bytes = 0;
+  std::size_t cached_d_recv_bytes = 0;
+  std::size_t cached_h_send_bytes = 0;
+  std::size_t cached_h_recv_bytes = 0;
 
   LevelPotentialExchangePlan() = default;
   ~LevelPotentialExchangePlan();
   LevelPotentialExchangePlan(const LevelPotentialExchangePlan &) = delete;
   LevelPotentialExchangePlan &operator=(const LevelPotentialExchangePlan &) = delete;
+  void ensure_transfer_slabs(bool need_host_send, bool need_host_recv, bool unified_mem);
+  void release_transfer_slabs();
   void clear();
 };
 

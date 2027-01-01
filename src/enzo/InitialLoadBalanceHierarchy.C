@@ -1174,6 +1174,72 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
         }
       }
     }
+
+    // Small-cut periodic gravity/sibling island co-location on GPU fine levels (`level >= 4`,
+    // `lv_tot_act <= 12M`, e.g., L4..L7): snaps tiny rank-straddling periodic sibling islands onto
+    // their least-loaded participating rank so fine levels run 100% in single-rank CUDA WHILE
+    // graphs without overloading the deep-core rank.
+    const int sib_min_lvl = enzo::lb::GpuSibIslandMinLevel();
+    if (sib_min_lvl < MAX_DEPTH_OF_HIERARCHY) {
+      const int ng_pad =
+          2 * (std::max<int>(RefineBy * GRAVITY_BUFFER_SIZE, NumberOfGhostZones) +
+               NumberOfGhostZones);
+      const double dom_le[3] = {static_cast<double>(DomainLeftEdge[0]),
+                                static_cast<double>(DomainLeftEdge[1]),
+                                static_cast<double>(DomainLeftEdge[2])};
+      const double dom_re[3] = {static_cast<double>(DomainRightEdge[0]),
+                                static_cast<double>(DomainRightEdge[1]),
+                                static_cast<double>(DomainRightEdge[2])};
+      for (int lv = std::max(4, sib_min_lvl); lv < MAX_DEPTH_OF_HIERARCHY; ++lv) {
+        std::vector<int> lv_gids;
+        std::vector<enzo::lb::SiblingIslandGrid> island_grids;
+        std::int64_t lv_tot_act = 0;
+        for (int gid = 1; gid <= max_gid; ++gid) {
+          const std::size_t idx = static_cast<std::size_t>(gid);
+          if (grids[idx].present && level[idx] == lv && grids[idx].has_left &&
+              grids[idx].has_right) {
+            enzo::lb::SiblingIslandGrid ig{};
+            std::int64_t act = 1;
+            for (int d = 0; d < 3; ++d) {
+              const int nact = std::max<int>(1, grids[idx].dims[d] - 2 * NumberOfGhostZones);
+              act *= static_cast<std::int64_t>(nact);
+              ig.le[d] = static_cast<double>(grids[idx].left_edge[d]);
+              ig.re[d] = static_cast<double>(grids[idx].right_edge[d]);
+              ig.pad[d] = static_cast<double>(ng_pad) *
+                          ((ig.re[d] - ig.le[d]) / static_cast<double>(nact));
+            }
+            ig.act = act;
+            ig.proc = assigned_proc[static_cast<std::size_t>(gid - 1)];
+            lv_tot_act += act;
+            lv_gids.push_back(gid);
+            island_grids.push_back(ig);
+          }
+        }
+        if (island_grids.size() < 2u || lv_tot_act <= 0 || lv_tot_act > 12000000) {
+          continue;
+        }
+        int snapped_islands = 0;
+        const int snapped_grids = enzo::lb::SnapSmallCutSiblingIslands(
+            island_grids, NumberOfProcessors, dom_le, dom_re, 0.25, &snapped_islands);
+        if (snapped_grids > 0) {
+          for (std::size_t i = 0; i < lv_gids.size(); ++i) {
+            const int gid = lv_gids[i];
+            const int old_p = assigned_proc[static_cast<std::size_t>(gid - 1)];
+            const int new_p = island_grids[i].proc;
+            if (old_p != new_p) {
+              const double gm = estimate_grid_memory_bytes(grids[static_cast<std::size_t>(gid)]);
+              rmem[static_cast<std::size_t>(old_p)] -= gm;
+              rmem[static_cast<std::size_t>(new_p)] += gm;
+              assigned_proc[static_cast<std::size_t>(gid - 1)] = new_p;
+            }
+          }
+          enzo::print(
+              "InitialLoadBalanceHierarchy(gpu-sib-island): L{} snapped {} grids ({} islands) "
+              "to eliminate tiny cross-rank gravity seams.\n",
+              lv, snapped_grids, snapped_islands);
+        }
+      }
+    }
   }
 
   double min_rmem = rmem[0];

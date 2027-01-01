@@ -83,7 +83,75 @@ struct LevelPotentialExchangePlan::DeviceCache {
 #endif
 };
 
+void LevelPotentialExchangePlan::ensure_transfer_slabs(bool need_host_send, bool need_host_recv,
+                                                       bool unified_mem) {
+  const std::size_t send_bytes = total_send_elems * sizeof(Real);
+  const std::size_t recv_bytes = total_recv_elems * sizeof(Real);
+  const std::size_t want_h_send = need_host_send ? send_bytes : 0u;
+  const std::size_t want_h_recv = need_host_recv ? recv_bytes : 0u;
+  const std::size_t want_d_send = unified_mem ? 0u : send_bytes;
+  const std::size_t want_d_recv = unified_mem ? 0u : recv_bytes;
+
+  if (cached_h_send_bytes < want_h_send || cached_h_recv_bytes < want_h_recv ||
+      cached_d_send_bytes < want_d_send || cached_d_recv_bytes < want_d_recv) {
+    release_transfer_slabs();
+  }
+  if (want_h_send > 0u && cached_h_send == nullptr) {
+    cached_h_send = static_cast<Real *>(enzo::device_pool::alloc_host_slab(want_h_send));
+    cached_h_send_bytes = want_h_send;
+  }
+  if (want_h_recv > 0u && cached_h_recv == nullptr) {
+    cached_h_recv = static_cast<Real *>(enzo::device_pool::alloc_host_slab(want_h_recv));
+    cached_h_recv_bytes = want_h_recv;
+  }
+  if (unified_mem) {
+    cached_d_send = cached_h_send;
+    cached_d_recv = cached_h_recv;
+    cached_d_send_bytes = 0u;
+    cached_d_recv_bytes = 0u;
+  } else {
+    if (want_d_send > 0u && cached_d_send == nullptr) {
+      cached_d_send = static_cast<Real *>(enzo::device_pool::alloc_device_slab(want_d_send));
+      cached_d_send_bytes = want_d_send;
+    }
+    if (want_d_recv > 0u && cached_d_recv == nullptr) {
+      cached_d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(want_d_recv));
+      cached_d_recv_bytes = want_d_recv;
+    }
+  }
+}
+
+void LevelPotentialExchangePlan::release_transfer_slabs() {
+  if (cached_d_send_bytes > 0u || cached_d_recv_bytes > 0u || cached_h_send_bytes > 0u ||
+      cached_h_recv_bytes > 0u) {
+#if defined(ENZO_GPU_GRAPHS)
+    enzo::graph::sync_active_backend_if_dirty();
+#endif
+  }
+  if (cached_d_send != nullptr && cached_d_send_bytes > 0u) {
+    enzo::device_pool::free_device_slab(cached_d_send, cached_d_send_bytes);
+  }
+  if (cached_d_recv != nullptr && cached_d_recv_bytes > 0u) {
+    enzo::device_pool::free_device_slab(cached_d_recv, cached_d_recv_bytes);
+  }
+  if (cached_h_send != nullptr && cached_h_send_bytes > 0u) {
+    enzo::device_pool::free_host_slab(cached_h_send, cached_h_send_bytes);
+  }
+  if (cached_h_recv != nullptr && cached_h_recv_bytes > 0u) {
+    enzo::device_pool::free_host_slab(cached_h_recv, cached_h_recv_bytes);
+  }
+  cached_d_send = nullptr;
+  cached_d_recv = nullptr;
+  cached_h_send = nullptr;
+  cached_h_recv = nullptr;
+  cached_d_send_bytes = 0u;
+  cached_d_recv_bytes = 0u;
+  cached_h_send_bytes = 0u;
+  cached_h_recv_bytes = 0u;
+}
+
 LevelPotentialExchangePlan::~LevelPotentialExchangePlan() {
+  release_transfer_slabs();
   delete dev_cache;
   dev_cache = nullptr;
 }
@@ -91,6 +159,7 @@ LevelPotentialExchangePlan::~LevelPotentialExchangePlan() {
 // Releases any cached GPU staging pack and resets all host/device overlap descriptors,
 // peer spans, and element counts so the plan can be rebuilt cleanly for a new hierarchy.
 void LevelPotentialExchangePlan::clear() {
+  release_transfer_slabs();
   delete dev_cache;
   dev_cache = nullptr;
   global_xrank_overlaps = 0;

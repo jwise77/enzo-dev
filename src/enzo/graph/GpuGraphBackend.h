@@ -175,6 +175,17 @@ class GpuGraphBackend {
     return false;
   }
 
+  // Optional stream-ordered concurrent fork/join launch of two independent kernels
+  // (`kern_a` on an auxiliary stream, `kern_b` on the primary stream, joined back to the
+  // primary stream via device-side events with zero CPU sync). Defaults to sequential launch.
+  virtual bool launch_kernel_pair_concurrent(
+      KernelHandle kern_a, Dim3 grid_a, Dim3 block_a, std::uint32_t smem_a,
+      const KernelArg *args_a, std::size_t num_args_a, KernelHandle kern_b, Dim3 grid_b,
+      Dim3 block_b, std::uint32_t smem_b, const KernelArg *args_b, std::size_t num_args_b) {
+    return launch_kernel(kern_a, grid_a, block_a, smem_a, args_a, num_args_a) &&
+           launch_kernel(kern_b, grid_b, block_b, smem_b, args_b, num_args_b);
+  }
+
   // Submit `exec` to the backend's dedicated execution queue and wait for completion.
   virtual bool launch(GraphExecHandle exec) = 0;
   virtual bool sync() = 0;

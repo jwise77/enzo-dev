@@ -1104,6 +1104,196 @@ bool GpuPullDeepParentsEnabled() noexcept {
   return enabled;
 }
 
+int GpuSibIslandMinLevel() noexcept {
+  static const int min_lvl = []() noexcept -> int {
+    if (!enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SIB_ISLAND_SNAP", true)) {
+      return 999;
+    }
+    if (const char *env = std::getenv("ENZO_LB5_GPU_SIB_ISLAND_MIN_LVL");
+        env != nullptr && env[0] != '\0') {
+      return static_cast<int>(std::strtol(env, nullptr, 10));
+    }
+    return 6;
+  }();
+  return min_lvl;
+}
+
+int SnapSmallCutSiblingIslands(std::vector<SiblingIslandGrid> &grids, int num_ranks,
+                               const double dom_le[3], const double dom_re[3],
+                               double max_comp_frac, int *out_islands) {
+  if (out_islands != nullptr) {
+    *out_islands = 0;
+  }
+  const std::size_t ng = grids.size();
+  if (ng < 2u || num_ranks <= 1) {
+    return 0;
+  }
+  double dom_w[3] = {dom_re[0] - dom_le[0], dom_re[1] - dom_le[1], dom_re[2] - dom_le[2]};
+  for (int d = 0; d < 3; ++d) {
+    if (dom_w[d] <= 0.0) {
+      dom_w[d] = 1.0;
+    }
+  }
+  std::int64_t lv_tot_act = 0;
+  std::vector<std::int64_t> rank_lv_act(static_cast<std::size_t>(num_ranks), 0);
+  for (const auto &g : grids) {
+    lv_tot_act += g.act;
+    if (g.proc >= 0 && g.proc < num_ranks) {
+      rank_lv_act[static_cast<std::size_t>(g.proc)] += g.act;
+    }
+  }
+  if (lv_tot_act <= 0) {
+    return 0;
+  }
+
+  // O(N) periodic 32^3 spatial hash + union-find for gravity-padded sibling overlaps.
+  constexpr int kHashN = 32;
+  constexpr int kHashCells = kHashN * kHashN * kHashN;
+  std::vector<std::vector<int>> buckets(static_cast<std::size_t>(kHashCells));
+  for (std::size_t i = 0; i < ng; ++i) {
+    const auto &g = grids[i];
+    int lo[3], hi[3];
+    for (int d = 0; d < 3; ++d) {
+      const double u0 = (g.le[d] - g.pad[d] - dom_le[d]) / dom_w[d];
+      const double u1 = (g.re[d] + g.pad[d] - dom_le[d]) / dom_w[d];
+      lo[d] = static_cast<int>(std::floor(u0 * kHashN));
+      hi[d] = static_cast<int>(std::floor(u1 * kHashN));
+      if (hi[d] - lo[d] >= kHashN) {
+        lo[d] = 0;
+        hi[d] = kHashN - 1;
+      }
+    }
+    for (int ix = lo[0]; ix <= hi[0]; ++ix) {
+      const int bx = ((ix % kHashN) + kHashN) % kHashN;
+      for (int iy = lo[1]; iy <= hi[1]; ++iy) {
+        const int by = ((iy % kHashN) + kHashN) % kHashN;
+        for (int iz = lo[2]; iz <= hi[2]; ++iz) {
+          const int bz = ((iz % kHashN) + kHashN) % kHashN;
+          buckets[static_cast<std::size_t>((bx * kHashN + by) * kHashN + bz)].push_back(
+              static_cast<int>(i));
+        }
+      }
+    }
+  }
+
+  std::vector<int> uf(ng);
+  for (std::size_t i = 0; i < ng; ++i) {
+    uf[i] = static_cast<int>(i);
+  }
+  auto uf_find = [&](int x) noexcept -> int {
+    while (uf[static_cast<std::size_t>(x)] != x) {
+      uf[static_cast<std::size_t>(x)] =
+          uf[static_cast<std::size_t>(uf[static_cast<std::size_t>(x)])];
+      x = uf[static_cast<std::size_t>(x)];
+    }
+    return x;
+  };
+  auto periodic_overlap = [&](const SiblingIslandGrid &a, const SiblingIslandGrid &b) noexcept {
+    for (int d = 0; d < 3; ++d) {
+      const double pd = std::max(a.pad[d], b.pad[d]);
+      const double w = dom_w[d];
+      const bool ov0 = (a.re[d] + pd > b.le[d] && b.re[d] + pd > a.le[d]);
+      if (ov0) {
+        continue;
+      }
+      const bool ovp = (a.re[d] + pd > b.le[d] + w && b.re[d] + w + pd > a.le[d]);
+      if (ovp) {
+        continue;
+      }
+      const bool ovm = (a.re[d] + pd > b.le[d] - w && b.re[d] - w + pd > a.le[d]);
+      if (!ovm) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  for (const auto &cell : buckets) {
+    const std::size_t m = cell.size();
+    for (std::size_t a = 0; a < m; ++a) {
+      const int ia = cell[a];
+      for (std::size_t b = a + 1u; b < m; ++b) {
+        const int ib = cell[b];
+        const int ra = uf_find(ia);
+        const int rb = uf_find(ib);
+        if (ra != rb && periodic_overlap(grids[static_cast<std::size_t>(ia)],
+                                         grids[static_cast<std::size_t>(ib)])) {
+          uf[static_cast<std::size_t>(ra)] = rb;
+        }
+      }
+    }
+  }
+
+  std::unordered_map<int, std::vector<int>> comps;
+  comps.reserve(ng);
+  for (std::size_t i = 0; i < ng; ++i) {
+    comps[uf_find(static_cast<int>(i))].push_back(static_cast<int>(i));
+  }
+
+  int snapped_grids = 0;
+  int snapped_islands = 0;
+  std::vector<std::int64_t> comp_ract(static_cast<std::size_t>(num_ranks), 0);
+  for (const auto &kv : comps) {
+    const auto &comp = kv.second;
+    if (comp.size() < 2u) {
+      continue;
+    }
+    std::fill(comp_ract.begin(), comp_ract.end(), 0);
+    std::int64_t comp_act = 0;
+    for (int ci : comp) {
+      const auto &g = grids[static_cast<std::size_t>(ci)];
+      comp_act += g.act;
+      if (g.proc >= 0 && g.proc < num_ranks) {
+        comp_ract[static_cast<std::size_t>(g.proc)] += g.act;
+      }
+    }
+    int n_parts = 0;
+    for (int p = 0; p < num_ranks; ++p) {
+      if (comp_ract[static_cast<std::size_t>(p)] > 0) {
+        ++n_parts;
+      }
+    }
+    if (n_parts >= 2 &&
+        static_cast<double>(comp_act) <= max_comp_frac * static_cast<double>(lv_tot_act)) {
+      int target_p = -1;
+      for (int p = 0; p < num_ranks; ++p) {
+        const std::size_t pu = static_cast<std::size_t>(p);
+        if (comp_ract[pu] <= 0) {
+          continue;
+        }
+        if (target_p < 0 ||
+            rank_lv_act[pu] < rank_lv_act[static_cast<std::size_t>(target_p)] ||
+            (rank_lv_act[pu] == rank_lv_act[static_cast<std::size_t>(target_p)] &&
+             comp_ract[pu] > comp_ract[static_cast<std::size_t>(target_p)])) {
+          target_p = p;
+        }
+      }
+      if (target_p >= 0) {
+        bool moved_any = false;
+        for (int ci : comp) {
+          auto &g = grids[static_cast<std::size_t>(ci)];
+          if (g.proc != target_p) {
+            if (g.proc >= 0 && g.proc < num_ranks) {
+              rank_lv_act[static_cast<std::size_t>(g.proc)] -= g.act;
+            }
+            rank_lv_act[static_cast<std::size_t>(target_p)] += g.act;
+            g.proc = target_p;
+            ++snapped_grids;
+            moved_any = true;
+          }
+        }
+        if (moved_any) {
+          ++snapped_islands;
+        }
+      }
+    }
+  }
+  if (out_islands != nullptr) {
+    *out_islands = snapped_islands;
+  }
+  return snapped_grids;
+}
+
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
@@ -2799,6 +2989,45 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
             telemetry.same_rank_parents = same_r;
             telemetry.same_numa_parents = same_n;
             telemetry.same_node_parents = same_nd;
+          }
+        }
+      }
+    }
+
+    // Small-cut periodic gravity/sibling island co-location on GPU fine levels (`fine_level >= 4`,
+    // `lv_tot_act <= 12M`, e.g., L4..L7): snap any small (`<= 25%` of level cells) rank-straddling
+    // sibling connected component onto its least-loaded participating rank so fine levels stay in
+    // single-rank CUDA WHILE graphs without overloading the deep-core rank.
+    if (gpu_on && !enzo::target::unified_memory_compiled() &&
+        fine_level >= GpuSibIslandMinLevel() && num_subgrids >= 2) {
+      std::vector<SiblingIslandGrid> island_grids(static_cast<std::size_t>(num_subgrids));
+      std::int64_t lv_tot_act = 0;
+      const int ng_pad =
+          2 * (std::max<int>(RefineBy * GRAVITY_BUFFER_SIZE, NumberOfGhostZones) +
+               NumberOfGhostZones);
+      for (int sg = 0; sg < num_subgrids; ++sg) {
+        grid *g = SubgridHierarchyPointer[sg]->GridData;
+        auto &ig = island_grids[static_cast<std::size_t>(sg)];
+        ig.act = static_cast<std::int64_t>(g->GetActiveSize());
+        ig.proc = solved_proc[static_cast<std::size_t>(sg)];
+        lv_tot_act += ig.act;
+        for (int d = 0; d < 3; ++d) {
+          ig.le[d] = static_cast<double>(g->GetGridLeftEdge(d));
+          ig.re[d] = static_cast<double>(g->GetGridRightEdge(d));
+          ig.pad[d] = static_cast<double>(ng_pad) * static_cast<double>(g->GetCellWidth(d, 0));
+        }
+      }
+      if (lv_tot_act > 0 && lv_tot_act <= 12000000) {
+        const double dom_le[3] = {static_cast<double>(DomainLeftEdge[0]),
+                                  static_cast<double>(DomainLeftEdge[1]),
+                                  static_cast<double>(DomainLeftEdge[2])};
+        const double dom_re[3] = {static_cast<double>(DomainRightEdge[0]),
+                                  static_cast<double>(DomainRightEdge[1]),
+                                  static_cast<double>(DomainRightEdge[2])};
+        if (SnapSmallCutSiblingIslands(island_grids, topo.num_ranks, dom_le, dom_re, 0.25) > 0) {
+          for (int sg = 0; sg < num_subgrids; ++sg) {
+            solved_proc[static_cast<std::size_t>(sg)] =
+                island_grids[static_cast<std::size_t>(sg)].proc;
           }
         }
       }

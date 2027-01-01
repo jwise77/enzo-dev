@@ -1017,6 +1017,19 @@ void flush_all_persistent_mg_errors() {
 
 void evict_persistent_mg_vram_cache_from_level(int min_level) noexcept {
   const int start_l = std::max(0, min_level);
+#if defined(ENZO_GPU_GRAPHS)
+  bool any_cached = false;
+  for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (g_mg_level_cache[l].d_slab != nullptr || g_mg_level_cache[l].d_meta != nullptr ||
+        g_mr_mg_cache[l].d_slab != nullptr || g_mr_mg_cache[l].d_meta != nullptr) {
+      any_cached = true;
+      break;
+    }
+  }
+  if (any_cached) {
+    enzo::graph::sync_active_backend_if_dirty();
+  }
+#endif
   for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     PersistentMGLevelCache &c = g_mg_level_cache[l];
     if (c.d_slab != nullptr) {
@@ -1485,8 +1498,11 @@ int MultigridSolverPersistentDevice(
       int mc_unconv = 0;
       bool mc_cb_failed = false;
       if (enzo::graph::try_launch_mg_hybrid_heavy_direct(hdesc, mc_unconv, &mc_cb_failed)) {
-        if (g_mg_unconv_flag.is_zero_copy() && g_mg_unconv_flag.read_and_clear() != 0) {
-          mc_unconv = 1;
+        if (g_mg_unconv_flag.is_zero_copy()) {
+          if (g_mg_unconv_flag.read_and_clear() != 0) {
+            mc_unconv = 1;
+          }
+          g_mg_uncached_unconv_pending = true;
         }
         if (mc_unconv != 0) {
           ENZO_VFAIL(
