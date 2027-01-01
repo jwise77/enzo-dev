@@ -173,15 +173,18 @@ on the finest resolution, make a file called ``outputNow``:
 
     touch outputNow
 
-To force an immediate output at the next finest-level step and then exit
-Enzo, make a file called ``stopNow``:
+To force an immediate restartable checkpoint dump at the next finest-level
+step and then exit Enzo, make a file called ``stopNow``:
 
 ::
 
     touch stopNow
 
-Note that ``outputNow`` and ``stopNow`` trigger mid-subcycle at the finest
-active AMR level, writing an interpolated output when subgrids are present.
+Note that ``outputNow`` and ``stopNow`` both trigger mid-subcycle at the
+finest active AMR level: ``outputNow`` writes an interpolated output when
+subgrids are present, whereas ``stopNow`` writes a full checkpoint output
+(with ``CheckpointRestart = 1``) so the simulation can be restarted cleanly
+from that point.
 
 To continue evolving normally and exit Enzo immediately after its next
 synchronized top-grid output (time-, cycle-, redshift-, or CPU-time-based)

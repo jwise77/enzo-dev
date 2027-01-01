@@ -49,6 +49,103 @@ int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEnt
 
 EXTERN int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 
+// Polls runtime file-directed output/exit signal files on ROOT_PROCESSOR when
+// FileDirectedOutput == TRUE, unlinks consumed signal files, and broadcasts
+// updated output, exit, checkpoint, and subcycle-skip flags to all MPI ranks.
+// `stopNow` requests a restartable checkpoint dump (CheckpointDump = TRUE)
+// before exiting, whereas `outputNow` requests a standard interpolated output.
+int PollFileDirectedOutputSignals(TopGridData *MetaData, int &WriteOutput, int &ExitEnzo,
+                                  int &CheckpointDump) {
+  if (FileDirectedOutput != TRUE) {
+    return SUCCESS;
+  }
+
+  int outputNow = -1, stopNow = -1, subcycleCount = -1, checkpointDumpNow = -1;
+  int OutputFlagArray[5] = {-1, -1, -1, -1, -1};
+
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    outputNow = access("outputNow", F_OK);
+    subcycleCount = access("subcycleCount", F_OK);
+    stopNow = access("stopNow", F_OK);
+    checkpointDumpNow = access("checkpointDump", F_OK);
+
+    if (outputNow != -1) {
+      enzo::print("Detected outputNow\n");
+      WriteOutput = TRUE;
+    }
+
+    if (stopNow != -1) {
+      enzo::print("Detected stopNow\n");
+      ExitEnzo = TRUE;
+      WriteOutput = TRUE;
+      CheckpointDump = TRUE;
+    }
+
+    if (checkpointDumpNow != -1) {
+      // ExitEnzo = TRUE;
+      WriteOutput = TRUE;
+      CheckpointDump = TRUE;
+    }
+
+    /* Check to see if new subcycle information has been given to us */
+
+    if (subcycleCount != -1) {
+      enzo::print("Detected subcycleCount\n");
+
+      FILE *fptr;
+      if ((fptr = fopen("subcycleCount", "r")) == NULL) {
+        enzo::print(stderr, "Error opening subcycle file subcycleCount.  Continuing.\n");
+      } else {
+        /* Grab the number of cycles to dump on */
+        char line[MAX_LINE_LENGTH];
+        if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
+          enzo::print(stderr, "Error reading subcycle file subcycleCount.  Skipping.\n");
+        } else {
+          enzo::scan_values(line, MetaData->SubcycleSkipDataDump);
+          MetaData->SubcycleLastDataDump = MetaData->SubcycleNumber;
+        }
+        fclose(fptr);
+      }
+    }
+
+    if (outputNow != -1)
+      if (unlink("outputNow")) {
+        ENZO_FAIL("Error deleting 'outputNow'");
+      }
+    if (subcycleCount != -1)
+      if (unlink("subcycleCount")) {
+        enzo::print(stderr, "Error deleting subcycleCount.\n");
+      }
+    if (stopNow != -1)
+      if (unlink("stopNow")) {
+        ENZO_FAIL("Error deleting stopNow");
+      }
+    if (checkpointDumpNow != -1)
+      if (unlink("checkpointDump")) {
+        ENZO_FAIL("Error deleting checkpointDump");
+      }
+
+    // Now we fill the array we're going to broadcast
+    OutputFlagArray[0] = WriteOutput;
+    OutputFlagArray[1] = ExitEnzo;
+    OutputFlagArray[2] = CheckpointDump;
+    OutputFlagArray[3] = MetaData->SubcycleSkipDataDump;
+    OutputFlagArray[4] = MetaData->SubcycleLastDataDump;
+
+  }  // Root Processor only
+
+  /* This packs up a broadcast for all the flags */
+
+  CommunicationBroadcastValues(OutputFlagArray, 5, ROOT_PROCESSOR);
+  WriteOutput = OutputFlagArray[0];
+  ExitEnzo = OutputFlagArray[1];
+  CheckpointDump = OutputFlagArray[2];
+  MetaData->SubcycleSkipDataDump = OutputFlagArray[3];
+  MetaData->SubcycleLastDataDump = OutputFlagArray[4];
+
+  return SUCCESS;
+}
+
 // Purpose & Pipeline Role:
 //   Evaluates runtime, density, subcycle, and file-directed output or exit
 //   criteria from EvolveLevel and writes AMR hierarchy dumps when triggered.
@@ -63,9 +160,10 @@ EXTERN int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 //   Step 1: When at the finest populated level (LevelArray[level + 1] == NULL),
 //     check tracer dumps, OutputFirstTimeAtLevel, and global MPI-reduced peak
 //     CGS gas/metal-enriched densities against output and exit thresholds.
-//   Step 2: Poll file-directed triggers (outputNow, subcycleCount, stopNow,
-//     checkpointDump) on root and broadcast flags, then check interpolated
-//     time dumps, subcycle skip intervals, and StopFirstTimeAtLevel.
+//   Step 2: Poll file-directed triggers (outputNow, subcycleCount, stopNow
+//     [checkpoint dump + exit], checkpointDump) on root and broadcast flags,
+//     then check interpolated time dumps, subcycle skip intervals, and
+//     StopFirstTimeAtLevel.
 //   Step 3: Write a full hierarchy snapshot via Group_WriteAllData if
 //     WriteOutput == TRUE and decrement OutputsLeftBeforeExit when active.
 //   Step 4: If ExitEnzo == TRUE, close movie handles, write RunFinished on
@@ -183,91 +281,9 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
     // Step 2: Poll file-directed triggers (outputNow, subcycleCount, stopNow,
     // checkpointDump; stopNext is handled in CheckForStopNext) and check
     // interpolated, subcycle, and finest-level exit criteria.
-    int outputNow = -1, stopNow = -1, subcycleCount = -1, checkpointDumpNow = -1;
-    if (FileDirectedOutput == TRUE) {
-      int OutputFlagArray[5] = {-1, -1, -1, -1, -1};
-
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-        outputNow = access("outputNow", F_OK);
-        subcycleCount = access("subcycleCount", F_OK);
-        stopNow = access("stopNow", F_OK);
-
-        checkpointDumpNow = access("checkpointDump", F_OK);
-
-        if (outputNow != -1) {
-          enzo::print("Detected outputNow\n");
-          WriteOutput = TRUE;
-        }
-
-        if (stopNow != -1) {
-          enzo::print("Detected stopNow\n");
-          ExitEnzo = TRUE;
-          WriteOutput = TRUE;
-        }
-
-        if (checkpointDumpNow != -1) {
-          //ExitEnzo = TRUE;
-          WriteOutput = TRUE;
-          CheckpointDump = TRUE;
-        }
-
-        /* Check to see if new subcycle information has been given to us */
-
-        if (subcycleCount != -1) {
-          enzo::print("Detected subcycleCount\n");
-
-          FILE *fptr;
-          if ((fptr = fopen("subcycleCount", "r")) == NULL) {
-            enzo::print(stderr, "Error opening subcycle file subcycleCount.  Continuing.\n");
-          } else {
-            /* Grab the number of cycles to dump on */
-            char line[MAX_LINE_LENGTH];
-            if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
-              enzo::print(stderr, "Error reading subcycle file subcycleCount.  Skipping.\n");
-            } else {
-              enzo::scan_values(line, MetaData->SubcycleSkipDataDump);
-              MetaData->SubcycleLastDataDump = MetaData->SubcycleNumber;
-            }
-            fclose(fptr);
-          }
-        }
-
-        if (outputNow != -1)
-          if (unlink("outputNow")) {
-            ENZO_FAIL("Error deleting 'outputNow'");
-          }
-        if (subcycleCount != -1)
-          if (unlink("subcycleCount")) {
-            enzo::print(stderr, "Error deleting subcycleCount.\n");
-          }
-        if (stopNow != -1)
-          if (unlink("stopNow")) {
-            ENZO_FAIL("Error deleting stopNow");
-          }
-        if (checkpointDumpNow != -1)
-          if (unlink("checkpointDump")) {
-            ENZO_FAIL("Error deleting checkpointDump");
-          }
-
-        // Now we fill the array we're going to broadcast
-        OutputFlagArray[0] = WriteOutput;
-        OutputFlagArray[1] = ExitEnzo;
-        OutputFlagArray[2] = CheckpointDump;
-        OutputFlagArray[3] = MetaData->SubcycleSkipDataDump;
-        OutputFlagArray[4] = MetaData->SubcycleLastDataDump;
-
-      }  //Root Processor only
-
-      /* This packs up a broadcast for all the flags */
-
-      CommunicationBroadcastValues(OutputFlagArray, 5, ROOT_PROCESSOR);
-      WriteOutput = OutputFlagArray[0];
-      ExitEnzo = OutputFlagArray[1];
-      CheckpointDump = OutputFlagArray[2];
-      MetaData->SubcycleSkipDataDump = OutputFlagArray[3];
-      MetaData->SubcycleLastDataDump = OutputFlagArray[4];
-
-    }  //File Directed Output
+    if (PollFileDirectedOutputSignals(MetaData, WriteOutput, ExitEnzo, CheckpointDump) == FAIL) {
+      ENZO_FAIL("Error in PollFileDirectedOutputSignals.");
+    }
 
     /* We also reset checkpoint state here */
     if (CheckpointRestart == TRUE)
