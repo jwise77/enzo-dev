@@ -536,47 +536,44 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   new_bind.d_sum_w_edti = cfg.d_sum_w_edti;
   new_bind.d_sum_w_col = cfg.d_sum_w_col;
   new_bind.d_merge_counts = cfg.d_merge_counts;
+  auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
+    return PhotonSoAConstView{v.Photons,
+                              v.Radius,
+                              v.SourcePositionX,
+                              v.SourcePositionY,
+                              v.SourcePositionZ,
+                              v.ipix,
+                              v.level,
+                              v.Type,
+                              v.Energy,
+                              v.CrossSection,
+                              v.ColumnDensity,
+                              v.SourcePositionDiff,
+                              v.EmissionTimeInterval,
+                              v.EmissionTime,
+                              v.CurrentTime,
+                              v.SuperSourceID,
+                              v.GridFlatID};
+  };
+  DeviceMorayViews new_views{};
+  new_views.cur_cv[0] = to_const_view(cfg.q0_view);
+  new_views.cur_cv[1] = to_const_view(cfg.q1_view);
+  new_views.pau_cv[0] = to_const_view(cfg.paused_view);
+  new_views.pau_cv[1] = to_const_view(cfg.paused_unready_view);
+  new_views.v[0] = cfg.q0_view;
+  new_views.v[1] = cfg.q1_view;
+  new_views.v[2] = cfg.remote_view;
+  new_views.v[3] = cfg.finished_view;
+  new_views.v[4] = cfg.paused_view;
+  new_views.v[5] = cfg.paused_unready_view;
   const bool views_same =
       bind_views_uploaded_ &&
       std::memcmp(h_bind_slot, &new_bind, sizeof(DeviceMorayBindings)) == 0 &&
-      h_views_slot->v[0].Photons == cfg.q0_view.Photons &&
-      h_views_slot->v[1].Photons == cfg.q1_view.Photons &&
-      h_views_slot->v[2].Photons == cfg.remote_view.Photons &&
-      h_views_slot->v[3].Photons == cfg.finished_view.Photons &&
-      h_views_slot->v[4].Photons == cfg.paused_view.Photons &&
-      h_views_slot->v[5].Photons == cfg.paused_unready_view.Photons;
+      std::memcmp(h_views_slot, &new_views, sizeof(DeviceMorayViews)) == 0;
   std::size_t upload_bytes = sl_state_.bytes;
   if (!views_same) {
     *h_bind_slot = new_bind;
-    auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
-      return PhotonSoAConstView{v.Photons,
-                                v.Radius,
-                                v.SourcePositionX,
-                                v.SourcePositionY,
-                                v.SourcePositionZ,
-                                v.ipix,
-                                v.level,
-                                v.Type,
-                                v.Energy,
-                                v.CrossSection,
-                                v.ColumnDensity,
-                                v.SourcePositionDiff,
-                                v.EmissionTimeInterval,
-                                v.EmissionTime,
-                                v.CurrentTime,
-                                v.SuperSourceID,
-                                v.GridFlatID};
-    };
-    h_views_slot->cur_cv[0] = to_const_view(cfg.q0_view);
-    h_views_slot->cur_cv[1] = to_const_view(cfg.q1_view);
-    h_views_slot->pau_cv[0] = to_const_view(cfg.paused_view);
-    h_views_slot->pau_cv[1] = to_const_view(cfg.paused_unready_view);
-    h_views_slot->v[0] = cfg.q0_view;
-    h_views_slot->v[1] = cfg.q1_view;
-    h_views_slot->v[2] = cfg.remote_view;
-    h_views_slot->v[3] = cfg.finished_view;
-    h_views_slot->v[4] = cfg.paused_view;
-    h_views_slot->v[5] = cfg.paused_unready_view;
+    *h_views_slot = new_views;
     upload_bytes = sl_views_.offset + sl_views_.bytes;
     bind_views_uploaded_ = true;
   }

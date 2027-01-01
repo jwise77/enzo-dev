@@ -105,6 +105,8 @@ struct LevelPotentialExchangePlan {
   int max_recv_shell = 0;
   std::size_t total_recv_elems = 0;
   std::vector<std::uint8_t> cached_patch_ov;
+  std::vector<int> local_dest_to_patch;
+  std::vector<int> recv_dest_to_patch;
   std::uint64_t cached_patch_ov_gen = 0u;
   int cached_patch_ov_nloc = -1;
   const grid *cached_patch_ov_first = nullptr;
@@ -116,6 +118,19 @@ struct LevelPotentialExchangePlan {
   LevelPotentialExchangePlan(const LevelPotentialExchangePlan &) = delete;
   LevelPotentialExchangePlan &operator=(const LevelPotentialExchangePlan &) = delete;
   void clear();
+};
+
+// Shared binding between multi-rank `try_launch_mg_hybrid_heavy_direct` and
+// `ExchangeAndApplyPotentialFacesDevice` for per-patch boundary-change gating
+// (`gate_active == true`) and collective Schwarz early-exit across MPI ranks.
+struct MgMultiRankTrackBind {
+  void *d_ctrl = nullptr;
+  int *d_active = nullptr;
+  int *d_shell_flags_zc = nullptr;
+  int heavy_thresh = 524288;
+  bool active = false;
+  bool early_exit = false;
+  bool any_heavy_changed = true;
 };
 #endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
@@ -233,7 +248,9 @@ LevelPotentialExchangePlan &GetCachedHostLevelPotentialExchangePlan(int level,
                                                                     TopGridData *MetaData);
 
 int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
-                                         Real *h_send, Real *d_send, Real *h_recv, Real *d_recv);
+                                         Real *h_send, Real *d_send, Real *h_recv, Real *d_recv,
+                                         MgMultiRankTrackBind *mr_track = nullptr,
+                                         int outer_it = 0);
 
 int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                        std::vector<Real> &h_send, std::vector<Real> &h_recv);
@@ -281,7 +298,7 @@ int MultigridSolverPersistentDevice(
     Real *out_norms = nullptr, Real *out_means = nullptr,
     int (*between_iters_cb)(void *, int) = nullptr, void *between_iters_ctx = nullptr,
     const std::uint8_t *h_patch_has_overlap = nullptr, bool skip_final_shell_copy = false,
-    int cache_level = -1);
+    int cache_level = -1, MgMultiRankTrackBind *mr_track = nullptr);
 
 int SolveForPotentialIterativeBatchFusedFinal(grid *Grids[], int NumberOfGrids, int level,
                                               FLOAT PotentialTime, int NumIterations,
@@ -297,7 +314,9 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
                                                 FLOAT PotentialTime, int NumIterations,
                                                 int (*between_iters_cb)(void *, int),
                                                 void *between_iters_ctx,
-                                                const std::uint8_t *h_patch_has_overlap);
+                                                const std::uint8_t *h_patch_has_overlap,
+                                                MgMultiRankTrackBind *mr_track = nullptr,
+                                                bool skip_final_shell_copy = false);
 #endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 
 }  // namespace enzo::grav

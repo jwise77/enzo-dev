@@ -32,6 +32,9 @@
 #include "EnzoTarget.h"
 #include "PotentialBatchTypes.h"
 #if defined(ENZO_GPU_GRAPHS)
+#include "graph/GpuGraphBackend.h"
+#include "graph/GravityLevelGraphCache.h"
+#include "graph/MgDeviceKernels.h"
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "typedefs.h"
@@ -69,6 +72,15 @@ struct LevelPotentialExchangePlan::DeviceCache {
   const std::int32_t *d_recv_toffs = nullptr;
   std::size_t n_recv_dests = 0;
   std::int64_t recv_tiles = 0;
+  std::uint64_t bound_d2p_gen = 0u;
+#if defined(ENZO_GPU_GRAPHS)
+  const PotShellTile *d_local_shell_tiles = nullptr;
+  const int *d_local_d2p = nullptr;
+  int n_local_shell_tiles = 0;
+  const PotShellTile *d_recv_shell_tiles = nullptr;
+  const int *d_recv_d2p = nullptr;
+  int n_recv_shell_tiles = 0;
+#endif
 };
 
 LevelPotentialExchangePlan::~LevelPotentialExchangePlan() {
@@ -99,6 +111,8 @@ void LevelPotentialExchangePlan::clear() {
   max_recv_shell = 0;
   total_recv_elems = 0;
   cached_patch_ov.clear();
+  local_dest_to_patch.clear();
+  recv_dest_to_patch.clear();
   cached_patch_ov_gen = 0u;
   cached_patch_ov_nloc = -1;
   cached_patch_ov_first = nullptr;
@@ -769,7 +783,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                                          [[maybe_unused]] int level, [[maybe_unused]] Real *h_send,
                                          [[maybe_unused]] Real *d_send,
                                          [[maybe_unused]] Real *h_recv,
-                                         [[maybe_unused]] Real *d_recv) {
+                                         [[maybe_unused]] Real *d_recv,
+                                         [[maybe_unused]] MgMultiRankTrackBind *mr_track,
+                                         [[maybe_unused]] int outer_it) {
 #ifdef USE_MPI
   constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
@@ -779,12 +795,15 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
       enzo::mpi::SendRecvSlabPair<Real>::borrow(h_recv, d_recv, plan.total_recv_elems, true);
   Real *in_buf = recv_slab.device_ptr();
 
-  // Lazily pack and upload all descriptor tables once per plan.
-  if (plan.dev_cache == nullptr || plan.dev_cache->bound_d_recv != in_buf) {
+  // Lazily pack and upload all descriptor tables once per plan (and refresh d2p maps on rebind).
+  const bool need_d2p = (mr_track != nullptr && plan.cached_patch_ov_gen != 0u);
+  if (plan.dev_cache == nullptr || plan.dev_cache->bound_d_recv != in_buf ||
+      (need_d2p && plan.dev_cache->bound_d2p_gen != plan.cached_patch_ov_gen)) {
     delete plan.dev_cache;
     plan.dev_cache = new LevelPotentialExchangePlan::DeviceCache();
     auto &c = *plan.dev_cache;
     c.bound_d_recv = in_buf;
+    c.bound_d2p_gen = need_d2p ? plan.cached_patch_ov_gen : 0u;
 
     std::vector<std::int32_t> h_send_toffs;
     if (!plan.send_faces.empty() && plan.total_send_elems > 0) {
@@ -839,6 +858,38 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     const auto s_rd = c.pack.reserve<PotDestDesc>(c.recv_tiles > 0 ? plan.recv_dests.size() : 0);
     const auto s_ro = c.pack.reserve<PotOverlapDesc>(c.recv_tiles > 0 ? bound_recv_ovs.size() : 0);
     const auto s_rt = c.pack.reserve<std::int32_t>(c.recv_tiles > 0 ? h_recv_toffs.size() : 0);
+#if defined(ENZO_GPU_GRAPHS)
+    std::vector<PotShellTile> h_local_stiles;
+    std::vector<PotShellTile> h_recv_stiles;
+    const bool has_local_d2p =
+        (c.local_tiles > 0 && plan.local_dest_to_patch.size() == plan.local_dests.size());
+    const bool has_recv_d2p =
+        (c.recv_tiles > 0 && plan.recv_dest_to_patch.size() == plan.recv_dests.size());
+    if (has_local_d2p) {
+      h_local_stiles.reserve(static_cast<std::size_t>(c.local_tiles));
+      for (std::size_t d = 0; d < plan.local_dests.size(); ++d) {
+        const int nsh = plan.local_dests[d].n_shell;
+        for (int sh0 = 0; sh0 < nsh; sh0 += 256) {
+          h_local_stiles.push_back({static_cast<int>(d), sh0});
+        }
+      }
+      c.n_local_shell_tiles = static_cast<int>(h_local_stiles.size());
+    }
+    if (has_recv_d2p) {
+      h_recv_stiles.reserve(static_cast<std::size_t>(c.recv_tiles));
+      for (std::size_t d = 0; d < plan.recv_dests.size(); ++d) {
+        const int nsh = plan.recv_dests[d].n_shell;
+        for (int sh0 = 0; sh0 < nsh; sh0 += 256) {
+          h_recv_stiles.push_back({static_cast<int>(d), sh0});
+        }
+      }
+      c.n_recv_shell_tiles = static_cast<int>(h_recv_stiles.size());
+    }
+    const auto s_lst = c.pack.reserve(h_local_stiles);
+    const auto s_ld2p = c.pack.reserve<int>(has_local_d2p ? plan.local_dest_to_patch.size() : 0u);
+    const auto s_rst = c.pack.reserve(h_recv_stiles);
+    const auto s_rd2p = c.pack.reserve<int>(has_recv_d2p ? plan.recv_dest_to_patch.size() : 0u);
+#endif
 
     // Populate host staging buffers, upload once to device, and cache device pointers.
     if (c.send_tiles > 0 || c.local_tiles > 0 || c.recv_tiles > 0) {
@@ -857,6 +908,16 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
         c.pack.copy_in(s_ro, bound_recv_ovs);
         c.pack.copy_in(s_rt, h_recv_toffs);
       }
+#if defined(ENZO_GPU_GRAPHS)
+      if (has_local_d2p) {
+        c.pack.copy_in(s_lst, h_local_stiles);
+        c.pack.copy_in(s_ld2p, plan.local_dest_to_patch);
+      }
+      if (has_recv_d2p) {
+        c.pack.copy_in(s_rst, h_recv_stiles);
+        c.pack.copy_in(s_rd2p, plan.recv_dest_to_patch);
+      }
+#endif
       c.pack.upload(level, enzo::target::FieldGroupIndex::kCount);
       if (c.send_tiles > 0) {
         c.d_send_faces = c.pack.device_ptr(s_sf);
@@ -872,6 +933,16 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
         c.d_recv_ovs = c.pack.device_ptr(s_ro);
         c.d_recv_toffs = c.pack.device_ptr(s_rt);
       }
+#if defined(ENZO_GPU_GRAPHS)
+      if (has_local_d2p) {
+        c.d_local_shell_tiles = c.pack.device_ptr(s_lst);
+        c.d_local_d2p = c.pack.device_ptr(s_ld2p);
+      }
+      if (has_recv_d2p) {
+        c.d_recv_shell_tiles = c.pack.device_ptr(s_rst);
+        c.d_recv_d2p = c.pack.device_ptr(s_rd2p);
+      }
+#endif
     }
   }
   const auto &cache = *plan.dev_cache;
@@ -954,16 +1025,30 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
 
   // Step 3: Overlap rank-local shell copies on GPU while IPC/MPI transfers are in flight.
+  bool tracked_local_ok = true;
   if (cache.local_tiles > 0) {
     const PotDestDesc *d_dests = cache.d_local_dests;
     const PotOverlapDesc *d_ovs = cache.d_local_ovs;
     const std::int32_t *d_toffs = cache.d_local_toffs;
     bool launched_local = false;
 #if defined(ENZO_GPU_GRAPHS)
-    launched_local = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
-        d_dests, d_ovs, d_toffs, cache.n_local_dests, cache.local_tiles, true, do_avg);
+    if (mr_track != nullptr && mr_track->active && mr_track->d_ctrl != nullptr &&
+        cache.d_local_shell_tiles != nullptr && cache.d_local_d2p != nullptr &&
+        cache.n_local_shell_tiles > 0) {
+      launched_local = enzo::graph::try_launch_mg_pot_shell_track_direct(
+          d_dests, d_ovs, cache.d_local_shell_tiles, cache.d_local_d2p,
+          static_cast<MGPersistentCtrl *>(mr_track->d_ctrl), mr_track->d_active,
+          cache.n_local_shell_tiles, do_avg, 2 * outer_it + 1, mr_track->heavy_thresh,
+          mr_track->d_shell_flags_zc);
+    }
+    if (!launched_local) {
+      tracked_local_ok = false;
+      launched_local = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
+          d_dests, d_ovs, d_toffs, cache.n_local_dests, cache.local_tiles, true, do_avg);
+    }
 #endif
     if (!launched_local) {
+      tracked_local_ok = false;
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_toffs, cache.n_local_dests, cache.local_tiles, [=](std::int32_t d, std::int32_t idx) {
             const PotDestDesc &dd = d_dests[d];
@@ -987,6 +1072,7 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
 
   // Step 5: Cached-descriptor scatter/average for inbound cross-rank faces (zero H2D on IPC).
+  bool tracked_recv_ok = true;
   if (cache.recv_tiles > 0 && plan.total_recv_elems > 0) {
     if (!use_gpu_ipc) {
       recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kPotential);
@@ -996,10 +1082,23 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     const std::int32_t *d_toffs = cache.d_recv_toffs;
     bool launched_recv = false;
 #if defined(ENZO_GPU_GRAPHS)
-    launched_recv = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
-        d_dests, d_ovs, d_toffs, cache.n_recv_dests, cache.recv_tiles, true, do_avg);
+    if (mr_track != nullptr && mr_track->active && mr_track->d_ctrl != nullptr &&
+        cache.d_recv_shell_tiles != nullptr && cache.d_recv_d2p != nullptr &&
+        cache.n_recv_shell_tiles > 0) {
+      launched_recv = enzo::graph::try_launch_mg_pot_shell_track_direct(
+          d_dests, d_ovs, cache.d_recv_shell_tiles, cache.d_recv_d2p,
+          static_cast<MGPersistentCtrl *>(mr_track->d_ctrl), mr_track->d_active,
+          cache.n_recv_shell_tiles, do_avg, 2 * outer_it + 2, mr_track->heavy_thresh,
+          mr_track->d_shell_flags_zc);
+    }
+    if (!launched_recv) {
+      tracked_recv_ok = false;
+      launched_recv = enzo::sbc::runtime::try_launch_pot_copy_shell_direct(
+          d_dests, d_ovs, d_toffs, cache.n_recv_dests, cache.recv_tiles, true, do_avg);
+    }
 #endif
     if (!launched_recv) {
+      tracked_recv_ok = false;
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_toffs, cache.n_recv_dests, cache.recv_tiles, [=](std::int32_t d, std::int32_t idx) {
             const PotDestDesc &dd = d_dests[d];
@@ -1015,6 +1114,29 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
   if (use_gpu_ipc) {
     gpu_ipc_xfer.finish_send();
+  }
+
+  // Step 6: Update heavy-patch active flag only when heavy patches exist (light-only levels
+  // stay 100% async on the CUDA stream with zero extra CPU sync or MPI_Allreduce overhead).
+  if (mr_track != nullptr && mr_track->active && mr_track->d_active != nullptr) {
+#if defined(ENZO_GPU_GRAPHS)
+    if (tracked_local_ok && tracked_recv_ok) {
+      if (cache.local_tiles > 0 || (cache.recv_tiles > 0 && plan.total_recv_elems > 0)) {
+        enzo::graph::sync_active_backend_if_dirty();
+      }
+      const int sh_mask = enzo::graph::read_and_clear_mg_shell_flag();
+      mr_track->any_heavy_changed = ((sh_mask & 2) != 0);
+    } else {
+      mr_track->any_heavy_changed = true;
+    }
+#else
+    (void)tracked_local_ok;
+    (void)tracked_recv_ok;
+    mr_track->any_heavy_changed = true;
+#endif
+  } else {
+    (void)tracked_local_ok;
+    (void)tracked_recv_ok;
   }
 #else
   if (!plan.local_dests.empty()) {

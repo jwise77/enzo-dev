@@ -375,6 +375,7 @@ struct MgKernelTable {
   ModuleHandle mod{};
   ModuleHandle mod_cond{};
   KernelHandle light_patches{};
+  KernelHandle light_patches_nowf{};
   KernelHandle coop_patches{};
   KernelHandle pot_shell_copy{};
   KernelHandle schwarz_ctrl_cond{};
@@ -408,6 +409,7 @@ struct MgKernelTable {
       }
     };
     dk(light_patches);
+    dk(light_patches_nowf);
     dk(coop_patches);
     dk(pot_shell_copy);
     dk(schwarz_ctrl_cond);
@@ -455,6 +457,7 @@ struct MgKernelTable {
     }
     bool ok = true;
     ok &= be->get_kernel(mod, "enzo_mg_light_patches", light_patches);
+    (void)be->get_kernel(mod, "enzo_mg_light_patches_nowf", light_patches_nowf);
     (void)be->get_kernel(mod, "enzo_mg_coop_patches", coop_patches);
     ok &= be->get_kernel(mod, "enzo_mg_pot_shell_copy", pot_shell_copy);
     if (be->supports_conditional_nodes()) {
@@ -2141,7 +2144,7 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
       return false;
     }
     kt = st.kernels;
-    if (desc.num_heavy > 0 || desc.track_shell_active) {
+    if (desc.num_heavy > 0 || desc.track_shell_active || desc.mr_track != nullptr) {
       const int cur_dev = enzo::target::target_device();
       st.heavy_any_flag.ensure(cur_dev);
       st.heavy_shell_flag.ensure(cur_dev);
@@ -2155,10 +2158,31 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     }
   }
 
-  // Step 1: Upload metadata pack asynchronously on the active CUDA stream (0 cross-stream sync!).
-  if (desc.d_meta_dst != nullptr && desc.h_meta_src != nullptr && desc.meta_bytes > 0) {
-    if (!be->memcpy_h2d_async(desc.d_meta_dst, desc.h_meta_src, desc.meta_bytes)) {
-      return false;
+  // Step 1: Upload metadata pack (or compact cached RHS-scale patch) asynchronously on stream.
+  if (!desc.skip_meta_upload) {
+    if (desc.d_meta_dst != nullptr && desc.h_meta_src != nullptr && desc.meta_bytes > 0) {
+      if (!be->memcpy_h2d_async(desc.d_meta_dst, desc.h_meta_src, desc.meta_bytes)) {
+        return false;
+      }
+    }
+  } else {
+    if (desc.d_rhs_scales_patch != nullptr && desc.h_rhs_scales_patch != nullptr &&
+        desc.num_patches > 0) {
+      if (!be->memcpy_h2d_async(
+              desc.d_rhs_scales_patch, desc.h_rhs_scales_patch,
+              static_cast<std::size_t>(desc.num_patches) * sizeof(enzo::grav::MGRhsScaleDesc))) {
+        return false;
+      }
+    }
+    if (desc.reset_heavy_active && desc.d_active != nullptr && desc.num_patches > 0) {
+      static thread_local std::vector<int> s_act_ones;
+      if (static_cast<int>(s_act_ones.size()) < desc.num_patches) {
+        s_act_ones.assign(static_cast<std::size_t>(desc.num_patches), 1);
+      }
+      if (!be->memcpy_h2d_async(desc.d_active, s_act_ones.data(),
+                                static_cast<std::size_t>(desc.num_patches) * sizeof(int))) {
+        return false;
+      }
     }
   }
 
@@ -2252,7 +2276,24 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
   int diag_repeats = 0;
   const std::int32_t nh32 = static_cast<std::int32_t>(desc.num_heavy);
   const std::int32_t scr_st = static_cast<std::int32_t>(desc.light_tpb);
-  const std::int32_t cb_flag_bit = (desc.between_iters_cb != nullptr) ? 2 : 0;
+  const bool use_mr_track = (desc.mr_track != nullptr && desc.between_iters_cb != nullptr &&
+                             kt.heavy_pot_shell_track && d_zc_shell != nullptr &&
+                             p_shell_flag != nullptr);
+  if (use_mr_track) {
+    if (!be->memset_d8_async(&desc.d_ctrl->any_shell_changed[0], 0u, 2u * sizeof(int))) {
+      return false;
+    }
+    p_shell_flag->clear();
+    desc.mr_track->d_ctrl = desc.d_ctrl;
+    desc.mr_track->d_active = desc.d_active;
+    desc.mr_track->d_shell_flags_zc = d_zc_shell;
+    desc.mr_track->heavy_thresh = desc.heavy_thresh;
+    desc.mr_track->active = true;
+    desc.mr_track->early_exit = false;
+    desc.mr_track->any_heavy_changed = true;
+  }
+  const std::int32_t cb_flag_bit =
+      (desc.between_iters_cb != nullptr && !use_mr_track) ? 2 : 0;
   for (int outer_it = 0; outer_it < desc.outer_launches; ++outer_it) {
     ++diag_outer_ran;
     // 3a. Optional multi-SM cooperative stragglers + remaining light patches.
@@ -2284,7 +2325,9 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
       const KernelArg alp[] = {KernelArg::from(desc.d_ctrl), KernelArg::from(oit32),
                                KernelArg::from(nl32), KernelArg::from(use_sh),
                                KernelArg::from(scr_st)};
-      if (!be->launch_kernel(kt.light_patches, Dim3{static_cast<std::uint32_t>(rem_light), 1u, 1u},
+      const KernelHandle k_lp =
+          (!desc.allow_light_wf && kt.light_patches_nowf) ? kt.light_patches_nowf : kt.light_patches;
+      if (!be->launch_kernel(k_lp, Dim3{static_cast<std::uint32_t>(rem_light), 1u, 1u},
                              Dim3{static_cast<std::uint32_t>(desc.light_tpb), 1u, 1u}, 0u, alp,
                              5u)) {
         return false;
@@ -2348,14 +2391,24 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     if (!desc.skip_final_shell_copy || outer_it + 1 < desc.outer_launches) {
       if (desc.between_iters_cb != nullptr) {
         if (desc.between_iters_cb(desc.between_iters_ctx, outer_it) == 0) {
+          if (use_mr_track) {
+            desc.mr_track->active = false;
+          }
           if (out_cb_failed != nullptr) {
             *out_cb_failed = true;
           }
           return false;
         }
-        if (desc.num_heavy > 0 && desc.any_heavy_has_shell &&
-            outer_it + 1 < desc.outer_launches && desc.h_active_shell != nullptr &&
-            desc.num_patches > 0) {
+        if (use_mr_track) {
+          if (desc.mr_track->early_exit) {
+            break;
+          }
+          if (desc.num_heavy > 0) {
+            run_heavy_this_iter = desc.mr_track->any_heavy_changed;
+          }
+        } else if (desc.num_heavy > 0 && desc.any_heavy_has_shell &&
+                   outer_it + 1 < desc.outer_launches && desc.h_active_shell != nullptr &&
+                   desc.num_patches > 0) {
           if (!be->memcpy_h2d_async(desc.d_active, desc.h_active_shell,
                                     static_cast<std::size_t>(desc.num_patches) * sizeof(int))) {
             return false;
@@ -2399,8 +2452,15 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     }
   }
 
+  if (use_mr_track) {
+    desc.mr_track->active = false;
+  }
+
   // Ensure all kernels complete before MultigridSolverPersistentDevice frees d_slab/meta_pack.
-  if (!be->sync()) {
+  if (!desc.skip_meta_upload && !be->sync()) {
+    return false;
+  }
+  if (desc.skip_meta_upload && !be->sync()) {
     return false;
   }
   if (std::getenv("ENZO_MG_HYBRID_LOG") != nullptr) {
@@ -2416,6 +2476,66 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     ++mg_cache_stats().direct_launches;
   }
   return true;
+#endif
+}
+
+bool try_launch_mg_pot_shell_track_direct(
+    [[maybe_unused]] const enzo::grav::PotDestDesc *d_pot_dests,
+    [[maybe_unused]] const enzo::grav::PotOverlapDesc *d_pot_overlaps,
+    [[maybe_unused]] const enzo::grav::PotShellTile *d_shell_tiles,
+    [[maybe_unused]] const int *d_dest_to_patch,
+    [[maybe_unused]] enzo::grav::MGPersistentCtrl *d_ctrl, [[maybe_unused]] int *d_active,
+    [[maybe_unused]] int n_tiles, [[maybe_unused]] bool do_avg, [[maybe_unused]] int track_token,
+    [[maybe_unused]] int heavy_thresh, [[maybe_unused]] int *d_shell_flags_zc) {
+#if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
+  return false;
+#else
+  if (!graphs_enabled() || d_pot_dests == nullptr || d_pot_overlaps == nullptr ||
+      d_shell_tiles == nullptr || d_dest_to_patch == nullptr || d_ctrl == nullptr ||
+      n_tiles <= 0) {
+    return false;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available()) {
+    return false;
+  }
+  KernelHandle k_track{};
+  {
+    std::lock_guard<std::mutex> lock(mg_cache_mutex());
+    auto &st = mg_cache_state();
+    if (!st.kernels.ensure_loaded(be) || !st.kernels.heavy_pot_shell_track) {
+      return false;
+    }
+    k_track = st.kernels.heavy_pot_shell_track;
+  }
+  const std::int32_t nst = static_cast<std::int32_t>(n_tiles);
+  const std::int32_t avg_i = do_avg ? 1 : 0;
+  const std::int32_t tok_i = static_cast<std::int32_t>(track_token);
+  const std::int32_t hth = static_cast<std::int32_t>(heavy_thresh);
+  const std::int32_t rst_h = 0;
+  const KernelArg ash[] = {
+      KernelArg::from(d_pot_dests),    KernelArg::from(d_pot_overlaps),
+      KernelArg::from(d_shell_tiles),  KernelArg::from(d_dest_to_patch),
+      KernelArg::from(d_ctrl),         KernelArg::from(d_active),
+      KernelArg::from(nst),            KernelArg::from(avg_i),
+      KernelArg::from(tok_i),          KernelArg::from(hth),
+      KernelArg::from(rst_h),          KernelArg::from(d_shell_flags_zc),
+  };
+  return be->launch_kernel(k_track, Dim3{static_cast<std::uint32_t>(nst), 1u, 1u},
+                           Dim3{256u, 1u, 1u}, 0u, ash, 12u);
+#endif
+}
+
+int read_and_clear_mg_shell_flag() noexcept {
+#if !defined(ENZO_GPU_GRAPHS) || defined(GRAVITY_4S) || defined(GRAVITY_6S)
+  return 1;
+#else
+  std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  auto &st = mg_cache_state();
+  if (!st.heavy_shell_flag.is_zero_copy()) {
+    return 1;
+  }
+  return static_cast<int>(st.heavy_shell_flag.read_and_clear());
 #endif
 }
 

@@ -57,6 +57,42 @@ ENZO_GRAPH_GLOBAL void enzo_mg_light_patches(ENZO_GRAPH_PTR(enzo::grav::MGPersis
   }
 }
 
+#if defined(ENZO_GPU_GRAPH_CUDA)
+__launch_bounds__(1024, 1)
+#endif
+ENZO_GRAPH_GLOBAL void enzo_mg_light_patches_nowf(
+    ENZO_GRAPH_PTR(enzo::grav::MGPersistentCtrl) d_ctrl, std::int32_t outer_it,
+    std::int32_t n_launch, std::int32_t use_shell_list, std::int32_t scr_stride) {
+  const std::int32_t bid = ENZO_GRAPH_BID_X();
+  const std::int32_t coop_off = (use_shell_list >> 4);
+  const std::int32_t idx = coop_off + bid;
+  if (idx >= n_launch) {
+    return;
+  }
+  const std::int32_t eff_it = (outer_it < 0) ? d_ctrl->any_shell_changed[1] : outer_it;
+  const std::int32_t lid = ENZO_GRAPH_LID_X();
+  const std::int32_t bdim = ENZO_GRAPH_BDIM_X();
+  const bool use_sh = ((use_shell_list & 1) != 0);
+  const bool gate_active = ((use_shell_list & 2) == 0);
+  const int p = use_sh ? d_ctrl->light_shell_patches[idx] : d_ctrl->light_patches[idx];
+  if (gate_active && eff_it >= 1 && d_ctrl->descs[p].active == 0) {
+    return;
+  }
+#if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  __shared__ enzo::Real sh_red[64];
+  enzo::grav::mg_light_patch_team_body<false>(d_ctrl, p, idx, lid, bdim, eff_it, scr_stride,
+                                              enzo::Real(1.0), sh_red, sh_red + 32);
+#else
+  enzo::grav::mg_light_patch_team_body<false>(d_ctrl, p, idx, lid, bdim, eff_it, scr_stride);
+#endif
+  if (gate_active) {
+    enzo::grav::mg_team_sync();
+    if (lid == 0) {
+      d_ctrl->descs[p].active = 0;
+    }
+  }
+}
+
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
 // Direct multi-SM cooperative straggler patch solver for L1-L5 hybrid/multi-rank solves.
 __launch_bounds__(1024, 1)
@@ -729,7 +765,8 @@ ENZO_GRAPH_GLOBAL void enzo_mg_heavy_pot_shell_track(
         const int p = d_dest_to_patch[tile.dest_idx];
         if (p >= 0) {
           d_ctrl->descs[p].active = 1;
-          if (d_ctrl->descs[p].size[0] > heavy_thresh && d_ctrl->descs[p].fine_bottom > 0) {
+          if (d_active != nullptr && d_ctrl->descs[p].size[0] > heavy_thresh &&
+              d_ctrl->descs[p].fine_bottom > 0) {
             d_active[p] = 1;
             sh_hch = 1;
           }

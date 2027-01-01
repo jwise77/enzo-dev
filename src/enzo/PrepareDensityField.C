@@ -1456,9 +1456,15 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         Real *d_send;
         Real *h_recv;
         Real *d_recv;
+        enzo::grav::MgMultiRankTrackBind mr_track;
+        bool use_mr_track;
       };
+      bool enable_mr_track = false;
+#if defined(ENZO_GPU_GRAPHS)
+      enable_mr_track = enzo::graph::graphs_enabled();
+#endif
       MultiRankPotExCtx ex_ctx{&pot_plan, level, PotentialIterations, h_send, d_send, h_recv,
-                               d_recv};
+                               d_recv, {}, enable_mr_track};
       auto between_cb = [](void *vctx, int outer_it) -> int {
         auto *c = static_cast<MultiRankPotExCtx *>(vctx);
         if (outer_it >= c->exchange_iters) {
@@ -1467,7 +1473,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         const bool do_avg = (outer_it > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
         return enzo::grav::ExchangeAndApplyPotentialFacesDevice(
-            *c->plan, do_avg, c->level, c->h_send, c->d_send, c->h_recv, c->d_recv);
+            *c->plan, do_avg, c->level, c->h_send, c->d_send, c->h_recv, c->d_recv,
+            c->use_mr_track ? &c->mr_track : nullptr, outer_it);
       };
 
       // Use persistent multi-iteration Schwarz multigrid when 3D teams are available.
@@ -1477,29 +1484,36 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
       if (can_use_persistent_multi_iter) {
         const grid *const first_pot_g = (nloc_pot > 0) ? batch_pot_ptrs.front() : nullptr;
         const grid *const last_pot_g = (nloc_pot > 0) ? batch_pot_ptrs.back() : nullptr;
-        const bool ov_cache_hit = (pot_plan.cached_patch_ov_gen == pot_plan.rebind_generation &&
-                                   pot_plan.cached_patch_ov_nloc == nloc_pot &&
-                                   pot_plan.cached_patch_ov_first == first_pot_g &&
-                                   pot_plan.cached_patch_ov_last == last_pot_g &&
-                                   !pot_plan.cached_patch_ov.empty());
+        const bool ov_cache_hit =
+            (pot_plan.cached_patch_ov_gen == pot_plan.rebind_generation &&
+             pot_plan.cached_patch_ov_nloc == nloc_pot &&
+             pot_plan.cached_patch_ov_first == first_pot_g &&
+             pot_plan.cached_patch_ov_last == last_pot_g && !pot_plan.cached_patch_ov.empty() &&
+             pot_plan.local_dest_to_patch.size() == pot_plan.local_dest_grids.size() &&
+             pot_plan.recv_dest_to_patch.size() == pot_plan.recv_dest_grids.size());
         if (!ov_cache_hit) {
           std::unordered_map<grid *, int> grid_to_slot;
           grid_to_slot.reserve(static_cast<std::size_t>(std::max(1, nloc_pot)) * 2u);
           for (int idx = 0; idx < nloc_pot; ++idx) {
             grid_to_slot[batch_pot_ptrs[static_cast<std::size_t>(idx)]] = idx;
           }
-          // Mark local grids receiving local or remote potential overlap patches.
+          // Mark local grids receiving local or remote potential overlap patches and map
+          // each local/recv shell destination to its MG batch patch index.
           pot_plan.cached_patch_ov.assign(static_cast<std::size_t>(std::max(1, nloc_pot)), 0U);
-          for (grid *dg : pot_plan.local_dest_grids) {
-            auto it = grid_to_slot.find(dg);
+          pot_plan.local_dest_to_patch.assign(pot_plan.local_dest_grids.size(), -1);
+          for (std::size_t di = 0; di < pot_plan.local_dest_grids.size(); ++di) {
+            auto it = grid_to_slot.find(pot_plan.local_dest_grids[di]);
             if (it != grid_to_slot.end()) {
               pot_plan.cached_patch_ov[static_cast<std::size_t>(it->second)] = 1U;
+              pot_plan.local_dest_to_patch[di] = it->second;
             }
           }
-          for (grid *dg : pot_plan.recv_dest_grids) {
-            auto it = grid_to_slot.find(dg);
+          pot_plan.recv_dest_to_patch.assign(pot_plan.recv_dest_grids.size(), -1);
+          for (std::size_t di = 0; di < pot_plan.recv_dest_grids.size(); ++di) {
+            auto it = grid_to_slot.find(pot_plan.recv_dest_grids[di]);
             if (it != grid_to_slot.end()) {
               pot_plan.cached_patch_ov[static_cast<std::size_t>(it->second)] = 1U;
+              pot_plan.recv_dest_to_patch[di] = it->second;
             }
           }
           pot_plan.cached_patch_ov_gen = pot_plan.rebind_generation;
@@ -1512,7 +1526,8 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         if (enzo::grav::SolveForPotentialIterativeBatchWithExchange(
                 (nloc_pot > 0) ? batch_pot_ptrs.data() : nullptr, nloc_pot, level, EvaluateTime,
                 num_pot_iters_eff, between_cb, &ex_ctx,
-                (nloc_pot > 0) ? pot_plan.cached_patch_ov.data() : nullptr) == FAIL) {
+                (nloc_pot > 0) ? pot_plan.cached_patch_ov.data() : nullptr,
+                enable_mr_track ? &ex_ctx.mr_track : nullptr, fuse_final_grav_solve) == FAIL) {
           ENZO_FAIL("Error in enzo::grav::SolveForPotentialIterativeBatchWithExchange.\n");
         }
         if (fuse_final_grav_solve && nloc_pot > 0) {
