@@ -953,6 +953,7 @@ set(ENZO_CORE_SOURCES
     star/IndividualStarParams.C
     star/IndividualStarTables.C
     star/StellarYieldTables.C
+    star/DcbhSvmClassifier.C
     star/IndividualStarMaker.C
     star/IndividualStarFeedback.C
     star/PopIIINSMPhysics.C

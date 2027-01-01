@@ -21,6 +21,7 @@
 //   based on it.
 
 #include "preincludes.h"
+#include <cmath>
 #include <stdlib.h>
 #include <unistd.h>
 #include <vector>
@@ -29,6 +30,7 @@
 #include "graph/GpuGraphBackend.h"
 #include "EnzoChemicalRegistry.h"
 #include "cooling/CoupledDust.h"
+#include "star/DcbhSvmClassifier.h"
 #include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
 #include "typedefs.h"
@@ -1629,7 +1631,20 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
     deprecations.record(enzo::hydro::DeprecatedParamId::kSmartStarFeedbackJetsThresholdMass);
     ret++;
   }
+  // Pries & Wise (2026) SVM heavy-seed DCBH classifier parameters.
   ret += enzo::read_param(line, "SmartStarSMSLifetime", SmartStarSMSLifetime);
+  ret += enzo::read_param(line, "SmartStarSVMSeeding", SmartStarSVMSeeding);
+  if (enzo::read_param_str(line, "SmartStarSVMModelFile", dummy, MAX_LINE_LENGTH) == 1) {
+    SmartStarSVMModelFile = dummy;
+    ret++;
+  }
+  if (enzo::read_param_str(line, "SmartStarSVMSubset", dummy, MAX_LINE_LENGTH) == 1) {
+    SmartStarSVMSubset = dummy;
+    ret++;
+  }
+  ret += enzo::read_param(line, "SmartStarSVMThreshold", SmartStarSVMThreshold);
+  ret += enzo::read_param(line, "SmartStarSVMApertureRadiusPc", SmartStarSVMApertureRadiusPc);
+  ret += enzo::read_param(line, "SmartStarSVMPromoteDirectBH", SmartStarSVMPromoteDirectBH);
   ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment",
                           SmartStarSuperEddingtonAdjustment);
   ret += enzo::read_param(line, "SmartStarJetVelocity", SmartStarJetVelocity);
@@ -1799,6 +1814,31 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
  */
 void MigrateAndValidateParameters(ParamParseCtx &ctx) {
   TopGridData &MetaData = ctx.MetaData;
+
+  // Validate SmartStar SVM heavy-seed parameters before enabling active particles.
+  if (SmartStarSVMSeeding < 0 || SmartStarSVMSeeding > 2) {
+    ENZO_VFAIL("SmartStarSVMSeeding = {} must be 0 (off), 1 (decision score), or 2 (Platt).\n",
+               SmartStarSVMSeeding);
+  }
+  if (SmartStarSVMPromoteDirectBH != 0 && SmartStarSVMPromoteDirectBH != 1) {
+    ENZO_VFAIL("SmartStarSVMPromoteDirectBH = {} must be 0 (SMS) or 1 (direct BH).\n",
+               SmartStarSVMPromoteDirectBH);
+  }
+  if (!std::isfinite(static_cast<double>(SmartStarSVMApertureRadiusPc)) ||
+      !(SmartStarSVMApertureRadiusPc > Real(0.0))) {
+    ENZO_VFAIL("SmartStarSVMApertureRadiusPc = {:g} must be finite and > 0.\n",
+               SmartStarSVMApertureRadiusPc);
+  }
+  if (!std::isfinite(static_cast<double>(SmartStarSVMThreshold))) {
+    ENZO_VFAIL("SmartStarSVMThreshold = {:g} must be finite.\n", SmartStarSVMThreshold);
+  }
+  if (SmartStarSVMSeeding > 0 &&
+      (SmartStarSVMModelFile == nullptr || SmartStarSVMModelFile[0] == '\0' ||
+       SmartStarSVMSubset == nullptr || SmartStarSVMSubset[0] == '\0')) {
+    ENZO_FAIL(
+        "SmartStarSVMSeeding > 0 requires non-empty SmartStarSVMModelFile and "
+        "SmartStarSVMSubset.\n");
+  }
 
   // Step 1: Enable active particles, validate hierarchy I/O and
   // MultiRefineRegion, rewind `fptr`, initialize restart `Forcing`, and check SGS.
@@ -2652,6 +2692,13 @@ int FinalizeDerivedGlobalDefaults(ParamParseCtx &ctx) {
 
   if (SmartStarSpin < Real(0.0) || SmartStarSpin > Real(1.0) || !(SmartStarSpin >= Real(0.0))) {
     ENZO_VFAIL("SmartStarSpin = {:g} must lie in [0.0, 1.0].\n", SmartStarSpin);
+  }
+
+  // Preload SVM bundle collectively on all ranks so restarts and OpenMP grid loops see a
+  // populated read-only cache without invoking MPI_Bcast inside EvaluateFormation.
+  if (SmartStarSVMSeeding > 0) {
+    enzo::star::DcbhSvmModelSet::instance().ensure_loaded(SmartStarSVMModelFile,
+                                                          SmartStarSVMSubset);
   }
 
   return SUCCESS;

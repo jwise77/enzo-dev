@@ -82,6 +82,14 @@ add_executable(test_uvb_table_override unit/test_uvb_table_override.C)
 target_link_libraries(test_uvb_table_override PRIVATE enzo_lib)
 add_test(NAME test_uvb_table_override COMMAND test_uvb_table_override)
 
+add_executable(test_dcbh_svm_classifier unit/test_dcbh_svm_classifier.C)
+target_link_libraries(test_dcbh_svm_classifier PRIVATE enzo_lib)
+add_test(
+    NAME test_dcbh_svm_classifier
+    COMMAND test_dcbh_svm_classifier
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if (Python3_Interpreter_FOUND)
     execute_process(
@@ -99,6 +107,14 @@ if (Python3_Interpreter_FOUND)
             NAME test_handoff_uvb_export_closure
             COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_SOURCE_DIR}/tests/handoff/test_uvb_export_closure.py"
+        )
+        add_test(
+            NAME test_handoff_svm_parity
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_SOURCE_DIR}/tests/handoff/test_svm_sms_parity.py"
+        )
+        set_tests_properties(test_handoff_svm_parity PROPERTIES
+            ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>"
         )
     endif()
 endif()
@@ -124,6 +140,16 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
                 ${MPIEXEC_POSTFLAGS}
     )
     set_tests_properties(test_uvb_table_override_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_dcbh_svm_classifier_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_dcbh_svm_classifier>
+                ${MPIEXEC_POSTFLAGS}
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
+    set_tests_properties(test_dcbh_svm_classifier_mpi2 PROPERTIES
         ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
     )
     add_test(
@@ -765,6 +791,7 @@ set(_enzo_lib_unit_tests
     test_time_dump_paths
     test_upstream_issue_fixes
     test_uvb_table_override
+    test_dcbh_svm_classifier
     test_omp_target_pool_residency
     test_multigrid_cic_device
     test_ppm_single_source_parity
