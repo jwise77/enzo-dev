@@ -56,6 +56,7 @@ struct RadiationFieldDataType {
   Real IntegratedStarFormation;
 
   /* tabulated LW background vs. redshift */
+  const char *LymanWernerTableFile;
   int NumberOfLWRedshiftBins;
   Real *LymanWerner_J21;
   Real *LymanWerner_redshift;

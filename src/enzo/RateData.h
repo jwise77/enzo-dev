@@ -80,6 +80,7 @@ struct RateDataType {
   Real *n_cr_d2;
 
   /* Haardt and Madau 2012 photorates */
+  const char *HM12PhotoratesFile;
   int HM12NumberOfRedshiftBins;
   Real HM12RedshiftLo;
   Real HM12RedshiftHi;

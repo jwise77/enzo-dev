@@ -535,20 +535,24 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
   if (RadiationFieldType == 15) {
     double zhi, delta, frac;
     int ilo, ihi;
+    const int nbins = RateData.HM12NumberOfRedshiftBins;
+    if (nbins <= 0 || RateData.HM12Redshifts == NULL) {
+      ENZO_FAIL("RadiationFieldCalculateRates: HM12 photorates table is not initialized.\n");
+    }
 
     /* first find indices that bracket the input redshift */
-    if (Redshift <= RateData.HM12RedshiftLo) {
+    if (nbins == 1 || Redshift <= RateData.HM12RedshiftLo) {
       ilo = 0;
-      ihi = ilo + 1;
+      ihi = 0;
       frac = 0.0;
     } else if (Redshift >= RateData.HM12RedshiftHi) {
-      ihi = RateData.HM12NumberOfRedshiftBins - 1;
-      ilo = ihi - 1;
-      frac = 1.0;
+      ihi = nbins - 1;
+      ilo = ihi;
+      frac = 0.0;
     } else {
-      ihi = 0;
+      ihi = 1;
       zhi = RateData.HM12Redshifts[ihi];
-      while (zhi < Redshift) {
+      while (zhi < Redshift && ihi + 1 < nbins) {
         ihi = ihi + 1;
         zhi = RateData.HM12Redshifts[ihi];
       }
@@ -557,30 +561,42 @@ static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
       frac = (Redshift - RateData.HM12Redshifts[ilo]) / delta;
     }
 
-    /* now interpolate the rates */
+    /* now interpolate the rates in FP64 before unit conversion to Real */
+    const double time_u_d = static_cast<double>(TimeUnits);
+    const double cool_u_d = static_cast<double>(CoolingUnits);
+    const double ramp_d = static_cast<double>(Ramp);
+
     delta = RateData.HM12GH1[ihi] - RateData.HM12GH1[ilo];
-    RateData.k24 = enzo::pow(10.0, RateData.HM12GH1[ilo] + frac * delta);
-    RateData.k24 *= TimeUnits * Ramp;
+    RateData.k24 = static_cast<Real>(enzo::pow(10.0, RateData.HM12GH1[ilo] + frac * delta) *
+                                     time_u_d * ramp_d);
 
     delta = RateData.HM12GHe2[ihi] - RateData.HM12GHe2[ilo];
-    RateData.k25 = enzo::pow(10.0, RateData.HM12GHe2[ilo] + frac * delta);
-    RateData.k25 *= TimeUnits * Ramp;
+    RateData.k25 = static_cast<Real>(enzo::pow(10.0, RateData.HM12GHe2[ilo] + frac * delta) *
+                                     time_u_d * ramp_d);
 
     delta = RateData.HM12GHe1[ihi] - RateData.HM12GHe1[ilo];
-    RateData.k26 = enzo::pow(10.0, RateData.HM12GHe1[ilo] + frac * delta);
-    RateData.k26 *= TimeUnits * Ramp;
+    RateData.k26 = static_cast<Real>(enzo::pow(10.0, RateData.HM12GHe1[ilo] + frac * delta) *
+                                     time_u_d * ramp_d);
 
     delta = RateData.HM12GhH1[ihi] - RateData.HM12GhH1[ilo];
-    CoolData.piHI = enzo::pow(10.0, RateData.HM12GhH1[ilo] + frac * delta);
-    CoolData.piHI = CoolData.piHI / CoolingUnits * Ramp;
+    CoolData.piHI = static_cast<Real>(enzo::pow(10.0, RateData.HM12GhH1[ilo] + frac * delta) /
+                                      cool_u_d * ramp_d);
 
     delta = RateData.HM12GhHe1[ihi] - RateData.HM12GhHe1[ilo];
-    CoolData.piHeI = enzo::pow(10.0, RateData.HM12GhHe1[ilo] + frac * delta);
-    CoolData.piHeI = CoolData.piHeI / CoolingUnits * Ramp;
+    CoolData.piHeI = static_cast<Real>(enzo::pow(10.0, RateData.HM12GhHe1[ilo] + frac * delta) /
+                                       cool_u_d * ramp_d);
 
     delta = RateData.HM12GhHe2[ihi] - RateData.HM12GhHe2[ilo];
-    CoolData.piHeII = enzo::pow(10.0, RateData.HM12GhHe2[ilo] + frac * delta);
-    CoolData.piHeII = CoolData.piHeII / CoolingUnits * Ramp;
+    CoolData.piHeII = static_cast<Real>(enzo::pow(10.0, RateData.HM12GhHe2[ilo] + frac * delta) /
+                                        cool_u_d * ramp_d);
+
+    if (TabulatedLWBackground) {
+      Real LW_J21 = Real(0);
+      if (RadiationFieldLymanWernerTable(Redshift, &LW_J21) == FAIL) {
+        ENZO_FAIL("Error in RadiationFieldLymanWernerTable.\n");
+      }
+      RateData.k31 = static_cast<Real>(1.42e9 * static_cast<double>(LW_J21) * 1.0e-21 * time_u_d);
+    }
 
     /*
     if (MyProcessorNumber == ROOT_PROCESSOR) {

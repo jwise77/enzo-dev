@@ -917,6 +917,14 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
   ret += enzo::read_param(line, "RadiationFieldType", RadiationFieldType);
   ret += enzo::read_param(line, "RadiationFieldRedshift", RadiationFieldRedshift);
   ret += enzo::read_param(line, "TabulatedLWBackground", TabulatedLWBackground);
+  if (enzo::read_param_str(line, "LymanWernerTableFile", dummy, MAX_LINE_LENGTH) == 1) {
+    RadiationData.LymanWernerTableFile = dummy;
+    ret++;
+  }
+  if (enzo::read_param_str(line, "HM12PhotoratesFile", dummy, MAX_LINE_LENGTH) == 1) {
+    RateData.HM12PhotoratesFile = dummy;
+    ret++;
+  }
   ret += enzo::read_param(line, "AdjustUVBackground", AdjustUVBackground);
   ret += enzo::read_param(line, "AdjustUVBackgroundHighRedshift", AdjustUVBackgroundHighRedshift);
   ret += enzo::read_param(line, "SetUVBAmplitude", SetUVBAmplitude);

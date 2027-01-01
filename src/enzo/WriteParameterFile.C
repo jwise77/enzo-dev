@@ -897,6 +897,11 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     enzo::ParamSection sec(fptr, "Radiation & Radiative Transfer");
     sec.write("RadiationFieldType", RadiationFieldType);
     sec.write("TabulatedLWBackground", TabulatedLWBackground);
+    sec.write("LymanWernerTableFile", RadiationData.LymanWernerTableFile
+                                          ? RadiationData.LymanWernerTableFile
+                                          : "LW_J21.in");
+    sec.write("HM12PhotoratesFile",
+              RateData.HM12PhotoratesFile ? RateData.HM12PhotoratesFile : "hm12_photorates.dat");
     sec.write("AdjustUVBackground", AdjustUVBackground);
     sec.write("AdjustUVBackgroundHighRedshift", AdjustUVBackgroundHighRedshift);
     sec.write("SetUVBAmplitude", SetUVBAmplitude);
