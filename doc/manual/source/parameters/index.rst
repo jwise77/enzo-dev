@@ -3567,6 +3567,33 @@ SmartStar Feedback
 ``SmartStarSMSWindVelocityKmS`` (external)
     Outflow velocity in km/s used to compute the kinetic energy of supermassive-star envelope winds. Default: 300.0
 
+``NuclearCutoutTrigger`` (external)
+    Enables automatic checkpointing and JSON-lines manifest emission (``nuclear_cutout_triggers.jsonl``) for bottom-up nuclear cutout handoffs from Enzo 4.0 to Pasta-LRD: 0 disables trigger checks (default), and 1 activates them. Default: 0
+
+``NuclearCutoutSMSMassMsun`` (external)
+    Minimum supermassive-star mass in solar masses required for the ``sms_accretion`` handoff trigger. Default: 1000.0
+
+``NuclearCutoutMdotMsunYr`` (external)
+    Minimum supermassive-star accretion rate in solar masses per year required for the ``sms_accretion`` handoff trigger. Default: 0.04
+
+``NuclearCutoutNSCSigmaMsunPc2`` (external)
+    Minimum stellar surface density in solar masses per square parsec within 10 pc required for the ``nsc_surface_density`` handoff trigger. Default: 3.0e5
+
+``NuclearCutoutLbolErgS`` (external)
+    Minimum bolometric accretion or stellar luminosity in erg/s required for the ``bolometric_luminosity`` handoff trigger. Default: 1.0e43
+
+``NuclearCutoutColumnNHCm2`` (external)
+    Minimum accretion-sphere hydrogen column density in cm\ :sup:`-2` required for the ``bh_obscured_inflow`` handoff trigger around an accreting black hole. Default: 1.0e23
+
+``NuclearCutoutMinIntervalMyr`` (external)
+    Minimum physical cooldown interval in Myr between consecutive nuclear cutout trigger dumps. Default: 0.5
+
+``NuclearCutoutRadiusPc`` (external)
+    Cutout half-width radius in parsecs recorded in trigger manifests and used to compute the mass-weighted bulk center-of-mass velocity. Default: 32.0
+
+``NuclearCutoutManifestFilename`` (external)
+    Path to the JSON-lines manifest file appended on the root rank whenever a nuclear cutout trigger fires. Default: ``nuclear_cutout_triggers.jsonl``
+
 ``SmartStarJetVelocity`` (external)
     The velocity that the jets are ejected at. Typically jets are observed to travel at a substantial fraction of the speed of light -
     especially those ejected during periods of high accretion. However,

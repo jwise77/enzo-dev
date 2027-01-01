@@ -1196,6 +1196,15 @@ EXTERN int SmartStarSMSWindFeedback;
 EXTERN int SmartStarSMSMassLossMode;
 EXTERN char *SmartStarSMSYieldsFilename;
 EXTERN Real SmartStarSMSWindVelocityKmS;
+EXTERN int NuclearCutoutTrigger;
+EXTERN Real NuclearCutoutSMSMassMsun;
+EXTERN Real NuclearCutoutMdotMsunYr;
+EXTERN Real NuclearCutoutNSCSigmaMsunPc2;
+EXTERN double NuclearCutoutLbolErgS;
+EXTERN Real NuclearCutoutColumnNHCm2;
+EXTERN Real NuclearCutoutMinIntervalMyr;
+EXTERN Real NuclearCutoutRadiusPc;
+EXTERN char *NuclearCutoutManifestFilename;
 
 /* For EnzoTiming Behavior */
 EXTERN int TimingCycleSkip;  // Frequency of timing data dumps.

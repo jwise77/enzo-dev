@@ -1653,6 +1653,18 @@ int ParseSubgridRTAndProblemLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   }
   ret += enzo::read_param(line, "SmartStarSMSWindVelocityKmS", SmartStarSMSWindVelocityKmS);
+  ret += enzo::read_param(line, "NuclearCutoutTrigger", NuclearCutoutTrigger);
+  ret += enzo::read_param(line, "NuclearCutoutSMSMassMsun", NuclearCutoutSMSMassMsun);
+  ret += enzo::read_param(line, "NuclearCutoutMdotMsunYr", NuclearCutoutMdotMsunYr);
+  ret += enzo::read_param(line, "NuclearCutoutNSCSigmaMsunPc2", NuclearCutoutNSCSigmaMsunPc2);
+  ret += enzo::read_param(line, "NuclearCutoutLbolErgS", NuclearCutoutLbolErgS);
+  ret += enzo::read_param(line, "NuclearCutoutColumnNHCm2", NuclearCutoutColumnNHCm2);
+  ret += enzo::read_param(line, "NuclearCutoutMinIntervalMyr", NuclearCutoutMinIntervalMyr);
+  ret += enzo::read_param(line, "NuclearCutoutRadiusPc", NuclearCutoutRadiusPc);
+  if (enzo::read_param_str(line, "NuclearCutoutManifestFilename", dummy, MAX_LINE_LENGTH) == 1) {
+    NuclearCutoutManifestFilename = dummy;
+    ret++;
+  }
   ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment",
                           SmartStarSuperEddingtonAdjustment);
   ret += enzo::read_param(line, "SmartStarJetVelocity", SmartStarJetVelocity);
@@ -1863,6 +1875,45 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
   if (SmartStarSMSWindFeedback > 0 &&
       (SmartStarSMSYieldsFilename == nullptr || SmartStarSMSYieldsFilename[0] == '\0')) {
     ENZO_FAIL("SmartStarSMSWindFeedback > 0 requires non-empty SmartStarSMSYieldsFilename.\n");
+  }
+  if (NuclearCutoutTrigger != 0 && NuclearCutoutTrigger != 1) {
+    ENZO_VFAIL("NuclearCutoutTrigger = {} must be 0 (off) or 1 (on).\n", NuclearCutoutTrigger);
+  }
+  if (!std::isfinite(static_cast<double>(NuclearCutoutSMSMassMsun)) ||
+      !(NuclearCutoutSMSMassMsun > Real(0.0))) {
+    ENZO_VFAIL("NuclearCutoutSMSMassMsun = {:g} must be finite and > 0.\n",
+               NuclearCutoutSMSMassMsun);
+  }
+  if (!std::isfinite(static_cast<double>(NuclearCutoutMdotMsunYr)) ||
+      NuclearCutoutMdotMsunYr < Real(0.0)) {
+    ENZO_VFAIL("NuclearCutoutMdotMsunYr = {:g} must be finite and >= 0.\n",
+               NuclearCutoutMdotMsunYr);
+  }
+  if (!std::isfinite(static_cast<double>(NuclearCutoutNSCSigmaMsunPc2)) ||
+      !(NuclearCutoutNSCSigmaMsunPc2 > Real(0.0))) {
+    ENZO_VFAIL("NuclearCutoutNSCSigmaMsunPc2 = {:g} must be finite and > 0.\n",
+               NuclearCutoutNSCSigmaMsunPc2);
+  }
+  if (!std::isfinite(NuclearCutoutLbolErgS) || !(NuclearCutoutLbolErgS > 0.0)) {
+    ENZO_VFAIL("NuclearCutoutLbolErgS = {:g} must be finite and > 0.\n", NuclearCutoutLbolErgS);
+  }
+  if (!std::isfinite(static_cast<double>(NuclearCutoutColumnNHCm2)) ||
+      !(NuclearCutoutColumnNHCm2 > Real(0.0))) {
+    ENZO_VFAIL("NuclearCutoutColumnNHCm2 = {:g} must be finite and > 0.\n",
+               NuclearCutoutColumnNHCm2);
+  }
+  if (!std::isfinite(static_cast<double>(NuclearCutoutMinIntervalMyr)) ||
+      NuclearCutoutMinIntervalMyr < Real(0.0)) {
+    ENZO_VFAIL("NuclearCutoutMinIntervalMyr = {:g} must be finite and >= 0.\n",
+               NuclearCutoutMinIntervalMyr);
+  }
+  if (!std::isfinite(static_cast<double>(NuclearCutoutRadiusPc)) ||
+      !(NuclearCutoutRadiusPc > Real(0.0))) {
+    ENZO_VFAIL("NuclearCutoutRadiusPc = {:g} must be finite and > 0.\n", NuclearCutoutRadiusPc);
+  }
+  if (NuclearCutoutTrigger > 0 &&
+      (NuclearCutoutManifestFilename == nullptr || NuclearCutoutManifestFilename[0] == '\0')) {
+    ENZO_FAIL("NuclearCutoutTrigger > 0 requires non-empty NuclearCutoutManifestFilename.\n");
   }
 
   // Step 1: Enable active particles, validate hierarchy I/O and

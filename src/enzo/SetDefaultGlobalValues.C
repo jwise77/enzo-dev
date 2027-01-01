@@ -1202,6 +1202,15 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   SmartStarSMSMassLossMode = 0;
   SmartStarSMSYieldsFilename = const_cast<char *>("input/nandal_2026_sms_yields.h5");
   SmartStarSMSWindVelocityKmS = 300.0;
+  NuclearCutoutTrigger = 0;
+  NuclearCutoutSMSMassMsun = 1000.0;
+  NuclearCutoutMdotMsunYr = 0.04;
+  NuclearCutoutNSCSigmaMsunPc2 = 3.0e5;
+  NuclearCutoutLbolErgS = 1.0e43;
+  NuclearCutoutColumnNHCm2 = 1.0e23;
+  NuclearCutoutMinIntervalMyr = 0.5;
+  NuclearCutoutRadiusPc = 32.0;
+  NuclearCutoutManifestFilename = const_cast<char *>("nuclear_cutout_triggers.jsonl");
   /* Gas drag parameters */
   UseGasDrag = 0;
   GasDragCoefficient = 0.;

@@ -957,6 +957,7 @@ set(ENZO_CORE_SOURCES
     star/IndividualStarMaker.C
     star/IndividualStarFeedback.C
     star/PopIIINSMPhysics.C
+    NuclearCutoutTrigger.C
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
