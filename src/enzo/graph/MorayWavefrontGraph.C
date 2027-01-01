@@ -788,6 +788,7 @@ bool MorayWavefrontGraph::try_hash_accum_paused(
   }
   const std::uint32_t gx = static_cast<std::uint32_t>((chunk_len + 255) / 256);
   const std::uint8_t *d_mask_cptr = d_ready_mask;
+  enzo::Real *d_null_phot = nullptr;
   const KernelArg args[] = {
       KernelArg::from(paused_cv),       KernelArg::from(chunk_beg),
       KernelArg::from(chunk_len),       KernelArg::from(hash_mask),
@@ -796,9 +797,10 @@ bool MorayWavefrontGraph::try_hash_accum_paused(
       KernelArg::from(d_sum_w_col),     KernelArg::from(d_counts),
       KernelArg::from(d_mask_cptr),     KernelArg::from(ss_count),
       KernelArg::from(unready_v),       KernelArg::from(unready_cap),
+      KernelArg::from(d_null_phot),
   };
   if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
-                               args, 14u)) {
+                               args, 15u)) {
     backend_->sync();
     return false;
   }
@@ -908,6 +910,7 @@ bool MorayWavefrontGraph::try_hash_and_compact_paused(
   }
   const std::uint32_t gx_hash = static_cast<std::uint32_t>((chunk_len + 255) / 256);
   const std::uint8_t *d_mask_cptr = d_ready_mask;
+  enzo::Real *d_null_phot = nullptr;
   const KernelArg hash_args[] = {
       KernelArg::from(paused_cv),     KernelArg::from(chunk_beg),
       KernelArg::from(chunk_len),     KernelArg::from(hash_mask),
@@ -916,9 +919,10 @@ bool MorayWavefrontGraph::try_hash_and_compact_paused(
       KernelArg::from(d_sum_w_col),   KernelArg::from(d_counts),
       KernelArg::from(d_mask_cptr),   KernelArg::from(ss_count),
       KernelArg::from(unready_v),     KernelArg::from(unready_cap),
+      KernelArg::from(d_null_phot),
   };
   if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx_hash, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
-                               hash_args, 14u)) {
+                               hash_args, 15u)) {
     backend_->sync();
     return false;
   }
@@ -969,7 +973,8 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
     [[maybe_unused]] std::int32_t ss_count, [[maybe_unused]] PhotonSoAView unready_v,
     [[maybe_unused]] std::int32_t unready_cap, [[maybe_unused]] PhotonSoAView out_v,
     [[maybe_unused]] std::int32_t out_offset, [[maybe_unused]] const std::int32_t *d_ss_parent,
-    [[maybe_unused]] const std::uint8_t *d_ss_valid) {
+    [[maybe_unused]] const std::uint8_t *d_ss_valid,
+    [[maybe_unused]] enzo::Real *d_paused_phot_rw) {
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
 #else
@@ -1002,15 +1007,17 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
   }
   // 1. Histogram paused SuperSourceIDs into d_ss_hist[0..ss_count-1].
   const std::int32_t *d_ssid = paused_cv.SuperSourceID;
+  const enzo::Real *d_phot = paused_cv.Photons;
   const std::uint32_t gx_rays = static_cast<std::uint32_t>((n_paused + 255) / 256);
   const KernelArg hist_args[] = {
       KernelArg::from(d_ssid),
+      KernelArg::from(d_phot),
       KernelArg::from(n_paused),
       KernelArg::from(ss_count),
       KernelArg::from(d_ss_hist),
   };
   if (!backend_->launch_kernel(k_ss_hist_, Dim3{gx_rays, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
-                               hist_args, 4u)) {
+                               hist_args, 5u)) {
     backend_->sync();
     return false;
   }
@@ -1038,9 +1045,10 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
       KernelArg::from(d_sum_w_col),   KernelArg::from(d_counts),
       KernelArg::from(d_mask_cptr),   KernelArg::from(ss_count),
       KernelArg::from(unready_v),     KernelArg::from(unready_cap),
+      KernelArg::from(d_paused_phot_rw),
   };
   if (!backend_->launch_kernel(k_hash_accum_paused_, Dim3{gx_rays, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u,
-                               hash_args, 14u)) {
+                               hash_args, 15u)) {
     backend_->sync();
     return false;
   }
@@ -1112,14 +1120,16 @@ bool MorayWavefrontGraph::try_ss_hist([[maybe_unused]] PhotonSoAConstView q_v,
     }
   }
   const std::int32_t *d_ssid = q_v.SuperSourceID;
+  const enzo::Real *d_phot = q_v.Photons;
   const std::uint32_t gx = static_cast<std::uint32_t>((n_rays + 255) / 256);
   const KernelArg args[] = {
       KernelArg::from(d_ssid),
+      KernelArg::from(d_phot),
       KernelArg::from(n_rays),
       KernelArg::from(n_ss),
       KernelArg::from(d_hist),
   };
-  if (!backend_->launch_kernel(k_ss_hist_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args, 4u)) {
+  if (!backend_->launch_kernel(k_ss_hist_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args, 5u)) {
     backend_->sync();
     return false;
   }
@@ -1168,13 +1178,15 @@ bool MorayWavefrontGraph::try_ss_hist_pair([[maybe_unused]] PhotonSoAConstView a
   }
   const std::int32_t *d_act_sid = act_v.SuperSourceID;
   const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
+  const enzo::Real *d_pau_phot = pau_v.Photons;
   const std::uint32_t gx = static_cast<std::uint32_t>((total + 255) / 256);
   const KernelArg args[] = {
-      KernelArg::from(d_act_sid), KernelArg::from(n_act),  KernelArg::from(d_pau_sid),
-      KernelArg::from(n_ss),      KernelArg::from(total),  KernelArg::from(d_hist),
+      KernelArg::from(d_act_sid),  KernelArg::from(n_act), KernelArg::from(d_pau_sid),
+      KernelArg::from(d_pau_phot), KernelArg::from(n_ss),  KernelArg::from(total),
+      KernelArg::from(d_hist),
   };
   if (!backend_->launch_kernel(k_ss_hist_pair_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
-                               6u)) {
+                               7u)) {
     backend_->sync();
     return false;
   }

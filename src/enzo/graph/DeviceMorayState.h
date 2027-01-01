@@ -71,6 +71,7 @@ struct DeviceMorayState {
   std::int32_t merge_n_paused = 0;          // Snapshot of paused count entering IF(merge)
   std::int32_t merge_regrid_begin = 0;      // Snapshot of paused_regridded entering IF(merge)
   std::int32_t merge_regrid_count = 0;      // Snapshot of new paused rays to regrid in IF(merge)
+  std::int32_t merge_inplace = 0;           // 1 => leave unready rays in place, tombstone ready rays
 
   // Live atomic counters shared directly with the Moray wavefront kernel!
   std::int32_t counters[kMorayNumCounters] = {0, 0, 0, 0, 0, 0};
@@ -268,13 +269,19 @@ inline std::int32_t moray_super_control_tick_shared(
     const std::int32_t n_unready = (d_merge_counts != nullptr) ? d_merge_counts[1] : 0;
     st.merge_count += 1;
     if (n_unready > 0) {
-      st.paused_parity ^= 1;
-      st.counters[kMorayCntPaused] = n_unready;
-      st.paused_regridded = n_unready;
+      if (st.merge_inplace != 0) {
+        st.counters[kMorayCntPaused] = st.merge_n_paused;
+        st.paused_regridded = st.merge_n_paused;
+      } else {
+        st.paused_parity ^= 1;
+        st.counters[kMorayCntPaused] = n_unready;
+        st.paused_regridded = n_unready;
+      }
     } else {
       st.counters[kMorayCntPaused] = 0;
       st.paused_regridded = 0;
     }
+    st.merge_inplace = 0;
     st.n_active = n_unique;
     st.started = 0;
     if (st.remote_cap > 0 && st.counters[kMorayCntRemote] > 0) {
@@ -360,6 +367,16 @@ inline std::int32_t moray_super_control_tick_shared(
       st.merge_n_paused = pau;
       st.merge_regrid_begin = st.paused_regridded;
       st.merge_regrid_count = (pau > st.paused_regridded) ? (pau - st.paused_regridded) : 0;
+      const std::int64_t pau_q_headroom =
+          static_cast<std::int64_t>(pau) + static_cast<std::int64_t>(pau >> 1);
+      const std::int64_t pau_h_headroom =
+          static_cast<std::int64_t>(pau) + static_cast<std::int64_t>(pau >> 2);
+      st.merge_inplace =
+          (st.paused_cap > 0 && pau_q_headroom <= static_cast<std::int64_t>(st.paused_cap) &&
+           pau_h_headroom <= static_cast<std::int64_t>(st.merge_chunk_cap) &&
+           2 * pau_h_headroom <= static_cast<std::int64_t>(st.hash_cap))
+              ? 1
+              : 0;
       st.merge_pending = 1;
       st.counters[kMorayCntErr] = 0;
       return kMorayActionMerge;

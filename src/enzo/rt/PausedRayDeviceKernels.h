@@ -195,6 +195,7 @@ template <bool RouteRemote = false>
   }
 }
 
+template <bool InPlace = false>
 [[gnu::always_inline]] ENZO_HD inline void hash_accum_paused_item(
     const PhotonSoAConstView &paused_cv,
                                            std::int32_t chunk_beg, std::int32_t k,
@@ -203,7 +204,8 @@ template <bool RouteRemote = false>
                                            double *d_sum_w_edti, double *d_sum_w_col,
                                            std::int32_t *d_counts, const std::uint8_t *d_ready_mask,
                                            std::int32_t ss_count, const PhotonSoAView &unready_v,
-                                           std::int32_t unready_cap) noexcept {
+                                           std::int32_t unready_cap,
+                                           enzo::Real *d_paused_phot_rw = nullptr) noexcept {
   const std::int32_t ri = chunk_beg + k;
   const enzo::Real phot = paused_cv.Photons[ri];
   if (phot <= enzo::Real(0.0)) {
@@ -213,12 +215,23 @@ template <bool RouteRemote = false>
   if (d_ready_mask != nullptr) {
     const bool is_ready = (sid >= 0 && sid < ss_count) ? (d_ready_mask[sid] != 0) : true;
     if (!is_ready) {
-      const std::int32_t upos = enzo::device::atomic_fetch_add_i32(&d_counts[1], 1);
-      if (upos < unready_cap) {
-        enzo_rt::copy_photon_slot(unready_v, static_cast<std::size_t>(upos), paused_cv,
-                                  static_cast<std::size_t>(ri));
+      if constexpr (InPlace) {
+        if (d_counts[1] == 0) {
+          d_counts[1] = 1;
+        }
+      } else {
+        const std::int32_t upos = enzo::device::atomic_fetch_add_i32(&d_counts[1], 1);
+        if (upos < unready_cap) {
+          enzo_rt::copy_photon_slot(unready_v, static_cast<std::size_t>(upos), paused_cv,
+                                    static_cast<std::size_t>(ri));
+        }
       }
       return;
+    }
+  }
+  if constexpr (InPlace) {
+    if (d_paused_phot_rw != nullptr) {
+      d_paused_phot_rw[ri] = enzo::Real(0.0);
     }
   }
 

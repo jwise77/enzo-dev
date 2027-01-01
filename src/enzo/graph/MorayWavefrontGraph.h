@@ -203,7 +203,8 @@ class MorayWavefrontGraph {
       double *d_sum_w_edti, double *d_sum_w_col, std::int32_t *d_counts,
       std::int32_t *h_counts_pinned, std::int32_t *d_ss_hist, std::uint8_t *d_ready_mask,
       std::int32_t ss_count, PhotonSoAView unready_v, std::int32_t unready_cap, PhotonSoAView out_v,
-      std::int32_t out_offset, const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid);
+      std::int32_t out_offset, const std::int32_t *d_ss_parent, const std::uint8_t *d_ss_valid,
+      enzo::Real *d_paused_phot_rw = nullptr);
   bool try_ss_hist(PhotonSoAConstView q_v, std::int32_t n_rays, std::int32_t n_ss,
                    std::int32_t *d_hist, std::int32_t *h_hist_pinned);
   bool try_ss_hist_pair(PhotonSoAConstView act_v, std::int32_t n_act, PhotonSoAConstView pau_v,

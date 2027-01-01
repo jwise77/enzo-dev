@@ -1275,32 +1275,55 @@ bool TryMergeFrontierPausedPhotonsDevice(
   } else {
     d_active_out_q.rebind_full_capacity();
   }
+  std::size_t free_vram_f = 0, total_vram_f = 0;
+  const bool plenty_vram_f =
+      enzo::device_pool::query_vram_info_cached(0, &free_vram_f, &total_vram_f) &&
+      free_vram_f >= 32ull * 1024ull * 1024ull * 1024ull;
+  const std::size_t h_want = (plenty_vram_f && chunk_cap >= kMaxGpuMergeChunkRaysCap)
+                                 ? (4u * static_cast<std::size_t>(n_paused))
+                                 : (2u * static_cast<std::size_t>(n_paused));
   const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
       static_cast<std::size_t>(kMaxGpuHashSlotsCap),
-      next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(n_paused)))));
+      next_pow2_at_least(std::max<std::size_t>(4096, h_want))));
   PersistentDeviceMergeWorkspace &ws = device_merge_ws();
   ws.Ensure(hcap, static_cast<std::size_t>(std::max(1, ss_cnt)));
   if (ws.host_backed_slab) {
     return false;
   }
-  ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(n_paused));
-  ws.unready_tmp_q.rebind_full_capacity();
+  const std::size_t pau_q_headroom =
+      static_cast<std::size_t>(n_paused) + static_cast<std::size_t>(n_paused >> 1);
+  const std::size_t pau_h_headroom =
+      static_cast<std::size_t>(n_paused) + static_cast<std::size_t>(n_paused >> 2);
+  const bool use_inplace =
+      (pau_q_headroom <= d_paused_q.capacity &&
+       pau_h_headroom <= static_cast<std::size_t>(chunk_cap) &&
+       2u * pau_h_headroom <= static_cast<std::size_t>(ws.hash_cap));
+  if (!use_inplace) {
+    ws.unready_tmp_q.ensure_capacity(static_cast<std::size_t>(n_paused));
+    ws.unready_tmp_q.rebind_full_capacity();
+  }
 
   const PhotonSoAConstView paused_cv = enzo_rt::make_const_view(d_paused_q.d_view);
+  enzo::Real *const d_paused_phot_rw = use_inplace ? d_paused_q.d_view.Photons : nullptr;
   if (!enzo::graph::global_moray_wavefront_graph().try_frontier_merge_paused(
-          paused_cv, n_paused, hcap - 1, ws.d_head_ray, ws.d_touched_slots, ws.d_sum_photons,
-          ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned, d_ss_hist,
-          ws.d_ready_mask, ss_cnt, ws.unready_tmp_q.d_view,
+          paused_cv, n_paused, ws.hash_cap - 1, ws.d_head_ray, ws.d_touched_slots,
+          ws.d_sum_photons, ws.d_sum_w_edti, ws.d_sum_w_col, ws.d_counts, ws.h_counts_pinned,
+          d_ss_hist, ws.d_ready_mask, ss_cnt, ws.unready_tmp_q.d_view,
           static_cast<std::int32_t>(ws.unready_tmp_q.capacity), d_active_out_q.d_view,
-          active_out_offset, d_ss_view.ParentID, d_ss_view.Valid)) {
+          active_out_offset, d_ss_view.ParentID, d_ss_view.Valid, d_paused_phot_rw)) {
     return false;
   }
   const std::int32_t n_unique = ws.h_counts_pinned[0];
   const std::int32_t n_unready = ws.h_counts_pinned[1];
   if (n_unready > 0) {
-    d_paused_q.swap_with(ws.unready_tmp_q);
-    d_paused_q.rebind_full_capacity();
-    n_paused_io = n_unready;
+    if (use_inplace) {
+      d_paused_q.rebind_full_capacity();
+      n_paused_io = n_paused;
+    } else {
+      d_paused_q.swap_with(ws.unready_tmp_q);
+      d_paused_q.rebind_full_capacity();
+      n_paused_io = n_unready;
+    }
   } else {
     d_paused_q.rebind_full_capacity();
     n_paused_io = 0;
@@ -1323,8 +1346,15 @@ bool PrepareInGraphSuperSourceMergeWorkspace(
   }
   const std::int32_t chunk_cap = resolve_gpu_merge_chunk_rays();
   PersistentDeviceMergeWorkspace &ws = device_merge_ws();
-  const std::int32_t want_rays = std::min<std::int32_t>(
-      chunk_cap, std::max<std::int32_t>(min_paused_cap, ws.hash_cap / 2));
+  std::size_t free_vram_p = 0, total_vram_p = 0;
+  const bool plenty_vram_p =
+      enzo::device_pool::query_vram_info_cached(0, &free_vram_p, &total_vram_p) &&
+      free_vram_p >= 32ull * 1024ull * 1024ull * 1024ull;
+  const std::int64_t scaled_min = (plenty_vram_p && chunk_cap >= kMaxGpuMergeChunkRaysCap)
+                                      ? static_cast<std::int64_t>(min_paused_cap) * 2
+                                      : static_cast<std::int64_t>(min_paused_cap);
+  const std::int32_t want_rays = static_cast<std::int32_t>(std::min<std::int64_t>(
+      chunk_cap, std::max<std::int64_t>(scaled_min, ws.hash_cap / 2)));
   const std::int32_t hcap = static_cast<std::int32_t>(std::min<std::size_t>(
       static_cast<std::size_t>(kMaxGpuHashSlotsCap),
       next_pow2_at_least(std::max<std::size_t>(4096, 2u * static_cast<std::size_t>(want_rays)))));

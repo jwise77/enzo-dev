@@ -3786,12 +3786,17 @@ inline void AccumulateSuperSourceHistDevice(PhotonSoAConstView q_v, std::int32_t
   if (n_rays <= 0 || n_ss <= 0 || d_hist == nullptr)
     return;
   const std::int32_t *d_ssid = q_v.SuperSourceID;
+  const enzo::Real *d_phot = q_v.Photons;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_ssid, d_hist)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_ssid, d_phot, d_hist)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::int32_t i = 0; i < n_rays; ++i) {
+    if (d_phot != nullptr && d_phot[i] <= enzo::Real(0.0)) {
+      continue;
+    }
     const std::int32_t sid = d_ssid[i];
     if (sid >= 0 && sid < n_ss && d_hist[sid] == 0) {
       d_hist[sid] = 1;
@@ -3809,9 +3814,10 @@ inline void AccumulateSuperSourceHistPairDevice(PhotonSoAConstView act_v, std::i
     return;
   const std::int32_t *d_act_sid = act_v.SuperSourceID;
   const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
+  const enzo::Real *d_pau_phot = pau_v.Photons;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_act_sid, d_pau_sid, d_hist) firstprivate(n_act, n_ss, total)
+    is_device_ptr(d_act_sid, d_pau_sid, d_pau_phot, d_hist) firstprivate(n_act, n_ss, total)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
@@ -3822,7 +3828,11 @@ inline void AccumulateSuperSourceHistPairDevice(PhotonSoAConstView act_v, std::i
         d_hist[sid] = 1;
       }
     } else {
-      const std::int32_t sid = d_pau_sid[i - n_act];
+      const std::int32_t pi = i - n_act;
+      if (d_pau_phot != nullptr && d_pau_phot[pi] <= enzo::Real(0.0)) {
+        continue;
+      }
+      const std::int32_t sid = d_pau_sid[pi];
       if (sid >= 0 && sid < n_ss && d_hist[n_ss + sid] == 0) {
         d_hist[n_ss + sid] = 1;
       }
