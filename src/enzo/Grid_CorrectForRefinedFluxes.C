@@ -2757,6 +2757,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
     std::vector<grid *> recv_touched_parents;
     std::size_t total_send_elems = 0u;
     std::size_t total_recv_elems = 0u;
+    bool any_cross_rank_global = true;
   };
   static CachedUfgAllRanksPlan s_ufg_ar_plans[MAX_DEPTH_OF_HIERARCHY];
 
@@ -2848,8 +2849,10 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   int B1Num = 0, B2Num = 0, B3Num = 0;
   int loc_ok = 1;
+  bool any_cross_rank_global = false;
 
   if (plan_hit) {
+    any_cross_rank_global = cp->any_cross_rank_global;
     ref_rank = cp->ref_rank;
     ref_nbf = cp->ref_nbf;
     if (ref_nbf > 0) {
@@ -2980,6 +2983,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
             }
           }
         } else if (c_proc != p_proc) {
+          any_cross_rank_global = true;
           if (c_proc == MyProcessorNumber) {
             RemoteFluxItem it{};
             if (compute_flux_geom(parent, child, it)) {
@@ -3047,6 +3051,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
               }
             }
           } else if (c_proc != p_proc) {
+            any_cross_rank_global = true;
             if (c_proc == MyProcessorNumber) {
               RemoteFluxItem it{};
               if (compute_flux_geom(parent, child, it)) {
@@ -3160,6 +3165,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
       cp->recv_touched_parents = std::move(recv_touched_parents_tmp);
       cp->total_send_elems = total_send_elems;
       cp->total_recv_elems = total_recv_elems;
+      cp->any_cross_rank_global = any_cross_rank_global;
       plan_hit = true;
     }
   }
@@ -3172,10 +3178,17 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
   std::vector<grid *> &recv_touched_parents =
       plan_hit ? cp->recv_touched_parents : recv_touched_parents_tmp;
 
+  // When every (parent, child) and (parent, SUBling) pair on this level is co-located
+  // on the same rank (`!any_cross_rank_global`, rank-symmetric across all ranks), zero
+  // cross-rank messages exist on either the GPU or host path so we skip MPI_Allreduce.
 #ifdef USE_MPI
-  int glob_ok = loc_ok;
-  MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
-  if (glob_ok == 0) {
+  if (any_cross_rank_global) {
+    int glob_ok = loc_ok;
+    MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+    if (glob_ok == 0) {
+      return false;
+    }
+  } else if (loc_ok == 0) {
     return false;
   }
 #else
@@ -3187,7 +3200,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDeviceAllRanks(
 #ifdef USE_MPI
   // NodeGpuIpcP2P::ensure_initialized() is collective over MPI_COMM_WORLD on its first call;
   // invoke it before any rank-local empty-peer early return so P >= 3 ranks never deadlock.
-  if (NumberOfProcessors > 1) {
+  if (any_cross_rank_global && NumberOfProcessors > 1) {
     (void)enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault).ensure_initialized();
   }
 #endif

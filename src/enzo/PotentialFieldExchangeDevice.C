@@ -220,9 +220,10 @@ void LevelPotentialExchangePlan::clear() {
  *   NumberOfProcessors > 1`, MPI_Allreduce on `global_xrank_overlaps` is
  *   collective across MPI_COMM_WORLD. Operates on 3D runs only.
  */
-void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
-                                     SiblingGridList *SiblingList, TopGridData *MetaData,
-                                     LevelPotentialExchangePlan &plan, bool use_gpu) {
+static void BuildLevelPotentialExchangePlanImpl(HierarchyEntry *Grids[], int NumberOfGrids,
+                                                SiblingGridList *SiblingList, TopGridData *MetaData,
+                                                LevelPotentialExchangePlan &plan, bool use_gpu,
+                                                bool known_zero_xrank) {
   plan.clear();
   if (Grids == nullptr || MetaData == nullptr || NumberOfGrids <= 0 || MetaData->TopGridRank != 3) {
     return;
@@ -428,11 +429,11 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
 
   // Step 2: Reduce global cross-rank overlap count and finalize local shell batch.
 #ifdef USE_MPI
-  if (use_gpu && NumberOfProcessors > 1) {
+  if (use_gpu && NumberOfProcessors > 1 && !known_zero_xrank) {
     MPI_Allreduce(&local_recv_xrank_overlaps, &plan.global_xrank_overlaps, 1, enzo::mpi_type<int>(),
                   MPI_SUM, MPI_COMM_WORLD);
   } else {
-    plan.global_xrank_overlaps = local_recv_xrank_overlaps;
+    plan.global_xrank_overlaps = known_zero_xrank ? 0 : local_recv_xrank_overlaps;
   }
 #else
   plan.global_xrank_overlaps = local_recv_xrank_overlaps;
@@ -604,6 +605,13 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                      plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
 }
 
+void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
+                                     SiblingGridList *SiblingList, TopGridData *MetaData,
+                                     LevelPotentialExchangePlan &plan, bool use_gpu) {
+  BuildLevelPotentialExchangePlanImpl(Grids, NumberOfGrids, SiblingList, MetaData, plan, use_gpu,
+                                      /*known_zero_xrank=*/false);
+}
+
 namespace {
 
 struct CachedPotPlan {
@@ -748,11 +756,27 @@ LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, Hiera
       }
     }
   }
+  bool single_owner_level = false;
+  if (NumberOfProcessors > 1 && Grids != nullptr && NumberOfGrids > 0) {
+    const int p0 = Grids[0]->GridData->ReturnProcessorNumber();
+    single_owner_level = true;
+    for (int g = 1; g < NumberOfGrids; ++g) {
+      if (Grids[g]->GridData->ReturnProcessorNumber() != p0) {
+        single_owner_level = false;
+        break;
+      }
+    }
+  }
+  // When every grid on this level belongs to one rank (or on a rank-symmetric cache hit
+  // whose plan already recorded global_xrank_overlaps == 0), zero cross-rank overlaps exist
+  // globally so both the cache-hit gate and any pointer-rebind rebuild skip MPI_Allreduce.
+  const bool rank_sym_zero_xrank =
+      single_owner_level || (hit && entry.plan.global_xrank_overlaps == 0);
   bool cache_hit = hit && ptrs_ok;
 #ifdef USE_MPI
   // Keep multi-rank GPU rebuilds collective since BuildLevelPotentialExchangePlan
   // executes MPI_Allreduce on global_xrank_overlaps when use_gpu && NumberOfProcessors > 1.
-  if (use_gpu && NumberOfProcessors > 1) {
+  if (use_gpu && NumberOfProcessors > 1 && !rank_sym_zero_xrank) {
     int all_hit = cache_hit ? 1 : 0;
     MPI_Allreduce(MPI_IN_PLACE, &all_hit, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
     cache_hit = (all_hit != 0);
@@ -770,7 +794,8 @@ LevelPotentialExchangePlan &GetCachedLevelPotentialExchangePlan(int level, Hiera
   }
 
   // Step 3: Rebuild potential exchange plan and snapshot its ABA-safe fingerprint.
-  BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan, use_gpu);
+  BuildLevelPotentialExchangePlanImpl(Grids, NumberOfGrids, SiblingList, MetaData, entry.plan,
+                                      use_gpu, rank_sym_zero_xrank);
   ++entry.plan.rebind_generation;
   entry.valid = (MetaData != nullptr && Grids != nullptr && SiblingList != nullptr &&
                  NumberOfGrids > 0 && MetaData->TopGridRank == 3);

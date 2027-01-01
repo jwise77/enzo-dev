@@ -439,9 +439,29 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   }
 
   // Step 3: Gather remote (coarse_id, subling_id) pairs across MPI ranks
-  // (in serial, alias the local buffer directly).
+  // (in serial, or when every coarse and child grid belongs to the same single
+  // owner rank so no cross-rank SUBling pairs can exist, alias the local buffer
+  // directly and skip MPI_Allgather / MPI_Allgatherv).
+  int sole_owner = -1;
+  if (NumberOfProcessors > 1 && NumberOfGrids > 0) {
+    const int p0 = Grids[0]->GridData->ReturnProcessorNumber();
+    bool all_same = (p0 >= 0 && p0 < NumberOfProcessors);
+    for (grid1 = 1; grid1 < NumberOfGrids && all_same; ++grid1) {
+      if (Grids[grid1]->GridData->ReturnProcessorNumber() != p0) {
+        all_same = false;
+      }
+    }
+    for (grid1 = 0; grid1 < NumberOfChildGrids && all_same; ++grid1) {
+      if (ChildGrids[grid1]->GridData->ReturnProcessorNumber() != p0) {
+        all_same = false;
+      }
+    }
+    if (all_same) {
+      sole_owner = p0;
+    }
+  }
 
-  if (NumberOfProcessors == 1) {
+  if (NumberOfProcessors == 1 || sole_owner >= 0) {
     TotalNumberOfSUBlings = LocalNumberOfSUBlings;
     GlobalSUBlingIDs = SUBlingIDs;
   }
@@ -539,7 +559,7 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     NextEntry = NULL;
     LastEntry = NULL;
 
-    if (NumberOfProcessors == 1) {
+    if (NumberOfProcessors == 1 || sole_owner >= 0) {
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
         (*SUBlingList)[grid1] = NULL;
     }
@@ -566,7 +586,7 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
 
   /* Cleanup */
 
-  if (NumberOfProcessors > 1)
+  if (GlobalSUBlingIDs != SUBlingIDs)
     delete[] GlobalSUBlingIDs;
   delete[] SUBlingIDs;
   delete[] Grids;

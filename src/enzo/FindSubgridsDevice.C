@@ -571,9 +571,33 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(
     }
   }
 
+  // Rank-symmetric single-owner check: when every grid on this level belongs to one rank,
+  // zero cross-rank flagging halos exist globally, so non-owners return immediately and the
+  // sole owner skips the collective MPI_Allreduce gate.
+  int sole_owner = -1;
+  if (NumberOfProcessors > 1 && count > 0) {
+    const int p0 = Grids[0]->GridData->ReturnProcessorNumber();
+    bool all_same = true;
+    for (int j = 1; j < count; ++j) {
+      if (Grids[j]->GridData->ReturnProcessorNumber() != p0) {
+        all_same = false;
+        break;
+      }
+    }
+    if (all_same) {
+      sole_owner = p0;
+    }
+  }
+  if (sole_owner >= 0 && MyProcessorNumber != sole_owner) {
+    for (int j = 0; j < count; ++j) {
+      Grids[j]->NextGridNextLevel = NULL;
+    }
+    return true;
+  }
+
   // Rank-symmetric collective gate: all ranks must agree before MPI halo exchange.
 #ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
+  if (NumberOfProcessors > 1 && sole_owner < 0) {
     int glob_eligible = loc_eligible;
     MPI_Allreduce(&loc_eligible, &glob_eligible, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
     if (glob_eligible == 0) {

@@ -717,6 +717,7 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
   std::vector<int> recv_peers;
 
   int loc_ok = 1;
+  bool any_cross_rank_global = false;
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     HierarchyEntry *NextGrid = Grids[g1]->NextGridNextLevel;
     if (NextGrid == nullptr) {
@@ -727,6 +728,9 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
     while (NextGrid != nullptr) {
       grid *sub = NextGrid->GridData;
       const int s_proc = sub->ProcessorNumber;
+      if (p_proc != s_proc) {
+        any_cross_rank_global = true;
+      }
       if (p_proc == MyProcessorNumber && s_proc == MyProcessorNumber) {
         local_parents.push_back(par);
         local_subs.push_back(sub);
@@ -765,10 +769,17 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
   }
 
   // Rank-symmetric eligibility gate: fall back to host 3-phase MPI if any rank fails.
+  // When every (parent, subgrid) pair on this level is co-located on the same rank
+  // (`!any_cross_rank_global`, globally identical on all ranks), zero cross-rank messages
+  // exist on either the GPU or host path so we skip the collective MPI_Allreduce barrier.
 #ifdef USE_MPI
-  int glob_ok = loc_ok;
-  MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
-  if (glob_ok == 0) {
+  if (any_cross_rank_global) {
+    int glob_ok = loc_ok;
+    MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+    if (glob_ok == 0) {
+      return false;
+    }
+  } else if (loc_ok == 0) {
     return false;
   }
 #else
@@ -780,7 +791,7 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
 #ifdef USE_MPI
   // NodeGpuIpcP2P::ensure_initialized() is collective over MPI_COMM_WORLD on its first call;
   // invoke it before any rank-local empty-peer early return so P >= 3 ranks never deadlock.
-  if (NumberOfProcessors > 1) {
+  if (any_cross_rank_global && NumberOfProcessors > 1) {
     (void)enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault).ensure_initialized();
   }
 #endif

@@ -12,6 +12,9 @@
 /
 ************************************************************************/
 
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
 #include <vector>
 #include "performance.h"
 #include "ErrorExceptions.h"
@@ -149,7 +152,30 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
       /* Set actual timestep correctly. */
       *dtThisLevel = enzo::min(*dtThisLevel, dt_conduction);
     } else {
-      *dtThisLevel = CommunicationMinValue(dtMin);
+      int sole_owner = -1;
+      if (NumberOfProcessors > 1 && NumberOfGrids > 0) {
+        const int p0 = Grids[0]->GridData->ReturnProcessorNumber();
+        bool all_same = true;
+        for (grid1 = 1; grid1 < NumberOfGrids; grid1++) {
+          if (Grids[grid1]->GridData->ReturnProcessorNumber() != p0) {
+            all_same = false;
+            break;
+          }
+        }
+        if (all_same && p0 >= 0 && p0 < NumberOfProcessors) {
+          sole_owner = p0;
+        }
+      }
+#ifdef USE_MPI
+      if (sole_owner >= 0) {
+        Real dt_bcast = dtMin;
+        MPI_Bcast(&dt_bcast, 1, enzo::mpi_type<Real>(), sole_owner, MPI_COMM_WORLD);
+        *dtThisLevel = dt_bcast;
+      } else
+#endif
+      {
+        *dtThisLevel = CommunicationMinValue(dtMin);
+      }
     }
 
     dtActual = *dtThisLevel;
