@@ -296,6 +296,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     };
     struct CachedFinSlimEntry {
       const grid *g = nullptr;
+      std::uint64_t grid_inst_id = 0u;
       const Real *d_slab = nullptr;
       std::int64_t field_stride = 0;
       int nbf = 0;
@@ -309,15 +310,10 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     };
     static std::vector<SlimPrepSlot> prep_slim;
     static std::vector<CachedFinSlimEntry> s_fin_cache;
-    static std::uint64_t s_fin_cache_sig = 0u;
-    // Fast topology signature: if ngrids or first/last grid pointer shifts, resize cache cleanly.
-    const std::uint64_t cur_sig =
-        (static_cast<std::uint64_t>(ngrids) << 32) ^
-        reinterpret_cast<std::uintptr_t>(grids[0]) ^
-        (reinterpret_cast<std::uintptr_t>(grids[ngrids - 1]) << 1);
-    if (s_fin_cache.size() != static_cast<std::size_t>(ngrids) || cur_sig != s_fin_cache_sig) {
-      s_fin_cache.assign(static_cast<std::size_t>(ngrids), CachedFinSlimEntry{});
-      s_fin_cache_sig = cur_sig;
+    // Grow-only per-slot cache validated by (g, GridInstanceID, d_slab, dims, flags) so
+    // fine-level L12 rebuilds never wipe the unchanged L0..L11 prefix entries.
+    if (s_fin_cache.size() < static_cast<std::size_t>(ngrids)) {
+      s_fin_cache.resize(static_cast<std::size_t>(ngrids));
     }
     prep_slim.resize(static_cast<std::size_t>(ngrids));
     const std::uint8_t do_he_cur = (RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
@@ -345,13 +341,15 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
         g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       }
 
+      const std::uint64_t g_inst_id = g->GetGridInstanceID();
       const Real *const d_slab = g->GetDeviceBaryonSlab();
       const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
       CachedFinSlimEntry &ce = s_fin_cache[static_cast<std::size_t>(gi)];
-      if (ce.g == g && ce.d_slab == d_slab && ce.field_stride == fstride &&
-          ce.nbf == g->NumberOfBaryonFields && ce.dim0 == g->GridDimension[0] &&
-          ce.dim1 == g->GridDimension[1] && ce.dim2 == g->GridDimension[2] &&
-          ce.do_he == do_he_cur && ce.do_kdiss == do_kdiss_cur) {
+      if (ce.g == g && ce.grid_inst_id == g_inst_id && ce.d_slab == d_slab &&
+          ce.field_stride == fstride && ce.nbf == g->NumberOfBaryonFields &&
+          ce.dim0 == g->GridDimension[0] && ce.dim1 == g->GridDimension[1] &&
+          ce.dim2 == g->GridDimension[2] && ce.do_he == do_he_cur &&
+          ce.do_kdiss == do_kdiss_cur) {
         RTFinalizeSlimDesc &dst = sl.d;
         dst = ce.desc;
         dst.factor = DensityConversion * ce.cell_vol;
@@ -438,6 +436,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
       dst.do_kdiss = do_kdiss_cur;
       dst.do_ms2 = do_ms2_cur;
       ce.g = g;
+      ce.grid_inst_id = g_inst_id;
       ce.d_slab = d_slab;
       ce.field_stride = fstride;
       ce.nbf = g->NumberOfBaryonFields;

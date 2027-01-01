@@ -2363,11 +2363,14 @@ struct MorayTransportPhaseAccess {
     const bool need_comp_dev = (RadiationXRayComptonHeating && MorayCanComputeTempOnDevice());
     const bool lazy_baryons = !(need_h2sh_dev || need_comp_dev);
     grid_dev_ready.assign(static_cast<std::size_t>(total_grids), 0);
+    const int n_local_fids = static_cast<int>(step.local_fids.size());
+    const int *const local_fids_ptr = step.local_fids.data();
 #ifdef _OPENMP
-#pragma omp parallel for if (lazy_baryons && total_grids >= 64) schedule(static)
+#pragma omp parallel for if (lazy_baryons && n_local_fids >= 64) schedule(static)
 #endif
-    for (int fid = 0; fid < total_grids; fid++) {
-      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+    for (int li = 0; li < n_local_fids; li++) {
+      const int fid = local_fids_ptr[li];
+      if (!grid_ctx[fid].valid)
         continue;
       if (grid_ctx[fid].is_secondary_replica) {
         grid_dev_ready[fid] = 1;
@@ -3026,11 +3029,15 @@ struct MorayTransportPhaseAccess {
         std::uint8_t *dirty_ptr = s_dirty_mask.data();
         int dirty_count = 0;
 #ifdef _OPENMP
-#pragma omp parallel for if (stable_end >= 64) schedule(static) reduction(+ : dirty_count)
+#pragma omp parallel for if (n_local_fids >= 64) schedule(static) reduction(+ : dirty_count)
 #endif
-        for (int fid = 0; fid < stable_end; fid++) {
+        for (int li = 0; li < n_local_fids; li++) {
+          const int fid = local_fids_ptr[li];
+          if (fid >= stable_end) {
+            continue;
+          }
           const RTGridCtx &ctx = grid_ctx[fid];
-          if (!ctx.is_local || !ctx.valid) {
+          if (!ctx.valid) {
             continue;
           }
           grid *g = ctx.g;
@@ -3182,7 +3189,7 @@ struct MorayTransportPhaseAccess {
     const auto sl_ss_hist =
         ctrl_pack.reserve<std::int32_t>(static_cast<std::size_t>(std::max(1, 2 * ss_count)));
     ctrl_pack.allocate();
-    std::memset(ctrl_pack.host_base(), 0, ctrl_pack.total_bytes());
+    std::memset(ctrl_pack.host_ptr(sl_cnt), 0, sl_cnt.bytes);
     {
       bool tail_uploaded_async = false;
 #if defined(ENZO_GPU_GRAPHS)
@@ -3219,6 +3226,7 @@ struct MorayTransportPhaseAccess {
       }
 #endif
       if (!meta_ctrl_async) {
+        std::memset(ctrl_pack.host_base(), 0, ctrl_pack.total_bytes());
         meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
         ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       }
@@ -5527,12 +5535,15 @@ struct MorayTransportPhaseAccess {
     auto *h_kt = ctrl_pack.host_ptr(sl_kt);
     const auto *h_rseg = ctrl_pack.host_ptr(sl_rseg);
 
+    const int n_loc_post = static_cast<int>(step.local_fids.size());
+    const int *const loc_post_ptr = step.local_fids.data();
     if (gpu.track_ray_seg) {
 #ifdef _OPENMP
-#pragma omp parallel for if (!overlay_active && total_grids >= 256) schedule(static)
+#pragma omp parallel for if (!overlay_active && n_loc_post >= 256) schedule(static)
 #endif
-      for (int fid = 0; fid < total_grids; fid++) {
-        if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+      for (int li = 0; li < n_loc_post; li++) {
+        const int fid = loc_post_ptr[li];
+        if (!grid_ctx[fid].valid)
           continue;
         if (grid_ctx[fid].is_secondary_replica) {
           rt_overlay.NoteSecondaryReplicaTouched(fid, h_gt[fid] != 0, h_kt[fid] != 0,
@@ -5553,27 +5564,48 @@ struct MorayTransportPhaseAccess {
     }
 
     std::vector<enzo_rt::IfrontReduceSlot> if_slots;
-    for (int fid = 0; fid < total_grids; fid++) {
-      if (!grid_ctx[fid].is_local || grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid)
-        continue;
-      grid *g = grid_ctx[fid].g;
-      if (h_gt[fid] != 0) {
-        g->HasRadiation = TRUE;
-        g->RTFieldsDirty = TRUE;
-        if (track_ifront && h_dctx_arr[fid].d_ifront_mask != nullptr) {
-          enzo_rt::IfrontReduceSlot sl;
-          sl.d_kph0 =
-              h_dctx_arr[fid].d_baryon_slab +
-              static_cast<std::int64_t>(h_dctx_arr[fid].f_kph0) * h_dctx_arr[fid].field_stride;
-          sl.d_mask = h_dctx_arr[fid].d_ifront_mask;
-          sl.size = h_dctx_arr[fid].size;
-          sl.fid = static_cast<std::int32_t>(fid);
-          if_slots.push_back(sl);
+    if (!track_ifront) {
+#ifdef _OPENMP
+#pragma omp parallel for if (n_loc_post >= 256) schedule(static)
+#endif
+      for (int li = 0; li < n_loc_post; li++) {
+        const int fid = loc_post_ptr[li];
+        if (grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid)
+          continue;
+        grid *g = grid_ctx[fid].g;
+        if (h_gt[fid] != 0) {
+          g->HasRadiation = TRUE;
+          g->RTFieldsDirty = TRUE;
+        }
+        if (h_kt[fid] != 0) {
+          g->kdissH2IDirty = TRUE;
+          g->kdissH2ICacheGen = 0;
         }
       }
-      if (h_kt[fid] != 0) {
-        g->kdissH2IDirty = TRUE;
-        g->kdissH2ICacheGen = 0;
+    } else {
+      for (int li = 0; li < n_loc_post; li++) {
+        const int fid = loc_post_ptr[li];
+        if (grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid)
+          continue;
+        grid *g = grid_ctx[fid].g;
+        if (h_gt[fid] != 0) {
+          g->HasRadiation = TRUE;
+          g->RTFieldsDirty = TRUE;
+          if (h_dctx_arr[fid].d_ifront_mask != nullptr) {
+            enzo_rt::IfrontReduceSlot sl;
+            sl.d_kph0 =
+                h_dctx_arr[fid].d_baryon_slab +
+                static_cast<std::int64_t>(h_dctx_arr[fid].f_kph0) * h_dctx_arr[fid].field_stride;
+            sl.d_mask = h_dctx_arr[fid].d_ifront_mask;
+            sl.size = h_dctx_arr[fid].size;
+            sl.fid = static_cast<std::int32_t>(fid);
+            if_slots.push_back(sl);
+          }
+        }
+        if (h_kt[fid] != 0) {
+          g->kdissH2IDirty = TRUE;
+          g->kdissH2ICacheGen = 0;
+        }
       }
     }
 
