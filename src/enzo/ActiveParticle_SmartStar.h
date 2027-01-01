@@ -190,7 +190,7 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
 
   static int FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
   Real NotEjectedMass, eta_disk, mass_in_accretion_sphere, MassToBeEjected;
-  Real SMSEjectedMass;
+  Real SMSEjectedMass;  // Cumulative SMS wind/envelope mass ejected [Msun] (AMR-level invariant)
   Real beta_jet, epsilon_deltat;
   Real Accreted_angmom[MAX_DIMENSION];
   Real InfluenceRadius;

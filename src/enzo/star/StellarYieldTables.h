@@ -83,7 +83,9 @@ class StellarYieldTableSet {
   static StellarYieldTableSet &instance() noexcept;
 
   bool is_loaded() const noexcept { return loaded_; }
-  bool sms_loaded() const noexcept { return sms_loaded_; }
+  bool sms_loaded() const noexcept {
+    return sms_loaded_ && sms_[0].present && sms_[1].present && sms_[2].present;
+  }
   void clear() noexcept;
 
   // Loads `IndividualStarYields.h5` on ROOT_PROCESSOR and broadcasts across MPI_COMM_WORLD.
@@ -97,10 +99,7 @@ class StellarYieldTableSet {
   const YieldGrid2D &wind_table() const noexcept { return wind_; }
   const YieldGrid2D &agb_table() const noexcept { return agb_; }
   const YieldGrid2D &pop3_table() const noexcept { return pop3_; }
-  const YieldGrid2D &sms_table(SmsMassLossMode mode) const noexcept {
-    const int idx = static_cast<int>(mode);
-    return sms_[(idx >= 0 && idx < 3) ? idx : 0];
-  }
+  const YieldGrid2D &sms_table(SmsMassLossMode mode) const;
 
   // Evaluates yield [Msun] selecting AGB (M <= agb_threshold) vs massive Wind (M > agb_threshold),
   // CCSN, or Pop III automatically.

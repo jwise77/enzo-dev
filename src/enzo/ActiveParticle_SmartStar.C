@@ -8,6 +8,8 @@
 ************************************************************************/
 
 #include "ActiveParticle_SmartStar.h"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include "phys_constants.h"
 #include "ActiveParticle.h"
@@ -1719,8 +1721,9 @@ int ActiveParticleType_SmartStar::SetFlaggingField(LevelHierarchyEntry *LevelArr
 
 // Computes the feedback sphere radius in code length units at simulation Time and finest
 // cell width dx (LengthUnits, TimeUnits convert CGS). Returns InfluenceRadius (falling
-// back to AccretionRadius) during the 10 kyr protostellar stage; expands post-lifetime
-// Pop III stars (> 1 kyr age) to max(PopIIISupernovaRadius, 3.5*dx), Pop II clusters to
+// back to AccretionRadius) during the 10 kyr protostellar stage; expands SMS particles
+// with SmartStarSMSWindFeedback > 0 to max(radius, 3.5*dx), post-lifetime Pop III stars
+// (> 1 kyr age) to max(PopIIISupernovaRadius, 3.5*dx), Pop II clusters to
 // max(InfluenceRadius, 2*dx), and BHs to max(InfluenceRadius, AccretionRadius).
 FLOAT ActiveParticleType_SmartStar::ComputeFeedbackRadius(FLOAT Time, FLOAT dx, Real LengthUnits,
                                                           Real TimeUnits) const {
@@ -1754,17 +1757,23 @@ FLOAT ActiveParticleType_SmartStar::ComputeFeedbackRadius(FLOAT Time, FLOAT dx, 
 //
 // Governing Physics & Equations:
 //   - Protostellar accretion heating (Age < 1e4 yr): Hosokawa+ (2011) or Smith+ (2011) R_*.
-//   - SMS direct collapse to BH; Pop III PISN disruption, Nomoto+ (2006) Type II /
-//     hypernova interpolation (25% remnant, 75% ejecta), or non-RT 3e4 K HII floor.
+//   - SMS CNO wind/envelope feedback (Nandal+ 2025b/2026) via kIndividualStarFeedback:
+//     continuous linear ramp over (0.75 * tau_sms, tau_sms] (mode 1) or single collapse dump
+//     at Age > tau_sms (mode 2), routing total metals through ResolveStarMetalField without
+//     double-counting Metallicity + SNColour and tracking cumulative ejecta in Msun, followed
+//     by direct collapse to BH.
+//   - Pop III PISN disruption, Nomoto+ (2006) Type II / hypernova interpolation (25% remnant,
+//     75% ejecta), or non-RT 3e4 K HII floor.
 //   - Pop II clusters: continuous SNe from kStarClusterSNeStartMyr to kStarClusterSNeEndMyr.
 //   - BHs: thermal feedback (5% coupling, optional MadauFit super-Eddington scaling,
 //     100 kyr ramp) and bipolar jets along accreted spin (half-opening angle pi/360).
 //
 // Algorithm Steps:
-//   Step 1: Compute unit conversions, Nomoto+ (2006) lookup tables, and sync table.
+//   Step 1: Compute unit conversions, Nomoto+ (2006) lookup tables, sync AP table, and
+//           collectively ensure SMS yield tables are loaded when SmartStarSMSWindFeedback > 0.
 //   Step 2: Filter owning-rank particles and queue deletions (< 1e-10 mass / ShouldDelete).
 //   Step 3: Resolve feedback radius and define non-periodic boundary clamping helper.
-//   Step 4: Queue protostellar heating, SMS collapse, Pop III SNe/PISN, or Pop II SNe.
+//   Step 4: Queue protostellar heating, SMS CNO wind/collapse, Pop III SNe/PISN, or Pop II SNe.
 //   Step 5: Queue BH thermal feedback and inject local supercell bipolar jets at fixed B.
 //   Step 6: Execute distributed sources and apply collective particle removals.
 //
@@ -1805,9 +1814,22 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
   const auto &local_ss = ap_table.entries(SmartStarID);
 
   const bool sms_winds_enabled = (SmartStarSMSWindFeedback > 0);
-  const std::vector<field_type> yield_channel_fields =
-      sms_winds_enabled ? enzo::star::BuildIndividualStarYieldChannels()
-                        : std::vector<field_type>{};
+  if (sms_winds_enabled && !enzo::star::StellarYieldTableSet::instance().sms_loaded()) {
+    const char *yfile = (SmartStarSMSYieldsFilename != nullptr) ? SmartStarSMSYieldsFilename : "";
+    if (enzo::star::StellarYieldTableSet::instance().ensure_sms_loaded(yfile) == FAIL) {
+      return FAIL;
+    }
+  }
+  std::vector<field_type> yield_channel_fields;
+  if (sms_winds_enabled) {
+    yield_channel_fields = enzo::star::BuildIndividualStarYieldChannels();
+    if (std::find(yield_channel_fields.begin(), yield_channel_fields.end(), SNColour) ==
+        yield_channel_fields.end()) {
+      const auto insert_pos = yield_channel_fields.empty() ? yield_channel_fields.end()
+                                                           : (yield_channel_fields.begin() + 1);
+      yield_channel_fields.insert(insert_pos, SNColour);
+    }
+  }
   std::vector<double> local_proxy_yields;
   bool aabb_built_all_levels = false;
 
@@ -1933,28 +1955,29 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       const bool at_collapse = (Age > SS->RadiationLifetime && Age * TimeUnits / Myr_s > 1e-3);
       if (sms_winds_enabled) {
         const auto &yields = enzo::star::StellarYieldTableSet::instance();
-        if (!yields.sms_loaded()) {
-          return FAIL;
-        }
-        const double cur_mass_msun = std::max(0.0, SS->Mass * MassConversion / SolarMass);
-        const double already_ej_msun =
-            std::max(0.0, static_cast<double>(SS->SMSEjectedMass) * MassConversion / SolarMass);
+        const double sg_dx = static_cast<double>(sg->GetCellWidth(0, 0));
+        const double sg_mass_conv =
+            (sg_dx > 0.0) ? (sg_dx * sg_dx * sg_dx * MassUnits) : MassConversion;
+        const double cur_mass_msun = std::max(0.0, SS->Mass * sg_mass_conv / SolarMass);
+        const double already_ej_msun = std::max(0.0, static_cast<double>(SS->SMSEjectedMass));
         const double m_tot_msun = cur_mass_msun + already_ej_msun;
-        const double age_end = static_cast<double>(Age + dt);
+        const double age_now = static_cast<double>(Age);
         const double tau_sms = SS->RadiationLifetime;
         double f_cum = 0.0;
         if (SmartStarSMSWindFeedback == 2) {
           f_cum = at_collapse ? 1.0 : 0.0;
         } else if (at_collapse) {
           f_cum = 1.0;
-        } else if (tau_sms > 0.0 && age_end > 0.75 * tau_sms) {
-          f_cum = std::clamp((age_end - 0.75 * tau_sms) / (0.25 * tau_sms), 0.0, 1.0);
+        } else if (tau_sms > 0.0 && age_now > 0.75 * tau_sms) {
+          f_cum = std::clamp((age_now - 0.75 * tau_sms) / (0.25 * tau_sms), 0.0, 1.0);
         }
 
         if (f_cum > 0.0 && m_tot_msun > 0.0 && cur_mass_msun > 0.0) {
           const auto smode = static_cast<enzo::star::SmsMassLossMode>(SmartStarSMSMassLossMode);
           const double z_star = std::max(0.0, static_cast<double>(SS->Metallicity));
-          const bool is_pop3 = (z_star < static_cast<double>(PopIIIMetalCriticalFraction));
+          const bool is_pop3 = (PopIIIMetalCriticalFraction > Real(0.0))
+                                   ? (z_star <= static_cast<double>(PopIIIMetalCriticalFraction))
+                                   : (z_star <= 0.0);
           const double y_mej =
               std::max(0.0, yields.interpolate_sms_yield_msun(smode, m_tot_msun, z_star, -1));
           // Retain >= 1e-6 Msun so the collapsed DCBH stays above the 1e-10 deletion floor.
@@ -2020,11 +2043,17 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
             const std::size_t prev_sz = local_proxy_yields.size();
             if (!yield_channel_fields.empty()) {
               prx.yield_offset = static_cast<std::int32_t>(prev_sz);
+              const int g_metal_idx = sg->FindBaryonFieldIndex(::Metallicity);
+              const int g_sncol_idx = sg->FindBaryonFieldIndex(SNColour);
+              const int resolved_metal_idx = enzo::subgrid::ResolveStarMetalField(
+                  g_metal_idx, g_sncol_idx, is_pop3 ? PopIII : NormalStar);
+              const field_type target_total_metal_ft =
+                  (resolved_metal_idx >= 0 && resolved_metal_idx == g_sncol_idx) ? SNColour
+                                                                                 : ::Metallicity;
               for (field_type ft : yield_channel_fields) {
                 double ym = 0.0;
-                if (ft == ::Metallicity ||
-                    (ft == SNColour && is_pop3 && PopIIISupernovaUseColour != 0) ||
-                    (ft == MetalPopIIIDensity && is_pop3) || ft == MetalWindMassiveDensity) {
+                if (ft == target_total_metal_ft || (ft == MetalPopIIIDensity && is_pop3) ||
+                    ft == MetalWindMassiveDensity) {
                   ym = dm_metal_msun;
                 } else if (enzo::chem::is_primary_element_density(ft) ||
                            (is_pop3 && enzo::chem::is_pop3_element_density(ft))) {
@@ -2054,12 +2083,20 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
             }
             if (norm_ok) {
               fb_sources.push_back(prx);
-              const double dm_part = dm_ej_msun * SolarMass / MassConversion;
-              SS->Mass = std::max(0.0, SS->Mass - dm_part);
+              const double dm_part = dm_ej_msun * SolarMass / sg_mass_conv;
+              const double pre_wind_mass = SS->Mass;
+              SS->Mass = std::max(0.0, pre_wind_mass - dm_part);
+              const double actual_dm_part = pre_wind_mass - SS->Mass;
               if (SS->oldmass >= Real(0.0)) {
-                SS->oldmass = std::max(Real(0.0), SS->oldmass - static_cast<Real>(dm_part));
+                const double om = static_cast<double>(SS->oldmass);
+                if (std::abs(pre_wind_mass - om) <=
+                    16.0 * static_cast<double>(enzo::real_epsilon) * std::max(1.0, pre_wind_mass)) {
+                  SS->oldmass = static_cast<Real>(SS->Mass);
+                } else {
+                  SS->oldmass = std::max(Real(0.0), static_cast<Real>(om - actual_dm_part));
+                }
               }
-              SS->SMSEjectedMass += static_cast<Real>(dm_part);
+              SS->SMSEjectedMass += static_cast<Real>(dm_ej_msun);
             } else {
               local_proxy_yields.resize(prev_sz);
             }

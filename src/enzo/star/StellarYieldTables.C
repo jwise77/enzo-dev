@@ -109,13 +109,35 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
     return true;
   };
 
-  // Step 2: Load mass [Msun] and metallicity axis arrays.
+  // Step 2: Load mass [Msun] and metallicity axis arrays and verify finite strict monotonicity.
   const std::string base = std::string("/") + group_name;
   if (!read_1d_double(base + "/M", out.m_grid) || !read_1d_double(base + "/Z", out.z_grid)) {
     return false;
   }
   out.nm = static_cast<int>(out.m_grid.size());
   out.nz = static_cast<int>(out.z_grid.size());
+  for (int im = 0; im < out.nm; ++im) {
+    const double mv = out.m_grid[static_cast<std::size_t>(im)];
+    if (!std::isfinite(mv) || !(mv > 0.0)) {
+      err_out = "Non-finite or non-positive mass axis entry in " + base + "/M";
+      return false;
+    }
+    if (im > 0 && !(mv > out.m_grid[static_cast<std::size_t>(im - 1)])) {
+      err_out = "Mass axis is not strictly ascending in " + base + "/M";
+      return false;
+    }
+  }
+  for (int iz = 0; iz < out.nz; ++iz) {
+    const double zv = out.z_grid[static_cast<std::size_t>(iz)];
+    if (!std::isfinite(zv) || zv < 0.0) {
+      err_out = "Non-finite or negative metallicity axis entry in " + base + "/Z";
+      return false;
+    }
+    if (iz > 0 && !(zv > out.z_grid[static_cast<std::size_t>(iz - 1)])) {
+      err_out = "Metallicity axis is not strictly ascending in " + base + "/Z";
+      return false;
+    }
+  }
 
   // Step 3: Read atomic_numbers with H5T_NATIVE_INT (never HDF5_I8 into 32-bit int!).
   std::vector<int> disk_anums;
@@ -157,6 +179,12 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
       raw_yields.size()) {
     err_out = "Yield tensor size mismatch in " + base + "/yields";
     return false;
+  }
+  for (double yv : raw_yields) {
+    if (!std::isfinite(yv)) {
+      err_out = "Non-finite yield value in " + base + "/yields";
+      return false;
+    }
   }
 
   // Step 5: Map special total/metal tags and elemental atomic numbers to O(1) plane indices.
@@ -204,6 +232,48 @@ bool LoadGroupOnRoot(hid_t file_id, const char *group_name, bool optional_group,
   }
 
   out.present = true;
+  return true;
+}
+
+// Validates physical SMS yield bounds (0 <= sum_{Z>=3} elem <= Metal_Mtot <= Mej < M and
+// non-negative elemental yields) at every (M, Z) grid point on ROOT_PROCESSOR.
+bool ValidateSmsYieldTableOnRoot(const char *group_name, const YieldGrid2D &g,
+                                 std::string &err_out) {
+  const std::size_t nmz = static_cast<std::size_t>(g.nm * g.nz);
+  for (int im = 0; im < g.nm; ++im) {
+    const double m_star = g.m_grid[static_cast<std::size_t>(im)];
+    for (int iz = 0; iz < g.nz; ++iz) {
+      const std::size_t mz_idx = static_cast<std::size_t>(im * g.nz + iz);
+      const double mej = g.mtot[mz_idx];
+      const double mmet = g.metal_mtot[mz_idx];
+      if (!(mej >= 0.0) || !(mej < m_star)) {
+        err_out = std::string("SMS yield Mej out of [0, M) bounds in /") + group_name;
+        return false;
+      }
+      if (!(mmet >= 0.0) || mmet > mej * (1.0 + 1.0e-12)) {
+        err_out = std::string("SMS yield Metal_Mtot out of [0, Mej] bounds in /") + group_name;
+        return false;
+      }
+      for (int ec = 0; ec < g.num_elem_cols; ++ec) {
+        const double ev = g.elem_yields[static_cast<std::size_t>(ec) * nmz + mz_idx];
+        if (!(ev >= 0.0)) {
+          err_out = std::string("Negative elemental SMS yield in /") + group_name;
+          return false;
+        }
+      }
+      double sum_z3 = 0.0;
+      for (int anum = 3; anum <= enzo::chem::kMaxAtomicNumber; ++anum) {
+        const int ec = g.col_for_z[static_cast<std::size_t>(anum)];
+        if (ec >= 0) {
+          sum_z3 += g.elem_yields[static_cast<std::size_t>(ec) * nmz + mz_idx];
+        }
+      }
+      if (sum_z3 > mmet * (1.0 + 1.0e-10)) {
+        err_out = std::string("Elemental metal sum exceeds Metal_Mtot in /") + group_name;
+        return false;
+      }
+    }
+  }
   return true;
 }
 
@@ -255,6 +325,9 @@ double YieldGrid2D::interpolate(double mass_msun, double metallicity, int atomic
   if (!present || nm < 1 || nz < 1) {
     ENZO_FAIL("YieldGrid2D::interpolate called on unloaded yield table.\n");
   }
+  if (!std::isfinite(mass_msun) || !(mass_msun > 0.0)) {
+    return 0.0;
+  }
   if (!allow_mass_extrapolation && (mass_msun < m_grid.front() || mass_msun > m_grid.back())) {
     ENZO_VFAIL(
         "YieldGrid2D::interpolate: stellar mass {} Msun outside table bounds [{}, {}] Msun "
@@ -272,7 +345,8 @@ double YieldGrid2D::interpolate(double mass_msun, double metallicity, int atomic
   }
 
   const double m_eval = std::max(m_grid.front(), std::min(m_grid.back(), mass_msun));
-  const double z_eval = std::max(z_grid.front(), std::min(z_grid.back(), metallicity));
+  const double z_safe = std::isfinite(metallicity) ? metallicity : z_grid.front();
+  const double z_eval = std::max(z_grid.front(), std::min(z_grid.back(), z_safe));
 
   const int im = (nm >= 2) ? FindLowerBracketVec(m_grid, m_eval) : 0;
   const int iz = (nz >= 2) ? FindLowerBracketVec(z_grid, z_eval) : 0;
@@ -411,10 +485,11 @@ double StellarYieldTableSet::interpolate_yield_msun(YieldTableKind kind, double 
 int StellarYieldTableSet::ensure_sms_loaded(const std::string &filename,
                                             const std::string &preferred_dir) {
   const std::string fname = filename.empty() ? "input/nandal_2026_sms_yields.h5" : filename;
-  if (sms_loaded_ && sms_loaded_filename_ == fname) {
+  const std::string cache_key = preferred_dir + "\n" + fname;
+  if (sms_loaded() && sms_loaded_filename_ == cache_key) {
     return SUCCESS;
   }
-  if (sms_loaded_) {
+  if (sms_loaded_ || sms_[0].present || sms_[1].present || sms_[2].present) {
     for (int m = 0; m < 3; ++m) {
       sms_[m].clear();
     }
@@ -433,7 +508,8 @@ int StellarYieldTableSet::ensure_sms_loaded(const std::string &filename,
     } else {
       const char *kGroups[3] = {"SMS_10pct", "SMS_50pct", "SMS_COcore"};
       for (int m = 0; m < 3 && root_ok != 0; ++m) {
-        if (!LoadGroupOnRoot(fid, kGroups[m], /*optional_group=*/false, sms_[m], err_msg)) {
+        if (!LoadGroupOnRoot(fid, kGroups[m], /*optional_group=*/false, sms_[m], err_msg) ||
+            !ValidateSmsYieldTableOnRoot(kGroups[m], sms_[m], err_msg)) {
           root_ok = 0;
         }
       }
@@ -462,11 +538,24 @@ int StellarYieldTableSet::ensure_sms_loaded(const std::string &filename,
 #endif
 
   if (root_ok == 0) {
+    for (int m = 0; m < 3; ++m) {
+      sms_[m].clear();
+    }
+    sms_loaded_ = false;
+    sms_loaded_filename_.clear();
     ENZO_VFAIL("StellarYieldTableSet::ensure_sms_loaded failed: {}\n", err_msg.c_str());
   }
   sms_loaded_ = true;
-  sms_loaded_filename_ = fname;
+  sms_loaded_filename_ = cache_key;
   return SUCCESS;
+}
+
+const YieldGrid2D &StellarYieldTableSet::sms_table(SmsMassLossMode mode) const {
+  const int idx = static_cast<int>(mode);
+  if (idx < 0 || idx >= 3) {
+    ENZO_VFAIL("StellarYieldTableSet::sms_table: invalid SmsMassLossMode {}.\n", idx);
+  }
+  return sms_[idx];
 }
 
 // Evaluates Nandal et al. (2025b) SMS yield [Msun] for the requested mass-loss mode and
@@ -475,14 +564,17 @@ int StellarYieldTableSet::ensure_sms_loaded(const std::string &filename,
 double StellarYieldTableSet::interpolate_sms_yield_msun(SmsMassLossMode mode, double mass_msun,
                                                         double metallicity,
                                                         int atomic_number) const {
-  if (!sms_loaded_) {
+  if (!sms_loaded()) {
     ENZO_FAIL(
         "StellarYieldTableSet::interpolate_sms_yield_msun called before ensure_sms_loaded().\n");
   }
   const int idx = static_cast<int>(mode);
-  const YieldGrid2D &tbl = sms_[(idx >= 0 && idx < 3) ? idx : 0];
-  return tbl.interpolate(mass_msun, metallicity, atomic_number,
-                         /*allow_mass_extrapolation=*/true);
+  if (idx < 0 || idx >= 3) {
+    ENZO_VFAIL("StellarYieldTableSet::interpolate_sms_yield_msun: invalid SmsMassLossMode {}.\n",
+               idx);
+  }
+  return sms_[idx].interpolate(mass_msun, metallicity, atomic_number,
+                               /*allow_mass_extrapolation=*/true);
 }
 
 }  // namespace enzo::star

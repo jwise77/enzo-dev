@@ -810,6 +810,7 @@ set(_enzo_lib_unit_tests
     test_upstream_issue_fixes
     test_uvb_table_override
     test_dcbh_svm_classifier
+    test_sms_yield_tables
     test_omp_target_pool_residency
     test_multigrid_cic_device
     test_ppm_single_source_parity
@@ -889,6 +890,7 @@ if (ENZO_OMP_OFFLOAD)
         test_gpu_graph_abstractions
         test_code_review_regressions
         test_smartstar_and_ap_transfer
+        test_sms_yield_tables
         test_multi_gpu_pdf_rh_parity
         test_rk_mhd_single_source_parity
         test_rk_low_mach_riemann
@@ -923,6 +925,7 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_gpu_graph_abstractions.C
         unit/test_code_review_regressions.C
         unit/test_smartstar_and_ap_transfer.C
+        unit/test_sms_yield_tables.C
         unit/test_multi_gpu_pdf_rh_parity.C
         unit/test_rk_mhd_single_source_parity.C
         unit/test_rk_low_mach_riemann.C
