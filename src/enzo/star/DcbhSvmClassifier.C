@@ -8,6 +8,10 @@
 #include "mpi.h"
 #endif
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <hdf5.h>
 
 #include "star/DcbhSvmClassifier.h"
@@ -16,7 +20,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "macros_and_parameters.h"
@@ -59,6 +68,9 @@ bool ReadIntAttr(hid_t grp, const char *name, int &out, std::string &err_out) {
   return true;
 }
 
+// Reads a 1D/ND HDF5 double dataset of exact element count expected_count from group grp
+// into out (using H5T_NATIVE_DOUBLE). Closes all HDF5 handles on all paths; returns false
+// with an error description in err_out on missing dataset, size mismatch, or read failure.
 bool ReadDoubleDataset(hid_t grp, const char *name, std::size_t expected_count,
                        std::vector<double> &out, std::string &err_out) {
   const hid_t dset = H5Dopen2(grp, name, H5P_DEFAULT);
@@ -86,6 +98,9 @@ bool ReadDoubleDataset(hid_t grp, const char *name, std::size_t expected_count,
   return true;
 }
 
+// Reads a 1D/ND HDF5 32-bit int dataset of exact element count expected_count from group grp
+// into out (using H5T_NATIVE_INT). Closes all HDF5 handles on all paths; returns false with
+// an error description in err_out on missing dataset, size mismatch, or read failure.
 bool ReadIntDataset(hid_t grp, const char *name, std::size_t expected_count, std::vector<int> &out,
                     std::string &err_out) {
   const hid_t dset = H5Dopen2(grp, name, H5P_DEFAULT);
@@ -113,9 +128,14 @@ bool ReadIntDataset(hid_t grp, const char *name, std::size_t expected_count, std
   return true;
 }
 
+// Opens HDF5 bundle filename on ROOT_PROCESSOR, validates `/Models/<subset_name>` metadata
+// (kernel type, degree, bounded feature/SV counts preventing 32-bit MPI count overflow, and
+// finite scalar weights), and loads all support-vector and transform datasets into out.
+// Host-only, called exclusively on ROOT_PROCESSOR prior to MPI_Bcast.
 bool LoadModelOnRoot(const std::string &filename, const std::string &subset_name, DcbhSvmModel &out,
                      std::string &err_out) {
   out.clear();
+  // Step 1: Open the HDF5 archive and locate `/Models/<subset_name>`.
   const hid_t file_id = H5Fopen(filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
   if (file_id < 0) {
     err_out = "Failed to open DCBH SVM HDF5 bundle: " + filename;
@@ -135,6 +155,7 @@ bool LoadModelOnRoot(const std::string &filename, const std::string &subset_name
     return false;
   }
 
+  // Step 2: Read scalar kernel/Platt attributes and bound counts for 32-bit MPI_Bcast safety.
   int has_platt_int = 0;
   const bool ok_attrs = ReadIntAttr(grp, "kernel_type", out.kernel_type, err_out) &&
                         ReadIntAttr(grp, "degree", out.degree, err_out) &&
@@ -146,8 +167,15 @@ bool LoadModelOnRoot(const std::string &filename, const std::string &subset_name
                         ReadDoubleAttr(grp, "intercept", out.intercept, err_out) &&
                         ReadDoubleAttr(grp, "probA", out.prob_a, err_out) &&
                         ReadDoubleAttr(grp, "probB", out.prob_b, err_out);
-  if (!ok_attrs || out.n_sv <= 0 || out.n_features <= 0 || out.kernel_type < 0 ||
-      out.kernel_type > 2 || out.degree < 1) {
+  constexpr int kMaxSvmFeatures = 1024;
+  const bool valid_dims = (out.n_sv > 0) && (out.n_features > 0) &&
+                          (out.n_features <= kMaxSvmFeatures) &&
+                          (out.n_sv <= std::numeric_limits<int>::max() / out.n_features);
+  const bool valid_meta = (out.kernel_type >= 0) && (out.kernel_type <= 2) && (out.degree >= 1) &&
+                          std::isfinite(out.gamma) && std::isfinite(out.coef0) &&
+                          std::isfinite(out.intercept) && std::isfinite(out.prob_a) &&
+                          std::isfinite(out.prob_b);
+  if (!ok_attrs || !valid_dims || !valid_meta) {
     if (ok_attrs) {
       err_out = "Invalid SVM metadata dimensions/kernel in " + grp_path;
     }
@@ -159,6 +187,7 @@ bool LoadModelOnRoot(const std::string &filename, const std::string &subset_name
   out.has_platt = (has_platt_int != 0);
   out.subset_name = subset_name;
 
+  // Step 3: Load row-major support vectors, dual coefficients, and feature transform metadata.
   const std::size_t n_sv = static_cast<std::size_t>(out.n_sv);
   const std::size_t n_feat = static_cast<std::size_t>(out.n_features);
   const bool ok_data =
@@ -179,6 +208,9 @@ bool LoadModelOnRoot(const std::string &filename, const std::string &subset_name
 
 }  // namespace
 
+// Maps canonical Pries & Wise (2026) feature IDs [0..15] to the corresponding raw CGS /
+// solar-unit field in DcbhHaloFeatureInputs (sign and magnitude IDs share the underlying
+// signed quantity; unknown IDs return 0.0).
 double DcbhHaloFeatureInputs::raw_feature_by_id(int feature_id) const noexcept {
   switch (feature_id) {
     case 0:
@@ -234,9 +266,12 @@ void DcbhSvmModel::clear() noexcept {
   feature_min_clamp.clear();
 }
 
+// Applies nonlinear preprocessing transform_id (log10, log10(1+|x|), log10(1+max(x,0)),
+// sign, or log10(max(|1+x|, min_clamp))) to raw_val in FP64. Non-finite inputs (NaN and
+// +/-inf) are sanitized to 0.0 prior to transformation so kernel sums stay finite.
 double DcbhSvmModel::transform_feature(double raw_val, int transform_id,
                                        double min_clamp) noexcept {
-  const double safe_val = (raw_val == raw_val) ? raw_val : 0.0;
+  const double safe_val = std::isfinite(raw_val) ? raw_val : 0.0;
   const double floor_val = (min_clamp > 0.0) ? min_clamp : 1.0e-40;
   switch (static_cast<DcbhSvmTransform>(transform_id)) {
     case DcbhSvmTransform::kLog10:
@@ -278,12 +313,16 @@ double DcbhSvmModel::int_pow(double base, int exp) noexcept {
   return result;
 }
 
+// Evaluates the loaded linear, polynomial, or RBF SVM decision function f(x), gross-sum
+// cancellation scale sum_i |alpha_i K(s_i, x)| + |b|, and Platt probability P(DCBH | f) =
+// [1 + exp(probA * f + probB)]^-1 unconditionally in IEEE FP64. Read-only and thread-safe.
 DcbhSvmEvalResult DcbhSvmModel::evaluate_transformed(const double *x_transformed) const noexcept {
   DcbhSvmEvalResult res;
   if (!loaded() || x_transformed == nullptr) {
     return res;
   }
 
+  // Accumulate support-vector kernel expansion and gross term magnitude in FP64.
   double sum = intercept;
   double gross = std::abs(intercept);
   for (int i = 0; i < n_sv; ++i) {
@@ -314,6 +353,7 @@ DcbhSvmEvalResult DcbhSvmModel::evaluate_transformed(const double *x_transformed
     gross += std::abs(term);
   }
 
+  // Map decision score to calibrated Platt probability with exponent clamping at +/-700.
   res.decision_score = sum;
   res.gross_scale = (gross > 1.0) ? gross : 1.0;
   if (has_platt) {
@@ -363,6 +403,25 @@ std::uint64_t DcbhSvmModel::make_seed_key(int grid_id, int cell_idx, int cycle) 
          (cyc * UINT64_C(0x94d049bb133111eb));
 }
 
+// Builds a decomposition-invariant 64-bit SplitMix64 seed key from global integer cell
+// coordinates at AMR level and a 64-bit simulation-time key (free of GridID, patch-local
+// index, and 32-bit cycle overflow dependencies).
+std::uint64_t DcbhSvmModel::make_spatial_seed_key(std::int64_t ix_glb, std::int64_t iy_glb,
+                                                  std::int64_t iz_glb, int level,
+                                                  std::uint64_t time_key) noexcept {
+  auto mix64 = [](std::uint64_t x) noexcept -> std::uint64_t {
+    x += UINT64_C(0x9e3779b97f4a7c15);
+    x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
+    return x ^ (x >> 31);
+  };
+  std::uint64_t h = mix64(static_cast<std::uint64_t>(ix_glb));
+  h = mix64(h ^ static_cast<std::uint64_t>(iy_glb));
+  h = mix64(h ^ static_cast<std::uint64_t>(iz_glb));
+  h = mix64(h ^ static_cast<std::uint64_t>(static_cast<std::uint32_t>(level)));
+  return mix64(h ^ time_key);
+}
+
 bool DcbhSvmModel::passes_gate(const DcbhHaloFeatureInputs &inputs, int mode, double threshold,
                                std::uint64_t seed_key) const noexcept {
   if (!loaded() || mode <= 0) {
@@ -388,17 +447,37 @@ DcbhSvmModelSet &DcbhSvmModelSet::instance() {
 }
 
 void DcbhSvmModelSet::reset() noexcept {
-  loaded_key_.clear();
+  loaded_filename_.clear();
+  loaded_subset_.clear();
   model_.clear();
 }
 
+const DcbhSvmModel *DcbhSvmModelSet::find_loaded(std::string_view filename,
+                                                 std::string_view subset_name) const noexcept {
+  if (model_.loaded() && loaded_filename_ == filename && loaded_subset_ == subset_name) {
+    return &model_;
+  }
+  return nullptr;
+}
+
+// Collectively ensures `/Models/<subset_name>` from filename is loaded on every MPI rank.
+// Reads HDF5 on ROOT_PROCESSOR only, broadcasts load status plus metadata and payload arrays
+// via MPI_COMM_WORLD, and aborts via ENZO_VFAIL symmetrically on all ranks if loading fails.
+// Precondition: must be called collectively outside any OpenMP parallel region.
 const DcbhSvmModel &DcbhSvmModelSet::ensure_loaded(const std::string &filename,
                                                    const std::string &subset_name) {
-  const std::string key = filename + "::" + subset_name;
-  if (model_.loaded() && loaded_key_ == key) {
+#ifdef _OPENMP
+  if (omp_in_parallel() != 0) {
+    std::fprintf(
+        stderr, "FATAL: DcbhSvmModelSet::ensure_loaded called inside an OpenMP parallel region.\n");
+    std::abort();
+  }
+#endif
+  if (model_.loaded() && loaded_filename_ == filename && loaded_subset_ == subset_name) {
     return model_;
   }
 
+  // Step 1: Load and validate HDF5 model on ROOT_PROCESSOR and pack broadcast metadata.
   int ok = 0;
   std::string err_msg;
   int meta_i[5] = {0, 0, 0, 0, 0};               // kernel, degree, has_platt, n_sv, n_features
@@ -421,6 +500,7 @@ const DcbhSvmModel &DcbhSvmModelSet::ensure_loaded(const std::string &filename,
     }
   }
 
+  // Step 2: Broadcast load status so all ranks fail symmetrically if the bundle is missing.
 #ifdef USE_MPI
   MPI_Bcast(&ok, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif
@@ -429,6 +509,7 @@ const DcbhSvmModel &DcbhSvmModelSet::ensure_loaded(const std::string &filename,
                err_msg.empty() ? "root processor load error" : err_msg);
   }
 
+  // Step 3: Broadcast model dimensions/weights and size destination buffers on non-root ranks.
 #ifdef USE_MPI
   MPI_Bcast(meta_i, 5, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
   MPI_Bcast(meta_d, 5, enzo::mpi_type<double>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
@@ -456,6 +537,7 @@ const DcbhSvmModel &DcbhSvmModelSet::ensure_loaded(const std::string &filename,
     candidate.feature_min_clamp.resize(n_feat);
   }
 
+  // Step 4: Broadcast contiguous FP64/int32 payload arrays and commit to process-wide cache.
 #ifdef USE_MPI
   const int n_sv_x_feat = candidate.n_sv * candidate.n_features;
   MPI_Bcast(candidate.support_vectors.data(), n_sv_x_feat, enzo::mpi_type<double>(), ROOT_PROCESSOR,
@@ -471,7 +553,8 @@ const DcbhSvmModel &DcbhSvmModelSet::ensure_loaded(const std::string &filename,
 #endif
 
   model_ = std::move(candidate);
-  loaded_key_ = key;
+  loaded_filename_ = filename;
+  loaded_subset_ = subset_name;
   return model_;
 }
 

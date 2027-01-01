@@ -10,6 +10,11 @@ Feature IDs, nonlinear transform IDs, and kernel IDs match the C++
 evaluators in:
   - Enzo 4.0: ``src/enzo/star/DcbhSvmClassifier.{h,C}``
   - Pasta:    ``p_core/data_integrators/star_integrator/dcbh_svm_classifier.{hpp,cpp}``
+
+Compatibility Note:
+  Upstream pickles were trained with ``scikit-learn 1.5.1``. Re-exporting from
+  the ``.pkl`` files requires ``scikit-learn < 1.11`` because ``scikit-learn >= 1.9``
+  deprecates ``SVC.probA_`` and ``SVC.probB_`` for removal in ``1.11``.
 """
 
 from __future__ import annotations
@@ -172,6 +177,8 @@ def export_models_to_hdf5(
             coef0 = float(clf.coef0)
             degree = int(clf.degree) if kernel_type == 1 else 1
             has_platt = bool(getattr(clf, "probability", False))
+            # scikit-learn >= 1.9 emits FutureWarning on probA_/probB_ (removal in 1.11);
+            # re-export requires scikit-learn < 1.11 (upstream models trained with 1.5.1).
             prob_a = float(clf.probA_[0]) if has_platt else 0.0
             prob_b = float(clf.probB_[0]) if has_platt else 0.0
 

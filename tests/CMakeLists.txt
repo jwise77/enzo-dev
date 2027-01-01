@@ -113,6 +113,9 @@ if (Python3_Interpreter_FOUND)
             COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_SOURCE_DIR}/tests/handoff/test_svm_sms_parity.py"
         )
+        set_tests_properties(test_handoff_svm_parity PROPERTIES
+            ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>"
+        )
     endif()
 endif()
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)

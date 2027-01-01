@@ -889,8 +889,8 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("SmartStarSpin", SmartStarSpin);
     sec.write("SmartStarSMSLifetime", SmartStarSMSLifetime);
     sec.write("SmartStarSVMSeeding", SmartStarSVMSeeding);
-    sec.write("SmartStarSVMModelFile", SmartStarSVMModelFile);
-    sec.write("SmartStarSVMSubset", SmartStarSVMSubset);
+    sec.write_if_set("SmartStarSVMModelFile", SmartStarSVMModelFile);
+    sec.write_if_set("SmartStarSVMSubset", SmartStarSVMSubset);
     sec.write("SmartStarSVMThreshold", SmartStarSVMThreshold);
     sec.write("SmartStarSVMApertureRadiusPc", SmartStarSVMApertureRadiusPc);
     sec.write("SmartStarSVMPromoteDirectBH", SmartStarSVMPromoteDirectBH);

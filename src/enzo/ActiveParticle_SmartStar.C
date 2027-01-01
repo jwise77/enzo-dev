@@ -8,6 +8,7 @@
 ************************************************************************/
 
 #include "ActiveParticle_SmartStar.h"
+#include <cstring>
 #include "phys_constants.h"
 #include "ActiveParticle.h"
 #include "EnzoEOS.h"
@@ -18,6 +19,9 @@
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankActiveParticleTable.h"
 #include "star/DcbhSvmClassifier.h"
+#ifdef USE_GRACKLE
+#include "GrackleSupport.h"
+#endif
 #ifdef TRANSFER
 #include "RadiationSource.h"
 #endif
@@ -103,6 +107,12 @@ int ActiveParticleType_SmartStar::InitializeParticleType() {
     SmartStarPopIII_IMFInitialize();
 
   if (SmartStarSVMSeeding > 0) {
+    if (SmartStarSVMModelFile == nullptr || SmartStarSVMModelFile[0] == '\0' ||
+        SmartStarSVMSubset == nullptr || SmartStarSVMSubset[0] == '\0') {
+      ENZO_FAIL(
+          "SmartStarSVMSeeding > 0 requires non-empty SmartStarSVMModelFile and "
+          "SmartStarSVMSubset.");
+    }
     enzo::star::DcbhSvmModelSet::instance().ensure_loaded(SmartStarSVMModelFile,
                                                           SmartStarSVMSubset);
   }
@@ -142,9 +152,12 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
   if (data.level != MaximumRefinementLevel)
     return SUCCESS;
 
-  // Step 1: Pull baryons to host read-only and precompute code/CGS conversion factors.
+  // Step 1: Pull baryons (and particles when SVM seeding reads enclosed particles) to host.
   SmartStarGrid *thisGrid = static_cast<SmartStarGrid *>(thisgrid_orig);
-  thisGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  const auto host_mask = (SmartStarSVMSeeding > 0)
+                             ? (enzo::target::kBaryons | enzo::target::kParticles)
+                             : enzo::target::kBaryons;
+  thisGrid->RequireOnHost(host_mask, enzo::target::AccessMode::kReadOnly);
 
   int i, j, k, index, method;
 
@@ -168,6 +181,11 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
   const FLOAT dx_pc = dx * data.LengthUnits / pc_cm;  // in pc
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
+  const int kdissH2INum = (SmartStarSVMSeeding > 0) ? FindField(kdissH2I, thisGrid->FieldType,
+                                                                thisGrid->NumberOfBaryonFields)
+                                                    : -1;
+  const int ss_enabled_id =
+      (SmartStarSVMSeeding > 0) ? ActiveParticleType_SmartStar().GetEnabledParticleID() : -1;
   bool JeansRefinement = false;
   bool CalculatePotential = false;
   Real *PotentialField = NULL;
@@ -310,6 +328,19 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         if (HasMetalField && data.TotalMetals[index] > PopIIIMetalCriticalFraction) {
           stellar_type = POPII;
         } else if (SmartStarSVMSeeding > 0 && dx_pc < SMS_RESOLUTION) {
+          // Verify preloaded SVM classifier without collective MPI or mutation inside OpenMP.
+          const enzo::star::DcbhSvmModel *svm =
+              (SmartStarSVMModelFile != nullptr && SmartStarSVMSubset != nullptr)
+                  ? enzo::star::DcbhSvmModelSet::instance().find_loaded(SmartStarSVMModelFile,
+                                                                        SmartStarSVMSubset)
+                  : nullptr;
+          if (svm == nullptr) {
+            return FAIL;
+          }
+
+          // Compute central thermodynamic state and local aperture geometry in CGS.
+          // ConvergentMassFlowGauss returns positive inflow (-integral div(rho*(v-v*)) dV > 0),
+          // matching the positive-inflow convention of pries_wise_2026_svm.h5.
           const double r_ap_code =
               static_cast<double>(SmartStarSVMApertureRadiusPc) * pc_cm / data.LengthUnits;
           const double r_ap_cgs = static_cast<double>(SmartStarSVMApertureRadiusPc) * pc_cm;
@@ -323,13 +354,16 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
           const double d_mdot_gs =
               static_cast<double>(accrate) *
               (data.DensityUnits * std::pow(data.LengthUnits, 3.0) / data.TimeUnits);
-          const double sphere_vol_cgs = (4.0 / 3.0) * pi * std::pow(r_ap_cgs, 3.0);
 
+          double sum_vol_cgs = 0.0;
           double sum_m_gas = 0.0;
           double sum_m_dm = 0.0;
           double sum_m_star = 0.0;
           double sum_vr_m = 0.0;
           double sum_v2_m = 0.0;
+          double sum_rx_m = 0.0;
+          double sum_ry_m = 0.0;
+          double sum_rz_m = 0.0;
           double sum_jvec_gas[3] = {0.0, 0.0, 0.0};
           double sum_vx = 0.0;
           double sum_vy = 0.0;
@@ -346,6 +380,9 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
           const int k1 = std::min(thisGrid->GridEndIndex[2], k + span);
           const double r_ap_sq = r_ap_code * r_ap_code;
           const double v_unit_cgs = data.LengthUnits / data.TimeUnits;
+          const bool is_zeus = (HydroMethod == Zeus_Hydro);
+
+          // Integrate enclosed gas and dark-matter moments on thisGrid (including r2 == 0).
           for (int kk = k0; kk <= k1; ++kk) {
             const double dz_c =
                 (thisGrid->CellLeftEdge[2][kk] + 0.5 * thisGrid->CellWidth[2][kk]) - centralpos[2];
@@ -358,26 +395,34 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
                     (thisGrid->CellLeftEdge[0][ii] + 0.5 * thisGrid->CellWidth[0][ii]) -
                     centralpos[0];
                 const double r2 = dx_c * dx_c + dy_c * dy_c + dz_c * dz_c;
-                if (r2 > r_ap_sq || r2 <= 0.0) {
+                if (r2 > r_ap_sq) {
                   continue;
                 }
                 const int idx_s = (kk * ny + jj) * nx + ii;
                 const double mg =
                     static_cast<double>(density[idx_s]) * data.DensityUnits * cell_vol_cgs;
-                const double vx =
-                    (static_cast<double>(velx[idx_s]) - static_cast<double>(cellvel[0])) *
-                    v_unit_cgs;
-                const double vy =
-                    (static_cast<double>(vely[idx_s]) - static_cast<double>(cellvel[1])) *
-                    v_unit_cgs;
-                const double vz =
-                    (static_cast<double>(velz[idx_s]) - static_cast<double>(cellvel[2])) *
-                    v_unit_cgs;
+                const double vx_code = is_zeus
+                                           ? (0.5 * (static_cast<double>(velx[idx_s]) +
+                                                     static_cast<double>(velx[idx_s + offset[0]])))
+                                           : static_cast<double>(velx[idx_s]);
+                const double vy_code = is_zeus
+                                           ? (0.5 * (static_cast<double>(vely[idx_s]) +
+                                                     static_cast<double>(vely[idx_s + offset[1]])))
+                                           : static_cast<double>(vely[idx_s]);
+                const double vz_code = is_zeus
+                                           ? (0.5 * (static_cast<double>(velz[idx_s]) +
+                                                     static_cast<double>(velz[idx_s + offset[2]])))
+                                           : static_cast<double>(velz[idx_s]);
+                const double vx = (vx_code - static_cast<double>(cellvel[0])) * v_unit_cgs;
+                const double vy = (vy_code - static_cast<double>(cellvel[1])) * v_unit_cgs;
+                const double vz = (vz_code - static_cast<double>(cellvel[2])) * v_unit_cgs;
                 const double r_cgs = std::sqrt(r2) * data.LengthUnits;
                 const double rx = dx_c * data.LengthUnits;
                 const double ry = dy_c * data.LengthUnits;
                 const double rz = dz_c * data.LengthUnits;
-                const double vr = (rx * vx + ry * vy + rz * vz) / r_cgs;
+                const double vr = (r_cgs > 0.0) ? ((rx * vx + ry * vy + rz * vz) / r_cgs) : 0.0;
+                // Accumulate enclosed gas/DM mass, radial velocity, dispersion, and COM moments.
+                sum_vol_cgs += cell_vol_cgs;
                 sum_m_gas += mg;
                 if (data.DarkMatterDensity != NULL) {
                   sum_m_dm += static_cast<double>(data.DarkMatterDensity[idx_s]) *
@@ -385,6 +430,9 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
                 }
                 sum_vr_m += mg * vr;
                 sum_v2_m += mg * (vx * vx + vy * vy + vz * vz);
+                sum_rx_m += mg * rx;
+                sum_ry_m += mg * ry;
+                sum_rz_m += mg * rz;
                 sum_vx += mg * vx;
                 sum_vy += mg * vy;
                 sum_vz += mg * vz;
@@ -394,53 +442,145 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
               }
             }
           }
-          // Count enclosed DM and star particles within the aperture when present.
-          for (int p = 0; p < thisGrid->NumberOfParticles; ++p) {
-            const double dxp = thisGrid->ParticlePosition[0][p] - centralpos[0];
-            const double dyp = thisGrid->ParticlePosition[1][p] - centralpos[1];
-            const double dzp = thisGrid->ParticlePosition[2][p] - centralpos[2];
-            if (dxp * dxp + dyp * dyp + dzp * dzp > r_ap_sq) {
-              continue;
-            }
-            const double mp_cgs = static_cast<double>(thisGrid->ParticleMass[p]) *
-                                  data.DensityUnits * std::pow(data.LengthUnits, 3.0);
-            if (thisGrid->ParticleType[p] == PARTICLE_TYPE_DARK_MATTER ||
-                thisGrid->ParticleType[p] == PARTICLE_TYPE_MUST_REFINE) {
-              if (data.DarkMatterDensity == NULL) {
-                sum_m_dm += mp_cgs;
+
+          // Count enclosed DM and star particles using periodic minimum-image wrapping and
+          // ParticleMass * DensityUnits * cell_vol_cgs (cell-volume-normalized mass units).
+          auto min_image_delta = [](double pos_a, double pos_b, int dim) noexcept -> double {
+            double d = pos_a - pos_b;
+            if (IsDomainPeriodicAxis(dim)) {
+              const double w = static_cast<double>(DomainRightEdge[dim] - DomainLeftEdge[dim]);
+              if (w > 0.0) {
+                if (d > 0.5 * w) {
+                  d -= w;
+                } else if (d < -0.5 * w) {
+                  d += w;
+                }
               }
-            } else {
-              sum_m_star += mp_cgs;
+            }
+            return d;
+          };
+          auto is_stellar_ptype = [](int pt) noexcept -> bool {
+            return pt == PARTICLE_TYPE_STAR || pt == PARTICLE_TYPE_SINGLE_STAR ||
+                   pt == PARTICLE_TYPE_CLUSTER || pt == PARTICLE_TYPE_COLOR_STAR ||
+                   pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+                   pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+                   pt == PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED;
+          };
+          // Filter standard particles to DM/must-refine and stellar ParticleTypes only.
+          if (thisGrid->NumberOfParticles > 0 && thisGrid->ParticlePosition[0] != NULL &&
+              thisGrid->ParticleMass != NULL && thisGrid->ParticleType != NULL) {
+            for (int p = 0; p < thisGrid->NumberOfParticles; ++p) {
+              if (!(thisGrid->ParticleMass[p] > Real(0.0))) {
+                continue;
+              }
+              const int ptype = thisGrid->ParticleType[p];
+              if (ptype == PARTICLE_TYPE_RESET) {
+                continue;
+              }
+              const double dxp =
+                  min_image_delta(thisGrid->ParticlePosition[0][p], centralpos[0], 0);
+              const double dyp =
+                  min_image_delta(thisGrid->ParticlePosition[1][p], centralpos[1], 1);
+              const double dzp =
+                  min_image_delta(thisGrid->ParticlePosition[2][p], centralpos[2], 2);
+              if (dxp * dxp + dyp * dyp + dzp * dzp > r_ap_sq) {
+                continue;
+              }
+              const double mp_cgs =
+                  static_cast<double>(thisGrid->ParticleMass[p]) * data.DensityUnits * cell_vol_cgs;
+              if (ptype == PARTICLE_TYPE_DARK_MATTER || ptype == PARTICLE_TYPE_MUST_REFINE) {
+                if (data.DarkMatterDensity == NULL) {
+                  sum_m_dm += mp_cgs;
+                }
+              } else if (is_stellar_ptype(ptype)) {
+                sum_m_star += mp_cgs;
+              }
             }
           }
+
+          // Include finalized non-BH ActiveParticles stars residing on thisGrid.
+          for (int ap_i = 0; ap_i < thisGrid->NumberOfActiveParticles; ++ap_i) {
+            ActiveParticleType *ap = thisGrid->ActiveParticles[ap_i];
+            if (ap == nullptr || ap->ShouldDelete() || ap->ReturnBirthTime() == FLOAT_UNDEFINED ||
+                !(ap->ReturnMass() > 0.0)) {
+              continue;
+            }
+            if (ap->GetEnabledParticleID() == ss_enabled_id &&
+                static_cast<ActiveParticleType_SmartStar *>(ap)->ParticleClass == BH) {
+              continue;
+            }
+            const FLOAT *apos = ap->ReturnPosition();
+            const double dxp = min_image_delta(apos[0], centralpos[0], 0);
+            const double dyp = min_image_delta(apos[1], centralpos[1], 1);
+            const double dzp = min_image_delta(apos[2], centralpos[2], 2);
+            if (dxp * dxp + dyp * dyp + dzp * dzp <= r_ap_sq) {
+              sum_m_star +=
+                  static_cast<double>(ap->ReturnMass()) * data.DensityUnits * cell_vol_cgs;
+            }
+          }
+
+          // Compute COM-referenced gas velocity dispersion, spin parameter, and LW intensity.
           if (data.DarkMatterDensity == NULL && sum_m_dm <= 0.0) {
             sum_m_dm = sum_m_gas;
           }
           const double m_tot_cgs =
               std::max(sum_m_gas + sum_m_dm + sum_m_star, cell_vol_cgs * d_rho);
           const double m_gas_safe = std::max(sum_m_gas, cell_vol_cgs * d_rho);
-          const double v_mean_x = sum_vx / m_gas_safe;
-          const double v_mean_y = sum_vy / m_gas_safe;
-          const double v_mean_z = sum_vz / m_gas_safe;
-          const double v_rms2 =
-              std::max(0.0, sum_v2_m / m_gas_safe -
-                                (v_mean_x * v_mean_x + v_mean_y * v_mean_y + v_mean_z * v_mean_z));
-          const double j_mag =
-              std::sqrt(sum_jvec_gas[0] * sum_jvec_gas[0] + sum_jvec_gas[1] * sum_jvec_gas[1] +
-                        sum_jvec_gas[2] * sum_jvec_gas[2]);
-          const double v_circ = std::sqrt(GravConst * m_tot_cgs / r_ap_cgs);
+          double v_rms2 = 0.0;
+          double j_mag = 0.0;
+          if (sum_m_gas > 0.0) {
+            const double v_mean_x = sum_vx / sum_m_gas;
+            const double v_mean_y = sum_vy / sum_m_gas;
+            const double v_mean_z = sum_vz / sum_m_gas;
+            v_rms2 = std::max(
+                0.0, sum_v2_m / sum_m_gas -
+                         (v_mean_x * v_mean_x + v_mean_y * v_mean_y + v_mean_z * v_mean_z));
+            const double r_mean_x = sum_rx_m / sum_m_gas;
+            const double r_mean_y = sum_ry_m / sum_m_gas;
+            const double r_mean_z = sum_rz_m / sum_m_gas;
+            const double j_com_x =
+                sum_jvec_gas[0] - sum_m_gas * (r_mean_y * v_mean_z - r_mean_z * v_mean_y);
+            const double j_com_y =
+                sum_jvec_gas[1] - sum_m_gas * (r_mean_z * v_mean_x - r_mean_x * v_mean_z);
+            const double j_com_z =
+                sum_jvec_gas[2] - sum_m_gas * (r_mean_x * v_mean_y - r_mean_y * v_mean_x);
+            j_mag = std::sqrt(j_com_x * j_com_x + j_com_y * j_com_y + j_com_z * j_com_z);
+          }
+          const double r_eff_cgs =
+              (sum_vol_cgs > 0.0) ? std::min(r_ap_cgs, std::cbrt((3.0 / (4.0 * pi)) * sum_vol_cgs))
+                                  : r_ap_cgs;
+          const double v_circ =
+              (r_eff_cgs > 0.0) ? std::sqrt(GravConst * m_tot_cgs / r_eff_cgs) : 0.0;
           const double lambda_gas =
-              (m_gas_safe > 0.0 && v_circ > 0.0)
-                  ? (j_mag / (std::sqrt(2.0) * m_gas_safe * r_ap_cgs * v_circ))
+              (m_gas_safe > 0.0 && v_circ > 0.0 && r_eff_cgs > 0.0)
+                  ? (j_mag / (std::sqrt(2.0) * m_gas_safe * r_eff_cgs * v_circ))
                   : 0.0;
-          // Convert RateData.k31 [s^-1] to J_LW [erg s^-1 cm^-2 Hz^-1 sr^-1] via
-          // k31 = 1.42e-12 * J21 (Pries & Wise 2026 Eq. 2 / Abel et al. 1997).
-          const double j_lw_cgs =
-              (RateData.k31 > 0.0) ? (static_cast<double>(RateData.k31) / 1.42e-12 * 1.0e-21) : 0.0;
 
+          // Convert total H2 LW dissociation rate (background RateData.k31 + local kdissH2I,
+          // both in [TimeUnits^-1]) to J_LW [erg s^-1 cm^-2 Hz^-1 sr^-1] via k31 = 1.42e-12 * J21.
+          const double k31_bg_code = ((RadiationFieldType != 0 || TabulatedLWBackground != 0) &&
+                                      RateData.k31 > tiny_number)
+                                         ? static_cast<double>(RateData.k31)
+                                         : 0.0;
+          const double k31_rt_code =
+              (kdissH2INum >= 0 && thisGrid->BaryonField[kdissH2INum] != NULL)
+                  ? std::max(0.0, static_cast<double>(thisGrid->BaryonField[kdissH2INum][index]))
+                  : 0.0;
+          const double k31_cgs =
+              (k31_bg_code + k31_rt_code) / std::max(static_cast<double>(data.TimeUnits), 1.0e-30);
+          double j_lw_cgs = (k31_cgs / 1.42e-12) * 1.0e-21;
+#ifdef USE_GRACKLE
+          if (use_grackle == TRUE && grackle_data != NULL &&
+              grackle_data->LWbackground_intensity > 0.0) {
+            j_lw_cgs += static_cast<double>(grackle_data->LWbackground_intensity) * 1.0e-21;
+          }
+#endif
+
+          // Assemble feature vector and evaluate SVM gate using a spatial, rank-invariant seed.
           enzo::star::DcbhHaloFeatureInputs feat;
           feat.mass_msun = m_tot_cgs / SolarMass;
-          feat.density_cgs = (sum_m_gas > 0.0) ? (sum_m_gas / sphere_vol_cgs) : d_rho;
+          feat.density_cgs =
+              (sum_vol_cgs > 0.0 && sum_m_gas > 0.0) ? (sum_m_gas / sum_vol_cgs) : d_rho;
           feat.temp_k = d_temp;
           feat.metallicity = d_z;
           feat.h2_fraction = d_h2;
@@ -453,15 +593,24 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
           feat.av_dmdz = 0.0;
           feat.stellar_mass_msun = sum_m_star / SolarMass;
 
-          const auto &svm = enzo::star::DcbhSvmModelSet::instance().ensure_loaded(
-              SmartStarSVMModelFile, SmartStarSVMSubset);
-          const int cyc_key = static_cast<int>(
-              std::llround(static_cast<double>(thisGrid->ReturnTime()) /
-                           std::max(static_cast<double>(thisGrid->ReturnTimeStep()), 1.0e-30)));
-          const std::uint64_t seed_key =
-              enzo::star::DcbhSvmModel::make_seed_key(data.GridID, index, cyc_key);
-          if (svm.passes_gate(feat, SmartStarSVMSeeding, static_cast<double>(SmartStarSVMThreshold),
-                              seed_key)) {
+          // Compute decomposition-invariant global cell coordinates and IEEE-754 time key.
+          const std::int64_t ix_glb = static_cast<std::int64_t>(std::llround(
+              (static_cast<double>(centralpos[0] - DomainLeftEdge[0]) / static_cast<double>(dx)) -
+              0.5));
+          const std::int64_t iy_glb = static_cast<std::int64_t>(std::llround(
+              (static_cast<double>(centralpos[1] - DomainLeftEdge[1]) / static_cast<double>(dx)) -
+              0.5));
+          const std::int64_t iz_glb = static_cast<std::int64_t>(std::llround(
+              (static_cast<double>(centralpos[2] - DomainLeftEdge[2]) / static_cast<double>(dx)) -
+              0.5));
+          const double raw_time_d = static_cast<double>(thisGrid->ReturnTime());
+          const double sim_time_d = (raw_time_d == 0.0) ? 0.0 : raw_time_d;
+          std::uint64_t time_key = 0;
+          std::memcpy(&time_key, &sim_time_d, sizeof(time_key));
+          const std::uint64_t seed_key = enzo::star::DcbhSvmModel::make_spatial_seed_key(
+              ix_glb, iy_glb, iz_glb, data.level, time_key);
+          if (svm->passes_gate(feat, SmartStarSVMSeeding,
+                               static_cast<double>(SmartStarSVMThreshold), seed_key)) {
             stellar_type = (SmartStarSVMPromoteDirectBH != 0) ? BH : SMS;
           } else if (data.H2Fraction != NULL && data.H2Fraction[index] > PopIIIH2CriticalFraction) {
             stellar_type = POPIII;
@@ -531,8 +680,8 @@ int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
 }
 
 /*
- * This routine handles the stellar feedback including the 
- * accretion luminosity and supernova feedback. 
+ * This routine handles the stellar feedback including the
+ * accretion luminosity and supernova feedback.
  * The jet feedback and thermal feedback are
  * calculated in SmartStarParticleFeedback and called from AfterEvolveLevel
  * The radiative feedback is called from BeforeEvolveLevel
@@ -705,10 +854,10 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   ap_table.sync_from_hierarchy(LevelArray);
   const auto &local_ss = ap_table.entries(SmartStarID);
 
-  // Step 1: Collect rank-local newborn SmartStars (SMS -> POPIII -> POPII -> ascending PINT).
+  // Step 1: Collect rank-local newborn SmartStars (BH -> SMS -> POPIII -> POPII -> ascending PINT).
   std::vector<ActiveParticleType_SmartStar *> local_new_stars;
-  constexpr int kClassOrder[3] = {SMS, POPIII, POPII};
-  for (int c = 0; c < 3; c++) {
+  constexpr int kClassOrder[4] = {BH, SMS, POPIII, POPII};
+  for (int c = 0; c < 4; c++) {
     std::vector<ActiveParticleType_SmartStar *> class_bucket;
     for (ActiveParticleType *base_ap : local_ss) {
       if (base_ap == nullptr) {
@@ -878,13 +1027,18 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       removals.push_back(act);
       continue;
     }
-    if (SMS == SS->ParticleClass && dx_pc <= SMS_RESOLUTION) {
+    if ((SMS == SS->ParticleClass || BH == SS->ParticleClass) && dx_pc <= SMS_RESOLUTION) {
       update_cell_after_mass_drain(newcelldensity);
       SS->BirthTime = APGrid->ReturnTime();
       SS->Mass = ParticleDensity;
       SS->oldmass = 0.0;
-      SS->RadiationLifetime = SmartStarSMSLifetime * yr_s / TimeUnits;
-      SS->StellarAge = SS->RadiationLifetime;
+      if (BH == SS->ParticleClass) {
+        SS->StellarAge = 0.0;
+        SS->RadiationLifetime = 1e20;
+      } else {
+        SS->RadiationLifetime = SmartStarSMSLifetime * yr_s / TimeUnits;
+        SS->StellarAge = SS->RadiationLifetime;
+      }
       SS->InfluenceRadius = dx * ACCRETIONRADIUS;
       continue;
     }
@@ -1032,10 +1186,15 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
             stellar_mass_remove = target_msun;
             SS->Mass = (target_msun * SolarMass / MassUnits) / CellVolume;
             SS->oldmass = 0.0;
-          } else if (SMS == SS->ParticleClass) {
+          } else if (SMS == SS->ParticleClass || BH == SS->ParticleClass) {
             const double target_msun = 10000.0;
-            SS->RadiationLifetime = SmartStarSMSLifetime * yr_s / TimeUnits;
-            SS->StellarAge = SS->RadiationLifetime;
+            if (BH == SS->ParticleClass) {
+              SS->StellarAge = 0.0;
+              SS->RadiationLifetime = 1e20;
+            } else {
+              SS->RadiationLifetime = SmartStarSMSLifetime * yr_s / TimeUnits;
+              SS->StellarAge = SS->RadiationLifetime;
+            }
             sphere_too_small = (cand.cum_mass_msun < 2.0 * target_msun);
             stellar_mass_remove = target_msun;
             SS->Mass = (target_msun * SolarMass / MassUnits) / CellVolume;

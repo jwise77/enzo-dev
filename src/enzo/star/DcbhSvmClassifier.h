@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace enzo::star {
@@ -97,9 +98,13 @@ struct DcbhSvmModel {
   bool passes_gate(const DcbhHaloFeatureInputs &inputs, int mode, double threshold,
                    std::uint64_t seed_key) const noexcept;
 
-  // Deterministic SplitMix64 uniform draw in [0, 1) keyed by (grid_id, cell_idx, cycle).
+  // Deterministic SplitMix64 uniform draw in [0, 1) keyed by legacy (grid_id, cell_idx, cycle)
+  // or decomposition-invariant global cell indices (ix_glb, iy_glb, iz_glb, level, time_key).
   static double deterministic_uniform(std::uint64_t key) noexcept;
   static std::uint64_t make_seed_key(int grid_id, int cell_idx, int cycle) noexcept;
+  static std::uint64_t make_spatial_seed_key(std::int64_t ix_glb, std::int64_t iy_glb,
+                                             std::int64_t iz_glb, int level,
+                                             std::uint64_t time_key) noexcept;
 };
 
 // Process-wide singleton managing rank-0 HDF5 load + MPI_Bcast for one or more subsets.
@@ -108,13 +113,21 @@ class DcbhSvmModelSet {
   static DcbhSvmModelSet &instance();
 
   // Loads `/Models/<subset_name>` on ROOT_PROCESSOR and broadcasts via MPI_Bcast.
+  // Collective across MPI_COMM_WORLD; must be called outside OpenMP parallel regions.
   // Fails via ENZO_VFAIL if the file or requested subset is missing/corrupt.
   const DcbhSvmModel &ensure_loaded(const std::string &filename, const std::string &subset_name);
+
+  // Lock-free read-only lookup for a previously loaded model; returns nullptr on cache miss.
+  // Safe to call concurrently inside OpenMP parallel regions on grid-owning ranks.
+  const DcbhSvmModel *find_loaded(std::string_view filename,
+                                  std::string_view subset_name) const noexcept;
+
   void reset() noexcept;
 
  private:
   DcbhSvmModelSet() = default;
-  std::string loaded_key_;
+  std::string loaded_filename_;
+  std::string loaded_subset_;
   DcbhSvmModel model_;
 };
 
