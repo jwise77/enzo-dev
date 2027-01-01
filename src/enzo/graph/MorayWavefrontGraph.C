@@ -119,14 +119,17 @@ extern const std::size_t enzo_sched_blob_size;
 }  // namespace blobs
 #endif
 
-std::array<KernelBinding, 28> MorayWavefrontGraph::kernel_bindings() noexcept {
+std::array<KernelBinding, 34> MorayWavefrontGraph::kernel_bindings() noexcept {
   return {{
       {"enzo_moray_wavefront_hi_only_hop", &k_hop_hi_only_, false, false},
       {"enzo_moray_wavefront_ionizing_sra_hop", &k_hop_ion_sra_, false, false},
       {"enzo_moray_wavefront_ionizing_sra_noseg_hop", &k_hop_ion_sra_noseg_, false, false},
+      {"enzo_moray_wavefront_ionizing_mra_hop", &k_hop_ion_mra_, false, false},
+      {"enzo_moray_wavefront_ionizing_mra_noseg_hop", &k_hop_ion_mra_noseg_, false, false},
       {"enzo_moray_wavefront_ionizing_hop", &k_hop_ion_gen_, false, false},
       {"enzo_moray_hop_control_indirect", &k_ctrl_indirect_, false, false},
       {"enzo_moray_regrid_paused", &k_regrid_paused_, false, false},
+      {"enzo_moray_regrid_paused_mra", &k_regrid_paused_mra_, false, false},
       {"enzo_moray_hash_accum_paused", &k_hash_accum_paused_, false, false},
       {"enzo_moray_compact_merged", &k_compact_merged_, false, false},
       {"enzo_moray_compact_merged_ind", &k_compact_merged_ind_, false, false},
@@ -140,6 +143,9 @@ std::array<KernelBinding, 28> MorayWavefrontGraph::kernel_bindings() noexcept {
       {"enzo_moray_hash_accum_paused_ind", &k_hash_accum_paused_ind_, false, false},
       {"enzo_moray_compact_merged_ind_state", &k_compact_merged_ind_state_, false, false},
       {"enzo_moray_copy_slots", &k_copy_slots_, false, false},
+      {"enzo_moray_emit_rays", &k_emit_rays_, false, false},
+      {"enzo_moray_count_remote_peers", &k_count_remote_peers_, false, false},
+      {"enzo_moray_scatter_remote_peers", &k_scatter_remote_peers_, false, false},
       {"enzo_moray_unpack_ipc_rays", &k_unpack_ipc_rays_, false, false},
       {"enzo_rt_zero_vec16", &k_rt_zero_vec16_, false, false},
       {"enzo_rt_finalize_slim", &k_rt_finalize_slim_, false, false},
@@ -187,6 +193,15 @@ bool MorayWavefrontGraph::ensure_ready() noexcept {
   }
   GpuGraphBackend *be = active_backend();
   return (be != nullptr && be->is_available()) && init(be);
+#endif
+}
+
+bool MorayWavefrontGraph::is_cuda_backend() const noexcept {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  GpuGraphBackend *be = (backend_ != nullptr) ? backend_ : active_backend();
+  return (be != nullptr && be->is_available() && std::strcmp(be->name(), "CUDA") == 0);
 #endif
 }
 
@@ -240,14 +255,26 @@ bool MorayWavefrontGraph::sync_stream() noexcept {
 }
 
 void MorayWavefrontGraph::invalidate() noexcept {
-  if (backend_ != nullptr && exec_) {
-    backend_->destroy_exec(exec_);
-    exec_ = GraphExecHandle{};
+  if (backend_ != nullptr) {
+    for (std::size_t i = 0; i < kMaxCachedExecs; ++i) {
+      if (cached_execs_[i].valid && cached_execs_[i].exec) {
+        backend_->destroy_exec(cached_execs_[i].exec);
+      }
+      cached_execs_[i] = CachedExecEntry{};
+    }
   }
+  exec_ = GraphExecHandle{};
+  next_evict_slot_ = 0;
   graph_ready_ = false;
   key_ = MorayGraphKey{};
   pack_opt_.reset();
+  bind_views_uploaded_ = false;
   ipc_unpack_pack_.reset();
+  ipc_peer_pack_.reset();
+  ipc_peer_cap_ = 0;
+  emit_pack_.reset();
+  emit_bin_cap_ = 0;
+  emit_busy_epoch_ = 0u;
 }
 
 void MorayWavefrontGraph::shutdown() noexcept {
@@ -268,9 +295,10 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   const int burst = (cfg.burst_hops > 0) ? cfg.burst_hops : 16;
   const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
   const int default_blocks =
-      (cfg.mode == MorayKernelMode::kIonizingGeneral || cfg.mode == MorayKernelMode::kIonizingSra ||
-       cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
-          ? (8 * num_sms)
+      (cfg.mode == MorayKernelMode::kIonizingGeneral || cfg.mode == MorayKernelMode::kIonizingMra ||
+       cfg.mode == MorayKernelMode::kIonizingMraNoSeg ||
+       cfg.mode == MorayKernelMode::kIonizingSra || cfg.mode == MorayKernelMode::kIonizingSraNoSeg)
+          ? (6 * num_sms)
           : (4 * num_sms);
   const int while_blocks = (cfg.cuda_while_blocks > 0) ? cfg.cuda_while_blocks : default_blocks;
   const bool use_in_graph_merge =
@@ -290,29 +318,38 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
   want.cuda_while_blocks = while_blocks;
   want.in_graph_merge = use_in_graph_merge;
 
-  if (graph_ready_ && key_ == want && exec_) {
-    std::lock_guard<std::mutex> lock(moray_stats_mutex());
-    ++moray_stats().hits;
-    return true;
+  if (pack_opt_.has_value()) {
+    for (std::size_t i = 0; i < kMaxCachedExecs; ++i) {
+      if (cached_execs_[i].valid && cached_execs_[i].key == want && cached_execs_[i].exec) {
+        exec_ = cached_execs_[i].exec;
+        key_ = want;
+        graph_ready_ = true;
+        std::lock_guard<std::mutex> lock(moray_stats_mutex());
+        ++moray_stats().hits;
+        return true;
+      }
+    }
   }
 
   {
     std::lock_guard<std::mutex> lock(moray_stats_mutex());
     ++moray_stats().misses;
   }
-  invalidate();
 
-  auto &pk = pack_opt_.emplace();
-  sl_state_ = pk.reserve<DeviceMorayState>(1);
-  sl_bind_ = pk.reserve<DeviceMorayBindings>(1);
-  sl_views_ = pk.reserve<DeviceMorayViews>(1);
-  sl_gc_ = pk.reserve<IndirectGroupCount>(1);
-  pk.allocate();
-  pk.zero_in(sl_state_);
-  pk.zero_in(sl_bind_);
-  pk.zero_in(sl_views_);
-  pk.zero_in(sl_gc_);
-  pk.upload(0, enzo::target::FieldGroupIndex::kCount);
+  if (!pack_opt_.has_value()) {
+    auto &pk = pack_opt_.emplace();
+    sl_state_ = pk.reserve<DeviceMorayState>(1);
+    sl_bind_ = pk.reserve<DeviceMorayBindings>(1);
+    sl_views_ = pk.reserve<DeviceMorayViews>(1);
+    sl_gc_ = pk.reserve<IndirectGroupCount>(1);
+    pk.allocate();
+    pk.zero_in(sl_state_);
+    pk.zero_in(sl_bind_);
+    pk.zero_in(sl_views_);
+    pk.zero_in(sl_gc_);
+    pk.upload(0, enzo::target::FieldGroupIndex::kCount);
+  }
+  auto &pk = *pack_opt_;
 
   DeviceMorayState *d_state = pk.device_ptr(sl_state_);
   const DeviceMorayBindings *d_bind = pk.device_ptr(sl_bind_);
@@ -326,6 +363,12 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     hop_blk = 64u;
   } else if (cfg.mode == MorayKernelMode::kIonizingSraNoSeg) {
     k_hop = k_hop_ion_sra_noseg_;
+    hop_blk = 64u;
+  } else if (cfg.mode == MorayKernelMode::kIonizingMra) {
+    k_hop = k_hop_ion_mra_;
+    hop_blk = 64u;
+  } else if (cfg.mode == MorayKernelMode::kIonizingMraNoSeg) {
+    k_hop = k_hop_ion_mra_noseg_;
     hop_blk = 64u;
   } else if (cfg.mode == MorayKernelMode::kIonizingGeneral) {
     k_hop = k_hop_ion_gen_;
@@ -421,16 +464,32 @@ bool MorayWavefrontGraph::ensure_graph_built([[maybe_unused]] const MorayGraphLa
     rec.add_kernel(k_ctrl_indirect_, kOne, kOne, 0u, d_state, d_gc, kFinalize);
   }
 
+  GraphExecHandle built_exec{};
   bool ok = rec.ok();
   if (ok) {
-    ok = backend_->instantiate(graph, exec_);
+    ok = backend_->instantiate(graph, built_exec);
   }
   backend_->destroy_graph(graph);
-  if (!ok) {
-    invalidate();
+  if (!ok || !built_exec) {
     return false;
   }
 
+  std::size_t slot = kMaxCachedExecs;
+  for (std::size_t i = 0; i < kMaxCachedExecs; ++i) {
+    if (!cached_execs_[i].valid) {
+      slot = i;
+      break;
+    }
+  }
+  if (slot == kMaxCachedExecs) {
+    slot = next_evict_slot_ % kMaxCachedExecs;
+    next_evict_slot_ = (slot + 1u) % kMaxCachedExecs;
+    if (cached_execs_[slot].valid && cached_execs_[slot].exec) {
+      backend_->destroy_exec(cached_execs_[slot].exec);
+    }
+  }
+  cached_execs_[slot] = CachedExecEntry{true, want, built_exec};
+  exec_ = built_exec;
   key_ = want;
   graph_ready_ = true;
   return true;
@@ -459,26 +518,27 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   }
 
   pk.copy_in_scalar(sl_state_, io_state);
-  DeviceMorayBindings h_bind{};
-  h_bind.d_prm = cfg.d_prm;
-  h_bind.d_grid_ctx = cfg.d_grid_ctx;
-  h_bind.d_grid_touched = cfg.d_grid_touched;
-  h_bind.d_need_grid = cfg.d_need_grid;
-  h_bind.d_grid_ray_segments = cfg.d_grid_ray_segments;
-  h_bind.d_ss_hist = cfg.d_ss_hist;
-  h_bind.d_ready_mask = cfg.d_ready_mask;
-  h_bind.d_ss_parent = cfg.d_ss_parent;
-  h_bind.d_ss_valid = cfg.d_ss_valid;
-  h_bind.d_head_ray = cfg.d_head_ray;
-  h_bind.d_touched_slots = cfg.d_touched_slots;
-  h_bind.d_sum_photons = cfg.d_sum_photons;
-  h_bind.d_sum_w_edti = cfg.d_sum_w_edti;
-  h_bind.d_sum_w_col = cfg.d_sum_w_col;
-  h_bind.d_sum_w_rad = cfg.d_sum_w_rad;
-  h_bind.d_sum_w_ct = cfg.d_sum_w_ct;
-  h_bind.d_sum_w_et = cfg.d_sum_w_et;
-  h_bind.d_merge_counts = cfg.d_merge_counts;
-  pk.copy_in_scalar(sl_bind_, h_bind);
+  DeviceMorayBindings *h_bind_slot = pk.host_ptr(sl_bind_);
+  DeviceMorayViews *h_views_slot = pk.host_ptr(sl_views_);
+  DeviceMorayBindings new_bind{};
+  new_bind.d_prm = cfg.d_prm;
+  new_bind.d_grid_ctx = cfg.d_grid_ctx;
+  new_bind.d_grid_touched = cfg.d_grid_touched;
+  new_bind.d_need_grid = cfg.d_need_grid;
+  new_bind.d_grid_ray_segments = cfg.d_grid_ray_segments;
+  new_bind.d_ss_hist = cfg.d_ss_hist;
+  new_bind.d_ready_mask = cfg.d_ready_mask;
+  new_bind.d_ss_parent = cfg.d_ss_parent;
+  new_bind.d_ss_valid = cfg.d_ss_valid;
+  new_bind.d_head_ray = cfg.d_head_ray;
+  new_bind.d_touched_slots = cfg.d_touched_slots;
+  new_bind.d_sum_photons = cfg.d_sum_photons;
+  new_bind.d_sum_w_edti = cfg.d_sum_w_edti;
+  new_bind.d_sum_w_col = cfg.d_sum_w_col;
+  new_bind.d_sum_w_rad = cfg.d_sum_w_rad;
+  new_bind.d_sum_w_ct = cfg.d_sum_w_ct;
+  new_bind.d_sum_w_et = cfg.d_sum_w_et;
+  new_bind.d_merge_counts = cfg.d_merge_counts;
   auto to_const_view = [](const PhotonSoAView &v) noexcept -> PhotonSoAConstView {
     return PhotonSoAConstView{v.Photons,
                               v.Radius,
@@ -498,18 +558,27 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
                               v.SuperSourceID,
                               v.GridFlatID};
   };
-  DeviceMorayViews *h_views = pk.host_ptr(sl_views_);
-  h_views->cur_cv[0] = to_const_view(cfg.q0_view);
-  h_views->cur_cv[1] = to_const_view(cfg.q1_view);
-  h_views->pau_cv[0] = to_const_view(cfg.paused_view);
-  h_views->pau_cv[1] = to_const_view(cfg.paused_unready_view);
-  h_views->v[0] = cfg.q0_view;
-  h_views->v[1] = cfg.q1_view;
-  h_views->v[2] = cfg.remote_view;
-  h_views->v[3] = cfg.finished_view;
-  h_views->v[4] = cfg.paused_view;
-  h_views->v[5] = cfg.paused_unready_view;
-  const std::size_t upload_bytes = sl_views_.offset + sl_views_.bytes;
+  DeviceMorayViews new_views{};
+  new_views.cur_cv[0] = to_const_view(cfg.q0_view);
+  new_views.cur_cv[1] = to_const_view(cfg.q1_view);
+  new_views.pau_cv[0] = to_const_view(cfg.paused_view);
+  new_views.pau_cv[1] = to_const_view(cfg.paused_unready_view);
+  new_views.v[0] = cfg.q0_view;
+  new_views.v[1] = cfg.q1_view;
+  new_views.v[2] = cfg.remote_view;
+  new_views.v[3] = cfg.finished_view;
+  new_views.v[4] = cfg.paused_view;
+  new_views.v[5] = cfg.paused_unready_view;
+  const bool views_same = bind_views_uploaded_ &&
+                          std::memcmp(h_bind_slot, &new_bind, sizeof(DeviceMorayBindings)) == 0 &&
+                          std::memcmp(h_views_slot, &new_views, sizeof(DeviceMorayViews)) == 0;
+  std::size_t upload_bytes = sl_state_.bytes;
+  if (!views_same) {
+    *h_bind_slot = new_bind;
+    *h_views_slot = new_views;
+    upload_bytes = sl_views_.offset + sl_views_.bytes;
+    bind_views_uploaded_ = true;
+  }
   if (enzo::target::unified_memory_compiled() ||
       !backend_->memcpy_h2d_async(pk.device_base(), pk.host_base(), upload_bytes)) {
     pk.upload(0, enzo::target::FieldGroupIndex::kCount);
@@ -600,6 +669,57 @@ bool MorayWavefrontGraph::try_regrid_paused(
 #endif
 }
 
+bool MorayWavefrontGraph::try_regrid_paused_mra(
+    [[maybe_unused]] const enzo_rt::MorayStepParams *d_prm,
+    [[maybe_unused]] const enzo_rt::RTDeviceGridCtx *d_grid_ctx,
+    [[maybe_unused]] PhotonSoAView paused_v, [[maybe_unused]] std::int32_t n_begin,
+    [[maybe_unused]] std::int32_t n_end, [[maybe_unused]] PhotonSoAView remote_v,
+    [[maybe_unused]] std::int32_t remote_cap, [[maybe_unused]] std::int32_t cur_rem_cnt,
+    [[maybe_unused]] std::int32_t &out_new_rem_cnt, [[maybe_unused]] std::int32_t &out_err) {
+  out_new_rem_cnt = cur_rem_cnt;
+  out_err = 0;
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  const std::int32_t count = n_end - n_begin;
+  if (count <= 0) {
+    return true;
+  }
+  if (!ensure_ready() || !k_regrid_paused_mra_) {
+    return false;
+  }
+  if (!ipc_unpack_pack_.has_value()) {
+    auto &pk = ipc_unpack_pack_.emplace();
+    sl_ipc_cnts_ = pk.reserve<std::int32_t>(kMorayNumCounters);
+    pk.allocate();
+  }
+  auto &pk = *ipc_unpack_pack_;
+  std::int32_t *d_cnts = pk.device_ptr(sl_ipc_cnts_);
+  std::int32_t *h_cnts = pk.host_ptr(sl_ipc_cnts_);
+  std::int32_t init_cnts[kMorayNumCounters] = {0, cur_rem_cnt, 0, 0, 0, 0};
+  if (!backend_->memcpy_h2d_async(d_cnts, init_cnts, sizeof(init_cnts))) {
+    return false;
+  }
+  if (!launch_typed(backend_, k_regrid_paused_mra_,
+                    make_grid_1d(static_cast<std::size_t>(count), 256u), Dim3{256u, 1u, 1u}, 0u,
+                    d_prm, d_grid_ctx, paused_v, n_begin, count, remote_v, remote_cap, d_cnts)) {
+    return false;
+  }
+  if (!backend_->memcpy_d2h_async(
+          h_cnts, d_cnts, static_cast<std::size_t>(kMorayNumCounters) * sizeof(std::int32_t)) ||
+      !backend_->sync()) {
+    return false;
+  }
+  out_new_rem_cnt = h_cnts[kMorayCntRemote];
+  out_err = h_cnts[kMorayCntErr];
+  {
+    std::lock_guard<std::mutex> lock(moray_stats_mutex());
+    ++moray_stats().aux_regrid;
+  }
+  return true;
+#endif
+}
+
 bool MorayWavefrontGraph::try_hash_accum_paused(
     [[maybe_unused]] PhotonSoAConstView paused_cv, [[maybe_unused]] std::int32_t chunk_beg,
     [[maybe_unused]] std::int32_t chunk_len, [[maybe_unused]] std::int32_t hash_mask,
@@ -622,11 +742,12 @@ bool MorayWavefrontGraph::try_hash_accum_paused(
     return false;
   }
   const std::uint8_t *d_mask_cptr = d_ready_mask;
+  enzo::Real *d_null_phot = nullptr;
   if (!launch_typed(backend_, k_hash_accum_paused_,
                     make_grid_1d(static_cast<std::size_t>(chunk_len), 256u), Dim3{256u, 1u, 1u}, 0u,
                     paused_cv, chunk_beg, chunk_len, hash_mask, d_head_ray, d_touched_slots,
                     d_sum_photons, d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et,
-                    d_counts, d_mask_cptr, ss_count, unready_v, unready_cap)) {
+                    d_counts, d_mask_cptr, ss_count, unready_v, unready_cap, d_null_phot)) {
     backend_->sync();
     return false;
   }
@@ -709,10 +830,11 @@ bool MorayWavefrontGraph::try_hash_and_compact_paused(
   }
   const Dim3 grid_hash = make_grid_1d(static_cast<std::size_t>(chunk_len), 256u);
   const std::uint8_t *d_mask_cptr = d_ready_mask;
+  enzo::Real *d_null_phot = nullptr;
   if (!launch_typed(backend_, k_hash_accum_paused_, grid_hash, Dim3{256u, 1u, 1u}, 0u, paused_cv,
                     chunk_beg, chunk_len, hash_mask, d_head_ray, d_touched_slots, d_sum_photons,
                     d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts,
-                    d_mask_cptr, ss_count, unready_v, unready_cap)) {
+                    d_mask_cptr, ss_count, unready_v, unready_cap, d_null_phot)) {
     backend_->sync();
     return false;
   }
@@ -756,7 +878,8 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
     [[maybe_unused]] PhotonSoAView unready_v, [[maybe_unused]] std::int32_t unready_cap,
     [[maybe_unused]] PhotonSoAView out_v, [[maybe_unused]] std::int32_t out_offset,
     [[maybe_unused]] const std::int32_t *d_ss_parent,
-    [[maybe_unused]] const std::uint8_t *d_ss_valid) {
+    [[maybe_unused]] const std::uint8_t *d_ss_valid,
+    [[maybe_unused]] enzo::Real *d_paused_phot_rw) {
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
 #else
@@ -781,10 +904,11 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
   }
   // 1. Histogram paused SuperSourceIDs into d_ss_hist[0..ss_count-1].
   const std::int32_t *d_ssid = paused_cv.SuperSourceID;
+  const enzo::Real *d_phot = paused_cv.Photons;
   const Dim3 grid_rays = make_grid_1d(static_cast<std::size_t>(n_paused), 256u);
   constexpr Dim3 kBlk256{256u, 1u, 1u};
-  if (!launch_typed(backend_, k_ss_hist_, grid_rays, kBlk256, 0u, d_ssid, n_paused, ss_count,
-                    d_ss_hist)) {
+  if (!launch_typed(backend_, k_ss_hist_, grid_rays, kBlk256, 0u, d_ssid, d_phot, n_paused,
+                    ss_count, d_ss_hist)) {
     backend_->sync();
     return false;
   }
@@ -800,7 +924,7 @@ bool MorayWavefrontGraph::try_frontier_merge_paused(
   if (!launch_typed(backend_, k_hash_accum_paused_, grid_rays, kBlk256, 0u, paused_cv, chunk_beg,
                     n_paused, hash_mask, d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti,
                     d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_mask_cptr,
-                    ss_count, unready_v, unready_cap)) {
+                    ss_count, unready_v, unready_cap, d_paused_phot_rw)) {
     backend_->sync();
     return false;
   }
@@ -857,8 +981,9 @@ bool MorayWavefrontGraph::try_ss_hist([[maybe_unused]] PhotonSoAConstView q_v,
     }
   }
   const std::int32_t *d_ssid = q_v.SuperSourceID;
+  const enzo::Real *d_phot = q_v.Photons;
   if (!launch_typed(backend_, k_ss_hist_, make_grid_1d(static_cast<std::size_t>(n_rays), 256u),
-                    Dim3{256u, 1u, 1u}, 0u, d_ssid, n_rays, n_ss, d_hist)) {
+                    Dim3{256u, 1u, 1u}, 0u, d_ssid, d_phot, n_rays, n_ss, d_hist)) {
     backend_->sync();
     return false;
   }
@@ -900,8 +1025,10 @@ bool MorayWavefrontGraph::try_ss_hist_pair([[maybe_unused]] PhotonSoAConstView a
   }
   const std::int32_t *d_act_sid = act_v.SuperSourceID;
   const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
+  const enzo::Real *d_pau_phot = pau_v.Photons;
   if (!launch_typed(backend_, k_ss_hist_pair_, make_grid_1d(static_cast<std::size_t>(total), 256u),
-                    Dim3{256u, 1u, 1u}, 0u, d_act_sid, n_act, d_pau_sid, n_ss, total, d_hist)) {
+                    Dim3{256u, 1u, 1u}, 0u, d_act_sid, n_act, d_pau_sid, d_pau_phot, n_ss, total,
+                    d_hist)) {
     backend_->sync();
     return false;
   }
@@ -945,13 +1072,172 @@ bool MorayWavefrontGraph::try_copy_slots([[maybe_unused]] PhotonSoAView dst_v,
 #endif
 }
 
+bool MorayWavefrontGraph::try_emit_rays([[maybe_unused]] const MorayGpuEmitBinPOD *h_bins,
+                                        [[maybe_unused]] std::int32_t n_bins,
+                                        [[maybe_unused]] std::int32_t total_rays,
+                                        [[maybe_unused]] PhotonSoAView dst_v,
+                                        [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (total_rays <= 0 || n_bins <= 0 || h_bins == nullptr) {
+    return true;
+  }
+  if (!ensure_ready() || !k_emit_rays_) {
+    return false;
+  }
+  if (!emit_pack_.has_value() || emit_bin_cap_ < n_bins) {
+    wait_if_host_epoch_busy(emit_busy_epoch_);
+    emit_pack_.reset();
+    const std::int32_t cap = std::max<std::int32_t>(n_bins + n_bins / 4 + 64, 512);
+    auto &pk = emit_pack_.emplace();
+    sl_emit_bins_ = pk.reserve<MorayGpuEmitBinPOD>(static_cast<std::size_t>(cap));
+    pk.allocate();
+    if (pk.host_ptr(sl_emit_bins_) == nullptr || pk.device_ptr(sl_emit_bins_) == nullptr) {
+      emit_pack_.reset();
+      emit_bin_cap_ = 0;
+      return false;
+    }
+    emit_bin_cap_ = cap;
+    emit_busy_epoch_ = 0u;
+  } else {
+    wait_if_host_epoch_busy(emit_busy_epoch_);
+  }
+  const std::size_t bytes = static_cast<std::size_t>(n_bins) * sizeof(MorayGpuEmitBinPOD);
+  auto *h_dst = emit_pack_->host_ptr(sl_emit_bins_);
+  auto *d_dst = emit_pack_->device_ptr(sl_emit_bins_);
+  std::memcpy(h_dst, h_bins, bytes);
+  if (!enzo::target::unified_memory_compiled()) {
+    if (!backend_->memcpy_h2d_async(d_dst, h_dst, bytes)) {
+      return false;
+    }
+    enzo::device_pool::record_external_h2d(bytes, enzo::target::FieldGroupIndex::kRtFields);
+  }
+  const MorayGpuEmitBinPOD *d_bins_cptr = d_dst;
+  if (!launch_typed(backend_, k_emit_rays_,
+                    make_grid_1d(static_cast<std::size_t>(total_rays), 256u), Dim3{256u, 1u, 1u},
+                    0u, d_bins_cptr, n_bins, total_rays, dst_v)) {
+    return false;
+  }
+  emit_busy_epoch_ = has_dirty_stream() ? current_sync_epoch() : 0u;
+  if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
+    return false;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_count_remote_peers([[maybe_unused]] PhotonSoAConstView src_v,
+                                                 [[maybe_unused]] std::int32_t count,
+                                                 [[maybe_unused]] const void *d_grid_ctx,
+                                                 [[maybe_unused]] std::int32_t total_grids,
+                                                 [[maybe_unused]] std::int32_t num_procs,
+                                                 [[maybe_unused]] std::int32_t *h_peer_cnts) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (num_procs <= 0 || h_peer_cnts == nullptr) {
+    return false;
+  }
+  for (std::int32_t p = 0; p < num_procs; ++p) {
+    h_peer_cnts[p] = 0;
+  }
+  if (count <= 0) {
+    return true;
+  }
+  if (!ensure_ready() || !k_count_remote_peers_) {
+    return false;
+  }
+  if (!ipc_peer_pack_.has_value() || ipc_peer_cap_ < num_procs) {
+    ipc_peer_pack_.reset();
+    const std::int32_t cap = std::max<std::int32_t>(num_procs, 32);
+    auto &pk = ipc_peer_pack_.emplace();
+    sl_ipc_peer_cnts_ = pk.reserve<std::int32_t>(static_cast<std::size_t>(cap));
+    sl_ipc_peer_views_ = pk.reserve<PhotonSoAView>(static_cast<std::size_t>(cap));
+    pk.allocate();
+    ipc_peer_cap_ = cap;
+  }
+  auto &pk = *ipc_peer_pack_;
+  std::int32_t *d_cnts = pk.device_ptr(sl_ipc_peer_cnts_);
+  std::int32_t *h_cnts = pk.host_ptr(sl_ipc_peer_cnts_);
+  const std::size_t cbytes = static_cast<std::size_t>(num_procs) * sizeof(std::int32_t);
+  std::memset(h_cnts, 0, cbytes);
+  if (!backend_->memcpy_h2d_async(d_cnts, h_cnts, cbytes)) {
+    return false;
+  }
+  if (!launch_typed(backend_, k_count_remote_peers_,
+                    make_grid_1d(static_cast<std::size_t>(count), 256u), Dim3{256u, 1u, 1u}, 0u,
+                    src_v, count, d_grid_ctx, total_grids, num_procs, d_cnts)) {
+    return false;
+  }
+  if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, cbytes) || !backend_->sync()) {
+    return false;
+  }
+  std::memcpy(h_peer_cnts, h_cnts, cbytes);
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_scatter_remote_peers(
+    [[maybe_unused]] PhotonSoAConstView src_v, [[maybe_unused]] std::int32_t count,
+    [[maybe_unused]] const void *d_grid_ctx, [[maybe_unused]] std::int32_t total_grids,
+    [[maybe_unused]] std::int32_t num_procs, [[maybe_unused]] const PhotonSoAView *h_peer_views,
+    [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (count <= 0) {
+    return true;
+  }
+  if (num_procs <= 0 || h_peer_views == nullptr || !ensure_ready() || !k_scatter_remote_peers_) {
+    return false;
+  }
+  if (!ipc_peer_pack_.has_value() || ipc_peer_cap_ < num_procs) {
+    ipc_peer_pack_.reset();
+    const std::int32_t cap = std::max<std::int32_t>(num_procs, 32);
+    auto &pk = ipc_peer_pack_.emplace();
+    sl_ipc_peer_cnts_ = pk.reserve<std::int32_t>(static_cast<std::size_t>(cap));
+    sl_ipc_peer_views_ = pk.reserve<PhotonSoAView>(static_cast<std::size_t>(cap));
+    pk.allocate();
+    ipc_peer_cap_ = cap;
+  }
+  auto &pk = *ipc_peer_pack_;
+  std::int32_t *d_cursors = pk.device_ptr(sl_ipc_peer_cnts_);
+  std::int32_t *h_cursors = pk.host_ptr(sl_ipc_peer_cnts_);
+  PhotonSoAView *d_views = pk.device_ptr(sl_ipc_peer_views_);
+  PhotonSoAView *h_views = pk.host_ptr(sl_ipc_peer_views_);
+  std::memcpy(h_views, h_peer_views, static_cast<std::size_t>(num_procs) * sizeof(PhotonSoAView));
+  const std::size_t cbytes = static_cast<std::size_t>(num_procs) * sizeof(std::int32_t);
+  if (!backend_->memset_d8_async(d_cursors, 0u, cbytes)) {
+    std::memset(h_cursors, 0, cbytes);
+    if (!backend_->memcpy_h2d_async(d_cursors, h_cursors, cbytes)) {
+      return false;
+    }
+  }
+  if (!backend_->memcpy_h2d_async(d_views, h_views,
+                                  static_cast<std::size_t>(num_procs) * sizeof(PhotonSoAView))) {
+    return false;
+  }
+  if (!launch_typed(backend_, k_scatter_remote_peers_,
+                    make_grid_1d(static_cast<std::size_t>(count), 256u), Dim3{256u, 1u, 1u}, 0u,
+                    src_v, count, d_grid_ctx, total_grids, num_procs, d_views, d_cursors)) {
+    return false;
+  }
+  if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {
+    return false;
+  }
+  return true;
+#endif
+}
+
 bool MorayWavefrontGraph::try_unpack_ipc_rays(
     [[maybe_unused]] PhotonSoAConstView src_v, [[maybe_unused]] std::int32_t count,
     [[maybe_unused]] PhotonSoAView cur_v, [[maybe_unused]] std::int32_t cur_off,
     [[maybe_unused]] PhotonSoAView pau_v, [[maybe_unused]] std::int32_t pau_off,
     [[maybe_unused]] const void *d_grid_ctx, [[maybe_unused]] std::uint8_t *d_need_grid,
     [[maybe_unused]] std::int32_t total_grids, [[maybe_unused]] std::int32_t hi_type,
-    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5]) {
+    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5],
+    [[maybe_unused]] bool do_sync) {
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
 #else
@@ -961,45 +1247,128 @@ bool MorayWavefrontGraph::try_unpack_ipc_rays(
   if (count <= 0) {
     return true;
   }
-  if (!graphs_enabled()) {
+  if (!ensure_ready() || !k_unpack_ipc_rays_) {
     return false;
   }
-  if (!initialized_) {
-    GpuGraphBackend *be = active_backend();
-    if (be == nullptr || !init(be)) {
+  if (!do_sync && d_need_grid == nullptr && k_copy_slots_) {
+    if (!launch_typed(backend_, k_copy_slots_, make_grid_1d(static_cast<std::size_t>(count), 256u),
+                      Dim3{256u, 1u, 1u}, 0u, cur_v, cur_off, src_v, count)) {
       return false;
     }
-  }
-  if (!k_unpack_ipc_rays_) {
-    return false;
+    out_cnts[0] = count;
+    return true;
   }
   if (!ipc_unpack_pack_.has_value()) {
     auto &pk = ipc_unpack_pack_.emplace();
-    sl_ipc_cnts_ = pk.reserve<std::int32_t>(5);
+    sl_ipc_cnts_ = pk.reserve<std::int32_t>(kMorayNumCounters);
     pk.allocate();
   }
   auto &pk = *ipc_unpack_pack_;
   std::int32_t *d_cnts = pk.device_ptr(sl_ipc_cnts_);
   std::int32_t *h_cnts = pk.host_ptr(sl_ipc_cnts_);
-  const std::int32_t zeros[5] = {0, 0, 0, 0, 0};
-  if (!backend_->memcpy_h2d_async(d_cnts, zeros, sizeof(zeros))) {
+  if (!backend_->memset_d8_async(d_cnts, 0u, 5u * sizeof(std::int32_t))) {
+    std::memset(h_cnts, 0, 5u * sizeof(std::int32_t));
+    if (!backend_->memcpy_h2d_async(d_cnts, h_cnts, 5u * sizeof(std::int32_t))) {
+      return false;
+    }
+  }
+  if (!launch_typed(backend_, k_unpack_ipc_rays_,
+                    make_grid_1d(static_cast<std::size_t>(count), 256u), Dim3{256u, 1u, 1u}, 0u,
+                    src_v, count, cur_v, cur_off, pau_v, pau_off, d_grid_ctx, d_need_grid,
+                    total_grids, hi_type, heii_type, d_cnts)) {
     return false;
   }
-  const std::uint32_t gx = static_cast<std::uint32_t>((count + 255) / 256);
-  const KernelArg args[] = {
-      KernelArg::from(src_v),      KernelArg::from(count),       KernelArg::from(cur_v),
-      KernelArg::from(cur_off),    KernelArg::from(pau_v),       KernelArg::from(pau_off),
-      KernelArg::from(d_grid_ctx), KernelArg::from(d_need_grid), KernelArg::from(total_grids),
-      KernelArg::from(hi_type),    KernelArg::from(heii_type),   KernelArg::from(d_cnts),
-  };
-  if (!backend_->launch_kernel(k_unpack_ipc_rays_, Dim3{gx, 1u, 1u}, Dim3{256u, 1u, 1u}, 0u, args,
-                               12u)) {
+  if (do_sync) {
+    if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, 5u * sizeof(std::int32_t)) ||
+        !backend_->sync()) {
+      return false;
+    }
+    for (int k = 0; k < 5; ++k) {
+      out_cnts[k] = h_cnts[k];
+    }
+  } else {
+    out_cnts[0] = count;
+  }
+  return true;
+#endif
+}
+
+bool MorayWavefrontGraph::try_unpack_ipc_rays_multi(
+    [[maybe_unused]] const PhotonSoAConstView *src_views,
+    [[maybe_unused]] const std::int32_t *counts, [[maybe_unused]] int num_batches,
+    [[maybe_unused]] PhotonSoAView cur_v, [[maybe_unused]] std::int32_t cur_off,
+    [[maybe_unused]] PhotonSoAView pau_v, [[maybe_unused]] std::int32_t pau_off,
+    [[maybe_unused]] const void *d_grid_ctx, [[maybe_unused]] std::uint8_t *d_need_grid,
+    [[maybe_unused]] std::int32_t total_grids, [[maybe_unused]] std::int32_t hi_type,
+    [[maybe_unused]] std::int32_t heii_type, [[maybe_unused]] std::int32_t out_cnts[5],
+    [[maybe_unused]] bool do_sync) {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  for (int k = 0; k < 5; ++k) {
+    out_cnts[k] = 0;
+  }
+  if (num_batches <= 0 || src_views == nullptr || counts == nullptr) {
+    return true;
+  }
+  if (!ensure_ready() || !k_unpack_ipc_rays_) {
     return false;
   }
-  if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, 5u * sizeof(std::int32_t))) {
-    return false;
+  if (!do_sync && d_need_grid == nullptr && k_copy_slots_) {
+    std::int32_t running_off = 0;
+    for (int b = 0; b < num_batches; ++b) {
+      const std::int32_t cnt = counts[b];
+      if (cnt <= 0) {
+        continue;
+      }
+      const std::int32_t dst_off = cur_off + running_off;
+      if (!launch_typed(backend_, k_copy_slots_, make_grid_1d(static_cast<std::size_t>(cnt), 256u),
+                        Dim3{256u, 1u, 1u}, 0u, cur_v, dst_off, src_views[b], cnt)) {
+        return false;
+      }
+      running_off += cnt;
+    }
+    out_cnts[0] = running_off;
+    return true;
   }
-  if (!backend_->sync()) {
+  if (!ipc_unpack_pack_.has_value()) {
+    auto &pk = ipc_unpack_pack_.emplace();
+    sl_ipc_cnts_ = pk.reserve<std::int32_t>(kMorayNumCounters);
+    pk.allocate();
+  }
+  auto &pk = *ipc_unpack_pack_;
+  std::int32_t *d_cnts = pk.device_ptr(sl_ipc_cnts_);
+  std::int32_t *h_cnts = pk.host_ptr(sl_ipc_cnts_);
+  if (!backend_->memset_d8_async(d_cnts, 0u, 5u * sizeof(std::int32_t))) {
+    std::memset(h_cnts, 0, 5u * sizeof(std::int32_t));
+    if (!backend_->memcpy_h2d_async(d_cnts, h_cnts, 5u * sizeof(std::int32_t))) {
+      return false;
+    }
+  }
+  std::int32_t total_cnt = 0;
+  bool launched_any = false;
+  for (int b = 0; b < num_batches; ++b) {
+    const std::int32_t cnt = counts[b];
+    if (cnt <= 0) {
+      continue;
+    }
+    total_cnt += cnt;
+    if (!launch_typed(backend_, k_unpack_ipc_rays_,
+                      make_grid_1d(static_cast<std::size_t>(cnt), 256u), Dim3{256u, 1u, 1u}, 0u,
+                      src_views[b], cnt, cur_v, cur_off, pau_v, pau_off, d_grid_ctx, d_need_grid,
+                      total_grids, hi_type, heii_type, d_cnts)) {
+      return false;
+    }
+    launched_any = true;
+  }
+  if (!launched_any) {
+    return true;
+  }
+  if (!do_sync) {
+    out_cnts[0] = total_cnt;
+    return true;
+  }
+  if (!backend_->memcpy_d2h_async(h_cnts, d_cnts, 5u * sizeof(std::int32_t)) || !backend_->sync()) {
     return false;
   }
   for (int k = 0; k < 5; ++k) {

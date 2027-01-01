@@ -86,6 +86,22 @@ enum class DirectKernelId : std::uint16_t {
   kRebinBigScan,
   kRebinBigScatter,
   kRebinBigUnpack,
+  kSibPack,
+  kSibUnpack,
+  kUfgPackFlux,
+  kUfgProjUnpack,
+  kPdfPackSubboxes,
+  kPdfAddSubboxesCopy,
+  kPdfAddSubboxesAtomic,
+  kRtFindMaxRadLevel,
+  kDseRadialShell,
+  kPartSparseScatter,
+  kPartApplyMirrorPatches,
+  kRhPackXrank,
+  kRhUnpackXrank,
+  kRebinCountWirePeers,
+  kRebinBucketWireByPeer,
+  kRebinExtractWireDstIdx,
   kCount
 };
 
@@ -124,6 +140,7 @@ enum class DirectStatId : std::uint16_t {
   kRhFlagDirect,
   kRhSubDirect,
   kRhSigDirect,
+  kRtMaxRadDirect,
   kCount
 };
 

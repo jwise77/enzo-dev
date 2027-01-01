@@ -1728,31 +1728,47 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
           }
         });
 
-    // Upload accumulated remote entries once per touched GPU grid and scatter atomically.
+    // Batch all accumulated remote entries across all touched GPU grids into one staging
+    // upload and one atomic scatter launch (native CUDA when available).
     if (use_gpu && !gpu_accum_by_grid.empty()) {
-      for (auto &kv : gpu_accum_by_grid) {
-        grid *tg = kv.first;
-        const std::vector<SparseCellEntry> &ents = kv.second;
-        if (ents.empty()) {
-          continue;
+      std::size_t total_ents = 0;
+      for (const auto &kv : gpu_accum_by_grid) {
+        total_ents += kv.second.size();
+      }
+      if (total_ents > 0) {
+        std::vector<enzo::part_dev::SparseScatterEntryPOD> flat_ents;
+        flat_ents.reserve(total_ents);
+        for (const auto &kv : gpu_accum_by_grid) {
+          Real *d_dst = kv.first->GetDeviceGravitatingMassFieldParticles();
+          if (d_dst == nullptr || kv.second.empty()) {
+            continue;
+          }
+          for (const SparseCellEntry &e : kv.second) {
+            flat_ents.push_back(enzo::part_dev::SparseScatterEntryPOD{d_dst, e.val, e.idx, 0});
+          }
         }
-        Real *d_dst = tg->GetDeviceGravitatingMassFieldParticles();
-        enzo::staging::StagingPack pack;
-        const auto s_e = pack.reserve<SparseCellEntry>(ents);
-        pack.allocate();
-        pack.copy_in(s_e, ents);
-        pack.upload(level, enzo::target::FieldGroupIndex::kGravMassParticles);
-        const SparseCellEntry *d_e = pack.device_ptr(s_e);
-        const int n_ent = static_cast<int>(ents.size());
-        enzo::exec::ExecPolicy pol;
-        pol.allow_gpu = true;
-        enzo::exec::parallel_for_1d(n_ent, pol, [=](int idx) {
-          const SparseCellEntry e = d_e[idx];
-#ifdef _OPENMP
-#pragma omp atomic update
+        if (!flat_ents.empty()) {
+          enzo::staging::StagingPack pack;
+          const auto s_e = pack.reserve<enzo::part_dev::SparseScatterEntryPOD>(flat_ents);
+          pack.allocate();
+          pack.copy_in(s_e, flat_ents);
+          const auto *d_e = pack.device_ptr(s_e);
+          const int n_ent = static_cast<int>(flat_ents.size());
+          bool direct_ok = false;
+#if defined(ENZO_GPU_GRAPHS)
+          direct_ok = enzo::sbc::runtime::try_launch_part_sparse_scatter_direct(
+              pack.device_base(), pack.host_base(), pack.total_bytes(), d_e, n_ent,
+              /*do_sync=*/false);
 #endif
-          d_dst[e.idx] += e.val;
-        });
+          if (!direct_ok) {
+            pack.upload(level, enzo::target::FieldGroupIndex::kGravMassParticles);
+            enzo::exec::ExecPolicy pol;
+            pol.allow_gpu = true;
+            enzo::exec::parallel_for_1d(n_ent, pol, [=](int idx) {
+              enzo::part_dev::part_sparse_scatter_item(d_e, n_ent, idx);
+            });
+          }
+        }
       }
     }
   }

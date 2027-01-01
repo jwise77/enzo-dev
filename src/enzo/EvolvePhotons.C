@@ -120,6 +120,7 @@ struct CachedRTLevelGrids {
   std::uint64_t head_inst = 0u;
   grid *witness_grid = nullptr;
   std::uint64_t witness_inst = 0u;
+  bool has_no_local_grids = false;
   bool valid = false;
 };
 
@@ -145,6 +146,7 @@ int refresh_cached_rt_level_grids(LevelHierarchyEntry *LevelArray[],
         lc.head_inst = 0u;
         lc.witness_grid = nullptr;
         lc.witness_inst = 0u;
+        lc.has_no_local_grids = false;
         if (lvl < first_changed_lvl) {
           first_changed_lvl = lvl;
         }
@@ -166,9 +168,20 @@ int refresh_cached_rt_level_grids(LevelHierarchyEntry *LevelArray[],
         (lvl_store_ep > 0u && lc.valid && lc.epoch_gen == epoch_gen && lc.topo_ep == topo_ep &&
          lc.lvl_store_ep == lvl_store_ep && lc.head == head && lc.head_grid == head->GridData &&
          lc.head_inst == head_inst);
-    const bool witness_ok = (meta_ok && lc.witness_grid != nullptr &&
-                             lc.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
-                             lc.witness_grid->GetGridInstanceID() == lc.witness_inst);
+    bool witness_ok = false;
+    if (meta_ok) {
+      if (lc.witness_grid != nullptr) {
+        witness_ok = (lc.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+                      lc.witness_grid->GetGridInstanceID() == lc.witness_inst);
+      } else if (lc.has_no_local_grids && s_rt_lvl_cache[0].witness_grid != nullptr &&
+                 s_rt_lvl_cache[0].epoch_gen ==
+                     enzo::device_pool::level_epoch_cache_generation(0)) {
+        witness_ok =
+            (!pstore_rt.local_grids().empty() &&
+             s_rt_lvl_cache[0].witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+             s_rt_lvl_cache[0].witness_grid->GetGridInstanceID() == s_rt_lvl_cache[0].witness_inst);
+      }
+    }
     if (witness_ok) {
       nGrids[lvl] = static_cast<int>(lc.entries.size());
       Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
@@ -180,23 +193,29 @@ int refresh_cached_rt_level_grids(LevelHierarchyEntry *LevelArray[],
     lc.entries.clear();
     grid *w_grid = nullptr;
     std::uint64_t w_inst = 0u;
+    bool any_local = false;
     for (LevelHierarchyEntry *tmp = head; tmp != NULL; tmp = tmp->NextGridThisLevel) {
       lc.entries.push_back(tmp->GridHierarchyEntry);
-      if (w_grid == nullptr && tmp->GridData != nullptr &&
-          tmp->GridData->GetParticleStoreLocalGridIdx() >= 0) {
-        w_grid = tmp->GridData;
-        w_inst = tmp->GridData->GetGridInstanceID();
+      if (tmp->GridData != nullptr) {
+        if (tmp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          any_local = true;
+        }
+        if (w_grid == nullptr && tmp->GridData->GetParticleStoreLocalGridIdx() >= 0) {
+          w_grid = tmp->GridData;
+          w_inst = tmp->GridData->GetGridInstanceID();
+        }
       }
     }
     lc.topo_ep = topo_ep;
-    lc.lvl_store_ep = (w_grid != nullptr) ? lvl_store_ep : 0u;
     lc.epoch_gen = epoch_gen;
     lc.head = head;
     lc.head_grid = head->GridData;
     lc.head_inst = head_inst;
     lc.witness_grid = w_grid;
     lc.witness_inst = w_inst;
-    lc.valid = (w_grid != nullptr);
+    lc.has_no_local_grids = (!any_local && lvl > 0 && s_rt_lvl_cache[0].witness_grid != nullptr);
+    lc.valid = (w_grid != nullptr) || lc.has_no_local_grids;
+    lc.lvl_store_ep = lc.valid ? lvl_store_ep : 0u;
     nGrids[lvl] = static_cast<int>(lc.entries.size());
     Grids[lvl] = (nGrids[lvl] > 0) ? lc.entries.data() : NULL;
   }
@@ -321,19 +340,34 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   static int s_rt_all_prefix[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   static int s_rt_nottop_prefix[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   static bool s_rt_local_lists_cached = false;
+  static bool s_rt_prev_overlay_active = false;
 
   const int first_changed_lvl = refresh_cached_rt_level_grids(LevelArray, Grids, nGrids);
 
-  // Use epoch-cached HierarchyAABBIndex for O(log N_grids) host resolution per source
-  // instead of O(N_local_sources * N_total_grids) linear hierarchy scans.
+  // Lazily build epoch-cached HierarchyAABBIndex only if any radiation source actually needs
+  // a finer or missing host lookup (avoids scanning levels when all RS hosts are already valid
+  // at max_pop_lvl).
+  int max_pop_lvl = -1;
+  for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; --lvl) {
+    if (nGrids[lvl] > 0) {
+      max_pop_lvl = lvl;
+      break;
+    }
+  }
   auto &aabb_idx = enzo::particles::HierarchyAABBIndex::instance();
-  aabb_idx.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
-  const int max_pop_lvl = aabb_idx.max_populated_level();
+  bool aabb_idx_ready = false;
   std::vector<int> aabb_hits;
   aabb_hits.reserve(16);
 
   auto find_finest_local_host = [&](const FLOAT pos[MAX_DIMENSION], int min_lvl, int &out_lvl,
                                     int &out_gid) -> bool {
+    if (min_lvl > max_pop_lvl) {
+      return false;
+    }
+    if (!aabb_idx_ready) {
+      aabb_idx.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+      aabb_idx_ready = true;
+    }
     for (int l = max_pop_lvl; l >= min_lvl; --l) {
       if (nGrids[l] <= 0) {
         continue;
@@ -416,7 +450,10 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     level_flat_base[lvl] = total_flat_grids;
     total_flat_grids += nGrids[lvl];
   }
-  const bool reset_rt_cost = (RadiativeTransferLoadBalance != FALSE);
+  // Only reset ObservedCost[2] when legacy Hilbert cost load balancing (LoadBalancing != 5)
+  // consumes ObservedCost[2]; LB=5 uses Kalman timers and ATPHR uses RTRaySegmentsLastStep,
+  // avoiding a 37k-grid walk on every RT substep when coarse levels are unchanged.
+  const bool reset_rt_cost = (RadiativeTransferLoadBalance != FALSE && LoadBalancing != 5);
   const int flat_id_start_lvl = (reset_rt_cost || !s_rt_flat_ids_valid) ? 0 : first_changed_lvl;
   for (lvl = flat_id_start_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
     const int n_l = nGrids[lvl];
@@ -502,25 +539,28 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     // (L0 -> Lmax) so fine-level RebuildHierarchy mutations only perturb the tiny tail of
     // AllLocalGridsNotTop, keeping >97% of LWGpuGridGeomCache prefix-resident in VRAM.
     const bool gpu_order = enzo::level::LevelPipeline::DeviceOffloadActive();
-    const bool can_incremental = (gpu_order && NumberOfProcessors == 1 && !rt_overlay.is_active() &&
-                                  s_rt_local_lists_cached && first_changed_lvl > 0 &&
-                                  first_changed_lvl <= MAX_DEPTH_OF_HIERARCHY);
+    const bool ov_active_now = rt_overlay.is_active();
+    const bool can_incremental =
+        (gpu_order && !ov_active_now && !s_rt_prev_overlay_active && s_rt_local_lists_cached &&
+         first_changed_lvl > 0 && first_changed_lvl <= MAX_DEPTH_OF_HIERARCHY);
     if (can_incremental) {
       const int start_l = first_changed_lvl;
-      AllLocalGrids.resize(static_cast<std::size_t>(s_rt_all_prefix[start_l]));
-      AllLocalGridsNotTop.resize(static_cast<std::size_t>(s_rt_nottop_prefix[start_l]));
-      for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; l++) {
-        const bool keep_lw = enzo::rt::is_evolve_photons_lw_level(l);
-        for (int gi = 0; gi < nGrids[l]; gi++) {
-          grid *g = Grids[l][gi]->GridData;
-          if (g->ReturnProcessorNumber() == MyProcessorNumber) {
-            AllLocalGrids.push_back(g);
-            if (keep_lw)
-              AllLocalGridsNotTop.push_back(g);
+      if (start_l < MAX_DEPTH_OF_HIERARCHY) {
+        AllLocalGrids.resize(static_cast<std::size_t>(s_rt_all_prefix[start_l]));
+        AllLocalGridsNotTop.resize(static_cast<std::size_t>(s_rt_nottop_prefix[start_l]));
+        for (int l = start_l; l < MAX_DEPTH_OF_HIERARCHY; l++) {
+          const bool keep_lw = enzo::rt::is_evolve_photons_lw_level(l);
+          for (int gi = 0; gi < nGrids[l]; gi++) {
+            grid *g = Grids[l][gi]->GridData;
+            if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+              AllLocalGrids.push_back(g);
+              if (keep_lw)
+                AllLocalGridsNotTop.push_back(g);
+            }
           }
+          s_rt_all_prefix[l + 1] = static_cast<int>(AllLocalGrids.size());
+          s_rt_nottop_prefix[l + 1] = static_cast<int>(AllLocalGridsNotTop.size());
         }
-        s_rt_all_prefix[l + 1] = static_cast<int>(AllLocalGrids.size());
-        s_rt_nottop_prefix[l + 1] = static_cast<int>(AllLocalGridsNotTop.size());
       }
       local_lists_dirty = false;
       return;
@@ -555,7 +595,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
       std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
     }
-    s_rt_local_lists_cached = (gpu_order && NumberOfProcessors == 1 && !rt_overlay.is_active());
+    s_rt_prev_overlay_active = ov_active_now;
+    s_rt_local_lists_cached = (gpu_order && !ov_active_now);
     local_lists_dirty = false;
   };
 
@@ -909,7 +950,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         }
       }
       const bool force_ss_rebuild =
-          FirstTime || sources_changed_this_step || force_ss_rebuild_next_substep;
+          sources_changed_this_step || force_ss_rebuild_next_substep ||
+          (FirstTime && (ProblemType == 50 || !RadiativeTransferAdaptiveTimestep));
       if (ss_mgr.EnsureBuiltForSubstep(local_emitters, &local_raw_sources,
                                        grid_replicated_mask.data(), total_flat_grids, LevelArray,
                                        force_ss_rebuild) == FAIL) {
@@ -964,14 +1006,15 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
        any photons to the next timestep. */
 
     START_PERF();
+    static bool s_adaptive_counts_zeroed = false;
     if (RadiativeTransferAdaptiveTimestep) {
-      // On single-rank GPU adaptive transport without overlay, EvolvePhotonsSoADDA already
+      // On GPU adaptive transport without overlay, EvolvePhotonsSoADDA already
       // drained and cleared PhotonPackages and zeroed NumberOfPhotonPackages on every local
-      // grid (and FinishedPhotonPackages is unused in adaptive mode).
-      const bool already_cleared_on_gpu =
-          (LoopTime == TRUE && NumberOfProcessors == 1 && !rt_overlay.is_active() &&
-           enzo::level::LevelPipeline::DeviceOffloadActive());
+      // grid (and FinishedPhotonPackages is skipped in adaptive mode).
+      const bool already_cleared_on_gpu = (LoopTime == TRUE && !rt_overlay.is_active() &&
+                                           enzo::level::LevelPipeline::DeviceOffloadActive());
       if (!already_cleared_on_gpu) {
+        s_adaptive_counts_zeroed = false;
         enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(static)
@@ -990,6 +1033,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         }
       }
     } else {
+      s_adaptive_counts_zeroed = false;
       enzo_omp::ParallelExceptionGuard move_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
@@ -1006,13 +1050,23 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     PhotonTime += dtPhoton;
 
     /* Sync photon counts after ray tracing (zero MPI when adaptive timestep zeroed all counts;
-       on 1 rank, the parallel DeletePhotonPackages loop above already zeroed every grid). */
+       on GPU adaptive transport without overlay, once all remote counts have been zeroed once
+       no remote grid ever receives a nonzero count, avoiding a 37k-grid linked-list walk). */
 
     void *photon_sync_handle = nullptr;
     START_PERF();
     if (RadiativeTransferAdaptiveTimestep) {
       if (NumberOfProcessors > 1) {
-        CommunicationZeroNumberOfPhotons(LevelArray);
+        const bool skip_full_zero =
+            (s_adaptive_counts_zeroed && LoopTime == TRUE && !rt_overlay.is_active() &&
+             enzo::level::LevelPipeline::DeviceOffloadActive());
+        if (!skip_full_zero) {
+          CommunicationZeroNumberOfPhotons(LevelArray);
+          if (LoopTime == TRUE && !rt_overlay.is_active() &&
+              enzo::level::LevelPipeline::DeviceOffloadActive()) {
+            s_adaptive_counts_zeroed = true;
+          }
+        }
       }
     } else if (NumberOfProcessors > 1) {
       photon_sync_handle = CommunicationBeginSyncNumberOfPhotons(LevelArray);

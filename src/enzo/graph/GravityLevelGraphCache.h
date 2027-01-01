@@ -24,6 +24,7 @@ namespace enzo::grav {
 struct MGPersistentCtrl;
 struct MGDevicePatchDesc;
 struct MGWorkTile;
+struct MgMultiRankTrackBind;
 struct PotShellTile;
 }  // namespace enzo::grav
 
@@ -115,6 +116,10 @@ struct MgHybridHeavyLaunchDesc {
 
   int num_light = 0;
   int num_light_shell = 0;
+  int num_coop = 0;
+  int num_coop_shell = 0;
+  int coop_k = 0;
+  int coop_wave_cap = 0;
   int num_heavy = 0;
   int num_patches = 0;
   int norm_tpp = 32;
@@ -129,6 +134,12 @@ struct MgHybridHeavyLaunchDesc {
   const int *h_active_shell = nullptr;
   int (*between_iters_cb)(void *, int) = nullptr;
   void *between_iters_ctx = nullptr;
+  enzo::grav::MgMultiRankTrackBind *mr_track = nullptr;
+  bool skip_meta_upload = false;
+  enzo::grav::MGRhsScaleDesc *d_rhs_scales_patch = nullptr;
+  const enzo::grav::MGRhsScaleDesc *h_rhs_scales_patch = nullptr;
+  bool reset_heavy_active = false;
+  bool allow_light_wf = true;
 };
 
 // Executes the hybrid heavy+light (or multi-rank callback-coupled light/heavy) 3D multigrid
@@ -136,6 +147,20 @@ struct MgHybridHeavyLaunchDesc {
 // inter-stream sync, on-chip shared-memory reductions, zero-copy convergence flags).
 bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int &out_unconverged,
                                        bool *out_cb_failed = nullptr);
+
+// Launches `enzo_mg_heavy_pot_shell_track` directly on the active CUDA stream for multi-rank
+// local or inbound potential boundary shells, setting per-patch `active = 1` and zero-copy
+// change mask `d_shell_flags_zc` only when a boundary cell actually changed.
+bool try_launch_mg_pot_shell_track_direct(const enzo::grav::PotDestDesc *d_pot_dests,
+                                          const enzo::grav::PotOverlapDesc *d_pot_overlaps,
+                                          const enzo::grav::PotShellTile *d_shell_tiles,
+                                          const int *d_dest_to_patch,
+                                          enzo::grav::MGPersistentCtrl *d_ctrl, int *d_active,
+                                          int n_tiles, bool do_avg, int track_token,
+                                          int heavy_thresh, int *d_shell_flags_zc);
+
+// Reads and clears the zero-copy mapped multi-rank shell change flag after stream sync.
+int read_and_clear_mg_shell_flag() noexcept;
 
 // Releases all cached Multigrid GraphExecHandles and pooled device workspaces.
 void invalidate_mg_graph_cache() noexcept;

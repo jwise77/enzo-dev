@@ -448,6 +448,32 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_init_cfl(enzo::graph::HfLeafLiveState *st) {
   }
 }
 
+template <typename T>
+ENZO_HD inline void hf_parallel_copy_struct(T *dst, const T *src, int tid, int bdim) noexcept {
+  if constexpr (alignof(T) >= 8 && (sizeof(T) % 8u) == 0u) {
+    auto *d = reinterpret_cast<std::uint64_t *>(dst);
+    const auto *s = reinterpret_cast<const std::uint64_t *>(src);
+    constexpr int n = static_cast<int>(sizeof(T) / sizeof(std::uint64_t));
+    for (int i = tid; i < n; i += bdim) {
+      d[i] = s[i];
+    }
+  } else if constexpr (alignof(T) >= 4 && (sizeof(T) % 4u) == 0u) {
+    auto *d = reinterpret_cast<std::uint32_t *>(dst);
+    const auto *s = reinterpret_cast<const std::uint32_t *>(src);
+    constexpr int n = static_cast<int>(sizeof(T) / sizeof(std::uint32_t));
+    for (int i = tid; i < n; i += bdim) {
+      d[i] = s[i];
+    }
+  } else {
+    auto *d = reinterpret_cast<unsigned char *>(dst);
+    const auto *s = reinterpret_cast<const unsigned char *>(src);
+    constexpr int n = static_cast<int>(sizeof(T));
+    for (int i = tid; i < n; i += bdim) {
+      d[i] = s[i];
+    }
+  }
+}
+
 ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState *st,
                                                     unsigned long long while_handle,
                                                     unsigned long long step_handle,
@@ -460,6 +486,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     std::int32_t cool_active;
     std::int32_t comov_active;
     std::int32_t rad_field_type;
+    std::int32_t ppm_ixyz;
     enzo::Real dt;
     enzo::Real drift_half;
     enzo::Real inv_ah;
@@ -498,6 +525,7 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
     sh.proceed = 0;
     sh.cool_active = 0;
     sh.comov_active = 0;
+    sh.ppm_ixyz = -1;
     auto stop_all = [&](std::uint32_t bit) noexcept {
       st->bailout_mask |= bit;
       cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);
@@ -592,8 +620,9 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
       sh.tiny_val = st->tiny_val;
       sh.rad_field_type = st->rad_field_type;
 
-      // 3b. Patch persistent Schwarz MG rhs_scale_mult = (raw_c0 / a_half) / base_c0.
-      if (st->d_mg_bind != nullptr && st->d_mg_bind->use_persistent != 0 &&
+      // 3b. Patch persistent Schwarz MG rhs_scale_mult = (raw_c0 / a_half) / base_c0
+      // (use_persistent == 1 only; use_persistent == 2 uses per-patch d_mg_rhs_c directly).
+      if (st->d_mg_bind != nullptr && st->d_mg_bind->use_persistent == 1 &&
           st->mg_persist_rhs_base_c0 != enzo::Real(0.0)) {
         st->d_mg_bind->rhs_scale_mult =
             (st->mg_persist_rhs_raw_c0 * sh.inv_ah) / st->mg_persist_rhs_base_c0;
@@ -618,12 +647,9 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
       set_interp_coefs(st->d_sab_ov_coefs, st->t_cur);
       set_interp_coefs(st->d_sbc_ov_coefs, t_new);
 
-      // 5. Patch PPM live binding for Strang permutation ixyz = level_cycle_count % 3.
+      // 5. Record Strang permutation for parallel coalesced PPM live binding copy below.
       if (st->d_ppm_bind != nullptr && st->d_ppm_perm_binds != nullptr) {
-        const int ixyz = static_cast<int>(st->level_cycle_count % 3);
-        *st->d_ppm_bind = st->d_ppm_perm_binds[ixyz];
-        st->d_ppm_bind->dt_override = dt;
-        st->d_ppm_bind->use_dt_override = 1;
+        sh.ppm_ixyz = static_cast<std::int32_t>(st->level_cycle_count % 3);
       }
       if (st->d_ppm_ctrl != nullptr) {
         st->d_ppm_ctrl->err_flag = 0;
@@ -761,6 +787,14 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
   }
 
   // Parallel stride-patching across all threads in the block.
+  if (sh.ppm_ixyz >= 0) {
+    hf_parallel_copy_struct(st->d_ppm_bind, &st->d_ppm_perm_binds[sh.ppm_ixyz], tid, bdim);
+    enzo::device::team_barrier();
+    if (tid == 0) {
+      st->d_ppm_bind->dt_override = sh.dt;
+      st->d_ppm_bind->use_dt_override = 1;
+    }
+  }
   if (st->d_dep_sd != nullptr) {
     for (std::int32_t i = tid; i < st->n_dep_sd; i += bdim) {
       st->d_dep_sd[i].dp.drift_coef = sh.drift_half;
@@ -925,18 +959,19 @@ ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(
     enzo::graph::HfWCycleState *w, unsigned long long while_handle, unsigned long long init_handle,
     unsigned long long cfl_handle, unsigned long long step_handle, unsigned long long tail_handle,
     unsigned long long ufg_handle) {
-  if (ENZO_GRAPH_GID_X() != 0) {
-    return;
-  }
+  const int tid = ENZO_GRAPH_LID_X();
+  const int bdim = ENZO_GRAPH_BDIM_X();
   auto stop_wc = [&](std::uint32_t bit) noexcept {
-    w->bailout_mask |= bit;
-    w->bailout_level = w->cur_lvl;
-    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(init_handle), 0u);
-    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cfl_handle), 0u);
-    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);
-    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
-    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(ufg_handle), 0u);
-    cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+    if (tid == 0) {
+      w->bailout_mask |= bit;
+      w->bailout_level = w->cur_lvl;
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(init_handle), 0u);
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cfl_handle), 0u);
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(tail_handle), 0u);
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(ufg_handle), 0u);
+      cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(while_handle), 0u);
+    }
   };
 
   if (w->bailout_mask != enzo::graph::kBailoutNone) {
@@ -950,11 +985,26 @@ ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(
     return;
   }
 
-  // Always bind active fixed-address HfStepBind to level L.
-  *w->d_active_bind = *w->d_lvl_bind[L];
+  // Parallel coalesced bind copy across all threads in the block (replaces 1-thread scalar copy).
+  const std::int32_t phase = w->phase;
+  hf_parallel_copy_struct(w->d_active_bind, w->d_lvl_bind[L], tid, bdim);
+  if (phase == 1) {
+    hf_parallel_copy_struct(w->d_active_live, w->d_lvl_live[L], tid, bdim);
+    if (w->d_lvl_mg_bind[L] != nullptr) {
+      hf_parallel_copy_struct(w->d_active_mg_bind, w->d_lvl_mg_bind[L], tid, bdim);
+    }
+    if (w->d_lvl_cool_bind[L] != nullptr) {
+      hf_parallel_copy_struct(w->d_active_cool_bind, w->d_lvl_cool_bind[L], tid, bdim);
+    }
+  }
+  enzo::device::team_barrier();
+
+  if (tid != 0) {
+    return;
+  }
   w->d_active_bind->d_live = w->d_active_live;
 
-  if (w->phase == 0) {
+  if (phase == 0) {
     // Phase 0 (ENTER_SBC): Step-2 ClearLevelBoundaryFluxes + SetBoundaryConditions on `L`.
     const enzo::Coord pt = (L > w->l_top) ? w->t_cur[L - 1] : w->top_parent_time;
     const enzo::Coord pot = (L > w->l_top) ? w->old_time[L - 1] : w->top_parent_old_time;
@@ -982,34 +1032,27 @@ ENZO_GRAPH_GLOBAL void enzo_hf_wcycle_dispatch(
     return;
   }
 
-  if (w->phase == 1) {
-    // Phase 1 (PRE_STEP): Load level L live/MG/Cool bindings and run CFL -> Step -> Tail.
-    enzo::graph::HfLeafLiveState lv = *w->d_lvl_live[L];
-    lv.d_ppm_bind = w->d_active_ppm_bind;
-    lv.d_mg_bind = w->d_active_mg_bind;
-    lv.fixed_dt_mode = 0;
-    lv.t_cur = w->t_cur[L];
-    lv.old_time = w->old_time[L];
-    lv.dt_so_far = w->dt_so_far[L];
-    lv.next_dt_so_far = w->dt_so_far[L];
-    lv.dt_parent = w->dt_parent[L];
-    lv.parent_time = (L > w->l_top) ? w->t_cur[L - 1] : w->top_parent_time;
-    lv.parent_old_time = (L > w->l_top) ? w->old_time[L - 1] : w->top_parent_old_time;
-    lv.photon_time = w->photon_time;
-    lv.stop_time = w->stop_time;
-    lv.rt_enabled = w->rt_enabled;
-    lv.level_cycle_count = w->level_cycle_count[L];
-    lv.steps_since_rebuild = w->steps_since_rebuild[L];
-    lv.subcycles_done = 0;
-    lv.max_burst_steps = 1;
-    lv.bailout_mask = enzo::graph::kBailoutNone;
-    *w->d_active_live = lv;
-    if (w->d_lvl_mg_bind[L] != nullptr) {
-      *w->d_active_mg_bind = *w->d_lvl_mg_bind[L];
-    }
-    if (w->d_lvl_cool_bind[L] != nullptr) {
-      *w->d_active_cool_bind = *w->d_lvl_cool_bind[L];
-    }
+  if (phase == 1) {
+    // Phase 1 (PRE_STEP): Patch scalar fields of level L live state and run CFL -> Step -> Tail.
+    enzo::graph::HfLeafLiveState *const lv = w->d_active_live;
+    lv->d_ppm_bind = w->d_active_ppm_bind;
+    lv->d_mg_bind = w->d_active_mg_bind;
+    lv->fixed_dt_mode = 0;
+    lv->t_cur = w->t_cur[L];
+    lv->old_time = w->old_time[L];
+    lv->dt_so_far = w->dt_so_far[L];
+    lv->next_dt_so_far = w->dt_so_far[L];
+    lv->dt_parent = w->dt_parent[L];
+    lv->parent_time = (L > w->l_top) ? w->t_cur[L - 1] : w->top_parent_time;
+    lv->parent_old_time = (L > w->l_top) ? w->old_time[L - 1] : w->top_parent_old_time;
+    lv->photon_time = w->photon_time;
+    lv->stop_time = w->stop_time;
+    lv->rt_enabled = w->rt_enabled;
+    lv->level_cycle_count = w->level_cycle_count[L];
+    lv->steps_since_rebuild = w->steps_since_rebuild[L];
+    lv->subcycles_done = 0;
+    lv->max_burst_steps = 1;
+    lv->bailout_mask = enzo::graph::kBailoutNone;
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(init_handle), 0u);
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(cfl_handle), 1u);
     cudaGraphSetConditional(static_cast<cudaGraphConditionalHandle>(step_handle), 0u);

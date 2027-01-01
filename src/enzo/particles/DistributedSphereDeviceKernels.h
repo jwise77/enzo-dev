@@ -21,6 +21,7 @@
 #endif
 
 #include "EnzoBoxGeometry.h"
+#include "EnzoDeviceIntrinsics.h"
 #include "EnzoEOS.h"
 #include "EnzoSubgridKernels.h"
 #include "EnzoTarget.h"
@@ -46,6 +47,51 @@ namespace enzo::particles {
 ENZO_BEGIN_DECLARE_TARGET
 inline constexpr int kMaxDseBaryons = __max_baryons;
 inline constexpr int kNumColourChannels = enzo::subgrid::kNumColourChannels;
+inline constexpr int kMaxRadialBins = 16;
+
+struct RadialShellHistogram {
+  double vol_code[kMaxRadialBins] = {};
+  double mass_msun[kMaxRadialBins] = {};
+  double cold_mass_msun[kMaxRadialBins] = {};
+  double metal_z2_msun[kMaxRadialBins] = {};
+  double colour_z3_msun[kMaxRadialBins] = {};
+  double colour_mass_msun[kNumColourChannels][kMaxRadialBins] = {};
+  double mom_msun_codevel[3][kMaxRadialBins] = {};
+  double inv_r2_sum[kMaxRadialBins] = {};
+};
+
+struct RadialCoverBoxPOD {
+  int lo[3];
+  int hi[3];
+};
+
+struct GpuRadialTaskPOD {
+  const Real *d_slab;
+  std::int64_t stride;
+  int dims[3];
+  int start_index[3];
+  int ilo[3];
+  int ext[3];
+  int ext01;
+  int n_cells;
+  int q_slot;
+  int num_bins;
+  int need_inv_r2;
+  int cover_off;
+  int n_cover;
+  std::int16_t dens_f;
+  std::int16_t ge_f;
+  std::int16_t vel_f[3];
+  std::int16_t col_f[kNumColourChannels];
+  Coord left_edge[3];
+  Coord dx[3];
+  Coord q_pos[3];
+  double edge_sq[kMaxRadialBins + 1];
+  double cell_vol_code;
+  double mass_conv;
+  double inv_r2_cap;
+  Real cold_thresh;
+};
 
 enum class DistributedSourceMode : std::int32_t {
   kSupernova = 0,         // SUPERNOVA or CONT_SUPERNOVA
@@ -1209,6 +1255,104 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   if (has_indiv_star_fb) {
     dse_apply_individual_star_proxies_at_cell(gd, csr_indices, proxies, proxy_yields, idx, cx, cy,
                                               cz, ndim, dw0, dw1, dw2, per0, per1, per2);
+  }
+}
+
+ENZO_DSE_FORCEINLINE void dse_radial_shell_item(const GpuRadialTaskPOD *d_tasks,
+                                                const RadialCoverBoxPOD *d_covers,
+                                                RadialShellHistogram *d_hists, int ndim, Coord dw0,
+                                                Coord dw1, Coord dw2, int p0, int p1, int p2,
+                                                std::int32_t t_idx, std::int32_t loc_i32) noexcept {
+  const GpuRadialTaskPOD &tk = d_tasks[t_idx];
+  const int loc = static_cast<int>(loc_i32);
+  if (loc >= tk.n_cells) {
+    return;
+  }
+  const int lk = loc / tk.ext01;
+  const int lrem = loc - lk * tk.ext01;
+  const int lj = lrem / tk.ext[0];
+  const int li = lrem - lj * tk.ext[0];
+  const int i = tk.ilo[0] + li;
+  const int j = tk.ilo[1] + lj;
+  const int k = tk.ilo[2] + lk;
+
+  for (int cb = 0; cb < tk.n_cover; ++cb) {
+    const RadialCoverBoxPOD &box = d_covers[tk.cover_off + cb];
+    if (i >= box.lo[0] && i <= box.hi[0] && j >= box.lo[1] && j <= box.hi[1] && k >= box.lo[2] &&
+        k <= box.hi[2]) {
+      return;
+    }
+  }
+
+  const Coord cx = tk.left_edge[0] +
+                   (static_cast<Coord>(i - tk.start_index[0]) + static_cast<Coord>(0.5)) * tk.dx[0];
+  const Coord dx = enzo::geo::signed_min_image(cx - tk.q_pos[0], dw0, p0 != 0);
+  Coord dy = static_cast<Coord>(0);
+  if (ndim > 1) {
+    const Coord cy =
+        tk.left_edge[1] +
+        (static_cast<Coord>(j - tk.start_index[1]) + static_cast<Coord>(0.5)) * tk.dx[1];
+    dy = enzo::geo::signed_min_image(cy - tk.q_pos[1], dw1, p1 != 0);
+  }
+  Coord dz = static_cast<Coord>(0);
+  if (ndim > 2) {
+    const Coord cz =
+        tk.left_edge[2] +
+        (static_cast<Coord>(k - tk.start_index[2]) + static_cast<Coord>(0.5)) * tk.dx[2];
+    dz = enzo::geo::signed_min_image(cz - tk.q_pos[2], dw2, p2 != 0);
+  }
+  const double dr2 =
+      static_cast<double>(dx * dx) + static_cast<double>(dy * dy) + static_cast<double>(dz * dz);
+  const int nb = tk.num_bins;
+  if (dr2 < tk.edge_sq[0] || dr2 >= tk.edge_sq[nb]) {
+    return;
+  }
+
+  int b = 0;
+  if (nb > 1) {
+    int lo = 0;
+    int hi = nb - 1;
+    while (lo < hi) {
+      const int mid = lo + (hi - lo + 1) / 2;
+      if (tk.edge_sq[mid] <= dr2) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    b = lo;
+  }
+
+  const std::int64_t idx = (static_cast<std::int64_t>(k) * tk.dims[1] + j) * tk.dims[0] + i;
+  const Real *bslab = tk.d_slab;
+  const std::int64_t fs = tk.stride;
+  const double gmass =
+      static_cast<double>(bslab[static_cast<std::int64_t>(tk.dens_f) * fs + idx]) * tk.mass_conv;
+  RadialShellHistogram &h = d_hists[tk.q_slot];
+  enzo::device::atomic_add_real(&h.vol_code[b], tk.cell_vol_code);
+  enzo::device::atomic_add_real(&h.mass_msun[b], gmass);
+  if (bslab[static_cast<std::int64_t>(tk.ge_f) * fs + idx] < tk.cold_thresh) {
+    enzo::device::atomic_add_real(&h.cold_mass_msun[b], gmass);
+  }
+  for (int d = 0; d < ndim; ++d) {
+    if (tk.vel_f[d] >= 0) {
+      const double mv =
+          static_cast<double>(bslab[static_cast<std::int64_t>(tk.vel_f[d]) * fs + idx]) * gmass;
+      enzo::device::atomic_add_real(&h.mom_msun_codevel[d][b], mv);
+    }
+  }
+  for (int c = 0; c < kNumColourChannels; ++c) {
+    if (tk.col_f[c] >= 0) {
+      const double cm =
+          static_cast<double>(bslab[static_cast<std::int64_t>(tk.col_f[c]) * fs + idx]) *
+          tk.mass_conv;
+      enzo::device::atomic_add_real(&h.colour_mass_msun[c][b], cm);
+    }
+  }
+  if (tk.need_inv_r2 != 0) {
+    const double ir2 =
+        (dr2 > 0.0) ? ((1.0 / dr2 < tk.inv_r2_cap) ? (1.0 / dr2) : tk.inv_r2_cap) : tk.inv_r2_cap;
+    enzo::device::atomic_add_real(&h.inv_r2_sum[b], ir2);
   }
 }
 

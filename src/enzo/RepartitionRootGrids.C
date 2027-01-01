@@ -1670,9 +1670,25 @@ void RouteAndAssignL0ParticlesParallelPread(
 // in CPU mode, with `target_n = units * grids_per_unit`. Deterministic, no MPI.
 void ComputeOptimalRootGridLayout(const int top_dims[3], bool gpu_mode, int nprocs, int ncores,
                                   int optimal_per_unit, int out_layout[3]) noexcept {
-  const int grids_per_unit = (optimal_per_unit > 0) ? optimal_per_unit
-                                                    : (gpu_mode ? kDefaultGpuRootGridsPerUnit
-                                                                : kDefaultCpuRootGridsPerUnit);
+  int default_gpu_per_unit = kDefaultGpuRootGridsPerUnit;
+  if (gpu_mode && optimal_per_unit <= 0 && nprocs >= 4 && top_dims[0] >= 128 &&
+      top_dims[1] >= 128 && top_dims[2] >= 128) {
+    const std::int64_t total_cells = static_cast<std::int64_t>(top_dims[0]) *
+                                     static_cast<std::int64_t>(top_dims[1]) *
+                                     static_cast<std::int64_t>(top_dims[2]);
+    // On >= 4 GPUs with large (>=256^3) root volumes, 4 bricks/GPU (16 total) puts a
+    // cosmological zoom-in halo inside a single coarse brick, starving Moray RT and L1..L5.
+    // Using 16 bricks/GPU (e.g. 4x4x4 = 64 isotropic 64^3 bricks on 256^3) splits the halo
+    // across all GPUs while keeping each brick >= 64^3 cells to saturate H200 SMs.
+    const std::int64_t min_cells_for_16 =
+        static_cast<std::int64_t>(16) * static_cast<std::int64_t>(nprocs) * 64 * 64 * 64;
+    if (total_cells >= min_cells_for_16) {
+      default_gpu_per_unit = 16;
+    }
+  }
+  const int grids_per_unit = (optimal_per_unit > 0)
+                                 ? optimal_per_unit
+                                 : (gpu_mode ? default_gpu_per_unit : kDefaultCpuRootGridsPerUnit);
   const int units = gpu_mode ? enzo::max(1, nprocs) : enzo::max(nprocs, enzo::max(1, ncores / 8));
   const double target_n = static_cast<double>(enzo::max(1, units * grids_per_unit));
 

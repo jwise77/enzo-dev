@@ -94,9 +94,48 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       old_grids[gridcount] = Temp->GridData;
     }
 
-    bool direct_csr_ok = false;
-    if ((use_gpu || NumberOfProcessors > 1) && ChainingMesh.ChainOffsets != NULL &&
+    // Rank-symmetric single-owner check: when every old grid AND every rebuilt grid in
+    // ChainingMesh belongs to the same rank `sole_owner`, zero cross-rank copies exist
+    // globally — non-owners skip CSR scanning and MPI_Allreduce entirely (jumping straight
+    // to Step 5 wrapper deletion) while `sole_owner` skips MPI_Allreduce.
+    int sole_owner = -1;
+    if (NumberOfProcessors > 1 && NumberOfGrids > 0 && ChainingMesh.ChainOffsets != NULL &&
         ChainingMesh.Rank == 3) {
+      const int p0 = old_grids[0]->ReturnProcessorNumber();
+      bool all_same = (p0 >= 0 && p0 < NumberOfProcessors);
+      for (int og = 1; og < NumberOfGrids && all_same; ++og) {
+        if (old_grids[og]->ReturnProcessorNumber() != p0) {
+          all_same = false;
+        }
+      }
+      if (all_same) {
+        const int total_chain = ChainingMesh.ChainOffsets[ChainingMesh.MeshSize];
+        for (int ci = 0; ci < total_chain; ++ci) {
+          if (ChainingMesh.ChainGrids[ci]->ReturnProcessorNumber() != p0) {
+            all_same = false;
+            break;
+          }
+        }
+      }
+      if (all_same) {
+        for (int oi = 0; oi < ChainingMesh.OutsideCount; ++oi) {
+          if (ChainingMesh.OutsideGrids[oi]->ReturnProcessorNumber() != p0) {
+            all_same = false;
+            break;
+          }
+        }
+      }
+      if (all_same) {
+        sole_owner = p0;
+      }
+    }
+
+    bool direct_csr_ok = false;
+    if (sole_owner >= 0 && MyProcessorNumber != sole_owner) {
+      direct_csr_ok = true;
+      used_batch_xrank_copy = true;
+    } else if ((use_gpu || NumberOfProcessors > 1) && ChainingMesh.ChainOffsets != NULL &&
+               ChainingMesh.Rank == 3) {
       // Fast direct CSR chaining-mesh query with exact zero-offset AABB overlap filter:
       // eliminates per-grid new[]/delete[] SiblingGridList churn, 27-shift periodic checks,
       // and O(N^2) deduplication over non-overlapping candidates.
@@ -238,7 +277,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 
       bool all_batch_xrank_ok = (all_ok_int != 0);
 #ifdef USE_MPI
-      if (NumberOfProcessors > 1) {
+      if (NumberOfProcessors > 1 && sole_owner < 0) {
         int loc_ok = all_batch_xrank_ok ? 1 : 0;
         int glob_ok = loc_ok;
         MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
@@ -309,7 +348,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
         // Require global agreement across all ranks before taking the cross-rank batch path.
 #ifdef USE_MPI
-        if (NumberOfProcessors > 1) {
+        if (NumberOfProcessors > 1 && sole_owner < 0) {
           int loc_ok = all_batch_xrank_ok ? 1 : 0;
           int glob_ok = loc_ok;
           MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);

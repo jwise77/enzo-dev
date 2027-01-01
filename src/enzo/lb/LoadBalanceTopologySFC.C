@@ -1174,8 +1174,14 @@ void compute_hybrid_memory_caps(const GridBalanceItem *items, int num_grids,
   // Hybrid physical/relative VRAM cap: enforce hard VRAM ceiling when aggregate memory
   // fits in physical VRAM (< 0.95 * vram_usable); smoothly fall back to relative headroom when
   // intentionally oversubscribed (e.g., 2 GB workstation GTX 1050 with EnzoDevicePool eviction).
+  // On discrete GPUs with ample physical VRAM headroom (e.g. 4x/8x H100/H200 where
+  // mean_cum_rank << min_vram), allow up to 0.85 * min_vram so tight relative headroom does not
+  // reject anchored 100% parent-colocated subtrees and trigger cross-rank shattering.
   if (std::isfinite(min_vram) && min_vram > 0.0 && mean_cum_rank < 0.95 * min_vram) {
-    rank_cap_out = std::min(rel_rank_cap, min_vram);
+    const double phys_safe_cap = (topo.gpu_active && !enzo::target::unified_memory_compiled())
+                                     ? std::max(rel_rank_cap, 0.85 * min_vram)
+                                     : rel_rank_cap;
+    rank_cap_out = std::min(phys_safe_cap, min_vram);
   } else {
     rank_cap_out = rel_rank_cap;
   }
@@ -2980,8 +2986,14 @@ void PolishAssignmentCruxLite(TopologyAssignWorkspace &ws) {
     if (state.objective() >= req_gain_mult * anch_state.objective()) {
       std::copy(anch_state.proc.begin(), anch_state.proc.end(), ws.out_proc);
       if (ws.telemetry_out != nullptr) {
-        populate_telemetry(anch_state, best_M, /*kept_hysteresis=*/true, ws.anch_shed_moves, 0,
-                           *ws.telemetry_out);
+        int anch_occ = 0;
+        for (int p = 0; p < P; ++p) {
+          if (anch_state.rank_grid_count[static_cast<std::size_t>(p)] > 0) {
+            ++anch_occ;
+          }
+        }
+        populate_telemetry(anch_state, std::max(1, anch_occ), /*kept_hysteresis=*/true,
+                           ws.anch_shed_moves, 0, *ws.telemetry_out);
       }
       return;
     }

@@ -404,4 +404,151 @@ bool try_launch_comoving_full_direct(
 #endif
 }
 
+bool try_launch_ufg_pack_flux_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes, [[maybe_unused]] const enzo::ufg::UfgFluxPackTask *d_pt,
+    [[maybe_unused]] const std::int32_t *d_toffs, [[maybe_unused]] std::size_t n_tasks,
+    [[maybe_unused]] std::int32_t total_tiles, [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_tasks == 0u || total_tiles <= 0 || d_pt == nullptr || d_toffs == nullptr ||
+      !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nt_i32 = static_cast<std::int32_t>(n_tasks);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kUfgPackFlux),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_pt, d_toffs, nt_i32,
+                                 total_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kUfgFluxDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_ufg_proj_unpack_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes, [[maybe_unused]] const enzo::ufg::ProjUnpackDesc *d_u,
+    [[maybe_unused]] const enzo::ufg::ProjFieldMeta *d_m,
+    [[maybe_unused]] const std::int32_t *d_toffs, [[maybe_unused]] std::size_t n_descs,
+    [[maybe_unused]] std::int32_t total_tiles, [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_descs == 0u || total_tiles <= 0 || d_u == nullptr || d_m == nullptr || d_toffs == nullptr ||
+      !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(n_descs);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kUfgProjUnpack),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_u, d_m, d_toffs, nd_i32,
+                                 total_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kUfgProjDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_pdf_pack_subboxes_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::grav_xrank::SubBoxPackDesc *d_p,
+    [[maybe_unused]] const enzo::pdf::SubBoxBatchTilePOD *d_tiles, [[maybe_unused]] Real *d_out,
+    [[maybe_unused]] std::int32_t n_tiles, [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_tiles <= 0 || d_p == nullptr || d_tiles == nullptr || d_out == nullptr ||
+      !detail::acquire_runtime(be)) {
+    return false;
+  }
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kPdfPackSubboxes),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(n_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_p, d_tiles, d_out,
+                                 n_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kPdfDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_pdf_add_subboxes_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::grav_xrank::SubBoxAddDesc *d_a,
+    [[maybe_unused]] const enzo::pdf::SubBoxBatchTilePOD *d_tiles,
+    [[maybe_unused]] const Real *d_in, [[maybe_unused]] std::int32_t n_tiles,
+    [[maybe_unused]] bool overwrite, [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_tiles <= 0 || d_a == nullptr || d_tiles == nullptr || d_in == nullptr ||
+      !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const detail::DirectKernelId kid = overwrite ? detail::DirectKernelId::kPdfAddSubboxesCopy
+                                               : detail::DirectKernelId::kPdfAddSubboxesAtomic;
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(
+          be, detail::kernel(kid), enzo::graph::Dim3{static_cast<std::uint32_t>(n_tiles), 1u, 1u},
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_a, d_tiles, d_in, n_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kPdfDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_rt_find_max_rad_level_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::pdf::RadCountDescPOD *d_descs,
+    [[maybe_unused]] const std::int32_t *d_toffs, [[maybe_unused]] std::int32_t *d_hit,
+    [[maybe_unused]] std::int32_t *h_hit_out, [[maybe_unused]] std::size_t n_descs,
+    [[maybe_unused]] std::int32_t total_tiles) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_descs == 0u || total_tiles <= 0 || d_descs == nullptr || d_toffs == nullptr ||
+      d_hit == nullptr || h_hit_out == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(n_descs);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !be->memset_d8_async(d_hit, 0u, sizeof(std::int32_t)) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kRtFindMaxRadLevel),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_descs, d_toffs, d_hit,
+                                 nd_i32, total_tiles) ||
+      !detail::stage_d2h(be, h_hit_out, d_hit, sizeof(std::int32_t)) ||
+      !enzo::graph::finish_direct_launch(be, /*force_sync=*/true)) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kRtMaxRadDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
 }  // namespace enzo::sbc::runtime

@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <tuple>
 
 #include "EnzoTarget.h"
 #include "graph/GpuGraphBackend.h"
@@ -38,6 +39,44 @@ inline bool launch_typed(GpuGraphBackend *be, KernelHandle kern, Dim3 grid, Dim3
   } else {
     const KernelArg packed[sizeof...(Args)] = {KernelArg::from(args)...};
     return be->launch_kernel(kern, grid, block, shared_mem_bytes, packed, sizeof...(Args));
+  }
+}
+
+// Packs two independent typed kernel argument lists on the stack and invokes
+// `be->launch_kernel_pair_concurrent(...)` (primary stream first for cooperative `kern_a`).
+template <typename... ArgsA, typename... ArgsB>
+inline bool launch_pair_concurrent_typed(GpuGraphBackend *be, KernelHandle kern_a, Dim3 grid_a,
+                                         Dim3 block_a, std::uint32_t smem_a,
+                                         const std::tuple<ArgsA...> &args_a, KernelHandle kern_b,
+                                         Dim3 grid_b, Dim3 block_b, std::uint32_t smem_b,
+                                         const std::tuple<ArgsB...> &args_b) noexcept {
+  if (be == nullptr || !kern_a || !kern_b) {
+    return false;
+  }
+  auto call_b = [&](const KernelArg *pa, std::size_t na) noexcept {
+    if constexpr (sizeof...(ArgsB) == 0) {
+      return be->launch_kernel_pair_concurrent(kern_a, grid_a, block_a, smem_a, pa, na, kern_b,
+                                               grid_b, block_b, smem_b, nullptr, 0u);
+    } else {
+      return std::apply(
+          [&](const auto &...bs) noexcept {
+            const KernelArg pb[sizeof...(ArgsB)] = {KernelArg::from(bs)...};
+            return be->launch_kernel_pair_concurrent(kern_a, grid_a, block_a, smem_a, pa, na,
+                                                     kern_b, grid_b, block_b, smem_b, pb,
+                                                     sizeof...(ArgsB));
+          },
+          args_b);
+    }
+  };
+  if constexpr (sizeof...(ArgsA) == 0) {
+    return call_b(nullptr, 0u);
+  } else {
+    return std::apply(
+        [&](const auto &...as) noexcept {
+          const KernelArg pa[sizeof...(ArgsA)] = {KernelArg::from(as)...};
+          return call_b(pa, sizeof...(ArgsA));
+        },
+        args_a);
   }
 }
 

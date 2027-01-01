@@ -341,6 +341,9 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
 
   if (enzo::particles::DepositRankParticleFlaggingLevel(LevelArray, level, ParticleMassMethod,
                                                         MustRefineMethod, all_local_eff)) {
+    if (!IsIndividualStarMustRefineActive(level, MustRefineMethod)) {
+      return SUCCESS;
+    }
     return enzo::particles::ExchangeAndDepositRefinementZones(
         LevelArray, level, indiv_zones, enzo::mpi::Tag::kIndivStarMustRefineNbx, ParticleMassMethod,
         MustRefineMethod, /*additive=*/false, /*allocate_pmff_if_missing=*/true);

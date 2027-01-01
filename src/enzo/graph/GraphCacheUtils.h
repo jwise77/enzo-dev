@@ -143,6 +143,45 @@ struct GraphTuningConfig {
     static const int val = std::clamp(parse_env_int("ENZO_HOST_FREE_BURST_TICKS", 64), 1, 512);
     return val;
   }
+
+  // Cooperative multi-SM MG straggler patch settings (default auto = -1 / 0).
+  static int mg_coop_k() noexcept {
+    static const int val = parse_env_int("ENZO_MG_COOP_K", -1);
+    return val;
+  }
+
+  static int mg_coop_min_cells() noexcept {
+    static const int val = parse_env_int("ENZO_MG_COOP_MIN_CELLS", 24576);
+    return val;
+  }
+
+  static int mg_l15_coop_k() noexcept {
+    static const int val = parse_env_int("ENZO_MG_L15_COOP_K", -1);
+    return val;
+  }
+
+  static bool mg_l15_coop_k_overridden() noexcept {
+    static const bool val = []() noexcept {
+      const char *env = std::getenv("ENZO_MG_L15_COOP_K");
+      return (env != nullptr && env[0] != '\0');
+    }();
+    return val;
+  }
+
+  static int mg_l15_coop_min_cells() noexcept {
+    static const int val = parse_env_int("ENZO_MG_L15_COOP_MIN_CELLS", 49152);
+    return val;
+  }
+
+  static int mg_l15_coop_max_waves() noexcept {
+    static const int val = std::clamp(parse_env_int("ENZO_MG_L15_COOP_MAX_WAVES", 16), 1, 64);
+    return val;
+  }
+
+  static int mg_l15_coop_extra_min_cells() noexcept {
+    static const int val = parse_env_int("ENZO_MG_L15_COOP_EXTRA_MIN_CELLS", 262144);
+    return val;
+  }
 };
 
 // ---------------------------------------------------------------------------

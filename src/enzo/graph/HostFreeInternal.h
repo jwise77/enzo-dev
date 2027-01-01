@@ -144,6 +144,7 @@ struct HfLeafKernelTable {
   KernelHandle mg_step_iter_ind{};
   KernelHandle mg_persist_1024_ind{};
   KernelHandle mg_persist_1024_nowf_ind{};
+  KernelHandle mg_persist_1024_static_nowf_ind{};
 
   // PPM indirect kernels bound directly into a `PpmGraphKernelTable` so
   // `HostFreeGraphBuilder.C` calls `emit_ppm_shared_indirect_sweep` directly.
@@ -199,7 +200,7 @@ struct HfLeafKernelTable {
     }};
   }
 
-  std::array<KernelBinding, 7> mg_bindings() noexcept {
+  std::array<KernelBinding, 8> mg_bindings() noexcept {
     return {{
         {"enzo_mg_zero_flags_ind", &mg_zero_flags_ind, false, false},
         {"enzo_mg_light_patches_ind_1024_nowf", &mg_light_1024_nowf, false, false},
@@ -208,6 +209,8 @@ struct HfLeafKernelTable {
         {"enzo_mg_step_iter_ind", &mg_step_iter_ind, false, false},
         {"enzo_mg_persistent_schwarz_1024_ind", &mg_persist_1024_ind, false, false},
         {"enzo_mg_persistent_schwarz_1024_nowf_ind", &mg_persist_1024_nowf_ind, false, false},
+        {"enzo_mg_persistent_schwarz_1024_static_nowf_ind", &mg_persist_1024_static_nowf_ind, true,
+         false},
     }};
   }
 
@@ -321,7 +324,10 @@ struct SharedHfGraphKey {
   int mg_outer_launches = 0;
   int mg_bucket_patches = 32;
   int mg_persist_teams = 0;
+  int mg_static_teams = 0;
   bool mg_use_persistent = false;
+  bool mg_use_static_persistent = false;
+  bool mg_all_persistent = false;
   bool mg_use_nowf = true;
   bool self_grav = false;
   bool use_cool = false;
@@ -334,10 +340,13 @@ struct SharedHfGraphKey {
   bool operator==(const SharedHfGraphKey &o) const noexcept {
     return cool_rslot == o.cool_rslot && riemann_solver == o.riemann_solver &&
            mg_outer_launches == o.mg_outer_launches && mg_bucket_patches == o.mg_bucket_patches &&
-           mg_persist_teams == o.mg_persist_teams && mg_use_persistent == o.mg_use_persistent &&
-           mg_use_nowf == o.mg_use_nowf && self_grav == o.self_grav && use_cool == o.use_cool &&
-           use_star_filt == o.use_star_filt && use_comov == o.use_comov &&
-           ppm_colors == o.ppm_colors && ppm_de == o.ppm_de && ppm_fb == o.ppm_fb;
+           mg_persist_teams == o.mg_persist_teams && mg_static_teams == o.mg_static_teams &&
+           mg_use_persistent == o.mg_use_persistent &&
+           mg_use_static_persistent == o.mg_use_static_persistent &&
+           mg_all_persistent == o.mg_all_persistent && mg_use_nowf == o.mg_use_nowf &&
+           self_grav == o.self_grav && use_cool == o.use_cool && use_star_filt == o.use_star_filt &&
+           use_comov == o.use_comov && ppm_colors == o.ppm_colors && ppm_de == o.ppm_de &&
+           ppm_fb == o.ppm_fb;
   }
 };
 

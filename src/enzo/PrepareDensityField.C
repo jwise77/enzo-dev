@@ -40,6 +40,9 @@
 #include "EnzoScratchPool.h"
 #include "PotentialBatchTypes.h"
 #include "PrepareDensityFieldHostExchange.h"
+#if defined(ENZO_GPU_GRAPHS)
+#include "graph/SbcGraphRuntime.h"
+#endif
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -54,6 +57,7 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiExchange.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "lb/EnzoCostModel.h"
 #include "lb/EnzoLBTimer.h"
 #include "phys_constants.h"
@@ -1350,16 +1354,31 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           level, Grids, NumberOfGrids, SiblingList, MetaData, use_gpu_pot_plan);
     }
     enzo::grav::LevelPotentialExchangePlan &pot_plan = *pot_plan_ptr;
-    const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&
+    // Collectively initialize NVLink GPU IPC before per-rank branch selection so ranks with
+    // zero cross-rank potential overlaps on P2P/IPC levels can execute their strictly
+    // rank-local potential solve inside the single-rank CUDA graph without blocking peers.
+    bool pot_exchange_is_p2p_only = (pot_plan.global_xrank_overlaps == 0);
+#ifdef USE_MPI
+    if (!pot_exchange_is_p2p_only && use_gpu_pot_plan) {
+      auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+      const bool ipc_ready = gipc.ensure_initialized();
+      pot_exchange_is_p2p_only = (ipc_ready || NumberOfProcessors <= 4);
+    }
+#endif
+    const bool rank_local_no_xrank =
+        (pot_plan.total_send_elems == 0 && pot_plan.total_recv_elems == 0);
+    const bool use_fused_pot_iters = use_gpu_pot_plan && rank_local_no_xrank &&
+                                     pot_exchange_is_p2p_only &&
                                      enzo::grav::QueryPersistentMultigridTeams() > 0;
     if (use_fused_pot_iters) {
-      /* Zero cross-rank potential cuts on this level and persistent all-SM GPU
-         multigrid is available: execute all PotentialIterations (fused RhsScale +
-         V-cycles + outer-shell CopyPotentialField) inside a single GPU launch.
+      /* Zero cross-rank potential cuts on this rank (and strictly P2P/IPC exchange on peers)
+         with persistent all-SM GPU multigrid available: execute all PotentialIterations (fused
+         RhsScale + V-cycles + outer-shell CopyPotentialField) inside a single GPU graph launch.
          When called at mid-step (When == 0.5) on an unclamped gravity level without
          CopyGravPotential, also fuse ComputeLevelGravity's final post-exchange solve
          as iteration PotentialIterations (skipping the final shell copy) so EL_Grav
          reuses the already-converged device potential with zero extra RHS/launch. */
+      CopyPotentialFieldAverage = (PotentialIterations > 1) ? 2 : 1;
       if (nloc_pot > 0) {
         const bool fuse_final_grav_solve =
             (!CopyGravPotential && ctx.When == FLOAT(0.5) && ctx.level == ctx.reallevel &&
@@ -1395,42 +1414,72 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
          per peer rank, overlapped with rank-local shell copies. */
       const std::size_t send_bytes = pot_plan.total_send_elems * sizeof(Real);
       const std::size_t recv_bytes = pot_plan.total_recv_elems * sizeof(Real);
-      Real *h_send = (send_bytes > 0)
-                         ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
-                         : nullptr;
-      Real *h_recv = (recv_bytes > 0)
-                         ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
-                         : nullptr;
-      Real *d_send = nullptr;
-      Real *d_recv = nullptr;
-      if (enzo::target::unified_memory_compiled()) {
-        d_send = h_send;
-        d_recv = h_recv;
-      } else {
-        if (send_bytes > 0) {
-          d_send = static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes));
-        }
-        if (recv_bytes > 0) {
-          d_recv = static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes));
+      bool all_ipc_send = false;
+      bool all_ipc_recv = false;
+#ifdef USE_MPI
+      if (!enzo::target::unified_memory_compiled()) {
+        auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+        const bool ipc_ready = gipc.ensure_initialized();
+        if (ipc_ready) {
+          all_ipc_send = true;
+          all_ipc_recv = true;
+          for (const auto &ss : pot_plan.send_spans) {
+            if (ss.count > 0 && !gipc.is_intra_node_peer(ss.peer)) {
+              all_ipc_send = false;
+              break;
+            }
+          }
+          for (const auto &rs : pot_plan.recv_spans) {
+            if (rs.count > 0 && !gipc.is_intra_node_peer(rs.peer)) {
+              all_ipc_recv = false;
+              break;
+            }
+          }
         }
       }
+#endif
+      pot_plan.ensure_transfer_slabs(!all_ipc_send, !all_ipc_recv,
+                                     enzo::target::unified_memory_compiled());
+      Real *h_send = (send_bytes > 0 && !all_ipc_send) ? pot_plan.cached_h_send : nullptr;
+      Real *h_recv = (recv_bytes > 0 && !all_ipc_recv) ? pot_plan.cached_h_recv : nullptr;
+      Real *d_send = (send_bytes > 0) ? pot_plan.cached_d_send : nullptr;
+      Real *d_recv = (recv_bytes > 0) ? pot_plan.cached_d_recv : nullptr;
       // Keep kPotential device-resident across all iterations; CopyPotentialFieldAverage
       // overwrites overlaps on iteration 0 (1) and averages 0.5*(self+other) thereafter.
+      // When called at mid-step (When == 0.5) on an unclamped gravity level without
+      // CopyGravPotential, also fuse ComputeLevelGravity's final post-exchange solve as
+      // iteration PotentialIterations (skipping the final exchange) so EL_Grav reuses the
+      // already-converged device potential with zero extra RHS scaling or MG launch.
+      const bool fuse_final_grav_solve =
+          (!CopyGravPotential && ctx.When == FLOAT(0.5) && ctx.level == ctx.reallevel &&
+           level <= MaximumGravityRefinementLevel);
       struct MultiRankPotExCtx {
         enzo::grav::LevelPotentialExchangePlan *plan;
         int level;
+        int exchange_iters;
         Real *h_send;
         Real *d_send;
         Real *h_recv;
         Real *d_recv;
+        enzo::grav::MgMultiRankTrackBind mr_track;
+        bool use_mr_track;
       };
-      MultiRankPotExCtx ex_ctx{&pot_plan, level, h_send, d_send, h_recv, d_recv};
+      bool enable_mr_track = false;
+#if defined(ENZO_GPU_GRAPHS)
+      enable_mr_track = enzo::graph::graphs_enabled();
+#endif
+      MultiRankPotExCtx ex_ctx{&pot_plan, level, PotentialIterations, h_send, d_send, h_recv,
+                               d_recv,    {},    enable_mr_track};
       auto between_cb = [](void *vctx, int outer_it) -> int {
         auto *c = static_cast<MultiRankPotExCtx *>(vctx);
+        if (outer_it >= c->exchange_iters) {
+          return SUCCESS;
+        }
         const bool do_avg = (outer_it > 0);
         CopyPotentialFieldAverage = do_avg ? 2 : 1;
         return enzo::grav::ExchangeAndApplyPotentialFacesDevice(
-            *c->plan, do_avg, c->level, c->h_send, c->d_send, c->h_recv, c->d_recv);
+            *c->plan, do_avg, c->level, c->h_send, c->d_send, c->h_recv, c->d_recv,
+            c->use_mr_track ? &c->mr_track : nullptr, outer_it);
       };
 
       // Use persistent multi-iteration Schwarz multigrid when 3D teams are available.
@@ -1438,30 +1487,57 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
           (MetaData->TopGridRank == 3 && PotentialIterations >= 1 &&
            enzo::grav::QueryPersistentMultigridTeams() > 0);
       if (can_use_persistent_multi_iter) {
-        std::unordered_map<grid *, int> grid_to_slot;
-        grid_to_slot.reserve(static_cast<std::size_t>(std::max(1, nloc_pot)) * 2u);
-        for (int idx = 0; idx < nloc_pot; ++idx) {
-          grid_to_slot[batch_pot_ptrs[static_cast<std::size_t>(idx)]] = idx;
-        }
-        // Mark local grids receiving local or remote potential overlap patches.
-        std::vector<std::uint8_t> patch_ov(static_cast<std::size_t>(std::max(1, nloc_pot)), 0U);
-        for (grid *dg : pot_plan.local_dest_grids) {
-          auto it = grid_to_slot.find(dg);
-          if (it != grid_to_slot.end()) {
-            patch_ov[static_cast<std::size_t>(it->second)] = 1U;
+        const grid *const first_pot_g = (nloc_pot > 0) ? batch_pot_ptrs.front() : nullptr;
+        const grid *const last_pot_g = (nloc_pot > 0) ? batch_pot_ptrs.back() : nullptr;
+        const bool ov_cache_hit =
+            (pot_plan.cached_patch_ov_gen == pot_plan.rebind_generation &&
+             pot_plan.cached_patch_ov_nloc == nloc_pot &&
+             pot_plan.cached_patch_ov_first == first_pot_g &&
+             pot_plan.cached_patch_ov_last == last_pot_g && !pot_plan.cached_patch_ov.empty() &&
+             pot_plan.local_dest_to_patch.size() == pot_plan.local_dest_grids.size() &&
+             pot_plan.recv_dest_to_patch.size() == pot_plan.recv_dest_grids.size());
+        if (!ov_cache_hit) {
+          std::unordered_map<grid *, int> grid_to_slot;
+          grid_to_slot.reserve(static_cast<std::size_t>(std::max(1, nloc_pot)) * 2u);
+          for (int idx = 0; idx < nloc_pot; ++idx) {
+            grid_to_slot[batch_pot_ptrs[static_cast<std::size_t>(idx)]] = idx;
           }
-        }
-        for (grid *dg : pot_plan.recv_dest_grids) {
-          auto it = grid_to_slot.find(dg);
-          if (it != grid_to_slot.end()) {
-            patch_ov[static_cast<std::size_t>(it->second)] = 1U;
+          // Mark local grids receiving local or remote potential overlap patches and map
+          // each local/recv shell destination to its MG batch patch index.
+          pot_plan.cached_patch_ov.assign(static_cast<std::size_t>(std::max(1, nloc_pot)), 0U);
+          pot_plan.local_dest_to_patch.assign(pot_plan.local_dest_grids.size(), -1);
+          for (std::size_t di = 0; di < pot_plan.local_dest_grids.size(); ++di) {
+            auto it = grid_to_slot.find(pot_plan.local_dest_grids[di]);
+            if (it != grid_to_slot.end()) {
+              pot_plan.cached_patch_ov[static_cast<std::size_t>(it->second)] = 1U;
+              pot_plan.local_dest_to_patch[di] = it->second;
+            }
           }
+          pot_plan.recv_dest_to_patch.assign(pot_plan.recv_dest_grids.size(), -1);
+          for (std::size_t di = 0; di < pot_plan.recv_dest_grids.size(); ++di) {
+            auto it = grid_to_slot.find(pot_plan.recv_dest_grids[di]);
+            if (it != grid_to_slot.end()) {
+              pot_plan.cached_patch_ov[static_cast<std::size_t>(it->second)] = 1U;
+              pot_plan.recv_dest_to_patch[di] = it->second;
+            }
+          }
+          pot_plan.cached_patch_ov_gen = pot_plan.rebind_generation;
+          pot_plan.cached_patch_ov_nloc = nloc_pot;
+          pot_plan.cached_patch_ov_first = first_pot_g;
+          pot_plan.cached_patch_ov_last = last_pot_g;
         }
+        const int num_pot_iters_eff =
+            fuse_final_grav_solve ? (PotentialIterations + 1) : PotentialIterations;
         if (enzo::grav::SolveForPotentialIterativeBatchWithExchange(
                 (nloc_pot > 0) ? batch_pot_ptrs.data() : nullptr, nloc_pot, level, EvaluateTime,
-                PotentialIterations, between_cb, &ex_ctx,
-                (nloc_pot > 0) ? patch_ov.data() : nullptr) == FAIL) {
+                num_pot_iters_eff, between_cb, &ex_ctx,
+                (nloc_pot > 0) ? pot_plan.cached_patch_ov.data() : nullptr,
+                enable_mr_track ? &ex_ctx.mr_track : nullptr, fuse_final_grav_solve) == FAIL) {
           ENZO_FAIL("Error in enzo::grav::SolveForPotentialIterativeBatchWithExchange.\n");
+        }
+        if (fuse_final_grav_solve && nloc_pot > 0) {
+          enzo::grav::RecordPreSolvedLevelPotential(level, EvaluateTime, batch_pot_ptrs.data(),
+                                                    nloc_pot);
         }
       } else {
         for (iterate = 0; iterate < PotentialIterations; iterate++) {
@@ -1483,21 +1559,6 @@ static int SolveGravityPotentialLevel(const PrepareGravityLevelCtx &ctx) {
         for (int idx = 0; idx < nloc_pot; idx++) {
           batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
         }
-      }
-      // Under unified memory d_send/d_recv alias h_send/h_recv and must not be freed separately.
-      if (!enzo::target::unified_memory_compiled()) {
-        if (d_send != nullptr) {
-          enzo::device_pool::free_device_slab(d_send, send_bytes);
-        }
-        if (d_recv != nullptr) {
-          enzo::device_pool::free_device_slab(d_recv, recv_bytes);
-        }
-      }
-      if (h_send != nullptr) {
-        enzo::device_pool::free_host_slab(h_send, send_bytes);
-      }
-      if (h_recv != nullptr) {
-        enzo::device_pool::free_host_slab(h_recv, recv_bytes);
       }
     } else if (use_host_pot_plan) {
       /* Coalesced multi-rank CPU potential iterations via direct P2P MPI:

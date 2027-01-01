@@ -226,4 +226,43 @@ ENZO_GRAPH_GLOBAL void enzo_dse_source_subbricks(
   }
 }
 
+ENZO_GRAPH_LAUNCH_BOUNDS(128, 4)
+ENZO_GRAPH_GLOBAL void enzo_dse_radial_shell(
+    ENZO_GRAPH_CPTR(enzo::particles::GpuRadialTaskPOD) d_tasks,
+    ENZO_GRAPH_CPTR(enzo::particles::RadialCoverBoxPOD) d_covers,
+    ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+    ENZO_GRAPH_PTR(enzo::particles::RadialShellHistogram) d_hists, std::int32_t n_tasks,
+    std::int32_t total_tiles, std::int32_t ndim, enzo::Coord dw0, enzo::Coord dw1, enzo::Coord dw2,
+    std::int32_t p0, std::int32_t p1, std::int32_t p2) {
+  enzo::graph_kern::dispatch_single_tile<128>(
+      d_toffs, n_tasks, total_tiles, [&](std::int32_t t_idx, std::int32_t loc) noexcept {
+        enzo::particles::dse_detail::dse_radial_shell_item(d_tasks, d_covers, d_hists, ndim, dw0,
+                                                           dw1, dw2, p0, p1, p2, t_idx, loc);
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_part_sparse_scatter(
+    ENZO_GRAPH_CPTR(enzo::part_dev::SparseScatterEntryPOD) d_entries, std::int32_t n_entries) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  enzo::part_dev::part_sparse_scatter_item(d_entries, n_entries, i);
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_part_apply_mirror_patches(
+    ENZO_GRAPH_CPTR(enzo::part_dev::PendingMirrorPatchPOD) d_patches, std::int32_t n_patches,
+    std::int32_t ndim, std::int32_t nattr, ENZO_GRAPH_PTR(enzo::Coord) d_px,
+    ENZO_GRAPH_PTR(enzo::Coord) d_py, ENZO_GRAPH_PTR(enzo::Coord) d_pz,
+    ENZO_GRAPH_PTR(enzo::Real) d_vx, ENZO_GRAPH_PTR(enzo::Real) d_vy,
+    ENZO_GRAPH_PTR(enzo::Real) d_vz, ENZO_GRAPH_PTR(enzo::Real) d_mass, ENZO_GRAPH_PTR(int) d_type,
+    ENZO_GRAPH_PTR(enzo::Real) d_a0, ENZO_GRAPH_PTR(enzo::Real) d_a1,
+    ENZO_GRAPH_PTR(enzo::Real) d_a2) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (i >= n_patches) {
+    return;
+  }
+  enzo::part_dev::apply_single_mirror_patch(d_patches[i], ndim, nattr, d_px, d_py, d_pz, d_vx, d_vy,
+                                            d_vz, d_mass, d_type, d_a0, d_a1, d_a2);
+}
+
 #endif  // ENZO_GRAPH_KERNELS_DIRECT_KERNELS_PARTICLE_STAR_H_

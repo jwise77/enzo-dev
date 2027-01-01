@@ -567,4 +567,107 @@ bool try_launch_dse_source_subbricks_direct(
 #endif
 }
 
+bool try_launch_dse_radial_shell_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::particles::GpuRadialTaskPOD *d_tasks,
+    [[maybe_unused]] const enzo::particles::RadialCoverBoxPOD *d_covers,
+    [[maybe_unused]] const std::int32_t *d_toffs,
+    [[maybe_unused]] enzo::particles::RadialShellHistogram *d_hists,
+    [[maybe_unused]] void *h_hists_out, [[maybe_unused]] std::size_t hist_bytes,
+    [[maybe_unused]] std::size_t n_tasks, [[maybe_unused]] std::int32_t total_tiles,
+    [[maybe_unused]] int ndim, [[maybe_unused]] Coord dw0, [[maybe_unused]] Coord dw1,
+    [[maybe_unused]] Coord dw2, [[maybe_unused]] int p0, [[maybe_unused]] int p1,
+    [[maybe_unused]] int p2) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_tasks == 0u || total_tiles <= 0 || d_tasks == nullptr || d_toffs == nullptr ||
+      d_hists == nullptr || h_hists_out == nullptr || hist_bytes == 0u ||
+      !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nt_i32 = static_cast<std::int32_t>(n_tasks);
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(ndim);
+  const std::int32_t p0_i32 = static_cast<std::int32_t>(p0);
+  const std::int32_t p1_i32 = static_cast<std::int32_t>(p1);
+  const std::int32_t p2_i32 = static_cast<std::int32_t>(p2);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !be->memset_d8_async(d_hists, 0u, hist_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kDseRadialShell),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{128u, 1u, 1u}, 0u, d_tasks, d_covers, d_toffs,
+                                 d_hists, nt_i32, total_tiles, nd_i32, dw0, dw1, dw2, p0_i32,
+                                 p1_i32, p2_i32) ||
+      !detail::stage_d2h(be, h_hists_out, d_hists, hist_bytes) ||
+      !enzo::graph::finish_direct_launch(be, /*force_sync=*/true)) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kDseSrcDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_part_sparse_scatter_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::part_dev::SparseScatterEntryPOD *d_entries,
+    [[maybe_unused]] int n_entries, [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_entries <= 0 || d_entries == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t ne_i32 = static_cast<std::int32_t>(n_entries);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kPartSparseScatter),
+                                 enzo::graph::make_grid_1d(static_cast<std::size_t>(ne_i32), 256u),
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_entries, ne_i32) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kPartDepDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_part_apply_mirror_patches_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes,
+    [[maybe_unused]] const enzo::part_dev::PendingMirrorPatchPOD *d_patches,
+    [[maybe_unused]] int n_patches, [[maybe_unused]] int ndim, [[maybe_unused]] int nattr,
+    [[maybe_unused]] Coord *d_px, [[maybe_unused]] Coord *d_py, [[maybe_unused]] Coord *d_pz,
+    [[maybe_unused]] Real *d_vx, [[maybe_unused]] Real *d_vy, [[maybe_unused]] Real *d_vz,
+    [[maybe_unused]] Real *d_mass, [[maybe_unused]] int *d_type, [[maybe_unused]] Real *d_a0,
+    [[maybe_unused]] Real *d_a1, [[maybe_unused]] Real *d_a2, [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_patches <= 0 || d_patches == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t np_i32 = static_cast<std::int32_t>(n_patches);
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(ndim);
+  const std::int32_t na_i32 = static_cast<std::int32_t>(nattr);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(
+          be, detail::kernel(detail::DirectKernelId::kPartApplyMirrorPatches),
+          enzo::graph::make_grid_1d(static_cast<std::size_t>(np_i32), 256u),
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_patches, np_i32, nd_i32, na_i32, d_px, d_py, d_pz,
+          d_vx, d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kStarGthDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
 }  // namespace enzo::sbc::runtime

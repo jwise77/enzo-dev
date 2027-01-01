@@ -67,14 +67,7 @@ struct DeletedParticleRecordPOD {
 };
 
 ENZO_BEGIN_DECLARE_TARGET
-struct PendingMirrorPatchPOD {
-  Coord pos[3];
-  Real vel[3];
-  Real mass;
-  Real attr[3];
-  int slot;
-  int type;
-};
+using enzo::part_dev::PendingMirrorPatchPOD;
 
 struct DeviceAppendRecordPOD {
   Coord pos[3];
@@ -298,12 +291,28 @@ class RankParticleStore {
 
   // Staged RebuildHierarchy pre-rebuild level snapshot & transit-hold helpers.
   void snapshot_pre_rebuild_levels();
+  void snapshot_pre_rebuild_special_levels();
   void clear_pre_rebuild_levels() noexcept;
   bool has_pre_rebuild_levels() const noexcept { return !pre_rebuild_level_.empty(); }
+  bool has_pre_rebuild_special_levels() const noexcept {
+    return !pre_rebuild_special_level_.empty();
+  }
   int pre_rebuild_level_for_slot(int slot) const noexcept {
     return (slot >= 0 && slot < static_cast<int>(pre_rebuild_level_.size()))
                ? static_cast<int>(pre_rebuild_level_[static_cast<std::size_t>(slot)])
                : -1;
+  }
+  int pre_rebuild_level_for_id(PINT id) const noexcept {
+    if (!pre_rebuild_special_level_.empty()) {
+      const auto it = pre_rebuild_special_level_.find(id);
+      if (it != pre_rebuild_special_level_.end()) {
+        return static_cast<int>(it->second);
+      }
+    }
+    if (!pre_rebuild_level_.empty()) {
+      return pre_rebuild_level_for_slot(find_special_slot(id));
+    }
+    return -1;
   }
   bool has_any_remote_proxy_slices(int min_level = 0) const noexcept;
 
@@ -472,6 +481,7 @@ class RankParticleStore {
   std::unordered_map<const grid *, GridDeletionDelta> grid_deletion_deltas_;
   std::unordered_map<const grid *, GridInputSource> grid_input_sources_;
   std::vector<std::int8_t> pre_rebuild_level_;
+  std::unordered_map<PINT, std::int8_t> pre_rebuild_special_level_;
 };
 
 // Pure helper coalescing adjacent [src_off, src_off + count) /RankParticles file intervals into

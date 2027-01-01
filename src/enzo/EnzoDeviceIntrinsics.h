@@ -1256,13 +1256,91 @@ ENZO_DEV_ALWAYS_INLINE void batch_rcp_quad_f32(float a, float b, float c, float 
 }
 
 // ---------------------------------------------------------------------------
-// Warp broadcast, warp-aggregated bucket increment, & block min reduction
+// Read-only texture/L1-cache load helper (`__ldg` on CUDA SM >= 3.5)
+// ---------------------------------------------------------------------------
+template <typename T>
+ENZO_DEV_ALWAYS_INLINE T load_readonly(const T *p) noexcept {
+#if defined(__CUDACC__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 350)
+  if constexpr (sizeof(T) == 4 || sizeof(T) == 8 || sizeof(T) == 1 || sizeof(T) == 2) {
+    return __ldg(p);
+  }
+  return *p;
+#else
+  return *p;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Warp broadcast, warp-aggregated slot allocation & bucket increment, & block min reduction
 // ---------------------------------------------------------------------------
 
 // Broadcasts `val` from `src_lane` to all active lanes in the full warp.
 ENZO_DEV_ALWAYS_INLINE std::int32_t warp_broadcast_i32(std::int32_t val,
                                                        int src_lane = 0) noexcept {
   return warp_shfl_idx_i32(0xFFFFFFFFu, val, src_lane, 32);
+}
+
+// Coalesces active lanes where `pred` is true into a single relaxed atomic
+// allocation `atomic_fetch_add_i32_relaxed(d_counter, count * step)`.
+// Returns the lane's assigned slot (`base + rank * step`) when `pred` is true, else -1.
+// Safe on both Pascal (SM 6.x) and Volta+ (SM >= 7.0) because all active lanes
+// participate uniformly in the ballot/shuffle.
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_alloc_contiguous_if_i32(std::int32_t *d_counter, bool pred,
+                                                                 std::int32_t step = 1) noexcept {
+#if defined(__NVPTX__)
+  const std::uint32_t active = warp_active_mask();
+  const std::uint32_t hit_mask = warp_ballot_nz(active, pred ? 1 : 0);
+  if (hit_mask == 0u) {
+    return -1;
+  }
+  const std::int32_t my_lane = warp_lane_id();
+  const std::int32_t leader = ctz_u32(hit_mask);
+  std::int32_t base = 0;
+  if (my_lane == leader) {
+    base = atomic_fetch_add_i32_relaxed(d_counter, popcount_u32(hit_mask) * step);
+  }
+  base = warp_shfl_idx_i32(active, base, leader, 32);
+  if (!pred) {
+    return -1;
+  }
+  const std::uint32_t lane_lt = (1u << static_cast<std::uint32_t>(my_lane)) - 1u;
+  return base + popcount_u32(hit_mask & lane_lt) * step;
+#else
+  return pred ? atomic_fetch_add_i32(d_counter, step) : -1;
+#endif
+}
+
+// Coalesces active lanes where `pred` is true targeting the same `bucket` into one
+// relaxed atomic allocation on `&d_bucket_counters[bucket]`.
+// Returns the lane's assigned per-bucket slot when `pred` is true, else -1.
+// All active lanes execute `warp_match_any_i32` and `warp_shfl_idx_i32` uniformly so
+// Pascal (SM 6.x) emulation never diverges or deadlocks.
+ENZO_DEV_ALWAYS_INLINE std::int32_t warp_alloc_bucket_slot_if_i32(std::int32_t *d_bucket_counters,
+                                                                  std::int32_t bucket,
+                                                                  bool pred) noexcept {
+#if defined(__NVPTX__)
+  const std::uint32_t active = warp_active_mask();
+  const std::uint32_t hit_mask = warp_ballot_nz(active, pred ? 1 : 0);
+  if (hit_mask == 0u) {
+    return -1;
+  }
+  // Safe even on SM < 7.0: `warp_match_any_i32` runs uniformly across all `active` lanes.
+  const std::uint32_t peer_mask = warp_match_any_i32(active, bucket) & hit_mask;
+  const std::int32_t my_lane = warp_lane_id();
+  std::int32_t base = 0;
+  if (pred) {
+    const std::int32_t leader = ctz_u32(peer_mask);
+    if (my_lane == leader) {
+      base = atomic_fetch_add_i32_relaxed(&d_bucket_counters[bucket], popcount_u32(peer_mask));
+    }
+    base = warp_shfl_idx_i32(hit_mask, base, leader, 32);
+    const std::uint32_t lane_lt = (1u << static_cast<std::uint32_t>(my_lane)) - 1u;
+    return base + popcount_u32(peer_mask & lane_lt);
+  }
+  return -1;
+#else
+  return pred ? atomic_fetch_add_i32(&d_bucket_counters[bucket], 1) : -1;
+#endif
 }
 
 // Increments `d_counts[bucket_idx]` for every active lane where `pred` is true,

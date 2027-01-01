@@ -84,8 +84,138 @@ int RecalibrateMBHFeedbackThermalRadiusBatch(
 // - `ExecuteMultiGridSources` performs 1-way `SparseExchangeNBX` scatter and executes one
 //   GPU/OpenMP cell-parallel kernel per touched level.
 // - `local_added_feedback_out` is resized to `nloc` and marks committed local records.
+// Read-only zero-MPI local pre-filter for StarParticleFinalize's fused collective fast path:
+// returns true if this rank may emit feedback, run shell searches, or update NormalStar mass loss
+// at `level`. Strictly conservative (never returns false if StarParticleAddFeedback could perform
+// any work), while filtering out CONT_SUPERNOVA spheres not contained on `[level, level+1)` using
+// zero-MPI HierarchyAABBIndex queries without hydrating Star objects.
+void StarParticleCheckLocalFeedbackOnLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                                           int level, bool &out_need_fb, bool &out_need_shells,
+                                           bool &out_need_summary_risk) {
+  out_need_fb = false;
+  out_need_shells = false;
+  out_need_summary_risk = false;
+  if (G_TotalNumberOfStars <= 0) {
+    return;
+  }
+  const bool need_mbh_recal = (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0);
+  if (need_mbh_recal) {
+    out_need_fb = true;
+    out_need_shells = true;
+    out_need_summary_risk = true;
+    return;
+  }
+  auto &table = enzo::particles::RankStarTable::instance();
+  const auto &fs = table.ensure_fast_summary();
+  const bool has_normal_this_lvl =
+      (level >= 0 && level < 64 &&
+       ((fs.normal_star_level_mask & (std::uint64_t(1) << static_cast<unsigned>(level))) != 0u));
+  if (has_normal_this_lvl) {
+    out_need_fb = true;
+    out_need_shells = true;
+    out_need_summary_risk = true;
+    return;
+  }
+  if (!fs.any_feedback_non_normal) {
+    return;
+  }
+  const int nloc = table.num_local_stars();
+  if (nloc <= 0) {
+    return;
+  }
+  const FLOAT Time = LevelArray[level]->GridData->ReturnTime();
+  const Real RootCellWidth = static_cast<Real>(1.0) / static_cast<Real>(MetaData->TopGridDims[0]);
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  bool units_ready = false;
+  bool aabb_ready = false;
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  const auto &recs = table.records();
+  for (int i = 0; i < nloc; ++i) {
+    const auto &rec = recs[static_cast<std::size_t>(i)];
+    const int fb = rec.feedback_flag;
+    if (fb == NO_FEEDBACK || fb == DEATH || fb == INDIVIDUAL_STAR_SN_COMPLETE ||
+        (fb == STROEMGREN && RadiativeTransfer)) {
+      continue;
+    }
+    if (fb == CONT_SUPERNOVA && rec.indiv_sidecar_idx < 0 &&
+        !enzo::star::IsMultiElementStarFeedbackFlag(fb)) {
+      if (!units_ready) {
+        GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
+        units_ready = true;
+      }
+      const Real star_dx =
+          RootCellWidth / std::pow(static_cast<Real>(RefineBy), static_cast<Real>(rec.level));
+      const Real phys_r =
+          static_cast<Real>(StarClusterSNRadius * pc_cm / static_cast<double>(LengthUnits));
+      if (phys_r < static_cast<Real>(2) * star_dx) {
+        if (level == rec.level) {
+          out_need_fb = true;
+        }
+        continue;
+      }
+      if (phys_r <= static_cast<Real>(tiny_number)) {
+        continue;
+      }
+      if (!aabb_ready) {
+        aabb.ensure_built(LevelArray, level, MAX_DEPTH_OF_HIERARCHY - 1);
+        aabb_ready = true;
+      }
+      if (!aabb.sphere_contained(level, rec.pos, phys_r)) {
+        continue;
+      }
+      if (LevelArray[level + 1] != NULL && aabb.sphere_contained(level + 1, rec.pos, phys_r)) {
+        continue;
+      }
+      out_need_fb = true;
+      continue;
+    }
+    if ((fb == FORMATION || fb == COLOR_FIELD) && rec.indiv_sidecar_idx < 0 &&
+        !enzo::star::IsMultiElementStarFeedbackFlag(fb)) {
+      const Real thresh_fac = static_cast<Real>(1) - enzo::subgrid::kStarMassThresholdSnapTol;
+      const int abs_t = enzo::abs(static_cast<int>(rec.type));
+      if ((abs_t == PopII && fb == FORMATION &&
+           rec.mass_msun >= StarClusterMinimumMass * thresh_fac) ||
+          (abs_t == PopIII && fb == FORMATION &&
+           rec.mass_msun >= rec.final_mass_msun * thresh_fac)) {
+        out_need_fb = true;
+        out_need_summary_risk = true;
+        continue;
+      }
+      if (!aabb_ready) {
+        aabb.ensure_built(LevelArray, level, MAX_DEPTH_OF_HIERARCHY - 1);
+        aabb_ready = true;
+      }
+      const Real cell_w = static_cast<Real>(aabb.level_cell_width(level));
+      if (cell_w > static_cast<Real>(0) && aabb.sphere_contained(level, rec.pos, cell_w)) {
+        out_need_fb = true;
+        out_need_shells = true;
+        if (fb == FORMATION) {
+          out_need_summary_risk = true;
+        }
+        return;
+      }
+      continue;
+    }
+    // Conservative pass-through for SUPERNOVA, MBH, individual stars, etc.
+    out_need_fb = true;
+    out_need_shells = true;
+    out_need_summary_risk = true;
+    return;
+  }
+}
+
+int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                            std::vector<std::uint8_t> &local_added_feedback_out,
+                            const int *prefused_fb_flags);
+
 int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                             std::vector<std::uint8_t> &local_added_feedback_out) {
+  return StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback_out, nullptr);
+}
+
+int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                            std::vector<std::uint8_t> &local_added_feedback_out,
+                            const int *prefused_fb_flags) {
   auto &table = enzo::particles::RankStarTable::instance();
   const int nloc = table.num_local_stars();
   local_added_feedback_out.clear();
@@ -122,6 +252,9 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   const auto &recs = table.records();
   auto rec_needs_hydration = [&](const enzo::particles::StarRecordPOD &rec) noexcept -> bool {
     const int fb = rec.feedback_flag;
+    if (fb == DEATH || fb == INDIVIDUAL_STAR_SN_COMPLETE) {
+      return (rec.type == NormalStar && rec.level == level);
+    }
     return (rec.type == NormalStar && rec.level == level) ||
            enzo::star::IsMultiElementStarFeedbackFlag(fb) || fb == MBH_THERMAL || fb == MBH_JETS ||
            (fb != NO_FEEDBACK && !(fb == STROEMGREN && RadiativeTransfer));
@@ -171,6 +304,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   // Step 1: Scan local star records, update NormalStar mass loss, and evaluate eligibility.
   // Hydrate ONLY records passing `rec_needs_hydration` into compact `cands` (avoiding O(nloc)
   // Star object construction/destruction on every subcycle).
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  bool aabb_built = false;
+  auto ensure_aabb = [&]() {
+    if (!aabb_built) {
+      aabb.ensure_built(LevelArray, level, MAX_DEPTH_OF_HIERARCHY - 1);
+      aabb_built = true;
+    }
+  };
   for (int i = 0; i < nloc; ++i) {
     if (!rec_needs_hydration(recs[static_cast<std::size_t>(i)])) {
       continue;
@@ -216,8 +357,33 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                                         st.ejecta_thermal_energy, st.ejecta_metal_dens,
                                         DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
                                         VelocityUnits, dtForThisStar, Time, st.sphere_check);
+
+    // Pre-filter non-shell legacy stars by zero-MPI `[level, level+1)` AABB containment before
+    // the global MPI_Allreduce so subcycles with no active spheres at `level` exit immediately.
+    if (st.sphere_check && fb != FORMATION && fb != COLOR_FIELD) {
+      if (st.radius <= static_cast<Real>(tiny_number) ||
+          ((fb == MBH_THERMAL || fb == MBH_JETS) &&
+           (st.radius >= RootCellWidth / static_cast<Real>(2) ||
+            st.ejecta_thermal_energy <= static_cast<double>(tiny_number)))) {
+        cands.pop_back();
+        continue;
+      }
+      if (!(fb == MBH_THERMAL && MBHFeedback == 1 && MBHFeedbackThermalRadius < 0)) {
+        ensure_aabb();
+        const Coord *p = st.star.GetPositionPtr();
+        if (!aabb.sphere_contained(level, p, st.radius) ||
+            ((fb == MBH_THERMAL || fb == MBH_JETS || fb == CONT_SUPERNOVA) &&
+             LevelArray[level + 1] != NULL && aabb.sphere_contained(level + 1, p, st.radius))) {
+          cands.pop_back();
+          continue;
+        }
+      }
+    } else if (!st.sphere_check && level != st.star.ReturnLevel()) {
+      cands.pop_back();
+      continue;
+    }
+
     st.eligible = true;
-    any_eligible = true;
 
     if (st.sphere_check) {
       if (fb == MBH_THERMAL && MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
@@ -233,9 +399,19 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         st.skip_mass_removal = true;
         st.sphere_contained = true;
       } else if (fb == FORMATION || fb == COLOR_FIELD) {
+        ensure_aabb();
+        const Real cell_w = static_cast<Real>(aabb.level_cell_width(level));
+        const Coord *p = st.star.GetPositionPtr();
+        if (cell_w <= static_cast<Real>(0) ||
+            !aabb.sphere_contained(level, p, st.radius + cell_w)) {
+          st.eligible = false;
+          cands.pop_back();
+          continue;
+        }
         shell_search_slots.push_back(ci);
       }
     }
+    any_eligible = true;
   }
 
   // Fuse global eligibility, radial-shell existence, and summary-mutation risk
@@ -256,11 +432,22 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   int loc_fb_flags[3] = {any_eligible ? 1 : 0, shell_search_slots.empty() ? 0 : 1,
                          any_summary_risk ? 1 : 0};
   int glb_fb_flags[3] = {loc_fb_flags[0], loc_fb_flags[1], loc_fb_flags[2]};
+  // When StarParticleFinalize already reduced {need_fb, need_shells, need_summary_risk} inside
+  // CommunicationUpdateStarParticleCountFused and confirmed zero global shell searches and zero
+  // summary-mutation risk, skip this redundant second MPI_Allreduce completely.
+  const bool can_skip_fb_allreduce = (prefused_fb_flags != nullptr && !need_mbh_recal &&
+                                      prefused_fb_flags[1] == 0 && prefused_fb_flags[2] == 0);
+  if (can_skip_fb_allreduce) {
+    glb_fb_flags[0] = prefused_fb_flags[0];
+    glb_fb_flags[1] = 0;
+    glb_fb_flags[2] = 0;
+  } else {
 #ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    MPI_Allreduce(loc_fb_flags, glb_fb_flags, 3, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  }
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(loc_fb_flags, glb_fb_flags, 3, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
 #endif
+  }
   if (glb_fb_flags[0] == 0 && !need_mbh_recal) {
     LCAPERF_STOP("StarParticleAddFeedback");
     return SUCCESS;
@@ -269,11 +456,10 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     table.set_global_summary_dirty(true);
   }
 
-  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
   Real cell_width_lvl = static_cast<Real>(0);
   int max_pop = level;
   if (any_eligible) {
-    aabb.ensure_built(LevelArray, level, MAX_DEPTH_OF_HIERARCHY - 1);
+    ensure_aabb();
     cell_width_lvl = static_cast<Real>(aabb.level_cell_width(level));
     max_pop = std::max(level, aabb.max_populated_level());
   }
@@ -578,6 +764,38 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   const double erg_to_code_energy = (energy_units_erg > 0.0) ? (1.0 / energy_units_erg) : 0.0;
   const int indiv_nsample = enzo::star::GlobalIndividualStarParams().feedback_overlap_sample;
 
+  // Precompute uncovered LBVH volumes across eligible CONT_SUPERNOVA stars in parallel on host
+  // threads before the serial proxy assembly loop (100% read-only & bit-for-bit deterministic).
+  std::vector<int> cont_sn_cands;
+  cont_sn_cands.reserve(cands.size());
+  std::vector<int> cand_to_cont_sn(cands.size(), -1);
+  for (std::size_t ci = 0; ci < cands.size(); ++ci) {
+    LocalCandidateState &st = cands[ci];
+    if (st.eligible && !st.is_individual_star && !st.skip_mass_removal &&
+        st.star.ReturnFeedbackFlag() == CONT_SUPERNOVA &&
+        st.radius > static_cast<Real>(tiny_number) && (!st.sphere_check || st.sphere_contained)) {
+      cand_to_cont_sn[ci] = static_cast<int>(cont_sn_cands.size());
+      cont_sn_cands.push_back(static_cast<int>(ci));
+    }
+  }
+  std::vector<enzo::subgrid::DiscreteSphereVolumeStats> cont_sn_vstats(cont_sn_cands.size());
+  if (!cont_sn_cands.empty()) {
+    ensure_aabb();
+    const int n_csn = static_cast<int>(cont_sn_cands.size());
+    LocalCandidateState *const cands_ptr = cands.data();
+    const int *const csn_idx_ptr = cont_sn_cands.data();
+    auto *const vstats_ptr = cont_sn_vstats.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (n_csn >= 2) schedule(dynamic, 1)
+#endif
+    for (int k = 0; k < n_csn; ++k) {
+      LocalCandidateState &st = cands_ptr[csn_idx_ptr[k]];
+      vstats_ptr[k] = enzo::particles::ComputeUncoveredSphereVolumeLBVHPrepared(
+          aabb, st.star.GetPositionPtr(), st.radius, level, MAX_DEPTH_OF_HIERARCHY - 1,
+          static_cast<Real>(1.2));
+    }
+  }
+
   for (std::size_t ci = 0; ci < cands.size(); ++ci) {
     LocalCandidateState &st = cands[ci];
     if (!st.eligible) {
@@ -746,9 +964,12 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         // For CONT_SUPERNOVA, rescale ejecta by uncovered LBVH volumes and clamp to `old_mass`.
         bool push_proxy = true;
         if (fb == CONT_SUPERNOVA) {
-          const auto vstats = enzo::particles::ComputeUncoveredSphereVolumeLBVH(
-              LevelArray, pos, st.radius, level, MAX_DEPTH_OF_HIERARCHY - 1,
-              static_cast<Real>(1.2));
+          const int csn_idx = cand_to_cont_sn[ci];
+          const auto vstats = (csn_idx >= 0)
+                                  ? cont_sn_vstats[static_cast<std::size_t>(csn_idx)]
+                                  : enzo::particles::ComputeUncoveredSphereVolumeLBVH(
+                                        LevelArray, pos, st.radius, level,
+                                        MAX_DEPTH_OF_HIERARCHY - 1, static_cast<Real>(1.2));
           if (vstats.leaf_cells <= 0 || vstats.leaf_volume_code <= 0.0) {
             push_proxy = false;
           } else {

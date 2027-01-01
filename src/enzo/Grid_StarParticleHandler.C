@@ -2827,20 +2827,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   const int dev = enzo::target::target_device();
   grid *fg = (Grids[0] != NULL) ? Grids[0]->GridData : NULL;
   const int lvl = (fg != NULL) ? fg->GetLevel() : -1;
-  bool all_owned_here = (NumberOfProcessors <= 1);
-  if (!all_owned_here && NumberOfGrids > 0 && NumberOfGrids <= 256 && fg != NULL &&
-      fg->ReturnProcessorNumber() == MyProcessorNumber) {
-    all_owned_here = true;
-    for (int g1 = 1; g1 < NumberOfGrids; ++g1) {
-      if (Grids[g1] == NULL || Grids[g1]->GridData == NULL ||
-          Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
-        all_owned_here = false;
-        break;
-      }
-    }
-  }
   const bool can_cache =
-      (all_owned_here && fg != NULL && lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
+      (fg != NULL && lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY &&
        !enzo::target::unified_memory_compiled() && enzo::graph::graphs_enabled());
   const std::uint64_t fg_id = (fg != NULL) ? fg->GetGridInstanceID() : 0u;
   const std::uint64_t lvl_gen =
@@ -2879,11 +2867,25 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
       bool hit = true;
       bool grids_dirty = false;
       const std::size_t nb = c.h_grids.size();
-      for (std::size_t bi = 0; bi < nb; ++bi) {
+      if (NumberOfProcessors > 1) {
+        std::size_t cur_loc = 0u;
+        for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+          if (Grids[g1] != NULL && Grids[g1]->GridData != NULL &&
+              Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+              Grids[g1]->GridData->ReturnNumberOfBaryonFields() > 0) {
+            ++cur_loc;
+          }
+        }
+        if (cur_loc != nb) {
+          hit = false;
+        }
+      }
+      for (std::size_t bi = 0; hit && bi < nb; ++bi) {
         const int g1 = c.batch_gidx[bi];
         if (g1 < 0 || g1 >= NumberOfGrids || Grids[g1] == NULL ||
             Grids[g1]->GridData != c.grids_ptr[bi] ||
             Grids[g1]->GridData->GetGridInstanceID() != c.grid_ids[bi] ||
+            Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber ||
             Grids[g1]->GridData->ReturnTime() != ref_time) {
           hit = false;
           break;

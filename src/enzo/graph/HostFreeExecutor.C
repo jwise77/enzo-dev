@@ -845,17 +845,26 @@ bool prepare_wcycle_level_epochs(GpuGraphBackend *be, HostFreeRuntimeState &st,
       const int max_bkt = std::max(out_shared_key.mg_bucket_patches, cmp.mg_bucket_patches);
       const int max_ol = std::max(out_shared_key.mg_outer_launches, cmp.mg_outer_launches);
       const bool any_pers = out_shared_key.mg_use_persistent || cmp.mg_use_persistent;
+      const bool any_stat = out_shared_key.mg_use_static_persistent || cmp.mg_use_static_persistent;
+      const bool all_pers = out_shared_key.mg_all_persistent && cmp.mg_all_persistent;
       const int max_pt = std::max(out_shared_key.mg_persist_teams, cmp.mg_persist_teams);
+      const int max_st = std::max(out_shared_key.mg_static_teams, cmp.mg_static_teams);
       const bool all_nowf = out_shared_key.mg_use_nowf && cmp.mg_use_nowf;
       out_shared_key.mg_bucket_patches = max_bkt;
       out_shared_key.mg_outer_launches = max_ol;
       out_shared_key.mg_use_persistent = any_pers;
+      out_shared_key.mg_use_static_persistent = any_stat;
+      out_shared_key.mg_all_persistent = all_pers;
       out_shared_key.mg_persist_teams = max_pt;
+      out_shared_key.mg_static_teams = max_st;
       out_shared_key.mg_use_nowf = all_nowf;
       cmp.mg_bucket_patches = max_bkt;
       cmp.mg_outer_launches = max_ol;
       cmp.mg_use_persistent = any_pers;
+      cmp.mg_use_static_persistent = any_stat;
+      cmp.mg_all_persistent = all_pers;
       cmp.mg_persist_teams = max_pt;
+      cmp.mg_static_teams = max_st;
       cmp.mg_use_nowf = all_nowf;
       if (!(out_shared_key == cmp)) {
         return false;

@@ -246,6 +246,8 @@ struct DeviceStreamOps {
   bool (*memset_d8_async)(void *d_dst, std::uint8_t val, std::size_t bytes) noexcept = nullptr;
   bool (*upload_h2d_ring_async)(void *d_dst, const void *h_src,
                                 std::size_t bytes) noexcept = nullptr;
+  void *(*native_cuda_stream)() noexcept = nullptr;
+  void (*mark_stream_dirty)() noexcept = nullptr;
 };
 
 void register_device_stream_ops(const DeviceStreamOps &ops) noexcept;

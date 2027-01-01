@@ -43,6 +43,7 @@ using CUdevice = int;
 using CUdeviceptr = std::uint64_t;
 using CUcontext = void *;
 using CUstream = void *;
+using CUevent = void *;
 using CUmodule = void *;
 using CUfunction = void *;
 using CUgraph = void *;
@@ -52,6 +53,7 @@ using CUgraphConditionalHandle = std::uint64_t;
 
 constexpr CUresult kCudaSuccess = 0;
 constexpr unsigned int kCuStreamNonBlocking = 1u;
+constexpr unsigned int kCuEventDisableTiming = 2u;
 constexpr int kCuMemoryTypeDevice = 2;
 constexpr int kCuGraphNodeTypeConditional = 13;
 constexpr int kCuGraphCondTypeIf = 0;
@@ -149,6 +151,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
   bool is_available() const noexcept override { return ready_; }
   bool supports_conditional_nodes() const noexcept override { return has_conditionals_; }
   bool supports_indirect_dispatch() const noexcept override { return false; }
+  void *native_stream() const noexcept override { return ready_ ? stream_ : nullptr; }
 
   bool load_module(const void *image, std::size_t bytes, ModuleHandle &out_mod) override {
     out_mod = ModuleHandle{};
@@ -473,6 +476,79 @@ class CudaGraphBackend final : public GpuGraphBackend {
     return ok;
   }
 
+  bool launch_kernel_pair_concurrent(KernelHandle kern_a, Dim3 grid_a, Dim3 block_a,
+                                     std::uint32_t smem_a, const KernelArg *args_a,
+                                     std::size_t num_args_a, KernelHandle kern_b, Dim3 grid_b,
+                                     Dim3 block_b, std::uint32_t smem_b, const KernelArg *args_b,
+                                     std::size_t num_args_b) override {
+    if (!ready_ || kern_a.impl == nullptr || kern_b.impl == nullptr ||
+        fn_launch_kernel_ == nullptr || !bind_context()) {
+      return false;
+    }
+    if (aux_stream_ == nullptr || ev_fork_ == nullptr || ev_join_ == nullptr ||
+        fn_event_record_ == nullptr || fn_stream_wait_event_ == nullptr) {
+      return launch_kernel(kern_a, grid_a, block_a, smem_a, args_a, num_args_a) &&
+             launch_kernel(kern_b, grid_b, block_b, smem_b, args_b, num_args_b);
+    }
+    void *stack_a[32];
+    void *stack_b[32];
+    std::vector<void *> heap_a;
+    std::vector<void *> heap_b;
+    auto pack_args = [](const KernelArg *args, std::size_t n, void **stk, std::vector<void *> &hp,
+                        void **&out) -> bool {
+      out = nullptr;
+      if (n == 0u) {
+        return true;
+      }
+      if (args == nullptr) {
+        return false;
+      }
+      if (n <= 32u) {
+        out = stk;
+      } else {
+        hp.resize(n);
+        out = hp.data();
+      }
+      for (std::size_t i = 0; i < n; ++i) {
+        if (args[i].ptr == nullptr) {
+          return false;
+        }
+        out[i] = const_cast<void *>(args[i].ptr);
+      }
+      return true;
+    };
+    void **pa = nullptr;
+    void **pb = nullptr;
+    if (!pack_args(args_a, num_args_a, stack_a, heap_a, pa) ||
+        !pack_args(args_b, num_args_b, stack_b, heap_b, pb)) {
+      return false;
+    }
+    std::lock_guard<std::mutex> lock(stream_mtx_);
+    // Dispatch `kern_a` (typically a wide cooperative/straggler kernel requiring co-resident SMs)
+    // directly on `stream_` FIRST so it claims its SM block slots before `kern_b` (on `aux_stream_`
+    // behind `ev_fork_`) fills the remaining slots, preventing hardware head-of-line blocking.
+    bool ok = (fn_event_record_(ev_fork_, stream_) == kCudaSuccess) &&
+              (fn_stream_wait_event_(aux_stream_, ev_fork_, 0u) == kCudaSuccess);
+    if (ok) {
+      ok = (fn_launch_kernel_(static_cast<CUfunction>(kern_a.impl), grid_a.x, grid_a.y, grid_a.z,
+                              block_a.x, block_a.y, block_a.z, smem_a, stream_, pa,
+                              nullptr) == kCudaSuccess);
+    }
+    if (ok) {
+      ok = (fn_launch_kernel_(static_cast<CUfunction>(kern_b.impl), grid_b.x, grid_b.y, grid_b.z,
+                              block_b.x, block_b.y, block_b.z, smem_b, aux_stream_, pb,
+                              nullptr) == kCudaSuccess);
+    }
+    if (ok) {
+      ok = (fn_event_record_(ev_join_, aux_stream_) == kCudaSuccess) &&
+           (fn_stream_wait_event_(stream_, ev_join_, 0u) == kCudaSuccess);
+    }
+    if (ok) {
+      mark_stream_dirty();
+    }
+    return ok;
+  }
+
   bool launch(GraphExecHandle exec) override {
     if (!ready_ || exec.impl == nullptr || !bind_context()) {
       return false;
@@ -507,6 +583,10 @@ class CudaGraphBackend final : public GpuGraphBackend {
   using FnStreamCreate = CUresult (*)(CUstream *, unsigned int);
   using FnStreamDestroy = CUresult (*)(CUstream);
   using FnStreamSync = CUresult (*)(CUstream);
+  using FnEventCreate = CUresult (*)(CUevent *, unsigned int);
+  using FnEventDestroy = CUresult (*)(CUevent);
+  using FnEventRecord = CUresult (*)(CUevent, CUstream);
+  using FnStreamWaitEvent = CUresult (*)(CUstream, CUevent, unsigned int);
   using FnModLoadDataEx = CUresult (*)(CUmodule *, const void *, unsigned int, int *, void **);
   using FnModUnload = CUresult (*)(CUmodule);
   using FnModGetFunc = CUresult (*)(CUfunction *, CUmodule, const char *);
@@ -623,6 +703,10 @@ class CudaGraphBackend final : public GpuGraphBackend {
     resolve("cuMemcpyDtoHAsync_v2", fn_memcpy_dtoh_async_, "cuMemcpyDtoHAsync");
     resolve("cuMemcpyDtoDAsync_v2", fn_memcpy_dtod_async_, "cuMemcpyDtoDAsync");
     resolve("cuMemsetD8Async", fn_memset_d8_async_);
+    resolve("cuEventCreate", fn_event_create_);
+    resolve("cuEventDestroy_v2", fn_event_destroy_, "cuEventDestroy");
+    resolve("cuEventRecord", fn_event_record_);
+    resolve("cuStreamWaitEvent", fn_stream_wait_event_);
     if (!ok || fn_init(0u) != kCudaSuccess) {
       dlclose(lib_);
       lib_ = nullptr;
@@ -659,11 +743,47 @@ class CudaGraphBackend final : public GpuGraphBackend {
     cudev_ = cudev;
     ctx_ = ctx;
     stream_ = st;
+    if (fn_event_create_ != nullptr && fn_event_destroy_ != nullptr &&
+        fn_event_record_ != nullptr && fn_stream_wait_event_ != nullptr) {
+      CUstream aux = nullptr;
+      CUevent evf = nullptr;
+      CUevent evj = nullptr;
+      if (fn_stream_create_(&aux, kCuStreamNonBlocking) == kCudaSuccess && aux != nullptr &&
+          fn_event_create_(&evf, kCuEventDisableTiming) == kCudaSuccess && evf != nullptr &&
+          fn_event_create_(&evj, kCuEventDisableTiming) == kCudaSuccess && evj != nullptr) {
+        aux_stream_ = aux;
+        ev_fork_ = evf;
+        ev_join_ = evj;
+      } else {
+        if (evj != nullptr) {
+          fn_event_destroy_(evj);
+        }
+        if (evf != nullptr) {
+          fn_event_destroy_(evf);
+        }
+        if (aux != nullptr) {
+          fn_stream_destroy_(aux);
+        }
+      }
+    }
     ready_ = true;
   }
 
   void shutdown() noexcept {
     if (ready_ && bind_context()) {
+      if (aux_stream_ != nullptr && fn_stream_destroy_ != nullptr) {
+        fn_stream_sync_(aux_stream_);
+        fn_stream_destroy_(aux_stream_);
+        aux_stream_ = nullptr;
+      }
+      if (ev_fork_ != nullptr && fn_event_destroy_ != nullptr) {
+        fn_event_destroy_(ev_fork_);
+        ev_fork_ = nullptr;
+      }
+      if (ev_join_ != nullptr && fn_event_destroy_ != nullptr) {
+        fn_event_destroy_(ev_join_);
+        ev_join_ = nullptr;
+      }
       if (stream_ != nullptr && fn_stream_destroy_ != nullptr) {
         fn_stream_sync_(stream_);
         fn_stream_destroy_(stream_);
@@ -688,6 +808,9 @@ class CudaGraphBackend final : public GpuGraphBackend {
   CUdevice cudev_ = -1;
   CUcontext ctx_ = nullptr;
   CUstream stream_ = nullptr;
+  CUstream aux_stream_ = nullptr;
+  CUevent ev_fork_ = nullptr;
+  CUevent ev_join_ = nullptr;
   bool ready_ = false;
   bool has_conditionals_ = false;
 
@@ -698,6 +821,10 @@ class CudaGraphBackend final : public GpuGraphBackend {
   FnStreamCreate fn_stream_create_ = nullptr;
   FnStreamDestroy fn_stream_destroy_ = nullptr;
   FnStreamSync fn_stream_sync_ = nullptr;
+  FnEventCreate fn_event_create_ = nullptr;
+  FnEventDestroy fn_event_destroy_ = nullptr;
+  FnEventRecord fn_event_record_ = nullptr;
+  FnStreamWaitEvent fn_stream_wait_event_ = nullptr;
   FnModLoadDataEx fn_mod_load_data_ex_ = nullptr;
   FnModUnload fn_mod_unload_ = nullptr;
   FnModGetFunc fn_mod_get_func_ = nullptr;

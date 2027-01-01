@@ -42,8 +42,16 @@
 
 int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
                                          int NumberOfGrids, int TotalStarParticleCountPrevious[]);
+int CommunicationUpdateStarParticleCountFused(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                              int NumberOfGrids,
+                                              int TotalStarParticleCountPrevious[],
+                                              const int extra_flags_in[4], int extra_flags_out[4]);
+void StarParticleCheckLocalFeedbackOnLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                                           int level, bool &out_need_fb, bool &out_need_shells,
+                                           bool &out_need_summary_risk);
 int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                            std::vector<std::uint8_t> &local_added_feedback_out);
+                            std::vector<std::uint8_t> &local_added_feedback_out,
+                            const int *prefused_fb_flags = nullptr);
 int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                                      int level);
@@ -318,7 +326,70 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   const PINT prev_nsp = NumberOfStarParticles;
   const PINT prev_nop = NumberOfOtherParticles;
   const PINT prev_next_id = NextParticleID;
-  {
+  // Fused single-MPI_Allreduce fast path: when NumberOfProcessors > 1 and stars already exist,
+  // sync existing local star kinematics and fold read-only feedback/death eligibility into
+  // CommunicationUpdateStarParticleCount's existing MPI_Allreduce so idle subcycles (zero births,
+  // zero contained feedback spheres, zero deaths) pay 1 collective instead of 4.
+  const bool can_fuse_collectives =
+      (NumberOfProcessors > 1 && G_TotalNumberOfStars > 0 &&
+       !(MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) &&
+       !(MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL) &&
+       !(MBHAccretion > 0 && MBHAccretionRadius != static_cast<Real>(0)) &&
+       !(STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) &&
+       !PopIIIOutputOnFeedback);
+
+  bool skip_fb_fused = false;
+  bool skip_death_fused = false;
+  bool discovered_pre_fuse = false;
+  bool has_prefused_fb = false;
+  int prefused_fb_flags[3] = {0, 0, 0};
+  if (can_fuse_collectives) {
+    if (table.discover_and_sync_local(LevelArray, level) == FAIL) {
+      ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
+    }
+    discovered_pre_fuse = true;
+    bool loc_need_fb = false;
+    bool loc_need_shells = false;
+    bool loc_need_sum_risk = false;
+    StarParticleCheckLocalFeedbackOnLevel(MetaData, LevelArray, level, loc_need_fb, loc_need_shells,
+                                          loc_need_sum_risk);
+    FLOAT max_lvl_time = TimeNow;
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (LevelArray[l] != NULL) {
+        const FLOAT lt = LevelArray[l]->GridData->ReturnTime();
+        if (lt > max_lvl_time) {
+          max_lvl_time = lt;
+        }
+      }
+    }
+    const auto &fs = table.ensure_fast_summary();
+    const bool had_sum_mut = table.consume_local_summary_mutated();
+    if (had_sum_mut) {
+      table.mark_local_summary_mutated();
+    }
+    const bool loc_need_death = (max_lvl_time > fs.min_death_time) || had_sum_mut;
+    const int loc_extra[4] = {loc_need_fb ? 1 : 0, loc_need_death ? 1 : 0, loc_need_shells ? 1 : 0,
+                              loc_need_sum_risk ? 1 : 0};
+    int glb_extra[4] = {loc_extra[0], loc_extra[1], loc_extra[2], loc_extra[3]};
+    {
+      enzo::lb::ScopedCallbackTimer lb_star_bar_timer(LoadBalancing == 5, [&](double dt) noexcept {
+        enzo::lb::RecordSubcycleStarBarrierSec(level, dt);
+      });
+      CommunicationUpdateStarParticleCountFused(
+          Grids, MetaData, NumberOfGrids, TotalStarParticleCountPrevious, loc_extra, glb_extra);
+    }
+    const bool any_count_changed =
+        (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||
+         NextParticleID != prev_next_id);
+    if (!any_count_changed) {
+      skip_fb_fused = (glb_extra[0] == 0);
+      skip_death_fused = (glb_extra[0] == 0 && glb_extra[1] == 0);
+      has_prefused_fb = true;
+      prefused_fb_flags[0] = (glb_extra[0] != 0) ? 1 : 0;
+      prefused_fb_flags[1] = (glb_extra[2] != 0) ? 1 : 0;
+      prefused_fb_flags[2] = (glb_extra[3] != 0) ? 1 : 0;
+    }
+  } else {
     enzo::lb::ScopedCallbackTimer lb_star_bar_timer(LoadBalancing == 5, [&](double dt) noexcept {
       enzo::lb::RecordSubcycleStarBarrierSec(level, dt);
     });
@@ -326,20 +397,23 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
                                          TotalStarParticleCountPrevious);
   }
 
-  if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||
-      NextParticleID != prev_next_id) {
+  const bool counts_changed =
+      (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||
+       NextParticleID != prev_next_id);
+  if (counts_changed) {
     enzo::stars::InvalidateStarCache();
   }
 
   /* Refresh kinematics of existing local active stars and enroll any stars born during
      this level's hydro / StarParticleHandler step. */
-  if (table.discover_and_sync_local(LevelArray, level) == FAIL) {
-    ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
+  if (!discovered_pre_fuse || counts_changed) {
+    if (table.discover_and_sync_local(LevelArray, level) == FAIL) {
+      ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
+    }
   }
   /* Refresh global star count/min-lifetime only when particles were born or deleted
      during this level's step; StarParticleInitialize already synchronized them at step start. */
-  if (NextParticleID != prev_next_id || NumberOfStarParticles != prev_nsp ||
-      NumberOfOtherParticles != prev_nop) {
+  if (counts_changed) {
     enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false);
   }
 
@@ -357,8 +431,13 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   // Step 2: Multi-grid spherical feedback & formation shell calibration.
   std::vector<std::uint8_t> local_added_feedback;
-  if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback) == FAIL) {
-    return FAIL;
+  if (skip_fb_fused) {
+    LastSupernovaTime = TimeNow;
+  } else {
+    if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback,
+                                has_prefused_fb ? prefused_fb_flags : nullptr) == FAIL) {
+      return FAIL;
+    }
   }
 
   // Step 3: Local accretion rates, numerical Bondi calibration, and angular momentum accretion.
@@ -391,8 +470,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   }
 
   // Step 5: Retire expired remnants (passive demotion) & truly delete PISN/SNIa endpoints.
-  if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, &OutputNow) == FAIL) {
-    return FAIL;
+  if (!skip_death_fused) {
+    if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, &OutputNow) == FAIL) {
+      return FAIL;
+    }
   }
 
   // Step 6: Activate newly formed stars that reached threshold mass, mirror dirty records

@@ -1026,10 +1026,12 @@ void bind_hf_pdf_and_mg(enzo::staging::StagingPack &pk, const HfSnapshotBundle &
     h_mb.num_light_shell = mg.num_light_shell;
     h_mb.num_shell_tiles = mg.has_pot_shell ? mg.num_shell_tiles : 0;
     h_mb.skip_final_shell_copy = mg.skip_final_shell_copy ? 1 : 0;
-    h_mb.use_persistent = mg.is_persistent ? 1 : 0;
-    h_mb.n_persist = mg.is_persistent ? mg.n_persist : 0;
-    h_mb.persist_outer_launches = mg.is_persistent ? mg.outer_launches : 1;
-    h_mb.persist_skip_last_shell = (mg.is_persistent && mg.skip_final_shell_copy) ? 1 : 0;
+    const bool use_stat_p = (!mg.is_persistent && mg.is_static_persistent);
+    h_mb.use_persistent = mg.is_persistent ? 1 : (use_stat_p ? 2 : 0);
+    h_mb.n_persist = mg.is_persistent ? mg.n_persist : (use_stat_p ? mg.num_light : 0);
+    h_mb.persist_outer_launches = (mg.is_persistent || use_stat_p) ? mg.outer_launches : 1;
+    h_mb.persist_skip_last_shell =
+        ((mg.is_persistent || use_stat_p) && mg.skip_final_shell_copy) ? 1 : 0;
     h_mb.rhs_scale_mult = Real(1.0);
     h_live.d_mg_ctrl = mg.d_ctrl;
     if (mg.is_persistent) {
@@ -1582,9 +1584,25 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &e
   gkey.riemann_solver = snaps.ppm.riemann_solver;
   gkey.mg_outer_launches = (SelfGravity && snaps.mg.valid) ? snaps.mg.outer_launches : 0;
   gkey.mg_use_persistent = (SelfGravity && snaps.mg.valid && snaps.mg.is_persistent);
+  gkey.mg_use_static_persistent =
+      (SelfGravity && snaps.mg.valid && !snaps.mg.is_persistent && snaps.mg.is_static_persistent);
+  gkey.mg_all_persistent = (gkey.mg_use_persistent || gkey.mg_use_static_persistent);
   gkey.mg_persist_teams = gkey.mg_use_persistent ? snaps.mg.n_persist : 0;
+  int mg_st_bkt = 0;
+  if (gkey.mg_use_static_persistent && snaps.mg.num_light > 0) {
+    const int sm_cap =
+        std::min(64, std::max(1, enzo::device_pool::query_device_multiprocessor_count()));
+    mg_st_bkt = 16;
+    while (mg_st_bkt < snaps.mg.num_light && mg_st_bkt < sm_cap) {
+      mg_st_bkt <<= 1;
+    }
+    if (mg_st_bkt > sm_cap) {
+      mg_st_bkt = sm_cap;
+    }
+  }
+  gkey.mg_static_teams = mg_st_bkt;
   int mg_bkt = 32;
-  if (SelfGravity && snaps.mg.valid && !snaps.mg.is_persistent) {
+  if (SelfGravity && snaps.mg.valid && !snaps.mg.is_persistent && !snaps.mg.is_static_persistent) {
     while (mg_bkt < snaps.mg.num_light && mg_bkt < 1024) {
       mg_bkt <<= 1;
     }
@@ -1593,10 +1611,11 @@ bool build_full_physics_leaf_epoch(GpuGraphBackend *be, FullPhysicsLevelEpoch &e
     }
   }
   gkey.mg_bucket_patches = mg_bkt;
-  gkey.mg_use_nowf = (!SelfGravity || !snaps.mg.valid)
-                         ? true
-                         : (snaps.mg.is_persistent ? !snaps.mg.allow_wavefront
-                                                   : (snaps.mg.max_patch_size < 131072));
+  gkey.mg_use_nowf =
+      (!SelfGravity || !snaps.mg.valid)
+          ? true
+          : (snaps.mg.is_persistent ? !snaps.mg.allow_wavefront
+                                    : (snaps.mg.max_patch_size < enzo::grav::kMgWavefrontMinCells));
   gkey.self_grav = (SelfGravity != 0 && snaps.mg.valid);
   gkey.use_cool = sc.use_cool;
   gkey.use_star_filt = (StarParticleCreation != 0);

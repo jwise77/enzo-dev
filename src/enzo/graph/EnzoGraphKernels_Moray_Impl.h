@@ -159,7 +159,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_hi_only_hop(
 
 namespace enzo::graph::moray_detail {
 
-template <bool SingleRankAdaptive, bool TrackRaySegs>
+template <bool SingleRankAdaptive, bool TrackRaySegs, bool MultiRankAdaptive = false>
 [[gnu::always_inline]] ENZO_HD inline void moray_wavefront_ionizing_hop_body(
     DeviceMorayState *d_state, const DeviceMorayBindings *d_bind,
     const DeviceMorayViews *d_views) noexcept {
@@ -171,6 +171,12 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
   const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
 
 #if defined(ENZO_GPU_GRAPH_CUDA) && defined(__CUDACC__)
+  const auto *d_prm = static_cast<const enzo_rt::MorayStepParams *>(d_bind->d_prm);
+  const auto *d_grid_ctx = static_cast<const enzo_rt::RTDeviceGridCtx *>(d_bind->d_grid_ctx);
+  const std::int32_t parity = d_state->parity;
+  const PhotonSoAConstView &cur_cv = (parity == 0) ? d_views->cur_cv[0] : d_views->cur_cv[1];
+  const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
+  const PhotonSoAView &pau_v = (d_state->paused_parity == 0) ? d_views->v[4] : d_views->v[5];
   const bool direct = (n_active <= stride);
   const std::int32_t lane = enzo::device::warp_lane_id();
   for (;;) {
@@ -187,16 +193,12 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
       ri = base + lane;
     }
     if (ri < n_active) {
-      const auto *d_prm = static_cast<const enzo_rt::MorayStepParams *>(d_bind->d_prm);
-      const auto *d_grid_ctx = static_cast<const enzo_rt::RTDeviceGridCtx *>(d_bind->d_grid_ctx);
-      const std::int32_t parity = d_state->parity;
-      const PhotonSoAConstView &cur_cv = (parity == 0) ? d_views->cur_cv[0] : d_views->cur_cv[1];
-      const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
-      const PhotonSoAView &pau_v = (d_state->paused_parity == 0) ? d_views->v[4] : d_views->v[5];
-      enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
+      std::int32_t *const d_psc = (!SingleRankAdaptive) ? &d_state->peer_send_cnt[0] : nullptr;
+      const std::int32_t ipc_n = (!SingleRankAdaptive) ? d_state->inline_peer_count : 0;
+      enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs, MultiRankAdaptive>(
           d_prm, d_grid_ctx, ri, cur_cv, nxt_v, d_state->q_cap, d_views->v[2], d_state->remote_cap,
           d_views->v[3], d_state->finished_cap, pau_v, d_state->paused_cap, &d_state->counters[0],
-          d_bind->d_grid_touched, d_bind->d_need_grid, d_bind->d_grid_ray_segments);
+          d_bind->d_grid_touched, d_bind->d_need_grid, d_bind->d_grid_ray_segments, d_psc, ipc_n);
     }
     if (direct) {
       break;
@@ -210,7 +212,7 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
   const PhotonSoAView &nxt_v = (parity == 0) ? d_views->v[1] : d_views->v[0];
   const PhotonSoAView &pau_v = (d_state->paused_parity == 0) ? d_views->v[4] : d_views->v[5];
   for (std::int32_t ri = tid; ri < n_active; ri += stride) {
-    enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs>(
+    enzo_rt::MorayWalkSingleRayIonizing<SingleRankAdaptive, TrackRaySegs, MultiRankAdaptive>(
         d_prm, d_grid_ctx, ri, cur_cv, nxt_v, d_state->q_cap, d_views->v[2], d_state->remote_cap,
         d_views->v[3], d_state->finished_cap, pau_v, d_state->paused_cap, &d_state->counters[0],
         d_bind->d_grid_touched, d_bind->d_need_grid, d_bind->d_grid_ray_segments);
@@ -221,9 +223,7 @@ template <bool SingleRankAdaptive, bool TrackRaySegs>
 }  // namespace enzo::graph::moray_detail
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive with ray-segment stats.
-// 10 blocks/SM x 64 threads = 640 threads/SM (20 warps/SM, 2 warps/block) is the measured
-// Hopper L1/HBM sweet spot (beats 12, 16, and 24 warps/SM on random 3D AMR ray walks).
-ENZO_GRAPH_LAUNCH_BOUNDS(64, 8)
+ENZO_GRAPH_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -233,7 +233,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_hop(
 }
 
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — SingleRankAdaptive without segment stats.
-ENZO_GRAPH_LAUNCH_BOUNDS(64, 8)
+ENZO_GRAPH_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -242,9 +242,28 @@ ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_sra_noseg_hop(
                                                                             d_views);
 }
 
+// Multi-species ionizing (HI/HeI/HeII) wavefront hop — MultiRankAdaptive with ray-segment stats.
+ENZO_GRAPH_LAUNCH_BOUNDS(64, 6)
+ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_hop(
+    ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
+  enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<false, true, true>(d_state, d_bind,
+                                                                                  d_views);
+}
+
+// Multi-species ionizing (HI/HeI/HeII) wavefront hop — MultiRankAdaptive without segment stats.
+ENZO_GRAPH_LAUNCH_BOUNDS(64, 6)
+ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_mra_noseg_hop(
+    ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
+    ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayViews) d_views) {
+  enzo::graph::moray_detail::moray_wavefront_ionizing_hop_body<false, false, true>(d_state, d_bind,
+                                                                                   d_views);
+}
+
 // Multi-species ionizing (HI/HeI/HeII) wavefront hop — General (multi-rank / non-adaptive).
-// Match Hopper's 64-thread x 8-block/SM L1/HBM sweet spot used by SingleRankAdaptive.
-ENZO_GRAPH_LAUNCH_BOUNDS(64, 8)
+ENZO_GRAPH_LAUNCH_BOUNDS(64, 6)
 ENZO_GRAPH_GLOBAL void enzo_moray_wavefront_ionizing_hop(
     ENZO_GRAPH_PTR(enzo::graph::DeviceMorayState) d_state,
     ENZO_GRAPH_CPTR(enzo::graph::DeviceMorayBindings) d_bind,
@@ -282,6 +301,21 @@ ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused(ENZO_GRAPH_CPTR(enzo_rt::MoraySt
 }
 
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 2)
+ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused_mra(ENZO_GRAPH_CPTR(enzo_rt::MorayStepParams) d_prm,
+                                                    ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx)
+                                                        d_grid_ctx,
+                                                    PhotonSoAView paused_v, std::int32_t n_begin,
+                                                    std::int32_t count, PhotonSoAView remote_v,
+                                                    std::int32_t remote_cap,
+                                                    ENZO_GRAPH_PTR(std::int32_t) d_counters) {
+  const std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (k < count) {
+    enzo::rt::detail::regrid_paused_ray_item<true>(d_prm, d_grid_ctx, paused_v, n_begin, k,
+                                                   d_counters, &remote_v, remote_cap);
+  }
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 2)
 ENZO_GRAPH_GLOBAL void enzo_moray_hash_accum_paused(
     PhotonSoAConstView paused_cv, std::int32_t chunk_beg, std::int32_t chunk_len,
     std::int32_t hash_mask, ENZO_GRAPH_PTR(std::int32_t) d_head_ray,
@@ -290,13 +324,20 @@ ENZO_GRAPH_GLOBAL void enzo_moray_hash_accum_paused(
     ENZO_GRAPH_PTR(double) d_sum_w_rad, ENZO_GRAPH_PTR(double) d_sum_w_ct,
     ENZO_GRAPH_PTR(double) d_sum_w_et, ENZO_GRAPH_PTR(std::int32_t) d_counts,
     ENZO_GRAPH_CPTR(std::uint8_t) d_ready_mask, std::int32_t ss_count, PhotonSoAView unready_v,
-    std::int32_t unready_cap) {
+    std::int32_t unready_cap, ENZO_GRAPH_PTR(enzo::Real) d_paused_phot_rw) {
   const std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   if (k < chunk_len) {
-    enzo::rt::detail::hash_accum_paused_item(
-        paused_cv, chunk_beg, k, hash_mask, d_head_ray, d_touched_slots, d_sum_photons,
-        d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_ready_mask,
-        ss_count, unready_v, unready_cap);
+    if (d_paused_phot_rw != nullptr) {
+      enzo::rt::detail::hash_accum_paused_item<true>(
+          paused_cv, chunk_beg, k, hash_mask, d_head_ray, d_touched_slots, d_sum_photons,
+          d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_ready_mask,
+          ss_count, unready_v, unready_cap, d_paused_phot_rw);
+    } else {
+      enzo::rt::detail::hash_accum_paused_item<false>(
+          paused_cv, chunk_beg, k, hash_mask, d_head_ray, d_touched_slots, d_sum_photons,
+          d_sum_w_edti, d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_counts, d_ready_mask,
+          ss_count, unready_v, unready_cap);
+    }
   }
 }
 
@@ -345,10 +386,14 @@ ENZO_GRAPH_GLOBAL void enzo_moray_compact_merged_ind(
 }
 
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
-ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist(ENZO_GRAPH_CPTR(std::int32_t) d_ssid, std::int32_t n_rays,
+ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist(ENZO_GRAPH_CPTR(std::int32_t) d_ssid,
+                                          ENZO_GRAPH_CPTR(enzo::Real) d_phot, std::int32_t n_rays,
                                           std::int32_t n_ss, ENZO_GRAPH_PTR(std::int32_t) d_hist) {
   const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   if (i < n_rays) {
+    if (d_phot != nullptr && d_phot[i] <= enzo::Real(0.0)) {
+      return;
+    }
     const std::int32_t sid = d_ssid[i];
     if (sid >= 0 && sid < n_ss && d_hist[sid] == 0) {
       d_hist[sid] = 1;
@@ -360,6 +405,7 @@ ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist_pair(ENZO_GRAPH_CPTR(std::int32_t) d_act_sid,
                                                std::int32_t n_act,
                                                ENZO_GRAPH_CPTR(std::int32_t) d_pau_sid,
+                                               ENZO_GRAPH_CPTR(enzo::Real) d_pau_phot,
                                                std::int32_t n_ss, std::int32_t total,
                                                ENZO_GRAPH_PTR(std::int32_t) d_hist) {
   const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
@@ -370,7 +416,11 @@ ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist_pair(ENZO_GRAPH_CPTR(std::int32_t) d_a
         d_hist[sid] = 1;
       }
     } else {
-      const std::int32_t sid = d_pau_sid[i - n_act];
+      const std::int32_t pi = i - n_act;
+      if (d_pau_phot != nullptr && d_pau_phot[pi] <= enzo::Real(0.0)) {
+        return;
+      }
+      const std::int32_t sid = d_pau_sid[pi];
       if (sid >= 0 && sid < n_ss && d_hist[n_ss + sid] == 0) {
         d_hist[n_ss + sid] = 1;
       }
@@ -418,46 +468,148 @@ ENZO_GRAPH_GLOBAL void enzo_moray_copy_slots(PhotonSoAView dst_v, std::int32_t d
 }
 
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_count_remote_peers(PhotonSoAConstView src_v, std::int32_t count,
+                                                     ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx)
+                                                         d_grid_ctx,
+                                                     std::int32_t total_grids,
+                                                     std::int32_t num_procs,
+                                                     ENZO_GRAPH_PTR(std::int32_t) d_peer_cnts) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  std::int32_t dst_p = 0;
+  bool valid_p = false;
+  if (i < count) {
+    const std::int32_t raw_fid = src_v.GridFlatID[i];
+    const std::int32_t fid = (raw_fid >= 0) ? raw_fid : (-1 - raw_fid);
+    if (fid >= 0 && fid < total_grids) {
+      const std::int32_t p = d_grid_ctx[fid].proc;
+      if (p >= 0 && p < num_procs) {
+        dst_p = p;
+        valid_p = true;
+      }
+    }
+  }
+  enzo::device::warp_increment_bucket_if(reinterpret_cast<std::int32_t *>(d_peer_cnts), dst_p,
+                                         valid_p);
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_emit_rays(ENZO_GRAPH_CPTR(enzo::graph::MorayGpuEmitBinPOD) d_bins,
+                                            std::int32_t n_bins, std::int32_t total_rays,
+                                            PhotonSoAView dst_v) {
+  const std::int32_t ridx = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  if (ridx >= total_rays || n_bins <= 0) {
+    return;
+  }
+  std::int32_t lo = 0;
+  std::int32_t hi = n_bins;
+  while (lo + 1 < hi) {
+    const std::int32_t mid = lo + ((hi - lo) >> 1);
+    if (d_bins[mid].out_offset <= ridx) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const enzo::graph::MorayGpuEmitBinPOD eb = d_bins[lo];
+  const std::int64_t ipix = static_cast<std::int64_t>(ridx - eb.out_offset);
+  dst_v.Photons[ridx] = eb.photons_per_pkg;
+  dst_v.Radius[ridx] = enzo::Coord(0);
+  dst_v.SourcePositionX[ridx] = eb.src_x;
+  dst_v.SourcePositionY[ridx] = eb.src_y;
+  dst_v.SourcePositionZ[ridx] = eb.src_z;
+  dst_v.ipix[ridx] = ipix;
+  dst_v.level[ridx] = eb.min_level;
+  dst_v.Type[ridx] = eb.type;
+  dst_v.Energy[ridx] = eb.energy;
+  dst_v.CrossSection[ridx] = eb.cross_section;
+  dst_v.ColumnDensity[ridx] = enzo::Real(0);
+  dst_v.SourcePositionDiff[ridx] = enzo::Real(0);
+  dst_v.EmissionTimeInterval[ridx] = eb.dt_photon;
+  dst_v.EmissionTime[ridx] = eb.photon_time;
+  dst_v.CurrentTime[ridx] = eb.photon_time;
+  dst_v.SuperSourceID[ridx] = eb.super_source_id;
+  dst_v.GridFlatID[ridx] = eb.grid_flat_id;
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_moray_scatter_remote_peers(
+    PhotonSoAConstView src_v, std::int32_t count,
+    ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx, std::int32_t total_grids,
+    std::int32_t num_procs, ENZO_GRAPH_CPTR(PhotonSoAView) d_peer_views,
+    ENZO_GRAPH_PTR(std::int32_t) d_peer_cursors) {
+  const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
+  std::int32_t dst_p = 0;
+  bool valid_p = false;
+  if (i < count) {
+    const std::int32_t raw_fid = src_v.GridFlatID[i];
+    const std::int32_t fid = (raw_fid >= 0) ? raw_fid : (-1 - raw_fid);
+    if (fid >= 0 && fid < total_grids) {
+      const std::int32_t p = d_grid_ctx[fid].proc;
+      if (p >= 0 && p < num_procs && d_peer_views[p].Photons != nullptr) {
+        dst_p = p;
+        valid_p = true;
+      }
+    }
+  }
+  const std::int32_t pos = enzo::device::warp_alloc_bucket_slot_if_i32(
+      reinterpret_cast<std::int32_t *>(d_peer_cursors), dst_p, valid_p);
+  if (valid_p && pos >= 0) {
+    enzo_rt::copy_photon_slot(d_peer_views[dst_p], static_cast<std::size_t>(pos), src_v,
+                              static_cast<std::size_t>(i));
+  }
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_moray_unpack_ipc_rays(
     PhotonSoAConstView src_v, std::int32_t count, PhotonSoAView cur_v, std::int32_t cur_off,
     PhotonSoAView pau_v, std::int32_t pau_off, ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx,
     ENZO_GRAPH_PTR(std::uint8_t) d_need_grid, std::int32_t total_grids, std::int32_t hi_type,
     std::int32_t heii_type, ENZO_GRAPH_PTR(std::int32_t) d_out_cnts) {
   const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
-  if (i >= count) {
-    return;
+  std::int32_t raw_fid = -1;
+  std::int32_t dfid = -1;
+  bool is_active = false;
+  bool is_paused = false;
+  if (i < count) {
+    raw_fid = src_v.GridFlatID[i];
+    if (raw_fid >= 0) {
+      is_active = (raw_fid < total_grids);
+    } else {
+      dfid = -1 - raw_fid;
+      is_paused = (dfid >= 0 && dfid < total_grids);
+    }
   }
-  const std::int32_t raw_fid = src_v.GridFlatID[i];
-  if (raw_fid >= 0) {
-    if (raw_fid < total_grids) {
-      const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_out_cnts[0], 1);
-      enzo_rt::copy_photon_slot(cur_v, static_cast<std::size_t>(cur_off + pos), src_v,
-                                static_cast<std::size_t>(i));
-      const std::int32_t rtype = src_v.Type[i];
-      if (rtype != hi_type) {
-        d_out_cnts[2] = 1;
-      }
-      if (rtype < hi_type || rtype > heii_type) {
-        d_out_cnts[3] = 1;
-      }
-      if (d_grid_ctx != nullptr && d_need_grid != nullptr) {
-        const enzo_rt::RTDeviceGridCtx &ctx = d_grid_ctx[raw_fid];
-        if (ctx.is_local != 0 && ctx.valid != 0 &&
-            (ctx.d_baryon_slab == nullptr ||
-             ctx.all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy)) {
+  const std::int32_t act_pos = enzo::device::warp_alloc_contiguous_if_i32(
+      reinterpret_cast<std::int32_t *>(&d_out_cnts[0]), is_active);
+  const std::int32_t pau_pos = enzo::device::warp_alloc_contiguous_if_i32(
+      reinterpret_cast<std::int32_t *>(&d_out_cnts[1]), is_paused);
+  if (is_active) {
+    enzo_rt::copy_photon_slot(cur_v, static_cast<std::size_t>(cur_off + act_pos), src_v,
+                              static_cast<std::size_t>(i));
+    const std::int32_t rtype = src_v.Type[i];
+    if (rtype != hi_type && d_out_cnts[2] == 0) {
+      d_out_cnts[2] = 1;
+    }
+    if ((rtype < hi_type || rtype > heii_type) && d_out_cnts[3] == 0) {
+      d_out_cnts[3] = 1;
+    }
+    if (d_grid_ctx != nullptr && d_need_grid != nullptr) {
+      const enzo_rt::RTDeviceGridCtx &ctx = d_grid_ctx[raw_fid];
+      if (ctx.is_local != 0 && ctx.valid != 0 &&
+          (ctx.d_baryon_slab == nullptr ||
+           ctx.all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy)) {
+        if (d_need_grid[raw_fid] == 0) {
           d_need_grid[raw_fid] = 1;
+        }
+        if (d_out_cnts[4] == 0) {
           d_out_cnts[4] = 1;
         }
       }
     }
-  } else {
-    const std::int32_t dfid = -1 - raw_fid;
-    if (dfid >= 0 && dfid < total_grids) {
-      const std::int32_t pos = enzo::device::atomic_fetch_add_i32(&d_out_cnts[1], 1);
-      const std::size_t dst_idx = static_cast<std::size_t>(pau_off + pos);
-      enzo_rt::copy_photon_slot(pau_v, dst_idx, src_v, static_cast<std::size_t>(i));
-      pau_v.GridFlatID[dst_idx] = dfid;
-    }
+  } else if (is_paused) {
+    const std::size_t dst_idx = static_cast<std::size_t>(pau_off + pau_pos);
+    enzo_rt::copy_photon_slot(pau_v, dst_idx, src_v, static_cast<std::size_t>(i));
+    pau_v.GridFlatID[dst_idx] = dfid;
   }
 }
 
@@ -481,8 +633,15 @@ ENZO_GRAPH_GLOBAL void enzo_moray_regrid_paused_ind(
   const PhotonSoAView &paused_v = (d_state->paused_parity == 0) ? d_views->v[4] : d_views->v[5];
   std::int32_t *const d_cnt = &d_state->counters[0];
   const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
-  for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < count; k += stride) {
-    enzo::rt::detail::regrid_paused_ray_item(d_prm, d_grid_ctx, paused_v, n_begin, k, d_cnt);
+  if (d_state->remote_cap > 0) {
+    for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < count; k += stride) {
+      enzo::rt::detail::regrid_paused_ray_item<true>(d_prm, d_grid_ctx, paused_v, n_begin, k, d_cnt,
+                                                     &d_views->v[2], d_state->remote_cap);
+    }
+  } else {
+    for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < count; k += stride) {
+      enzo::rt::detail::regrid_paused_ray_item(d_prm, d_grid_ctx, paused_v, n_begin, k, d_cnt);
+    }
   }
 }
 
@@ -516,9 +675,14 @@ ENZO_GRAPH_GLOBAL void enzo_moray_ss_hist_ind(ENZO_GRAPH_CPTR(enzo::graph::Devic
   const std::int32_t *const d_ssid = (d_state->paused_parity == 0)
                                          ? d_views->pau_cv[0].SuperSourceID
                                          : d_views->pau_cv[1].SuperSourceID;
+  const enzo::Real *const d_phot =
+      (d_state->paused_parity == 0) ? d_views->pau_cv[0].Photons : d_views->pau_cv[1].Photons;
   std::int32_t *const d_hist = d_bind->d_ss_hist;
   const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
   for (std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); i < n_rays; i += stride) {
+    if (d_phot[i] <= enzo::Real(0.0)) {
+      continue;
+    }
     const std::int32_t sid = d_ssid[i];
     if (sid >= 0 && sid < n_ss && d_hist[sid] == 0) {
       d_hist[sid] = 1;
@@ -584,11 +748,23 @@ ENZO_GRAPH_GLOBAL void enzo_moray_hash_accum_paused_ind(
   std::int32_t *const d_merge_counts = d_bind->d_merge_counts;
   const std::uint8_t *const d_ready_mask = d_bind->d_ready_mask;
   const std::int32_t stride = static_cast<std::int32_t>(ENZO_GRAPH_GDIM_X() * ENZO_GRAPH_BDIM_X());
-  for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < n_paused; k += stride) {
-    enzo::rt::detail::hash_accum_paused_item(
-        paused_cv, 0, k, hash_mask, d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti,
-        d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_merge_counts, d_ready_mask, ss_count,
-        unready_v, unready_cap);
+  if (d_state->merge_inplace != 0) {
+    enzo::Real *const d_phot_rw = (pp == 0) ? d_views->v[4].Photons : d_views->v[5].Photons;
+    for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < n_paused;
+         k += stride) {
+      enzo::rt::detail::hash_accum_paused_item<true>(
+          paused_cv, 0, k, hash_mask, d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti,
+          d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_merge_counts, d_ready_mask, ss_count,
+          unready_v, unready_cap, d_phot_rw);
+    }
+  } else {
+    for (std::int32_t k = static_cast<std::int32_t>(ENZO_GRAPH_GID_X()); k < n_paused;
+         k += stride) {
+      enzo::rt::detail::hash_accum_paused_item<false>(
+          paused_cv, 0, k, hash_mask, d_head_ray, d_touched_slots, d_sum_photons, d_sum_w_edti,
+          d_sum_w_col, d_sum_w_rad, d_sum_w_ct, d_sum_w_et, d_merge_counts, d_ready_mask, ss_count,
+          unready_v, unready_cap);
+    }
   }
 }
 

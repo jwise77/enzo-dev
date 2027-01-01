@@ -128,66 +128,126 @@ void print_host_free_profile() noexcept {
   }
   std::lock_guard<std::mutex> lock(hf_mutex());
   const auto &st = hf_state();
-  if (!st.summary.evaluated) {
+  HostFreeEvalSummary sum = st.summary;
+#ifdef USE_MPI
+  int mpi_inited = 0;
+  MPI_Initialized(&mpi_inited);
+  if (mpi_inited && NumberOfProcessors > 1) {
+    std::uint64_t loc_u64[28 + kHfSummaryMaxDepth * 13] = {};
+    std::uint64_t red_u64[28 + kHfSummaryMaxDepth * 13] = {};
+    int idx = 0;
+    loc_u64[idx++] = sum.epochs_built;
+    loc_u64[idx++] = sum.epoch_rebuilds;
+    for (int k = 0; k < 6; ++k)
+      loc_u64[idx++] = sum.ep_reb_rsn[k];
+    loc_u64[idx++] = sum.subflux_patches;
+    loc_u64[idx++] = sum.subtrees_completed;
+    loc_u64[idx++] = sum.subtrees_bailed;
+    loc_u64[idx++] = sum.subcycles_gpu;
+    loc_u64[idx++] = sum.leaf_burst_launches;
+    loc_u64[idx++] = sum.wcycle_launches;
+    loc_u64[idx++] = sum.wcycle_subcycles_gpu;
+    loc_u64[idx++] = sum.leaf_rt_bailouts;
+    loc_u64[idx++] = sum.leaf_star_bailouts;
+    for (int k = 0; k < 12; ++k)
+      loc_u64[idx++] = sum.leaf_rej[k];
+    for (int l = 0; l < kHfSummaryMaxDepth; ++l) {
+      loc_u64[idx++] = sum.subcycles_gpu_lvl[l];
+      for (int k = 0; k < 12; ++k)
+        loc_u64[idx++] = sum.leaf_rej_lvl[l][k];
+    }
+    MPI_Reduce(loc_u64, red_u64, idx, MPI_UINT64_T, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    std::uint32_t loc_masks[2] = {sum.star_rej_mask, sum.pdf_rej_mask};
+    std::uint32_t red_masks[2] = {0u, 0u};
+    MPI_Reduce(loc_masks, red_masks, 2, MPI_UINT32_T, MPI_BOR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (MyProcessorNumber != ROOT_PROCESSOR) {
+      return;
+    }
+    idx = 0;
+    sum.epochs_built = red_u64[idx++];
+    sum.epoch_rebuilds = red_u64[idx++];
+    for (int k = 0; k < 6; ++k)
+      sum.ep_reb_rsn[k] = red_u64[idx++];
+    sum.subflux_patches = red_u64[idx++];
+    sum.subtrees_completed = red_u64[idx++];
+    sum.subtrees_bailed = red_u64[idx++];
+    sum.subcycles_gpu = red_u64[idx++];
+    sum.leaf_burst_launches = red_u64[idx++];
+    sum.wcycle_launches = red_u64[idx++];
+    sum.wcycle_subcycles_gpu = red_u64[idx++];
+    sum.leaf_rt_bailouts = red_u64[idx++];
+    sum.leaf_star_bailouts = red_u64[idx++];
+    for (int k = 0; k < 12; ++k)
+      sum.leaf_rej[k] = red_u64[idx++];
+    for (int l = 0; l < kHfSummaryMaxDepth; ++l) {
+      sum.subcycles_gpu_lvl[l] = red_u64[idx++];
+      for (int k = 0; k < 12; ++k)
+        sum.leaf_rej_lvl[l][k] = red_u64[idx++];
+    }
+    sum.star_rej_mask = red_masks[0];
+    sum.pdf_rej_mask = red_masks[1];
+  } else if (MyProcessorNumber != ROOT_PROCESSOR) {
     return;
   }
-  const std::string blk = format_blocker_mask(st.summary.global_blockers);
-  const std::uint64_t tot_sc = st.summary.subcycles_total_all + st.summary.subcycles_gpu;
+#endif
+  if (!sum.evaluated) {
+    return;
+  }
+  const std::string blk = format_blocker_mask(sum.global_blockers);
+  const std::uint64_t tot_sc = sum.subcycles_total_all + sum.subcycles_gpu;
   const double hf_pct =
-      (tot_sc > 0)
-          ? (100.0 * static_cast<double>(st.summary.subcycles_gpu) / static_cast<double>(tot_sc))
-          : 0.0;
+      (tot_sc > 0) ? (100.0 * static_cast<double>(sum.subcycles_gpu) / static_cast<double>(tot_sc))
+                   : 0.0;
   std::printf(
       "[OMP_GPU_GRAPH_HF] mode=%d l_max=%d active_l_crit=%d rec_l_cut=%d "
       "free_vram=%.1fMiB SMs=%d evals=%llu epochs=%llu "
       "ep_reb=%llu(v=%llu,g=%llu,c=%llu,p=%llu,s=%llu,b=%llu) sf_patch=%llu done=%llu "
       "bailed=%llu gpu_subcyc=%llu tot_subcyc=%llu hf_pct=%.2f%% bursts=%llu wcycle=%llu(sc=%llu) "
       "rt_bail=%llu star_bail=%llu blockers=[%s]\n",
-      st.summary.mode, st.summary.l_max, st.summary.active_l_crit, st.summary.rec_l_cut,
+      sum.mode, sum.l_max, sum.active_l_crit, sum.rec_l_cut,
       static_cast<double>(st.last_free_vram) / (1024.0 * 1024.0), st.last_num_sms,
-      static_cast<unsigned long long>(st.summary.eval_count),
-      static_cast<unsigned long long>(st.summary.epochs_built),
-      static_cast<unsigned long long>(st.summary.epoch_rebuilds),
-      static_cast<unsigned long long>(st.summary.ep_reb_rsn[0]),
-      static_cast<unsigned long long>(st.summary.ep_reb_rsn[1]),
-      static_cast<unsigned long long>(st.summary.ep_reb_rsn[2]),
-      static_cast<unsigned long long>(st.summary.ep_reb_rsn[3]),
-      static_cast<unsigned long long>(st.summary.ep_reb_rsn[4]),
-      static_cast<unsigned long long>(st.summary.ep_reb_rsn[5]),
-      static_cast<unsigned long long>(st.summary.subflux_patches),
-      static_cast<unsigned long long>(st.summary.subtrees_completed),
-      static_cast<unsigned long long>(st.summary.subtrees_bailed),
-      static_cast<unsigned long long>(st.summary.subcycles_gpu),
-      static_cast<unsigned long long>(tot_sc), hf_pct,
-      static_cast<unsigned long long>(st.summary.leaf_burst_launches),
-      static_cast<unsigned long long>(st.summary.wcycle_launches),
-      static_cast<unsigned long long>(st.summary.wcycle_subcycles_gpu),
-      static_cast<unsigned long long>(st.summary.leaf_rt_bailouts),
-      static_cast<unsigned long long>(st.summary.leaf_star_bailouts), blk.c_str());
+      static_cast<unsigned long long>(sum.eval_count),
+      static_cast<unsigned long long>(sum.epochs_built),
+      static_cast<unsigned long long>(sum.epoch_rebuilds),
+      static_cast<unsigned long long>(sum.ep_reb_rsn[0]),
+      static_cast<unsigned long long>(sum.ep_reb_rsn[1]),
+      static_cast<unsigned long long>(sum.ep_reb_rsn[2]),
+      static_cast<unsigned long long>(sum.ep_reb_rsn[3]),
+      static_cast<unsigned long long>(sum.ep_reb_rsn[4]),
+      static_cast<unsigned long long>(sum.ep_reb_rsn[5]),
+      static_cast<unsigned long long>(sum.subflux_patches),
+      static_cast<unsigned long long>(sum.subtrees_completed),
+      static_cast<unsigned long long>(sum.subtrees_bailed),
+      static_cast<unsigned long long>(sum.subcycles_gpu), static_cast<unsigned long long>(tot_sc),
+      hf_pct, static_cast<unsigned long long>(sum.leaf_burst_launches),
+      static_cast<unsigned long long>(sum.wcycle_launches),
+      static_cast<unsigned long long>(sum.wcycle_subcycles_gpu),
+      static_cast<unsigned long long>(sum.leaf_rt_bailouts),
+      static_cast<unsigned long long>(sum.leaf_star_bailouts), blk.c_str());
   std::printf(
       "[OMP_GPU_GRAPH_HF_REJ] gate=%llu star=%llu(0x%x) cfl=%llu ppm=%llu sbc=%llu dep=%llu "
       "pdf=%llu(0x%x) mg=%llu grav=%llu sab=%llu sf=%llu bld=%llu\n",
-      static_cast<unsigned long long>(st.summary.leaf_rej[0]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[1]), st.summary.star_rej_mask,
-      static_cast<unsigned long long>(st.summary.leaf_rej[2]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[3]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[4]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[5]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[6]), st.summary.pdf_rej_mask,
-      static_cast<unsigned long long>(st.summary.leaf_rej[7]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[8]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[9]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[10]),
-      static_cast<unsigned long long>(st.summary.leaf_rej[11]));
-  for (int l = 0; l <= st.summary.l_max && l < kMaxGraphHierarchyDepth; ++l) {
+      static_cast<unsigned long long>(sum.leaf_rej[0]),
+      static_cast<unsigned long long>(sum.leaf_rej[1]), sum.star_rej_mask,
+      static_cast<unsigned long long>(sum.leaf_rej[2]),
+      static_cast<unsigned long long>(sum.leaf_rej[3]),
+      static_cast<unsigned long long>(sum.leaf_rej[4]),
+      static_cast<unsigned long long>(sum.leaf_rej[5]),
+      static_cast<unsigned long long>(sum.leaf_rej[6]), sum.pdf_rej_mask,
+      static_cast<unsigned long long>(sum.leaf_rej[7]),
+      static_cast<unsigned long long>(sum.leaf_rej[8]),
+      static_cast<unsigned long long>(sum.leaf_rej[9]),
+      static_cast<unsigned long long>(sum.leaf_rej[10]),
+      static_cast<unsigned long long>(sum.leaf_rej[11]));
+  for (int l = 0; l <= sum.l_max && l < kMaxGraphHierarchyDepth; ++l) {
     if (st.level_ng[l] <= 0) {
       continue;
     }
     const std::string lblk = format_blocker_mask(st.level_blockers[l]);
-    const bool in_rec = (st.summary.rec_l_cut >= 0 && l >= st.summary.rec_l_cut);
-    const bool in_act = (st.summary.active_l_crit >= 0 && l >= st.summary.active_l_crit);
-    const std::uint64_t gsc = (l < kHfSummaryMaxDepth) ? st.summary.subcycles_gpu_lvl[l] : 0u;
-    const std::uint64_t hsc = (l < kHfSummaryMaxDepth) ? st.summary.subcycles_host_lvl[l] : 0u;
+    const bool in_rec = (sum.rec_l_cut >= 0 && l >= sum.rec_l_cut);
+    const bool in_act = (sum.active_l_crit >= 0 && l >= sum.active_l_crit);
+    const std::uint64_t gsc = (l < kHfSummaryMaxDepth) ? sum.subcycles_gpu_lvl[l] : 0u;
+    const std::uint64_t hsc = (l < kHfSummaryMaxDepth) ? sum.subcycles_host_lvl[l] : 0u;
     std::printf(
         "[OMP_GPU_GRAPH_HF_LVL] L%d: grids=%d active_cells=%zu est_vram=%.1fMiB "
         "host_free=%s rec_cut=%s gpu_sc=%llu host_sc=%llu blockers=[%s]",
@@ -196,7 +256,7 @@ void print_host_free_profile() noexcept {
         in_rec ? "YES" : "NO", static_cast<unsigned long long>(gsc),
         static_cast<unsigned long long>(hsc), lblk.c_str());
     if (in_act && l < kHfSummaryMaxDepth) {
-      const auto &rl = st.summary.leaf_rej_lvl[l];
+      const auto &rl = sum.leaf_rej_lvl[l];
       std::printf(
           " rej(g=%llu,st=%llu,cfl=%llu,ppm=%llu,sbc=%llu,dep=%llu,pdf=%llu,mg=%llu,gr=%llu,sab=%"
           "llu,sf=%llu,bld=%llu)",
@@ -502,7 +562,8 @@ namespace hf_internal {
 
 void ensure_hf_lifecycle_registered() noexcept {
   hf_lifecycle().register_once(&invalidate_host_free_subtree_cache, &invalidate_hf_from_level,
-                               &evict_hf_vram_cache, &print_host_free_profile);
+                               &evict_hf_vram_cache, nullptr);
+  enzo_omp::register_collective_profile_reporter(&print_host_free_profile);
 }
 
 }  // namespace hf_internal

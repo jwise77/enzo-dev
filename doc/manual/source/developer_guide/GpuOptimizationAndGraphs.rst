@@ -365,6 +365,19 @@ Available reusable primitives in ``namespace enzo::device``:
   safe), ``warp_reduce_sum_f32_full``, ``warp_reduce_sum_f64_full``,
   ``team_reduce_pair_sum`` (supports both FP32 and FP64 with 64-element shared
   scratch), ``block_reduce_min<kThreads>``, ``team_barrier``, ``grid_barrier``.
+* **Read-Only Loads & Warp Allocators**: ``load_readonly<T>`` (emitting
+  read-only texture-cache loads on CUDA targets and plain loads elsewhere),
+  ``warp_alloc_contiguous_if_i32`` (single coalesced warp atomic reservation),
+  and ``warp_alloc_bucket_slot_if_i32`` (SM 6.1-safe warp-aggregated per-bucket
+  slot allocator).
+* **Concurrent Pair Launch & Stream-Interop Hooks**:
+  ``GpuGraphBackend::launch_kernel_pair_concurrent`` (wrapped by
+  ``launch_pair_concurrent_typed`` in ``GraphLaunchHelpers.h``) overlaps two
+  independent kernels on primary and auxiliary streams (used by cooperative MG
+  plus shell work). ``EnzoDevicePool::DeviceStreamOps`` exposes optional
+  ``native_cuda_stream`` and ``mark_stream_dirty`` callbacks so
+  ``src/enzo/mpi/`` IPC routines share the backend FIFO stream without ever
+  including ``graph/GpuGraphBackend.h``.
 * **Kernel Dispatch & Geometry Utilities**:
   ``enzo::graph_kern::warp_find_tile_segment``, ``decode_tiled_work``,
   ``dispatch_single_tile``, ``for_each_grid_stride_tile``
@@ -418,6 +431,21 @@ All command-graph and host-free runtime knobs are documented and read via
    * - ``ENZO_GRAPH_MG_MAX_PATCHES_PER_SM``
      - ``6`` (CUDA)
      - Patch-per-SM ceiling for standalone MG graphs before cooperative persistent Schwarz.
+   * - ``ENZO_MG_L15_COOP``
+     - ``1`` (auto)
+     - Enables cooperative multi-block persistent Schwarz on large level-1..5 MG batches.
+   * - ``ENZO_MG_L15_COOP_K``
+     - auto
+     - Explicit cooperative block count override for level-1..5 persistent Schwarz launches.
+   * - ``ENZO_MG_COOP_MAX_ACTIVE_CELLS``
+     - auto
+     - Maximum active-cell count eligible for cooperative persistent MG Schwarz dispatch.
+   * - ``ENZO_GPU_COMM_MODE``
+     - ``auto``
+     - Multi-rank GPU exchange mode (``auto``, ``ipc``, ``mpi_cuda``, or ``host`` fallback).
+   * - ``ENZO_REBIN_GPU_DIRECT_WIRE``
+     - ``1``
+     - Enables direct GPU-to-GPU ``ParticleWirePOD`` exchange during multi-rank rebinning.
    * - ``ENZO_HOST_FREE_SUBTREE_MODE``
      - ``1``
      - Host-free AMR subtree controller mode (``0`` = off, ``1`` = adaptive).

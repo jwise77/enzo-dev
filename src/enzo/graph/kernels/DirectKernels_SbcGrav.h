@@ -101,6 +101,28 @@ ENZO_GRAPH_GLOBAL void enzo_sbc_sib_d2d(ENZO_GRAPH_CPTR(enzo::amr::HaloCopyBlock
 }
 
 ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_sbc_sib_pack(ENZO_GRAPH_CPTR(enzo::amr::HaloCopyBlock) d_blocks,
+                                         ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                         ENZO_GRAPH_PTR(enzo::Real) sbuf, std::int32_t nblk,
+                                         std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, nblk, total_tiles, [&](std::int32_t b, std::int32_t elem) noexcept {
+        enzo::amr::sib_halo_pack_item(d_blocks, sbuf, b, elem);
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_sbc_sib_unpack(ENZO_GRAPH_CPTR(enzo::amr::HaloCopyBlock) d_blocks,
+                                           ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                           ENZO_GRAPH_CPTR(enzo::Real) sbuf, std::int32_t nblk,
+                                           std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, nblk, total_tiles, [&](std::int32_t b, std::int32_t elem) noexcept {
+        enzo::amr::sib_halo_unpack_item(d_blocks, sbuf, b, elem);
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
 ENZO_GRAPH_GLOBAL void enzo_grav_pot_grad(ENZO_GRAPH_CPTR(enzo::accel::GravPotAccelGridDesc) d_pg,
                                           ENZO_GRAPH_CPTR(std::int32_t) d_pt, std::int32_t n_pg,
                                           std::int32_t pt_tiles, enzo::Real a_scale) {

@@ -1265,6 +1265,49 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
 #endif
 }
 
+// Single-source cross-rank ParticleWirePOD peer counting, bucketing, and dst_idx extraction.
+// Shared verbatim between `RankParticleRebinDevice.C` (OpenMP fallback) and `enzo_sbc_blob`.
+[[gnu::always_inline]] ENZO_HD inline void rebin_count_wire_peer_item(int r, int n_rem, int n_procs,
+                                                                      const int *d_rprocs,
+                                                                      int *d_peer_cnts) noexcept {
+  if (r < 0 || r >= n_rem) {
+    return;
+  }
+  const int p = d_rprocs[r];
+  if (p >= 0 && p < n_procs) {
+    (void)enzo::device::atomic_fetch_add_i32(&d_peer_cnts[p], 1);
+  }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rebin_bucket_wire_by_peer_item(
+    int r, int n_rem, int n_procs, const int *d_rprocs, const char *d_src_bytes, char *d_dst_bytes,
+    int wire_bytes, int *d_peer_cursors) noexcept {
+  if (r < 0 || r >= n_rem) {
+    return;
+  }
+  const int p = d_rprocs[r];
+  if (p >= 0 && p < n_procs) {
+    const int pos = enzo::device::atomic_fetch_add_i32(&d_peer_cursors[p], 1);
+    const std::size_t stride = static_cast<std::size_t>(wire_bytes);
+    const char *src = d_src_bytes + static_cast<std::size_t>(r) * stride;
+    char *dst = d_dst_bytes + static_cast<std::size_t>(pos) * stride;
+    for (std::size_t b = 0; b < stride; ++b) {
+      dst[b] = src[b];
+    }
+  }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rebin_extract_wire_dst_idx_item(
+    int r, int n_recv, const char *d_wire_bytes, int wire_stride, int off_dst_idx,
+    int *d_dst_out) noexcept {
+  if (r < 0 || r >= n_recv) {
+    return;
+  }
+  const char *w =
+      d_wire_bytes + static_cast<std::size_t>(r) * static_cast<std::size_t>(wire_stride);
+  d_dst_out[r] = *reinterpret_cast<const int *>(w + off_dst_idx);
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::rebin_dev

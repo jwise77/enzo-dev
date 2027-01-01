@@ -351,6 +351,58 @@ ENZO_GRAPH_GLOBAL void enzo_rebin_big_unpack(
   enzo::rebin_dev::big_batched_unpack_team_body(blk, tid, total_warps, d_bd, d_wgrid, d_pa_all,
                                                 d_pb_all, d_stage_a);
 }
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rh_pack_xrank(ENZO_GRAPH_CPTR(enzo::rh_dev::XrankPackDesc) d_p,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                          ENZO_GRAPH_PTR(enzo::Real) out_buf, std::int32_t n_descs,
+                                          std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, n_descs, total_tiles, [&](std::int32_t desc_idx, std::int32_t elem) noexcept {
+        enzo::rh_dev::rh_xrank_pack_item(d_p, out_buf, desc_idx, elem);
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rh_unpack_xrank(ENZO_GRAPH_CPTR(enzo::rh_dev::XrankUnpackDesc) d_u,
+                                            ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                            ENZO_GRAPH_CPTR(enzo::Real) in_buf,
+                                            std::int32_t n_descs, std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, n_descs, total_tiles, [&](std::int32_t desc_idx, std::int32_t elem) noexcept {
+        enzo::rh_dev::rh_xrank_unpack_item(d_u, in_buf, desc_idx, elem);
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_count_wire_peers(std::int32_t n_rem, std::int32_t n_procs,
+                                                   ENZO_GRAPH_CPTR(int) d_rprocs,
+                                                   ENZO_GRAPH_PTR(int) d_peer_cnts) {
+  enzo::rebin_dev::rebin_count_wire_peer_item(ENZO_GRAPH_GID_X(), n_rem, n_procs, d_rprocs,
+                                              d_peer_cnts);
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_bucket_wire_by_peer(std::int32_t n_rem, std::int32_t n_procs,
+                                                      ENZO_GRAPH_CPTR(int) d_rprocs,
+                                                      ENZO_GRAPH_CPTR(char) d_src_bytes,
+                                                      ENZO_GRAPH_PTR(char) d_dst_bytes,
+                                                      std::int32_t wire_bytes,
+                                                      ENZO_GRAPH_PTR(int) d_peer_cursors) {
+  enzo::rebin_dev::rebin_bucket_wire_by_peer_item(ENZO_GRAPH_GID_X(), n_rem, n_procs, d_rprocs,
+                                                  d_src_bytes, d_dst_bytes, wire_bytes,
+                                                  d_peer_cursors);
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rebin_extract_wire_dst_idx(std::int32_t n_recv,
+                                                       ENZO_GRAPH_CPTR(char) d_wire_bytes,
+                                                       std::int32_t wire_stride,
+                                                       std::int32_t off_dst_idx,
+                                                       ENZO_GRAPH_PTR(int) d_dst_out) {
+  enzo::rebin_dev::rebin_extract_wire_dst_idx_item(ENZO_GRAPH_GID_X(), n_recv, d_wire_bytes,
+                                                   wire_stride, off_dst_idx, d_dst_out);
+}
 #endif
 
 #endif  // ENZO_GRAPH_KERNELS_DIRECT_KERNELS_RH_REBIN_H_

@@ -67,6 +67,7 @@
 #include "EnzoDeviceIntrinsics.h"
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
+#include "graph/DirectBlobRegistry.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/GraphCacheUtils.h"
 #include "graph/GraphLaunchHelpers.h"
@@ -103,6 +104,9 @@ class MockGraphBackend final : public enzo::graph::GpuGraphBackend {
   int kernels_destroyed = 0;
   int launch_calls = 0;
   std::size_t last_launch_nargs = 0;
+  int pair_launch_calls = 0;
+  std::size_t last_pair_nargs_a = 0;
+  std::size_t last_pair_nargs_b = 0;
   int node_calls = 0;
   std::size_t last_node_deps = 0;
   int h2d_calls = 0;
@@ -266,6 +270,19 @@ class MockGraphBackend final : public enzo::graph::GpuGraphBackend {
     return true;
   }
 
+  bool launch_kernel_pair_concurrent(enzo::graph::KernelHandle, enzo::graph::Dim3,
+                                     enzo::graph::Dim3, std::uint32_t,
+                                     const enzo::graph::KernelArg *, std::size_t num_args_a,
+                                     enzo::graph::KernelHandle, enzo::graph::Dim3,
+                                     enzo::graph::Dim3, std::uint32_t,
+                                     const enzo::graph::KernelArg *,
+                                     std::size_t num_args_b) override {
+    ++pair_launch_calls;
+    last_pair_nargs_a = num_args_a;
+    last_pair_nargs_b = num_args_b;
+    return true;
+  }
+
   bool launch(enzo::graph::GraphExecHandle) override { return true; }
   bool sync() override {
     ++sync_calls;
@@ -308,6 +325,45 @@ void test_graph_launch_helpers() {
   CHECK(mock.launch_calls == 1 && mock.last_launch_nargs == 0u);
   CHECK(launch_typed(&mock, k_b, Dim3{4, 1, 1}, Dim3{256, 1, 1}, 0u, a0, a1, &a0));
   CHECK(mock.launch_calls == 2 && mock.last_launch_nargs == 3u);
+
+  // Concurrent kernel pair launch (0+0 args and 2+1 args).
+  CHECK(launch_pair_concurrent_typed(&mock, k_a, Dim3{1, 1, 1}, Dim3{32, 1, 1}, 0u,
+                                     std::forward_as_tuple(), k_b, Dim3{2, 1, 1}, Dim3{64, 1, 1},
+                                     0u, std::forward_as_tuple()));
+  CHECK(mock.pair_launch_calls == 1 && mock.last_pair_nargs_a == 0u &&
+        mock.last_pair_nargs_b == 0u);
+  CHECK(launch_pair_concurrent_typed(&mock, k_a, Dim3{1, 1, 1}, Dim3{32, 1, 1}, 0u,
+                                     std::forward_as_tuple(a0, a1), k_b, Dim3{2, 1, 1},
+                                     Dim3{64, 1, 1}, 0u, std::forward_as_tuple(&a0)));
+  CHECK(mock.pair_launch_calls == 2 && mock.last_pair_nargs_a == 2u &&
+        mock.last_pair_nargs_b == 1u);
+
+  // Verify new DirectKernelId entries exist within the contiguous DirectBlobRegistry enum.
+  {
+    using enzo::sbc::runtime::detail::DirectKernelId;
+    const DirectKernelId new_ids[] = {
+        DirectKernelId::kSibPack,
+        DirectKernelId::kSibUnpack,
+        DirectKernelId::kUfgPackFlux,
+        DirectKernelId::kUfgProjUnpack,
+        DirectKernelId::kPdfPackSubboxes,
+        DirectKernelId::kPdfAddSubboxesCopy,
+        DirectKernelId::kPdfAddSubboxesAtomic,
+        DirectKernelId::kRtFindMaxRadLevel,
+        DirectKernelId::kDseRadialShell,
+        DirectKernelId::kPartSparseScatter,
+        DirectKernelId::kPartApplyMirrorPatches,
+        DirectKernelId::kRhPackXrank,
+        DirectKernelId::kRhUnpackXrank,
+        DirectKernelId::kRebinCountWirePeers,
+        DirectKernelId::kRebinBucketWireByPeer,
+        DirectKernelId::kRebinExtractWireDstIdx,
+    };
+    const auto kcount = static_cast<std::size_t>(DirectKernelId::kCount);
+    for (DirectKernelId id : new_ids) {
+      CHECK(static_cast<std::size_t>(id) < kcount);
+    }
+  }
 
   // GraphRecorder linear chaining & WHILE subgraph + sticky error tracking.
   GraphHandle g{};
@@ -617,19 +673,35 @@ void test_host_free_physics_math() {
 }
 
 int g_mock_sync_calls = 0;
+int g_mock_dirty_calls = 0;
+int g_mock_stream_token = 1234;
 
 void mock_sync_if_dirty() noexcept {
   ++g_mock_sync_calls;
+}
+
+void *mock_native_cuda_stream() noexcept {
+  return &g_mock_stream_token;
+}
+
+void mock_mark_stream_dirty() noexcept {
+  ++g_mock_dirty_calls;
 }
 
 void test_device_stream_ops_hook() {
   const auto saved = enzo::device_pool::device_stream_ops();
   enzo::device_pool::DeviceStreamOps mock_ops{};
   mock_ops.sync_if_dirty = &mock_sync_if_dirty;
+  mock_ops.native_cuda_stream = &mock_native_cuda_stream;
+  mock_ops.mark_stream_dirty = &mock_mark_stream_dirty;
   g_mock_sync_calls = 0;
+  g_mock_dirty_calls = 0;
   enzo::device_pool::register_device_stream_ops(mock_ops);
   enzo::device_pool::sync_async_stream_if_dirty();
   CHECK(g_mock_sync_calls == 1);
+  CHECK(enzo::device_pool::device_stream_ops().native_cuda_stream() == &g_mock_stream_token);
+  enzo::device_pool::device_stream_ops().mark_stream_dirty();
+  CHECK(g_mock_dirty_calls == 1);
   enzo::device_pool::register_device_stream_ops(saved);
 }
 
@@ -644,9 +716,19 @@ void test_device_intrinsics_host_and_gpu() {
   CHECK(std::abs(enzo::geo::signed_min_image(-0.7, 1.0, true) - 0.3) < 1e-14);
   CHECK(std::abs(enzo::geo::signed_min_image(0.8, 1.0, false) - 0.8) < 1e-14);
 
-  // 2. Host fast math, relaxed atomic load, & batch reciprocals.
+  // 2. Host fast math, relaxed atomic load, read-only load, warp allocators, & batch reciprocals.
   int relaxed_val = 73;
   CHECK(enzo::device::atomic_load_relaxed_i32(&relaxed_val) == 73);
+  CHECK(enzo::device::load_readonly(&relaxed_val) == 73);
+  std::int32_t h_contig_cnt = 10;
+  CHECK(enzo::device::warp_alloc_contiguous_if_i32(&h_contig_cnt, false, 2) == -1);
+  CHECK(h_contig_cnt == 10);
+  CHECK(enzo::device::warp_alloc_contiguous_if_i32(&h_contig_cnt, true, 3) == 10);
+  CHECK(h_contig_cnt == 13);
+  std::int32_t h_bkt_cnt[2] = {5, 9};
+  CHECK(enzo::device::warp_alloc_bucket_slot_if_i32(h_bkt_cnt, 1, false) == -1);
+  CHECK(enzo::device::warp_alloc_bucket_slot_if_i32(h_bkt_cnt, 1, true) == 9);
+  CHECK(h_bkt_cnt[0] == 5 && h_bkt_cnt[1] == 10);
   CHECK(std::abs(enzo::device::rcp_approx_f32(4.0f) - 0.25f) < 1e-6f);
   CHECK(std::abs(enzo::device::fast_rcp_f64(3.0) - (1.0 / 3.0)) < 1e-14);
   CHECK(std::abs(enzo::device::fast_div_f64(7.0, 3.0) - (7.0 / 3.0)) < 1e-14);
@@ -673,13 +755,19 @@ void test_device_intrinsics_host_and_gpu() {
     double h_dsum = 0.0;
     double h_dmin = 1.0e20;
     int h_buckets[4] = {0, 0, 0, 0};
+    std::int32_t h_contig = 0;
+    std::int32_t h_alloc_bkts[4] = {0, 0, 0, 0};
+    int h_ldg_sum = 0;
+    int h_slot_ok = 1;
+    int h_bkt_slot_ok = 1;
     double h_red_a = 0.0;
     double h_red_b = 0.0;
     float h_red_fa = 0.0f;
     float h_red_fb = 0.0f;
 
 #pragma omp target teams distribute parallel for device(dev) num_teams(4) thread_limit(256) \
-    map(tofrom : h_fsum, h_dsum, h_dmin, h_buckets[0 : 4])
+    map(tofrom : h_fsum, h_dsum, h_dmin, h_buckets[0 : 4], h_contig, h_alloc_bkts[0 : 4],   \
+            h_ldg_sum, h_slot_ok, h_bkt_slot_ok)
     for (int i = 0; i < 1024; ++i) {
       enzo::device::atomic_add_real(&h_fsum, 1.0f);
       enzo::device::atomic_add_real(&h_dsum, 0.5);
@@ -687,6 +775,17 @@ void test_device_intrinsics_host_and_gpu() {
       const int bucket = i & 3;
       const bool pred = ((i & 7) < 5);
       enzo::device::warp_increment_bucket_if(h_buckets, bucket, pred);
+      const std::int32_t cslot = enzo::device::warp_alloc_contiguous_if_i32(&h_contig, pred, 1);
+      if ((pred && cslot < 0) || (!pred && cslot != -1)) {
+        h_slot_ok = 0;
+      }
+      const std::int32_t bslot =
+          enzo::device::warp_alloc_bucket_slot_if_i32(h_alloc_bkts, bucket, pred);
+      if ((pred && bslot < 0) || (!pred && bslot != -1)) {
+        h_bkt_slot_ok = 0;
+      }
+      const int v = 1;
+      enzo::device::atomic_fetch_add_i32(&h_ldg_sum, enzo::device::load_readonly(&v));
     }
     CHECK(std::abs(h_fsum - 1024.0f) < 1e-3f);
     CHECK(std::abs(h_dsum - 512.0) < 1e-12);
@@ -695,6 +794,9 @@ void test_device_intrinsics_host_and_gpu() {
     // bucket 1 hits at mod8={1} -> 128, bucket 2 hits at mod8={2} -> 128,
     // bucket 3 hits at mod8={3} -> 128.
     CHECK(h_buckets[0] == 256 && h_buckets[1] == 128 && h_buckets[2] == 128 && h_buckets[3] == 128);
+    CHECK(h_slot_ok == 1 && h_bkt_slot_ok == 1 && h_contig == 640 && h_ldg_sum == 1024);
+    CHECK(h_alloc_bkts[0] == 256 && h_alloc_bkts[1] == 128 && h_alloc_bkts[2] == 128 &&
+          h_alloc_bkts[3] == 128);
 
     // 1024-thread team FP64 + FP32 pair reduction using strictly 64-element scratch arrays!
 #pragma omp target teams num_teams(1) thread_limit(1024) device(dev) \

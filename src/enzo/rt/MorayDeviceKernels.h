@@ -56,6 +56,12 @@
 #define ENZO_MORAY_INLINE inline
 #endif
 
+#if defined(__CUDACC__) || defined(__HIP__) || defined(__GNUC__) || defined(__clang__)
+#define ENZO_MORAY_RESTRICT __restrict__
+#else
+#define ENZO_MORAY_RESTRICT
+#endif
+
 #define ENZO_MORAY_SOA_FIELDS(X)       \
   X(enzo::Real, Photons)               \
   X(enzo::Coord, Radius)               \
@@ -297,6 +303,11 @@ ENZO_MORAY_INLINE std::int32_t DeviceSubgridMarkerAt(const RTDeviceGridCtx &ctx,
              : ((ctx.d_subgrid_marker != nullptr) ? ctx.d_subgrid_marker[cidx] : -1);
 }
 
+template <typename T>
+ENZO_MORAY_INLINE T DeviceLoadRO(const T *ptr) noexcept {
+  return enzo::device::load_readonly(ptr);
+}
+
 // Atomically accumulate val into *dst when non-zero (avoids redundant atomic traffic on GPU).
 // Used for photoionization, heating, dissociation, ray segments, and radiation pressure.
 ENZO_MORAY_INLINE void DeviceAtomicAdd(enzo::Real *dst, enzo::Real val) noexcept {
@@ -346,7 +357,8 @@ ENZO_MORAY_INLINE void DevicePushPhotonSlot(
     enzo::Coord sz, std::int64_t ipix, std::int32_t level, std::int32_t type, enzo::Real energy,
     RtF64Slot xsec, enzo::Real col, enzo::Real sdiff, enzo::Coord edti, enzo::Coord et,
     enzo::Coord ct, std::int32_t ssid, std::int32_t gfid) noexcept {
-  const std::int32_t pos = DeviceAtomicFetchAddInt(&d_counters[cnt_idx], 1);
+  const std::int32_t pos = enzo::device::warp_alloc_bucket_slot_if_i32(
+      reinterpret_cast<int *>(d_counters), cnt_idx, true);
   if (pos < cap && dst_v.Photons != nullptr) {
     write_photon_slot(dst_v, static_cast<std::size_t>(pos), photons, radius, sx, sy, sz, ipix,
                       level, type, energy, xsec, col, sdiff, edti, et, ct, ssid, gfid);
@@ -365,7 +377,8 @@ ENZO_MORAY_INLINE void DevicePushSplitChildren(
     std::int32_t level, std::int32_t type, enzo::Real energy, RtF64Slot xsec, enzo::Real col,
     enzo::Real sdiff, enzo::Coord edti, enzo::Coord et, enzo::Coord ct, std::int32_t ssid,
     std::int32_t gfid) noexcept {
-  const std::int32_t pos = DeviceAtomicFetchAddInt(&d_counters[kCntNext], 4);
+  const std::int32_t pos = enzo::device::warp_alloc_contiguous_if_i32(
+      reinterpret_cast<int *>(&d_counters[kCntNext]), true, 4);
   if (pos + 4 <= next_cap) {
     const std::int64_t nip = ipix * 4;
     const enzo::Real cp = enzo::Real(0.25) * photons;
@@ -1376,20 +1389,24 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
 // I-front flagging, lazy grid-slab deferral, and optional ray-segment tracking.
 // Shared verbatim across OpenMP CPU/GPU (`RunMorayWavefrontGeneralDeviceImpl<true, ...>`)
 // and offline GPU Command Graph kernels (`EnzoGraphKernels_Moray_Impl.h`).
-template <bool SingleRankAdaptive, bool TrackRaySegs>
+template <bool SingleRankAdaptive, bool TrackRaySegs, bool MultiRankAdaptive = false>
 ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
-    const MorayStepParams *d_prm, const RTDeviceGridCtx *d_grid_ctx, std::int32_t ri,
+    const MorayStepParams *ENZO_MORAY_RESTRICT d_prm,
+    const RTDeviceGridCtx *ENZO_MORAY_RESTRICT d_grid_ctx, std::int32_t ri,
     const PhotonSoAConstView &cur_v, const PhotonSoAView &nxt_v, std::int32_t next_cap,
     const PhotonSoAView &remote_v, std::int32_t remote_cap, const PhotonSoAView &finished_v,
     std::int32_t finished_cap, const PhotonSoAView &paused_v, std::int32_t paused_cap,
-    std::int32_t *d_counters, std::uint8_t *d_grid_touched, std::uint8_t *d_need_grid,
-    [[maybe_unused]] unsigned long long *d_grid_ray_segments) noexcept {
+    std::int32_t *ENZO_MORAY_RESTRICT d_counters, std::uint8_t *ENZO_MORAY_RESTRICT d_grid_touched,
+    std::uint8_t *ENZO_MORAY_RESTRICT d_need_grid,
+    [[maybe_unused]] unsigned long long *ENZO_MORAY_RESTRICT d_grid_ray_segments,
+    [[maybe_unused]] std::int32_t *ENZO_MORAY_RESTRICT d_peer_send_cnt = nullptr,
+    [[maybe_unused]] std::int32_t inline_peer_count = 0) noexcept {
   const MorayStepParams &prm = *d_prm;
   const std::size_t ridx = static_cast<std::size_t>(ri);
   enzo::Real r_phot = cur_v.Photons[ridx];
   enzo::Coord r_ct = cur_v.CurrentTime[ridx];
   if (r_ct >= prm.TransportEndTime || r_phot <= enzo::Real(0.0)) {
-    if constexpr (!SingleRankAdaptive) {
+    if constexpr (!SingleRankAdaptive && !MultiRankAdaptive) {
       if (r_ct >= prm.TransportEndTime && r_phot > enzo::Real(0.0) &&
           !prm.RadiativeTransferAdaptiveTimestep) {
         DevicePushPhotonSlot(
@@ -1641,16 +1658,23 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
                                                            DdaT(1.0e-5) * static_cast<DdaT>(dxmin))
                                                : static_cast<DdaT>(RelTol() * dxmin);
 
-      const DdaT rel0 = static_cast<DdaT>(rx0 - (ctx.GridLeftEdge[0] + ctx.dxhalf[0]));
-      const DdaT rel1 = static_cast<DdaT>(ry0 - (ctx.GridLeftEdge[1] + ctx.dxhalf[1]));
-      const DdaT rel2 = static_cast<DdaT>(rz0 - (ctx.GridLeftEdge[2] + ctx.dxhalf[2]));
       const DdaT dx0_r = static_cast<DdaT>(ctx.dx[0]);
       const DdaT dx1_r = static_cast<DdaT>(ctx.dx[1]);
       const DdaT dx2_r = static_cast<DdaT>(ctx.dx[2]);
+      DdaT c_rel0 = static_cast<DdaT>(rx0 - (ctx.GridLeftEdge[0] + ctx.dxhalf[0])) -
+                    static_cast<DdaT>(g0) * dx0_r;
+      DdaT c_rel1 = static_cast<DdaT>(ry0 - (ctx.GridLeftEdge[1] + ctx.dxhalf[1])) -
+                    static_cast<DdaT>(g1) * dx1_r;
+      DdaT c_rel2 = static_cast<DdaT>(rz0 - (ctx.GridLeftEdge[2] + ctx.dxhalf[2])) -
+                    static_cast<DdaT>(g2) * dx2_r;
+      const DdaT sdx0 = static_cast<DdaT>(dx_dir) * dx0_r;
+      const DdaT sdx1 = static_cast<DdaT>(dy_dir) * dx1_r;
+      const DdaT sdx2 = static_cast<DdaT>(dz_dir) * dx2_r;
       const DdaT ux_r = static_cast<DdaT>(ux);
       const DdaT uy_r = static_cast<DdaT>(uy);
       const DdaT uz_r = static_cast<DdaT>(uz);
       const DdaT r_rad_r = static_cast<DdaT>(r_rad);
+      const enzo::Real dxhalf0_r = ctx.dxhalf0;
 
       const enzo::Coord s_split_raw =
           (r_lvl_u < kMaxHealpixLevel)
@@ -1684,8 +1708,50 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
                                       RtRcp(static_cast<RtMathT>(RtSlotToMath(prm.rp_unit_denom))))
                                 : enzo::Real(0.0);
 
-      enzo::Real *const slab = ctx.d_baryon_slab;
-      const std::int64_t fs = ctx.field_stride;
+      enzo::Real *ENZO_MORAY_RESTRICT const slab = ctx.d_baryon_slab;
+      const std::uint32_t fs32 = static_cast<std::uint32_t>(ctx.field_stride);
+      const std::int32_t *ENZO_MORAY_RESTRICT const sub_mk =
+          (ctx.all_self_marker == kSubgridMarkerAllSelf) ? nullptr : ctx.d_subgrid_marker;
+      std::uint8_t *ENZO_MORAY_RESTRICT const ifront_p = ctx.d_ifront_mask;
+      const std::uint32_t patch_flags =
+          (prm.geo_correction != 0 ? 1u : 0u) |
+          ((prm.RadiativeTransferHIIRestrictedTimestep != 0 && type_u == kPhotonHI &&
+            ifront_p != nullptr)
+               ? 2u
+               : 0u) |
+          ((prm.RadiationPressure != 0 && ctx.f_rpres0 >= 0) ? 4u : 0u) |
+          ((ctx.f_ray_seg >= 0) ? 8u : 0u);
+      const enzo::Real sdiff_r = ((patch_flags & 4u) != 0u && prm.has_source_radius != 0)
+                                     ? cur_v.SourcePositionDiff[ridx]
+                                     : enzo::Real(-1.0e30);
+      const enzo::Real col_unit =
+          prm.ConvertToProperNumberDensity * static_cast<enzo::Real>(prm.LengthUnits);
+      auto field_base = [slab, fs32](std::int16_t f) noexcept -> enzo::Real * {
+        return slab + static_cast<std::uint64_t>(static_cast<std::uint32_t>(f)) * fs32;
+      };
+      const enzo::Real *ENZO_MORAY_RESTRICT const p_hi = field_base(ctx.f_hi);
+      enzo::Real *ENZO_MORAY_RESTRICT const p_kph0 = field_base(ctx.f_kph0);
+      enzo::Real *ENZO_MORAY_RESTRICT const p_gamma = field_base(ctx.f_gamma);
+      const enzo::Real *ENZO_MORAY_RESTRICT const p_hei =
+          (type_u != kPhotonHI && ctx.f_hei >= 0) ? field_base(ctx.f_hei) : nullptr;
+      enzo::Real *ENZO_MORAY_RESTRICT const p_kph1 =
+          (type_u != kPhotonHI && ctx.f_kph1 >= 0) ? field_base(ctx.f_kph1) : nullptr;
+      const enzo::Real *ENZO_MORAY_RESTRICT const p_heii =
+          (type_u == kPhotonHeII && ctx.f_heii >= 0) ? field_base(ctx.f_heii) : nullptr;
+      enzo::Real *ENZO_MORAY_RESTRICT const p_kph2 =
+          (type_u == kPhotonHeII && ctx.f_kph2 >= 0) ? field_base(ctx.f_kph2) : nullptr;
+      const enzo::Real *ENZO_MORAY_RESTRICT const p_dens =
+          ((patch_flags & 4u) != 0u) ? field_base(ctx.f_dens) : nullptr;
+      enzo::Real *ENZO_MORAY_RESTRICT const p_rp0 =
+          ((patch_flags & 4u) != 0u) ? field_base(ctx.f_rpres0) : nullptr;
+      enzo::Real *ENZO_MORAY_RESTRICT const p_rp1 =
+          ((patch_flags & 4u) != 0u) ? field_base(ctx.f_rpres1) : nullptr;
+      enzo::Real *ENZO_MORAY_RESTRICT const p_rp2 =
+          ((patch_flags & 4u) != 0u) ? field_base(ctx.f_rpres2) : nullptr;
+      auto field_cell = [slab, fs32](std::int16_t f, std::int32_t ci) noexcept -> enzo::Real * {
+        return slab + (static_cast<std::uint64_t>(static_cast<std::uint32_t>(f)) * fs32 +
+                       static_cast<std::uint32_t>(ci));
+      };
       DdaT s_loc = DdaT(0);
       [[maybe_unused]] std::uint32_t steps_in_patch = 0u;
 
@@ -1693,14 +1759,31 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
         const bool oa =
             (static_cast<std::uint32_t>(g0) >= an0 || static_cast<std::uint32_t>(g1) >= an1 ||
              static_cast<std::uint32_t>(g2) >= an2);
-        const std::int32_t mf = oa ? -1 : DeviceSubgridMarkerAt(ctx, cur_fid, cidx);
-        if (oa || mf != cur_fid) {
+        if (oa) {
           r_rad += static_cast<enzo::Coord>(s_loc);
           r_ct += static_cast<enzo::Coord>(s_loc) * static_cast<enzo::Coord>(prm.c_inv);
           route_g0 = g0 + ctx.GridStartIndex[0];
           route_g1 = g1 + ctx.GridStartIndex[1];
           route_g2 = g2 + ctx.GridStartIndex[2];
-          route_per_sc = (oa && ctx.periodic_allowed != 0);
+          route_per_sc = (ctx.periodic_allowed != 0);
+          route_eps = CoordEps();
+          need_route = true;
+          break;
+        }
+        // Issue SubgridMarker check and all read-only cell baryon loads in parallel
+        // (cidx is strictly in-bounds since !oa), collapsing serialized HBM/L2 RTTs.
+        const std::int32_t mf = (sub_mk != nullptr) ? DeviceLoadRO(&sub_mk[cidx]) : cur_fid;
+        const enzo::Real hi_v = DeviceLoadRO(&p_hi[cidx]);
+        const enzo::Real hei_v = (p_hei != nullptr) ? DeviceLoadRO(&p_hei[cidx]) : enzo::Real(0);
+        const enzo::Real heii_v = (p_heii != nullptr) ? DeviceLoadRO(&p_heii[cidx]) : enzo::Real(0);
+        const enzo::Real dens_v = (p_dens != nullptr) ? DeviceLoadRO(&p_dens[cidx]) : enzo::Real(1);
+        if (mf != cur_fid) {
+          r_rad += static_cast<enzo::Coord>(s_loc);
+          r_ct += static_cast<enzo::Coord>(s_loc) * static_cast<enzo::Coord>(prm.c_inv);
+          route_g0 = g0 + ctx.GridStartIndex[0];
+          route_g1 = g1 + ctx.GridStartIndex[1];
+          route_g2 = g2 + ctx.GridStartIndex[2];
+          route_per_sc = false;
           route_eps = CoordEps();
           need_route = true;
           break;
@@ -1728,12 +1811,12 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
           }
 
           enzo::Real sf2 = enzo::Real(1.0);
-          if (prm.geo_correction) {
+          if ((patch_flags & 1u) != 0u) {
             const DdaT mid = oldr + DdaT(0.5) * ddr;
-            const DdaT m0 = enzo::abs((rel0 + mid * ux_r) - static_cast<DdaT>(g0) * dx0_r);
-            const DdaT m1 = enzo::abs((rel1 + mid * uy_r) - static_cast<DdaT>(g1) * dx1_r);
-            const DdaT m2 = enzo::abs((rel2 + mid * uz_r) - static_cast<DdaT>(g2) * dx2_r);
-            const enzo::Real em = ctx.dxhalf0 - enzo::max(m0, enzo::max(m1, m2));
+            const DdaT m0 = enzo::abs(c_rel0 + mid * ux_r);
+            const DdaT m1 = enzo::abs(c_rel1 + mid * uy_r);
+            const DdaT m2 = enzo::abs(c_rel2 + mid * uz_r);
+            const enzo::Real em = dxhalf0_r - enzo::max(m0, enzo::max(m1, m2));
             const enzo::Real hc =
                 half_dt * enzo::max(r_rad_r + s_face, static_cast<DdaT>(CoordEps()));
             if (em < hc) {
@@ -1744,36 +1827,32 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
 
           // Unified HI + optional HeI/HeII deposition (lockstep across mixed warps).
           const enzo::Real ddr_t = static_cast<enzo::Real>(ddr);
-          const enzo::Real hi_v = slab[static_cast<std::int64_t>(ctx.f_hi) * fs + cidx];
           const enzo::Real tau0 = hi_v * ddr_t * sig0;
           const enzo::Real dPi0 = DeviceAttenuatePhotons(r_phot, tau0);
           const enzo::Real dP10 = dPi0 * sf2;
-          DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_kph0) * fs + cidx], dP10 * f1);
+          DeviceAtomicAdd(&p_kph0[cidx], dP10 * f1);
           enzo::Real dg_sum = dP10 * ex0;
           enzo::Real dP = dPi0;
           enzo::Real col_spec = hi_v;
-          if (type_u != kPhotonHI && tau0 <= kTauThickLimit && ctx.f_hei >= 0) {
-            const enzo::Real hei_v = slab[static_cast<std::int64_t>(ctx.f_hei) * fs + cidx];
+          if (p_hei != nullptr && tau0 <= kTauThickLimit) {
             col_spec = enzo::Real(0.25) * hei_v;
             const enzo::Real tau1 = hei_v * ddr_t * sig1;
             const enzo::Real dPi1 = DeviceAttenuatePhotons(r_phot, tau1);
             const enzo::Real dP11 = dPi1 * sf2;
-            if (ctx.f_kph1 >= 0) {
-              DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_kph1) * fs + cidx], dP11 * f1);
+            if (p_kph1 != nullptr) {
+              DeviceAtomicAdd(&p_kph1[cidx], dP11 * f1);
             }
             const enzo::Real ex1_v =
                 ex0 - f1 * static_cast<enzo::Real>(kEnergyThresholds[1] - kEnergyThresholds[0]);
             dg_sum += dP11 * ex1_v;
             dP += dPi1;
-            if (type_u == kPhotonHeII && tau1 <= kTauThickLimit && ctx.f_heii >= 0) {
-              const enzo::Real heii_v = slab[static_cast<std::int64_t>(ctx.f_heii) * fs + cidx];
+            if (p_heii != nullptr && tau1 <= kTauThickLimit) {
               col_spec = enzo::Real(0.25) * heii_v;
               const enzo::Real tau2 = heii_v * ddr_t * sig2;
               const enzo::Real dPi2 = DeviceAttenuatePhotons(r_phot, tau2);
               const enzo::Real dP12 = dPi2 * sf2;
-              if (ctx.f_kph2 >= 0) {
-                DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_kph2) * fs + cidx],
-                                dP12 * f1);
+              if (p_kph2 != nullptr) {
+                DeviceAtomicAdd(&p_kph2[cidx], dP12 * f1);
               }
               const enzo::Real ex2_v =
                   ex0 - f1 * static_cast<enzo::Real>(kEnergyThresholds[2] - kEnergyThresholds[0]);
@@ -1781,28 +1860,22 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
               dP += dPi2;
             }
           }
-          DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_gamma) * fs + cidx], dg_sum);
-          r_col += col_spec * prm.ConvertToProperNumberDensity * ddr_t *
-                   static_cast<enzo::Real>(prm.LengthUnits);
+          DeviceAtomicAdd(&p_gamma[cidx], dg_sum);
+          r_col += col_spec * ddr_t * col_unit;
 
-          if (prm.RadiativeTransferHIIRestrictedTimestep && type_u == kPhotonHI &&
-              r_col > min_tau_if && ctx.d_ifront_mask != nullptr) {
-            ctx.d_ifront_mask[cidx] = 1;
+          if ((patch_flags & 2u) != 0u && r_col > min_tau_if && ifront_p[cidx] == 0) {
+            ifront_p[cidx] = 1;
           }
 
-          if (prm.RadiationPressure && dP > enzo::Real(0.0) &&
-              (!prm.has_source_radius || (r_rad_r + oldr) >= cur_v.SourcePositionDiff[ridx]) &&
-              ctx.f_rpres0 >= 0) {
-            const enzo::Real rpb = FastDivReal(
-                dP * rp_scale_f, slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx]);
-            DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres0) * fs + cidx], rpb * ux_r);
-            DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres1) * fs + cidx], rpb * uy_r);
-            DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_rpres2) * fs + cidx], rpb * uz_r);
+          if ((patch_flags & 4u) != 0u && dP > enzo::Real(0.0) && (r_rad_r + oldr) >= sdiff_r) {
+            const enzo::Real rpb = FastDivReal(dP * rp_scale_f, dens_v);
+            DeviceAtomicAdd(&p_rp0[cidx], rpb * ux_r);
+            DeviceAtomicAdd(&p_rp1[cidx], rpb * uy_r);
+            DeviceAtomicAdd(&p_rp2[cidx], rpb * uz_r);
           }
 
-          if (ctx.f_ray_seg >= 0) {
-            DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_ray_seg) * fs + cidx],
-                            enzo::Real(1.0));
+          if ((patch_flags & 8u) != 0u) {
+            DeviceAtomicAdd(field_cell(DeviceLoadRO(&ctx.f_ray_seg), cidx), enzo::Real(1.0));
           }
           if constexpr (TrackRaySegs) {
             steps_in_patch += 1u;
@@ -1825,7 +1898,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
             break;
           }
           if (s_loc >= s_time_loc) {
-            if constexpr (!SingleRankAdaptive) {
+            if constexpr (!SingleRankAdaptive && !MultiRankAdaptive) {
               if (!prm.RadiativeTransferAdaptiveTimestep) {
                 r_rad += static_cast<enzo::Coord>(s_loc);
                 r_ct = prm.WalkEndTime;
@@ -1846,30 +1919,36 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
           g0 += dx_dir;
           cidx += dx_dir;
           tm0 += td0;
+          c_rel0 -= sdx0;
         }
         if (h1) {
           g1 += dy_dir;
           cidx += sc1;
           tm1 += td1;
+          c_rel1 -= sdx1;
         }
         if (h2) {
           g2 += dz_dir;
           cidx += sc2;
           tm2 += td2;
+          c_rel2 -= sdx2;
         }
         if (!h0 && !h1 && !h2) {
           if (tm0 <= tm1 && tm0 <= tm2 && dx_dir != 0) {
             g0 += dx_dir;
             cidx += dx_dir;
             tm0 += td0;
+            c_rel0 -= sdx0;
           } else if (tm1 <= tm2 && dy_dir != 0) {
             g1 += dy_dir;
             cidx += sc1;
             tm1 += td1;
+            c_rel1 -= sdx1;
           } else if (dz_dir != 0) {
             g2 += dz_dir;
             cidx += sc2;
             tm2 += td2;
+            c_rel2 -= sdx2;
           }
         }
       }
@@ -1912,7 +1991,7 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
                               r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex, r_col, r_sdiff_ex,
                               r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
     } else if (exit_code == 3) {
-      if constexpr (SingleRankAdaptive) {
+      if constexpr (SingleRankAdaptive || MultiRankAdaptive) {
         DevicePushPhotonSlot(paused_v, paused_cap, d_counters, kCntPaused, 4, r_phot, r_rad, s0, s1,
                              s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex, r_col,
                              enzo::Real(-1.0), r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
@@ -1947,10 +2026,18 @@ ENZO_MORAY_INLINE void MorayWalkSingleRayIonizing(
         DevicePushPhotonSlot(remote_v, remote_cap, d_counters, kCntRemote, 2, r_phot, r_rad, s0, s1,
                              s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex, r_col,
                              r_sdiff_ex, r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
-      } else if (exit_code == 5) {
-        DevicePushPhotonSlot(finished_v, finished_cap, d_counters, kCntFinished, 6, r_phot, r_rad,
-                             s0, s1, s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex,
-                             r_col, r_sdiff_ex, r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
+        if (d_peer_send_cnt != nullptr && inline_peer_count > 0) {
+          const std::int32_t dst_p = d_grid_ctx[cur_fid].proc;
+          const bool valid_p = (dst_p >= 0 && dst_p < inline_peer_count);
+          enzo::device::warp_increment_bucket_if(reinterpret_cast<std::int32_t *>(d_peer_send_cnt),
+                                                 valid_p ? dst_p : 0, valid_p);
+        }
+      } else if constexpr (!MultiRankAdaptive) {
+        if (exit_code == 5) {
+          DevicePushPhotonSlot(finished_v, finished_cap, d_counters, kCntFinished, 6, r_phot, r_rad,
+                               s0, s1, s2, r_ipix_ex, r_lvl_ex, type_ex, r_energy_ex, r_xsec_ex,
+                               r_col, r_sdiff_ex, r_edti_ex, r_et_ex, r_ct, r_ssid_ex, cur_fid);
+        }
       }
     }
   }
@@ -2072,9 +2159,11 @@ struct DevicePhotonQueue {
   // Grow-only persistent pinned host staging buffer (zero unused device slab
   // allocation and zero per-step cuMemHostRegister/Unregister overhead).
   void *ensure_pinned_host_stage(std::size_t need_bytes) {
-#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
-    if (h_stage_busy_epoch != 0u && h_stage_busy_epoch == enzo::graph::current_sync_epoch()) {
-      enzo::graph::sync_active_backend_if_dirty();
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+    const auto &sops = enzo::device_pool::device_stream_ops();
+    if (h_stage_busy_epoch != 0u && sops.current_sync_epoch != nullptr &&
+        h_stage_busy_epoch == sops.current_sync_epoch()) {
+      enzo::device_pool::sync_async_stream_if_dirty();
       h_stage_busy_epoch = 0u;
     }
 #endif
@@ -2130,9 +2219,11 @@ struct DevicePhotonQueue {
 
   // Return the owned host/device slabs to enzo::device_pool and reset queue metadata/views.
   void release() noexcept {
-#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
-    if (h_stage_busy_epoch != 0u && h_stage_busy_epoch == enzo::graph::current_sync_epoch()) {
-      enzo::graph::sync_active_backend_if_dirty();
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+    const auto &sops = enzo::device_pool::device_stream_ops();
+    if (h_stage_busy_epoch != 0u && sops.current_sync_epoch != nullptr &&
+        h_stage_busy_epoch == sops.current_sync_epoch()) {
+      enzo::device_pool::sync_async_stream_if_dirty();
       h_stage_busy_epoch = 0u;
     }
 #endif
@@ -2235,6 +2326,11 @@ struct DevicePhotonQueue {
     if (capacity >= min_cap && is_full_capacity_layout()) {
       return;
     }
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+    if (!host_backed_slab) {
+      enzo::device_pool::sync_async_stream_if_dirty();
+    }
+#endif
     const std::size_t target_cap =
         (capacity < min_cap) ? std::max<std::size_t>(min_cap, capacity * 2) : capacity;
     DevicePhotonQueue grown;
@@ -2274,8 +2370,8 @@ struct DevicePhotonQueue {
       ensure_capacity(count);
       rebind_full_capacity();
     } else if (capacity < dst_off + count || !is_full_capacity_layout()) {
-#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
-      enzo::graph::sync_active_backend_if_dirty();
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+      enzo::device_pool::sync_async_stream_if_dirty();
 #endif
       DevicePhotonQueue grown;
       const std::size_t target_cap = (capacity < dst_off + count)
@@ -2373,28 +2469,28 @@ struct DevicePhotonQueue {
       return;
     }
     const FieldLayout pack_l = ComputeLayout(count);
-#if !defined(ENZO_GPU_GRAPH_DEVICE) && defined(ENZO_GPU_GRAPHS)
-    if (enzo::graph::graphs_enabled() && !host_backed_slab &&
-        !enzo::target::unified_memory_compiled()) {
-      auto *be = enzo::graph::active_backend();
-      if (be != nullptr && be->is_available()) {
+#if !defined(ENZO_GPU_GRAPH_DEVICE)
+    {
+      const auto &sops = enzo::device_pool::device_stream_ops();
+      if (!host_backed_slab && !enzo::target::unified_memory_compiled() &&
+          sops.memcpy_d2h_async != nullptr && sops.sync_if_dirty != nullptr) {
         void *h_buf =
             const_cast<DevicePhotonQueue *>(this)->ensure_pinned_host_stage(pack_l.total_bytes);
         const PhotonSoAView hv = BindView(h_buf, pack_l);
         bool all_ok = true;
-#define ENZO_MORAY_ASYNC_D2H_FIELD(Type, Name)                                 \
-  if (all_ok) {                                                                \
-    all_ok = be->memcpy_d2h_async(hv.Name, d_view.Name, count * sizeof(Type)); \
+#define ENZO_MORAY_ASYNC_D2H_FIELD(Type, Name)                                  \
+  if (all_ok) {                                                                 \
+    all_ok = sops.memcpy_d2h_async(hv.Name, d_view.Name, count * sizeof(Type)); \
   }
         ENZO_MORAY_SOA_FIELDS(ENZO_MORAY_ASYNC_D2H_FIELD)
 #undef ENZO_MORAY_ASYNC_D2H_FIELD
-        if (all_ok && be->sync()) {
+        sops.sync_if_dirty();
+        if (all_ok) {
           enzo::device_pool::record_external_d2h(pack_l.total_bytes,
                                                  enzo::target::FieldGroupIndex::kRtFields);
           copy_view_to_soa(dst, hv, count);
           return;
         }
-        be->sync();
       }
     }
 #endif
@@ -3603,13 +3699,18 @@ inline void AccumulateSuperSourceHistDevice(PhotonSoAConstView q_v, std::int32_t
   if (n_rays <= 0 || n_ss <= 0 || d_hist == nullptr)
     return;
   const std::int32_t *d_ssid = q_v.SuperSourceID;
+  const enzo::Real *d_phot = q_v.Photons;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   enzo::exec::detail::invoke_pre_omp_offload_hook();
-#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr(d_ssid, d_hist)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_ssid, d_phot, d_hist)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::int32_t i = 0; i < n_rays; ++i) {
+    if (d_phot != nullptr && d_phot[i] <= enzo::Real(0.0)) {
+      continue;
+    }
     const std::int32_t sid = d_ssid[i];
     if (sid >= 0 && sid < n_ss && d_hist[sid] == 0) {
       d_hist[sid] = 1;
@@ -3627,10 +3728,11 @@ inline void AccumulateSuperSourceHistPairDevice(PhotonSoAConstView act_v, std::i
     return;
   const std::int32_t *d_act_sid = act_v.SuperSourceID;
   const std::int32_t *d_pau_sid = pau_v.SuperSourceID;
+  const enzo::Real *d_pau_phot = pau_v.Photons;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   enzo::exec::detail::invoke_pre_omp_offload_hook();
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_act_sid, d_pau_sid, d_hist) firstprivate(n_act, n_ss, total)
+    is_device_ptr(d_act_sid, d_pau_sid, d_pau_phot, d_hist) firstprivate(n_act, n_ss, total)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
@@ -3641,7 +3743,11 @@ inline void AccumulateSuperSourceHistPairDevice(PhotonSoAConstView act_v, std::i
         d_hist[sid] = 1;
       }
     } else {
-      const std::int32_t sid = d_pau_sid[i - n_act];
+      const std::int32_t pi = i - n_act;
+      if (d_pau_phot != nullptr && d_pau_phot[pi] <= enzo::Real(0.0)) {
+        continue;
+      }
+      const std::int32_t sid = d_pau_sid[pi];
       if (sid >= 0 && sid < n_ss && d_hist[n_ss + sid] == 0) {
         d_hist[n_ss + sid] = 1;
       }
