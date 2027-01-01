@@ -132,6 +132,11 @@ if (Python3_Interpreter_FOUND)
         set_tests_properties(test_handoff_svm_parity PROPERTIES
             ENVIRONMENT "ENZO_SVM_TEST_BIN=$<TARGET_FILE:test_dcbh_svm_classifier>;ENZO_SMS_TEST_BIN=$<TARGET_FILE:test_sms_yield_tables>"
         )
+        add_test(
+            NAME test_handoff_cutout_conservation
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_SOURCE_DIR}/tests/handoff/test_cutout_conservation.py"
+        )
     endif()
 endif()
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
@@ -910,7 +915,7 @@ if (ENZO_OMP_OFFLOAD)
         test_code_review_regressions
         test_smartstar_and_ap_transfer
         test_sms_yield_tables
-    test_nuclear_cutout_trigger
+        test_nuclear_cutout_trigger
         test_multi_gpu_pdf_rh_parity
         test_rk_mhd_single_source_parity
         test_rk_low_mach_riemann

@@ -6,15 +6,18 @@ Produces:
      and `/BoundaryFrames`) with:
        - 2:1-balanced physical-unit Cartesian octree ordered along Pasta's exact 3D
          Hilbert space-filling curve.
-       - Exact uncovered-leaf conservative remapping (with zero-sum minmod-limited
-         piecewise-linear prolongation when Enzo leaves are coarser than target cells)
-         for hydro-only conserved fluid `(rho, mom1, mom2, mom3, E_hydro, rho_eint)`,
-         28 (`nprim=9`) or 31 (`nprim=12`) chemical/metal/dust scalars, and
-         divergence-free edge vector potential `mag_edge_A` whose discrete face curl
-         satisfies `max |div B| dx / B_rms < 1e-14` across all coarse-fine jumps.
-       - Full particle translation including `.star_abundances` sidecar (`C..Ba`),
+       - Exact uncovered-leaf conservative remapping (with zero-sum Barth-Jespersen
+         positivity-preserving piecewise-linear prolongation when Enzo leaves are
+         coarser than target cells) for hydro-only conserved fluid
+         `(rho, mom1, mom2, mom3, E_hydro, rho_eint)`, 28 (`nprim=9`) or 31
+         (`nprim=12`) chemical/metal/dust scalars, and divergence-free edge vector
+         potential `mag_edge_A` whose discrete face curl satisfies
+         `max |div B| dx / B_rms < 1e-14` across all coarse-fine jumps.
+       - Full particle translation including `/RankParticles` (`ParticleIOFormat=1`),
+         dual-channel `.star_abundances` sidecar (`C..Ba` + `PopIII_*`),
          `ActiveParticle_SmartStar` (`SMS` & `BH`), and Phase 9 `BHColMap` columns.
-       - Six widened outer-shell boundary frames across all supplied snapshots.
+       - Six widened outer-shell boundary frames across all supplied snapshots with
+         Galilean center tracking and exact discrete tangential curl `shell_mag_A`.
   2. A matched `PastaLRD_<snap>.txt` input deck configuring `user/problem_name =
      cosmological_cutout`, physical units, user BCs, vacuum RT, and radiative spin-up.
 """
@@ -25,7 +28,6 @@ import argparse
 import json
 import math
 import os
-import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
@@ -105,6 +107,9 @@ ENZO_SS_POPIII = 0
 ENZO_SS_SMS = 1
 ENZO_SS_BH = 2
 ENZO_SS_POPII = 3
+
+INT32_MIN = -(1 << 31)
+INT32_MAX = (1 << 31) - 1
 
 
 # =====================================================================
@@ -255,6 +260,16 @@ class EnzoSnapshot:
         return self.density_units * (self.length_units ** 3)
 
 
+@dataclass
+class _PreparedGridImage:
+    src_lo_pc: np.ndarray
+    src_dx_pc: np.ndarray
+    uncov: np.ndarray
+    fluid: np.ndarray
+    scalars: np.ndarray
+    bcc: Optional[np.ndarray]
+
+
 def _parse_enzo_params(path: str) -> Dict[str, str]:
     params: Dict[str, str] = {}
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -283,20 +298,31 @@ def _compute_enzo_units(params: Dict[str, str]) -> Tuple[float, float, float, fl
     if comoving:
         om = float(params.get("CosmologyOmegaMatterNow", "0.3"))
         ol = float(params.get("CosmologyOmegaLambdaNow", "0.7"))
+        orad = float(params.get("CosmologyOmegaRadiationNow", "0.0"))
+        ok = 1.0 - om - ol - orad
         h = float(params.get("CosmologyHubbleConstantNow", "0.7"))
         box_mpc_h = float(params.get("CosmologyComovingBoxSize", "1.0"))
         rho_crit0 = 1.8788e-29 * h * h
         rho_u = rho_crit0 * om * ((1.0 + z_cur) ** 3)
         len_u = box_mpc_h * MPC_CM * a_now / h
         t_u = 1.0 / math.sqrt(4.0 * math.pi * GRAV_CONST_CGS * rho_crit0 * om * ((1.0 + z_init) ** 3))
+        # CosmologyGetUnits.C: uvel = uaye * (box * Mpc / h) / utim with uaye = 1 / (1 + z_init).
+        vel_u = (box_mpc_h * MPC_CM / (h * (1.0 + z_init))) / t_u
         h0_cgs = 1.0e7 * h / MPC_CM
-        h_z = h0_cgs * math.sqrt(om * ((1.0 + z_cur) ** 3) + ol)
+        ez2 = max(
+            0.0,
+            om * ((1.0 + z_cur) ** 3)
+            + ok * ((1.0 + z_cur) ** 2)
+            + ol
+            + orad * ((1.0 + z_cur) ** 4),
+        )
+        h_z = h0_cgs * math.sqrt(ez2)
     else:
         rho_u = float(params.get("DensityUnits", str(NUC_DENSITY_CGS)))
         len_u = float(params.get("LengthUnits", str(NUC_LENGTH_CGS)))
         t_u = float(params.get("TimeUnits", str(NUC_TIME_CGS)))
+        vel_u = len_u / t_u
         h_z = 0.0
-    vel_u = len_u / t_u
     return rho_u, len_u, t_u, vel_u, h_z, z_cur
 
 
@@ -389,6 +415,15 @@ def _min_image_delta(a: np.ndarray, b: float, width: float, is_periodic: bool) -
     return d
 
 
+def _wrap_code_pos(pos: np.ndarray, snap: EnzoSnapshot) -> np.ndarray:
+    out = np.asarray(pos, dtype=np.float64).copy()
+    dom_w = snap.right_edge - snap.left_edge
+    for d in range(3):
+        if snap.periodic[d] and dom_w[d] > 0.0:
+            out[d] = snap.left_edge[d] + ((out[d] - snap.left_edge[d]) % dom_w[d])
+    return out
+
+
 def _read_active_field(h5g: h5py.Group, name: str, g: EnzoGrid) -> Optional[np.ndarray]:
     if name not in h5g:
         return None
@@ -414,8 +449,6 @@ def _grid_covered_mask(g: EnzoGrid, grids: List[EnzoGrid], snap: EnzoSnapshot) -
     for child in grids:
         if child.level <= g.level:
             continue
-        # Map child box into g's active index coordinates (with periodic wrapping).
-        rel_l = _min_image_delta(child.left, g.left[0], dom_w[0], False)
         cl = child.left.copy()
         cr = child.right.copy()
         for d in range(3):
@@ -428,7 +461,6 @@ def _grid_covered_mask(g: EnzoGrid, grids: List[EnzoGrid], snap: EnzoSnapshot) -
                 elif mid - gmid < -0.5 * dom_w[d]:
                     cl[d] += dom_w[d]
                     cr[d] += dom_w[d]
-        del rel_l
         lo = np.floor((cl - g.left) / g.dx + 1.0e-9).astype(np.int64)
         hi = np.ceil((cr - g.left) / g.dx - 1.0e-9).astype(np.int64)
         i0, i1 = max(0, int(lo[0])), min(nx, int(hi[0]))
@@ -439,42 +471,106 @@ def _grid_covered_mask(g: EnzoGrid, grids: List[EnzoGrid], snap: EnzoSnapshot) -
     return uncov
 
 
+def _read_smartstar_ids_and_validity(
+    ss: h5py.Group, n: int, fallback_base: int,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Read real Enzo SmartStar identifier, creation_time, and active validity mask."""
+    if "identifier" in ss:
+        pids = np.asarray(ss["identifier"][...], dtype=np.int64)
+    elif "particle_index" in ss:
+        pids = np.asarray(ss["particle_index"][...], dtype=np.int64)
+    else:
+        pids = np.arange(n, dtype=np.int64) + fallback_base
+    if "creation_time" in ss:
+        bt = np.asarray(ss["creation_time"][...], dtype=np.float64)
+    elif "BirthTime" in ss:
+        bt = np.asarray(ss["BirthTime"][...], dtype=np.float64)
+    else:
+        bt = np.zeros(n, dtype=np.float64)
+    if "WillDelete" in ss:
+        wd = np.asarray(ss["WillDelete"][...], dtype=np.int64)
+    else:
+        wd = np.zeros(n, dtype=np.int64)
+    valid = (wd == 0) & (bt > -99999.0)
+    return pids, bt, valid
+
+
+def _find_smartstar_in_snapshot(snap: EnzoSnapshot, target_id: int) -> Optional[np.ndarray]:
+    """Locate a specific active SmartStar particle ID in `snap` and return its code position."""
+    for g in snap.grids:
+        if not os.path.isfile(g.filename):
+            continue
+        with h5py.File(g.filename, "r") as hf:
+            key = f"Grid{g.gid:08d}"
+            if key not in hf or "Particles/SmartStar/particle_mass" not in hf[key]:
+                continue
+            ss = hf[key]["Particles/SmartStar"]
+            n = int(ss["particle_mass"].shape[0])
+            if n <= 0:
+                continue
+            pids, _, valid = _read_smartstar_ids_and_validity(ss, n, 1000000)
+            matches = np.where(valid & (pids == target_id))[0]
+            if matches.size > 0:
+                idx = int(matches[0])
+                return np.array([
+                    float(ss["particle_position_x"][idx]),
+                    float(ss["particle_position_y"][idx]),
+                    float(ss["particle_position_z"][idx]),
+                ], dtype=np.float64)
+    return None
+
+
+def _lookup_manifest_record(manifest_path: Optional[str], snap_base: str) -> Optional[Dict[str, object]]:
+    if not manifest_path or not os.path.isfile(manifest_path):
+        return None
+    target_name = os.path.basename(snap_base)
+    matched = None
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if not s:
+                continue
+            rec = json.loads(s)
+            if os.path.basename(rec.get("output_name", "")) == target_name:
+                matched = rec
+    return matched
+
+
 def _detect_center_and_vbulk(
     snap: EnzoSnapshot, manifest_path: Optional[str], center_override: Optional[np.ndarray],
     r_cut_pc: float,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> Tuple[np.ndarray, np.ndarray, Optional[int]]:
     if center_override is not None:
         center = np.asarray(center_override, dtype=np.float64)
         vbulk = np.zeros(3, dtype=np.float64)
-        return center, vbulk
+        return center, vbulk, None
 
     if manifest_path and os.path.isfile(manifest_path):
-        target_name = os.path.basename(snap.basename)
-        matched = None
-        last = None
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            for line in f:
-                s = line.strip()
-                if not s:
-                    continue
-                rec = json.loads(s)
-                last = rec
-                if os.path.basename(rec.get("output_name", "")) == target_name:
-                    matched = rec
-        chosen = matched or last
+        matched = _lookup_manifest_record(manifest_path, snap.basename)
+        chosen = matched
+        if chosen is None:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    s = line.strip()
+                    if s:
+                        chosen = json.loads(s)
         if chosen is not None:
+            tid = chosen.get("target_id", None)
             return (
                 np.asarray(chosen["center_code"], dtype=np.float64),
                 np.asarray(chosen.get("bulk_vel_cgs", [0.0, 0.0, 0.0]), dtype=np.float64),
+                int(tid) if tid is not None and int(tid) >= 0 else None,
             )
 
-    # Fallback: most-massive SmartStar, else peak gas density cell.
+    # Fallback: most-massive active SmartStar, else peak gas density cell.
     best_ss_m = -1.0
     best_ss_pos = None
     best_ss_vel = np.zeros(3, dtype=np.float64)
+    best_ss_id: Optional[int] = None
     best_rho = -1.0
     best_pos = 0.5 * (snap.left_edge + snap.right_edge)
     best_vel = np.zeros(3, dtype=np.float64)
+    next_fallback_id = 1000000
     for g in snap.grids:
         if not os.path.isfile(g.filename):
             continue
@@ -486,9 +582,13 @@ def _detect_center_and_vbulk(
             if "Particles/SmartStar/particle_mass" in h5g:
                 ss = h5g["Particles/SmartStar"]
                 m = np.asarray(ss["particle_mass"][...], dtype=np.float64) * np.prod(g.dx)
-                if m.size > 0 and float(np.max(m)) > best_ss_m:
-                    idx = int(np.argmax(m))
-                    best_ss_m = float(m[idx])
+                pids, _, valid = _read_smartstar_ids_and_validity(ss, m.size, next_fallback_id)
+                next_fallback_id += int(m.size)
+                m_eff = np.where(valid, m, -1.0)
+                if m_eff.size > 0 and float(np.max(m_eff)) > best_ss_m:
+                    idx = int(np.argmax(m_eff))
+                    best_ss_m = float(m_eff[idx])
+                    best_ss_id = int(pids[idx])
                     best_ss_pos = np.array([
                         float(ss["particle_position_x"][idx]),
                         float(ss["particle_position_y"][idx]),
@@ -511,9 +611,35 @@ def _detect_center_and_vbulk(
                     best_vel = np.array([vx[k, j, i], vy[k, j, i], vz[k, j, i]]) * snap.vel_units
 
     if best_ss_pos is not None:
-        return best_ss_pos, best_ss_vel
+        return best_ss_pos, best_ss_vel, best_ss_id
     del r_cut_pc
-    return best_pos, best_vel
+    return best_pos, best_vel, None
+
+
+def _resolve_snapshot_center_and_vbulk(
+    snap: EnzoSnapshot, snap0: EnzoSnapshot, center0: np.ndarray, vbulk0: np.ndarray,
+    target_ss_id: Optional[int], manifest_path: Optional[str],
+    center_override: Optional[np.ndarray],
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Resolve co-centered nuclear coordinates for snapshot `snap` across multi-dump relays."""
+    if snap is snap0:
+        return center0, vbulk0
+    if center_override is not None:
+        return np.asarray(center_override, dtype=np.float64), vbulk0
+    rec = _lookup_manifest_record(manifest_path, snap.basename)
+    if rec is not None:
+        return (
+            np.asarray(rec["center_code"], dtype=np.float64),
+            np.asarray(rec.get("bulk_vel_cgs", vbulk0), dtype=np.float64),
+        )
+    if target_ss_id is not None:
+        ss_pos = _find_smartstar_in_snapshot(snap, target_ss_id)
+        if ss_pos is not None:
+            return ss_pos, vbulk0
+    # Galilean center drift in physical coordinates mapped back into snapshot code coordinates.
+    dt_phys = (snap.time_code - snap0.time_code) * snap.time_units
+    dr_code = (vbulk0 * dt_phys) / snap.length_units
+    return _wrap_code_pos(center0 + dr_code, snap), vbulk0
 
 
 # =====================================================================
@@ -526,7 +652,6 @@ def build_octree_blocks(
     """Build 2:1-balanced octree ordered by 3D Hilbert curve over [-r_cut_pc, +r_cut_pc]^3."""
     l_cut_pc = 2.0 * r_cut_pc
     dom_w = snap.right_edge - snap.left_edge
-    # Active octree nodes stored as (level, ix, iy, iz).
     active = {
         (0, ix, iy, iz)
         for iz in range(root_blocks_per_dim)
@@ -577,15 +702,11 @@ def build_octree_blocks(
     changed = True
     while changed:
         changed = False
-        nodes_by_lvl: Dict[int, set] = {}
-        for nd in active:
-            nodes_by_lvl.setdefault(nd[0], set()).add(nd)
         split_set = set()
         for nd in active:
             lvl, ix, iy, iz = nd
             if lvl < 2:
                 continue
-            # Parent at lvl - 1 must have no neighbor at <= lvl - 2.
             p_ix, p_iy, p_iz = ix >> 1, iy >> 1, iz >> 1
             for dl in range(lvl - 1):
                 shift = (lvl - 1) - dl
@@ -780,13 +901,101 @@ def _extract_grid_fields_in_pasta_units(
         return fluid, sc, b_cc_pasta
 
 
+def _compute_positivity_limited_slopes(
+    src_data: np.ndarray,
+    positive_slots: Tuple[int, ...],
+    enforce_hydro_eint: bool,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute zero-sum minmod PLM slopes with 3D Barth-Jespersen positivity limiting."""
+    _, nz_s, ny_s, nx_s = src_data.shape
+    sx = np.zeros_like(src_data)
+    sy = np.zeros_like(src_data)
+    sz = np.zeros_like(src_data)
+    if nx_s >= 3:
+        sx[:, :, :, 1:-1] = _minmod(
+            src_data[:, :, :, 1:-1] - src_data[:, :, :, :-2],
+            src_data[:, :, :, 2:] - src_data[:, :, :, 1:-1],
+        )
+    if ny_s >= 3:
+        sy[:, :, 1:-1, :] = _minmod(
+            src_data[:, :, 1:-1, :] - src_data[:, :, :-2, :],
+            src_data[:, :, 2:, :] - src_data[:, :, 1:-1, :],
+        )
+    if nz_s >= 3:
+        sz[:, 1:-1, :, :] = _minmod(
+            src_data[:, 1:-1, :, :] - src_data[:, :-2, :, :],
+            src_data[:, 2:, :, :] - src_data[:, 1:-1, :, :],
+        )
+
+    # Guarantee val_c +/- 0.5*(|sx| + |sy| + |sz|) >= 0.01 * val_c on all non-negative slots.
+    for v in positive_slots:
+        vc = src_data[v]
+        half_sum = 0.5 * (np.abs(sx[v]) + np.abs(sy[v]) + np.abs(sz[v]))
+        theta = np.where(
+            vc > 0.0,
+            np.where(
+                half_sum > 0.0,
+                np.minimum(1.0, 0.99 * vc / np.maximum(half_sum, 1.0e-300)),
+                1.0,
+            ),
+            0.0,
+        )
+        sx[v] *= theta
+        sy[v] *= theta
+        sz[v] *= theta
+
+    # For fluid conserved vectors (rho, mom1, mom2, mom3, E_hydro, rho_eint), also ensure
+    # E_hydro - 0.5*|mom|^2/rho > 0 at all 8 subcell corners by scaling all 6 slopes jointly.
+    if enforce_hydro_eint and src_data.shape[0] >= 6:
+        rho_c = src_data[0]
+        m1_c, m2_c, m3_c = src_data[1], src_data[2], src_data[3]
+        eh_c = src_data[4]
+        eint_c = eh_c - 0.5 * (m1_c * m1_c + m2_c * m2_c + m3_c * m3_c) / np.maximum(rho_c, 1.0e-300)
+        floor_e = 0.01 * np.maximum(eint_c, 0.0)
+        scale = np.ones_like(rho_c)
+        corners = (
+            (-0.5, -0.5, -0.5), (-0.5, -0.5, 0.5), (-0.5, 0.5, -0.5), (-0.5, 0.5, 0.5),
+            (0.5, -0.5, -0.5), (0.5, -0.5, 0.5), (0.5, 0.5, -0.5), (0.5, 0.5, 0.5),
+        )
+        for _ in range(12):
+            bad = np.zeros_like(rho_c, dtype=bool)
+            for cx, cy, cz in corners:
+                rho_v = rho_c + scale * (cx * sx[0] + cy * sy[0] + cz * sz[0])
+                m1_v = m1_c + scale * (cx * sx[1] + cy * sy[1] + cz * sz[1])
+                m2_v = m2_c + scale * (cx * sx[2] + cy * sy[2] + cz * sz[2])
+                m3_v = m3_c + scale * (cx * sx[3] + cy * sy[3] + cz * sz[3])
+                eh_v = eh_c + scale * (cx * sx[4] + cy * sy[4] + cz * sz[4])
+                eint_v = eh_v - 0.5 * (m1_v * m1_v + m2_v * m2_v + m3_v * m3_v) / np.maximum(rho_v, 1.0e-300)
+                bad |= (eint_c > 0.0) & (eint_v < floor_e)
+            if not np.any(bad):
+                break
+            scale = np.where(bad, 0.5 * scale, scale)
+        # Zero out slopes on any cell that still fails after bisection.
+        still_bad = np.zeros_like(rho_c, dtype=bool)
+        for cx, cy, cz in corners:
+            rho_v = rho_c + scale * (cx * sx[0] + cy * sy[0] + cz * sz[0])
+            m1_v = m1_c + scale * (cx * sx[1] + cy * sy[1] + cz * sz[1])
+            m2_v = m2_c + scale * (cx * sx[2] + cy * sy[2] + cz * sz[2])
+            m3_v = m3_c + scale * (cx * sx[3] + cy * sy[3] + cz * sz[3])
+            eh_v = eh_c + scale * (cx * sx[4] + cy * sy[4] + cz * sz[4])
+            eint_v = eh_v - 0.5 * (m1_v * m1_v + m2_v * m2_v + m3_v * m3_v) / np.maximum(rho_v, 1.0e-300)
+            still_bad |= (eint_c > 0.0) & (eint_v < floor_e)
+        scale = np.where(still_bad | (eint_c <= 0.0), 0.0, scale)
+        sx[:6] *= scale[None, :, :, :]
+        sy[:6] *= scale[None, :, :, :]
+        sz[:6] *= scale[None, :, :, :]
+    return sx, sy, sz
+
+
 def _accumulate_box_overlap(
     dst_data: np.ndarray, dst_lo: np.ndarray, dst_hi: np.ndarray, dst_wgt: Optional[np.ndarray],
     src_data: np.ndarray, src_lo: np.ndarray, src_dx: np.ndarray,
     uncov_mask: np.ndarray,
+    positive_slots: Tuple[int, ...] = (),
+    enforce_hydro_eint: bool = False,
 ) -> None:
     """Conservatively accumulate volume-weighted overlaps of uncovered src cells onto dst cells."""
-    nvar, nz_d, ny_d, nx_d = dst_data.shape
+    _, nz_d, ny_d, nx_d = dst_data.shape
     _, nz_s, ny_s, nx_s = src_data.shape
     dst_dx = (dst_hi - dst_lo) / np.array([nx_d, ny_d, nz_d], dtype=np.float64)
     src_hi = src_lo + src_dx * np.array([nx_s, ny_s, nz_s], dtype=np.float64)
@@ -795,7 +1004,6 @@ def _accumulate_box_overlap(
     if np.any(src_hi <= dst_lo) or np.any(src_lo >= dst_hi):
         return
 
-    # Clamp overlapping index ranges on both grids.
     k_s0 = max(0, int(math.floor((dst_lo[2] - src_lo[2]) / src_dx[2])))
     k_s1 = min(nz_s, int(math.ceil((dst_hi[2] - src_lo[2]) / src_dx[2])))
     j_s0 = max(0, int(math.floor((dst_lo[1] - src_lo[1]) / src_dx[1])))
@@ -805,36 +1013,50 @@ def _accumulate_box_overlap(
     if k_s0 >= k_s1 or j_s0 >= j_s1 or i_s0 >= i_s1:
         return
 
-    # Compute zero-sum minmod slopes when source cells are coarser than target cells.
     use_plm = bool(np.any(src_dx > 1.05 * dst_dx))
     sx = sy = sz = None
     if use_plm:
-        sx = np.zeros_like(src_data)
-        sy = np.zeros_like(src_data)
-        sz = np.zeros_like(src_data)
-        if nx_s >= 3:
-            sx[:, :, :, 1:-1] = _minmod(src_data[:, :, :, 1:-1] - src_data[:, :, :, :-2],
-                                        src_data[:, :, :, 2:] - src_data[:, :, :, 1:-1])
-        if ny_s >= 3:
-            sy[:, :, 1:-1, :] = _minmod(src_data[:, :, 1:-1, :] - src_data[:, :, :-2, :],
-                                        src_data[:, :, 2:, :] - src_data[:, :, 1:-1, :])
-        if nz_s >= 3:
-            sz[:, 1:-1, :, :] = _minmod(src_data[:, 1:-1, :, :] - src_data[:, :-2, :, :],
-                                        src_data[:, 2:, :, :] - src_data[:, 1:-1, :, :])
+        sx, sy, sz = _compute_positivity_limited_slopes(src_data, positive_slots, enforce_hydro_eint)
 
     cell_vol_d = float(dst_dx[0] * dst_dx[1] * dst_dx[2])
+    x0d_all = dst_lo[0] + np.arange(nx_d, dtype=np.float64) * dst_dx[0]
+    x1d_all = x0d_all + dst_dx[0]
+    y0d_all = dst_lo[1] + np.arange(ny_d, dtype=np.float64) * dst_dx[1]
+    y1d_all = y0d_all + dst_dx[1]
+    z0d_all = dst_lo[2] + np.arange(nz_d, dtype=np.float64) * dst_dx[2]
+    z1d_all = z0d_all + dst_dx[2]
+
     for ks in range(k_s0, k_s1):
         z0s = src_lo[2] + ks * src_dx[2]
         z1s = z0s + src_dx[2]
         zc_s = 0.5 * (z0s + z1s)
         kd0 = max(0, int(math.floor((z0s - dst_lo[2]) / dst_dx[2])))
         kd1 = min(nz_d, int(math.ceil((z1s - dst_lo[2]) / dst_dx[2])))
+        if kd0 >= kd1:
+            continue
+        z_lo = np.maximum(z0s, z0d_all[kd0:kd1])
+        z_hi = np.minimum(z1s, z1d_all[kd0:kd1])
+        oz = np.maximum(z_hi - z_lo, 0.0)
+        if not np.any(oz > 0.0):
+            continue
+        dz_f = (0.5 * (z_lo + z_hi) - zc_s) / src_dx[2] if use_plm else None
+
         for js in range(j_s0, j_s1):
             y0s = src_lo[1] + js * src_dx[1]
             y1s = y0s + src_dx[1]
             yc_s = 0.5 * (y0s + y1s)
             jd0 = max(0, int(math.floor((y0s - dst_lo[1]) / dst_dx[1])))
             jd1 = min(ny_d, int(math.ceil((y1s - dst_lo[1]) / dst_dx[1])))
+            if jd0 >= jd1:
+                continue
+            y_lo = np.maximum(y0s, y0d_all[jd0:jd1])
+            y_hi = np.minimum(y1s, y1d_all[jd0:jd1])
+            oy = np.maximum(y_hi - y_lo, 0.0)
+            if not np.any(oy > 0.0):
+                continue
+            dy_f = (0.5 * (y_lo + y_hi) - yc_s) / src_dx[1] if use_plm else None
+            ozy = (oz[:, None] * oy[None, :]) / cell_vol_d
+
             for is_ in range(i_s0, i_s1):
                 if not uncov_mask[ks, js, is_]:
                     continue
@@ -843,92 +1065,121 @@ def _accumulate_box_overlap(
                 xc_s = 0.5 * (x0s + x1s)
                 id0 = max(0, int(math.floor((x0s - dst_lo[0]) / dst_dx[0])))
                 id1 = min(nx_d, int(math.ceil((x1s - dst_lo[0]) / dst_dx[0])))
+                if id0 >= id1:
+                    continue
+                x_lo = np.maximum(x0s, x0d_all[id0:id1])
+                x_hi = np.minimum(x1s, x1d_all[id0:id1])
+                ox = np.maximum(x_hi - x_lo, 0.0)
+                if not np.any(ox > 0.0):
+                    continue
+                w3 = ozy[:, :, None] * ox[None, None, :]
                 val_c = src_data[:, ks, js, is_]
-                for kd in range(kd0, kd1):
-                    z0d = dst_lo[2] + kd * dst_dx[2]
-                    z1d = z0d + dst_dx[2]
-                    oz = min(z1s, z1d) - max(z0s, z0d)
-                    if oz <= 0.0:
-                        continue
-                    dz_f = (0.5 * (max(z0s, z0d) + min(z1s, z1d)) - zc_s) / src_dx[2]
-                    for jd in range(jd0, jd1):
-                        y0d = dst_lo[1] + jd * dst_dx[1]
-                        y1d = y0d + dst_dx[1]
-                        oy = min(y1s, y1d) - max(y0s, y0d)
-                        if oy <= 0.0:
-                            continue
-                        dy_f = (0.5 * (max(y0s, y0d) + min(y1s, y1d)) - yc_s) / src_dx[1]
-                        for id_ in range(id0, id1):
-                            x0d = dst_lo[0] + id_ * dst_dx[0]
-                            x1d = x0d + dst_dx[0]
-                            ox = min(x1s, x1d) - max(x0s, x0d)
-                            if ox <= 0.0:
-                                continue
-                            w = (ox * oy * oz) / cell_vol_d
-                            if use_plm:
-                                dx_f = (0.5 * (max(x0s, x0d) + min(x1s, x1d)) - xc_s) / src_dx[0]
-                                v = val_c + sx[:, ks, js, is_] * dx_f + sy[:, ks, js, is_] * dy_f + sz[:, ks, js, is_] * dz_f
-                                # Positivity guard on density/energy/scalars (leave momenta signed).
-                                if nvar >= 6:
-                                    v[0] = max(v[0], 1.0e-30)
-                                    v[4] = max(v[4], 1.0e-30)
-                                    v[5] = max(v[5], 1.0e-30)
-                            else:
-                                v = val_c
-                            dst_data[:, kd, jd, id_] += w * v
-                            if dst_wgt is not None:
-                                dst_wgt[kd, jd, id_] += w
+                if use_plm:
+                    dx_f = (0.5 * (x_lo + x_hi) - xc_s) / src_dx[0]
+                    v3 = (
+                        val_c[:, None, None, None]
+                        + sx[:, ks, js, is_, None, None, None] * dx_f[None, None, None, :]
+                        + sy[:, ks, js, is_, None, None, None] * dy_f[None, None, :, None]
+                        + sz[:, ks, js, is_, None, None, None] * dz_f[None, :, None, None]
+                    )
+                    dst_data[:, kd0:kd1, jd0:jd1, id0:id1] += v3 * w3[None, :, :, :]
+                else:
+                    dst_data[:, kd0:kd1, jd0:jd1, id0:id1] += val_c[:, None, None, None] * w3[None, :, :, :]
+                if dst_wgt is not None:
+                    dst_wgt[kd0:kd1, jd0:jd1, id0:id1] += w3
 
 
-def _remap_snapshot_onto_box(
+def _prepare_snapshot_cache(
     snap: EnzoSnapshot, center_code: np.ndarray, bulk_vel_cgs: np.ndarray,
-    box_lo_pc: np.ndarray, box_hi_pc: np.ndarray, shape_zyx: Tuple[int, int, int],
+    roi_lo_pc: np.ndarray, roi_hi_pc: np.ndarray,
     nprim: int, n_scalars: int, has_mhd: bool,
-) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
-    nz, ny, nx = shape_zyx
-    fluid_dst = np.zeros((6, nz, ny, nx), dtype=np.float64)
-    scalar_dst = np.zeros((n_scalars, nz, ny, nx), dtype=np.float64)
-    bcc_dst = np.zeros((3, nz, ny, nx), dtype=np.float64) if has_mhd else None
-    wgt = np.zeros((nz, ny, nx), dtype=np.float64)
+) -> List[_PreparedGridImage]:
+    """Pre-filter Enzo grids overlapping [roi_lo_pc, roi_hi_pc] and cache fields once per snapshot."""
     dom_w = snap.right_edge - snap.left_edge
+    len_to_pc = snap.length_units / PC_CM
+    prepared: List[_PreparedGridImage] = []
 
-    # Precompute uncovered masks across all Enzo grids.
-    masks = [_grid_covered_mask(g, snap.grids, snap) for g in snap.grids]
-    for g, uncov in zip(snap.grids, masks):
+    for g in snap.grids:
+        src_dx_pc = g.dx * len_to_pc
+        g_half_pc = 0.5 * (g.right - g.left) * len_to_pc
+        g_mid = 0.5 * (g.left + g.right)
+        rel_mid_pc = np.array([
+            float(_min_image_delta(np.array([g_mid[d]]), center_code[d], dom_w[d], bool(snap.periodic[d]))[0])
+            for d in range(3)
+        ]) * len_to_pc
+
+        shifts_per_dim: List[List[float]] = []
+        for d in range(3):
+            if snap.periodic[d]:
+                dw_pc = dom_w[d] * len_to_pc
+                opts = [0.0]
+                if rel_mid_pc[d] - g_half_pc[d] + dw_pc < roi_hi_pc[d]:
+                    opts.append(dw_pc)
+                if rel_mid_pc[d] + g_half_pc[d] - dw_pc > roi_lo_pc[d]:
+                    opts.append(-dw_pc)
+                shifts_per_dim.append(opts)
+            else:
+                shifts_per_dim.append([0.0])
+
+        overlapping_los: List[np.ndarray] = []
+        g_span_pc = 2.0 * g_half_pc
+        for sx_sh in shifts_per_dim[0]:
+            for sy_sh in shifts_per_dim[1]:
+                for sz_sh in shifts_per_dim[2]:
+                    lo_img = rel_mid_pc - g_half_pc + np.array([sx_sh, sy_sh, sz_sh])
+                    hi_img = lo_img + g_span_pc
+                    if np.all(hi_img > roi_lo_pc) and np.all(lo_img < roi_hi_pc):
+                        overlapping_los.append(lo_img)
+        if not overlapping_los:
+            continue
+
+        uncov = _grid_covered_mask(g, snap.grids, snap)
         if not np.any(uncov):
             continue
         res = _extract_grid_fields_in_pasta_units(snap, g, center_code, bulk_vel_cgs, nprim, n_scalars, has_mhd)
         if res is None:
             continue
         gf, gs, gb = res
-        src_dx_pc = g.dx * (snap.length_units / PC_CM)
-        g_half_pc = 0.5 * (g.right - g.left) * (snap.length_units / PC_CM)
-        g_mid = 0.5 * (g.left + g.right)
-        rel_mid_pc = np.array([
-            float(_min_image_delta(np.array([g_mid[d]]), center_code[d], dom_w[d], bool(snap.periodic[d]))[0])
-            for d in range(3)
-        ]) * (snap.length_units / PC_CM)
-        # Support periodic image shifts touching the cutout box.
-        shifts_per_dim = []
-        for d in range(3):
-            if snap.periodic[d]:
-                dw_pc = dom_w[d] * (snap.length_units / PC_CM)
-                opts = [0.0]
-                if rel_mid_pc[d] - g_half_pc[d] + dw_pc < box_hi_pc[d]:
-                    opts.append(dw_pc)
-                if rel_mid_pc[d] + g_half_pc[d] - dw_pc > box_lo_pc[d]:
-                    opts.append(-dw_pc)
-                shifts_per_dim.append(opts)
-            else:
-                shifts_per_dim.append([0.0])
-        for sx in shifts_per_dim[0]:
-            for sy in shifts_per_dim[1]:
-                for sz in shifts_per_dim[2]:
-                    src_lo_pc = rel_mid_pc - g_half_pc + np.array([sx, sy, sz])
-                    _accumulate_box_overlap(fluid_dst, box_lo_pc, box_hi_pc, wgt, gf, src_lo_pc, src_dx_pc, uncov)
-                    _accumulate_box_overlap(scalar_dst, box_lo_pc, box_hi_pc, None, gs, src_lo_pc, src_dx_pc, uncov)
-                    if has_mhd and gb is not None and bcc_dst is not None:
-                        _accumulate_box_overlap(bcc_dst, box_lo_pc, box_hi_pc, None, gb, src_lo_pc, src_dx_pc, uncov)
+        for lo_img in overlapping_los:
+            prepared.append(_PreparedGridImage(lo_img, src_dx_pc, uncov, gf, gs, gb))
+    return prepared
+
+
+def _remap_snapshot_onto_box(
+    snap: EnzoSnapshot, center_code: np.ndarray, bulk_vel_cgs: np.ndarray,
+    box_lo_pc: np.ndarray, box_hi_pc: np.ndarray, shape_zyx: Tuple[int, int, int],
+    nprim: int, n_scalars: int, has_mhd: bool,
+    prepared_cache: Optional[List[_PreparedGridImage]] = None,
+) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
+    nz, ny, nx = shape_zyx
+    fluid_dst = np.zeros((6, nz, ny, nx), dtype=np.float64)
+    scalar_dst = np.zeros((n_scalars, nz, ny, nx), dtype=np.float64)
+    bcc_dst = np.zeros((3, nz, ny, nx), dtype=np.float64) if has_mhd else None
+    wgt = np.zeros((nz, ny, nx), dtype=np.float64)
+
+    items = (
+        prepared_cache
+        if prepared_cache is not None
+        else _prepare_snapshot_cache(
+            snap, center_code, bulk_vel_cgs, box_lo_pc, box_hi_pc, nprim, n_scalars, has_mhd
+        )
+    )
+    fluid_pos_slots = (0, 4, 5)
+    scalar_pos_slots = tuple(range(n_scalars))
+    for item in items:
+        _accumulate_box_overlap(
+            fluid_dst, box_lo_pc, box_hi_pc, wgt, item.fluid, item.src_lo_pc, item.src_dx_pc,
+            item.uncov, positive_slots=fluid_pos_slots, enforce_hydro_eint=True,
+        )
+        _accumulate_box_overlap(
+            scalar_dst, box_lo_pc, box_hi_pc, None, item.scalars, item.src_lo_pc, item.src_dx_pc,
+            item.uncov, positive_slots=scalar_pos_slots, enforce_hydro_eint=False,
+        )
+        if has_mhd and item.bcc is not None and bcc_dst is not None:
+            _accumulate_box_overlap(
+                bcc_dst, box_lo_pc, box_hi_pc, None, item.bcc, item.src_lo_pc, item.src_dx_pc,
+                item.uncov, positive_slots=(), enforce_hydro_eint=False,
+            )
 
     inv_w = np.where(wgt > 0.0, 1.0 / np.maximum(wgt, 1.0e-30), 0.0)
     fluid_dst *= inv_w[None, :, :, :]
@@ -962,12 +1213,6 @@ def _solve_vector_potential_spectral(
     ay_k = 1j * (kzz * bx_k - kxx * bz_k) * inv_k2
     az_k = 1j * (kxx * by_k - kyy * bx_k) * inv_k2
 
-    # Evaluate exact edge-centered spectral values via phase shift to each edge midpoint.
-    # Cell center is (x0 + (i+0.5)*dx, y0 + (j+0.5)*dx, z0 + (k+0.5)*dx).
-    # x1-edge midpoint: (i+0.5, j, k) -> shift (-0.5 dy, -0.5 dz)
-    # x2-edge midpoint: (i, j+0.5, k) -> shift (-0.5 dx, -0.5 dz)
-    # x3-edge midpoint: (i, j, k+0.5) -> shift (-0.5 dx, -0.5 dy)
-    # Linear mean field B0 uses symmetric gauge A0 = 0.5 * (B0 x r).
     ax_p = np.real(np.fft.ifftn(ax_k * np.exp(-0.5j * dx_pc * (kyy + kzz))))
     ay_p = np.real(np.fft.ifftn(ay_k * np.exp(-0.5j * dx_pc * (kxx + kzz))))
     az_p = np.real(np.fft.ifftn(az_k * np.exp(-0.5j * dx_pc * (kxx + kyy))))
@@ -1049,7 +1294,7 @@ def _sample_edge_A_for_blocks(
 
 
 # =====================================================================
-# Particle, .star_abundances, & SmartStar / BHColMap Translation
+# Particle, .star_abundances, /RankParticles, & SmartStar Translation
 # =====================================================================
 def _load_star_abundances(snap_base: str) -> Dict[int, Dict[str, float]]:
     path = snap_base + ".star_abundances"
@@ -1060,24 +1305,83 @@ def _load_star_abundances(snap_base: str) -> Dict[int, Dict[str, float]]:
         if "particle_index" not in hf:
             return table
         pids = np.asarray(hf["particle_index"][...], dtype=np.int64)
-        elem_cols = {}
+        elem_cols: Dict[str, np.ndarray] = {}
         for sym in AEOS_SYMBOLS:
             k1 = f"{sym}_fraction"
             k2 = f"PopIII_{sym}_fraction"
-            if k1 in hf:
+            if k1 in hf and k2 in hf:
+                elem_cols[sym] = (
+                    np.asarray(hf[k1][...], dtype=np.float64)
+                    + np.asarray(hf[k2][...], dtype=np.float64)
+                )
+            elif k1 in hf:
                 elem_cols[sym] = np.asarray(hf[k1][...], dtype=np.float64)
             elif k2 in hf:
                 elem_cols[sym] = np.asarray(hf[k2][...], dtype=np.float64)
         met = np.asarray(hf["metallicity_fraction"][...], dtype=np.float64) if "metallicity_fraction" in hf else None
+        p3_met = np.asarray(hf["popIII_metal_fraction"][...], dtype=np.float64) if "popIII_metal_fraction" in hf else None
         p3f = np.asarray(hf["pop3_flag"][...], dtype=np.uint8) if "pop3_flag" in hf else None
         for idx in range(pids.size):
             rec = {sym: float(arr[idx]) for sym, arr in elem_cols.items()}
             if met is not None:
                 rec["Z"] = float(met[idx])
+            if p3_met is not None:
+                rec["Z_iii"] = float(p3_met[idx])
             if p3f is not None:
                 rec["pop3"] = float(p3f[idx])
             table[int(pids[idx])] = rec
     return table
+
+
+def _read_standard_particles_for_grid(
+    hf: h5py.File, h5g: h5py.Group, gid: int,
+) -> Optional[Dict[str, np.ndarray]]:
+    """Read standard Enzo particle arrays from GridXXXXXXXX or /RankParticles (ParticleIOFormat=1)."""
+    if "particle_mass" in h5g and "particle_position_x" in h5g:
+        pm = np.asarray(h5g["particle_mass"][...], dtype=np.float64)
+        n = pm.size
+        return {
+            "pm": pm,
+            "px": np.asarray(h5g["particle_position_x"][...], dtype=np.float64),
+            "py": np.asarray(h5g["particle_position_y"][...], dtype=np.float64),
+            "pz": np.asarray(h5g["particle_position_z"][...], dtype=np.float64),
+            "vx": np.asarray(h5g["particle_velocity_x"][...], dtype=np.float64),
+            "vy": np.asarray(h5g["particle_velocity_y"][...], dtype=np.float64),
+            "vz": np.asarray(h5g["particle_velocity_z"][...], dtype=np.float64),
+            "ptype": np.asarray(h5g["particle_type"][...], dtype=np.int32) if "particle_type" in h5g else np.full(n, ENZO_PT_DM, dtype=np.int32),
+            "pidx": np.asarray(h5g["particle_index"][...], dtype=np.int64) if "particle_index" in h5g else np.arange(n, dtype=np.int64),
+            "ct": np.asarray(h5g["creation_time"][...], dtype=np.float64) if "creation_time" in h5g else np.zeros(n),
+            "mf": np.asarray(h5g["metallicity_fraction"][...], dtype=np.float64) if "metallicity_fraction" in h5g else np.zeros(n),
+        }
+
+    if "RankParticles" in hf:
+        rp = hf["RankParticles"]
+        if "grid_global_id" not in rp or "grid_particle_offsets" not in rp or "particle_mass" not in rp:
+            return None
+        gids = np.asarray(rp["grid_global_id"][...], dtype=np.int64)
+        matches = np.where(gids == gid)[0]
+        if matches.size == 0:
+            return None
+        gi = int(matches[0])
+        offs = np.asarray(rp["grid_particle_offsets"][...], dtype=np.int64)
+        s0, s1 = int(offs[gi]), int(offs[gi + 1])
+        if s1 <= s0:
+            return None
+        n = s1 - s0
+        return {
+            "pm": np.asarray(rp["particle_mass"][s0:s1], dtype=np.float64),
+            "px": np.asarray(rp["particle_position_x"][s0:s1], dtype=np.float64),
+            "py": np.asarray(rp["particle_position_y"][s0:s1], dtype=np.float64),
+            "pz": np.asarray(rp["particle_position_z"][s0:s1], dtype=np.float64),
+            "vx": np.asarray(rp["particle_velocity_x"][s0:s1], dtype=np.float64),
+            "vy": np.asarray(rp["particle_velocity_y"][s0:s1], dtype=np.float64),
+            "vz": np.asarray(rp["particle_velocity_z"][s0:s1], dtype=np.float64),
+            "ptype": np.asarray(rp["particle_type"][s0:s1], dtype=np.int32) if "particle_type" in rp else np.full(n, ENZO_PT_DM, dtype=np.int32),
+            "pidx": np.asarray(rp["particle_index"][s0:s1], dtype=np.int64) if "particle_index" in rp else np.arange(s0, s1, dtype=np.int64),
+            "ct": np.asarray(rp["creation_time"][s0:s1], dtype=np.float64) if "creation_time" in rp else np.zeros(n),
+            "mf": np.asarray(rp["metallicity_fraction"][s0:s1], dtype=np.float64) if "metallicity_fraction" in rp else np.zeros(n),
+        }
+    return None
 
 
 def _extract_particles(
@@ -1089,9 +1393,11 @@ def _extract_particles(
     len_to_pc = snap.length_units / PC_CM
     mass_to_pasta = snap.mass_units / NUC_MASS_CGS
     t_to_pasta = snap.time_units / NUC_TIME_CGS
+    bh_spin_mag = min(0.998, abs(float(snap.params.get("SmartStarSpin", "0.01"))))
 
     rows_i: List[List[int]] = []
     rows_r: List[List[float]] = []
+    next_ss_fallback_id = 1000000
 
     def add_row(pid_orig: int, pstate: int, ptype: int, pis_bin: int, disc_state: int, must_ref: int,
                 pos_pc: np.ndarray, vel_p: np.ndarray, mass_p: float,
@@ -1100,7 +1406,7 @@ def _extract_particles(
                 bh_real11: List[float]) -> None:
         if np.any(pos_pc < -r_cut_pc) or np.any(pos_pc >= r_cut_pc):
             return
-        rows_i.append([pid_orig, 0, must_ref, pstate, ptype, pis_bin, disc_state])
+        rows_i.append([int(pid_orig), 0, must_ref, pstate, ptype, pis_bin, disc_state])
         rvec = [
             float(pos_pc[0]), float(pos_pc[1]), float(pos_pc[2]),
             float(vel_p[0]), float(vel_p[1]), float(vel_p[2]),
@@ -1119,19 +1425,16 @@ def _extract_particles(
             if key not in hf:
                 continue
             h5g = hf[key]
-            # 1. Standard Enzo particles (DM, stars, Pop III, individual stars, MBHs).
-            if "particle_mass" in h5g and "particle_position_x" in h5g:
-                pm = np.asarray(h5g["particle_mass"][...], dtype=np.float64) * cell_vol * mass_to_pasta
-                px = np.asarray(h5g["particle_position_x"][...], dtype=np.float64)
-                py = np.asarray(h5g["particle_position_y"][...], dtype=np.float64)
-                pz = np.asarray(h5g["particle_position_z"][...], dtype=np.float64)
-                vx = np.asarray(h5g["particle_velocity_x"][...], dtype=np.float64)
-                vy = np.asarray(h5g["particle_velocity_y"][...], dtype=np.float64)
-                vz = np.asarray(h5g["particle_velocity_z"][...], dtype=np.float64)
-                ptype_arr = np.asarray(h5g["particle_type"][...], dtype=np.int32) if "particle_type" in h5g else np.full(pm.size, ENZO_PT_DM, dtype=np.int32)
-                pidx_arr = np.asarray(h5g["particle_index"][...], dtype=np.int64) if "particle_index" in h5g else np.arange(pm.size, dtype=np.int64)
-                ct_arr = np.asarray(h5g["creation_time"][...], dtype=np.float64) if "creation_time" in h5g else np.zeros(pm.size)
-                mf_arr = np.asarray(h5g["metallicity_fraction"][...], dtype=np.float64) if "metallicity_fraction" in h5g else np.zeros(pm.size)
+            # 1. Standard Enzo particles (GridXXXXXXXX or /RankParticles).
+            std_p = _read_standard_particles_for_grid(hf, h5g, g.gid)
+            if std_p is not None:
+                pm = std_p["pm"] * cell_vol * mass_to_pasta
+                px, py, pz = std_p["px"], std_p["py"], std_p["pz"]
+                vx, vy, vz = std_p["vx"], std_p["vy"], std_p["vz"]
+                ptype_arr = std_p["ptype"]
+                pidx_arr = std_p["pidx"]
+                ct_arr = std_p["ct"]
+                mf_arr = std_p["mf"]
 
                 for q in range(pm.size):
                     if pm[q] <= 0.0:
@@ -1151,7 +1454,10 @@ def _extract_particles(
                     z_tot = float(max(0.0, mf_arr[q]))
                     z_iii = 0.0
                     z_ii = z_tot
-                    is_star = pt_e in (ENZO_PT_STAR, ENZO_PT_SINGLE_STAR, ENZO_PT_CLUSTER, ENZO_PT_COLOR_STAR, ENZO_PT_INDIV_STAR, ENZO_PT_INDIV_WD, ENZO_PT_INDIV_POPIII, ENZO_PT_INDIV_UNRES)
+                    is_star = pt_e in (
+                        ENZO_PT_STAR, ENZO_PT_SINGLE_STAR, ENZO_PT_CLUSTER, ENZO_PT_COLOR_STAR,
+                        ENZO_PT_INDIV_STAR, ENZO_PT_INDIV_WD, ENZO_PT_INDIV_POPIII, ENZO_PT_INDIV_UNRES,
+                    )
                     is_mbh = (pt_e == ENZO_PT_MBH)
                     bh_real = [0.0] * 10 + [-1.0]
                     disc_st = 0
@@ -1164,11 +1470,16 @@ def _extract_particles(
                         rec = abund[pid_e]
                         for im, sym in enumerate(AEOS_SYMBOLS):
                             elems[im] = rec.get(sym, 0.0)
-                        z_tot = rec.get("Z", z_tot)
-                        if rec.get("pop3", 0.0) > 0.5:
-                            z_iii, z_ii = z_tot, 0.0
+                        if "Z_iii" in rec:
+                            z_iii = max(0.0, rec["Z_iii"])
+                            z_ii = max(0.0, rec.get("Z", z_tot))
+                            z_tot = z_ii + z_iii
                         else:
-                            z_iii, z_ii = 0.0, z_tot
+                            z_tot = max(0.0, rec.get("Z", z_tot))
+                            if rec.get("pop3", 0.0) > 0.5:
+                                z_iii, z_ii = z_tot, 0.0
+                            else:
+                                z_iii, z_ii = 0.0, z_tot
                     elif z_tot > 0.0 and is_star:
                         elems = AEOS_SOLAR_REL * z_tot
 
@@ -1199,19 +1510,25 @@ def _extract_particles(
                 vy = np.asarray(ss["particle_velocity_y"][...], dtype=np.float64)
                 vz = np.asarray(ss["particle_velocity_z"][...], dtype=np.float64)
                 pcls = np.asarray(ss["ParticleClass"][...], dtype=np.int32)
-                pidx = np.asarray(ss["particle_index"][...], dtype=np.int64) if "particle_index" in ss else np.arange(pm.size, dtype=np.int64) + 1000000
-                bt = np.asarray(ss["BirthTime"][...], dtype=np.float64) if "BirthTime" in ss else np.zeros(pm.size)
-                mf = np.asarray(ss["Metallicity"][...], dtype=np.float64) if "Metallicity" in ss else np.zeros(pm.size)
+                pidx, bt, valid_ss = _read_smartstar_ids_and_validity(ss, pm.size, next_ss_fallback_id)
+                next_ss_fallback_id += int(pm.size)
+                if "metallicity" in ss:
+                    mf = np.asarray(ss["metallicity"][...], dtype=np.float64)
+                elif "Metallicity" in ss:
+                    mf = np.asarray(ss["Metallicity"][...], dtype=np.float64)
+                else:
+                    mf = np.zeros(pm.size, dtype=np.float64)
                 ang = np.asarray(ss["Accreted_angmom"][...], dtype=np.float64) if "Accreted_angmom" in ss else np.zeros((pm.size, 3))
                 if ang.ndim == 1 and pm.size > 0:
                     ang = ang.reshape((pm.size, 3))
                 accr = np.asarray(ss["AccretionRate"][...], dtype=np.float64) if "AccretionRate" in ss else np.zeros((pm.size, 1))
-                if accr.ndim == 1:
-                    accr = accr.reshape((pm.size, 1))
+                if accr.ndim == 1 and pm.size > 0:
+                    accr = accr.reshape((pm.size, -1))
+                tidx_arr = np.asarray(ss["TimeIndex"][...], dtype=np.int64) if "TimeIndex" in ss else None
                 sms_ej = np.asarray(ss["SMSEjectedMass"][...], dtype=np.float64) if "SMSEjectedMass" in ss else np.zeros(pm.size)
 
                 for q in range(pm.size):
-                    if pm[q] <= 0.0:
+                    if pm[q] <= 0.0 or not valid_ss[q]:
                         continue
                     rel_c = np.array([
                         float(_min_image_delta(np.array([px[q]]), center_code[0], dom_w[0], bool(snap.periodic[0]))[0]),
@@ -1224,8 +1541,14 @@ def _extract_particles(
                     v_p = v_cgs / NUC_VEL_CGS
                     age_code = max(0.0, snap.time_code - float(bt[q]))
                     tform_p = -age_code * t_to_pasta
-                    valid_acc = accr[q][accr[q] > -2.0e5]
-                    mdot_e = float(valid_acc[-1]) if valid_acc.size > 0 else 0.0
+                    mdot_e = 0.0
+                    if tidx_arr is not None and 0 <= int(tidx_arr[q]) < accr.shape[1]:
+                        val_ti = float(accr[q, int(tidx_arr[q])])
+                        if val_ti > -2.0e5:
+                            mdot_e = val_ti
+                    else:
+                        valid_acc = accr[q][accr[q] > -2.0e5]
+                        mdot_e = float(valid_acc[-1]) if valid_acc.size > 0 else 0.0
                     mdot_p = max(0.0, mdot_e) * (snap.mass_units / snap.time_units) / (NUC_MASS_CGS / NUC_TIME_CGS)
                     z_tot = max(0.0, float(mf[q]))
                     z_iii = z_tot if z_tot <= snap.z_crit else 0.0
@@ -1244,12 +1567,11 @@ def _extract_particles(
                         lvec = ang[q] if q < ang.shape[0] else np.array([0.0, 0.0, 1.0])
                         lnorm = float(np.linalg.norm(lvec))
                         spin_dir = (lvec / lnorm) if lnorm > 0.0 else np.array([0.0, 0.0, 1.0])
-                        spin_mag = 0.01
                         bh_real = [
                             pm[q], 0.0,
-                            spin_mag * float(spin_dir[0]),
-                            spin_mag * float(spin_dir[1]),
-                            spin_mag * float(spin_dir[2]),
+                            bh_spin_mag * float(spin_dir[0]),
+                            bh_spin_mag * float(spin_dir[1]),
+                            bh_spin_mag * float(spin_dir[2]),
                             0.0, 0.0, 0.0,
                             0.0, 0.0,
                             -1.0,
@@ -1267,8 +1589,23 @@ def _extract_particles(
 
     if not rows_i:
         return np.zeros((0, 7), dtype=np.int32), np.zeros((0, 37), dtype=np.float64)
-    order = np.argsort([r[0] for r in rows_i])
-    ids = np.array([rows_i[k] for k in order], dtype=np.int32)
+
+    # Sort deterministically by full 64-bit Python int ID before safe int32 ID mapping.
+    order = sorted(range(len(rows_i)), key=lambda k: (rows_i[k][0], k))
+    used_i32 = {rows_i[k][0] for k in order if INT32_MIN <= rows_i[k][0] <= INT32_MAX}
+    next_id = 1
+    mapped_i: List[List[int]] = []
+    for k in order:
+        row = list(rows_i[k])
+        pid64 = row[0]
+        if pid64 < INT32_MIN or pid64 > INT32_MAX:
+            while next_id in used_i32:
+                next_id += 1
+            row[0] = next_id
+            used_i32.add(next_id)
+            next_id += 1
+        mapped_i.append(row)
+    ids = np.array(mapped_i, dtype=np.int32)
     phy = np.array([rows_r[k] for k in order], dtype=np.float64)
     return ids, phy
 
@@ -1276,34 +1613,111 @@ def _extract_particles(
 # =====================================================================
 # Boundary Frame Slab Extraction & Pasta-LRD Input Deck Generator
 # =====================================================================
+def _invert_slab_tangential_curl_to_edge_A(
+    bcc_slab: np.ndarray, fi: int, dx_s: float,
+) -> np.ndarray:
+    """Construct edge potential A[3, ns+1, nx+1, nx+1] whose discrete slab curl in Pasta's
+    CurlShellMagAToB (step dx_s) reproduces exact tangential B (d != fi // 2) at every cell.
+    """
+    _, ns, nx, _ = bcc_slab.shape
+    a = np.zeros((3, ns + 1, nx + 1, nx + 1), dtype=np.float64)
+    axis = fi // 2
+    if axis == 2:
+        # Need b_at(0)=Bx and b_at(1)=By with A2 = 0.
+        for k in range(ns):
+            d1 = np.zeros((nx + 1, nx + 1), dtype=np.float64)
+            d1[:nx, 0] = bcc_slab[0, k, :, 0]
+            for i in range(nx):
+                d1[:nx, i + 1] = 2.0 * bcc_slab[0, k, :, i] - d1[:nx, i]
+            a[1, k + 1] = a[1, k] - dx_s * d1
+            d0 = np.zeros((nx + 1, nx + 1), dtype=np.float64)
+            d0[0, :nx] = bcc_slab[1, k, 0, :]
+            for j in range(nx):
+                d0[j + 1, :nx] = 2.0 * bcc_slab[1, k, j, :] - d0[j, :nx]
+            a[0, k + 1] = a[0, k] + dx_s * d0
+    elif axis == 0:
+        # Need b_at(1)=By and b_at(2)=Bz with A2 = 0.
+        for k in range(ns):
+            d0 = np.zeros((nx + 1, nx + 1), dtype=np.float64)
+            d0[0, :nx] = bcc_slab[1, k, 0, :]
+            for j in range(nx):
+                d0[j + 1, :nx] = 2.0 * bcc_slab[1, k, j, :] - d0[j, :nx]
+            a[0, k + 1] = a[0, k] + dx_s * d0
+        da0_dj = 0.5 * (
+            (a[0, :-1, 1:, :nx] - a[0, :-1, :-1, :nx])
+            + (a[0, 1:, 1:, :nx] - a[0, 1:, :-1, :nx])
+        ) / dx_s
+        rhs_z = bcc_slab[2] + da0_dj
+        g1 = np.zeros((ns + 1, nx + 1, nx), dtype=np.float64)
+        g1[0, :nx, :] = rhs_z[0]
+        for k in range(ns):
+            g1[k + 1, :nx, :] = 2.0 * rhs_z[k] - g1[k, :nx, :]
+        for i in range(nx):
+            a[1, :, :, i + 1] = a[1, :, :, i] + dx_s * g1[:, :, i]
+    else:
+        # axis == 1: need b_at(0)=Bx and b_at(2)=Bz with A0 = 0.
+        g1 = np.zeros((ns + 1, nx + 1, nx), dtype=np.float64)
+        g1[0, :nx, :] = bcc_slab[2, 0]
+        for k in range(ns):
+            g1[k + 1, :nx, :] = 2.0 * bcc_slab[2, k] - g1[k, :nx, :]
+        for i in range(nx):
+            a[1, :, :, i + 1] = a[1, :, :, i] + dx_s * g1[:, :, i]
+        da1_dk = 0.5 * (
+            (a[1, 1:, :nx, :-1] - a[1, :-1, :nx, :-1])
+            + (a[1, 1:, :nx, 1:] - a[1, :-1, :nx, 1:])
+        ) / dx_s
+        rhs_x = bcc_slab[0] + da1_dk
+        h2 = np.zeros((ns + 1, nx, nx + 1), dtype=np.float64)
+        h2[:ns, :, 0] = rhs_x[:, :, 0]
+        for i in range(nx):
+            h2[:ns, :, i + 1] = 2.0 * rhs_x[:, :, i] - h2[:ns, :, i]
+        for j in range(nx):
+            a[2, :, j + 1, :] = a[2, :, j, :] + dx_s * h2[:, j, :]
+    return a
+
+
 def _extract_boundary_slabs_for_snap(
     snap: EnzoSnapshot, center_code: np.ndarray, bulk_vel_cgs: np.ndarray,
     r_cut_pc: float, pad_pc: float, slab_nx: int, slab_ng: int,
     nprim: int, n_scalars: int, has_mhd: bool,
+    prepared_cache: Optional[List[_PreparedGridImage]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray]]:
     """Extract 6 widened Cartesian face slabs covering ghost-inclusive edges and corners."""
     ext = r_cut_pc + pad_pc
     dx_s = (2.0 * ext) / slab_nx
+    ns = max(4, 2 * slab_ng)
     # Six faces: 0=-x, 1=+x, 2=-y, 3=+y, 4=-z, 5=+z
     face_boxes = [
-        (np.array([-ext, -ext, -ext]), np.array([-r_cut_pc + slab_ng * dx_s, ext, ext]), (slab_nx, slab_nx, max(4, 2 * slab_ng))),
-        (np.array([r_cut_pc - slab_ng * dx_s, -ext, -ext]), np.array([ext, ext, ext]), (slab_nx, slab_nx, max(4, 2 * slab_ng))),
-        (np.array([-ext, -ext, -ext]), np.array([ext, -r_cut_pc + slab_ng * dx_s, ext]), (slab_nx, max(4, 2 * slab_ng), slab_nx)),
-        (np.array([-ext, r_cut_pc - slab_ng * dx_s, -ext]), np.array([ext, ext, ext]), (slab_nx, max(4, 2 * slab_ng), slab_nx)),
-        (np.array([-ext, -ext, -ext]), np.array([ext, ext, -r_cut_pc + slab_ng * dx_s]), (max(4, 2 * slab_ng), slab_nx, slab_nx)),
-        (np.array([-ext, -ext, r_cut_pc - slab_ng * dx_s]), np.array([ext, ext, ext]), (max(4, 2 * slab_ng), slab_nx, slab_nx)),
+        (np.array([-ext, -ext, -ext]), np.array([-r_cut_pc + slab_ng * dx_s, ext, ext]), (slab_nx, slab_nx, ns)),
+        (np.array([r_cut_pc - slab_ng * dx_s, -ext, -ext]), np.array([ext, ext, ext]), (slab_nx, slab_nx, ns)),
+        (np.array([-ext, -ext, -ext]), np.array([ext, -r_cut_pc + slab_ng * dx_s, ext]), (slab_nx, ns, slab_nx)),
+        (np.array([-ext, r_cut_pc - slab_ng * dx_s, -ext]), np.array([ext, ext, ext]), (slab_nx, ns, slab_nx)),
+        (np.array([-ext, -ext, -ext]), np.array([ext, ext, -r_cut_pc + slab_ng * dx_s]), (ns, slab_nx, slab_nx)),
+        (np.array([-ext, -ext, r_cut_pc - slab_ng * dx_s]), np.array([ext, ext, ext]), (ns, slab_nx, slab_nx)),
     ]
-    # Uniformly store all 6 slabs with shared shape (6, *, n_tan, n_tan) using slab_n = max(4, 2*slab_ng).
-    ns = max(4, 2 * slab_ng)
     f_prim = np.zeros((6, 5, ns, slab_nx, slab_nx), dtype=np.float64)
     s_prim = np.zeros((6, n_scalars, ns, slab_nx, slab_nx), dtype=np.float64)
     mag_a = np.zeros((6, 3, ns + 1, slab_nx + 1, slab_nx + 1), dtype=np.float64) if has_mhd else None
     slab_bounds = np.zeros((6, 6), dtype=np.float64)
 
+    cache = (
+        prepared_cache
+        if prepared_cache is not None
+        else _prepare_snapshot_cache(
+            snap, center_code, bulk_vel_cgs,
+            np.array([-ext, -ext, -ext], dtype=np.float64),
+            np.array([ext, ext, ext], dtype=np.float64),
+            nprim, n_scalars, has_mhd,
+        )
+    )
+
     for fi, (lo, hi, shp) in enumerate(face_boxes):
         slab_bounds[fi, :3] = lo
         slab_bounds[fi, 3:] = hi
-        fl, sc, bcc = _remap_snapshot_onto_box(snap, center_code, bulk_vel_cgs, lo, hi, shp, nprim, n_scalars, has_mhd)
+        fl, sc, bcc = _remap_snapshot_onto_box(
+            snap, center_code, bulk_vel_cgs, lo, hi, shp, nprim, n_scalars, has_mhd,
+            prepared_cache=cache,
+        )
         # Reorient so axis 0 is always the normal thickness `ns`, axes 1,2 are tangential `(slab_nx, slab_nx)`.
         if fi in (0, 1):
             fl = np.transpose(fl, (0, 3, 1, 2))
@@ -1321,11 +1735,7 @@ def _extract_boundary_slabs_for_snap(
         f_prim[fi] = np.stack([rho, v1, v2, v3, press], axis=0)
         s_prim[fi] = sc / rho[None, :, :, :]
         if has_mhd and bcc is not None and mag_a is not None:
-            # Store zero-div edge A only in local slab frame for documentation/future use.
-            a1, a2, a3 = _solve_vector_potential_spectral(bcc, dx_s, lo)
-            mag_a[fi, 0] = a1[:ns + 1, :slab_nx + 1, :slab_nx + 1]
-            mag_a[fi, 1] = a2[:ns + 1, :slab_nx + 1, :slab_nx + 1]
-            mag_a[fi, 2] = a3[:ns + 1, :slab_nx + 1, :slab_nx + 1]
+            mag_a[fi] = _invert_slab_tangential_curl_to_edge_A(bcc, fi, dx_s)
     return slab_bounds, f_prim, s_prim, mag_a
 
 
@@ -1437,6 +1847,12 @@ particle/right_x2_bd = copy
 particle/left_x3_bd = copy
 particle/right_x3_bd = copy
 
+# [black_hole]
+# Enable Phase 9 black-hole physics to populate BHColMap columns from /Particles.
+# Keep black_hole/must_refine = false during init_amr so leaf counts match n_blocks.
+# black_hole/enabled = true
+# black_hole/must_refine = false
+
 [output1]
 output1/type = hst
 output1/dt = 1.0e-4
@@ -1451,7 +1867,9 @@ def convert_cutout(args: argparse.Namespace) -> None:
     snaps = [load_enzo_snapshot(s) for s in args.snapshots]
     snap0 = snaps[0]
     center_override = np.array(args.center, dtype=np.float64) if args.center is not None else None
-    center_code, bulk_vel_cgs = _detect_center_and_vbulk(snap0, args.manifest, center_override, args.r_cut_pc)
+    center_code, bulk_vel_cgs, target_ss_id = _detect_center_and_vbulk(
+        snap0, args.manifest, center_override, args.r_cut_pc
+    )
 
     nprim, has_metals, has_dust, g0_keys = _detect_enzo_scalar_schema(snap0)
     has_mhd = all(k in g0_keys for k in ("Bx", "By", "Bz"))
@@ -1470,12 +1888,21 @@ def convert_cutout(args: argparse.Namespace) -> None:
     nblk = bounds.shape[0]
     bx = args.block_nx
 
+    # Pre-filter & cache overlapping Enzo grids once for snap0 covering both cutout + widened slabs.
+    pad_pc = (2.0 * args.r_cut_pc) / root_nx * 1.5
+    ext0 = args.r_cut_pc + pad_pc
+    roi_lo0 = np.array([-ext0, -ext0, -ext0], dtype=np.float64)
+    roi_hi0 = np.array([ext0, ext0, ext0], dtype=np.float64)
+    snap0_cache = _prepare_snapshot_cache(
+        snap0, center_code, bulk_vel_cgs, roi_lo0, roi_hi0, nprim, n_scalars, has_mhd
+    )
+
     fluid_blocks = np.zeros((nblk, 6, bx, bx, bx), dtype=np.float64)
     scalar_blocks = np.zeros((nblk, n_scalars, bx, bx, bx), dtype=np.float64)
     for b in range(nblk):
         fl, sc, _ = _remap_snapshot_onto_box(
             snap0, center_code, bulk_vel_cgs, bounds[b, :3], bounds[b, 3:], (bx, bx, bx),
-            nprim, n_scalars, has_mhd=False,
+            nprim, n_scalars, has_mhd=False, prepared_cache=snap0_cache,
         )
         fluid_blocks[b] = fl
         scalar_blocks[b] = sc
@@ -1490,7 +1917,7 @@ def convert_cutout(args: argparse.Namespace) -> None:
         cov_dx = (2.0 * args.r_cut_pc) / n_cov
         _, _, bcc_cov = _remap_snapshot_onto_box(
             snap0, center_code, bulk_vel_cgs, cov_lo, cov_hi, (n_cov, n_cov, n_cov),
-            nprim, n_scalars, has_mhd=True,
+            nprim, n_scalars, has_mhd=True, prepared_cache=snap0_cache,
         )
         a_glob = _solve_vector_potential_spectral(bcc_cov, cov_dx, cov_lo)
         mag_edge_a = _sample_edge_A_for_blocks(a_glob, cov_lo, cov_dx, bounds, levels, bx)
@@ -1498,7 +1925,6 @@ def convert_cutout(args: argparse.Namespace) -> None:
     par_ids, par_phy = _extract_particles(snap0, center_code, bulk_vel_cgs, args.r_cut_pc)
 
     # Extract 6 widened outer-shell boundary frames across all supplied snapshots.
-    pad_pc = (2.0 * args.r_cut_pc) / root_nx * 1.5
     slab_nx = min(16, root_nx)
     slab_ng = 3
     times_code = np.array([(s.time_code - snap0.time_code) * (s.time_units / NUC_TIME_CGS) for s in snaps], dtype=np.float64)
@@ -1509,9 +1935,13 @@ def convert_cutout(args: argparse.Namespace) -> None:
     frame_mag = []
     slab_bounds = None
     for s in snaps:
+        center_s, vbulk_s = _resolve_snapshot_center_and_vbulk(
+            s, snap0, center_code, bulk_vel_cgs, target_ss_id, args.manifest, center_override
+        )
+        s_cache = snap0_cache if s is snap0 else None
         sb, fp, sp, ma = _extract_boundary_slabs_for_snap(
-            s, center_code, bulk_vel_cgs, args.r_cut_pc, pad_pc, slab_nx, slab_ng,
-            nprim, n_scalars, has_mhd,
+            s, center_s, vbulk_s, args.r_cut_pc, pad_pc, slab_nx, slab_ng,
+            nprim, n_scalars, has_mhd, prepared_cache=s_cache,
         )
         slab_bounds = sb
         frame_fluid.append(fp)

@@ -3568,7 +3568,7 @@ SmartStar Feedback
     Outflow velocity in km/s used to compute the kinetic energy of supermassive-star envelope winds. Default: 300.0
 
 ``NuclearCutoutTrigger`` (external)
-    Enables automatic checkpointing and JSON-lines manifest emission (``nuclear_cutout_triggers.jsonl``) for bottom-up nuclear cutout handoffs from Enzo 4.0 to Pasta-LRD: 0 disables trigger checks (default), and 1 activates them. Default: 0
+    Enables automatic checkpointing and JSON-lines manifest emission (``nuclear_cutout_triggers.jsonl``) for bottom-up nuclear cutout handoffs from Enzo 4.0 to Pasta-LRD: 0 disables trigger checks (default), and 1 activates them. Active triggers are resolved in deterministic priority order: 1 ``sms_accretion``, 2 ``nsc_surface_density``, 3 ``bolometric_luminosity``, and 4 ``bh_obscured_inflow``. Default: 0
 
 ``NuclearCutoutSMSMassMsun`` (external)
     Minimum supermassive-star mass in solar masses required for the ``sms_accretion`` handoff trigger. Default: 1000.0
@@ -3583,7 +3583,7 @@ SmartStar Feedback
     Minimum bolometric accretion or stellar luminosity in erg/s required for the ``bolometric_luminosity`` handoff trigger. Default: 1.0e43
 
 ``NuclearCutoutColumnNHCm2`` (external)
-    Minimum accretion-sphere hydrogen column density in cm\ :sup:`-2` required for the ``bh_obscured_inflow`` handoff trigger around an accreting black hole. Default: 1.0e23
+    Minimum accretion-sphere mean hydrogen column density ``N_H = X_H * M_sph / (pi * R_acc^2 * m_H)`` in cm\ :sup:`-2` required for the ``bh_obscured_inflow`` handoff trigger around an accreting black hole. Default: 1.0e23
 
 ``NuclearCutoutMinIntervalMyr`` (external)
     Minimum physical cooldown interval in Myr between consecutive nuclear cutout trigger dumps. Default: 0.5

@@ -14,6 +14,9 @@
 #ifndef ENZO_NUCLEAR_CUTOUT_TRIGGER_H_
 #define ENZO_NUCLEAR_CUTOUT_TRIGGER_H_
 
+#include <cstdio>
+#include <string>
+
 #include "preincludes.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
@@ -29,6 +32,20 @@ class ImplicitProblemABC;
 
 namespace enzo::handoff {
 
+struct NuclearCutoutConfig {
+  int trigger = 0;
+  double sms_mass_msun = 1000.0;
+  double mdot_msun_yr = 0.04;
+  double nsc_sigma_msun_pc2 = 3.0e5;
+  double lbol_erg_s = 1.0e43;
+  double column_nh_cm2 = 1.0e23;
+  double min_interval_myr = 0.5;
+  double radius_pc = 32.0;
+  std::string manifest_filename = "nuclear_cutout_triggers.jsonl";
+
+  void reset_defaults() noexcept { *this = NuclearCutoutConfig{}; }
+};
+
 struct NuclearCutoutTriggerDecision {
   bool triggered = false;
   int priority = 0;  // 1=sms_accretion, 2=nsc_surface_density, 3=bolometric_lum, 4=bh_obscured
@@ -41,7 +58,16 @@ struct NuclearCutoutTriggerDecision {
   double bulk_vel_cgs[MAX_DIMENSION] = {0.0, 0.0, 0.0};
 };
 
-// Resets the internal cooldown timestamp for deterministic unit testing.
+// Global configuration accessor and single-source parameter I/O + startup validation helpers.
+NuclearCutoutConfig &GlobalNuclearCutoutConfig() noexcept;
+void ResetNuclearCutoutConfigDefaults() noexcept;
+int ReadNuclearCutoutParam(const char *line,
+                           NuclearCutoutConfig &cfg = GlobalNuclearCutoutConfig());
+void ValidateNuclearCutoutConfig(const NuclearCutoutConfig &cfg = GlobalNuclearCutoutConfig());
+void WriteNuclearCutoutParams(std::FILE *fptr,
+                              const NuclearCutoutConfig &cfg = GlobalNuclearCutoutConfig());
+
+// Resets the internal cooldown timestamp and restart-seed flag for deterministic unit testing.
 void ResetNuclearCutoutTriggerState() noexcept;
 
 // Evaluates all four handoff triggers across the active hierarchy without writing I/O.
