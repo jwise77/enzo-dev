@@ -449,6 +449,7 @@ struct MgCacheSnap {
   bool has_rhs_scales = false;
   bool skip_final_shell_copy = false;
   bool is_persistent = false;
+  bool is_static_persistent = false;
   std::int32_t n_persist = 0;
   bool allow_wavefront = true;
   Real rhs_base_c0 = Real(0.0);

@@ -622,8 +622,9 @@ ENZO_GRAPH_GLOBAL void enzo_hf_leaf_clock_and_patch(enzo::graph::HfLeafLiveState
       sh.tiny_val = st->tiny_val;
       sh.rad_field_type = st->rad_field_type;
 
-      // 3b. Patch persistent Schwarz MG rhs_scale_mult = (raw_c0 / a_half) / base_c0.
-      if (st->d_mg_bind != nullptr && st->d_mg_bind->use_persistent != 0 &&
+      // 3b. Patch persistent Schwarz MG rhs_scale_mult = (raw_c0 / a_half) / base_c0
+      // (use_persistent == 1 only; use_persistent == 2 uses per-patch d_mg_rhs_c directly).
+      if (st->d_mg_bind != nullptr && st->d_mg_bind->use_persistent == 1 &&
           st->mg_persist_rhs_base_c0 != enzo::Real(0.0)) {
         st->d_mg_bind->rhs_scale_mult =
             (st->mg_persist_rhs_raw_c0 * sh.inv_ah) / st->mg_persist_rhs_base_c0;
