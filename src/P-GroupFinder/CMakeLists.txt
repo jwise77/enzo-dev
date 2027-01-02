@@ -24,3 +24,28 @@ if (ENZO_USE_MPI)
 endif()
 
 target_link_libraries(P-GroupFinder PRIVATE m dl)
+
+if (ENZO_ENABLE_PCH AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
+    include(WriteIfDifferent)
+    set(_pgf_pch_content
+"#ifndef ENZO_PGROUPFINDER_PCH_HXX_
+#define ENZO_PGROUPFINDER_PCH_HXX_
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include \"EnzoTypes.h\"
+#include \"EnzoTraits.h\"
+#include \"EnzoFormat.h\"
+")
+    if (ENZO_USE_MPI)
+        string(APPEND _pgf_pch_content "#include <mpi.h>\n")
+    endif()
+    string(APPEND _pgf_pch_content
+"#include <hdf5.h>
+#endif
+")
+    set(_pgf_pch_file "${CMAKE_CURRENT_BINARY_DIR}/pgroupfinder_pch.hxx")
+    write_if_different("${_pgf_pch_file}" "${_pgf_pch_content}")
+    enzo_enable_cxx_pch(P-GroupFinder "${_pgf_pch_file}")
+endif()

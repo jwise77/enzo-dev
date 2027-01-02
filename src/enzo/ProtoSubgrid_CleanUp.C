@@ -19,6 +19,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ProtoSubgrid.h"
 
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
 

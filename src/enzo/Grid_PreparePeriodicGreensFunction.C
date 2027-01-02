@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "region.h"
 #include "phys_constants.h"
 
 /* Populate GreensRegion with this grid's Fourier-space periodic gravity

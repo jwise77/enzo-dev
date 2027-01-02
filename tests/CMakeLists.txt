@@ -1,24 +1,14 @@
 # tests/CMakeLists.txt
 
+set(_enzo_standalone_unit_tests "")
+
 function(enzo_add_unit_test name)
     add_executable(${name} ${ARGN})
-    target_compile_definitions(${name} PRIVATE ${ENZO_COMPILE_DEFINITIONS})
-    target_include_directories(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/enzo")
-    target_link_libraries(${name} PRIVATE enzo_core)
-    if (ENZO_USE_MPI)
-        target_link_libraries(${name} PRIVATE MPI::MPI_CXX)
-    endif()
-    if (ENZO_OMP_OFFLOAD)
-        target_link_libraries(${name} PRIVATE enzo_omp_offload)
-    elseif (ENZO_USE_OPENMP)
-        target_link_libraries(${name} PRIVATE OpenMP::OpenMP_CXX)
-    endif()
-    target_link_libraries(${name} PRIVATE ${HDF5_LIBRARIES})
-    target_include_directories(${name} PRIVATE ${HDF5_INCLUDE_DIRS})
-    if (ENZO_USE_GRACKLE)
-        target_include_directories(${name} PRIVATE ${GRACKLE_INCLUDE_DIRS})
-    endif()
+    target_link_libraries(${name} PRIVATE enzo_lib_deps)
     add_test(NAME ${name} COMMAND ${name})
+    set(_updated_standalone "${_enzo_standalone_unit_tests}")
+    list(APPEND _updated_standalone "${name}")
+    set(_enzo_standalone_unit_tests "${_updated_standalone}" PARENT_SCOPE)
 endfunction()
 
 enzo_add_unit_test(test_enzo_types unit/test_enzo_types.C)
@@ -35,31 +25,20 @@ endif()
 enzo_add_unit_test(test_phys_constants_and_geometry
     unit/test_phys_constants_and_geometry.C
     unit/test_phys_const_kernel.F90
-    "${CMAKE_SOURCE_DIR}/src/enzo/spline.F"
 )
-if (ENZO_USE_MPI)
-    target_link_libraries(test_phys_constants_and_geometry PRIVATE MPI::MPI_Fortran)
-endif()
+target_link_libraries(test_phys_constants_and_geometry PRIVATE enzo_standalone_kernels)
 
 enzo_add_unit_test(test_enzo_eos unit/test_enzo_eos.C)
 enzo_add_unit_test(test_grid_context_and_scratch unit/test_grid_context_and_scratch.C)
 enzo_add_unit_test(test_directional_sweeps_and_mg
     unit/test_directional_sweeps_and_mg.C
-    "${CMAKE_SOURCE_DIR}/src/enzo/mg_prolong.F"
 )
-if (ENZO_USE_MPI)
-    target_link_libraries(test_directional_sweeps_and_mg PRIVATE MPI::MPI_Fortran)
-endif()
+target_link_libraries(test_directional_sweeps_and_mg PRIVATE enzo_standalone_kernels)
 
 enzo_add_unit_test(test_subgrid_star_kernels
     unit/test_subgrid_star_kernels.C
-    "${CMAKE_SOURCE_DIR}/src/enzo/EnzoSubgridKernels.C"
-    "${CMAKE_SOURCE_DIR}/src/enzo/bondi_alpha.C"
-    "${CMAKE_SOURCE_DIR}/src/enzo/star_maker_common.F90"
 )
-if (ENZO_USE_MPI)
-    target_link_libraries(test_subgrid_star_kernels PRIVATE MPI::MPI_Fortran)
-endif()
+target_link_libraries(test_subgrid_star_kernels PRIVATE enzo_standalone_kernels)
 enzo_add_unit_test(test_table_bcast_and_param_roundtrip
     unit/test_table_bcast_and_param_roundtrip.C
 )
@@ -264,9 +243,9 @@ target_link_libraries(test_gpu_graph_runtime PRIVATE enzo_graph_runtime dl)
 
 enzo_add_unit_test(test_ppm_gpu_graph_parity
     unit/test_ppm_gpu_graph_parity.C
-    "${CMAKE_SOURCE_DIR}/src/enzo/graph/PpmLevelGraphCache.C"
 )
 target_link_libraries(test_ppm_gpu_graph_parity PRIVATE
+    enzo_graph_caches
     enzo_graph_runtime
     enzo_graph_blob_ppm
     enzo_graph_blob_sched
@@ -275,9 +254,9 @@ target_link_libraries(test_ppm_gpu_graph_parity PRIVATE
 
 enzo_add_unit_test(test_gravity_gpu_graph_parity
     unit/test_gravity_gpu_graph_parity.C
-    "${CMAKE_SOURCE_DIR}/src/enzo/graph/GravityLevelGraphCache.C"
 )
 target_link_libraries(test_gravity_gpu_graph_parity PRIVATE
+    enzo_graph_caches
     enzo_graph_runtime
     enzo_graph_blob_mg
     enzo_graph_blob_sched
@@ -297,10 +276,9 @@ target_link_libraries(test_level_step_gpu_graph PRIVATE
 
 enzo_add_unit_test(test_host_free_subtree_amr_parity
     unit/test_host_free_subtree_amr_parity.C
-    "${CMAKE_SOURCE_DIR}/src/enzo/graph/AdaptiveHostFreeController.C"
-    "${CMAKE_SOURCE_DIR}/src/enzo/graph/HostFreeSubtreeEngine.C"
 )
 target_link_libraries(test_host_free_subtree_amr_parity PRIVATE
+    enzo_graph_caches
     enzo_graph_level_step
     enzo_graph_blob_clock
     enzo_graph_blob_ppm
@@ -310,9 +288,9 @@ target_link_libraries(test_host_free_subtree_amr_parity PRIVATE
 
 enzo_add_unit_test(test_moray_gpu_graph_parity
     unit/test_moray_gpu_graph_parity.C
-    "${CMAKE_SOURCE_DIR}/src/enzo/graph/MorayWavefrontGraph.C"
 )
 target_link_libraries(test_moray_gpu_graph_parity PRIVATE
+    enzo_graph_caches
     enzo_graph_runtime
     enzo_graph_blob_moray
     enzo_graph_blob_sched
@@ -966,13 +944,16 @@ if (ENZO_OMP_OFFLOAD)
     )
 endif()
 
-# Reuse enzo_lib's host PCH across unit tests that link enzo_lib (skipping
-# targets whose test source carries per-file OpenMP offload target flags).
+# Reuse enzo_pch_host across both enzo_lib-linked and standalone host unit tests
+# (skipping targets whose test source carries per-file OpenMP offload target flags).
 if (ENZO_ENABLE_PCH AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
-    foreach(_t IN LISTS _enzo_lib_unit_tests)
-        if (ENZO_OMP_OFFLOAD AND _t IN_LIST _enzo_offload_marked_tests)
+    set(_enzo_all_pch_tests ${_enzo_lib_unit_tests} ${_enzo_standalone_unit_tests})
+    list(REMOVE_DUPLICATES _enzo_all_pch_tests)
+    foreach(_t IN LISTS _enzo_all_pch_tests)
+        if (ENZO_OMP_OFFLOAD AND
+            (_t IN_LIST _enzo_offload_marked_tests OR _t IN_LIST _enzo_graph_standalone_tests))
             continue()
         endif()
-        target_precompile_headers(${_t} REUSE_FROM enzo_lib)
+        enzo_reuse_cxx_pch(${_t} enzo_pch_host)
     endforeach()
 endif()

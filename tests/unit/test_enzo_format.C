@@ -48,6 +48,15 @@ int main() {
   std::snprintf(ref, sizeof(ref), "%.21Lg", ld_pi);
 #endif
   ENZO_TEST_REQUIRE(fp_ld == ref);
+  float f_short = 1.5f;
+  double d_fp = 1.25;
+  ENZO_TEST_REQUIRE(enzo::format("{:<8}", enzo::full_prec(f_short)) == "1.5     ");
+  ENZO_TEST_REQUIRE(enzo::format("{:<24}", enzo::full_prec(f_pi)).size() == 24);
+  ENZO_TEST_REQUIRE(enzo::format("{:>8}", enzo::full_prec(d_fp)) == "    1.25");
+  ENZO_TEST_REQUIRE(enzo::format("{:^8}", enzo::full_prec(d_fp)) == "  1.25  ");
+  ENZO_TEST_REQUIRE(enzo::format("{:<8}", enzo::full_prec(d_fp)) == "1.25    ");
+  ENZO_TEST_REQUIRE(enzo::format("{:>25}", enzo::full_prec(ld_pi)).size() == 25);
+  ENZO_TEST_REQUIRE(enzo::format("{:>140}", enzo::full_prec(d_fp)).size() == 140);
 
   // 4. print(FILE*, ...) and write_param*
   std::FILE *tmp = std::tmpfile();

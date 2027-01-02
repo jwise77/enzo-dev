@@ -19,6 +19,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ProtoSubgrid.h"
 
 // Default-constructs an empty ProtoSubgrid with unit dimensions, zeroed
 // index bounds, null flagging/signature buffers, and undefined flag count.

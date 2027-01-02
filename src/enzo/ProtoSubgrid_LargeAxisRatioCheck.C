@@ -19,6 +19,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ProtoSubgrid.h"
 
 // Splits the ProtoSubgrid in half along its longest axis if the longest-to-
 // shortest cell-count ratio exceeds CriticalRatio (for GridRank > 1). Sets
