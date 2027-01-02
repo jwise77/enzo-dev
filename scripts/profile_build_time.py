@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+from datetime import datetime, timezone
 import json
 import os
 import pathlib
@@ -264,6 +265,13 @@ def main() -> int:
     ap.add_argument("--wall-override-s", type=float, default=None, help="Override wall time from external timer (s)")
     ap.add_argument("--time-trace-dir", help="Directory containing Clang -ftime-trace JSON files")
     ap.add_argument("--compare", nargs=2, metavar=("BASE_JSON", "AFTER_JSON"), help="Compare two saved JSON profiles")
+    ap.add_argument("--all-targets", action="store_true", help="Keep all targets in --json-out instead of top 50")
+    ap.add_argument("--git-sha", help="Git commit SHA recorded in profile metadata")
+    ap.add_argument("--git-branch", help="Git branch name recorded in profile metadata")
+    ap.add_argument("--runner-cpu", help="Normalized CPU model string recorded in profile metadata")
+    ap.add_argument("--compiler", help="Compiler version string recorded in profile metadata")
+    ap.add_argument("--cores", type=int, default=None, help="Parallel build core count recorded in profile metadata")
+    ap.add_argument("--timestamp-utc", help="ISO-8601 UTC timestamp recorded in profile metadata")
     args = ap.parse_args()
 
     if args.compare:
@@ -285,12 +293,43 @@ def main() -> int:
     if args.time_trace_dir:
         profile["time_trace"] = parse_time_traces(pathlib.Path(args.time_trace_dir), args.top)
 
+    has_meta_flag = any(
+        val is not None
+        for val in (
+            args.git_sha,
+            args.git_branch,
+            args.runner_cpu,
+            args.compiler,
+            args.cores,
+            args.timestamp_utc,
+        )
+    )
+    if has_meta_flag or args.all_targets:
+        meta: Dict[str, object] = {}
+        if args.git_sha is not None:
+            meta["git_sha"] = args.git_sha
+        if args.git_branch is not None:
+            meta["git_branch"] = args.git_branch
+        if args.runner_cpu is not None:
+            meta["cpu_model"] = " ".join(args.runner_cpu.split())
+        if args.compiler is not None:
+            meta["compiler"] = " ".join(args.compiler.split())
+        if args.cores is not None:
+            meta["cores"] = args.cores
+        meta["timestamp_utc"] = (
+            args.timestamp_utc
+            if args.timestamp_utc is not None
+            else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        )
+        profile["meta"] = meta
+
     if args.json_out:
         out_path = pathlib.Path(args.json_out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        # Keep top 50 targets in JSON to stay compact while preserving detail.
+        # Keep top 50 targets by default; --all-targets retains every step for TU diffing.
         saved = dict(profile)
-        saved["top_targets"] = profile["top_targets"][:50]
+        if not args.all_targets:
+            saved["top_targets"] = profile["top_targets"][:50]
         out_path.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
 
     print_report(profile, args.top)
