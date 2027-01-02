@@ -97,12 +97,33 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
                                  enzo::particles::SubgridClassifyState &classify_state,
                                  CoarseMemoryCache *mem_cache = nullptr);
 
+// Collective once-per-run broadcast of LB=5 / GPU load-balancing environment knobs from
+// ROOT_PROCESSOR so all MPI ranks use identical values on replicated ownership decisions.
+void InitGpuLbEnvKnobsCollective() noexcept;
+
 // Active-cell threshold below which small deep AMR levels consolidate onto a single GPU.
 std::int64_t GpuConsolidateCellThreshold() noexcept;
 
 // Whether LB=5 selectively pulls parent-level sibling islands of a GPU-consolidated deep level
 // onto that consolidated owner rank (enabling 100% parent co-location and Host-Free W-cycles).
 bool GpuPullDeepParentsEnabled() noexcept;
+
+// Whether small deep GPU levels force a single owner rank (ENZO_LB5_GPU_SINGLE_OWNER_DEEP).
+bool GpuSingleOwnerDeepEnabled() noexcept;
+
+// Optional override fraction for deep-parent pulling (ENZO_LB5_GPU_PULL_MAX_FRAC; <= 0 = auto).
+double GpuPullMaxFracOverride() noexcept;
+
+// Whether discrete GPUs retain LB=5 transit hold across intermediate rebuild levels
+// (ENZO_LB5_GPU_TRANSIT_HOLD; default false on discrete GPUs).
+bool GpuTransitHoldEnabled() noexcept;
+
+// Parent-cut RT communication penalty bytes per face cell (ENZO_LB5_RT_PARENT_CUT_BYTES).
+double RtParentCutBytesPerFaceCell() noexcept;
+
+// Coarse work share reserved for deep-core brick in InitialLoadBalanceHierarchy
+// (ENZO_LB_DEEP_COARSE_SHARE; <= 0 = default).
+double DeepCoarseShareOverride() noexcept;
 
 // Grid box metadata for periodic sibling-overlap connected-component snapping on GPU fine levels.
 struct SiblingIslandGrid {

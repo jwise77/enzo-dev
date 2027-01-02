@@ -41,9 +41,10 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
         static_cast<std::size_t>(num_patches) * sizeof(PendingMirrorPatchPOD);
     if (enzo::target::unified_memory_compiled()) {
 #if defined(ENZO_GPU_GRAPHS)
+      // Must sync before returning because the caller immediately clears/reuses `h_patches`.
       if (enzo::sbc::runtime::try_launch_part_apply_mirror_patches_direct(
               nullptr, nullptr, 0u, h_patches, num_patches, ndim, nattr, d_px, d_py, d_pz, d_vx,
-              d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2, /*do_sync=*/false)) {
+              d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2, /*do_sync=*/true)) {
         return;
       }
       enzo::device_pool::sync_async_stream_if_dirty();

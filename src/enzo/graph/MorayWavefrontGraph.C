@@ -516,6 +516,12 @@ MorayGraphRunResult MorayWavefrontGraph::run_wavefront_hops(
   if (!key_.in_graph_merge) {
     io_state.in_graph_merge_enabled = 0;
   }
+  // Only the CUDA ionizing wavefront kernel increments `peer_send_cnt` inline;
+  // clear `inline_peer_count` on HI-only or non-CUDA backends so callers fall back
+  // to exact `try_count_remote_peers`.
+  if (backend_->kind() != BackendKind::kCuda || cfg.mode == MorayKernelMode::kHiOnly) {
+    io_state.inline_peer_count = 0;
+  }
 
   pk.copy_in_scalar(sl_state_, io_state);
   DeviceMorayBindings *h_bind_slot = pk.host_ptr(sl_bind_);
@@ -1182,14 +1188,15 @@ bool MorayWavefrontGraph::try_scatter_remote_peers(
     [[maybe_unused]] PhotonSoAConstView src_v, [[maybe_unused]] std::int32_t count,
     [[maybe_unused]] const void *d_grid_ctx, [[maybe_unused]] std::int32_t total_grids,
     [[maybe_unused]] std::int32_t num_procs, [[maybe_unused]] const PhotonSoAView *h_peer_views,
-    [[maybe_unused]] bool do_sync) {
+    [[maybe_unused]] const std::int32_t *h_peer_caps, [[maybe_unused]] bool do_sync) {
 #if !defined(ENZO_GPU_GRAPHS)
   return false;
 #else
   if (count <= 0) {
     return true;
   }
-  if (num_procs <= 0 || h_peer_views == nullptr || !ensure_ready() || !k_scatter_remote_peers_) {
+  if (num_procs <= 0 || h_peer_views == nullptr || h_peer_caps == nullptr || !ensure_ready() ||
+      !k_scatter_remote_peers_) {
     return false;
   }
   if (!ipc_peer_pack_.has_value() || ipc_peer_cap_ < num_procs) {
@@ -1197,6 +1204,7 @@ bool MorayWavefrontGraph::try_scatter_remote_peers(
     const std::int32_t cap = std::max<std::int32_t>(num_procs, 32);
     auto &pk = ipc_peer_pack_.emplace();
     sl_ipc_peer_cnts_ = pk.reserve<std::int32_t>(static_cast<std::size_t>(cap));
+    sl_ipc_peer_caps_ = pk.reserve<std::int32_t>(static_cast<std::size_t>(cap));
     sl_ipc_peer_views_ = pk.reserve<PhotonSoAView>(static_cast<std::size_t>(cap));
     pk.allocate();
     ipc_peer_cap_ = cap;
@@ -1204,8 +1212,11 @@ bool MorayWavefrontGraph::try_scatter_remote_peers(
   auto &pk = *ipc_peer_pack_;
   std::int32_t *d_cursors = pk.device_ptr(sl_ipc_peer_cnts_);
   std::int32_t *h_cursors = pk.host_ptr(sl_ipc_peer_cnts_);
+  std::int32_t *d_caps = pk.device_ptr(sl_ipc_peer_caps_);
+  std::int32_t *h_caps = pk.host_ptr(sl_ipc_peer_caps_);
   PhotonSoAView *d_views = pk.device_ptr(sl_ipc_peer_views_);
   PhotonSoAView *h_views = pk.host_ptr(sl_ipc_peer_views_);
+  std::memcpy(h_caps, h_peer_caps, static_cast<std::size_t>(num_procs) * sizeof(std::int32_t));
   std::memcpy(h_views, h_peer_views, static_cast<std::size_t>(num_procs) * sizeof(PhotonSoAView));
   const std::size_t cbytes = static_cast<std::size_t>(num_procs) * sizeof(std::int32_t);
   if (!backend_->memset_d8_async(d_cursors, 0u, cbytes)) {
@@ -1214,13 +1225,16 @@ bool MorayWavefrontGraph::try_scatter_remote_peers(
       return false;
     }
   }
+  if (!backend_->memcpy_h2d_async(d_caps, h_caps, cbytes)) {
+    return false;
+  }
   if (!backend_->memcpy_h2d_async(d_views, h_views,
                                   static_cast<std::size_t>(num_procs) * sizeof(PhotonSoAView))) {
     return false;
   }
   if (!launch_typed(backend_, k_scatter_remote_peers_,
                     make_grid_1d(static_cast<std::size_t>(count), 256u), Dim3{256u, 1u, 1u}, 0u,
-                    src_v, count, d_grid_ctx, total_grids, num_procs, d_views, d_cursors)) {
+                    src_v, count, d_grid_ctx, total_grids, num_procs, d_views, d_caps, d_cursors)) {
     return false;
   }
   if (do_sync && !async_pipeline_enabled() && !backend_->sync()) {

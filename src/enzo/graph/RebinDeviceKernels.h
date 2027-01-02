@@ -1279,20 +1279,62 @@ ENZO_HD inline int find_covering_child(const Coord pos[3], const LocatorGridPOD 
   }
 }
 
-[[gnu::always_inline]] ENZO_HD inline void rebin_bucket_wire_by_peer_item(
-    int r, int n_rem, int n_procs, const int *d_rprocs, const char *d_src_bytes, char *d_dst_bytes,
-    int wire_bytes, int *d_peer_cursors) noexcept {
-  if (r < 0 || r >= n_rem) {
+// Deterministic tile-histogram + per-peer exclusive scan + stable tile-scatter helpers
+// preserving ascending source particle index `r = 0..n_rem-1` within every peer bucket
+// (matching CPU NBX wire ordering with zero atomics).
+[[gnu::always_inline]] ENZO_HD inline void rebin_bucket_wire_tile_count_item(
+    int t, int num_tiles, int tile_len, int n_rem, int n_procs, const int *d_rprocs,
+    int *d_tile_offs) noexcept {
+  if (t < 0 || t >= num_tiles) {
     return;
   }
-  const int p = d_rprocs[r];
-  if (p >= 0 && p < n_procs) {
-    const int pos = enzo::device::atomic_fetch_add_i32(&d_peer_cursors[p], 1);
-    const std::size_t stride = static_cast<std::size_t>(wire_bytes);
-    const char *src = d_src_bytes + static_cast<std::size_t>(r) * stride;
-    char *dst = d_dst_bytes + static_cast<std::size_t>(pos) * stride;
-    for (std::size_t b = 0; b < stride; ++b) {
-      dst[b] = src[b];
+  const int row = t * n_procs;
+  for (int p = 0; p < n_procs; ++p) {
+    d_tile_offs[row + p] = 0;
+  }
+  const int beg = t * tile_len;
+  const int end = ((beg + tile_len) < n_rem) ? (beg + tile_len) : n_rem;
+  for (int r = beg; r < end; ++r) {
+    const int p = d_rprocs[r];
+    if (p >= 0 && p < n_procs) {
+      ++d_tile_offs[row + p];
+    }
+  }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rebin_bucket_wire_peer_scan_item(
+    int p, int num_tiles, int n_procs, const int *d_peer_base, int *d_tile_offs) noexcept {
+  if (p < 0 || p >= n_procs) {
+    return;
+  }
+  int acc = d_peer_base[p];
+  for (int t = 0; t < num_tiles; ++t) {
+    const int idx = t * n_procs + p;
+    const int cnt = d_tile_offs[idx];
+    d_tile_offs[idx] = acc;
+    acc += cnt;
+  }
+}
+
+[[gnu::always_inline]] ENZO_HD inline void rebin_bucket_wire_tile_scatter_item(
+    int t, int num_tiles, int tile_len, int n_rem, int n_procs, const int *d_rprocs,
+    const char *d_src_bytes, char *d_dst_bytes, int wire_bytes, int *d_tile_offs) noexcept {
+  if (t < 0 || t >= num_tiles) {
+    return;
+  }
+  const int row = t * n_procs;
+  const int beg = t * tile_len;
+  const int end = ((beg + tile_len) < n_rem) ? (beg + tile_len) : n_rem;
+  const std::size_t stride = static_cast<std::size_t>(wire_bytes);
+  for (int r = beg; r < end; ++r) {
+    const int p = d_rprocs[r];
+    if (p >= 0 && p < n_procs) {
+      const int pos = d_tile_offs[row + p]++;
+      const char *src = d_src_bytes + static_cast<std::size_t>(r) * stride;
+      char *dst = d_dst_bytes + static_cast<std::size_t>(pos) * stride;
+      for (std::size_t b = 0; b < stride; ++b) {
+        dst[b] = src[b];
+      }
     }
   }
 }

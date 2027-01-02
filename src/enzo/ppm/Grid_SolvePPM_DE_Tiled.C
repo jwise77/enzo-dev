@@ -5128,14 +5128,30 @@ int execute_ppm_subbatch_gpu(PpmBatchHostPlan &plan, int ixyz, bool is_chunked,
                           ? GetLevelSiblingEpoch(req.level + 1)
                           : 0u;
     std::size_t act_cells = 0;
-    for (const auto &gd : plan.h_descs) {
+    std::uint64_t grid_ids_h = 14695981039346656037ULL;
+    auto mix_u64 = [&grid_ids_h](std::uint64_t v) noexcept {
+      grid_ids_h ^= v;
+      grid_ids_h *= 1099511628211ULL;
+    };
+    const std::size_t n_descs_sz = plan.h_descs.size();
+    for (std::size_t gi = 0; gi < n_descs_sz; ++gi) {
+      const auto &gd = plan.h_descs[gi];
       std::size_t gc = 1;
       for (int d = 0; d < gd.rank; ++d) {
         const int n = gd.end[d] - gd.start[d] + 1;
         gc *= static_cast<std::size_t>(n > 0 ? n : 0);
       }
       act_cells += gc;
+      const std::uint64_t gid = (gi < plan.active_grids.size() && plan.active_grids[gi] != nullptr)
+                                    ? plan.active_grids[gi]->GetGridInstanceID()
+                                    : 0u;
+      mix_u64(gid);
+      mix_u64(static_cast<std::uint64_t>(gd.dims[0]) |
+              (static_cast<std::uint64_t>(gd.dims[1]) << 16) |
+              (static_cast<std::uint64_t>(gd.dims[2]) << 32) |
+              (static_cast<std::uint64_t>(gd.subgrid_count[0]) << 48));
     }
+    req.grid_ids_hash = grid_ids_h;
     req.active_cells = act_cells;
     req.is_chunked = is_chunked;
 
@@ -5239,6 +5255,7 @@ struct CachedPpmHostPlan {
   std::uint64_t level_epoch = 0u;
   std::uint64_t child_epoch = 0u;
   int in_ngrids = 0;
+  std::vector<std::uint64_t> grid_inst_ids;
   PpmBatchHostPlan plan;
 };
 
@@ -5249,7 +5266,8 @@ bool try_refresh_cached_ppm_plan(const PpmSubbatchInput &in, bool use_gpu, int l
                                  CachedPpmHostPlan &cache) {
   if (!use_gpu || MCTracerParams.Enabled || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY ||
       !cache.valid || !cache.use_gpu || cache.in_ngrids != in.NumberOfGrids ||
-      static_cast<int>(cache.plan.h_descs.size()) != in.NumberOfGrids || in.NumberOfGrids <= 0) {
+      static_cast<int>(cache.plan.h_descs.size()) != in.NumberOfGrids ||
+      static_cast<int>(cache.grid_inst_ids.size()) != in.NumberOfGrids || in.NumberOfGrids <= 0) {
     return false;
   }
   const std::uint64_t ep = GetLevelSiblingEpoch(level);
@@ -5270,6 +5288,7 @@ bool try_refresh_cached_ppm_plan(const PpmSubbatchInput &in, bool use_gpu, int l
   for (int gidx = 0; gidx < ng; ++gidx) {
     grid *g = in.Grids[gidx];
     if (g == nullptr || g != active_grids[static_cast<std::size_t>(gidx)] ||
+        g->GetGridInstanceID() != cache.grid_inst_ids[static_cast<std::size_t>(gidx)] ||
         g->ReturnProcessorNumber() != MyProcessorNumber) {
       return false;
     }
@@ -5406,6 +5425,13 @@ int run_ppm_subbatch(const PpmSubbatchInput &in, int CycleNumber, bool use_gpu,
       cache.level_epoch = ep;
       cache.child_epoch = child_ep;
       cache.in_ngrids = in.NumberOfGrids;
+      cache.grid_inst_ids.resize(static_cast<std::size_t>(cache.valid ? in.NumberOfGrids : 0));
+      if (cache.valid) {
+        for (int gidx = 0; gidx < in.NumberOfGrids; ++gidx) {
+          cache.grid_inst_ids[static_cast<std::size_t>(gidx)] =
+              (in.Grids[gidx] != nullptr) ? in.Grids[gidx]->GetGridInstanceID() : 0u;
+        }
+      }
     }
     plan_ptr = &cache.plan;
   } else {

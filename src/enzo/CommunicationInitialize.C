@@ -38,6 +38,7 @@
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
+#include "lb/EnzoRebuildLoadBalance.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiNeighborhood.h"
@@ -214,12 +215,34 @@ int CommunicationInitialize(int *argc, char **argv[]) {
 
 #endif /* USE_MPI */
 
+  /* Broadcast rank-consistent LB=5 GPU environment knobs from ROOT_PROCESSOR once. */
+  enzo::lb::InitGpuLbEnvKnobsCollective();
+
   /* Step 2: Initialize OpenMP target device runtime and warm up device pool. */
   enzo::target::initialize_device_runtime(local_mpi_rank);
   const bool device_warmed =
       enzo::target::gpu_active() ? enzo::device_pool::warmup_device() : false;
 #ifdef USE_MPI
   if (enzo::target::gpu_active() && NumberOfProcessors > 1) {
+    const auto &topo = enzo::mpi::Topology::instance();
+    const int n_node = topo.node_size();
+    if (n_node > 1 && topo.node_comm() != MPI_COMM_NULL) {
+      constexpr int kPciLen = 32;
+      char my_pci[kPciLen] = {};
+      if (!enzo::device_pool::query_device_pci_bus_id(my_pci, kPciLen)) {
+        std::snprintf(my_pci, kPciLen, "dev:%d", enzo::target::target_device());
+      }
+      std::vector<char> all_pci(static_cast<std::size_t>(n_node) * kPciLen, '\0');
+      MPI_Allgather(my_pci, kPciLen, MPI_CHAR, all_pci.data(), kPciLen, MPI_CHAR, topo.node_comm());
+      int sharing = 0;
+      for (int r = 0; r < n_node; ++r) {
+        if (std::strncmp(my_pci, all_pci.data() + static_cast<std::size_t>(r) * kPciLen, kPciLen) ==
+            0) {
+          ++sharing;
+        }
+      }
+      enzo::target::set_ranks_sharing_device(sharing);
+    }
     enzo::mpi::NodeGpuIpcP2P::init_all_channels_collective();
   }
 #endif

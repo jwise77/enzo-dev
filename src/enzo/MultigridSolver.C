@@ -869,6 +869,14 @@ int QueryPersistentMultigridTeams() noexcept {
     return 0;
   }
 
+  /* Disable persistent cross-team spinning when multiple MPI ranks share the same
+     physical GPU (e.g., MPS or single-GPU multi-rank testing) where spinning teams
+     across processes can deadlock waiting on co-residency. */
+  if (enzo::target::device_shared_by_multiple_ranks()) {
+    cached_nt = 0;
+    return 0;
+  }
+
   /* 1 block of 256 threads per SM/CU guarantees wave-0 co-residency across all SMs
      (256 * 255 max regs = 65,280 <= 65,536 regs/SM) in both FP32 and FP64. */
   const int count = enzo::device_pool::query_device_multiprocessor_count();
@@ -1631,58 +1639,38 @@ void build_persistent_mg_heavy_light_plan(
 }
 
 #if defined(ENZO_GPU_GRAPHS)
-// Computes L15 cooperative multi-SM straggler parameters from GraphTuningConfig,
-// stepping down from coop_k == 16 to 8 when giant patches span multiple waves.
-void compute_l15_coop_config(int nt, int num_light, int num_light_shell,
+// Computes L15 cooperative multi-SM straggler parameters via the shared Layer-2 policy
+// only when `enzo_mg_coop_patches` resolved on the active backend with valid occupancy.
+void compute_l15_coop_config(int nt, int light_tpb, int num_light, int num_light_shell,
                              const std::vector<int> &h_light_patches,
                              const std::vector<int> &h_light_shell_patches,
                              const std::vector<MGDevicePatchDesc> &h_descs,
                              enzo::graph::MgHybridHeavyLaunchDesc &hdesc) noexcept {
-  if (num_light <= 0) {
+  hdesc.coop_k = 0;
+  hdesc.coop_wave_cap = 0;
+  hdesc.num_coop = 0;
+  hdesc.num_coop_shell = 0;
+  if (num_light <= 0 || !enzo::graph::mg_coop_kernel_available(light_tpb)) {
     return;
   }
-  const int default_l15_k = (nt >= 64) ? 16 : 8;
-  const int raw_k = enzo::graph::GraphTuningConfig::mg_l15_coop_k();
-  const int cfg_k =
-      (raw_k == 0 || raw_k == 1 || raw_k == 2 || raw_k == 4 || raw_k == 8 || raw_k == 16)
-          ? raw_k
-          : default_l15_k;
-  const int cfg_min = std::max(0, enzo::graph::GraphTuningConfig::mg_l15_coop_min_cells());
-  const int cfg_max_waves = enzo::graph::GraphTuningConfig::mg_l15_coop_max_waves();
-  const int cfg_extra_min =
-      std::max(0, enzo::graph::GraphTuningConfig::mg_l15_coop_extra_min_cells());
-  const bool k_overridden = enzo::graph::GraphTuningConfig::mg_l15_coop_k_overridden();
-
-  auto count_coop = [&](int wave_cap, int max_c, int n_src, const std::vector<int> &idx) noexcept {
-    int cnt = 0;
-    for (int i = 0; i < n_src && cnt < max_c; ++i) {
-      const int thresh = (cnt < wave_cap) ? cfg_min : cfg_extra_min;
-      if (h_descs[static_cast<std::size_t>(idx[static_cast<std::size_t>(i)])].size[0] >= thresh) {
-        ++cnt;
-      } else {
-        break;
-      }
-    }
-    return cnt;
-  };
-
-  const int base_wave_cap = (cfg_k > 1 && cfg_min > 0 && nt > 0) ? std::min(16, nt / cfg_k) : 0;
-  const int max_c_probe = base_wave_cap * cfg_max_waves;
-  const int nc_probe = count_coop(base_wave_cap, max_c_probe, num_light, h_light_patches);
-  const int nc_sh_probe =
-      count_coop(base_wave_cap, max_c_probe, num_light_shell, h_light_shell_patches);
-  const bool multi_wave_giant =
-      (!k_overridden && cfg_k == 16 && (nc_probe > base_wave_cap || nc_sh_probe > base_wave_cap));
-  const int eff_coop_k = multi_wave_giant ? 8 : cfg_k;
-  const int wave_cap =
-      (eff_coop_k > 1 && cfg_min > 0 && nt > 0) ? std::min(16, nt / eff_coop_k) : 0;
-  const int max_c = wave_cap * cfg_max_waves;
-  const int nc = count_coop(wave_cap, max_c, num_light, h_light_patches);
-  const int nc_sh = count_coop(wave_cap, max_c, num_light_shell, h_light_shell_patches);
-  hdesc.coop_k = (nc > 0 || nc_sh > 0) ? eff_coop_k : 0;
-  hdesc.coop_wave_cap = wave_cap;
-  hdesc.num_coop = nc;
-  hdesc.num_coop_shell = nc_sh;
+  enzo::graph::MgCoopSizingInput cin{};
+  cin.num_sms = nt;
+  cin.raw_k = enzo::graph::GraphTuningConfig::mg_l15_coop_k();
+  cin.k_overridden = enzo::graph::GraphTuningConfig::mg_l15_coop_k_overridden();
+  cin.min_cells = std::max(0, enzo::graph::GraphTuningConfig::mg_l15_coop_min_cells());
+  cin.max_waves = enzo::graph::GraphTuningConfig::mg_l15_coop_max_waves();
+  cin.extra_min_cells = std::max(0, enzo::graph::GraphTuningConfig::mg_l15_coop_extra_min_cells());
+  cin.allow_multi_wave_stepdown = true;
+  cin.num_light = num_light;
+  cin.num_light_shell = num_light_shell;
+  cin.light_patches = h_light_patches.empty() ? nullptr : h_light_patches.data();
+  cin.light_shell_patches = h_light_shell_patches.empty() ? nullptr : h_light_shell_patches.data();
+  cin.descs = h_descs.empty() ? nullptr : h_descs.data();
+  const auto cres = enzo::graph::compute_mg_coop_config(cin);
+  hdesc.coop_k = cres.coop_k;
+  hdesc.coop_wave_cap = cres.coop_wave_cap;
+  hdesc.num_coop = cres.num_coop;
+  hdesc.num_coop_shell = cres.num_coop_shell;
 }
 
 // Attempts a cached multi-rank hybrid heavy/light MG launch without rebuilding
@@ -1913,7 +1901,7 @@ bool try_dispatch_native_hybrid_heavy_mg(
   hdesc.n_restrict_tiles = n_res_arr;
   hdesc.num_light = plan.num_light;
   hdesc.num_light_shell = plan.num_light_shell;
-  compute_l15_coop_config(nt, plan.num_light, plan.num_light_shell, plan.h_light_patches,
+  compute_l15_coop_config(nt, light_tpb, plan.num_light, plan.num_light_shell, plan.h_light_patches,
                           plan.h_light_shell_patches, h_descs, hdesc);
   hdesc.num_heavy = plan.num_heavy;
   hdesc.num_patches = num_patches;

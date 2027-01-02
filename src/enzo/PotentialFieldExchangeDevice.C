@@ -1185,7 +1185,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
 
   // Step 3: Overlap rank-local shell copies on GPU while IPC/MPI transfers are in flight.
+#if defined(ENZO_GPU_GRAPHS)
   bool tracked_local_ok = true;
+#endif
   if (cache.local_tiles > 0) {
     const PotDestDesc *d_dests = cache.d_local_dests;
     const PotOverlapDesc *d_ovs = cache.d_local_ovs;
@@ -1208,7 +1210,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     }
 #endif
     if (!launched_local) {
+#if defined(ENZO_GPU_GRAPHS)
       tracked_local_ok = false;
+#endif
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_toffs, cache.n_local_dests, cache.local_tiles, [=](std::int32_t d, std::int32_t idx) {
             const PotDestDesc &dd = d_dests[d];
@@ -1232,7 +1236,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
 
   // Step 5: Cached-descriptor scatter/average for inbound cross-rank faces (zero H2D on IPC).
+#if defined(ENZO_GPU_GRAPHS)
   bool tracked_recv_ok = true;
+#endif
   if (cache.recv_tiles > 0 && plan.total_recv_elems > 0) {
     if (!use_gpu_ipc) {
       recv_slab.sync_h2d(level, enzo::target::FieldGroupIndex::kPotential);
@@ -1258,7 +1264,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     }
 #endif
     if (!launched_recv) {
+#if defined(ENZO_GPU_GRAPHS)
       tracked_recv_ok = false;
+#endif
       enzo::batch::for_each_tile_offsets_batch<256>(
           d_toffs, cache.n_recv_dests, cache.recv_tiles, [=](std::int32_t d, std::int32_t idx) {
             const PotDestDesc &dd = d_dests[d];
@@ -1278,6 +1286,8 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
 
   // Step 6: Update heavy-patch active flag only when heavy patches exist (light-only levels
   // stay 100% async on the CUDA stream with zero extra CPU sync or MPI_Allreduce overhead).
+  // When either tracked shell launch fell back to an untracked copy, force all light and heavy
+  // patches active on the next outer iteration so updated boundaries are never skipped.
   if (mr_track != nullptr && mr_track->active && mr_track->d_active != nullptr) {
 #if defined(ENZO_GPU_GRAPHS)
     if (tracked_local_ok && tracked_recv_ok) {
@@ -1286,17 +1296,15 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
       }
       const int sh_mask = enzo::graph::read_and_clear_mg_shell_flag();
       mr_track->any_heavy_changed = ((sh_mask & 2) != 0);
+      mr_track->force_all_light = false;
     } else {
       mr_track->any_heavy_changed = true;
+      mr_track->force_all_light = true;
     }
 #else
-    (void)tracked_local_ok;
-    (void)tracked_recv_ok;
     mr_track->any_heavy_changed = true;
+    mr_track->force_all_light = true;
 #endif
-  } else {
-    (void)tracked_local_ok;
-    (void)tracked_recv_ok;
   }
 #else
   if (!plan.local_dests.empty()) {

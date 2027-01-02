@@ -84,6 +84,34 @@ int RecalibrateMBHFeedbackThermalRadiusBatch(
 // - `ExecuteMultiGridSources` performs 1-way `SparseExchangeNBX` scatter and executes one
 //   GPU/OpenMP cell-parallel kernel per touched level.
 // - `local_added_feedback_out` is resized to `nloc` and marks committed local records.
+namespace {
+
+// Single-source per-record feedback hydration predicate shared by both the zero-MPI
+// pre-filter (`StarParticleCheckLocalFeedbackOnLevel`) and `StarParticleAddFeedback`.
+// Keeping both paths on one predicate ensures the pre-filter is always a strict superset.
+inline bool StarRecordNeedsFeedbackHydration(const enzo::particles::StarRecordPOD &rec,
+                                             int level) noexcept {
+  const int fb = rec.feedback_flag;
+  if (fb == DEATH || fb == INDIVIDUAL_STAR_SN_COMPLETE) {
+    return (rec.type == NormalStar && rec.level == level);
+  }
+  return (rec.type == NormalStar && rec.level == level) ||
+         enzo::star::IsMultiElementStarFeedbackFlag(fb) || fb == MBH_THERMAL || fb == MBH_JETS ||
+         (fb != NO_FEEDBACK && !(fb == STROEMGREN && RadiativeTransfer));
+}
+
+// Single-source formation mass-threshold check shared by pre-filter and full feedback path.
+inline bool FormationReachedTargetMass(int star_type, int fb_flag, Real mass_msun,
+                                       Real final_mass_msun) noexcept {
+  const Real thresh_fac = static_cast<Real>(1) - enzo::subgrid::kStarMassThresholdSnapTol;
+  const int abs_t = enzo::abs(star_type);
+  return (abs_t == PopII && fb_flag == FORMATION &&
+          mass_msun >= StarClusterMinimumMass * thresh_fac) ||
+         (abs_t == PopIII && fb_flag == FORMATION && mass_msun >= final_mass_msun * thresh_fac);
+}
+
+}  // namespace
+
 // Read-only zero-MPI local pre-filter for StarParticleFinalize's fused collective fast path:
 // returns true if this rank may emit feedback, run shell searches, or update NormalStar mass loss
 // at `level`. Strictly conservative (never returns false if StarParticleAddFeedback could perform
@@ -132,11 +160,10 @@ void StarParticleCheckLocalFeedbackOnLevel(TopGridData *MetaData, LevelHierarchy
   const auto &recs = table.records();
   for (int i = 0; i < nloc; ++i) {
     const auto &rec = recs[static_cast<std::size_t>(i)];
-    const int fb = rec.feedback_flag;
-    if (fb == NO_FEEDBACK || fb == DEATH || fb == INDIVIDUAL_STAR_SN_COMPLETE ||
-        (fb == STROEMGREN && RadiativeTransfer)) {
+    if (!StarRecordNeedsFeedbackHydration(rec, level)) {
       continue;
     }
+    const int fb = rec.feedback_flag;
     if (fb == CONT_SUPERNOVA && rec.indiv_sidecar_idx < 0 &&
         !enzo::star::IsMultiElementStarFeedbackFlag(fb)) {
       if (!units_ready) {
@@ -171,12 +198,8 @@ void StarParticleCheckLocalFeedbackOnLevel(TopGridData *MetaData, LevelHierarchy
     }
     if ((fb == FORMATION || fb == COLOR_FIELD) && rec.indiv_sidecar_idx < 0 &&
         !enzo::star::IsMultiElementStarFeedbackFlag(fb)) {
-      const Real thresh_fac = static_cast<Real>(1) - enzo::subgrid::kStarMassThresholdSnapTol;
-      const int abs_t = enzo::abs(static_cast<int>(rec.type));
-      if ((abs_t == PopII && fb == FORMATION &&
-           rec.mass_msun >= StarClusterMinimumMass * thresh_fac) ||
-          (abs_t == PopIII && fb == FORMATION &&
-           rec.mass_msun >= rec.final_mass_msun * thresh_fac)) {
+      if (FormationReachedTargetMass(static_cast<int>(rec.type), fb, rec.mass_msun,
+                                     rec.final_mass_msun)) {
         out_need_fb = true;
         out_need_summary_risk = true;
         continue;
@@ -250,15 +273,6 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   }
   local_added_feedback_out.assign(static_cast<std::size_t>(nloc), 0U);
   const auto &recs = table.records();
-  auto rec_needs_hydration = [&](const enzo::particles::StarRecordPOD &rec) noexcept -> bool {
-    const int fb = rec.feedback_flag;
-    if (fb == DEATH || fb == INDIVIDUAL_STAR_SN_COMPLETE) {
-      return (rec.type == NormalStar && rec.level == level);
-    }
-    return (rec.type == NormalStar && rec.level == level) ||
-           enzo::star::IsMultiElementStarFeedbackFlag(fb) || fb == MBH_THERMAL || fb == MBH_JETS ||
-           (fb != NO_FEEDBACK && !(fb == STROEMGREN && RadiativeTransfer));
-  };
 
   // Evaluate eligibility BEFORE building HierarchyAABBIndex so steps with no active
   // feedback stars (the common case) skip walking all hierarchy grids.
@@ -313,7 +327,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
   };
   for (int i = 0; i < nloc; ++i) {
-    if (!rec_needs_hydration(recs[static_cast<std::size_t>(i)])) {
+    if (!StarRecordNeedsFeedbackHydration(recs[static_cast<std::size_t>(i)], level)) {
       continue;
     }
     const int ci = static_cast<int>(cands.size());
@@ -390,12 +404,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         mbh_recal_rec_idxs.push_back(i);
         mbh_recal_cand_idxs.push_back(ci);
       }
-      const Real thresh_fac = static_cast<Real>(1) - enzo::subgrid::kStarMassThresholdSnapTol;
-      const int abs_t = enzo::abs(st.star.ReturnType());
-      if ((abs_t == PopII && fb == FORMATION &&
-           st.star.ReturnMass() >= StarClusterMinimumMass * thresh_fac) ||
-          (abs_t == PopIII && fb == FORMATION &&
-           st.star.ReturnMass() >= st.star.ReturnFinalMass() * thresh_fac)) {
+      if (FormationReachedTargetMass(st.star.ReturnType(), fb, st.star.ReturnMass(),
+                                     st.star.ReturnFinalMass())) {
         st.skip_mass_removal = true;
         st.sphere_contained = true;
       } else if (fb == FORMATION || fb == COLOR_FIELD) {

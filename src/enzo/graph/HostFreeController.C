@@ -133,57 +133,61 @@ void print_host_free_profile() noexcept {
   int mpi_inited = 0;
   MPI_Initialized(&mpi_inited);
   if (mpi_inited && NumberOfProcessors > 1) {
-    std::uint64_t loc_u64[28 + kHfSummaryMaxDepth * 13] = {};
-    std::uint64_t red_u64[28 + kHfSummaryMaxDepth * 13] = {};
+    // Single-source visitor over all uint64 counters in HostFreeEvalSummary so pack,
+    // unpack, and buffer capacity can never drift out of sync.
+    auto visit_u64 = [](HostFreeEvalSummary &s, auto &&fn) {
+      fn(s.epochs_built);
+      fn(s.epoch_rebuilds);
+      for (int k = 0; k < 6; ++k) {
+        fn(s.ep_reb_rsn[k]);
+      }
+      fn(s.subflux_patches);
+      fn(s.subtrees_completed);
+      fn(s.subtrees_bailed);
+      fn(s.subcycles_gpu);
+      fn(s.leaf_burst_launches);
+      fn(s.wcycle_launches);
+      fn(s.wcycle_subcycles_gpu);
+      fn(s.leaf_rt_bailouts);
+      fn(s.leaf_star_bailouts);
+      for (int k = 0; k < 12; ++k) {
+        fn(s.leaf_rej[k]);
+      }
+      for (int l = 0; l < kHfSummaryMaxDepth; ++l) {
+        fn(s.subcycles_gpu_lvl[l]);
+        for (int k = 0; k < 12; ++k) {
+          fn(s.leaf_rej_lvl[l][k]);
+        }
+      }
+    };
+    constexpr int kHfProfFixed = 2 + 6 + 9 + 12;
+    constexpr int kHfProfCount = kHfProfFixed + kHfSummaryMaxDepth * (1 + 12);
+    std::uint64_t loc_u64[kHfProfCount] = {};
+    std::uint64_t red_u64[kHfProfCount] = {};
     int idx = 0;
-    loc_u64[idx++] = sum.epochs_built;
-    loc_u64[idx++] = sum.epoch_rebuilds;
-    for (int k = 0; k < 6; ++k)
-      loc_u64[idx++] = sum.ep_reb_rsn[k];
-    loc_u64[idx++] = sum.subflux_patches;
-    loc_u64[idx++] = sum.subtrees_completed;
-    loc_u64[idx++] = sum.subtrees_bailed;
-    loc_u64[idx++] = sum.subcycles_gpu;
-    loc_u64[idx++] = sum.leaf_burst_launches;
-    loc_u64[idx++] = sum.wcycle_launches;
-    loc_u64[idx++] = sum.wcycle_subcycles_gpu;
-    loc_u64[idx++] = sum.leaf_rt_bailouts;
-    loc_u64[idx++] = sum.leaf_star_bailouts;
-    for (int k = 0; k < 12; ++k)
-      loc_u64[idx++] = sum.leaf_rej[k];
-    for (int l = 0; l < kHfSummaryMaxDepth; ++l) {
-      loc_u64[idx++] = sum.subcycles_gpu_lvl[l];
-      for (int k = 0; k < 12; ++k)
-        loc_u64[idx++] = sum.leaf_rej_lvl[l][k];
-    }
-    MPI_Reduce(loc_u64, red_u64, idx, MPI_UINT64_T, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    visit_u64(sum, [&](const std::uint64_t &v) {
+      if (idx < kHfProfCount) {
+        loc_u64[idx] = v;
+      }
+      ++idx;
+    });
+    const int n_pack = (idx <= kHfProfCount) ? idx : kHfProfCount;
+    MPI_Reduce(loc_u64, red_u64, n_pack, MPI_UINT64_T, MPI_SUM, ROOT_PROCESSOR, MPI_COMM_WORLD);
     std::uint32_t loc_masks[2] = {sum.star_rej_mask, sum.pdf_rej_mask};
     std::uint32_t red_masks[2] = {0u, 0u};
     MPI_Reduce(loc_masks, red_masks, 2, MPI_UINT32_T, MPI_BOR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (idx != kHfProfCount) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        std::fprintf(stderr, "[OMP_GPU_GRAPH_HF] internal counter pack mismatch: %d != %d\n", idx,
+                     kHfProfCount);
+      }
+      return;
+    }
     if (MyProcessorNumber != ROOT_PROCESSOR) {
       return;
     }
     idx = 0;
-    sum.epochs_built = red_u64[idx++];
-    sum.epoch_rebuilds = red_u64[idx++];
-    for (int k = 0; k < 6; ++k)
-      sum.ep_reb_rsn[k] = red_u64[idx++];
-    sum.subflux_patches = red_u64[idx++];
-    sum.subtrees_completed = red_u64[idx++];
-    sum.subtrees_bailed = red_u64[idx++];
-    sum.subcycles_gpu = red_u64[idx++];
-    sum.leaf_burst_launches = red_u64[idx++];
-    sum.wcycle_launches = red_u64[idx++];
-    sum.wcycle_subcycles_gpu = red_u64[idx++];
-    sum.leaf_rt_bailouts = red_u64[idx++];
-    sum.leaf_star_bailouts = red_u64[idx++];
-    for (int k = 0; k < 12; ++k)
-      sum.leaf_rej[k] = red_u64[idx++];
-    for (int l = 0; l < kHfSummaryMaxDepth; ++l) {
-      sum.subcycles_gpu_lvl[l] = red_u64[idx++];
-      for (int k = 0; k < 12; ++k)
-        sum.leaf_rej_lvl[l][k] = red_u64[idx++];
-    }
+    visit_u64(sum, [&](std::uint64_t &v) { v = red_u64[idx++]; });
     sum.star_rej_mask = red_masks[0];
     sum.pdf_rej_mask = red_masks[1];
   } else if (MyProcessorNumber != ROOT_PROCESSOR) {

@@ -100,7 +100,9 @@ enum class DirectKernelId : std::uint16_t {
   kRhPackXrank,
   kRhUnpackXrank,
   kRebinCountWirePeers,
-  kRebinBucketWireByPeer,
+  kRebinBucketWireTileCount,
+  kRebinBucketWirePeerScan,
+  kRebinBucketWireTileScatter,
   kRebinExtractWireDstIdx,
   kCount
 };
@@ -128,6 +130,7 @@ enum class DirectStatId : std::uint16_t {
   kPartDepDirect,
   kStarFltDirect,
   kStarGthDirect,
+  kPartMirrorDirect,
   kRhCopyDirect,
   kRhDilateDirect,
   kRhIfvDirect,

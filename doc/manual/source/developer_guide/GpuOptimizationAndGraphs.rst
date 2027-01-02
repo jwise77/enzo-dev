@@ -431,18 +431,117 @@ All command-graph and host-free runtime knobs are documented and read via
    * - ``ENZO_GRAPH_MG_MAX_PATCHES_PER_SM``
      - ``6`` (CUDA)
      - Patch-per-SM ceiling for standalone MG graphs before cooperative persistent Schwarz.
-   * - ``ENZO_MG_L15_COOP``
-     - ``1`` (auto)
-     - Enables cooperative multi-block persistent Schwarz on large level-1..5 MG batches.
+   * - ``ENZO_MG_COOP_K``
+     - auto (``-1``)
+     - Cooperative multi-SM block count per large straggler MG patch in single-rank graphs
+       (``0``/``1`` = off, ``2``/``4``/``8``/``16``, auto = ``16`` for >=64 SMs else ``8``;
+       disabled automatically when multiple MPI ranks share a GPU or occupancy < 1 block/SM).
+   * - ``ENZO_MG_COOP_MIN_CELLS``
+     - ``24576``
+     - Minimum active cells in a light MG patch to qualify for single-rank cooperative multi-SM
+       acceleration (``0`` disables).
    * - ``ENZO_MG_L15_COOP_K``
-     - auto
-     - Explicit cooperative block count override for level-1..5 persistent Schwarz launches.
-   * - ``ENZO_MG_COOP_MAX_ACTIVE_CELLS``
-     - auto
-     - Maximum active-cell count eligible for cooperative persistent MG Schwarz dispatch.
+     - auto (``-1``)
+     - Cooperative multi-SM block count per large straggler MG patch on L1-L5 hybrid/multi-rank
+       solves (``0``/``1`` = off, ``2``/``4``/``8``/``16``, auto steps down from ``16`` to ``8``
+       when giant patches span multiple waves).
+   * - ``ENZO_MG_L15_COOP_MIN_CELLS``
+     - ``49152``
+     - Minimum patch cells to qualify for the first L1-L5 cooperative multi-SM wave.
+   * - ``ENZO_MG_L15_COOP_MAX_WAVES``
+     - ``16``
+     - Maximum sequential cooperative waves (clamped to ``1..64``) per L1-L5 MG Schwarz iteration.
+   * - ``ENZO_MG_L15_COOP_EXTRA_MIN_CELLS``
+     - ``262144``
+     - Minimum patch cells required for additional cooperative waves beyond the first wave.
    * - ``ENZO_GPU_COMM_MODE``
      - ``auto``
-     - Multi-rank GPU exchange mode (``auto``, ``ipc``, ``mpi_cuda``, or ``host`` fallback).
+     - Multi-rank GPU exchange mode: ``auto``, ``ipc``, ``hybrid``, ``mpi_cuda`` (alias
+       ``cuda_mpi``), or ``host`` (alias ``staged``). In ``auto`` mode, Enzo queries
+       ``MPIX_Query_cuda_support()`` and selects ``hybrid`` (single-shot NVLink IPC for small
+       peer spans, CUDA-aware MPI for bulk spans and opt-in potential exchange) when the MPI
+       runtime reports CUDA support, or ``ipc`` otherwise. Legacy ``ENZO_GPU_IPC_P2P=0`` forces
+       ``host`` when ``ENZO_GPU_COMM_MODE`` is unset.
+   * - ``ENZO_GPU_IPC_P2P``
+     - ``1``
+     - Legacy boolean toggle for intra-node GPU IPC P2P when ``ENZO_GPU_COMM_MODE`` is unset
+       (``0`` forces ``host`` staging).
+   * - ``ENZO_POT_HYBRID_MPI_CUDA``
+     - ``0``
+     - Set to ``1`` in ``hybrid`` comm mode to route multi-rank potential boundary exchanges
+       through CUDA-aware MPI instead of NVLink IPC slots.
+   * - ``ENZO_RT_GPU_IPC``
+     - ``1``
+     - Enables direct intra-node GPU-to-GPU NVLink/NVSwitch IPC ray exchange in Moray RT.
+   * - ``ENZO_RT_IPC_DIRECT_SLOT``
+     - ``1``
+     - Enables direct zero-copy GPU IPC slot unpack and pre-meta single-shot ray push in Moray.
+   * - ``ENZO_RT_IPC_EARLY_FLUSH_RAYS``
+     - ``256``
+     - Outgoing remote-ray threshold triggering early idle-peer NVLink ray feed on ``P == 2``
+       Moray wavefront loops (range ``0..10000000``).
+   * - ``ENZO_RT_IPC_BACKOFF_CAP``
+     - ``4096``
+     - Maximum adaptive backoff increment (rays) for ``P == 2`` Moray IPC early-flush probing
+       when the peer is still busy (range ``256..10000000``).
+   * - ``ENZO_RT_MULTI_WAVE_HOPS``
+     - ``1``
+     - Maximum local Moray wavefront hops per bounded wave when peers were active on ``P > 2``
+       NVSwitch IPC runs (``0`` disables hop cap; range ``0..256``).
+   * - ``ENZO_RT_MULTI_FLUSH_RAYS``
+     - ``128``
+     - Remote-ray flush threshold per bounded wave on ``P > 2`` Moray NVSwitch IPC runs
+       (range ``0..10000000``).
+   * - ``ENZO_RT_OV_DIAG``
+     - ``0``
+     - Set to ``1`` to print diagnostic timing and replica statistics for the RT load-balance
+       overlay.
+   * - ``ENZO_LB5_GPU_CONSOLIDATE_CELLS``
+     - ``65536``
+     - Active-cell ceiling below which small deep AMR levels consolidate onto one GPU rank in
+       ``LoadBalancing = 5`` (falls back to ``ENZO_LB_GPU_CONSOLIDATE_CELLS`` if unset; broadcast
+       from rank 0).
+   * - ``ENZO_LB_GPU_CONSOLIDATE_CELLS``
+     - ``262144`` / ``65536``
+     - Active-cell ceiling for single-GPU small-level consolidation in Hilbert-curve LB
+       (``262144``) and fallback ceiling for ``LoadBalancing = 5`` (``65536``).
+   * - ``ENZO_LB5_GPU_SINGLE_OWNER_DEEP``
+     - ``1``
+     - Forces small GPU-consolidated deep levels in ``LoadBalancing = 5`` onto a single owner
+       rank (broadcast from rank 0).
+   * - ``ENZO_LB5_GPU_PULL_DEEP_PARENTS``
+     - ``1``
+     - Pulls parent-level sibling islands of a GPU-consolidated deep level onto the same owner
+       rank to enable host-free W-cycles (broadcast from rank 0).
+   * - ``ENZO_LB5_GPU_PULL_MAX_FRAC``
+     - auto
+     - Optional override (``0 < f <= 1``) for the maximum fraction of parent-level active cells
+       that ``ENZO_LB5_GPU_PULL_DEEP_PARENTS`` may pull (auto = ``0.70`` for small levels else
+       ``0.35``; broadcast from rank 0).
+   * - ``ENZO_LB5_GPU_SIB_ISLAND_SNAP``
+     - ``1``
+     - Enables snapping small rank-straddling periodic sibling-overlap islands onto a single rank
+       on fine GPU levels (broadcast from rank 0).
+   * - ``ENZO_LB5_GPU_SIB_ISLAND_MIN_LVL``
+     - ``6``
+     - Minimum fine AMR level eligible for ``ENZO_LB5_GPU_SIB_ISLAND_SNAP`` (broadcast from
+       rank 0).
+   * - ``ENZO_LB5_GPU_TRANSIT_HOLD``
+     - ``0``
+     - Set to ``1`` to keep LB=5 particle transit-hold active on discrete GPUs during rebuilds
+       (default ``0`` keeps the pure-GPU rebin pipeline active; broadcast from rank 0).
+   * - ``ENZO_LB5_RT_PARENT_CUT_BYTES``
+     - ``4096.0``
+     - Communication penalty weight (bytes per parent face cell) for cross-rank RT parent cuts in
+       ``LoadBalancing = 5`` (broadcast from rank 0).
+   * - ``ENZO_LB5_COOL_WARP_STATS``
+     - ``0``
+     - Set to ``1`` to force per-grid cooling warp-stiffness telemetry readback even when async
+       GPU stream pipelining is enabled.
+   * - ``ENZO_LB_DEEP_COARSE_SHARE``
+     - auto
+     - Optional override (``0.10..1.0``) for the coarse-grid work share reserved for the
+       deep-core brick in ``InitialLoadBalanceHierarchy`` (broadcast from rank 0).
    * - ``ENZO_REBIN_GPU_DIRECT_WIRE``
      - ``1``
      - Enables direct GPU-to-GPU ``ParticleWirePOD`` exchange during multi-rank rebinning.

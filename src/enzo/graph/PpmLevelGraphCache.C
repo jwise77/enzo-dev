@@ -239,6 +239,7 @@ struct PpmTopologyKey {
   std::uint64_t child_epoch = 0;
   std::uint64_t first_grid_id = 0;
   std::uint64_t last_grid_id = 0;
+  std::uint64_t grid_ids_hash = 0;
   int ng = 0;
   std::size_t total_cells = 0;
   std::size_t cw_count = 0;
@@ -422,6 +423,7 @@ PpmTopologyKey make_topology_key(const PpmGraphBatchRequest &req, std::uint64_t 
   key.child_epoch = req.child_epoch;
   key.first_grid_id = req.first_grid_id;
   key.last_grid_id = req.last_grid_id;
+  key.grid_ids_hash = req.grid_ids_hash;
   key.ng = req.ng;
   key.total_cells = req.total_cells;
   key.cw_count = req.cw_count;
@@ -1485,6 +1487,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     entry = &tmp_chunk_entry;
   }
   // O(1) epoch fast-hit path when level + child grid topologies are unchanged.
+  // Invariant: RebuildHierarchy and load-balance moves bump `level_epoch` / `child_epoch`,
+  // and `grid_ids_hash` folds every grid's instance ID, dimensions, and subgrid count so
+  // middle-grid ABA replacements cannot false-hit even if an epoch were not bumped.
   if (entry == nullptr && req.level >= 0 && req.level_epoch != 0) {
     enzo::ppm::PpmSweepParams bsp = *req.base_sp;
     bsp.dt = Real(0.0);
@@ -1495,10 +1500,10 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
       if (!ep || ep->uses_transient_ws != need_transient_ws || ep->key.level != req.level ||
           ep->key.level_epoch != req.level_epoch || ep->key.child_epoch != req.child_epoch ||
           ep->key.first_grid_id != req.first_grid_id || ep->key.last_grid_id != req.last_grid_id ||
-          ep->key.ng != req.ng || ep->key.total_cells != req.total_cells ||
-          ep->key.cw_count != req.cw_count || ep->key.colnum_all.size() != req_col ||
-          ep->key.max_rank != req.max_rank || ep->key.max_ncolors != req.max_ncolors ||
-          ep->key.can_prune_transverse != can_prune ||
+          ep->key.grid_ids_hash != req.grid_ids_hash || ep->key.ng != req.ng ||
+          ep->key.total_cells != req.total_cells || ep->key.cw_count != req.cw_count ||
+          ep->key.colnum_all.size() != req_col || ep->key.max_rank != req.max_rank ||
+          ep->key.max_ncolors != req.max_ncolors || ep->key.can_prune_transverse != can_prune ||
           ep->key.uniform_level_dt != req.uniform_level_dt ||
           ep->key.copy_old_counts.size() != req_co ||
           !ppm_sweep_params_equal(ep->key.base_sp, bsp) ||

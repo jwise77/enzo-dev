@@ -46,6 +46,47 @@ inline bool env_equals(const char *name, const char *val) noexcept {
   return env != nullptr && std::strcmp(env, val) == 0;
 }
 
+inline int parse_env_int(const char *name, int default_val, int min_val, int max_val) noexcept {
+  const char *env = std::getenv(name);
+  if (env == nullptr || env[0] == '\0') {
+    return default_val;
+  }
+  char *end = nullptr;
+  const long v = std::strtol(env, &end, 10);
+  if (end == env || v < static_cast<long>(min_val) || v > static_cast<long>(max_val)) {
+    return default_val;
+  }
+  return static_cast<int>(v);
+}
+
+inline std::int64_t parse_env_int64(const char *name, std::int64_t default_val,
+                                    std::int64_t min_val, std::int64_t max_val) noexcept {
+  const char *env = std::getenv(name);
+  if (env == nullptr || env[0] == '\0') {
+    return default_val;
+  }
+  char *end = nullptr;
+  const long long v = std::strtoll(env, &end, 10);
+  if (end == env || v < static_cast<long long>(min_val) || v > static_cast<long long>(max_val)) {
+    return default_val;
+  }
+  return static_cast<std::int64_t>(v);
+}
+
+inline double parse_env_double(const char *name, double default_val, double min_val,
+                               double max_val) noexcept {
+  const char *env = std::getenv(name);
+  if (env == nullptr || env[0] == '\0') {
+    return default_val;
+  }
+  char *end = nullptr;
+  const double v = std::strtod(env, &end);
+  if (end == env || !(v >= min_val && v <= max_val)) {
+    return default_val;
+  }
+  return v;
+}
+
 // Default chunk limit for large-count (> INT_MAX) P2P/collective fallback.
 inline constexpr std::size_t kLargeChunkLimit =
     static_cast<std::size_t>(std::numeric_limits<int>::max() / 2);

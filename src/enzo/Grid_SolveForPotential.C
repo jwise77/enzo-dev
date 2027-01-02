@@ -808,14 +808,11 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
       if (between_iters_cb != nullptr) {
         if (mr_track != nullptr) {
           mr_track->active = false;
-          mr_track->early_exit = false;
+          mr_track->force_all_light = false;
         }
         for (int it = 0; it < NumIterations; ++it) {
           if (between_iters_cb(between_iters_ctx, it) == FAIL) {
             return FAIL;
-          }
-          if (mr_track != nullptr && mr_track->early_exit) {
-            break;
           }
         }
       }

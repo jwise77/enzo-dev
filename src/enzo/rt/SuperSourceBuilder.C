@@ -1097,6 +1097,64 @@ inline std::int32_t ClassifyMorayEnergyBin(Real energy, bool fuv_pe_enabled, boo
   return (energy >= enzo_rt::kEnergyThresholds[XRAYS]) ? XRAYS : -2;
 }
 
+struct ActiveMorayEmitBin {
+  Real photons_per_pkg = Real(0.0);
+  Real energy = Real(0.0);
+  double cross_section = 0.0;
+  std::int32_t type = 0;
+};
+
+// Single-source active energy-bin builder shared by `EmitPhotonRaysFromSpectrum` and
+// `AppendCoalescedEmitterGpuBins` (photons per package, TRACINGSPECTRUM / HydrogenOnly
+// overrides, and photo-ionization cross sections).
+int BuildActiveMorayEmitBins(double eff_luminosity, int energy_bins, const enzo::Real *energy_arr,
+                             const enzo::Real *sed_arr, std::int64_t base_packages,
+                             std::vector<ActiveMorayEmitBin> &out_bins) {
+  out_bins.clear();
+  if (energy_bins <= 0 || energy_arr == nullptr || sed_arr == nullptr || eff_luminosity <= 0.0 ||
+      base_packages <= 0) {
+    return SUCCESS;
+  }
+  out_bins.reserve(static_cast<std::size_t>(energy_bins));
+  const bool fuv_pe_enabled = enzo::rt::IsFUVPhotoelectricHeatingEnabled();
+  const bool ray_fuv = enzo::rt::IsRayTracedFUVActive();
+  const bool ray_ir = enzo::rt::IsRayTracedIRActive();
+  const bool ray_lw = (RadiativeTransferOpticallyThinH2 == FALSE);
+  const bool ray_ion = (RadiativeTransferNoIonisingRadiation == FALSE);
+
+  for (int ebin = 0; ebin < energy_bins; ++ebin) {
+    const Real energy = energy_arr[ebin];
+    if (energy <= Real(0.0)) {
+      continue;
+    }
+    std::int32_t this_type =
+        ClassifyMorayEnergyBin(energy, fuv_pe_enabled, ray_fuv, ray_ir, ray_lw, ray_ion);
+    if (this_type == -1) {
+      continue;
+    }
+    if (this_type < 0) {
+      enzo::print(stderr, "Undefined energy bin found\n");
+      return FAIL;
+    }
+    const Real photons_per_package =
+        static_cast<Real>(eff_luminosity * static_cast<double>(sed_arr[ebin]) *
+                          static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
+    // Apply spectrum-tracing and hydrogen-only overrides before resolving photo-cross-section.
+    if (RadiativeTransferTraceSpectrum && this_type != FUVPEHEATING) {
+      this_type = TRACINGSPECTRUM;
+    }
+    if (RadiativeTransferHydrogenOnly && this_type >= iHI && this_type <= iHeII) {
+      this_type = 0;
+    }
+    if (!std::isnan(photons_per_package) && photons_per_package > Real(0.0)) {
+      const double xsec = (this_type < 4) ? static_cast<double>(FindCrossSection(this_type, energy))
+                                          : static_cast<double>(tiny_number);
+      out_bins.push_back({photons_per_package, energy, xsec, this_type});
+    }
+  }
+  return SUCCESS;
+}
+
 }  // namespace
 #endif  // TRANSFER
 
@@ -1169,54 +1227,12 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   enzo_rt::HealpixRayTable &ray_table = enzo_rt::HealpixRayTable::Instance();
   ray_table.EnsureBuilt(RadiativeTransferRaysPerCell);
 
-  struct EmitBin {
-    Real photons_per_pkg;
-    Real energy;
-    double cross_section;
-    std::int32_t type;
-  };
-  std::vector<EmitBin> active_bins;
-  active_bins.reserve(static_cast<std::size_t>(energy_bins));
-
-  const bool fuv_pe_enabled = enzo::rt::IsFUVPhotoelectricHeatingEnabled();
-  const bool ray_fuv = enzo::rt::IsRayTracedFUVActive();
-  const bool ray_ir = enzo::rt::IsRayTracedIRActive();
-  const bool ray_lw = (RadiativeTransferOpticallyThinH2 == FALSE);
-  const bool ray_ion = (RadiativeTransferNoIonisingRadiation == FALSE);
-
   // Step 2: Convert each active energy bin to photons per ray package and look up its cross-section.
-  for (int ebin = 0; ebin < energy_bins; ++ebin) {
-    const Real energy = energy_arr[ebin];
-    if (energy <= Real(0.0)) {
-      continue;
-    }
-    std::int32_t this_type =
-        ClassifyMorayEnergyBin(energy, fuv_pe_enabled, ray_fuv, ray_ir, ray_lw, ray_ion);
-    if (this_type == -1) {
-      continue;
-    }
-    if (this_type < 0) {
-      enzo::print(stderr, "Undefined energy bin found\n");
-      return FAIL;
-    }
-
-    const Real photons_per_package =
-        static_cast<Real>(eff_luminosity * static_cast<double>(sed_arr[ebin]) *
-                          static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
-
-    // Apply spectrum-tracing and hydrogen-only overrides before resolving photo-cross-section.
-    if (RadiativeTransferTraceSpectrum && this_type != FUVPEHEATING) {
-      this_type = TRACINGSPECTRUM;
-    }
-    if (RadiativeTransferHydrogenOnly && this_type >= iHI && this_type <= iHeII) {
-      this_type = 0;
-    }
-
-    if (!std::isnan(photons_per_package) && photons_per_package > Real(0.0)) {
-      const double xsec = (this_type < 4) ? static_cast<double>(FindCrossSection(this_type, energy))
-                                          : static_cast<double>(tiny_number);
-      active_bins.push_back({photons_per_package, energy, xsec, this_type});
-    }
+  using EmitBin = ActiveMorayEmitBin;
+  std::vector<EmitBin> active_bins;
+  if (BuildActiveMorayEmitBins(eff_luminosity, energy_bins, energy_arr, sed_arr, base_packages,
+                               active_bins) == FAIL) {
+    return FAIL;
   }
 
   if (active_bins.empty()) {
@@ -1429,56 +1445,29 @@ int AppendCoalescedEmitterGpuBins(
                               ss_table->Valid(emitter.super_source_id))
                                  ? emitter.super_source_id
                                  : -1;
-  const bool fuv_pe_enabled = enzo::rt::IsFUVPhotoelectricHeatingEnabled();
-  const bool ray_fuv = enzo::rt::IsRayTracedFUVActive();
-  const bool ray_ir = enzo::rt::IsRayTracedIRActive();
-  const bool ray_lw = (RadiativeTransferOpticallyThinH2 == FALSE);
-  const bool ray_ion = (RadiativeTransferNoIonisingRadiation == FALSE);
-
-  for (int ebin = 0; ebin < energy_bins; ++ebin) {
-    const Real energy = emitter.energy[static_cast<std::size_t>(ebin)];
-    if (energy <= Real(0.0)) {
-      continue;
-    }
-    std::int32_t this_type =
-        ClassifyMorayEnergyBin(energy, fuv_pe_enabled, ray_fuv, ray_ir, ray_lw, ray_ion);
-    if (this_type == -1) {
-      continue;
-    }
-    if (this_type < 0) {
-      enzo::print(stderr, "Undefined energy bin found\n");
-      return FAIL;
-    }
-    const Real photons_per_package = static_cast<Real>(
-        emitter.eff_luminosity * static_cast<double>(emitter.sed[static_cast<std::size_t>(ebin)]) *
-        static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
-    if (RadiativeTransferTraceSpectrum && this_type != FUVPEHEATING) {
-      this_type = TRACINGSPECTRUM;
-    }
-    if (RadiativeTransferHydrogenOnly && this_type >= iHI && this_type <= iHeII) {
-      this_type = 0;
-    }
-    if (!std::isnan(photons_per_package) && photons_per_package > Real(0.0)) {
-      const double xsec = (this_type < 4) ? static_cast<double>(FindCrossSection(this_type, energy))
-                                          : static_cast<double>(tiny_number);
-      enzo::graph::MorayGpuEmitBinPOD pod{};
-      pod.photons_per_pkg = photons_per_package;
-      pod.energy = energy;
-      pod.cross_section = xsec;
-      pod.src_x = emitter.pos[0];
-      pod.src_y = emitter.pos[1];
-      pod.src_z = emitter.pos[2];
-      pod.dt_photon = dtPhoton;
-      pod.photon_time = PhotonTime;
-      pod.type = this_type;
-      pod.min_level = min_level;
-      pod.super_source_id = ss_id;
-      pod.grid_flat_id = static_cast<std::int32_t>(host_flat_id);
-      pod.base_packages = static_cast<std::int32_t>(base_packages);
-      pod.out_offset = static_cast<std::int32_t>(io_total_rays);
-      out_bins.push_back(pod);
-      io_total_rays += base_packages;
-    }
+  std::vector<ActiveMorayEmitBin> active_bins;
+  if (BuildActiveMorayEmitBins(emitter.eff_luminosity, energy_bins, emitter.energy.data(),
+                               emitter.sed.data(), base_packages, active_bins) == FAIL) {
+    return FAIL;
+  }
+  for (const ActiveMorayEmitBin &ab : active_bins) {
+    enzo::graph::MorayGpuEmitBinPOD pod{};
+    pod.photons_per_pkg = ab.photons_per_pkg;
+    pod.energy = ab.energy;
+    pod.cross_section = ab.cross_section;
+    pod.src_x = emitter.pos[0];
+    pod.src_y = emitter.pos[1];
+    pod.src_z = emitter.pos[2];
+    pod.dt_photon = dtPhoton;
+    pod.photon_time = PhotonTime;
+    pod.type = ab.type;
+    pod.min_level = min_level;
+    pod.super_source_id = ss_id;
+    pod.grid_flat_id = static_cast<std::int32_t>(host_flat_id);
+    pod.base_packages = static_cast<std::int32_t>(base_packages);
+    pod.out_offset = static_cast<std::int32_t>(io_total_rays);
+    out_bins.push_back(pod);
+    io_total_rays += base_packages;
   }
 #endif
   return SUCCESS;

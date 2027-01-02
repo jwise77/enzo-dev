@@ -119,7 +119,9 @@ constexpr KernelSpec kKernelSpecs[] = {
     {DirectKernelId::kRhPackXrank, "enzo_rh_pack_xrank", false},
     {DirectKernelId::kRhUnpackXrank, "enzo_rh_unpack_xrank", false},
     {DirectKernelId::kRebinCountWirePeers, "enzo_rebin_count_wire_peers", true},
-    {DirectKernelId::kRebinBucketWireByPeer, "enzo_rebin_bucket_wire_by_peer", true},
+    {DirectKernelId::kRebinBucketWireTileCount, "enzo_rebin_bucket_wire_tile_count", true},
+    {DirectKernelId::kRebinBucketWirePeerScan, "enzo_rebin_bucket_wire_peer_scan", true},
+    {DirectKernelId::kRebinBucketWireTileScatter, "enzo_rebin_bucket_wire_tile_scatter", true},
     {DirectKernelId::kRebinExtractWireDstIdx, "enzo_rebin_extract_wire_dst_idx", true},
 };
 static_assert(sizeof(kKernelSpecs) / sizeof(kKernelSpecs[0]) == kKernelCount,
@@ -151,6 +153,7 @@ constexpr StatPrintSpec kFlatStatSpecs[] = {
     {DirectStatId::kPartDepDirect, "p_dep"},
     {DirectStatId::kStarFltDirect, "s_flt"},
     {DirectStatId::kStarGthDirect, "s_gth"},
+    {DirectStatId::kPartMirrorDirect, "p_mir"},
     {DirectStatId::kRhCopyDirect, "rh_cp"},
     {DirectStatId::kRhDilateDirect, "rh_dil"},
     {DirectStatId::kRhIfvDirect, "rh_ifv"},

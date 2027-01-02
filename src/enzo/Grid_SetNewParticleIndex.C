@@ -118,9 +118,12 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
     chem_tbl.clear_pending_grid_births(this);
   }
   // Push only the contiguous [first_assigned, last_assigned] ID span to the device store.
-  if (store_backed && first_assigned >= 0) {
-    enzo::particles::RankParticleStore::instance().sync_assigned_ids_to_device(
-        ParticleStoreLevel_, slice_begin + first_assigned, last_assigned - first_assigned + 1);
+  if (first_assigned >= 0) {
+    MarkNewStarScanDirty();
+    if (store_backed) {
+      enzo::particles::RankParticleStore::instance().sync_assigned_ids_to_device(
+          ParticleStoreLevel_, slice_begin + first_assigned, last_assigned - first_assigned + 1);
+    }
   }
   return;
 }

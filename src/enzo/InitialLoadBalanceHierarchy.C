@@ -666,13 +666,9 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
       }
       if (b_work[static_cast<std::size_t>(best_db)][kBuckets - 1] > 0.35 * tot_work[kBuckets - 1]) {
         deep_core_brick = best_db;
-        if (const char *env = std::getenv("ENZO_LB_DEEP_COARSE_SHARE");
-            env != nullptr && env[0] != '\0') {
-          char *end = nullptr;
-          const double v = std::strtod(env, &end);
-          if (end != env && v >= 0.10 && v <= 1.0) {
-            deep_core_share = v;
-          }
+        const double env_share = enzo::lb::DeepCoarseShareOverride();
+        if (env_share > 0.0) {
+          deep_core_share = env_share;
         }
       }
     }
@@ -1122,17 +1118,7 @@ bool try_brick_aligned_initial_assignment(const std::vector<RawGridMeta> &grids,
               ++moved_p;
             }
           }
-          const double env_pull_frac = []() noexcept -> double {
-            if (const char *env = std::getenv("ENZO_LB5_GPU_PULL_MAX_FRAC");
-                env != nullptr && env[0] != '\0') {
-              char *end = nullptr;
-              const double v = std::strtod(env, &end);
-              if (end != env && v > 0.0 && v <= 1.0) {
-                return v;
-              }
-            }
-            return -1.0;
-          }();
+          const double env_pull_frac = enzo::lb::GpuPullMaxFracOverride();
           const double max_pull_frac =
               (env_pull_frac > 0.0)
                   ? env_pull_frac

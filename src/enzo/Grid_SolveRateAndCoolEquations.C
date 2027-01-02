@@ -20,6 +20,7 @@
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
+#include "mpi/EnzoMpi.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #include "cooling/CoupledDust.h"
 #include "cooling/RateCoolTypes.h"
@@ -754,8 +755,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
   if (collect_warp_stats) {
     const auto &sops = enzo::device_pool::device_stream_ops();
     if (sops.async_pipeline_enabled != nullptr && sops.async_pipeline_enabled()) {
-      const char *env = std::getenv("ENZO_LB5_COOL_WARP_STATS");
-      if (env == nullptr || env[0] == '\0' || env[0] == '0') {
+      static const bool allow_cool_warp_stats =
+          enzo::mpi::env_flag_enabled("ENZO_LB5_COOL_WARP_STATS", false);
+      if (!allow_cool_warp_stats) {
         collect_warp_stats = false;
       }
     }

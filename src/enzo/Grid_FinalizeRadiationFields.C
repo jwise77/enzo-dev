@@ -338,12 +338,13 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     enzo::ScratchScope scratch_slim;
     SlimPrepSlot *const prep_slim =
         scratch_slim.alloc<SlimPrepSlot>(static_cast<std::size_t>(ngrids));
-    thread_local std::vector<CachedFinSlimEntry> s_fin_cache;
+    static std::vector<CachedFinSlimEntry> s_fin_cache;  // caller-serialized, grow-only
     // Grow-only per-slot cache validated by (g, GridInstanceID, d_slab, dims, flags) so
     // fine-level rebuilds never wipe unchanged coarse prefix entries.
     if (s_fin_cache.size() < static_cast<std::size_t>(ngrids)) {
       s_fin_cache.resize(static_cast<std::size_t>(ngrids));
     }
+    CachedFinSlimEntry *const fin_cache = s_fin_cache.data();
     const std::uint8_t do_he_cur = (RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
     const std::uint8_t do_ms2_base = (MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
     const std::uint8_t do_kdiss_cur =
@@ -372,7 +373,7 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
       const std::uint64_t g_inst_id = g->GetGridInstanceID();
       const Real *const d_slab = g->GetDeviceBaryonSlab();
       const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
-      CachedFinSlimEntry &ce = s_fin_cache[static_cast<std::size_t>(gi)];
+      CachedFinSlimEntry &ce = fin_cache[static_cast<std::size_t>(gi)];
       if (ce.g == g && ce.grid_inst_id == g_inst_id && ce.d_slab == d_slab &&
           ce.field_stride == fstride && ce.nbf == g->NumberOfBaryonFields &&
           ce.dim0 == g->GridDimension[0] && ce.dim1 == g->GridDimension[1] &&
@@ -1119,6 +1120,7 @@ int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
   int kphHINum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, gammaNum = 0;
   int kphHMNum = 0, kdissH2IINum = 0;
 
+  int local_max_level = -1;
   for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
     if (LevelArray[l] == nullptr) {
       continue;
@@ -1185,17 +1187,17 @@ int FindMaxRadiationLevelDevice(LevelHierarchyEntry *LevelArray[]) {
         hit = pack.download_scalar(s_hit, 0, enzo::target::FieldGroupIndex::kCount);
       }
     }
-    int global_hit = (hit != 0) ? 1 : 0;
-#ifdef USE_MPI
-    if (NumberOfProcessors > 1) {
-      int loc_hit = global_hit;
-      MPI_Allreduce(&loc_hit, &global_hit, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
-    }
-#endif
-    if (global_hit != 0) {
-      return l;
+    if (hit != 0) {
+      local_max_level = l;
+      break;
     }
   }
-  return -1;
+  int global_max_level = local_max_level;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_max_level, &global_max_level, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  return global_max_level;
 }
 #endif /* TRANSFER */

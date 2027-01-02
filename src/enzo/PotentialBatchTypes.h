@@ -131,16 +131,15 @@ struct LevelPotentialExchangePlan {
 };
 
 // Shared binding between multi-rank `try_launch_mg_hybrid_heavy_direct` and
-// `ExchangeAndApplyPotentialFacesDevice` for per-patch boundary-change gating
-// and collective Schwarz early-exit across MPI ranks.
+// `ExchangeAndApplyPotentialFacesDevice` for per-patch boundary-change gating.
 struct MgMultiRankTrackBind {
   void *d_ctrl = nullptr;
   int *d_active = nullptr;
   int *d_shell_flags_zc = nullptr;
   int heavy_thresh = 524288;
   bool active = false;
-  bool early_exit = false;
   bool any_heavy_changed = true;
+  bool force_all_light = false;
 };
 #endif  // !defined(ENZO_GPU_GRAPH_DEVICE)
 

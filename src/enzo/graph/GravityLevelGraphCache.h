@@ -142,6 +142,39 @@ struct MgHybridHeavyLaunchDesc {
   bool allow_light_wf = true;
 };
 
+// Shared sizing policy for multi-SM cooperative straggler MG patches used by both
+// single-rank graph caches (`GravityLevelGraphCache.C`) and L1-L5 hybrid/multi-rank
+// solves (`MultigridSolver.C`).
+struct MgCoopSizingInput {
+  int num_sms = 0;
+  int raw_k = -1;
+  bool k_overridden = false;
+  int min_cells = 0;
+  int max_waves = 1;
+  int extra_min_cells = 0;
+  bool allow_multi_wave_stepdown = false;
+  int num_light = 0;
+  int num_light_shell = 0;
+  const int *light_patches = nullptr;
+  const int *light_shell_patches = nullptr;
+  const enzo::grav::MGDevicePatchDesc *descs = nullptr;
+};
+
+struct MgCoopSizingResult {
+  int coop_k = 0;
+  int coop_wave_cap = 0;
+  int num_coop = 0;
+  int num_coop_shell = 0;
+};
+
+// Returns true iff the active backend resolved `enzo_mg_coop_patches`, the GPU is not
+// shared across multiple MPI ranks (e.g., MPS), and Layer-1 occupancy guarantees at
+// least 1 active block per SM at `tpb`.
+bool mg_coop_kernel_available(int tpb = 1024) noexcept;
+
+// Computes cooperative multi-SM straggler parameters from a single shared policy.
+MgCoopSizingResult compute_mg_coop_config(const MgCoopSizingInput &in) noexcept;
+
 // Executes the hybrid heavy+light (or multi-rank callback-coupled light/heavy) 3D multigrid
 // Schwarz solve natively on `CudaGraphBackend::stream_` (zero OpenMP target offload, zero
 // inter-stream sync, on-chip shared-memory reductions, zero-copy convergence flags).

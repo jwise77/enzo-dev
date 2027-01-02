@@ -153,6 +153,21 @@ class CudaGraphBackend final : public GpuGraphBackend {
   bool supports_indirect_dispatch() const noexcept override { return false; }
   void *native_stream() const noexcept override { return ready_ ? stream_ : nullptr; }
 
+  int max_active_blocks_per_sm(KernelHandle kern, std::uint32_t block_size,
+                               std::size_t dynamic_smem_bytes = 0u) noexcept override {
+    if (!ready_ || kern.impl == nullptr || block_size == 0u ||
+        fn_occupancy_max_blocks_ == nullptr || !bind_context()) {
+      return 0;
+    }
+    int num_blocks = 0;
+    if (fn_occupancy_max_blocks_(&num_blocks, static_cast<CUfunction>(kern.impl),
+                                 static_cast<int>(block_size),
+                                 dynamic_smem_bytes) != kCudaSuccess) {
+      return 0;
+    }
+    return num_blocks;
+  }
+
   bool load_module(const void *image, std::size_t bytes, ModuleHandle &out_mod) override {
     out_mod = ModuleHandle{};
     if (!ready_ || image == nullptr || bytes == 0 || !bind_context()) {
@@ -487,8 +502,16 @@ class CudaGraphBackend final : public GpuGraphBackend {
     }
     if (aux_stream_ == nullptr || ev_fork_ == nullptr || ev_join_ == nullptr ||
         fn_event_record_ == nullptr || fn_stream_wait_event_ == nullptr) {
-      return launch_kernel(kern_a, grid_a, block_a, smem_a, args_a, num_args_a) &&
-             launch_kernel(kern_b, grid_b, block_b, smem_b, args_b, num_args_b);
+      if (!launch_kernel(kern_a, grid_a, block_a, smem_a, args_a, num_args_a)) {
+        return false;
+      }
+      if (!launch_kernel(kern_b, grid_b, block_b, smem_b, args_b, num_args_b)) {
+        // `kern_a` is already enqueued on `stream_`; drain before returning false so host
+        // fallback never races with the in-flight launch.
+        sync();
+        return false;
+      }
+      return true;
     }
     void *stack_a[32];
     void *stack_b[32];
@@ -527,24 +550,39 @@ class CudaGraphBackend final : public GpuGraphBackend {
     // Dispatch `kern_a` (typically a wide cooperative/straggler kernel requiring co-resident SMs)
     // directly on `stream_` FIRST so it claims its SM block slots before `kern_b` (on `aux_stream_`
     // behind `ev_fork_`) fills the remaining slots, preventing hardware head-of-line blocking.
+    bool a_launched = false;
+    bool b_launched = false;
     bool ok = (fn_event_record_(ev_fork_, stream_) == kCudaSuccess) &&
               (fn_stream_wait_event_(aux_stream_, ev_fork_, 0u) == kCudaSuccess);
     if (ok) {
       ok = (fn_launch_kernel_(static_cast<CUfunction>(kern_a.impl), grid_a.x, grid_a.y, grid_a.z,
                               block_a.x, block_a.y, block_a.z, smem_a, stream_, pa,
                               nullptr) == kCudaSuccess);
+      a_launched = ok;
     }
     if (ok) {
       ok = (fn_launch_kernel_(static_cast<CUfunction>(kern_b.impl), grid_b.x, grid_b.y, grid_b.z,
                               block_b.x, block_b.y, block_b.z, smem_b, aux_stream_, pb,
                               nullptr) == kCudaSuccess);
+      b_launched = ok;
     }
     if (ok) {
       ok = (fn_event_record_(ev_join_, aux_stream_) == kCudaSuccess) &&
            (fn_stream_wait_event_(stream_, ev_join_, 0u) == kCudaSuccess);
     }
-    if (ok) {
+    if (a_launched || b_launched) {
       mark_stream_dirty();
+    }
+    if (!ok && (a_launched || b_launched)) {
+      // Drain partially enqueued stream(s) before returning false so callers or host fallback
+      // cannot overlap or overwrite outputs of an in-flight kernel.
+      if (a_launched && fn_stream_sync_ != nullptr) {
+        fn_stream_sync_(stream_);
+      }
+      if (b_launched && fn_stream_sync_ != nullptr) {
+        fn_stream_sync_(aux_stream_);
+      }
+      note_stream_synced();
     }
     return ok;
   }
@@ -612,6 +650,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
                                           unsigned int, unsigned int);
   using FnGraphAddNode = CUresult (*)(CUgraphNode *, CUgraph, const CUgraphNode *, std::size_t,
                                       CuGraphNodeParams *);
+  using FnOccupancyMaxBlocks = CUresult (*)(int *, CUfunction, int, std::size_t);
 
   bool add_conditional_node(GraphHandle graph, CondHandle cond, int cond_type,
                             const NodeHandle *deps, std::size_t num_deps, NodeHandle &out_node,
@@ -707,6 +746,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
     resolve("cuEventDestroy_v2", fn_event_destroy_, "cuEventDestroy");
     resolve("cuEventRecord", fn_event_record_);
     resolve("cuStreamWaitEvent", fn_stream_wait_event_);
+    resolve("cuOccupancyMaxActiveBlocksPerMultiprocessor", fn_occupancy_max_blocks_);
     if (!ok || fn_init(0u) != kCudaSuccess) {
       dlclose(lib_);
       lib_ = nullptr;
@@ -843,6 +883,7 @@ class CudaGraphBackend final : public GpuGraphBackend {
   FnMemsetD8Async fn_memset_d8_async_ = nullptr;
   FnCondHandleCreate fn_cond_handle_create_ = nullptr;
   FnGraphAddNode fn_graph_add_node_ = nullptr;
+  FnOccupancyMaxBlocks fn_occupancy_max_blocks_ = nullptr;
 };
 
 #endif  // _OPENMP && ENZO_OMP_OFFLOAD && ENZO_GPU_GRAPH_CUDA && __unix__

@@ -1103,10 +1103,22 @@ void launch_gpu_bucket_wire_by_peer([[maybe_unused]] int n_rem, [[maybe_unused]]
     return;
   }
   constexpr int kWireBytes = static_cast<int>(sizeof(ParticleWirePOD));
+  // Deterministic 3-step tile histogram + per-peer exclusive scan + stable tile scatter
+  // preserving ascending source particle order within every peer bucket.
+  const int max_tiles = std::max(1, std::min(1024, (1 << 20) / std::max(1, n_procs)));
+  const int tile_len = std::max(256, (n_rem + max_tiles - 1) / max_tiles);
+  const int num_tiles = (n_rem + tile_len - 1) / tile_len;
+  const std::size_t toff_bytes =
+      static_cast<std::size_t>(num_tiles) * static_cast<std::size_t>(n_procs) * sizeof(int);
+  auto tile_offs_slab = enzo::mpi::SendRecvSlab::alloc_device(toff_bytes);
+  int *d_tile_offs = static_cast<int *>(tile_offs_slab.data());
+  if (d_tile_offs == nullptr) {
+    ENZO_FAIL("launch_gpu_bucket_wire_by_peer: device scratch allocation failed.");
+  }
 #if defined(ENZO_GPU_GRAPHS)
   if (enzo::sbc::runtime::try_launch_rebin_bucket_wire_by_peer_direct(
-          n_rem, n_procs, d_rprocs, d_src, d_dst, kWireBytes, d_peer_cursors,
-          /*do_sync=*/false)) {
+          num_tiles, tile_len, n_rem, n_procs, d_rprocs, d_src, d_dst, kWireBytes, d_peer_cursors,
+          d_tile_offs, /*do_sync=*/true)) {
     return;
   }
 #endif
@@ -1114,11 +1126,25 @@ void launch_gpu_bucket_wire_by_peer([[maybe_unused]] int n_rem, [[maybe_unused]]
   const int dev = enzo::target::target_device();
   const char *d_src_b = reinterpret_cast<const char *>(d_src);
   char *d_dst_b = reinterpret_cast<char *>(d_dst);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) is_device_ptr( \
-        d_rprocs, d_src_b, d_dst_b, d_peer_cursors) firstprivate(n_rem, n_procs, kWireBytes)
-  for (int r = 0; r < n_rem; ++r) {
-    enzo::rebin_dev::rebin_bucket_wire_by_peer_item(r, n_rem, n_procs, d_rprocs, d_src_b, d_dst_b,
-                                                    kWireBytes, d_peer_cursors);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rprocs, d_tile_offs) firstprivate(num_tiles, tile_len, n_rem, n_procs)
+  for (int t = 0; t < num_tiles; ++t) {
+    enzo::rebin_dev::rebin_bucket_wire_tile_count_item(t, num_tiles, tile_len, n_rem, n_procs,
+                                                       d_rprocs, d_tile_offs);
+  }
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_peer_cursors, d_tile_offs) firstprivate(num_tiles, n_procs)
+  for (int p = 0; p < n_procs; ++p) {
+    enzo::rebin_dev::rebin_bucket_wire_peer_scan_item(p, num_tiles, n_procs, d_peer_cursors,
+                                                      d_tile_offs);
+  }
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rprocs, d_src_b, d_dst_b, d_tile_offs)                     \
+    firstprivate(num_tiles, tile_len, n_rem, n_procs, kWireBytes)
+  for (int t = 0; t < num_tiles; ++t) {
+    enzo::rebin_dev::rebin_bucket_wire_tile_scatter_item(t, num_tiles, tile_len, n_rem, n_procs,
+                                                         d_rprocs, d_src_b, d_dst_b, kWireBytes,
+                                                         d_tile_offs);
   }
 #endif
 }

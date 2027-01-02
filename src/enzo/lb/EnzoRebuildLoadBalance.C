@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1116,8 +1117,7 @@ bool TryConsolidateSmallDeepLevel(HierarchyEntry *const SubgridHierarchyPointer[
   if (eff_cm == 1) {
     (void)ConsumeLocalRankPhaseSample(fine_level);
   }
-  const bool force_single_owner =
-      enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SINGLE_OWNER_DEEP", true);
+  const bool force_single_owner = GpuSingleOwnerDeepEnabled();
   int single_owner = 0;
   if (force_single_owner) {
     std::vector<std::int64_t> par_w(static_cast<std::size_t>(NumberOfProcessors), 0);
@@ -1351,17 +1351,7 @@ void ApplyGpuDeepParentPullAndIslandSnap(
         const bool mem_ok =
             (usable_vram <= 0.0) ||
             (base_rank_mem[static_cast<std::size_t>(cons_owner)] + pulled_mem <= usable_vram);
-        static const double env_pull_frac = []() noexcept -> double {
-          if (const char *env = std::getenv("ENZO_LB5_GPU_PULL_MAX_FRAC");
-              env != nullptr && env[0] != '\0') {
-            char *end = nullptr;
-            const double v = std::strtod(env, &end);
-            if (end != env && v > 0.0 && v <= 1.0) {
-              return v;
-            }
-          }
-          return -1.0;
-        }();
+        const double env_pull_frac = GpuPullMaxFracOverride();
         const double max_pull_frac = (env_pull_frac > 0.0)
                                          ? env_pull_frac
                                          : ((tot_fine_act <= 4 * cons_thresh) ? 0.70 : 0.35);
@@ -1460,38 +1450,119 @@ void ApplyGpuDeepParentPullAndIslandSnap(
 }
 }  // namespace
 
+namespace {
+
+struct GpuLbEnvKnobs {
+  std::int64_t consolidate_cells = 65536;
+  int sib_island_min_lvl = 6;
+  int single_owner_deep = 1;
+  int pull_deep_parents = 1;
+  int transit_hold = 0;
+  double pull_max_frac = -1.0;
+  double rt_parent_cut_bytes = 4096.0;
+  double deep_coarse_share = -1.0;
+};
+static_assert(sizeof(GpuLbEnvKnobs) == 48,
+              "GpuLbEnvKnobs must remain tightly packed with zero implicit padding for MPI_Bcast");
+
+GpuLbEnvKnobs ReadLocalGpuLbEnvKnobs() noexcept {
+  GpuLbEnvKnobs k{};
+  constexpr std::int64_t kMaxCells = std::numeric_limits<std::int64_t>::max();
+  const std::int64_t v_lb5 =
+      enzo::mpi::parse_env_int64("ENZO_LB5_GPU_CONSOLIDATE_CELLS", -1, 0, kMaxCells);
+  if (v_lb5 >= 0) {
+    k.consolidate_cells = v_lb5;
+  } else {
+    const std::int64_t v_lb =
+        enzo::mpi::parse_env_int64("ENZO_LB_GPU_CONSOLIDATE_CELLS", -1, 0, kMaxCells);
+    if (v_lb >= 0) {
+      k.consolidate_cells = v_lb;
+    }
+  }
+  k.single_owner_deep = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SINGLE_OWNER_DEEP", true) ? 1 : 0;
+  k.pull_deep_parents = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_PULL_DEEP_PARENTS", true) ? 1 : 0;
+  k.transit_hold = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_TRANSIT_HOLD", false) ? 1 : 0;
+  if (!enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SIB_ISLAND_SNAP", true)) {
+    k.sib_island_min_lvl = 999;
+  } else {
+    k.sib_island_min_lvl = enzo::mpi::parse_env_int("ENZO_LB5_GPU_SIB_ISLAND_MIN_LVL", 6, 0, 999);
+  }
+  k.pull_max_frac = enzo::mpi::parse_env_double("ENZO_LB5_GPU_PULL_MAX_FRAC", -1.0, 1e-9, 1.0);
+  k.rt_parent_cut_bytes =
+      enzo::mpi::parse_env_double("ENZO_LB5_RT_PARENT_CUT_BYTES", 4096.0, 0.0, 1e12);
+  k.deep_coarse_share = enzo::mpi::parse_env_double("ENZO_LB_DEEP_COARSE_SHARE", -1.0, 0.10, 1.0);
+  return k;
+}
+
+GpuLbEnvKnobs &gpu_lb_env_knobs_storage() noexcept {
+  static GpuLbEnvKnobs knobs;
+  return knobs;
+}
+
+std::atomic<bool> &gpu_lb_env_knobs_ready() noexcept {
+  static std::atomic<bool> ready{false};
+  return ready;
+}
+
+const GpuLbEnvKnobs &get_gpu_lb_env_knobs() noexcept {
+  if (!gpu_lb_env_knobs_ready().load(std::memory_order_acquire)) {
+    gpu_lb_env_knobs_storage() = ReadLocalGpuLbEnvKnobs();
+    gpu_lb_env_knobs_ready().store(true, std::memory_order_release);
+  }
+  return gpu_lb_env_knobs_storage();
+}
+
+}  // namespace
+
+void InitGpuLbEnvKnobsCollective() noexcept {
+  GpuLbEnvKnobs k{};
+  if (MyProcessorNumber == ROOT_PROCESSOR || NumberOfProcessors <= 1) {
+    k = ReadLocalGpuLbEnvKnobs();
+  }
+#ifdef USE_MPI
+  int mpi_inited = 0;
+  int mpi_finalized = 0;
+  MPI_Initialized(&mpi_inited);
+  MPI_Finalized(&mpi_finalized);
+  if (mpi_inited && !mpi_finalized && NumberOfProcessors > 1) {
+    MPI_Bcast(&k, static_cast<int>(sizeof(GpuLbEnvKnobs)), MPI_BYTE, ROOT_PROCESSOR,
+              MPI_COMM_WORLD);
+  }
+#endif
+  gpu_lb_env_knobs_storage() = k;
+  gpu_lb_env_knobs_ready().store(true, std::memory_order_release);
+}
+
 std::int64_t GpuConsolidateCellThreshold() noexcept {
-  static const std::int64_t thresh = []() noexcept -> std::int64_t {
-    if (const char *env = std::getenv("ENZO_LB5_GPU_CONSOLIDATE_CELLS");
-        env != nullptr && env[0] != '\0') {
-      return std::max<std::int64_t>(0, std::strtoll(env, nullptr, 10));
-    }
-    if (const char *env = std::getenv("ENZO_LB_GPU_CONSOLIDATE_CELLS");
-        env != nullptr && env[0] != '\0') {
-      return std::max<std::int64_t>(0, std::strtoll(env, nullptr, 10));
-    }
-    return 65536;
-  }();
-  return thresh;
+  return get_gpu_lb_env_knobs().consolidate_cells;
 }
 
 bool GpuPullDeepParentsEnabled() noexcept {
-  static const bool enabled = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_PULL_DEEP_PARENTS", true);
-  return enabled;
+  return get_gpu_lb_env_knobs().pull_deep_parents != 0;
+}
+
+bool GpuSingleOwnerDeepEnabled() noexcept {
+  return get_gpu_lb_env_knobs().single_owner_deep != 0;
+}
+
+double GpuPullMaxFracOverride() noexcept {
+  return get_gpu_lb_env_knobs().pull_max_frac;
+}
+
+bool GpuTransitHoldEnabled() noexcept {
+  return get_gpu_lb_env_knobs().transit_hold != 0;
+}
+
+double RtParentCutBytesPerFaceCell() noexcept {
+  return get_gpu_lb_env_knobs().rt_parent_cut_bytes;
+}
+
+double DeepCoarseShareOverride() noexcept {
+  return get_gpu_lb_env_knobs().deep_coarse_share;
 }
 
 int GpuSibIslandMinLevel() noexcept {
-  static const int min_lvl = []() noexcept -> int {
-    if (!enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SIB_ISLAND_SNAP", true)) {
-      return 999;
-    }
-    if (const char *env = std::getenv("ENZO_LB5_GPU_SIB_ISLAND_MIN_LVL");
-        env != nullptr && env[0] != '\0') {
-      return static_cast<int>(std::strtol(env, nullptr, 10));
-    }
-    return 6;
-  }();
-  return min_lvl;
+  return get_gpu_lb_env_knobs().sib_island_min_lvl;
 }
 
 int SnapSmallCutSiblingIslands(std::vector<SiblingIslandGrid> &grids, int num_ranks,
@@ -1597,11 +1668,18 @@ int SnapSmallCutSiblingIslands(std::vector<SiblingIslandGrid> &grids, int num_ra
   for (std::size_t i = 0; i < ng; ++i) {
     comps[uf_find(static_cast<int>(i))].push_back(static_cast<int>(i));
   }
+  // Sort component roots so rank_lv_act updates are 100% deterministic across ranks and stdlibs.
+  std::vector<int> comp_roots;
+  comp_roots.reserve(comps.size());
+  for (const auto &kv : comps) {
+    comp_roots.push_back(kv.first);
+  }
+  std::sort(comp_roots.begin(), comp_roots.end());
   int snapped_grids = 0;
   int snapped_islands = 0;
   std::vector<std::int64_t> comp_ract(static_cast<std::size_t>(num_ranks), 0);
-  for (const auto &kv : comps) {
-    const auto &comp = kv.second;
+  for (int root : comp_roots) {
+    const auto &comp = comps[root];
     if (comp.size() < 2u) {
       continue;
     }
@@ -2958,18 +3036,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       int rt_parent_phases = 0;
 #ifdef TRANSFER
       if (RadiativeTransfer) {
-        static const double kRtParentCutBytesPerFaceCell = []() {
-          const char *env = std::getenv("ENZO_LB5_RT_PARENT_CUT_BYTES");
-          if (env != nullptr && env[0] != '\0') {
-            char *endp = nullptr;
-            const double v = std::strtod(env, &endp);
-            if (endp != env && v >= 0.0) {
-              return v;
-            }
-          }
-          return 4096.0;
-        }();
-        rt_parent_cut_bytes = face_ghost_cells * kRtParentCutBytesPerFaceCell;
+        rt_parent_cut_bytes = face_ghost_cells * RtParentCutBytesPerFaceCell();
         rt_parent_phases = 4;
       }
 #endif

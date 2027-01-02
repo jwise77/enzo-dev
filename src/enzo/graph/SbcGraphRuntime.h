@@ -508,10 +508,11 @@ bool try_launch_rh_unpack_xrank_direct(void *d_stage, const void *h_stage, std::
 bool try_launch_rebin_count_wire_peers_direct(int n_rem, int n_procs, const int *d_rprocs,
                                               int *d_peer_cnts, bool do_sync = true);
 
-bool try_launch_rebin_bucket_wire_by_peer_direct(int n_rem, int n_procs, const int *d_rprocs,
+bool try_launch_rebin_bucket_wire_by_peer_direct(int num_tiles, int tile_len, int n_rem,
+                                                 int n_procs, const int *d_rprocs,
                                                  const void *d_src_bytes, void *d_dst_bytes,
-                                                 int wire_bytes, int *d_peer_cursors,
-                                                 bool do_sync = true);
+                                                 int wire_bytes, const int *d_peer_base,
+                                                 int *d_tile_offs, bool do_sync = true);
 
 bool try_launch_rebin_extract_wire_dst_idx_direct(int n_recv, const void *d_wire_bytes,
                                                   int wire_stride, int off_dst_idx, int *d_dst_out,

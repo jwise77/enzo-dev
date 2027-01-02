@@ -625,7 +625,7 @@ bool try_launch_part_sparse_scatter_direct(
       !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kPartSparseScatter),
                                  enzo::graph::make_grid_1d(static_cast<std::size_t>(ne_i32), 256u),
                                  enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_entries, ne_i32) ||
-      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+      (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/true))) {
     (void)be->sync();
     return false;
   }
@@ -659,11 +659,11 @@ bool try_launch_part_apply_mirror_patches_direct(
           enzo::graph::make_grid_1d(static_cast<std::size_t>(np_i32), 256u),
           enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_patches, np_i32, nd_i32, na_i32, d_px, d_py, d_pz,
           d_vx, d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2) ||
-      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+      (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/true))) {
     (void)be->sync();
     return false;
   }
-  detail::record_stat(detail::DirectStatId::kStarGthDirect);
+  detail::record_stat(detail::DirectStatId::kPartMirrorDirect);
   return true;
 #else
   return false;

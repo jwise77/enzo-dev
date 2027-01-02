@@ -242,7 +242,7 @@ class MorayWavefrontGraph {
   bool try_scatter_remote_peers(PhotonSoAConstView src_v, std::int32_t count,
                                 const void *d_grid_ctx, std::int32_t total_grids,
                                 std::int32_t num_procs, const PhotonSoAView *h_peer_views,
-                                bool do_sync = false);
+                                const std::int32_t *h_peer_caps, bool do_sync = false);
   // Direct NVLink GPU IPC unpack: splits incoming compacted PhotonSoA directly in VRAM into
   // active (`cur_v[cur_off..]`) and paused (`pau_v[pau_off..]`, decoding GridFlatID) queues,
   // returning out_cnts[5] = {n_act, n_pau, non_hi, non_ion, any_need_grid}.
@@ -338,6 +338,7 @@ class MorayWavefrontGraph {
   std::optional<enzo::staging::StagingPack> ipc_peer_pack_;
   std::int32_t ipc_peer_cap_ = 0;
   enzo::staging::Slice<std::int32_t> sl_ipc_peer_cnts_{};
+  enzo::staging::Slice<std::int32_t> sl_ipc_peer_caps_{};
   enzo::staging::Slice<PhotonSoAView> sl_ipc_peer_views_{};
   std::optional<enzo::staging::StagingPack> emit_pack_;
   std::int32_t emit_bin_cap_ = 0;

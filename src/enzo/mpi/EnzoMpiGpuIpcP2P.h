@@ -658,14 +658,29 @@ class NodeGpuIpcP2P {
   // concurrently polls pending outbound sends so ready_seq publishes with minimum latency.
   // Caller MUST invoke mark_recvs_consumed_on_active_stream() right after enqueuing the
   // consumer kernel(s) on the active graph stream.
-  bool acquire_device_recvs_single(const std::vector<GpuIpcPeerSpan> &spans, std::size_t elem_bytes,
-                                   void **out_slot_ptrs) noexcept {
+  bool acquire_device_recvs_single([[maybe_unused]] const std::vector<GpuIpcPeerSpan> &spans,
+                                   [[maybe_unused]] std::size_t elem_bytes,
+                                   [[maybe_unused]] void **out_slot_ptrs) noexcept {
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     const std::size_t n = spans.size();
     if (n == 0 || n > static_cast<std::size_t>(kMaxNodeRanks) || out_slot_ptrs == nullptr ||
         !enabled_ || recv_done_ev_ == nullptr || fn_event_record_ == nullptr ||
         fn_event_sync_ == nullptr) {
       return false;
+    }
+    // Enforce unique source peers (<= 1 span per peer per call, well within kNumSlots)
+    // before mutating recv_seq_; callers fall back to wait_and_copy_device_recvs_single
+    // if multiple spans arrive from the same source peer.
+    std::uint8_t seen_src[kMaxNodeRanks] = {};
+    for (std::size_t i = 0; i < n; ++i) {
+      if (spans[i].elem_count * elem_bytes == 0) {
+        continue;
+      }
+      const int src_nr = world_to_node_[static_cast<std::size_t>(spans[i].peer)];
+      if (src_nr < 0 || src_nr >= kMaxNodeRanks || seen_src[src_nr] != 0) {
+        return false;
+      }
+      seen_src[src_nr] = 1;
     }
     if (pending_recv_count_ > 0) {
       flush_pending_recvs();
@@ -735,10 +750,40 @@ class NodeGpuIpcP2P {
     pending_recv_event_recorded_ = false;
     return true;
 #else
-    (void)spans;
-    (void)elem_bytes;
-    (void)out_slot_ptrs;
     return false;
+#endif
+  }
+
+  // Drains and acknowledges incoming single-shot IPC slots without copying payloads
+  // (used on collective error teardown to keep send_seq/recv_seq synchronized).
+  void discard_device_recvs_single([[maybe_unused]] const std::vector<GpuIpcPeerSpan> &spans,
+                                   [[maybe_unused]] std::size_t elem_bytes) noexcept {
+#if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (spans.empty() || !enabled_) {
+      return;
+    }
+    if (pending_recv_count_ > 0) {
+      flush_pending_recvs();
+    }
+    for (const GpuIpcPeerSpan &sp : spans) {
+      const std::size_t nbytes = sp.elem_count * elem_bytes;
+      if (nbytes == 0) {
+        continue;
+      }
+      const int src_nr = world_to_node_[static_cast<std::size_t>(sp.peer)];
+      const std::uint64_t nxt = recv_seq_[static_cast<std::size_t>(src_nr)] + 1u;
+      recv_seq_[static_cast<std::size_t>(src_nr)] = nxt;
+      PeerCtrl &c = ctrl_at(src_nr, my_node_rank_);
+      unsigned spins = 0;
+      while (c.ready_seq.load(std::memory_order_acquire) < nxt) {
+        try_poll_pending_sends();
+        pause_or_yield(spins);
+      }
+      c.done_seq.store(nxt, std::memory_order_release);
+    }
+    if (pending_send_count_ > 0) {
+      flush_pending_sends();
+    }
 #endif
   }
 
@@ -793,8 +838,10 @@ class NodeGpuIpcP2P {
   // (avoiding a double host stream sync). When defer_flush=true and all spans fit
   // in one batch, returns immediately after enqueuing the NVLink copy so the caller
   // can launch overlapping rank-local GPU kernels before flush_pending_sends().
-  void send_device_spans_single(const std::vector<GpuIpcPeerSpan> &spans, const void *d_send_base,
-                                std::size_t elem_bytes, bool defer_flush = false) noexcept {
+  void send_device_spans_single([[maybe_unused]] const std::vector<GpuIpcPeerSpan> &spans,
+                                [[maybe_unused]] const void *d_send_base,
+                                [[maybe_unused]] std::size_t elem_bytes,
+                                [[maybe_unused]] bool defer_flush = false) noexcept {
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (spans.empty() || d_send_base == nullptr || !enabled_) {
       return;
@@ -861,6 +908,9 @@ class NodeGpuIpcP2P {
         }
         unsigned spins = 0;
         while (c.done_seq.load(std::memory_order_acquire) < need_done) {
+          if (pending_recv_count_ > 0) {
+            try_poll_pending_recvs();
+          }
           pause_or_yield(spins);
         }
       }
@@ -894,19 +944,15 @@ class NodeGpuIpcP2P {
       send_calls_ += total_calls;
       send_time_s_ += dt;
     }
-#else
-    (void)spans;
-    (void)d_send_base;
-    (void)elem_bytes;
-    (void)defer_flush;
 #endif
   }
 
   // Waits for all single-shot intra-node peer receives without head-of-line blocking,
   // copies each payload in local HBM3e from our IPC recv slot into d_recv_base,
   // syncs ipc_stream_, and releases done_seq.
-  void wait_and_copy_device_recvs_single(const std::vector<GpuIpcPeerSpan> &spans,
-                                         void *d_recv_base, std::size_t elem_bytes) noexcept {
+  void wait_and_copy_device_recvs_single([[maybe_unused]] const std::vector<GpuIpcPeerSpan> &spans,
+                                         [[maybe_unused]] void *d_recv_base,
+                                         [[maybe_unused]] std::size_t elem_bytes) noexcept {
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     const std::size_t n = spans.size();
     if (n == 0 || d_recv_base == nullptr || !enabled_) {
@@ -1017,19 +1063,16 @@ class NodeGpuIpcP2P {
       recv_calls_ += total_calls;
       recv_time_s_ += dt;
     }
-#else
-    (void)spans;
-    (void)d_recv_base;
-    (void)elem_bytes;
 #endif
   }
 
   // Deadlock-free arbitrary-size bulk GPU-to-GPU exchange for intra-node spans
   // (handles messages > slot_bytes() via chunked ping-pong streaming over NVLink).
-  void exchange_device_spans_bulk(const std::vector<GpuIpcPeerSpan> &send_spans,
-                                  const void *d_send_base,
-                                  const std::vector<GpuIpcPeerSpan> &recv_spans, void *d_recv_base,
-                                  std::size_t elem_bytes) noexcept {
+  void exchange_device_spans_bulk([[maybe_unused]] const std::vector<GpuIpcPeerSpan> &send_spans,
+                                  [[maybe_unused]] const void *d_send_base,
+                                  [[maybe_unused]] const std::vector<GpuIpcPeerSpan> &recv_spans,
+                                  [[maybe_unused]] void *d_recv_base,
+                                  [[maybe_unused]] std::size_t elem_bytes) noexcept {
 #if defined(__linux__) && defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if ((send_spans.empty() && recv_spans.empty()) || !enabled_) {
       return;
@@ -1187,12 +1230,6 @@ class NodeGpuIpcP2P {
       recv_calls_ += rs.size();
       recv_time_s_ += (total_sb > 0) ? (0.5 * dt) : dt;
     }
-#else
-    (void)send_spans;
-    (void)d_send_base;
-    (void)recv_spans;
-    (void)d_recv_base;
-    (void)elem_bytes;
 #endif
   }
 
@@ -1238,7 +1275,7 @@ class NodeGpuIpcP2P {
 
   inline std::size_t peer_slot_offset(int src_nr, int dst_nr, std::uint64_t seq) const noexcept {
     const std::size_t p_idx = static_cast<std::size_t>((src_nr < dst_nr) ? src_nr : (src_nr - 1));
-    return (p_idx * kNumSlots + static_cast<std::size_t>(seq & 1u)) * slot_bytes_;
+    return (p_idx * kNumSlots + static_cast<std::size_t>(seq % kNumSlots)) * slot_bytes_;
   }
 
   inline CUdeviceptr peer_slot_dptr(int src_nr, int dst_nr, std::uint64_t seq) const noexcept {

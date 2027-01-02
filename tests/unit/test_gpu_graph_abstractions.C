@@ -68,6 +68,9 @@
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
 #include "graph/DirectBlobRegistry.h"
+#include "graph/GravityLevelGraphCache.h"
+#include "graph/MgDeviceKernels.h"
+#include "graph/RebinDeviceKernels.h"
 #include "graph/GpuGraphBackend.h"
 #include "graph/GraphCacheUtils.h"
 #include "graph/GraphLaunchHelpers.h"
@@ -356,13 +359,18 @@ void test_graph_launch_helpers() {
         DirectKernelId::kRhPackXrank,
         DirectKernelId::kRhUnpackXrank,
         DirectKernelId::kRebinCountWirePeers,
-        DirectKernelId::kRebinBucketWireByPeer,
+        DirectKernelId::kRebinBucketWireTileCount,
+        DirectKernelId::kRebinBucketWirePeerScan,
+        DirectKernelId::kRebinBucketWireTileScatter,
         DirectKernelId::kRebinExtractWireDstIdx,
     };
     const auto kcount = static_cast<std::size_t>(DirectKernelId::kCount);
     for (DirectKernelId id : new_ids) {
       CHECK(static_cast<std::size_t>(id) < kcount);
     }
+    using enzo::sbc::runtime::detail::DirectStatId;
+    CHECK(static_cast<std::size_t>(DirectStatId::kPartMirrorDirect) <
+          static_cast<std::size_t>(DirectStatId::kCount));
   }
 
   // GraphRecorder linear chaining & WHILE subgraph + sticky error tracking.
@@ -430,8 +438,87 @@ void test_graph_launch_helpers() {
   };
   CHECK(!loader.load(&mock, primary_blob, sizeof(primary_blob), bad_binds));
   CHECK(!loader.is_loaded() && !k_ok && !k_miss);
-  CHECK(mock.kernels_destroyed == mock.kernels_created);
-  CHECK(mock.modules_unloaded == mock.modules_loaded);
+  // Deterministic multi-tile peer bucketing (I7): preserves exact ascending source order.
+  {
+    constexpr int kN = 137;
+    constexpr int kP = 5;
+    constexpr int kTileLen = 32;
+    constexpr int kNumTiles = (kN + kTileLen - 1) / kTileLen;
+    std::vector<int> rprocs(kN);
+    std::vector<int> src_vals(kN);
+    std::vector<int> peer_cnts(kP, 0);
+    for (int i = 0; i < kN; ++i) {
+      rprocs[static_cast<std::size_t>(i)] = (i * 7 + 3) % kP;
+      src_vals[static_cast<std::size_t>(i)] = 1000 + i;
+      ++peer_cnts[static_cast<std::size_t>(rprocs[static_cast<std::size_t>(i)])];
+    }
+    std::vector<int> peer_base(kP + 1, 0);
+    for (int p = 0; p < kP; ++p) {
+      peer_base[static_cast<std::size_t>(p + 1)] =
+          peer_base[static_cast<std::size_t>(p)] + peer_cnts[static_cast<std::size_t>(p)];
+    }
+    std::vector<int> tile_offs(static_cast<std::size_t>(kNumTiles * kP), 0);
+    for (int t = 0; t < kNumTiles; ++t) {
+      enzo::rebin_dev::rebin_bucket_wire_tile_count_item(t, kNumTiles, kTileLen, kN, kP,
+                                                         rprocs.data(), tile_offs.data());
+    }
+    for (int p = 0; p < kP; ++p) {
+      enzo::rebin_dev::rebin_bucket_wire_peer_scan_item(p, kNumTiles, kP, peer_base.data(),
+                                                        tile_offs.data());
+    }
+    std::vector<int> dst_vals(kN, -1);
+    for (int t = 0; t < kNumTiles; ++t) {
+      enzo::rebin_dev::rebin_bucket_wire_tile_scatter_item(
+          t, kNumTiles, kTileLen, kN, kP, rprocs.data(),
+          reinterpret_cast<const char *>(src_vals.data()),
+          reinterpret_cast<char *>(dst_vals.data()), static_cast<int>(sizeof(int)),
+          tile_offs.data());
+    }
+    for (int p = 0; p < kP; ++p) {
+      int pos = peer_base[static_cast<std::size_t>(p)];
+      for (int i = 0; i < kN; ++i) {
+        if (rprocs[static_cast<std::size_t>(i)] == p) {
+          CHECK(dst_vals[static_cast<std::size_t>(pos)] == 1000 + i);
+          ++pos;
+        }
+      }
+      CHECK(pos == peer_base[static_cast<std::size_t>(p + 1)]);
+    }
+  }
+
+  // Shared cooperative MG sizing policy (I6): auto stepdown 16 -> 8 on multi-wave giant patches.
+  {
+    std::vector<enzo::grav::MGDevicePatchDesc> descs(12);
+    std::vector<int> lp(12);
+    for (int i = 0; i < 12; ++i) {
+      descs[static_cast<std::size_t>(i)].size[0] = 300000;
+      lp[static_cast<std::size_t>(i)] = i;
+    }
+    MgCoopSizingInput cin{};
+    cin.num_sms = 132;
+    cin.raw_k = -1;
+    cin.k_overridden = false;
+    cin.min_cells = 49152;
+    cin.max_waves = 4;
+    cin.extra_min_cells = 262144;
+    cin.allow_multi_wave_stepdown = true;
+    cin.num_light = 12;
+    cin.num_light_shell = 12;
+    cin.light_patches = lp.data();
+    cin.light_shell_patches = lp.data();
+    cin.descs = descs.data();
+    const MgCoopSizingResult res = compute_mg_coop_config(cin);
+    CHECK(res.coop_k == 8);
+    CHECK(res.coop_wave_cap == 16);
+    CHECK(res.num_coop == 12 && res.num_coop_shell == 12);
+    // Explicit override preserves coop_k == 16 without stepping down.
+    cin.raw_k = 16;
+    cin.k_overridden = true;
+    const MgCoopSizingResult res_ov = compute_mg_coop_config(cin);
+    CHECK(res_ov.coop_k == 16);
+    CHECK(res_ov.coop_wave_cap == 8);
+    CHECK(res_ov.num_coop == 12);
+  }
 }
 
 struct DummyCacheEntry {

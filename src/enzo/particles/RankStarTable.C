@@ -954,7 +954,10 @@ int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
 //           and overflow samples, then increment g->NumberOfStars.
 //
 // Rank-local and host-only (no MPI). Caller must rebuild CSR offsets when records are added.
-int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
+int RankStarTable::enroll_grid_new_stars(grid *g, int level, bool *out_has_unassigned_ids) {
+  if (out_has_unassigned_ids != nullptr) {
+    *out_has_unassigned_ids = false;
+  }
   if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -1016,7 +1019,14 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
       std::vector<int> star_point_slots;
       for (int pi : cand_local_idx) {
         const int pt = type_p[pi];
-        const int existing = find_index_by_id(id_p[pi]);
+        const PINT pid = id_p[pi];
+        if (pid == INT_UNDEFINED) {
+          if (out_has_unassigned_ids != nullptr) {
+            *out_has_unassigned_ids = true;
+          }
+          continue;
+        }
+        const int existing = find_index_by_id(pid);
         if (existing >= 0) {
           if (lgi < 0) {
             lgi = static_cast<int>(local_grids_.size());
@@ -1028,7 +1038,7 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
           records_[static_cast<std::size_t>(existing)].local_grid_idx = lgi;
           records_[static_cast<std::size_t>(existing)].grid_id = g->GetGridID();
         } else if (pt == PARTICLE_TYPE_SINGLE_STAR) {
-          if (RankStarChemicalTable::instance().has_active_binary_stage(id_p[pi])) {
+          if (RankStarChemicalTable::instance().has_active_binary_stage(pid)) {
             any_unenrolled = true;
           }
           // Defer PARTICLE_TYPE_STAR attribute checks into one batched GPU gather + D2H.
@@ -1110,6 +1120,12 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
     const Coord bt = static_cast<Coord>(g->GetParticleAttributeAt(0, i));
     const Real lt = g->GetParticleAttributeAt(1, i);
     const PINT pid = g->GetParticleNumberAt(i);
+    if (pid == INT_UNDEFINED) {
+      if (out_has_unassigned_ids != nullptr) {
+        *out_has_unassigned_ids = true;
+      }
+      continue;
+    }
     const bool active_pop3_bin = scan_pop3_binaries && (pt == PARTICLE_TYPE_SINGLE_STAR) &&
                                  RankStarChemicalTable::instance().has_active_binary_stage(pid);
     if (!enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn, active_pop3_bin)) {
@@ -1562,12 +1578,18 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     const std::size_t prev_count = records_.size();
     for (int di = 0; di < ndirty; ++di) {
       grid *g = dirty_grids[static_cast<std::size_t>(di)];
+      const int dl = dirty_levels[static_cast<std::size_t>(di)];
+      bool has_unassigned_ids = false;
       if (cand_status[static_cast<std::size_t>(di)] != 0U) {
-        if (enroll_grid_new_stars(g, dirty_levels[static_cast<std::size_t>(di)]) == FAIL) {
+        if (enroll_grid_new_stars(g, dl, &has_unassigned_ids) == FAIL) {
           return FAIL;
         }
       }
-      g->ClearNewStarScanDirty();
+      if (!has_unassigned_ids) {
+        g->ClearNewStarScanDirty();
+      } else if (dl >= 0 && dl < MAX_DEPTH_OF_HIERARCHY) {
+        level_has_unborn_scan_pending_[dl] = true;
+      }
     }
     if (records_.size() != prev_count) {
       rebuild_csr_partition(LevelArray);

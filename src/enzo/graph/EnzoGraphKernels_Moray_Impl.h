@@ -536,7 +536,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_scatter_remote_peers(
     PhotonSoAConstView src_v, std::int32_t count,
     ENZO_GRAPH_CPTR(enzo_rt::RTDeviceGridCtx) d_grid_ctx, std::int32_t total_grids,
     std::int32_t num_procs, ENZO_GRAPH_CPTR(PhotonSoAView) d_peer_views,
-    ENZO_GRAPH_PTR(std::int32_t) d_peer_cursors) {
+    ENZO_GRAPH_CPTR(std::int32_t) d_peer_caps, ENZO_GRAPH_PTR(std::int32_t) d_peer_cursors) {
   const std::int32_t i = static_cast<std::int32_t>(ENZO_GRAPH_GID_X());
   std::int32_t dst_p = 0;
   bool valid_p = false;
@@ -553,7 +553,7 @@ ENZO_GRAPH_GLOBAL void enzo_moray_scatter_remote_peers(
   }
   const std::int32_t pos = enzo::device::warp_alloc_bucket_slot_if_i32(
       reinterpret_cast<std::int32_t *>(d_peer_cursors), dst_p, valid_p);
-  if (valid_p && pos >= 0) {
+  if (valid_p && pos >= 0 && pos < d_peer_caps[dst_p]) {
     enzo_rt::copy_photon_slot(d_peer_views[dst_p], static_cast<std::size_t>(pos), src_v,
                               static_cast<std::size_t>(i));
   }

@@ -184,8 +184,14 @@ class GpuGraphBackend {
                                              std::size_t num_args_a, KernelHandle kern_b,
                                              Dim3 grid_b, Dim3 block_b, std::uint32_t smem_b,
                                              const KernelArg *args_b, std::size_t num_args_b) {
-    return launch_kernel(kern_a, grid_a, block_a, smem_a, args_a, num_args_a) &&
-           launch_kernel(kern_b, grid_b, block_b, smem_b, args_b, num_args_b);
+    if (!launch_kernel(kern_a, grid_a, block_a, smem_a, args_a, num_args_a)) {
+      return false;
+    }
+    if (!launch_kernel(kern_b, grid_b, block_b, smem_b, args_b, num_args_b)) {
+      sync();
+      return false;
+    }
+    return true;
   }
 
   // Submit `exec` to the backend's dedicated execution queue and wait for completion.
@@ -195,6 +201,13 @@ class GpuGraphBackend {
   // Optional native vendor stream handle (e.g., CUstream) for GPU-side event
   // handoff into auxiliary copy streams without host-side stream synchronization.
   virtual void *native_stream() const noexcept { return nullptr; }
+
+  // Optional Layer-1 occupancy query returning max concurrent resident blocks per SM/CU
+  // for `kern` at (`block_size`, `dynamic_smem_bytes`), or 0 when unsupported.
+  virtual int max_active_blocks_per_sm(KernelHandle /*kern*/, std::uint32_t /*block_size*/,
+                                       std::size_t /*dynamic_smem_bytes*/ = 0u) noexcept {
+    return 0;
+  }
 };
 
 // Returns the active GPU graph backend for the current target device, or nullptr

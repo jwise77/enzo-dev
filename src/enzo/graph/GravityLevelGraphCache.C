@@ -769,38 +769,35 @@ bool init_mg_entry_resources(GpuGraphBackend *be, MgGraphCacheEntry &e,
 
   // Multi-SM cooperative straggler acceleration for large patches (>= coop_min_cells):
   // splits fine-level sweeps across `coop_k` co-resident SMs (`max_coop * coop_k <= num_sms`).
+  // Gated on Layer-1 occupancy (>= 1 active block/SM) and exclusive GPU ownership (non-MPS).
   {
-    const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
-    const int raw_ck = GraphTuningConfig::mg_coop_k();
-    const int ck =
-        (raw_ck == 0 || raw_ck == 1 || raw_ck == 2 || raw_ck == 4 || raw_ck == 8 || raw_ck == 16)
-            ? raw_ck
-            : ((num_sms >= 64) ? 16 : 8);
-    const int coop_min_cells = std::max(0, GraphTuningConfig::mg_coop_min_cells());
-    const int max_coop = (ck > 1 && coop_min_cells > 0) ? std::min(16, num_sms / ck) : 0;
-    int nc = 0;
-    int nc_sh = 0;
-    if (max_coop > 0) {
-      for (int i = 0; i < e.num_light && nc < max_coop; ++i) {
-        if (h_descs[static_cast<std::size_t>(h_light[static_cast<std::size_t>(i)])].size[0] >=
-            coop_min_cells) {
-          ++nc;
-        } else {
-          break;
-        }
-      }
-      for (int i = 0; i < e.num_light_shell && nc_sh < max_coop; ++i) {
-        if (h_descs[static_cast<std::size_t>(h_light_shell[static_cast<std::size_t>(i)])].size[0] >=
-            coop_min_cells) {
-          ++nc_sh;
-        } else {
-          break;
-        }
-      }
+    const auto &kt_ind = mg_cache_state().kernels;
+    const bool coop_ok =
+        !enzo::target::device_shared_by_multiple_ranks() && kt_ind.coop_patches_ind &&
+        be->max_active_blocks_per_sm(kt_ind.coop_patches_ind,
+                                     static_cast<std::uint32_t>(kGraphMgTpb), 0u) >= 1;
+    if (coop_ok) {
+      MgCoopSizingInput cin{};
+      cin.num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+      cin.raw_k = GraphTuningConfig::mg_coop_k();
+      cin.min_cells = std::max(0, GraphTuningConfig::mg_coop_min_cells());
+      cin.max_waves = 1;
+      cin.extra_min_cells = cin.min_cells;
+      cin.allow_multi_wave_stepdown = false;
+      cin.num_light = e.num_light;
+      cin.num_light_shell = e.num_light_shell;
+      cin.light_patches = h_light.empty() ? nullptr : h_light.data();
+      cin.light_shell_patches = h_light_shell.empty() ? nullptr : h_light_shell.data();
+      cin.descs = h_descs.empty() ? nullptr : h_descs.data();
+      const MgCoopSizingResult cres = compute_mg_coop_config(cin);
+      e.coop_k = cres.coop_k;
+      e.num_coop = cres.num_coop;
+      e.num_coop_shell = cres.num_coop_shell;
+    } else {
+      e.coop_k = 0;
+      e.num_coop = 0;
+      e.num_coop_shell = 0;
     }
-    e.coop_k = (nc > 0 || nc_sh > 0) ? ck : 0;
-    e.num_coop = nc;
-    e.num_coop_shell = nc_sh;
   }
 
   h_ctrl.num_light = e.num_light;
@@ -1650,11 +1647,15 @@ bool try_execute_mg_graph([[maybe_unused]] const MgGraphBatchRequest &req, int &
                   mg_bucket_blocks_exact(need_coop * entry->coop_k,
                                          static_cast<std::uint32_t>(entry->coop_k)))
             : 0u;
+    const bool static_persist_occ_ok =
+        !enzo::target::device_shared_by_multiple_ranks() &&
+        static_cast<bool>(st.kernels.persistent_schwarz_1024_static_nowf) &&
+        be->max_active_blocks_per_sm(st.kernels.persistent_schwarz_1024_static_nowf,
+                                     static_cast<std::uint32_t>(kGraphMgTpb), 0u) >= 1;
     const bool use_static_persist_1024 =
         (can_use_shared_while && g_coop == 0u && entry->all_pot_dests_matched &&
          entry->num_light > 0 && entry->num_light <= std::min(num_sms, 64) &&
-         entry->max_patch_size < enzo::grav::kMgWavefrontMinCells &&
-         static_cast<bool>(st.kernels.persistent_schwarz_1024_static_nowf));
+         entry->max_patch_size < enzo::grav::kMgWavefrontMinCells && static_persist_occ_ok);
     if (use_static_persist_1024) {
       const std::int32_t np_i32 = static_cast<std::int32_t>(entry->num_light);
       const std::int32_t ol_i32 = static_cast<std::int32_t>(entry->outer_launches);
@@ -2000,12 +2001,17 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
     desc.mr_track->d_shell_flags_zc = d_zc_shell;
     desc.mr_track->heavy_thresh = desc.heavy_thresh;
     desc.mr_track->active = true;
-    desc.mr_track->early_exit = false;
     desc.mr_track->any_heavy_changed = true;
+    desc.mr_track->force_all_light = false;
   }
-  const std::int32_t cb_flag_bit = (desc.between_iters_cb != nullptr && !use_mr_track) ? 2 : 0;
+  const std::int32_t base_cb_flag_bit = (desc.between_iters_cb != nullptr && !use_mr_track) ? 2 : 0;
   for (int outer_it = 0; outer_it < desc.outer_launches; ++outer_it) {
     ++diag_outer_ran;
+    std::int32_t cb_flag_bit = base_cb_flag_bit;
+    if (use_mr_track && desc.mr_track->force_all_light) {
+      cb_flag_bit = 2;
+      desc.mr_track->force_all_light = false;
+    }
     // 3a. Optional multi-SM cooperative stragglers + remaining light patches (disjoint patch
     // indices & workspace slices; overlapped concurrently via aux stream when both active).
     const int active_light = (outer_it == 0) ? desc.num_light : desc.num_light_shell;
@@ -2116,9 +2122,6 @@ bool try_launch_mg_hybrid_heavy_direct(const MgHybridHeavyLaunchDesc &desc, int 
           return false;
         }
         if (use_mr_track) {
-          if (desc.mr_track->early_exit) {
-            break;
-          }
           if (desc.num_heavy > 0) {
             run_heavy_this_iter = desc.mr_track->any_heavy_changed;
           }
@@ -2298,11 +2301,17 @@ bool get_cached_mg_level([[maybe_unused]] int level, [[maybe_unused]] int num_gr
   out.has_rhs_scales = best->has_rhs_scales;
   out.skip_final_shell_copy = best->skip_final_shell_copy;
   const int num_sms = std::max(1, enzo::device_pool::query_device_multiprocessor_count());
+  GpuGraphBackend *be_sp = active_backend();
+  const bool sp_occ_ok =
+      !enzo::target::device_shared_by_multiple_ranks() && be_sp != nullptr &&
+      static_cast<bool>(st.kernels.persistent_schwarz_1024_static_nowf) &&
+      be_sp->max_active_blocks_per_sm(st.kernels.persistent_schwarz_1024_static_nowf,
+                                      static_cast<std::uint32_t>(kGraphMgTpb), 0u) >= 1;
   out.is_static_persistent =
       (best->all_pot_dests_matched && best->has_pot_shell && best->outer_launches > 1 &&
        best->num_light > 0 && best->num_light <= std::min(num_sms, 64) &&
        best->max_patch_size < enzo::grav::kMgWavefrontMinCells && best->num_coop == 0 &&
-       best->num_coop_shell == 0);
+       best->num_coop_shell == 0 && sp_occ_ok);
   if (best->has_rhs_scales && !best->sl_rhs_c.empty()) {
     out.d_rhs_c = best->meta_pack.device_ptr(best->sl_rhs_c);
     const Real *h_rc = best->meta_pack.host_ptr(best->sl_rhs_c);
@@ -2310,6 +2319,84 @@ bool get_cached_mg_level([[maybe_unused]] int level, [[maybe_unused]] int num_gr
   }
   return true;
 #endif
+}
+
+bool mg_coop_kernel_available([[maybe_unused]] int tpb) noexcept {
+#if !defined(ENZO_GPU_GRAPHS)
+  return false;
+#else
+  if (!graphs_enabled() || enzo::target::device_shared_by_multiple_ranks() || tpb <= 0) {
+    return false;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available()) {
+    return false;
+  }
+  if (!mg_cache_alive()) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(mg_cache_mutex());
+  auto &st = mg_cache_state();
+  if (!st.kernels.ensure_loaded(be) || !st.kernels.coop_patches) {
+    return false;
+  }
+  return be->max_active_blocks_per_sm(st.kernels.coop_patches, static_cast<std::uint32_t>(tpb),
+                                      0u) >= 1;
+#endif
+}
+
+MgCoopSizingResult compute_mg_coop_config(const MgCoopSizingInput &in) noexcept {
+  MgCoopSizingResult out{};
+  if (in.num_light <= 0 || in.num_sms <= 0 || in.descs == nullptr) {
+    return out;
+  }
+  const int default_k = (in.num_sms >= 64) ? 16 : 8;
+  const int raw_k = in.raw_k;
+  const int cfg_k =
+      (raw_k == 0 || raw_k == 1 || raw_k == 2 || raw_k == 4 || raw_k == 8 || raw_k == 16)
+          ? raw_k
+          : default_k;
+  const int min_cells = std::max(0, in.min_cells);
+  const int extra_min = std::max(0, in.extra_min_cells);
+  const int max_waves = std::max(1, in.max_waves);
+
+  auto count_coop = [&](int wave_cap, int max_c, int n_src, const int *idx) noexcept {
+    if (idx == nullptr || n_src <= 0 || max_c <= 0) {
+      return 0;
+    }
+    int cnt = 0;
+    for (int i = 0; i < n_src && cnt < max_c; ++i) {
+      const int thresh = (cnt < wave_cap) ? min_cells : extra_min;
+      if (in.descs[idx[i]].size[0] >= thresh) {
+        ++cnt;
+      } else {
+        break;
+      }
+    }
+    return cnt;
+  };
+
+  const int base_wave_cap = (cfg_k > 1 && min_cells > 0) ? std::min(16, in.num_sms / cfg_k) : 0;
+  int eff_k = cfg_k;
+  if (in.allow_multi_wave_stepdown && !in.k_overridden && cfg_k == 16 && base_wave_cap > 0) {
+    const int max_c_probe = base_wave_cap * max_waves;
+    const int nc_probe = count_coop(base_wave_cap, max_c_probe, in.num_light, in.light_patches);
+    const int nc_sh_probe =
+        count_coop(base_wave_cap, max_c_probe, in.num_light_shell, in.light_shell_patches);
+    if (nc_probe > base_wave_cap || nc_sh_probe > base_wave_cap) {
+      eff_k = 8;
+    }
+  }
+
+  const int wave_cap = (eff_k > 1 && min_cells > 0) ? std::min(16, in.num_sms / eff_k) : 0;
+  const int max_c = wave_cap * max_waves;
+  const int nc = count_coop(wave_cap, max_c, in.num_light, in.light_patches);
+  const int nc_sh = count_coop(wave_cap, max_c, in.num_light_shell, in.light_shell_patches);
+  out.coop_k = (nc > 0 || nc_sh > 0) ? eff_k : 0;
+  out.coop_wave_cap = wave_cap;
+  out.num_coop = nc;
+  out.num_coop_shell = nc_sh;
+  return out;
 }
 
 }  // namespace enzo::graph
