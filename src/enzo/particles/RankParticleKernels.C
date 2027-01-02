@@ -118,8 +118,7 @@ inline Real gather_cic_nd_scalar(Coord px, Coord py, Coord pz, Real vx, Real vy,
                                  const PotGatherGridDescPOD &pd) noexcept {
   if (rank == 3) {
     return enzo::cic::gather_cic_3d_scalar(px, py, pz, vx, vy, vz, half_coef, pd.ple0, pd.ple1,
-                                           pd.ple2, inv_dx, pd.pdim0, pd.pdim1, pd.pdim2,
-                                           pd.pot_f);
+                                           pd.ple2, inv_dx, pd.pdim0, pd.pdim1, pd.pdim2, pd.pot_f);
   }
 
   const Coord half = Coord(0.5001);
@@ -2076,10 +2075,9 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     const int *pgidx = dv.local_grid_idx;
 
 #if defined(ENZO_GPU_GRAPHS)
-    if (!want_pot &&
-        enzo::sbc::runtime::try_launch_part_acc_gather_direct(
-            gdescs, num_lvl_grids, px, py, pz, vx, vy, vz, pax, pay, paz, ptype, pgidx, lvl_begin,
-            n_lvl, g_first, kDeletedParticleType, do_sync)) {
+    if (!want_pot && enzo::sbc::runtime::try_launch_part_acc_gather_direct(
+                         gdescs, num_lvl_grids, px, py, pz, vx, vy, vz, pax, pay, paz, ptype, pgidx,
+                         lvl_begin, n_lvl, g_first, kDeletedParticleType, do_sync)) {
       if (used_direct_stream_out != nullptr) {
         *used_direct_stream_out = true;
       }

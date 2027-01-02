@@ -87,14 +87,13 @@ int grid::ComputeAccelerations(int level) {
     const bool has_pot =
         !want_pot || ((PotentialField != NULL || this->GetDevicePotentialField() != nullptr) &&
                       GravitatingMassFieldDimension[0] > 0 &&
-                      GravitatingMassFieldDimension[1] > 0 &&
-                      GravitatingMassFieldDimension[2] > 0);
+                      GravitatingMassFieldDimension[1] > 0 && GravitatingMassFieldDimension[2] > 0);
     const bool use_fused_cic =
         (NumberOfParticles > 0 && NumberOfActiveParticles == 0 && GridRank == 3 && has_pot &&
-         ProblemType != 29 && DiffType == DIFFERENCE_TYPE_NORMAL &&
-         AccelerationField[0] != NULL && AccelerationField[1] != NULL &&
-         AccelerationField[2] != NULL && GravitatingMassFieldCellSize > 0 &&
-         ParticleVelocity[0] != NULL && ParticleVelocity[1] != NULL && ParticleVelocity[2] != NULL);
+         ProblemType != 29 && DiffType == DIFFERENCE_TYPE_NORMAL && AccelerationField[0] != NULL &&
+         AccelerationField[1] != NULL && AccelerationField[2] != NULL &&
+         GravitatingMassFieldCellSize > 0 && ParticleVelocity[0] != NULL &&
+         ParticleVelocity[1] != NULL && ParticleVelocity[2] != NULL);
 
     if (use_fused_cic) {
       // Time-center expansion factor at t + 0.25*|dtFixed| to match UpdateParticlePosition(0.5*dt).
@@ -152,9 +151,9 @@ int grid::ComputeAccelerations(int level) {
                                         le1, le2, fact, dim0, dim1, dim2, ax_f, ay_f, az_f, pax[p],
                                         pay[p], paz[p]);
           if (want_pot && pot_f != nullptr && ppot != nullptr) {
-            ppot[p] = enzo::cic::gather_cic_3d_scalar(px[p], py[p], pz[p], vx[p], vy[p], vz[p],
-                                                      half_coef, ple0, ple1, ple2, fact, pdim0,
-                                                      pdim1, pdim2, pot_f);
+            ppot[p] =
+                enzo::cic::gather_cic_3d_scalar(px[p], py[p], pz[p], vx[p], vy[p], vz[p], half_coef,
+                                                ple0, ple1, ple2, fact, pdim0, pdim1, pdim2, pot_f);
           }
         });
       } else {
@@ -183,9 +182,9 @@ int grid::ComputeAccelerations(int level) {
                                         le1, le2, fact, dim0, dim1, dim2, ax_f, ay_f, az_f, pax[p],
                                         pay[p], paz[p]);
           if (want_pot && pot_f != nullptr && ppot != nullptr) {
-            ppot[p] = enzo::cic::gather_cic_3d_scalar(px[p], py[p], pz[p], vx[p], vy[p], vz[p],
-                                                      half_coef, ple0, ple1, ple2, fact, pdim0,
-                                                      pdim1, pdim2, pot_f);
+            ppot[p] =
+                enzo::cic::gather_cic_3d_scalar(px[p], py[p], pz[p], vx[p], vy[p], vz[p], half_coef,
+                                                ple0, ple1, ple2, fact, pdim0, pdim1, pdim2, pot_f);
           }
         }
       }
