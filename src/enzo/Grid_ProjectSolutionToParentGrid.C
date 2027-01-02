@@ -760,7 +760,9 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
   std::vector<int> recv_peers;
 
   int loc_ok = 1;
+#ifdef USE_MPI
   bool any_cross_rank_global = false;
+#endif
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     HierarchyEntry *NextGrid = Grids[g1]->NextGridNextLevel;
     if (NextGrid == nullptr) {
@@ -771,9 +773,11 @@ bool grid::ExchangeAndProjectSolutionToParentDevice([[maybe_unused]] int level,
     while (NextGrid != nullptr) {
       grid *sub = NextGrid->GridData;
       const int s_proc = sub->ProcessorNumber;
+#ifdef USE_MPI
       if (p_proc != s_proc) {
         any_cross_rank_global = true;
       }
+#endif
       if (p_proc == MyProcessorNumber && s_proc == MyProcessorNumber) {
         local_parents.push_back(par);
         local_subs.push_back(sub);

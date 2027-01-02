@@ -105,11 +105,15 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
 
   // Step 2: Search for the finest level with radiation (GPU path reduces per level to exit early).
   maxLevel = -1;
+#ifdef USE_MPI
   bool max_level_is_global = false;
+#endif
 #ifdef TRANSFER
   if (enzo::target::gpu_active()) {
     maxLevel = FindMaxRadiationLevelDevice(LevelArray);
+#ifdef USE_MPI
     max_level_is_global = true;
+#endif
   } else
 #endif
   {

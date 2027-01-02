@@ -192,6 +192,7 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
       /* Set actual timestep correctly. */
       *dtThisLevel = enzo::min(*dtThisLevel, dt_conduction);
     } else {
+#ifdef USE_MPI
       int sole_owner = -1;
       if (NumberOfProcessors > 1 && NumberOfGrids > 0) {
         const int p0 = Grids[0]->GridData->ReturnProcessorNumber();
@@ -206,7 +207,6 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
           sole_owner = p0;
         }
       }
-#ifdef USE_MPI
       if (sole_owner >= 0) {
         Real dt_bcast = dtMin;
         MPI_Bcast(&dt_bcast, 1, enzo::mpi_type<Real>(), sole_owner, MPI_COMM_WORLD);

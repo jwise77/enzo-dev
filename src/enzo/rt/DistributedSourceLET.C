@@ -1007,7 +1007,9 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   const bool defer_target_boxes =
       (need_target_boxes && valid_ && global_source_count_ > 0 && global_source_count_ <= 1024 &&
        NumberOfProcessors < hierarchical_summary_min_ranks_);
+#ifdef USE_MPI
   bool target_boxes_built = !defer_target_boxes;
+#endif
   int n_my_boxes = (need_target_boxes && !defer_target_boxes)
                        ? build_local_target_boxes(local_eval_grids, num_local_eval_grids, my_boxes)
                        : 0;
