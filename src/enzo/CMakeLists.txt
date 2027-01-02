@@ -221,10 +221,8 @@ set(_enzo_graph_caches_sources
     graph/GravityLevelGraphCache.C
     graph/AdaptiveHostFreeController.C
     graph/HostFreeSubtreeEngine.C
+    graph/MorayWavefrontGraph.C
 )
-if (ENZO_TRANSFER)
-    list(APPEND _enzo_graph_caches_sources graph/MorayWavefrontGraph.C)
-endif()
 set(_enzo_standalone_kernels_sources
     EnzoSubgridKernels.C
     bondi_alpha.C
