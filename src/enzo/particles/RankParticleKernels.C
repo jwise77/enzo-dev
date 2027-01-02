@@ -101,6 +101,57 @@ using enzo::part_dev::gather_cic_nd_vec;
 
 using PmffRankGridDescPOD = enzo::part_dev::PmffRankGridDescPOD;
 
+struct PotGatherGridDescPOD {
+  const Real *pot_f;
+  Coord ple0;
+  Coord ple1;
+  Coord ple2;
+  int pdim0;
+  int pdim1;
+  int pdim2;
+  int valid;
+};
+
+// CIC scalar potential gather at time-centered position `pos + half_coef * vel`.
+inline Real gather_cic_nd_scalar(Coord px, Coord py, Coord pz, Real vx, Real vy, Real vz,
+                                 Real half_coef, Coord inv_dx, int rank,
+                                 const PotGatherGridDescPOD &pd) noexcept {
+  if (rank == 3) {
+    return enzo::cic::gather_cic_3d_scalar(px, py, pz, vx, vy, vz, half_coef, pd.ple0, pd.ple1,
+                                           pd.ple2, inv_dx, pd.pdim0, pd.pdim1, pd.pdim2, pd.pot_f);
+  }
+
+  const Coord half = Coord(0.5001);
+  const Coord edge0 = Coord(pd.pdim0) - half;
+  const Coord xp = enzo::cic::cic_min(
+      enzo::cic::cic_max((px + static_cast<Coord>(half_coef * vx) - pd.ple0) * inv_dx, half),
+      edge0);
+  int i1 = 0;
+  Real dx = Real(1.0);
+  enzo::cic::cic_index_and_weight(xp, Coord(0.5), Coord(1.0), pd.pdim0, i1, dx);
+  const Real om_dx = Real(1.0) - dx;
+  const int i_step = (pd.pdim0 > 1) ? 1 : 0;
+
+  if (rank == 1) {
+    return pd.pot_f[i1] * dx + pd.pot_f[i1 + i_step] * om_dx;
+  }
+
+  const Coord edge1 = Coord(pd.pdim1) - half;
+  const Coord yp = enzo::cic::cic_min(
+      enzo::cic::cic_max((py + static_cast<Coord>(half_coef * vy) - pd.ple1) * inv_dx, half),
+      edge1);
+  int j1 = 0;
+  Real dy = Real(1.0);
+  enzo::cic::cic_index_and_weight(yp, Coord(0.5), Coord(1.0), pd.pdim1, j1, dy);
+  const Real om_dy = Real(1.0) - dy;
+  const int j_step = (pd.pdim1 > 1) ? pd.pdim0 : 0;
+  const int c00 = j1 * pd.pdim0 + i1;
+  const int c01 = c00 + j_step;
+
+  return (pd.pot_f[c00] * dx + pd.pot_f[c00 + i_step] * om_dx) * dy +
+         (pd.pot_f[c01] * dx + pd.pot_f[c01 + i_step] * om_dx) * om_dy;
+}
+
 struct CflGridWidthPOD {
   Real dc0;
   Real dc1;
@@ -1782,20 +1833,23 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
 // ============================================================================
 
 // Returns whether `InterpolateRankParticleAccelerationsLevel` can run on `Grids` for `level`.
-// Rejects `ComputePotential`, `ProblemType == 29`, non-normal `DiffType`, active particles,
-// non-store-backed slices, non-positive GMFP cell widths, or missing particle velocities.
+// Supports optional `ComputePotential` particle potential interpolation (slot `rank`).
+// Rejects `ProblemType == 29`, non-normal `DiffType`, active particles, non-store-backed slices,
+// non-positive GMFP cell widths, missing particle velocities, or missing PotentialField.
 bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfGrids, int level,
                                                   int DiffType) {
   if (Grids == nullptr || NumberOfGrids <= 0 || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
     return false;
   }
-  if (ComputePotential || ProblemType == 29 || DiffType != DIFFERENCE_TYPE_NORMAL) {
+  if (ProblemType == 29 || DiffType != DIFFERENCE_TYPE_NORMAL) {
     return false;
   }
   auto &store = RankParticleStore::instance();
   if (!store.is_initialized()) {
     return false;
   }
+  const bool want_pot = (ComputePotential != 0);
+  const int store_ndim = store.rank_ndim();
   const int g_first = RankParticleKernelsAccess::level_first_grid(store, level);
   const int g_end = RankParticleKernelsAccess::level_end_grid(store, level);
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
@@ -1823,6 +1877,17 @@ bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int Number
     for (int d = 0; d < rank; ++d) {
       if (g->GetParticleVelocityHost(d) == NULL) {
         return false;
+      }
+    }
+    if (want_pot) {
+      if (rank != store_ndim || store_ndim >= 4 ||
+          (g->GetPotentialFieldHost() == nullptr && g->GetDevicePotentialField() == nullptr)) {
+        return false;
+      }
+      for (int d = 0; d < rank; ++d) {
+        if (g->ReturnGravitatingMassFieldDimension(d) <= 0) {
+          return false;
+        }
       }
     }
   }
@@ -1904,7 +1969,8 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
 
   // Ensure store-backed ParticleAcceleration slabs exist and transition level residency
   // with kWriteOverwrite (0 B H2D transfer!) when all level particles are covered.
-  store.ensure_accel_capacity(/*include_pot=*/false, use_gpu);
+  const bool want_pot = (ComputePotential != 0);
+  store.ensure_accel_capacity(/*include_pot=*/want_pot, use_gpu);
   if (counted_particles == n_lvl) {
     if (use_gpu) {
       store.require_accel_level_on_device(level, enzo::target::AccessMode::kWriteOverwrite);
@@ -1922,6 +1988,9 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
   enzo::ScratchScope scratch;
   AccGatherGridDescPOD *gdescs =
       scratch.alloc_zeroed<AccGatherGridDescPOD>(static_cast<std::size_t>(num_lvl_grids));
+  PotGatherGridDescPOD *pdescs =
+      want_pot ? scratch.alloc_zeroed<PotGatherGridDescPOD>(static_cast<std::size_t>(num_lvl_grids))
+               : nullptr;
 
   bool have_exp = false;
   FLOAT exp_time = FLOAT(0);
@@ -1938,7 +2007,7 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     if (np <= 0) {
       continue;
     }
-    g->AllocateParticleAccelSlab(np, /*include_pot=*/false, /*zero_init=*/false);
+    g->AllocateParticleAccelSlab(np, /*include_pot=*/want_pot, /*zero_init=*/false);
 
     const FLOAT gtime = g->ReturnTime();
     const Real gdt = g->ReturnTimeStep();
@@ -1956,12 +2025,18 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
       have_exp = true;
     }
 
-    // Ensure grid acceleration field residency and populate per-grid gather descriptors.
+    // Ensure grid acceleration (and optional potential) residency and populate descriptors.
     const int rank = g->GetGridRank();
     if (use_gpu) {
       g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      if (want_pot) {
+        g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      }
     } else {
       g->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      if (want_pot) {
+        g->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
+      }
     }
 
     const int rel = g->GetParticleStoreLocalGridIdx() - g_first;
@@ -1983,6 +2058,18 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     gd.dim2 = (rank > 2) ? g->GetGridDimension(2) : 1;
     gd.rank = rank;
     gd.valid = 1;
+
+    if (want_pot && pdescs != nullptr) {
+      PotGatherGridDescPOD &pd = pdescs[rel];
+      pd.pot_f = use_gpu ? g->GetDevicePotentialField() : g->GetPotentialFieldHost();
+      pd.ple0 = g->ReturnGravitatingMassFieldLeftEdge(0);
+      pd.ple1 = (rank > 1) ? g->ReturnGravitatingMassFieldLeftEdge(1) : FLOAT(0);
+      pd.ple2 = (rank > 2) ? g->ReturnGravitatingMassFieldLeftEdge(2) : FLOAT(0);
+      pd.pdim0 = g->ReturnGravitatingMassFieldDimension(0);
+      pd.pdim1 = (rank > 1) ? g->ReturnGravitatingMassFieldDimension(1) : 1;
+      pd.pdim2 = (rank > 2) ? g->ReturnGravitatingMassFieldDimension(2) : 1;
+      pd.valid = (pd.pot_f != nullptr) ? 1 : 0;
+    }
   }
 
   // Step 4a: Stage descriptors and run GPU flat 1D CIC acceleration gather kernel.
@@ -1999,13 +2086,14 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     Real *pax = dv.acc[0];
     Real *pay = (ndim > 1) ? dv.acc[1] : nullptr;
     Real *paz = (ndim > 2) ? dv.acc[2] : nullptr;
+    Real *ppot = (want_pot && ndim >= 1 && ndim < 4) ? dv.acc[ndim] : nullptr;
     const int *ptype = dv.type;
     const int *pgidx = dv.local_grid_idx;
 
 #if defined(ENZO_GPU_GRAPHS)
-    if (enzo::sbc::runtime::try_launch_part_acc_gather_direct(
-            gdescs, num_lvl_grids, px, py, pz, vx, vy, vz, pax, pay, paz, ptype, pgidx, lvl_begin,
-            n_lvl, g_first, kDeletedParticleType, do_sync)) {
+    if (!want_pot && enzo::sbc::runtime::try_launch_part_acc_gather_direct(
+                         gdescs, num_lvl_grids, px, py, pz, vx, vy, vz, pax, pay, paz, ptype, pgidx,
+                         lvl_begin, n_lvl, g_first, kDeletedParticleType, do_sync)) {
       if (used_direct_stream_out != nullptr) {
         *used_direct_stream_out = true;
       }
@@ -2020,10 +2108,15 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     const std::size_t gd_cnt = static_cast<std::size_t>(num_lvl_grids);
     enzo::staging::StagingPack pack;
     const auto s_gd = pack.reserve<AccGatherGridDescPOD>(gd_cnt);
+    const auto s_pd = pack.reserve<PotGatherGridDescPOD>(want_pot ? gd_cnt : std::size_t(0));
     pack.allocate();
     pack.copy_in(s_gd, gdescs, gd_cnt);
+    if (want_pot && pdescs != nullptr) {
+      pack.copy_in(s_pd, pdescs, gd_cnt);
+    }
     pack.upload(level, enzo::target::FieldGroupIndex::kParticleAccel);
     const AccGatherGridDescPOD *d_gd = pack.device_ptr(s_gd);
+    const PotGatherGridDescPOD *d_pd = want_pot ? pack.device_ptr(s_pd) : nullptr;
 
     // Skip deleted particles and out-of-range grid slots inside the device gather kernel.
     enzo::exec::ExecPolicy pol;
@@ -2046,6 +2139,13 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
       const Real vy_v = (vy != nullptr) ? vy[p] : Real(0);
       const Real vz_v = (vz != nullptr) ? vz[p] : Real(0);
       gather_cic_nd_vec(px[p], py_v, pz_v, vx[p], vy_v, vz_v, gd, pax, pay, paz, p);
+      if (d_pd != nullptr && ppot != nullptr) {
+        const PotGatherGridDescPOD pd = d_pd[rel];
+        if (pd.valid && pd.pot_f != nullptr) {
+          ppot[p] = gather_cic_nd_scalar(px[p], py_v, pz_v, vx[p], vy_v, vz_v, gd.half_coef,
+                                         gd.inv_dx, gd.rank, pd);
+        }
+      }
     });
     store.mark_accel_level_device_dirty(level);
     return true;
@@ -2063,6 +2163,7 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
   Real *pax = hv.acc[0];
   Real *pay = (ndim > 1) ? hv.acc[1] : nullptr;
   Real *paz = (ndim > 2) ? hv.acc[2] : nullptr;
+  Real *ppot = (want_pot && ndim >= 1 && ndim < 4) ? hv.acc[ndim] : nullptr;
   const int *ptype = hv.type;
   const int *pgidx = hv.local_grid_idx;
   [[maybe_unused]] const int max_t = enzo_omp::max_threads();
@@ -2085,6 +2186,10 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
     const Real vy_v = (vy != nullptr) ? vy[p] : Real(0);
     const Real vz_v = (vz != nullptr) ? vz[p] : Real(0);
     gather_cic_nd_vec(px[p], py_v, pz_v, vx[p], vy_v, vz_v, gdescs[rel], pax, pay, paz, p);
+    if (pdescs != nullptr && ppot != nullptr && pdescs[rel].valid && pdescs[rel].pot_f != nullptr) {
+      ppot[p] = gather_cic_nd_scalar(px[p], py_v, pz_v, vx[p], vy_v, vz_v, gdescs[rel].half_coef,
+                                     gdescs[rel].inv_dx, gdescs[rel].rank, pdescs[rel]);
+    }
   }
   store.mark_accel_level_host_dirty(level);
   return true;
