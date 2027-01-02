@@ -1606,6 +1606,7 @@ struct SbcParentLevelCache {
 static SbcParentLevelCache g_sbc_parent_cache[kSbcParentCacheSlots];
 static std::uint64_t g_sbc_parent_lru_clock = 0;
 static enzo::device_pool::MappedDeviceErrorFlag g_sbc_err_flag;
+static bool g_sbc_uncached_err_pending = false;
 static bool g_sbc_cache_hooks_registered = false;
 
 inline void destroy_sbc_slot_graphs([[maybe_unused]] SbcParentLevelCache &c) noexcept {
@@ -1648,7 +1649,7 @@ inline bool try_launch_sbc_cached_graph(SbcParentLevelCache &c, bool all_only_ne
     if (c.exec_new && c.exec_new.launch()) {
       return true;
     }
-    if (!c.exec_new && c.new_hits >= 4 &&
+    if (!c.exec_new && c.new_hits >= 16 &&
         c.exec_new.build_new(c.d_subs, c.d_metas, c.d_toffs, c.d_toffs_f, c.d_err, c.count,
                              c.ntiles_f, c.ntiles_de, tiny_val, eps_denom)) {
       return c.exec_new.launch();
@@ -1692,6 +1693,16 @@ void flush_sbc_parent_deferred_error_slot(SbcParentLevelCache &c) {
 void flush_all_sbc_parent_deferred_errors() {
   for (int k = 0; k < kSbcParentCacheSlots; ++k) {
     flush_sbc_parent_deferred_error_slot(g_sbc_parent_cache[k]);
+  }
+  if (g_sbc_uncached_err_pending) {
+    g_sbc_uncached_err_pending = false;
+    if (g_sbc_err_flag.device_ptr() != nullptr) {
+      const std::int32_t h_err = g_sbc_err_flag.read_and_clear();
+      if (h_err != 0) {
+        ENZO_VFAIL("P{}: Device error ({}) interpolating remote/uncached parent boundary.\n",
+                   MyProcessorNumber, h_err);
+      }
+    }
   }
 }
 
@@ -1984,7 +1995,12 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
 
     pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-    auto *d_err = pack.device_ptr(s_err);
+    ensure_sbc_parent_cache_hooks_registered();
+    g_sbc_err_flag.ensure(enzo::target::target_device());
+    const bool use_zc_err =
+        (g_sbc_err_flag.is_zero_copy() && g_sbc_err_flag.device_ptr() != nullptr &&
+         enzo::device_pool::in_deferred_gpu_error_window());
+    auto *d_err = use_zc_err ? g_sbc_err_flag.device_ptr() : pack.device_ptr(s_err);
     const auto *d_subs = pack.device_ptr(s_subs);
     const auto *d_metas = pack.device_ptr(s_metas);
     const auto *d_toffs = pack.device_ptr(s_toffs);
@@ -2250,7 +2266,12 @@ std::int32_t launch_gpu_interp_nonconservative_hollow_shell(const GpuInterpBatch
           });
     }
 
-    h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
+    if (use_zc_err) {
+      g_sbc_uncached_err_pending = true;
+      h_err = g_sbc_err_flag.read_and_clear();
+    } else {
+      h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
+    }
   }
   return h_err;
 }
@@ -4905,7 +4926,11 @@ bool ExchangeAndInterpolateParentBoundariesDevice([[maybe_unused]] HierarchyEntr
       }
     }
 
-    gpu_ipc_xfer.send(send_slab, level, xfer_grp);
+    const auto &sops_sbc = enzo::device_pool::device_stream_ops();
+    const bool defer_ipc_flush =
+        (!local_grids.empty() && sops_sbc.async_pipeline_enabled != nullptr &&
+         sops_sbc.async_pipeline_enabled());
+    gpu_ipc_xfer.send(send_slab, level, xfer_grp, defer_ipc_flush);
   }
 
   // Step 3: Overlap rank-local GPU prolongation while IPC/MPI transfers are in flight.

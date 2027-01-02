@@ -742,7 +742,9 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
                                                 FLOAT PotentialTime, int NumIterations,
                                                 int (*between_iters_cb)(void *, int),
                                                 void *between_iters_ctx,
-                                                const std::uint8_t *h_patch_has_overlap) {
+                                                const std::uint8_t *h_patch_has_overlap,
+                                                MgMultiRankTrackBind *mr_track,
+                                                bool skip_final_shell_copy) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   // Step 1: Collect local 3D grids and compute per-patch RHS scaling and overlap masks.
   if (enzo::target::gpu_active() && NumberOfGrids >= 0 && NumIterations >= 1 &&
@@ -804,6 +806,10 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
     // Collect locally owned 3D grids up to kMaxBatch and delegate to MultigridSolverBatch.
     if (nb == 0) {
       if (between_iters_cb != nullptr) {
+        if (mr_track != nullptr) {
+          mr_track->active = false;
+          mr_track->force_all_light = false;
+        }
         for (int it = 0; it < NumIterations; ++it) {
           if (between_iters_cb(between_iters_ctx, it) == FAIL) {
             return FAIL;
@@ -867,37 +873,12 @@ int SolveForPotentialIterativeBatchWithExchange(grid *Grids[], int NumberOfGrids
     }
 
     int ret = SUCCESS;
-#if defined(ENZO_GPU_GRAPHS)
-    // When GPU graphs are active on small/medium levels (nb <= 512, e.g. L6+), drive each
-    // outer Schwarz iteration through the cached single-iter SharedMgSingleGraph instead of
-    // the uncached OpenMP offload callback path; larger levels (L1-L5) retain their single-launch
-    // active_ov-pruned persistent multi-iter path.
-    if (between_iters_cb != nullptr && enzo::graph::graphs_enabled() && nb <= 512) {
-      for (int it = 0; it < NumIterations; ++it) {
-        ret = MultigridSolverPersistentDevice(
-            nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
-            reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
-            MAX_ITERATION, /*num_pot_iters=*/1, scale_slots.data(), nullptr, 0, nullptr, 0, 0,
-            nullptr, nullptr, nullptr, nullptr, nullptr, /*skip_final_shell_copy=*/true,
-            use_cached_rhs_slab ? level : -1);
-        if (ret == FAIL) {
-          break;
-        }
-        enzo::graph::sync_active_backend_if_dirty();
-        if (between_iters_cb(between_iters_ctx, it) == FAIL) {
-          ret = FAIL;
-          break;
-        }
-      }
-    } else
-#endif
-    {
-      ret = MultigridSolverPersistentDevice(
-          nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
-          reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
-          MAX_ITERATION, NumIterations, scale_slots.data(), nullptr, 0, nullptr, 0, 0, nullptr,
-          nullptr, between_iters_cb, between_iters_ctx, active_ov.data());
-    }
+    ret = MultigridSolverPersistentDevice(
+        nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
+        reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(), MAX_ITERATION,
+        NumIterations, scale_slots.data(), nullptr, 0, nullptr, 0, 0, nullptr, nullptr,
+        between_iters_cb, between_iters_ctx, active_ov.data(), skip_final_shell_copy,
+        use_cached_rhs_slab ? level : -1, mr_track);
     if (!use_cached_rhs_slab) {
       enzo::device_pool::free_device_slab(d_slab_raw, rhs_data_bytes);
     }

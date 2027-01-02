@@ -1890,6 +1890,7 @@ void test_pr10f_nonblocking_combine_and_failfast() {
     check(CommunicationReceiveHandler() == SUCCESS, "MHD_ProjectFace receive handler succeeds");
 
     if (g_rank == p_coarse) {
+      coarse_g.RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
       // Fine grid x_left = 0.5 touches coarse grid x_right = 0.5 (face x = ngh + 4),
       // spanning coarse y, z active cells [1..2] -> indices [ngh + 1 .. ngh + 2].
       const int md0 = coarse_g.MagneticDims[0][0];

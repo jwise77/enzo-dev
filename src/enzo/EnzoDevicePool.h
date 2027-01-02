@@ -185,6 +185,9 @@ bool query_vram_info_cached(std::size_t need_bytes, std::size_t *free_bytes,
                             std::size_t *total_bytes) noexcept;
 // Returns the active GPU's SM (CUDA) or CU (HIP) count, or 0 if unavailable.
 int query_device_multiprocessor_count() noexcept;
+// Writes the active GPU's PCI bus ID (e.g., "0000:01:00.0") into out_buf[0..buf_len-1].
+// Returns true on success, false if unavailable or running on CPU.
+bool query_device_pci_bus_id(char *out_buf, std::size_t buf_len) noexcept;
 std::uint64_t vram_info_cached_call_count() noexcept;
 void record_pressure_eviction(std::size_t evicted_bytes) noexcept;
 bool check_vram_swap_warning(double window_wall_s, bool final_summary = false,
@@ -246,6 +249,8 @@ struct DeviceStreamOps {
   bool (*memset_d8_async)(void *d_dst, std::uint8_t val, std::size_t bytes) noexcept = nullptr;
   bool (*upload_h2d_ring_async)(void *d_dst, const void *h_src,
                                 std::size_t bytes) noexcept = nullptr;
+  void *(*native_cuda_stream)() noexcept = nullptr;
+  void (*mark_stream_dirty)() noexcept = nullptr;
 };
 
 void register_device_stream_ops(const DeviceStreamOps &ops) noexcept;

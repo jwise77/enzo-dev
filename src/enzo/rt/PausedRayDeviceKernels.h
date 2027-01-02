@@ -80,10 +80,11 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
   enzo::device::atomic_add_real(ptr, val);
 }
 
+template <bool RouteRemote = false>
 [[gnu::always_inline]] ENZO_HD inline void regrid_paused_ray_item(
     const enzo_rt::MorayStepParams *d_prm, const enzo_rt::RTDeviceGridCtx *d_grid_ctx,
-    const PhotonSoAView &paused_v, std::int32_t n_begin, std::int32_t k,
-    std::int32_t *d_counters) noexcept {
+    const PhotonSoAView &paused_v, std::int32_t n_begin, std::int32_t k, std::int32_t *d_counters,
+    const PhotonSoAView *remote_v = nullptr, std::int32_t remote_cap = 0) noexcept {
   const std::size_t ri = static_cast<std::size_t>(n_begin + k);
   if (paused_v.SourcePositionDiff[ri] >= enzo::Real(0.0)) {
     return;
@@ -104,6 +105,22 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
       paused_v.SourcePositionX[ri], paused_v.SourcePositionY[ri], paused_v.SourcePositionZ[ri],
       paused_v.Radius[ri], rd.dir_vec[0], rd.dir_vec[1], rd.dir_vec[2]);
   if (rr.alive && rr.dst_fid >= 0 && rr.dst_fid < prm.total_grids) {
+    if constexpr (RouteRemote) {
+      if (remote_v != nullptr &&
+          (!d_grid_ctx[rr.dst_fid].is_local || d_grid_ctx[rr.dst_fid].is_secondary_replica)) {
+        enzo_rt::DevicePushPhotonSlot(
+            *remote_v, remote_cap, d_counters, enzo_rt::kCntRemote, 2, paused_v.Photons[ri],
+            rr.radius, rr.sx, rr.sy, rr.sz, rr.ipix, rr.level, paused_v.Type[ri],
+            paused_v.Energy[ri], paused_v.CrossSection[ri], paused_v.ColumnDensity[ri],
+            enzo::Real(0.0), paused_v.EmissionTimeInterval[ri], paused_v.EmissionTime[ri],
+            rr.cur_time, paused_v.SuperSourceID[ri], -1 - rr.dst_fid);
+        paused_v.Photons[ri] = enzo::Real(0.0);
+        paused_v.SourcePositionDiff[ri] = enzo::Real(0.0);
+        paused_v.GridFlatID[ri] = -1;
+        paused_v.SuperSourceID[ri] = -1;
+        return;
+      }
+    }
     paused_v.Radius[ri] = rr.radius;
     paused_v.SourcePositionX[ri] = rr.sx;
     paused_v.SourcePositionY[ri] = rr.sy;
@@ -124,13 +141,14 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
   }
 }
 
+template <bool InPlace = false>
 [[gnu::always_inline]] ENZO_HD inline void hash_accum_paused_item(
     const PhotonSoAConstView &paused_cv, std::int32_t chunk_beg, std::int32_t k,
     std::int32_t hash_mask, std::int32_t *d_head_ray, std::int32_t *d_touched_slots,
     double *d_sum_photons, double *d_sum_w_edti, double *d_sum_w_col, double *d_sum_w_rad,
     double *d_sum_w_ct, double *d_sum_w_et, std::int32_t *d_counts,
     const std::uint8_t *d_ready_mask, std::int32_t ss_count, const PhotonSoAView &unready_v,
-    std::int32_t unready_cap) noexcept {
+    std::int32_t unready_cap, enzo::Real *d_paused_phot_rw = nullptr) noexcept {
   const std::int32_t ri = chunk_beg + k;
   const enzo::Real phot = paused_cv.Photons[ri];
   if (phot <= enzo::Real(0.0)) {
@@ -140,12 +158,23 @@ ENZO_HD inline void paused_atomic_add_f64(double *ptr, double val) noexcept {
   if (d_ready_mask != nullptr) {
     const bool is_ready = (sid >= 0 && sid < ss_count) ? (d_ready_mask[sid] != 0) : true;
     if (!is_ready) {
-      const std::int32_t upos = enzo::device::atomic_fetch_add_i32(&d_counts[1], 1);
-      if (upos < unready_cap) {
-        enzo_rt::copy_photon_slot(unready_v, static_cast<std::size_t>(upos), paused_cv,
-                                  static_cast<std::size_t>(ri));
+      if constexpr (InPlace) {
+        if (enzo::device::atomic_load_i32(&d_counts[1]) == 0) {
+          enzo::device::atomic_store_i32_relaxed(&d_counts[1], 1);
+        }
+      } else {
+        const std::int32_t upos = enzo::device::atomic_fetch_add_i32(&d_counts[1], 1);
+        if (upos < unready_cap) {
+          enzo_rt::copy_photon_slot(unready_v, static_cast<std::size_t>(upos), paused_cv,
+                                    static_cast<std::size_t>(ri));
+        }
       }
       return;
+    }
+  }
+  if constexpr (InPlace) {
+    if (d_paused_phot_rw != nullptr) {
+      d_paused_phot_rw[ri] = enzo::Real(0.0);
     }
   }
 

@@ -84,16 +84,27 @@ void record_hf_step_body(GraphRecorder &rec, const HfLeafKernelTable &kt,
     rec.add_kernel(kt.pdf_comf_copy_hf, grid256, kBlk256, 0u, d_bind);
 
     if (rec.ok() && key.mg_outer_launches > 0) {
-      rec.add_kernel(kt.mg_zero_flags_ind, kOne, kOne, 0u, d_mg_bind);
       constexpr std::int32_t kScrSt = 1024;
       const bool emit_persist = (key.mg_use_persistent && key.mg_persist_teams > 0);
+      const bool emit_static_persist = (key.mg_use_static_persistent && key.mg_static_teams > 0 &&
+                                        static_cast<bool>(kt.mg_persist_1024_static_nowf_ind));
+      const bool emit_generic_light =
+          wcycle_hybrid_mg ? !key.mg_all_persistent : (!emit_persist && !emit_static_persist);
+      if (!key.mg_all_persistent || emit_persist || emit_generic_light) {
+        rec.add_kernel(kt.mg_zero_flags_ind, kOne, kOne, 0u, d_mg_bind);
+      }
       if (emit_persist) {
         const KernelHandle mg_pk =
             key.mg_use_nowf ? kt.mg_persist_1024_nowf_ind : kt.mg_persist_1024_ind;
         const Dim3 pers_grid{static_cast<std::uint32_t>(key.mg_persist_teams), 1u, 1u};
         rec.add_kernel(mg_pk, pers_grid, kBlk1024, 0u, d_mg_bind, kScrSt);
       }
-      if (!emit_persist || wcycle_hybrid_mg) {
+      if (emit_static_persist && (wcycle_hybrid_mg || !emit_persist)) {
+        const Dim3 stat_grid{static_cast<std::uint32_t>(key.mg_static_teams), 1u, 1u};
+        rec.add_kernel(kt.mg_persist_1024_static_nowf_ind, stat_grid, kBlk1024, 0u, d_mg_bind,
+                       kScrSt);
+      }
+      if (emit_generic_light) {
         const KernelHandle mg_lp_k = key.mg_use_nowf ? kt.mg_light_1024_nowf : kt.mg_light_ind;
         const Dim3 mg_grid{static_cast<std::uint32_t>(key.mg_bucket_patches), 1u, 1u};
         for (int it = 0; rec.ok() && it < key.mg_outer_launches; ++it) {
@@ -316,8 +327,8 @@ SharedHfWCycleGraph *ensure_shared_hf_wcycle_graph(
     const std::uint64_t sh_v = step_h.value;
     const std::uint64_t th_v = tail_h.value;
     const std::uint64_t uh_v = ufg_h.value;
-    w_rec.add_kernel(kt.wcycle_dispatch, kOne, kOne, 0u, wg->d_wstate, wh_v, ih_v, ch_v, sh_v, th_v,
-                     uh_v);
+    w_rec.add_kernel(kt.wcycle_dispatch, kOne, kBlk128, 0u, wg->d_wstate, wh_v, ih_v, ch_v, sh_v,
+                     th_v, uh_v);
 
     // Sibling 1: IF(init_h) -> Phase 0 Step-2 ClearBoundaryFluxes + SetBoundaryConditions.
     GraphRecorder i_rec = w_rec.add_if_node(init_h);

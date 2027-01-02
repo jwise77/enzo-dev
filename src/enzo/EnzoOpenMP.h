@@ -190,6 +190,7 @@ void profile_add_bytes(ProfSection sec, std::size_t bytes);
 std::size_t profile_bytes(ProfSection sec);
 void profile_report();
 void register_profile_reporter(void (*fn)() noexcept);
+void register_collective_profile_reporter(void (*fn)() noexcept);
 
 class ScopedProfile {
  public:

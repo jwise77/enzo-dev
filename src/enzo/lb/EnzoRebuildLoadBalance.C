@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -151,6 +152,139 @@ double EstimateLiveGridMeshBytes(grid *g) noexcept {
   return std::max(1024.0, n_fields * padded_cells * static_cast<double>(sizeof(Real)));
 }
 
+// Computes this rank's locally owned mesh + particle bytes on levels [0, max_coarse_level],
+// using a persistent per-level cache so repeated fine-level rebuilds resolve immutable coarse
+// levels in O(1).
+double ComputeLocalCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coarse_level,
+                                     CoarseMemoryCache *mem_cache = nullptr) {
+  if (max_coarse_level < 0 || LevelArray == nullptr) {
+    return 0.0;
+  }
+  struct LevelLocalMemCacheEntry {
+    bool valid = false;
+    std::uint64_t topo_ep = 0u;
+    std::uint64_t store_ep = 0u;
+    LevelHierarchyEntry *head = nullptr;
+    grid *head_grid = nullptr;
+    std::uint64_t head_inst_id = 0u;
+    grid *witness_grid = nullptr;
+    std::uint64_t witness_inst_id = 0u;
+    bool has_no_local_grids = false;
+    int level_part_cnt = -1;
+    double part_bytes = 0.0;
+    double local_mem = 0.0;
+  };
+  static LevelLocalMemCacheEntry s_lvl_mem_cache[MAX_DEPTH_OF_HIERARCHY];
+  auto &pstore = enzo::particles::RankParticleStore::instance();
+  const bool pstore_ok = pstore.is_initialized();
+  const auto pstore_hv = pstore_ok ? pstore.host_view() : enzo::particles::RankParticleSoAView{};
+  const double part_bytes = static_cast<double>(PerParticleStoreBytes());
+
+  auto sum_one_level = [&](int l) -> double {
+    if (l < 0 || l >= MAX_DEPTH_OF_HIERARCHY) {
+      return 0.0;
+    }
+    LevelHierarchyEntry *head = LevelArray[l];
+    auto &ce = s_lvl_mem_cache[l];
+    if (head == nullptr || head->GridData == nullptr) {
+      ce.valid = false;
+      return 0.0;
+    }
+    const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(l);
+    const std::uint64_t store_ep = pstore_ok ? (pstore.level_layout_epoch(l) + 1u) : 0u;
+    const std::uint64_t head_inst_id = head->GridData->GetGridInstanceID();
+    const int l_pcnt = (pstore_ok && pstore_hv.level_offsets != nullptr)
+                           ? (pstore_hv.level_offsets[l + 1] - pstore_hv.level_offsets[l])
+                           : -1;
+    bool witness_ok = false;
+    if (pstore_ok && store_ep > 0u && ce.valid && ce.topo_ep == topo_ep &&
+        ce.store_ep == store_ep && ce.head == head && ce.head_grid == head->GridData &&
+        ce.head_inst_id == head_inst_id && ce.level_part_cnt == l_pcnt &&
+        ce.part_bytes == part_bytes) {
+      if (ce.witness_grid != nullptr) {
+        witness_ok = (ce.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+                      ce.witness_grid->GetGridInstanceID() == ce.witness_inst_id);
+      } else if (ce.has_no_local_grids) {
+        const auto &c0 = s_lvl_mem_cache[0];
+        witness_ok = (!pstore.local_grids().empty() && c0.valid && c0.witness_grid != nullptr &&
+                      c0.witness_grid->GetParticleStoreLocalGridIdx() >= 0 &&
+                      c0.witness_grid->GetGridInstanceID() == c0.witness_inst_id);
+      }
+    }
+    if (witness_ok) {
+      return ce.local_mem;
+    }
+    double acc = 0.0;
+    grid *first_loc = nullptr;
+    for (LevelHierarchyEntry *tmp = head; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+      grid *g = tmp->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      if (first_loc == nullptr) {
+        first_loc = g;
+      }
+      acc += EstimateLiveGridMeshBytes(g);
+      const int np = std::max<int>(0, g->ReturnNumberOfParticles());
+      acc += static_cast<double>(np) * part_bytes;
+    }
+    ce.topo_ep = topo_ep;
+    ce.store_ep = store_ep;
+    ce.head = head;
+    ce.head_grid = head->GridData;
+    ce.head_inst_id = head_inst_id;
+    ce.witness_grid = first_loc;
+    ce.witness_inst_id = (first_loc != nullptr) ? first_loc->GetGridInstanceID() : 0u;
+    ce.has_no_local_grids = (first_loc == nullptr);
+    ce.level_part_cnt = l_pcnt;
+    ce.part_bytes = part_bytes;
+    ce.local_mem = acc;
+    ce.valid = (pstore_ok && store_ep > 0u &&
+                ((first_loc != nullptr && first_loc->GetParticleStoreLocalGridIdx() >= 0) ||
+                 (first_loc == nullptr && !pstore.local_grids().empty())));
+    return acc;
+  };
+
+  auto sum_level_range = [&](int l_beg, int l_end) -> double {
+    double acc = 0.0;
+    for (int l = l_beg; l <= l_end && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      acc += sum_one_level(l);
+    }
+    return acc;
+  };
+  if (mem_cache != nullptr && mem_cache->base_level > 0 &&
+      max_coarse_level >= mem_cache->base_level) {
+    if (!mem_cache->base_valid) {
+      mem_cache->base_my_mem = sum_level_range(0, mem_cache->base_level - 1);
+      mem_cache->base_valid = true;
+    }
+    return mem_cache->base_my_mem + sum_level_range(mem_cache->base_level, max_coarse_level);
+  }
+  return sum_level_range(0, max_coarse_level);
+}
+
+void PopulateCoarseMemoryFromRanks(int max_coarse_level, const enzo::topo::TopologyInfo &topo,
+                                   const std::vector<double> &rank_mem,
+                                   std::vector<double> &out_rank_mem,
+                                   std::vector<double> &out_node_mem,
+                                   CoarseMemoryCache *mem_cache = nullptr) {
+  const int P = std::max<int>(1, topo.num_ranks);
+  const int N_nodes = std::max<int>(1, topo.num_nodes);
+  out_rank_mem = rank_mem;
+  out_node_mem.assign(static_cast<std::size_t>(N_nodes), 0.0);
+  for (int p = 0; p < P && p < static_cast<int>(out_rank_mem.size()); ++p) {
+    const int nid = topo.ranks[static_cast<std::size_t>(p)].node_id;
+    if (nid >= 0 && nid < N_nodes) {
+      out_node_mem[static_cast<std::size_t>(nid)] += out_rank_mem[static_cast<std::size_t>(p)];
+    }
+  }
+  if (mem_cache != nullptr) {
+    mem_cache->last_parent_level = max_coarse_level;
+    mem_cache->rank_mem = out_rank_mem;
+    mem_cache->node_mem = out_node_mem;
+  }
+}
+
 // Tallies resident mesh and store-backed particle memory (bytes) on levels [0, max_coarse_level]
 // into `out_rank_mem` (length `topo.num_ranks`) and `out_node_mem` (length `topo.num_nodes`).
 // RebuildHierarchy zeros NumberOfParticles on remote non-owner grids until the final count sync,
@@ -158,31 +292,24 @@ double EstimateLiveGridMeshBytes(grid *g) noexcept {
 void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coarse_level,
                                  const enzo::topo::TopologyInfo &topo,
                                  std::vector<double> &out_rank_mem,
-                                 std::vector<double> &out_node_mem) {
+                                 std::vector<double> &out_node_mem,
+                                 CoarseMemoryCache *mem_cache = nullptr) {
   const int P = std::max<int>(1, topo.num_ranks);
   const int N_nodes = std::max<int>(1, topo.num_nodes);
+  if (mem_cache != nullptr && mem_cache->last_parent_level == max_coarse_level &&
+      static_cast<int>(mem_cache->rank_mem.size()) == P &&
+      static_cast<int>(mem_cache->node_mem.size()) == N_nodes) {
+    out_rank_mem = mem_cache->rank_mem;
+    out_node_mem = mem_cache->node_mem;
+    return;
+  }
   out_rank_mem.assign(static_cast<std::size_t>(P), 0.0);
   out_node_mem.assign(static_cast<std::size_t>(N_nodes), 0.0);
   if (max_coarse_level < 0 || LevelArray == nullptr) {
     return;
   }
 
-  // Sum live mesh and particle memory across locally owned grids on coarse levels 0..max_coarse_level.
-  // Computed directly each call (zero function-static cache) so particle migration, star formation,
-  // and on-demand field allocations are always reflected accurately.
-  const double part_bytes = static_cast<double>(PerParticleStoreBytes());
-  double my_mem = 0.0;
-  for (int l = 0; l <= max_coarse_level && l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    for (LevelHierarchyEntry *tmp = LevelArray[l]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
-      grid *g = tmp->GridData;
-      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
-        continue;
-      }
-      my_mem += EstimateLiveGridMeshBytes(g);
-      const int np = std::max<int>(0, g->ReturnNumberOfParticles());
-      my_mem += static_cast<double>(np) * part_bytes;
-    }
-  }
+  const double my_mem = ComputeLocalCoarseMemoryBytes(LevelArray, max_coarse_level, mem_cache);
   // Symmetrically exchange rank byte totals and sum them into node-level totals.
 #ifdef USE_MPI
   if (NumberOfProcessors > 1 && P == NumberOfProcessors) {
@@ -194,12 +321,8 @@ void AccumulateCoarseMemoryBytes(LevelHierarchyEntry *LevelArray[], int max_coar
       out_rank_mem[static_cast<std::size_t>(MyProcessorNumber)] = my_mem;
     }
   }
-  for (int p = 0; p < P; ++p) {
-    const int nid = topo.ranks[static_cast<std::size_t>(p)].node_id;
-    if (nid >= 0 && nid < N_nodes) {
-      out_node_mem[static_cast<std::size_t>(nid)] += out_rank_mem[static_cast<std::size_t>(p)];
-    }
-  }
+  PopulateCoarseMemoryFromRanks(max_coarse_level, topo, out_rank_mem, out_rank_mem, out_node_mem,
+                                mem_cache);
 }
 
 // Counts locally resident active Star records (`RankStarTable`) and non-store
@@ -454,12 +577,9 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
   const auto &star_tbl = enzo::particles::RankStarTable::instance();
   for (const auto &rec : star_tbl.records()) {
     int pre_lvl = rec.level;
-    if (store.has_pre_rebuild_levels()) {
-      const int slot = store.find_special_slot(rec.id);
-      const int snap_lvl = store.pre_rebuild_level_for_slot(slot);
-      if (snap_lvl >= 0) {
-        pre_lvl = snap_lvl;
-      }
+    const int snap_lvl = store.pre_rebuild_level_for_id(rec.id);
+    if (snap_lvl >= 0) {
+      pre_lvl = snap_lvl;
     }
     if (!is_finest_possible && pre_lvl > fine_level) {
       continue;
@@ -876,10 +996,753 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
 // Preconditions: collective across all MPI ranks (`MPI_Allreduce` guarantees 100% rank-identical
 // split decisions). Returns total bisections performed; may throw via ENZO_FAIL if re-binning
 // fails.
+namespace {
+// Slimmed 3-double + MAXLOC reduction used by SolveTopologyLoadBalanceLevel when
+// BisectOversizedProxySubgrids already reduced global [leaf, cic, leaf_star, leaf_ap] counts
+// into CoarseMemoryCache (cuts MPI_Reduce payload by 57%).
+void ReduceSubgridOverlapOnlyToRoot(const SubgridDynamicReducePOD *local_in,
+                                    SubgridDynamicReducePOD *root_out, int count,
+                                    const std::int64_t *global_counts_4x) {
+  if (count <= 0) {
+    return;
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    struct DoubleIntPair {
+      double val;
+      int loc;
+    };
+    const std::size_t n = static_cast<std::size_t>(count);
+    std::vector<double> sum_in(3u * n, 0.0);
+    std::vector<DoubleIntPair> max_in(n);
+    constexpr int kInvalidProcLoc = std::numeric_limits<int>::max();
+    for (std::size_t i = 0; i < n; ++i) {
+      const SubgridDynamicReducePOD &src = local_in[i];
+      sum_in[3u * i + 0u] = src.total_old_overlap_cells;
+      sum_in[3u * i + 1u] = src.sum_vol_eta;
+      sum_in[3u * i + 2u] = src.sum_vol_inv_var;
+      if (src.best_old_proc >= 0 && src.max_rank_overlap_cells > 0.0) {
+        max_in[i] = DoubleIntPair{src.max_rank_overlap_cells, src.best_old_proc};
+      } else {
+        max_in[i] = DoubleIntPair{-1.0, kInvalidProcLoc};
+      }
+    }
+    const bool has_out = (MyProcessorNumber == ROOT_PROCESSOR);
+    std::vector<double> sum_out(has_out ? (3u * n) : 0u, 0.0);
+    std::vector<DoubleIntPair> max_out(has_out ? n : 0u);
+    auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
+    if (mpi_topo.num_nodes() > 1 && mpi_topo.num_nodes() < mpi_topo.world_size()) {
+      std::vector<double> node_sum(mpi_topo.node_rank() == 0 ? (3u * n) : 0u, 0.0);
+      std::vector<DoubleIntPair> node_max(mpi_topo.node_rank() == 0 ? n : 0u);
+      if (mpi_topo.node_size() > 1) {
+        MPI_Reduce(sum_in.data(), (mpi_topo.node_rank() == 0) ? node_sum.data() : nullptr,
+                   3 * count, MPI_DOUBLE, MPI_SUM, 0, mpi_topo.node_comm());
+        MPI_Reduce(max_in.data(), (mpi_topo.node_rank() == 0) ? node_max.data() : nullptr, count,
+                   MPI_DOUBLE_INT, MPI_MAXLOC, 0, mpi_topo.node_comm());
+      } else {
+        node_sum = sum_in;
+        node_max = max_in;
+      }
+      if (mpi_topo.node_rank() == 0) {
+        MPI_Reduce(node_sum.data(), has_out ? sum_out.data() : nullptr, 3 * count, MPI_DOUBLE,
+                   MPI_SUM, 0, mpi_topo.node_leader_comm());
+        MPI_Reduce(node_max.data(), has_out ? max_out.data() : nullptr, count, MPI_DOUBLE_INT,
+                   MPI_MAXLOC, 0, mpi_topo.node_leader_comm());
+      }
+    } else {
+      MPI_Reduce(sum_in.data(), has_out ? sum_out.data() : nullptr, 3 * count, MPI_DOUBLE, MPI_SUM,
+                 ROOT_PROCESSOR, MPI_COMM_WORLD);
+      MPI_Reduce(max_in.data(), has_out ? max_out.data() : nullptr, count, MPI_DOUBLE_INT,
+                 MPI_MAXLOC, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    }
+    if (has_out && root_out != nullptr) {
+      for (std::size_t i = 0; i < n; ++i) {
+        SubgridDynamicReducePOD &dst = root_out[i];
+        dst.leaf_particles = global_counts_4x[4u * i + 0u];
+        dst.cic_particles = global_counts_4x[4u * i + 1u];
+        dst.leaf_stars = global_counts_4x[4u * i + 2u];
+        dst.leaf_aps = global_counts_4x[4u * i + 3u];
+        dst.total_old_overlap_cells = sum_out[3u * i + 0u];
+        dst.sum_vol_eta = sum_out[3u * i + 1u];
+        dst.sum_vol_inv_var = sum_out[3u * i + 2u];
+        if (max_out[i].val > 0.0 && max_out[i].loc >= 0 && max_out[i].loc < kInvalidProcLoc) {
+          dst.max_rank_overlap_cells = max_out[i].val;
+          dst.best_old_proc = max_out[i].loc;
+        } else {
+          dst.max_rank_overlap_cells = 0.0;
+          dst.best_old_proc = -1;
+        }
+      }
+    }
+    return;
+  }
+#endif
+  if (root_out != nullptr) {
+    std::memcpy(root_out, local_in,
+                static_cast<std::size_t>(count) * sizeof(SubgridDynamicReducePOD));
+  }
+}
+
+// Fast single-owner GPU consolidation for small deep AMR levels (< GpuConsolidateCellThreshold).
+// Returns true when handled without needing full topology solve or MPI collectives.
+bool TryConsolidateSmallDeepLevel(HierarchyEntry *const SubgridHierarchyPointer[], int num_subgrids,
+                                  int fine_level, int eff_cm, const LoadBalanceConfig &cfg,
+                                  const enzo::topo::TopologyInfo &topo, bool apply_pre_placement,
+                                  std::vector<int> &out_proc, bool &out_any_grid_moved) {
+  if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled() || fine_level < 2) {
+    return false;
+  }
+  const std::int64_t cons_thresh = GpuConsolidateCellThreshold();
+  if (cons_thresh <= 0) {
+    return false;
+  }
+  std::int64_t total_active_cells = 0;
+  double est_lvl_mem = 0.0;
+  for (int sg = 0; sg < num_subgrids; ++sg) {
+    grid *g = SubgridHierarchyPointer[sg]->GridData;
+    total_active_cells += static_cast<std::int64_t>(g->GetActiveSize());
+    est_lvl_mem += EstimateLiveGridMeshBytes(g);
+  }
+  double min_vram = std::numeric_limits<double>::infinity();
+  for (int p = 0; p < topo.num_ranks; ++p) {
+    const double vp = topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(p)];
+    if (vp > 0.0 && vp < min_vram) {
+      min_vram = vp;
+    }
+  }
+  if (total_active_cells >= cons_thresh ||
+      (std::isfinite(min_vram) && est_lvl_mem > 0.10 * min_vram)) {
+    return false;
+  }
+  if (eff_cm == 1) {
+    (void)ConsumeLocalRankPhaseSample(fine_level);
+  }
+  const bool force_single_owner = GpuSingleOwnerDeepEnabled();
+  int single_owner = 0;
+  if (force_single_owner) {
+    std::vector<std::int64_t> par_w(static_cast<std::size_t>(NumberOfProcessors), 0);
+    std::vector<std::int64_t> cur_w(static_cast<std::size_t>(NumberOfProcessors), 0);
+    for (int sg = 0; sg < num_subgrids; ++sg) {
+      grid *g = SubgridHierarchyPointer[sg]->GridData;
+      const std::int64_t w = static_cast<std::int64_t>(g->GetActiveSize());
+      const int cp = g->ReturnProcessorNumber();
+      if (cp >= 0 && cp < NumberOfProcessors) {
+        cur_w[static_cast<std::size_t>(cp)] += w;
+      }
+      if (SubgridHierarchyPointer[sg]->ParentGrid != nullptr &&
+          SubgridHierarchyPointer[sg]->ParentGrid->GridData != nullptr) {
+        const int pp = SubgridHierarchyPointer[sg]->ParentGrid->GridData->ReturnProcessorNumber();
+        if (pp >= 0 && pp < NumberOfProcessors) {
+          par_w[static_cast<std::size_t>(pp)] += w;
+        }
+      }
+    }
+    for (int p = 1; p < NumberOfProcessors; ++p) {
+      const std::size_t pu = static_cast<std::size_t>(p);
+      const std::size_t ou = static_cast<std::size_t>(single_owner);
+      if (par_w[pu] > par_w[ou] || (par_w[pu] == par_w[ou] && cur_w[pu] > cur_w[ou])) {
+        single_owner = p;
+      }
+    }
+  }
+  bool any_moved = false;
+  int moved_cnt = 0;
+  int same_par = 0;
+  std::vector<std::uint8_t> used_rank(static_cast<std::size_t>(NumberOfProcessors), 0);
+  for (int sg = 0; sg < num_subgrids; ++sg) {
+    grid *g = SubgridHierarchyPointer[sg]->GridData;
+    int owner = g->ReturnProcessorNumber();
+    if (force_single_owner) {
+      owner = single_owner;
+    } else if (SubgridHierarchyPointer[sg]->ParentGrid != nullptr &&
+               SubgridHierarchyPointer[sg]->ParentGrid->GridData != nullptr) {
+      const int pp = SubgridHierarchyPointer[sg]->ParentGrid->GridData->ReturnProcessorNumber();
+      if (pp >= 0 && pp < NumberOfProcessors) {
+        owner = pp;
+      }
+    }
+    out_proc[static_cast<std::size_t>(sg)] = owner;
+    if (owner >= 0 && owner < NumberOfProcessors) {
+      used_rank[static_cast<std::size_t>(owner)] = 1;
+    }
+    if (SubgridHierarchyPointer[sg]->ParentGrid != nullptr &&
+        SubgridHierarchyPointer[sg]->ParentGrid->GridData != nullptr &&
+        SubgridHierarchyPointer[sg]->ParentGrid->GridData->ReturnProcessorNumber() == owner) {
+      ++same_par;
+    }
+    if (g->ReturnProcessorNumber() != owner) {
+      any_moved = true;
+      ++moved_cnt;
+    }
+    if (apply_pre_placement) {
+      g->SetProcessorNumber(owner);
+    }
+  }
+  out_any_grid_moved = any_moved;
+  if (apply_pre_placement && any_moved) {
+    enzo::mpi::invalidate_level_neighborhood_plans(fine_level);
+  }
+  if (cfg.verbosity >= 1 && MyProcessorNumber == ROOT_PROCESSOR) {
+    int n_used = 0;
+    for (std::uint8_t u : used_rank) {
+      n_used += (u != 0) ? 1 : 0;
+    }
+    const double par_pct =
+        100.0 * static_cast<double>(same_par) / static_cast<double>(std::max(1, num_subgrids));
+    enzo::print(
+        "LoadBalanceTopologySFC[L{}]: grids={}, M_active={}/{}, moved={}, "
+        "parent_coloc={:.1f}% rank, pre_place={}, solve=0.00ms [gpu-{}]\n",
+        fine_level, num_subgrids, n_used, topo.num_ranks, moved_cnt, par_pct,
+        apply_pre_placement ? 1 : 0, force_single_owner ? "consolidated" : "parent-fast");
+  }
+  return true;
+}
+
+// Selective parent-island co-location for GPU-consolidated deep child levels and small-cut
+// periodic sibling-island snapping applied after SolveTopologyLoadBalanceLevel's core solver.
+void ApplyGpuDeepParentPullAndIslandSnap(
+    HierarchyEntry *const SubgridHierarchyPointer[], int num_subgrids, int fine_level,
+    int rank_ndim, const std::vector<GridBalanceItem> &items,
+    const std::vector<SiblingCommEdge> &sib_edges, const enzo::topo::TopologyInfo &topo,
+    const std::vector<double> &base_rank_mem, LevelHierarchyEntry *OldChildLevel,
+    std::vector<int> &solved_proc, AssignmentTelemetry &telemetry) {
+  if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
+    return;
+  }
+  if (GpuPullDeepParentsEnabled() && OldChildLevel != nullptr && fine_level >= 1) {
+    const std::int64_t cons_thresh = GpuConsolidateCellThreshold();
+    if (cons_thresh > 0) {
+      struct ChildBox {
+        FLOAT le[MAX_DIMENSION];
+        FLOAT re[MAX_DIMENSION];
+      };
+      std::vector<ChildBox> child_boxes;
+      std::vector<std::int64_t> child_owner_w(static_cast<std::size_t>(topo.num_ranks), 0);
+      std::int64_t child_tot_act = 0;
+      for (LevelHierarchyEntry *ch = OldChildLevel; ch != nullptr; ch = ch->NextGridThisLevel) {
+        if (ch->GridData == nullptr) {
+          continue;
+        }
+        const std::int64_t act = static_cast<std::int64_t>(ch->GridData->GetActiveSize());
+        child_tot_act += act;
+        const int cp = ch->GridData->ReturnProcessorNumber();
+        if (cp >= 0 && cp < topo.num_ranks) {
+          child_owner_w[static_cast<std::size_t>(cp)] += act;
+        }
+        int r = rank_ndim;
+        int dims[MAX_DIMENSION] = {1, 1, 1};
+        ChildBox cb{};
+        ch->GridData->ReturnGridInfo(&r, dims, cb.le, cb.re);
+        child_boxes.push_back(cb);
+      }
+      if (child_tot_act > 0 && child_tot_act < cons_thresh && !child_boxes.empty()) {
+        int cons_owner = 0;
+        for (int p = 1; p < topo.num_ranks; ++p) {
+          if (child_owner_w[static_cast<std::size_t>(p)] >
+              child_owner_w[static_cast<std::size_t>(cons_owner)]) {
+            cons_owner = p;
+          }
+        }
+        std::vector<std::uint8_t> pull(static_cast<std::size_t>(num_subgrids), 0);
+        std::vector<int> bfs;
+        bfs.reserve(static_cast<std::size_t>(num_subgrids));
+        std::int64_t tot_fine_act = 0;
+        std::vector<std::int64_t> sg_act(static_cast<std::size_t>(num_subgrids), 0);
+        std::vector<std::array<FLOAT, MAX_DIMENSION>> sg_le(static_cast<std::size_t>(num_subgrids));
+        std::vector<std::array<FLOAT, MAX_DIMENSION>> sg_re(static_cast<std::size_t>(num_subgrids));
+        std::vector<std::array<double, MAX_DIMENSION>> sg_pad(
+            static_cast<std::size_t>(num_subgrids));
+        const int ng_grav_pad =
+            2 * (std::max<int>(RefineBy * GRAVITY_BUFFER_SIZE, NumberOfGhostZones) +
+                 NumberOfGhostZones);
+        for (int sg = 0; sg < num_subgrids; ++sg) {
+          grid *g = SubgridHierarchyPointer[sg]->GridData;
+          const std::int64_t act = static_cast<std::int64_t>(g->GetActiveSize());
+          sg_act[static_cast<std::size_t>(sg)] = act;
+          tot_fine_act += act;
+          int r = rank_ndim;
+          int dims[MAX_DIMENSION] = {1, 1, 1};
+          FLOAT le[MAX_DIMENSION] = {};
+          FLOAT re[MAX_DIMENSION] = {};
+          g->ReturnGridInfo(&r, dims, le, re);
+          for (int d = 0; d < MAX_DIMENSION; ++d) {
+            sg_le[static_cast<std::size_t>(sg)][static_cast<std::size_t>(d)] = le[d];
+            sg_re[static_cast<std::size_t>(sg)][static_cast<std::size_t>(d)] = re[d];
+            const int nact = std::max<int>(1, dims[d] - 2 * NumberOfGhostZones);
+            sg_pad[static_cast<std::size_t>(sg)][static_cast<std::size_t>(d)] =
+                static_cast<double>(ng_grav_pad) *
+                (static_cast<double>(re[d] - le[d]) / static_cast<double>(nact));
+          }
+          for (const ChildBox &cb : child_boxes) {
+            bool ov = true;
+            for (int d = 0; d < rank_ndim; ++d) {
+              if (re[d] <= cb.le[d] || cb.re[d] <= le[d]) {
+                ov = false;
+                break;
+              }
+            }
+            if (ov) {
+              pull[static_cast<std::size_t>(sg)] = 1;
+              bfs.push_back(sg);
+              break;
+            }
+          }
+          if (pull[static_cast<std::size_t>(sg)] == 0 &&
+              solved_proc[static_cast<std::size_t>(sg)] == cons_owner &&
+              items[static_cast<std::size_t>(sg)].parent_proc >= 0 &&
+              items[static_cast<std::size_t>(sg)].parent_proc != cons_owner) {
+            pull[static_cast<std::size_t>(sg)] = 1;
+            bfs.push_back(sg);
+          }
+        }
+        // Close pulled set over sibling edges and two-sided gravity overlap reach.
+        for (std::size_t qi = 0; qi < bfs.size(); ++qi) {
+          const int u = bfs[qi];
+          const GridBalanceItem &it = items[static_cast<std::size_t>(u)];
+          for (int ei = it.sib_edge_begin; ei < it.sib_edge_end; ++ei) {
+            const int v = sib_edges[static_cast<std::size_t>(ei)].neighbor_grid;
+            if (v >= 0 && v < num_subgrids && pull[static_cast<std::size_t>(v)] == 0) {
+              pull[static_cast<std::size_t>(v)] = 1;
+              bfs.push_back(v);
+            }
+          }
+          if (num_subgrids <= 4096) {
+            const auto &ule = sg_le[static_cast<std::size_t>(u)];
+            const auto &ure = sg_re[static_cast<std::size_t>(u)];
+            const auto &upad = sg_pad[static_cast<std::size_t>(u)];
+            for (int v = 0; v < num_subgrids; ++v) {
+              if (pull[static_cast<std::size_t>(v)] != 0) {
+                continue;
+              }
+              const auto &vle = sg_le[static_cast<std::size_t>(v)];
+              const auto &vre = sg_re[static_cast<std::size_t>(v)];
+              bool ov = true;
+              for (int d = 0; d < rank_ndim; ++d) {
+                const std::size_t du = static_cast<std::size_t>(d);
+                if (static_cast<double>(ure[du]) + upad[du] <= static_cast<double>(vle[du]) ||
+                    static_cast<double>(vre[du]) + upad[du] <= static_cast<double>(ule[du])) {
+                  ov = false;
+                  break;
+                }
+              }
+              if (ov) {
+                pull[static_cast<std::size_t>(v)] = 1;
+                bfs.push_back(v);
+              }
+            }
+          }
+        }
+        std::int64_t pulled_act = 0;
+        double pulled_mem = 0.0;
+        int pulled_cnt = 0;
+        for (int sg = 0; sg < num_subgrids; ++sg) {
+          if (pull[static_cast<std::size_t>(sg)] != 0 &&
+              solved_proc[static_cast<std::size_t>(sg)] != cons_owner) {
+            pulled_act += sg_act[static_cast<std::size_t>(sg)];
+            pulled_mem += items[static_cast<std::size_t>(sg)].mem_bytes;
+            ++pulled_cnt;
+          }
+        }
+        const double usable_vram =
+            (cons_owner >= 0 &&
+             static_cast<std::size_t>(cons_owner) < topo.per_rank_vram_usable_bytes.size())
+                ? topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(cons_owner)]
+                : 0.0;
+        const bool mem_ok =
+            (usable_vram <= 0.0) ||
+            (base_rank_mem[static_cast<std::size_t>(cons_owner)] + pulled_mem <= usable_vram);
+        const double env_pull_frac = GpuPullMaxFracOverride();
+        const double max_pull_frac = (env_pull_frac > 0.0)
+                                         ? env_pull_frac
+                                         : ((tot_fine_act <= 4 * cons_thresh) ? 0.70 : 0.35);
+        if (pulled_cnt > 0 && tot_fine_act > 0 &&
+            static_cast<double>(pulled_act) <= max_pull_frac * static_cast<double>(tot_fine_act) &&
+            mem_ok) {
+          for (int sg = 0; sg < num_subgrids; ++sg) {
+            if (pull[static_cast<std::size_t>(sg)] != 0) {
+              solved_proc[static_cast<std::size_t>(sg)] = cons_owner;
+            }
+          }
+          std::vector<double> rload(static_cast<std::size_t>(topo.num_ranks), 0.0);
+          std::vector<int> rcnt(static_cast<std::size_t>(topo.num_ranks), 0);
+          int moved = 0, same_r = 0, same_n = 0, same_nd = 0;
+          for (int sg = 0; sg < num_subgrids; ++sg) {
+            const GridBalanceItem &it = items[static_cast<std::size_t>(sg)];
+            const int p = solved_proc[static_cast<std::size_t>(sg)];
+            if (p >= 0 && p < topo.num_ranks) {
+              rload[static_cast<std::size_t>(p)] += it.work_sec;
+              ++rcnt[static_cast<std::size_t>(p)];
+            }
+            const int anchor = (it.old_proc >= 0)
+                                   ? it.old_proc
+                                   : ((it.parent_proc >= 0) ? it.parent_proc : it.current_proc);
+            if (p != anchor) {
+              ++moved;
+            }
+            if (it.parent_proc >= 0 && p >= 0 && p < topo.num_ranks &&
+                it.parent_proc < topo.num_ranks) {
+              const int d = enzo::topo::RankPairTierDistance(topo, p, it.parent_proc);
+              if (d == 0) {
+                ++same_r;
+              }
+              if (d <= 1) {
+                ++same_n;
+              }
+              if (d <= 2) {
+                ++same_nd;
+              }
+            }
+          }
+          int active_r = 0;
+          double max_l = 0.0, sum_l = 0.0;
+          for (int p = 0; p < topo.num_ranks; ++p) {
+            if (rcnt[static_cast<std::size_t>(p)] > 0) {
+              ++active_r;
+              max_l = std::max(max_l, rload[static_cast<std::size_t>(p)]);
+              sum_l += rload[static_cast<std::size_t>(p)];
+            }
+          }
+          const double mean_l = (active_r > 0) ? (sum_l / static_cast<double>(active_r)) : 0.0;
+          telemetry.active_target_ranks = active_r;
+          telemetry.max_rank_load_sec = max_l;
+          telemetry.mean_active_load_sec = mean_l;
+          telemetry.critical_path_imbalance = (mean_l > 0.0) ? (max_l / mean_l) : 1.0;
+          telemetry.grids_moved_vs_old_or_parent = moved;
+          telemetry.same_rank_parents = same_r;
+          telemetry.same_numa_parents = same_n;
+          telemetry.same_node_parents = same_nd;
+        }
+      }
+    }
+  }
+  if (fine_level >= GpuSibIslandMinLevel() && num_subgrids >= 2) {
+    std::vector<SiblingIslandGrid> island_grids(static_cast<std::size_t>(num_subgrids));
+    std::int64_t lv_tot_act = 0;
+    const int ng_pad = 2 * (std::max<int>(RefineBy * GRAVITY_BUFFER_SIZE, NumberOfGhostZones) +
+                            NumberOfGhostZones);
+    for (int sg = 0; sg < num_subgrids; ++sg) {
+      grid *g = SubgridHierarchyPointer[sg]->GridData;
+      auto &ig = island_grids[static_cast<std::size_t>(sg)];
+      ig.act = static_cast<std::int64_t>(g->GetActiveSize());
+      ig.proc = solved_proc[static_cast<std::size_t>(sg)];
+      lv_tot_act += ig.act;
+      for (int d = 0; d < 3; ++d) {
+        ig.le[d] = static_cast<double>(g->GetGridLeftEdge(d));
+        ig.re[d] = static_cast<double>(g->GetGridRightEdge(d));
+        ig.pad[d] = static_cast<double>(ng_pad) * static_cast<double>(g->GetCellWidth(d, 0));
+      }
+    }
+    if (lv_tot_act > 0 && lv_tot_act <= 12000000) {
+      const double dom_le[3] = {static_cast<double>(DomainLeftEdge[0]),
+                                static_cast<double>(DomainLeftEdge[1]),
+                                static_cast<double>(DomainLeftEdge[2])};
+      const double dom_re[3] = {static_cast<double>(DomainRightEdge[0]),
+                                static_cast<double>(DomainRightEdge[1]),
+                                static_cast<double>(DomainRightEdge[2])};
+      if (SnapSmallCutSiblingIslands(island_grids, topo.num_ranks, dom_le, dom_re, 0.25) > 0) {
+        for (int sg = 0; sg < num_subgrids; ++sg) {
+          solved_proc[static_cast<std::size_t>(sg)] =
+              island_grids[static_cast<std::size_t>(sg)].proc;
+        }
+      }
+    }
+  }
+}
+}  // namespace
+
+namespace {
+
+struct GpuLbEnvKnobs {
+  std::int64_t consolidate_cells = 65536;
+  int sib_island_min_lvl = 6;
+  int single_owner_deep = 1;
+  int pull_deep_parents = 1;
+  int transit_hold = 0;
+  double pull_max_frac = -1.0;
+  double rt_parent_cut_bytes = 4096.0;
+  double deep_coarse_share = -1.0;
+};
+static_assert(sizeof(GpuLbEnvKnobs) == 48,
+              "GpuLbEnvKnobs must remain tightly packed with zero implicit padding for MPI_Bcast");
+
+GpuLbEnvKnobs ReadLocalGpuLbEnvKnobs() noexcept {
+  GpuLbEnvKnobs k{};
+  constexpr std::int64_t kMaxCells = std::numeric_limits<std::int64_t>::max();
+  const std::int64_t v_lb5 =
+      enzo::mpi::parse_env_int64("ENZO_LB5_GPU_CONSOLIDATE_CELLS", -1, 0, kMaxCells);
+  if (v_lb5 >= 0) {
+    k.consolidate_cells = v_lb5;
+  } else {
+    const std::int64_t v_lb =
+        enzo::mpi::parse_env_int64("ENZO_LB_GPU_CONSOLIDATE_CELLS", -1, 0, kMaxCells);
+    if (v_lb >= 0) {
+      k.consolidate_cells = v_lb;
+    }
+  }
+  k.single_owner_deep = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SINGLE_OWNER_DEEP", true) ? 1 : 0;
+  k.pull_deep_parents = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_PULL_DEEP_PARENTS", true) ? 1 : 0;
+  k.transit_hold = enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_TRANSIT_HOLD", false) ? 1 : 0;
+  if (!enzo::mpi::env_flag_enabled("ENZO_LB5_GPU_SIB_ISLAND_SNAP", true)) {
+    k.sib_island_min_lvl = 999;
+  } else {
+    k.sib_island_min_lvl = enzo::mpi::parse_env_int("ENZO_LB5_GPU_SIB_ISLAND_MIN_LVL", 6, 0, 999);
+  }
+  k.pull_max_frac = enzo::mpi::parse_env_double("ENZO_LB5_GPU_PULL_MAX_FRAC", -1.0, 1e-9, 1.0);
+  k.rt_parent_cut_bytes =
+      enzo::mpi::parse_env_double("ENZO_LB5_RT_PARENT_CUT_BYTES", 4096.0, 0.0, 1e12);
+  k.deep_coarse_share = enzo::mpi::parse_env_double("ENZO_LB_DEEP_COARSE_SHARE", -1.0, 0.10, 1.0);
+  return k;
+}
+
+GpuLbEnvKnobs &gpu_lb_env_knobs_storage() noexcept {
+  static GpuLbEnvKnobs knobs;
+  return knobs;
+}
+
+std::atomic<bool> &gpu_lb_env_knobs_ready() noexcept {
+  static std::atomic<bool> ready{false};
+  return ready;
+}
+
+const GpuLbEnvKnobs &get_gpu_lb_env_knobs() noexcept {
+  if (!gpu_lb_env_knobs_ready().load(std::memory_order_acquire)) {
+    gpu_lb_env_knobs_storage() = ReadLocalGpuLbEnvKnobs();
+    gpu_lb_env_knobs_ready().store(true, std::memory_order_release);
+  }
+  return gpu_lb_env_knobs_storage();
+}
+
+}  // namespace
+
+void InitGpuLbEnvKnobsCollective() noexcept {
+  GpuLbEnvKnobs k{};
+  if (MyProcessorNumber == ROOT_PROCESSOR || NumberOfProcessors <= 1) {
+    k = ReadLocalGpuLbEnvKnobs();
+  }
+#ifdef USE_MPI
+  int mpi_inited = 0;
+  int mpi_finalized = 0;
+  MPI_Initialized(&mpi_inited);
+  MPI_Finalized(&mpi_finalized);
+  if (mpi_inited && !mpi_finalized && NumberOfProcessors > 1) {
+    MPI_Bcast(&k, static_cast<int>(sizeof(GpuLbEnvKnobs)), MPI_BYTE, ROOT_PROCESSOR,
+              MPI_COMM_WORLD);
+  }
+#endif
+  gpu_lb_env_knobs_storage() = k;
+  gpu_lb_env_knobs_ready().store(true, std::memory_order_release);
+}
+
+std::int64_t GpuConsolidateCellThreshold() noexcept {
+  return get_gpu_lb_env_knobs().consolidate_cells;
+}
+
+bool GpuPullDeepParentsEnabled() noexcept {
+  return get_gpu_lb_env_knobs().pull_deep_parents != 0;
+}
+
+bool GpuSingleOwnerDeepEnabled() noexcept {
+  return get_gpu_lb_env_knobs().single_owner_deep != 0;
+}
+
+double GpuPullMaxFracOverride() noexcept {
+  return get_gpu_lb_env_knobs().pull_max_frac;
+}
+
+bool GpuTransitHoldEnabled() noexcept {
+  return get_gpu_lb_env_knobs().transit_hold != 0;
+}
+
+double RtParentCutBytesPerFaceCell() noexcept {
+  return get_gpu_lb_env_knobs().rt_parent_cut_bytes;
+}
+
+double DeepCoarseShareOverride() noexcept {
+  return get_gpu_lb_env_knobs().deep_coarse_share;
+}
+
+int GpuSibIslandMinLevel() noexcept {
+  return get_gpu_lb_env_knobs().sib_island_min_lvl;
+}
+
+int SnapSmallCutSiblingIslands(std::vector<SiblingIslandGrid> &grids, int num_ranks,
+                               const double dom_le[3], const double dom_re[3], double max_comp_frac,
+                               int *out_islands) {
+  if (out_islands != nullptr) {
+    *out_islands = 0;
+  }
+  const std::size_t ng = grids.size();
+  if (ng < 2u || num_ranks <= 1) {
+    return 0;
+  }
+  double dom_w[3] = {dom_re[0] - dom_le[0], dom_re[1] - dom_le[1], dom_re[2] - dom_le[2]};
+  for (int d = 0; d < 3; ++d) {
+    if (dom_w[d] <= 0.0) {
+      dom_w[d] = 1.0;
+    }
+  }
+  std::int64_t lv_tot_act = 0;
+  std::vector<std::int64_t> rank_lv_act(static_cast<std::size_t>(num_ranks), 0);
+  for (const auto &g : grids) {
+    lv_tot_act += g.act;
+    if (g.proc >= 0 && g.proc < num_ranks) {
+      rank_lv_act[static_cast<std::size_t>(g.proc)] += g.act;
+    }
+  }
+  if (lv_tot_act <= 0) {
+    return 0;
+  }
+  constexpr int kHashN = 32;
+  constexpr int kHashCells = kHashN * kHashN * kHashN;
+  std::vector<std::vector<int>> buckets(static_cast<std::size_t>(kHashCells));
+  for (std::size_t i = 0; i < ng; ++i) {
+    const auto &g = grids[i];
+    int lo[3], hi[3];
+    for (int d = 0; d < 3; ++d) {
+      const double u0 = (g.le[d] - g.pad[d] - dom_le[d]) / dom_w[d];
+      const double u1 = (g.re[d] + g.pad[d] - dom_le[d]) / dom_w[d];
+      lo[d] = static_cast<int>(std::floor(u0 * kHashN));
+      hi[d] = static_cast<int>(std::floor(u1 * kHashN));
+      if (hi[d] - lo[d] >= kHashN) {
+        lo[d] = 0;
+        hi[d] = kHashN - 1;
+      }
+    }
+    for (int ix = lo[0]; ix <= hi[0]; ++ix) {
+      const int bx = ((ix % kHashN) + kHashN) % kHashN;
+      for (int iy = lo[1]; iy <= hi[1]; ++iy) {
+        const int by = ((iy % kHashN) + kHashN) % kHashN;
+        for (int iz = lo[2]; iz <= hi[2]; ++iz) {
+          const int bz = ((iz % kHashN) + kHashN) % kHashN;
+          buckets[static_cast<std::size_t>((bx * kHashN + by) * kHashN + bz)].push_back(
+              static_cast<int>(i));
+        }
+      }
+    }
+  }
+  std::vector<int> uf(ng);
+  for (std::size_t i = 0; i < ng; ++i) {
+    uf[i] = static_cast<int>(i);
+  }
+  auto uf_find = [&](int x) noexcept -> int {
+    while (uf[static_cast<std::size_t>(x)] != x) {
+      uf[static_cast<std::size_t>(x)] =
+          uf[static_cast<std::size_t>(uf[static_cast<std::size_t>(x)])];
+      x = uf[static_cast<std::size_t>(x)];
+    }
+    return x;
+  };
+  auto periodic_overlap = [&](const SiblingIslandGrid &a, const SiblingIslandGrid &b) noexcept {
+    for (int d = 0; d < 3; ++d) {
+      const double pd = std::max(a.pad[d], b.pad[d]);
+      const double w = dom_w[d];
+      if (a.re[d] + pd > b.le[d] && b.re[d] + pd > a.le[d]) {
+        continue;
+      }
+      if (a.re[d] + pd > b.le[d] + w && b.re[d] + w + pd > a.le[d]) {
+        continue;
+      }
+      if (!(a.re[d] + pd > b.le[d] - w && b.re[d] - w + pd > a.le[d])) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const auto &cell : buckets) {
+    const std::size_t m = cell.size();
+    for (std::size_t a = 0; a < m; ++a) {
+      const int ia = cell[a];
+      for (std::size_t b = a + 1u; b < m; ++b) {
+        const int ib = cell[b];
+        const int ra = uf_find(ia);
+        const int rb = uf_find(ib);
+        if (ra != rb && periodic_overlap(grids[static_cast<std::size_t>(ia)],
+                                         grids[static_cast<std::size_t>(ib)])) {
+          uf[static_cast<std::size_t>(ra)] = rb;
+        }
+      }
+    }
+  }
+  std::unordered_map<int, std::vector<int>> comps;
+  comps.reserve(ng);
+  for (std::size_t i = 0; i < ng; ++i) {
+    comps[uf_find(static_cast<int>(i))].push_back(static_cast<int>(i));
+  }
+  // Sort component roots so rank_lv_act updates are 100% deterministic across ranks and stdlibs.
+  std::vector<int> comp_roots;
+  comp_roots.reserve(comps.size());
+  for (const auto &kv : comps) {
+    comp_roots.push_back(kv.first);
+  }
+  std::sort(comp_roots.begin(), comp_roots.end());
+  int snapped_grids = 0;
+  int snapped_islands = 0;
+  std::vector<std::int64_t> comp_ract(static_cast<std::size_t>(num_ranks), 0);
+  for (int root : comp_roots) {
+    const auto &comp = comps[root];
+    if (comp.size() < 2u) {
+      continue;
+    }
+    std::fill(comp_ract.begin(), comp_ract.end(), 0);
+    std::int64_t comp_act = 0;
+    for (int ci : comp) {
+      const auto &g = grids[static_cast<std::size_t>(ci)];
+      comp_act += g.act;
+      if (g.proc >= 0 && g.proc < num_ranks) {
+        comp_ract[static_cast<std::size_t>(g.proc)] += g.act;
+      }
+    }
+    int n_parts = 0;
+    for (int p = 0; p < num_ranks; ++p) {
+      if (comp_ract[static_cast<std::size_t>(p)] > 0) {
+        ++n_parts;
+      }
+    }
+    if (n_parts >= 2 &&
+        static_cast<double>(comp_act) <= max_comp_frac * static_cast<double>(lv_tot_act)) {
+      int target_p = -1;
+      for (int p = 0; p < num_ranks; ++p) {
+        const std::size_t pu = static_cast<std::size_t>(p);
+        if (comp_ract[pu] <= 0) {
+          continue;
+        }
+        if (target_p < 0 || rank_lv_act[pu] < rank_lv_act[static_cast<std::size_t>(target_p)] ||
+            (rank_lv_act[pu] == rank_lv_act[static_cast<std::size_t>(target_p)] &&
+             comp_ract[pu] > comp_ract[static_cast<std::size_t>(target_p)])) {
+          target_p = p;
+        }
+      }
+      if (target_p >= 0) {
+        bool moved_any = false;
+        for (int ci : comp) {
+          auto &g = grids[static_cast<std::size_t>(ci)];
+          if (g.proc != target_p) {
+            if (g.proc >= 0 && g.proc < num_ranks) {
+              rank_lv_act[static_cast<std::size_t>(g.proc)] -= g.act;
+            }
+            rank_lv_act[static_cast<std::size_t>(target_p)] += g.act;
+            g.proc = target_p;
+            ++snapped_grids;
+            moved_any = true;
+          }
+        }
+        if (moved_any) {
+          ++snapped_islands;
+        }
+      }
+    }
+  }
+  if (out_islands != nullptr) {
+    *out_islands = snapped_islands;
+  }
+  return snapped_grids;
+}
+
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
-                                 enzo::particles::SubgridClassifyState &classify_state) {
+                                 enzo::particles::SubgridClassifyState &classify_state,
+                                 CoarseMemoryCache *mem_cache) {
   const int fine_level = parent_level + 1;
   if (NumberOfProcessors <= 1 || LevelArray == nullptr || LevelArray[fine_level] == nullptr) {
     return 0;
@@ -889,11 +1752,52 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
   const auto &topo = enzo::topo::DiscoverHardwareTopology(cfg.ranks_per_numa, cfg.nodes_per_switch,
                                                           cfg.switches_per_group, false);
   const bool gpu_on = enzo::target::gpu_active();
+  if (gpu_on && !enzo::target::unified_memory_compiled() && fine_level >= 2) {
+    const std::int64_t cons_thresh = GpuConsolidateCellThreshold();
+    if (cons_thresh > 0) {
+      std::int64_t tot_act = 0;
+      for (LevelHierarchyEntry *t = LevelArray[fine_level]; t != nullptr;
+           t = t->NextGridThisLevel) {
+        if (t->GridData != nullptr) {
+          tot_act += static_cast<std::int64_t>(t->GridData->GetActiveSize());
+        }
+      }
+      if (tot_act < cons_thresh) {
+        return 0;
+      }
+    }
+  }
   const int min_fine_edge = std::max<int>(MinimumSubgridEdge, gpu_on ? 16 : 8);
+
+  // Zero-MPI rank-symmetric splittability check.
+  bool any_splittable_grid = false;
+  for (LevelHierarchyEntry *t = LevelArray[fine_level]; t != nullptr; t = t->NextGridThisLevel) {
+    HierarchyEntry *he = t->GridHierarchyEntry;
+    grid *g = t->GridData;
+    if (he == nullptr || he->ParentGrid == nullptr || he->ParentGrid->GridData == nullptr ||
+        g == nullptr) {
+      continue;
+    }
+    const int grank = std::clamp(g->GetGridRank(), 1, MAX_DIMENSION);
+    for (int d = 0; d < grank; ++d) {
+      const int act = g->GetGridDimension(d) - 2 * NumberOfGhostZones;
+      if (act >= 2 * min_fine_edge) {
+        any_splittable_grid = true;
+        break;
+      }
+    }
+    if (any_splittable_grid) {
+      break;
+    }
+  }
+  if (!any_splittable_grid) {
+    return 0;
+  }
 
   std::vector<double> base_rank_mem;
   std::vector<double> base_node_mem;
-  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
+  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem,
+                              mem_cache);
   const double sum_base_mem = std::accumulate(base_rank_mem.begin(), base_rank_mem.end(), 0.0);
 
   int total_splits = 0;
@@ -943,11 +1847,17 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 
     // Count local active stars/APs only for dirty (uncached) subgrids.
     const int n_dirty = static_cast<int>(dirty_sgs.size());
+    std::vector<std::int64_t> pass0_loc_stars;
+    std::vector<std::int64_t> pass0_loc_aps;
     if (n_dirty > 0) {
       std::vector<std::int64_t> loc_stars, loc_aps;
       if (n_dirty == n_sub) {
         CountLocalActiveRecordsInBoxes(rank_ndim_bisect, bis_le, bis_re, n_sub, fine_level, nullptr,
                                        nullptr, loc_stars, loc_aps);
+        if (pass == 0) {
+          pass0_loc_stars = loc_stars;
+          pass0_loc_aps = loc_aps;
+        }
       } else {
         std::vector<FLOAT> dirty_le(static_cast<std::size_t>(n_dirty) * MAX_DIMENSION,
                                     static_cast<FLOAT>(0));
@@ -1150,6 +2060,14 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
     }
 
     if (to_split.empty()) {
+      if (pass == 0 && mem_cache != nullptr && static_cast<int>(pass0_loc_stars.size()) == n_sub &&
+          static_cast<int>(pass0_loc_aps.size()) == n_sub) {
+        mem_cache->cached_active_fine_level = fine_level;
+        mem_cache->cached_active_num_subgrids = n_sub;
+        mem_cache->cached_local_stars = std::move(pass0_loc_stars);
+        mem_cache->cached_local_aps = std::move(pass0_loc_aps);
+        mem_cache->cached_global_counts = std::move(part_counts);
+      }
       break;
     }
 
@@ -1199,9 +2117,22 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const auto h_view = store.host_view();
       const int sub_loc_base = classify_state.level_grid_begin[fine_level];
       const int n_suf = classify_state.suffix_count;
+      std::vector<int> dst_fallback;
+      const int *dst_idx_ptr = nullptr;
+      if (static_cast<int>(classify_state.dst_loc_idx.size()) >= n_suf) {
+        dst_idx_ptr = classify_state.dst_loc_idx.data();
+      } else if (classify_state.d_dst_owned != nullptr) {
+        dst_fallback.resize(static_cast<std::size_t>(n_suf));
+        enzo::device_pool::memcpy_d2h(dst_fallback.data(), classify_state.d_dst_owned,
+                                      static_cast<std::size_t>(n_suf) * sizeof(int),
+                                      classify_state.min_level,
+                                      enzo::target::FieldGroupIndex::kParticles);
+        dst_idx_ptr = dst_fallback.data();
+      }
       const int n_hbins = static_cast<int>(hist_bins.size());
       const int max_t = enzo_omp::max_threads();
-      if (max_t > 1 && n_suf >= 16384 && n_hbins > 0 && n_hbins <= 65536) {
+      if (dst_idx_ptr != nullptr && max_t > 1 && n_suf >= 16384 && n_hbins > 0 &&
+          n_hbins <= 65536) {
         enzo::ScratchScope hist_scratch;
         double *thr_hists = hist_scratch.alloc_zeroed<double>(static_cast<std::size_t>(max_t) *
                                                               static_cast<std::size_t>(n_hbins));
@@ -1220,7 +2151,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 #endif
           // Map each suffix particle inside a pending split box into its thread-local bin.
           for (int rel = 0; rel < n_suf; ++rel) {
-            const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
+            const int sg = dst_idx_ptr[rel] - sub_loc_base;
             if (sg < 0 || sg >= n_sub) {
               continue;
             }
@@ -1255,9 +2186,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
             hist_bins[static_cast<std::size_t>(b)] += my_hist[b];
           }
         }
-      } else {
+      } else if (dst_idx_ptr != nullptr) {
         for (int rel = 0; rel < n_suf; ++rel) {
-          const int sg = classify_state.dst_loc_idx[static_cast<std::size_t>(rel)] - sub_loc_base;
+          const int sg = dst_idx_ptr[rel] - sub_loc_base;
           if (sg < 0 || sg >= n_sub) {
             continue;
           }
@@ -1282,11 +2213,9 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
       const auto &store = enzo::particles::RankParticleStore::instance();
       for (const auto &rec : enzo::particles::RankStarTable::instance().records()) {
         int pre_lvl = rec.level;
-        if (store.has_pre_rebuild_levels()) {
-          const int snap_lvl = store.pre_rebuild_level_for_slot(store.find_special_slot(rec.id));
-          if (snap_lvl >= 0) {
-            pre_lvl = snap_lvl;
-          }
+        const int snap_lvl = store.pre_rebuild_level_for_id(rec.id);
+        if (snap_lvl >= 0) {
+          pre_lvl = snap_lvl;
         }
         if (!is_finest_lvl && pre_lvl > fine_level) {
           continue;
@@ -1530,7 +2459,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                   int parent_level, ChainingMeshStructure &chaining_mesh,
                                   const enzo::particles::SubgridClassifyState &classify_state,
                                   bool apply_pre_placement, std::vector<int> &out_proc,
-                                  bool &out_any_grid_moved) {
+                                  bool &out_any_grid_moved, CoarseMemoryCache *mem_cache,
+                                  LevelHierarchyEntry *OldChildLevel) {
   const int fine_level = parent_level + 1;
   out_any_grid_moved = false;
   out_proc.resize(static_cast<std::size_t>(std::max<int>(0, num_subgrids)));
@@ -1549,24 +2479,56 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   const bool gpu_on = enzo::target::gpu_active();
   const int rank_ndim = std::clamp(MetaData->TopGridRank, 1, MAX_DIMENSION);
 
-  // Step 1: Update Scale-1 centered LevelCostKalman symmetrically across all ranks plus local
-  // staging rate on ROOT_PROCESSOR when CostModel == 1 so BisectOversizedProxySubgrids and
-  // ROOT_PROCESSOR always share identical Kalman parameters.
+  if (TryConsolidateSmallDeepLevel(SubgridHierarchyPointer, num_subgrids, fine_level, eff_cm, cfg,
+                                   topo, apply_pre_placement, out_proc, out_any_grid_moved)) {
+    return SUCCESS;
+  }
+
+  // Step 1: Update Scale-1 centered LevelCostKalman symmetrically across all ranks, fusing the
+  // GPU staging-rate median sync and coarse-memory byte exchange into one MPI_Allgather.
+  std::vector<double> base_rank_mem;
+  std::vector<double> base_node_mem;
+  bool have_coarse_mem = false;
   if (eff_cm == 1) {
-    RankPhaseSample local_sample = ConsumeLocalRankPhaseSample(fine_level);
-    std::vector<RankPhaseSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));
+    struct FusedRankLBHeader {
+      RankPhaseSample sample{};
+      double staging_gamma = 0.0;
+      double coarse_mem_bytes = 0.0;
+    };
+    FusedRankLBHeader local_hdr{};
+    local_hdr.sample = ConsumeLocalRankPhaseSample(fine_level);
+    local_hdr.staging_gamma = gpu_on ? enzo::topo::GetLocalStagingGammaSecPerByte() : 0.0;
+    const bool need_mem_gather =
+        !(mem_cache != nullptr && mem_cache->last_parent_level == parent_level &&
+          static_cast<int>(mem_cache->rank_mem.size()) == topo.num_ranks &&
+          static_cast<int>(mem_cache->node_mem.size()) == topo.num_nodes) &&
+        (topo.num_ranks == NumberOfProcessors);
+    if (need_mem_gather) {
+      local_hdr.coarse_mem_bytes =
+          ComputeLocalCoarseMemoryBytes(LevelArray, parent_level, mem_cache);
+    }
+    std::vector<FusedRankLBHeader> all_hdrs(static_cast<std::size_t>(NumberOfProcessors));
 #ifdef USE_MPI
     {
       enzo::lb5diag::ScopedCommTimer diag_timer(
           enzo::lb5diag::COMM_MPI_ALLGATHER, fine_level,
-          static_cast<std::uint64_t>(NumberOfProcessors) * sizeof(RankPhaseSample));
-      MPI_Allgather(&local_sample, static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
-                    all_samples.data(), static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
+          static_cast<std::uint64_t>(NumberOfProcessors) * sizeof(FusedRankLBHeader));
+      MPI_Allgather(&local_hdr, static_cast<int>(sizeof(FusedRankLBHeader)), MPI_BYTE,
+                    all_hdrs.data(), static_cast<int>(sizeof(FusedRankLBHeader)), MPI_BYTE,
                     MPI_COMM_WORLD);
     }
 #else
-    all_samples[0] = local_sample;
+    all_hdrs[0] = local_hdr;
 #endif
+    std::vector<RankPhaseSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));
+    std::vector<double> all_gamma(static_cast<std::size_t>(NumberOfProcessors), 0.0);
+    std::vector<double> gathered_mem(static_cast<std::size_t>(NumberOfProcessors), 0.0);
+    for (int p = 0; p < NumberOfProcessors; ++p) {
+      const std::size_t pu = static_cast<std::size_t>(p);
+      all_samples[pu] = all_hdrs[pu].sample;
+      all_gamma[pu] = all_hdrs[pu].staging_gamma;
+      gathered_mem[pu] = all_hdrs[pu].coarse_mem_bytes;
+    }
     KalmanUpdateTrace ktrace{};
     const bool log_kalman = enzo::lb5diag::enabled() && (MyProcessorNumber == ROOT_PROCESSOR);
     GetLevelCostKalman(fine_level)
@@ -1627,13 +2589,20 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     }
     UpdateLevelGlobalStiffnessBaseline(fine_level, all_samples.data(), NumberOfProcessors);
     if (gpu_on) {
-      enzo::topo::SyncTierCommStagingRate(enzo::topo::GlobalTierCommModel());
+      enzo::topo::ApplyTierCommStagingRates(enzo::topo::GlobalTierCommModel(), all_gamma.data(),
+                                            NumberOfProcessors);
+    }
+    if (need_mem_gather) {
+      PopulateCoarseMemoryFromRanks(parent_level, topo, gathered_mem, base_rank_mem, base_node_mem,
+                                    mem_cache);
+      have_coarse_mem = true;
     }
   }
 
-  std::vector<double> base_rank_mem;
-  std::vector<double> base_node_mem;
-  AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem);
+  if (!have_coarse_mem) {
+    AccumulateCoarseMemoryBytes(LevelArray, parent_level, topo, base_rank_mem, base_node_mem,
+                                mem_cache);
+  }
 
   // Step 2: Build local SubgridDynamicReducePOD array combining leaf/deep-transit CIC counts from
   // ClassifySubgridParticles, live star/AP counts, and OldFineLevel overlap/stiffness moments.
@@ -1663,10 +2632,26 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     }
   }
 
-  // Tally local active star/AP records via `chaining_mesh` and seed per-subgrid particle counts.
+  // Tally local active star/AP records (or reuse exact counts from BisectOversizedProxySubgrids).
   std::vector<std::int64_t> local_leaf_stars, local_leaf_aps;
-  CountLocalActiveRecordsInBoxes(rank_ndim, sg_le, sg_re, num_subgrids, fine_level, &chaining_mesh,
-                                 &ptr_to_sg, local_leaf_stars, local_leaf_aps);
+  std::vector<std::int64_t> reused_global_counts;
+  const bool have_cached_bisect =
+      (mem_cache != nullptr && mem_cache->cached_active_fine_level == fine_level &&
+       mem_cache->cached_active_num_subgrids == num_subgrids &&
+       static_cast<int>(mem_cache->cached_local_stars.size()) == num_subgrids &&
+       static_cast<int>(mem_cache->cached_local_aps.size()) == num_subgrids);
+  if (have_cached_bisect) {
+    local_leaf_stars = std::move(mem_cache->cached_local_stars);
+    local_leaf_aps = std::move(mem_cache->cached_local_aps);
+    if (static_cast<int>(mem_cache->cached_global_counts.size()) == 4 * num_subgrids) {
+      reused_global_counts = std::move(mem_cache->cached_global_counts);
+    }
+    mem_cache->cached_active_fine_level = -1;
+    mem_cache->cached_active_num_subgrids = 0;
+  } else {
+    CountLocalActiveRecordsInBoxes(rank_ndim, sg_le, sg_re, num_subgrids, fine_level,
+                                   &chaining_mesh, &ptr_to_sg, local_leaf_stars, local_leaf_aps);
+  }
 
   std::vector<SubgridDynamicReducePOD> local_dyn(static_cast<std::size_t>(num_subgrids));
   const bool has_leaf_counts =
@@ -1799,14 +2784,20 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     }
   }
 
-  // Reduce per-subgrid particle counts, overlap volumes, and stiffness moments to root.
+  // Reduce per-subgrid overlap volumes and stiffness moments to root (reusing Bisect's counts).
   std::vector<SubgridDynamicReducePOD> root_dyn;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     root_dyn.resize(static_cast<std::size_t>(num_subgrids));
   }
-  ReduceSubgridDynamicMetadata(local_dyn.data(),
-                               (MyProcessorNumber == ROOT_PROCESSOR) ? root_dyn.data() : nullptr,
-                               num_subgrids, /*all_ranks=*/false);
+  if (static_cast<int>(reused_global_counts.size()) == 4 * num_subgrids) {
+    ReduceSubgridOverlapOnlyToRoot(
+        local_dyn.data(), (MyProcessorNumber == ROOT_PROCESSOR) ? root_dyn.data() : nullptr,
+        num_subgrids, reused_global_counts.data());
+  } else {
+    ReduceSubgridDynamicMetadata(local_dyn.data(),
+                                 (MyProcessorNumber == ROOT_PROCESSOR) ? root_dyn.data() : nullptr,
+                                 num_subgrids, /*all_ranks=*/false);
+  }
 
   // Step 3: Authoritative ROOT_PROCESSOR graph extraction and topology-aware assignment solve.
   std::vector<BroadcastDecisionPOD> decisions(static_cast<std::size_t>(num_subgrids));
@@ -1832,14 +2823,24 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     std::vector<int> edge_begin(static_cast<std::size_t>(num_subgrids), 0);
     std::vector<int> edge_end(static_cast<std::size_t>(num_subgrids), 0);
 
-    // Flatten per-subgrid OpenMP edge lists back into deterministic CSR order.
+    // Flatten per-thread OpenMP edge buffers into deterministic CSR order (O(nthr) heap allocs).
     if (num_subgrids >= 64) {
-      std::vector<std::vector<SiblingCommEdge>> per_sg_edges(
-          static_cast<std::size_t>(num_subgrids));
+      const int nthr = (num_subgrids >= 128) ? std::max(1, enzo_omp::max_threads()) : 1;
+      std::vector<std::vector<SiblingCommEdge>> thr_edges(static_cast<std::size_t>(nthr));
+      std::vector<int> sg_owner_thr(static_cast<std::size_t>(num_subgrids), 0);
+      std::vector<int> sg_thr_off(static_cast<std::size_t>(num_subgrids), 0);
+      std::vector<int> sg_thr_cnt(static_cast<std::size_t>(num_subgrids), 0);
 #ifdef _OPENMP
-#pragma omp parallel if (num_subgrids >= 128)
+#pragma omp parallel num_threads(nthr) if (nthr > 1)
 #endif
       {
+#ifdef _OPENMP
+        const int tid = omp_get_thread_num();
+#else
+        const int tid = 0;
+#endif
+        auto &local_e = thr_edges[static_cast<std::size_t>(tid)];
+        local_e.reserve(static_cast<std::size_t>((num_subgrids / nthr + 16) * 6));
         std::vector<int> seen_stamp(static_cast<std::size_t>(num_subgrids), 0);
         std::vector<int> cand_neighbors;
         cand_neighbors.reserve(64);
@@ -1853,22 +2854,34 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                             &sg_cw[base_u], chaining_mesh, ptr_to_sg, seen_stamp,
                                             sg + 1, cand_neighbors);
           const int nbf = std::max<int>(1, g_u->ReturnNumberOfBaryonFields());
-          auto &out_e = per_sg_edges[static_cast<std::size_t>(sg)];
-          out_e.reserve(cand_neighbors.size());
+          const int off = static_cast<int>(local_e.size());
           for (int v : cand_neighbors) {
             grid *g_v = SubgridHierarchyPointer[v]->GridData;
             const double b = ComputeSiblingGhostOverlapBytes(
                 rank_ndim, g_u, g_v, chaining_mesh.BoundaryType, n_hydro_stages, nbf, grav_iters);
             if (b > 0.0) {
-              out_e.push_back(SiblingCommEdge{v, b});
+              local_e.push_back(SiblingCommEdge{v, b});
             }
           }
+          sg_owner_thr[static_cast<std::size_t>(sg)] = tid;
+          sg_thr_off[static_cast<std::size_t>(sg)] = off;
+          sg_thr_cnt[static_cast<std::size_t>(sg)] = static_cast<int>(local_e.size()) - off;
         }
       }
+      std::size_t tot_edges = 0;
+      for (const auto &te : thr_edges) {
+        tot_edges += te.size();
+      }
+      sib_edges.reserve(tot_edges);
       for (int sg = 0; sg < num_subgrids; ++sg) {
         edge_begin[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
-        const auto &out_e = per_sg_edges[static_cast<std::size_t>(sg)];
-        sib_edges.insert(sib_edges.end(), out_e.begin(), out_e.end());
+        const int cnt = sg_thr_cnt[static_cast<std::size_t>(sg)];
+        if (cnt > 0) {
+          const auto &te =
+              thr_edges[static_cast<std::size_t>(sg_owner_thr[static_cast<std::size_t>(sg)])];
+          const int off = sg_thr_off[static_cast<std::size_t>(sg)];
+          sib_edges.insert(sib_edges.end(), te.begin() + off, te.begin() + off + cnt);
+        }
         edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
       }
     } else {
@@ -2019,8 +3032,17 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       if (SelfGravity) {
         par_fields += 2.0 * face_ghost_cells + active_cells * inv_ref_vol;
       }
-      it.parent_comm_bytes = par_fields * static_cast<double>(sizeof(Real));
-      it.parent_msg_phases = n_hydro_stages + 1 + (FluxCorrection ? 1 : 0) + (SelfGravity ? 2 : 0);
+      double rt_parent_cut_bytes = 0.0;
+      int rt_parent_phases = 0;
+#ifdef TRANSFER
+      if (RadiativeTransfer) {
+        rt_parent_cut_bytes = face_ghost_cells * RtParentCutBytesPerFaceCell();
+        rt_parent_phases = 4;
+      }
+#endif
+      it.parent_comm_bytes = par_fields * static_cast<double>(sizeof(Real)) + rt_parent_cut_bytes;
+      it.parent_msg_phases =
+          n_hydro_stages + 1 + (FluxCorrection ? 1 : 0) + (SelfGravity ? 2 : 0) + rt_parent_phases;
       it.root_cic_bytes = SelfGravity ? (static_cast<double>(n_leaf_store + n_cic) *
                                          static_cast<double>(3u * sizeof(FLOAT) + sizeof(Real)))
                                       : 0.0;
@@ -2055,6 +3077,9 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                    static_cast<int>(sib_edges.size()), sib_msg_phases, topo,
                                    comm_model, base_rank_mem.data(), base_node_mem.data(), debt_ptr,
                                    expected_subcycles, cfg, solved_proc.data(), &telemetry);
+    ApplyGpuDeepParentPullAndIslandSnap(SubgridHierarchyPointer, num_subgrids, fine_level,
+                                        rank_ndim, items, sib_edges, topo, base_rank_mem,
+                                        OldChildLevel, solved_proc, telemetry);
     const double solve_ms = solve_timer.elapsed() * 1.0e3;
 
     // Record post-solve rebalance summary and per-grid placement telemetry on ROOT_PROCESSOR.

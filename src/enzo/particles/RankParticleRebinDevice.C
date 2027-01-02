@@ -34,6 +34,7 @@
 #include "graph/SbcGraphRuntime.h"
 #endif
 #include "particles/RankParticleRebinInternal.h"
+#include "particles/RankParticleStore.h"
 
 namespace enzo::particles::rebin_detail {
 namespace {
@@ -476,21 +477,29 @@ bool run_gpu_gather_permute_channels(
     pargs.d_lg_dst = d_lg_dst;
     pargs.d_lv_dst = d_lv_dst;
     pargs.n_new = n_new_in;
+    pargs.n_old = n_old_in;
     pargs.ndim = ndim;
     pargs.nattr = nattr;
     pargs.ng_suf = ng_suf;
     pargs.pref_g = pref_g;
     pargs.dm_type = PARTICLE_TYPE_DARK_MATTER;
     pargs.ndm_cap = kInlineNonDmCap;
+    pargs.d_rw_bytes = reinterpret_cast<const char *>(d_rw);
+    pargs.wire_stride = static_cast<int>(sizeof(ParticleWirePOD));
+    pargs.wire_off_vel = static_cast<int>(offsetof(ParticleWirePOD, vel));
+    pargs.wire_off_attr = static_cast<int>(offsetof(ParticleWirePOD, attr));
+    pargs.wire_off_mass = static_cast<int>(offsetof(ParticleWirePOD, mass));
+    pargs.wire_off_id = static_cast<int>(offsetof(ParticleWirePOD, id));
+    pargs.wire_off_type = static_cast<int>(offsetof(ParticleWirePOD, type));
 
 #if defined(ENZO_GPU_GRAPHS)
-    if (d_rw == nullptr && n_new_in == n_old_in && enzo::graph::graphs_enabled()) {
+    if (enzo::graph::graphs_enabled()) {
       if (enzo::sbc::runtime::try_launch_rebin_permute_direct(pargs, h_dl_dst, d_dl_src,
                                                               dl_bytes)) {
         return (dl_bytes > 0u && h_dl_dst != nullptr && d_dl_src != nullptr);
       }
     }
-    enzo::sbc::runtime::sync_direct_stream();
+    enzo::device_pool::sync_async_stream_if_dirty();
 #endif
     // Launch 1: Gather local (item < n_old_in) and received wire items into aligned temp slab.
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
@@ -959,12 +968,14 @@ void launch_gpu_pack_remote_wire(
     [[maybe_unused]] const int *d_gprocs, [[maybe_unused]] const int *d_glvls,
     [[maybe_unused]] int *d_rprocs, [[maybe_unused]] ParticleWirePOD *d_wire,
     [[maybe_unused]] const int *d_dst, [[maybe_unused]] const Real *d_ms,
-    [[maybe_unused]] const std::uint32_t *d_mk, [[maybe_unused]] const DeviceParticleChannels &ch) {
+    [[maybe_unused]] const std::uint32_t *d_mk, [[maybe_unused]] const DeviceParticleChannels &ch,
+    [[maybe_unused]] int *d_spec_cnt, [[maybe_unused]] PINT *d_spec_ids,
+    [[maybe_unused]] int max_spec_ids, [[maybe_unused]] int *d_spec_procs) {
   static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES <= 7,
                 "Extend device attribute pointers if MAX_NUMBER_OF_PARTICLE_ATTRIBUTES > 7");
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #if defined(ENZO_GPU_GRAPHS)
-  enzo::graph::sync_active_backend_if_dirty();
+  enzo::device_pool::sync_async_stream_if_dirty();
 #endif
   const int dev = enzo::target::target_device();
   const Coord *d_px = ch.pos[0];
@@ -983,12 +994,15 @@ void launch_gpu_pack_remote_wire(
   const Real *d_a4 = attr_channel_at<4>(ch, 0, nattr);
   const Real *d_a5 = attr_channel_at<5>(ch, 0, nattr);
   const Real *d_a6 = attr_channel_at<6>(ch, 0, nattr);
+  const int track_spec =
+      (d_spec_cnt != nullptr && d_spec_ids != nullptr && max_spec_ids > 0) ? 1 : 0;
 
   // Scan each warp chunk sequentially into its pre-scanned remote offset range [out_idx, out_lim).
 #pragma omp target teams distribute parallel for thread_limit(64) device(dev) is_device_ptr(     \
         d_roffs, d_gprocs, d_glvls, d_rprocs, d_wire, d_dst, d_ms, d_mk, d_px, d_py, d_pz, d_vx, \
-            d_vy, d_vz, d_m, d_id, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6)               \
-    firstprivate(beff, clen, n_in, G, my_proc, n_procs, ndim, nattr, do_mk)
+            d_vy, d_vz, d_m, d_id, d_tp, d_a0, d_a1, d_a2, d_a3, d_a4, d_a5, d_a6, d_spec_cnt,   \
+            d_spec_ids, d_spec_procs) firstprivate(beff, clen, n_in, G, my_proc, n_procs, ndim,  \
+                                                       nattr, do_mk, track_spec, max_spec_ids)
   for (int b = 0; b < beff; ++b) {
     int out_idx = d_roffs[b];
     const int out_lim = d_roffs[b + 1];
@@ -1033,10 +1047,131 @@ void launch_gpu_pack_remote_wire(
         w.morton_key = (do_mk != 0 && d_mk != nullptr) ? d_mk[s] : 0u;
         w.pre_rebuild_level = static_cast<std::int32_t>(d_glvls[dl]);
         d_wire[out_idx] = w;
-        d_rprocs[out_idx] = dst_p;
+        if (d_rprocs != nullptr) {
+          d_rprocs[out_idx] = dst_p;
+        }
+        if (track_spec != 0 && w.id >= 0 && w.id != INT_UNDEFINED &&
+            w.type != enzo::particles::kDeletedParticleType &&
+            w.type != PARTICLE_TYPE_DARK_MATTER && w.type != PARTICLE_TYPE_TRACER) {
+          const int slot = enzo::device::atomic_fetch_add_i32(d_spec_cnt, 1);
+          if (slot < max_spec_ids) {
+            d_spec_ids[slot] = w.id;
+            if (d_spec_procs != nullptr) {
+              d_spec_procs[slot] = dst_p;
+            }
+          }
+        }
         ++out_idx;
       }
     }
+  }
+#endif
+}
+
+void launch_gpu_count_wire_peers([[maybe_unused]] int n_rem, [[maybe_unused]] int n_procs,
+                                 [[maybe_unused]] const int *d_rprocs,
+                                 [[maybe_unused]] int *d_peer_cnts) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (n_rem <= 0 || n_procs <= 0 || d_rprocs == nullptr || d_peer_cnts == nullptr) {
+    return;
+  }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_rebin_count_wire_peers_direct(n_rem, n_procs, d_rprocs,
+                                                                   d_peer_cnts,
+                                                                   /*do_sync=*/false)) {
+    return;
+  }
+#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
+  const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rprocs, d_peer_cnts) firstprivate(n_rem, n_procs)
+  for (int r = 0; r < n_rem; ++r) {
+    enzo::rebin_dev::rebin_count_wire_peer_item(r, n_rem, n_procs, d_rprocs, d_peer_cnts);
+  }
+#endif
+}
+
+void launch_gpu_bucket_wire_by_peer([[maybe_unused]] int n_rem, [[maybe_unused]] int n_procs,
+                                    [[maybe_unused]] const int *d_rprocs,
+                                    [[maybe_unused]] const ParticleWirePOD *d_src,
+                                    [[maybe_unused]] ParticleWirePOD *d_dst,
+                                    [[maybe_unused]] int *d_peer_cursors) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (n_rem <= 0 || n_procs <= 0 || d_rprocs == nullptr || d_src == nullptr || d_dst == nullptr ||
+      d_peer_cursors == nullptr) {
+    return;
+  }
+  constexpr int kWireBytes = static_cast<int>(sizeof(ParticleWirePOD));
+  // Deterministic 3-step tile histogram + per-peer exclusive scan + stable tile scatter
+  // preserving ascending source particle order within every peer bucket.
+  const int max_tiles = std::max(1, std::min(1024, (1 << 20) / std::max(1, n_procs)));
+  const int tile_len = std::max(256, (n_rem + max_tiles - 1) / max_tiles);
+  const int num_tiles = (n_rem + tile_len - 1) / tile_len;
+  const std::size_t toff_bytes =
+      static_cast<std::size_t>(num_tiles) * static_cast<std::size_t>(n_procs) * sizeof(int);
+  auto tile_offs_slab = enzo::mpi::SendRecvSlab::alloc_device(toff_bytes);
+  int *d_tile_offs = static_cast<int *>(tile_offs_slab.data());
+  if (d_tile_offs == nullptr) {
+    ENZO_FAIL("launch_gpu_bucket_wire_by_peer: device scratch allocation failed.");
+  }
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_rebin_bucket_wire_by_peer_direct(
+          num_tiles, tile_len, n_rem, n_procs, d_rprocs, d_src, d_dst, kWireBytes, d_peer_cursors,
+          d_tile_offs, /*do_sync=*/true)) {
+    return;
+  }
+#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
+  const int dev = enzo::target::target_device();
+  const char *d_src_b = reinterpret_cast<const char *>(d_src);
+  char *d_dst_b = reinterpret_cast<char *>(d_dst);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rprocs, d_tile_offs) firstprivate(num_tiles, tile_len, n_rem, n_procs)
+  for (int t = 0; t < num_tiles; ++t) {
+    enzo::rebin_dev::rebin_bucket_wire_tile_count_item(t, num_tiles, tile_len, n_rem, n_procs,
+                                                       d_rprocs, d_tile_offs);
+  }
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_peer_cursors, d_tile_offs) firstprivate(num_tiles, n_procs)
+  for (int p = 0; p < n_procs; ++p) {
+    enzo::rebin_dev::rebin_bucket_wire_peer_scan_item(p, num_tiles, n_procs, d_peer_cursors,
+                                                      d_tile_offs);
+  }
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_rprocs, d_src_b, d_dst_b, d_tile_offs)                     \
+    firstprivate(num_tiles, tile_len, n_rem, n_procs, kWireBytes)
+  for (int t = 0; t < num_tiles; ++t) {
+    enzo::rebin_dev::rebin_bucket_wire_tile_scatter_item(t, num_tiles, tile_len, n_rem, n_procs,
+                                                         d_rprocs, d_src_b, d_dst_b, kWireBytes,
+                                                         d_tile_offs);
+  }
+#endif
+}
+
+void launch_gpu_extract_wire_dst_idx([[maybe_unused]] int n_recv,
+                                     [[maybe_unused]] const ParticleWirePOD *d_wire,
+                                     [[maybe_unused]] int *d_dst_out) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (n_recv <= 0 || d_wire == nullptr || d_dst_out == nullptr) {
+    return;
+  }
+  constexpr int kWireStride = static_cast<int>(sizeof(ParticleWirePOD));
+  constexpr int kOffDstIdx = static_cast<int>(offsetof(ParticleWirePOD, dst_loc_idx));
+#if defined(ENZO_GPU_GRAPHS)
+  if (enzo::sbc::runtime::try_launch_rebin_extract_wire_dst_idx_direct(
+          n_recv, d_wire, kWireStride, kOffDstIdx, d_dst_out, /*do_sync=*/false)) {
+    return;
+  }
+#endif
+  enzo::device_pool::sync_async_stream_if_dirty();
+  const int dev = enzo::target::target_device();
+  const char *d_wire_b = reinterpret_cast<const char *>(d_wire);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_wire_b, d_dst_out) firstprivate(n_recv, kWireStride, kOffDstIdx)
+  for (int r = 0; r < n_recv; ++r) {
+    enzo::rebin_dev::rebin_extract_wire_dst_idx_item(r, n_recv, d_wire_b, kWireStride, kOffDstIdx,
+                                                     d_dst_out);
   }
 #endif
 }
@@ -1055,7 +1190,8 @@ bool run_gpu_index_permute_and_non_dm(
     [[maybe_unused]] const std::vector<ParticleWirePOD> &recv_wire,
     [[maybe_unused]] const HostNonDmSyncTarget &non_dm_target,
     [[maybe_unused]] bool &did_full_id_type_d2h_out, [[maybe_unused]] int &non_dm_cnt_out,
-    [[maybe_unused]] NonDmSlotPOD *non_dm_inline_out) {
+    [[maybe_unused]] NonDmSlotPOD *non_dm_inline_out,
+    [[maybe_unused]] const ParticleWirePOD *d_recv_wire_direct) {
   did_full_id_type_d2h_out = false;
   non_dm_cnt_out = 0;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1188,24 +1324,29 @@ bool run_gpu_index_permute_and_non_dm(
 #endif
     cstage.upload(upload_bytes, prm.min_level, enzo::target::FieldGroupIndex::kCount);
 
-    // Step 2: Upload received wire particles (when any) and place into Stage-A slots.
+    // Step 2: Upload received wire particles (when not already resident on GPU via NVLink IPC /
+    // CUDA-aware MPI) and place into Stage-A slots.
     if (prm.n_recv > 0) {
       const std::size_t off_rw =
           align256_offset(static_cast<std::size_t>(prm.n_recv) * sizeof(int));
+      const bool direct_dev_rw = (d_recv_wire_direct != nullptr);
       const std::size_t rbytes =
-          align256_offset(off_rw + static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
+          direct_dev_rw ? off_rw
+                        : align256_offset(off_rw + static_cast<std::size_t>(prm.n_recv) *
+                                                       sizeof(ParticleWirePOD));
       recv_stage.emplace(rbytes);
       auto *hr = static_cast<std::uint8_t *>(recv_stage->host());
       std::memcpy(hr, h_recv_pos.data(), static_cast<std::size_t>(prm.n_recv) * sizeof(int));
-      std::memcpy(hr + off_rw, recv_wire.data(),
-                  static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
+      if (!direct_dev_rw) {
+        std::memcpy(hr + off_rw, recv_wire.data(),
+                    static_cast<std::size_t>(prm.n_recv) * sizeof(ParticleWirePOD));
+      }
       recv_stage->upload(rbytes, prm.min_level, enzo::target::FieldGroupIndex::kParticles);
-#if defined(ENZO_GPU_GRAPHS)
-      enzo::graph::sync_active_backend_if_dirty();
-#endif
+      enzo::device_pool::sync_async_stream_if_dirty();
       const auto *dr = static_cast<const std::uint8_t *>(recv_stage->device());
       const int *d_rpos = reinterpret_cast<const int *>(dr);
-      d_rw = reinterpret_cast<const ParticleWirePOD *>(dr + off_rw);
+      d_rw = direct_dev_rw ? d_recv_wire_direct
+                           : reinterpret_cast<const ParticleWirePOD *>(dr + off_rw);
       const int nr_in = prm.n_recv;
       const int n_old_in = prm.n_old;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \

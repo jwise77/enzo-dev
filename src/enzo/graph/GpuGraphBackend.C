@@ -111,6 +111,17 @@ bool stream_upload_h2d_ring_async(void *d_dst, const void *h_src, std::size_t by
   return (be != nullptr && be->is_available() && upload_h2d_ring_async(be, d_dst, h_src, bytes));
 }
 
+void *stream_native_cuda_stream() noexcept {
+  if (!graphs_enabled()) {
+    return nullptr;
+  }
+  GpuGraphBackend *be = active_backend();
+  if (be == nullptr || !be->is_available() || be->kind() != BackendKind::kCuda) {
+    return nullptr;
+  }
+  return be->native_stream();
+}
+
 void register_stream_ops_with_pool() noexcept {
   enzo::device_pool::DeviceStreamOps ops{};
   ops.async_pipeline_enabled = &async_pipeline_enabled;
@@ -122,6 +133,8 @@ void register_stream_ops_with_pool() noexcept {
   ops.memcpy_d2d_async = &stream_memcpy_d2d_async;
   ops.memset_d8_async = &stream_memset_d8_async;
   ops.upload_h2d_ring_async = &stream_upload_h2d_ring_async;
+  ops.native_cuda_stream = &stream_native_cuda_stream;
+  ops.mark_stream_dirty = &mark_stream_dirty;
   enzo::device_pool::register_device_stream_ops(ops);
 }
 

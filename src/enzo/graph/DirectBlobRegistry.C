@@ -105,6 +105,24 @@ constexpr KernelSpec kKernelSpecs[] = {
     {DirectKernelId::kRebinBigScan, "enzo_rebin_big_scan", true},
     {DirectKernelId::kRebinBigScatter, "enzo_rebin_big_scatter", true},
     {DirectKernelId::kRebinBigUnpack, "enzo_rebin_big_unpack", true},
+    {DirectKernelId::kSibPack, "enzo_sbc_sib_pack", false},
+    {DirectKernelId::kSibUnpack, "enzo_sbc_sib_unpack", false},
+    {DirectKernelId::kUfgPackFlux, "enzo_ufg_pack_flux", false},
+    {DirectKernelId::kUfgProjUnpack, "enzo_ufg_proj_unpack", false},
+    {DirectKernelId::kPdfPackSubboxes, "enzo_pdf_pack_subboxes", false},
+    {DirectKernelId::kPdfAddSubboxesCopy, "enzo_pdf_add_subboxes_copy", false},
+    {DirectKernelId::kPdfAddSubboxesAtomic, "enzo_pdf_add_subboxes_atomic", false},
+    {DirectKernelId::kRtFindMaxRadLevel, "enzo_rt_find_max_rad_level", false},
+    {DirectKernelId::kDseRadialShell, "enzo_dse_radial_shell", false},
+    {DirectKernelId::kPartSparseScatter, "enzo_part_sparse_scatter", false},
+    {DirectKernelId::kPartApplyMirrorPatches, "enzo_part_apply_mirror_patches", false},
+    {DirectKernelId::kRhPackXrank, "enzo_rh_pack_xrank", false},
+    {DirectKernelId::kRhUnpackXrank, "enzo_rh_unpack_xrank", false},
+    {DirectKernelId::kRebinCountWirePeers, "enzo_rebin_count_wire_peers", true},
+    {DirectKernelId::kRebinBucketWireTileCount, "enzo_rebin_bucket_wire_tile_count", true},
+    {DirectKernelId::kRebinBucketWirePeerScan, "enzo_rebin_bucket_wire_peer_scan", true},
+    {DirectKernelId::kRebinBucketWireTileScatter, "enzo_rebin_bucket_wire_tile_scatter", true},
+    {DirectKernelId::kRebinExtractWireDstIdx, "enzo_rebin_extract_wire_dst_idx", true},
 };
 static_assert(sizeof(kKernelSpecs) / sizeof(kKernelSpecs[0]) == kKernelCount,
               "kKernelSpecs must cover every DirectKernelId");
@@ -135,6 +153,7 @@ constexpr StatPrintSpec kFlatStatSpecs[] = {
     {DirectStatId::kPartDepDirect, "p_dep"},
     {DirectStatId::kStarFltDirect, "s_flt"},
     {DirectStatId::kStarGthDirect, "s_gth"},
+    {DirectStatId::kPartMirrorDirect, "p_mir"},
     {DirectStatId::kRhCopyDirect, "rh_cp"},
     {DirectStatId::kRhDilateDirect, "rh_dil"},
     {DirectStatId::kRhIfvDirect, "rh_ifv"},
@@ -143,6 +162,7 @@ constexpr StatPrintSpec kFlatStatSpecs[] = {
     {DirectStatId::kRhFlagDirect, "rflag"},
     {DirectStatId::kRhSubDirect, "rsub"},
     {DirectStatId::kRhSigDirect, "rsig"},
+    {DirectStatId::kRtMaxRadDirect, "rt_mrl"},
 };
 
 std::atomic<std::uint64_t> g_stats[kStatCount]{};

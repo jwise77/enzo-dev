@@ -31,9 +31,11 @@ inline constexpr std::uint32_t kMorayBailoutErr = 1u << 2;          // counter o
 inline constexpr std::uint32_t kMorayBailoutCapacity = 1u << 3;     // queue headroom insufficient
 inline constexpr std::uint32_t kMorayBailoutPausedFlush = 1u << 4;  // eager SuperSource merge
 inline constexpr std::uint32_t kMorayBailoutMaxHops = 1u << 5;      // burst hop ceiling reached
+inline constexpr std::uint32_t kMorayBailoutRemoteFlush = 1u << 6;  // early IPC remote feed
 
 // Mirrors enzo_rt::kCnt* indices (`[0]=next, [1]=remote, [2]=finished, [3]=paused, [4]=err, [5]=need_grid`).
 inline constexpr int kMorayNumCounters = 6;
+inline constexpr int kMorayMaxInlinePeers = 16;
 
 struct DeviceMorayState {
   // Ping-pong active queue parity: 0 => read q0, write q1; 1 => read q1, write q0.
@@ -52,6 +54,7 @@ struct DeviceMorayState {
   std::uint32_t bailout_mask = kMorayBailoutNone;
   std::int32_t paused_flush_threshold = 1;  // Bail out for SuperSource merge once pau >= threshold
   std::int32_t eager_hop_limit = 0;         // Optional hop interval for multi-rank eager probes
+  std::int32_t remote_flush_threshold = 0;  // Bail out to feed idle IPC peer once rem >= threshold
   std::int32_t ray_cursor = 0;              // Dynamic per-hop warp work-stealing ray cursor
 
   // In-graph single-rank SuperSource frontier merge state (eliminates host round-trips).
@@ -68,9 +71,16 @@ struct DeviceMorayState {
   std::int32_t merge_n_paused = 0;          // Snapshot of paused count entering IF(merge)
   std::int32_t merge_regrid_begin = 0;      // Snapshot of paused_regridded entering IF(merge)
   std::int32_t merge_regrid_count = 0;      // Snapshot of new paused rays to regrid in IF(merge)
+  std::int32_t merge_inplace = 0;  // 1 => leave unready rays in place, tombstone ready rays
 
   // Live atomic counters shared directly with the Moray wavefront kernel!
   std::int32_t counters[kMorayNumCounters] = {0, 0, 0, 0, 0, 0};
+
+  // Inline per-peer outgoing remote ray histogram (P <= kMorayMaxInlinePeers),
+  // accumulated in the cold remote-exit branch so multi-rank waves skip
+  // `try_count_remote_peers` kernel launches and extra stream syncs.
+  std::int32_t inline_peer_count = 0;
+  std::int32_t peer_send_cnt[kMorayMaxInlinePeers] = {};
 };
 
 // Runtime device pointers refreshed into persistent StagingPack before each
@@ -104,6 +114,25 @@ struct DeviceMorayViews {
   PhotonSoAConstView cur_cv[2];  // [0]=q0 const, [1]=q1 const
   PhotonSoAConstView pau_cv[2];  // [0]=p0 const, [1]=p1 const
   PhotonSoAView v[6];            // [0]=q0, [1]=q1, [2]=remote, [3]=finished, [4]=p0, [5]=p1
+};
+
+// Compact per-(emitter, energy-bin) descriptor uploaded once per RT substep (~48 KiB vs ~6 MiB)
+// so `enzo_moray_emit_rays` populates initial isotropic HEALPix rays directly inside VRAM.
+struct MorayGpuEmitBinPOD {
+  enzo::Real photons_per_pkg = enzo::Real(0);
+  enzo::Real energy = enzo::Real(0);
+  ENZO_PHOTON_F64_T cross_section = ENZO_PHOTON_F64_ZERO;
+  enzo::Coord src_x = enzo::Coord(0);
+  enzo::Coord src_y = enzo::Coord(0);
+  enzo::Coord src_z = enzo::Coord(0);
+  enzo::Coord dt_photon = enzo::Coord(0);
+  enzo::Coord photon_time = enzo::Coord(0);
+  std::int32_t type = 0;
+  std::int32_t min_level = 0;
+  std::int32_t super_source_id = -1;
+  std::int32_t grid_flat_id = -1;
+  std::int32_t base_packages = 0;
+  std::int32_t out_offset = 0;
 };
 
 // Action returned by unified wavefront + SuperSource frontier merge controller.
@@ -165,6 +194,10 @@ __host__ __device__
         st.bailout_mask |= kMorayBailoutPausedFlush;
         return false;
       }
+    }
+    if (st.remote_flush_threshold > 0 && rem >= st.remote_flush_threshold) {
+      st.bailout_mask |= kMorayBailoutRemoteFlush;
+      return false;
     }
     if (st.hop_count >= st.max_hops) {
       st.bailout_mask |= kMorayBailoutMaxHops;
@@ -238,15 +271,25 @@ __host__ __device__
     const std::int32_t n_unready = (d_merge_counts != nullptr) ? d_merge_counts[1] : 0;
     st.merge_count += 1;
     if (n_unready > 0) {
-      st.paused_parity ^= 1;
-      st.counters[kMorayCntPaused] = n_unready;
-      st.paused_regridded = n_unready;
+      if (st.merge_inplace != 0) {
+        st.counters[kMorayCntPaused] = st.merge_n_paused;
+        st.paused_regridded = st.merge_n_paused;
+      } else {
+        st.paused_parity ^= 1;
+        st.counters[kMorayCntPaused] = n_unready;
+        st.paused_regridded = n_unready;
+      }
     } else {
       st.counters[kMorayCntPaused] = 0;
       st.paused_regridded = 0;
     }
+    st.merge_inplace = 0;
     st.n_active = n_unique;
     st.started = 0;
+    if (st.remote_cap > 0 && st.counters[kMorayCntRemote] > 0) {
+      st.bailout_mask |= kMorayBailoutRemoteFlush;
+      return kMorayActionStop;
+    }
     if (n_unique <= 0) {
       st.bailout_mask |= kMorayBailoutDone;
       return kMorayActionStop;
@@ -310,8 +353,8 @@ __host__ __device__
   st.n_active = nxt;
 
   if (nxt <= 0) {
-    if (st.in_graph_merge_enabled != 0 && pau > 0 && st.ss_count > 0 && d_merge_counts != nullptr &&
-        pau <= st.merge_chunk_cap &&
+    if (st.in_graph_merge_enabled != 0 && rem == 0 && pau > 0 && st.ss_count > 0 &&
+        d_merge_counts != nullptr && pau <= st.merge_chunk_cap &&
         2 * static_cast<std::int64_t>(pau) <= static_cast<std::int64_t>(st.hash_cap) &&
         pau <= st.q_cap && pau <= st.unready_cap && st.hop_count < st.max_hops) {
       std::int32_t hcap = 4096;
@@ -326,6 +369,16 @@ __host__ __device__
       st.merge_n_paused = pau;
       st.merge_regrid_begin = st.paused_regridded;
       st.merge_regrid_count = (pau > st.paused_regridded) ? (pau - st.paused_regridded) : 0;
+      const std::int64_t pau_q_headroom =
+          static_cast<std::int64_t>(pau) + static_cast<std::int64_t>(pau >> 1);
+      const std::int64_t pau_h_headroom =
+          static_cast<std::int64_t>(pau) + static_cast<std::int64_t>(pau >> 2);
+      st.merge_inplace =
+          (st.paused_cap > 0 && pau_q_headroom <= static_cast<std::int64_t>(st.paused_cap) &&
+           pau_h_headroom <= static_cast<std::int64_t>(st.merge_chunk_cap) &&
+           2 * pau_h_headroom <= static_cast<std::int64_t>(st.hash_cap))
+              ? 1
+              : 0;
       st.merge_pending = 1;
       st.counters[kMorayCntErr] = 0;
       return kMorayActionMerge;
@@ -341,6 +394,10 @@ __host__ __device__
       st.bailout_mask |= kMorayBailoutPausedFlush;
       return kMorayActionStop;
     }
+  }
+  if (st.remote_flush_threshold > 0 && rem >= st.remote_flush_threshold) {
+    st.bailout_mask |= kMorayBailoutRemoteFlush;
+    return kMorayActionStop;
   }
   if (st.hop_count >= st.max_hops) {
     st.bailout_mask |= kMorayBailoutMaxHops;

@@ -261,7 +261,7 @@ class RankStarTable {
   // Enrolls active/new stars on a single grid (used by grid::FindAllStarParticles /
   // grid::FindNewStarParticles / grid::UpdateStarParticles direct callers and unit tests).
   int enroll_grid_restart_stars(grid *g, int level);
-  int enroll_grid_new_stars(grid *g, int level);
+  int enroll_grid_new_stars(grid *g, int level, bool *out_has_unassigned_ids = nullptr);
   int sync_grid_existing_stars(grid *g, int level);
 
   // Mirrors all dirty active records back into RankParticleStore via O(1) mirror_update_special

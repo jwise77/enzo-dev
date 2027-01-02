@@ -4314,6 +4314,58 @@ int query_device_multiprocessor_count() noexcept {
 #endif
 }
 
+bool query_device_pci_bus_id(char *out_buf, std::size_t buf_len) noexcept {
+  if (out_buf == nullptr || buf_len < 16u) {
+    return false;
+  }
+  out_buf[0] = '\0';
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__unix__)
+  if (!enzo::target::gpu_active() ||
+      enzo::target::device_mode() == enzo::target::DeviceMode::kHostTargetTest) {
+    return false;
+  }
+  const int dev = enzo::target::target_device();
+  using CuInitFn = int (*)(unsigned int);
+  using CuDevGetFn = int (*)(int *, int);
+  using CuPciFn = int (*)(char *, int, int);
+  auto fn_init = reinterpret_cast<CuInitFn>(dlsym(RTLD_DEFAULT, "cuInit"));
+  auto fn_dev = reinterpret_cast<CuDevGetFn>(dlsym(RTLD_DEFAULT, "cuDeviceGet"));
+  auto fn_pci = reinterpret_cast<CuPciFn>(dlsym(RTLD_DEFAULT, "cuDeviceGetPCIBusId"));
+  if (!fn_init || !fn_dev || !fn_pci) {
+    void *h = dlopen("libcuda.so.1", RTLD_LAZY | RTLD_GLOBAL);
+    if (h != nullptr) {
+      fn_init = reinterpret_cast<CuInitFn>(dlsym(h, "cuInit"));
+      fn_dev = reinterpret_cast<CuDevGetFn>(dlsym(h, "cuDeviceGet"));
+      fn_pci = reinterpret_cast<CuPciFn>(dlsym(h, "cuDeviceGetPCIBusId"));
+    }
+  }
+  if (fn_init && fn_dev && fn_pci && fn_init(0u) == 0) {
+    int cudev = 0;
+    if (fn_dev(&cudev, dev) == 0 && fn_pci(out_buf, static_cast<int>(buf_len), cudev) == 0 &&
+        out_buf[0] != '\0') {
+      out_buf[buf_len - 1u] = '\0';
+      return true;
+    }
+  }
+  using HipPciFn = int (*)(char *, int, int);
+  auto fn_hip_pci = reinterpret_cast<HipPciFn>(dlsym(RTLD_DEFAULT, "hipDeviceGetPCIBusId"));
+  if (!fn_hip_pci) {
+    void *h = dlopen("libamdhip64.so", RTLD_LAZY | RTLD_GLOBAL);
+    if (h != nullptr) {
+      fn_hip_pci = reinterpret_cast<HipPciFn>(dlsym(h, "hipDeviceGetPCIBusId"));
+    }
+  }
+  if (fn_hip_pci && fn_hip_pci(out_buf, static_cast<int>(buf_len), dev) == 0 &&
+      out_buf[0] != '\0') {
+    out_buf[buf_len - 1u] = '\0';
+    return true;
+  }
+  return false;
+#else
+  return false;
+#endif
+}
+
 // Releases all GPU and pinned-host resources cleanly before process exit or
 // runtime teardown: cooling device tables, DMA bounce ring, staging buffers,
 // host pool slabs, and native/managed device arenas.

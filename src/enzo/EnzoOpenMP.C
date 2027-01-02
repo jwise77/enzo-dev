@@ -50,12 +50,31 @@ static std::vector<void (*)() noexcept> &profile_reporters() noexcept {
   return vec;
 }
 
+static std::vector<void (*)() noexcept> &collective_profile_reporters() noexcept {
+  static std::vector<void (*)() noexcept> vec;
+  return vec;
+}
+
 void register_profile_reporter(void (*fn)() noexcept) {
   if (fn == nullptr) {
     return;
   }
   std::lock_guard<std::mutex> lock(profile_reporter_mutex());
   auto &vec = profile_reporters();
+  for (auto existing : vec) {
+    if (existing == fn) {
+      return;
+    }
+  }
+  vec.push_back(fn);
+}
+
+void register_collective_profile_reporter(void (*fn)() noexcept) {
+  if (fn == nullptr) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(profile_reporter_mutex());
+  auto &vec = collective_profile_reporters();
   for (auto existing : vec) {
     if (existing == fn) {
       return;
@@ -174,13 +193,18 @@ void profile_report() {
   }
 
   double loc_tot[PROF_COUNT];
+  double loc_lvl[PROF_COUNT][7];
   long long loc_calls[PROF_COUNT];
   for (int s = 0; s < PROF_COUNT; ++s) {
     double tot = 0.0;
     long long calls = 0;
+    for (int b = 0; b < 7; ++b) {
+      loc_lvl[s][b] = 0.0;
+    }
     for (int lv = 0; lv < kProfMaxLevels; ++lv) {
       tot += g_prof_time[s][lv];
       calls += g_prof_calls[s][lv];
+      loc_lvl[s][(lv < 6) ? lv : 6] += g_prof_time[s][lv];
     }
     loc_tot[s] = tot;
     loc_calls[s] = calls;
@@ -190,21 +214,40 @@ void profile_report() {
   double sum_tot[PROF_COUNT];
   double min_tot[PROF_COUNT];
   double max_tot[PROF_COUNT];
+  double max_lvl[PROF_COUNT][7];
   long long max_calls[PROF_COUNT];
   for (int s = 0; s < PROF_COUNT; ++s) {
     sum_tot[s] = loc_tot[s];
     min_tot[s] = loc_tot[s];
     max_tot[s] = loc_tot[s];
     max_calls[s] = loc_calls[s];
+    for (int b = 0; b < 7; ++b) {
+      max_lvl[s][b] = loc_lvl[s][b];
+    }
   }
 #ifdef USE_MPI
   if (nranks > 1) {
     MPI_Reduce(loc_tot, sum_tot, PROF_COUNT, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
     MPI_Reduce(loc_tot, min_tot, PROF_COUNT, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD);
     MPI_Reduce(loc_tot, max_tot, PROF_COUNT, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    MPI_Reduce(&loc_lvl[0][0], &max_lvl[0][0], PROF_COUNT * 7, MPI_DOUBLE, MPI_MAX, 0,
+               MPI_COMM_WORLD);
     MPI_Reduce(loc_calls, max_calls, PROF_COUNT, MPI_LONG_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
   }
 #endif
+
+  {
+    std::vector<void (*)() noexcept> creps;
+    {
+      std::lock_guard<std::mutex> lock(profile_reporter_mutex());
+      creps = collective_profile_reporters();
+    }
+    for (auto fn : creps) {
+      if (fn != nullptr) {
+        fn();
+      }
+    }
+  }
 
   if (my_rank != 0) {
     return;
@@ -252,6 +295,17 @@ void profile_report() {
       const double ratio = (mean > 1.0e-6) ? (max_tot[s] / mean) : 1.0;
       std::printf("[OMP_PROF_ALL] %-14s %8.3f %8.3f %8.3f %7.2f %9lld\n", kProfNames[s], mean,
                   min_tot[s], max_tot[s], ratio, max_calls[s]);
+    }
+    std::printf("[OMP_PROF_MAXL] %-14s %8s %8s %8s %8s %8s %8s %8s %8s\n", "Section", "MaxTot",
+                "L0", "L1", "L2", "L3", "L4", "L5", "L6+");
+    const int kKeySecs[] = {PROF_PDF_POT,   PROF_EL_HYDRO,      PROF_EL_PHYS_OTHER,
+                            PROF_EL_STARIF, PROF_EL_SBC_PARENT, PROF_RH_COLLECT};
+    for (int s : kKeySecs) {
+      if (max_calls[s] > 0) {
+        std::printf("[OMP_PROF_MAXL] %-14s %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f %8.3f\n",
+                    kProfNames[s], max_tot[s], max_lvl[s][0], max_lvl[s][1], max_lvl[s][2],
+                    max_lvl[s][3], max_lvl[s][4], max_lvl[s][5], max_lvl[s][6]);
+      }
     }
   }
   // Emit device H2D/D2H/allocation byte totals only if at least one transfer call ran.

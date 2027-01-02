@@ -237,6 +237,9 @@ struct PpmTopologyKey {
   int level = -1;
   std::uint64_t level_epoch = 0;
   std::uint64_t child_epoch = 0;
+  std::uint64_t first_grid_id = 0;
+  std::uint64_t last_grid_id = 0;
+  std::uint64_t grid_ids_hash = 0;
   int ng = 0;
   std::size_t total_cells = 0;
   std::size_t cw_count = 0;
@@ -418,6 +421,9 @@ PpmTopologyKey make_topology_key(const PpmGraphBatchRequest &req, std::uint64_t 
   key.level = req.level;
   key.level_epoch = req.level_epoch;
   key.child_epoch = req.child_epoch;
+  key.first_grid_id = req.first_grid_id;
+  key.last_grid_id = req.last_grid_id;
+  key.grid_ids_hash = req.grid_ids_hash;
   key.ng = req.ng;
   key.total_cells = req.total_cells;
   key.cw_count = req.cw_count;
@@ -1481,6 +1487,9 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     entry = &tmp_chunk_entry;
   }
   // O(1) epoch fast-hit path when level + child grid topologies are unchanged.
+  // Invariant: RebuildHierarchy and load-balance moves bump `level_epoch` / `child_epoch`,
+  // and `grid_ids_hash` folds every grid's instance ID, dimensions, and subgrid count so
+  // middle-grid ABA replacements cannot false-hit even if an epoch were not bumped.
   if (entry == nullptr && req.level >= 0 && req.level_epoch != 0) {
     enzo::ppm::PpmSweepParams bsp = *req.base_sp;
     bsp.dt = Real(0.0);
@@ -1490,20 +1499,28 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     for (auto &ep : st.entries) {
       if (!ep || ep->uses_transient_ws != need_transient_ws || ep->key.level != req.level ||
           ep->key.level_epoch != req.level_epoch || ep->key.child_epoch != req.child_epoch ||
-          ep->key.ng != req.ng || ep->key.total_cells != req.total_cells ||
-          ep->key.cw_count != req.cw_count || ep->key.colnum_all.size() != req_col ||
-          ep->key.max_rank != req.max_rank || ep->key.max_ncolors != req.max_ncolors ||
-          ep->key.can_prune_transverse != can_prune ||
+          ep->key.first_grid_id != req.first_grid_id || ep->key.last_grid_id != req.last_grid_id ||
+          ep->key.grid_ids_hash != req.grid_ids_hash || ep->key.ng != req.ng ||
+          ep->key.total_cells != req.total_cells || ep->key.cw_count != req.cw_count ||
+          ep->key.colnum_all.size() != req_col || ep->key.max_rank != req.max_rank ||
+          ep->key.max_ncolors != req.max_ncolors || ep->key.can_prune_transverse != can_prune ||
           ep->key.uniform_level_dt != req.uniform_level_dt ||
           ep->key.copy_old_counts.size() != req_co ||
-          !ppm_sweep_params_equal(ep->key.base_sp, bsp)) {
+          !ppm_sweep_params_equal(ep->key.base_sp, bsp) ||
+          (req.ng > 0 && (ep->key.descs.size() != static_cast<std::size_t>(req.ng) ||
+                          !ppm_grid_desc_equal(ep->key.descs[0], req.h_descs[0]) ||
+                          !ppm_grid_desc_equal(ep->key.descs[static_cast<std::size_t>(req.ng - 1)],
+                                               req.h_descs[req.ng - 1])))) {
         continue;
       }
       bool dims_ok = true;
       for (int d = 0; d < MAX_DIMENSION; ++d) {
         const std::size_t req_sf = (req.h_subfaces[d] != nullptr) ? req.subface_counts[d] : 0u;
         if (ep->key.any_active_dir[d] != req.any_active_dir[d] ||
-            ep->key.subfaces[d].size() != req_sf) {
+            ep->key.subfaces[d].size() != req_sf ||
+            (req_sf > 0 && (!ppm_subface_equal(ep->key.subfaces[d][0], req.h_subfaces[d][0]) ||
+                            !ppm_subface_equal(ep->key.subfaces[d][req_sf - 1],
+                                               req.h_subfaces[d][req_sf - 1])))) {
           dims_ok = false;
           break;
         }
@@ -1536,7 +1553,10 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     if (req.level >= 0) {
       st.entries.erase(std::remove_if(st.entries.begin(), st.entries.end(),
                                       [&](std::unique_ptr<PpmGraphCacheEntry> &ep) {
-                                        if (ep && ep->key.level == req.level) {
+                                        if (ep && ep->key.level == req.level &&
+                                            (ep->key.level_epoch != req.level_epoch ||
+                                             ep->key.child_epoch != req.child_epoch ||
+                                             ep->key.first_grid_id == req.first_grid_id)) {
                                           ep->release(be);
                                           return true;
                                         }
@@ -1561,10 +1581,18 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     }
     // Refresh live grid descriptors (slab pointers, cosmology scalars, and dt when
     // non-uniform), comoving cell widths `a(t)*dx`, and subgrid flux pointers.
-    wait_if_host_epoch_busy(entry->host_dma_epoch);
-    entry->host_dma_epoch = 0u;
+    // Sync host staging buffer lazily ONLY if at least one slice actually changed.
+    bool host_buf_synced = false;
+    auto ensure_host_buf_free = [&]() {
+      if (!host_buf_synced) {
+        wait_if_host_epoch_busy(entry->host_dma_epoch);
+        entry->host_dma_epoch = 0u;
+        host_buf_synced = true;
+      }
+    };
     if (ppm_live_descs_changed(entry->meta_pack.host_ptr(entry->sl_descs), req.h_descs, req.ng,
                                req.uniform_level_dt)) {
+      ensure_host_buf_free();
       entry->meta_pack.copy_in(entry->sl_descs, req.h_descs, static_cast<std::size_t>(req.ng));
       upload_slice_async_fast(be, entry->meta_pack, entry->sl_descs.offset, entry->sl_descs.bytes,
                               entry->host_dma_epoch);
@@ -1572,6 +1600,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
     if (req.h_cw_all != nullptr && req.cw_count > 0) {
       const std::size_t cw_bytes = req.cw_count * sizeof(Real);
       if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_cw), req.h_cw_all, cw_bytes) != 0) {
+        ensure_host_buf_free();
         entry->meta_pack.copy_in(entry->sl_cw, req.h_cw_all, req.cw_count);
         upload_slice_async_fast(be, entry->meta_pack, entry->sl_cw.offset, entry->sl_cw.bytes,
                                 entry->host_dma_epoch);
@@ -1582,6 +1611,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
         const std::size_t sf_bytes = req.subface_counts[d] * sizeof(enzo::ppm::PpmSubgridFaceDesc);
         if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_sf[d]), req.h_subfaces[d], sf_bytes) !=
             0) {
+          ensure_host_buf_free();
           entry->meta_pack.copy_in(entry->sl_sf[d], req.h_subfaces[d], req.subface_counts[d]);
           upload_slice_async_fast(be, entry->meta_pack, entry->sl_sf[d].offset,
                                   entry->sl_sf[d].bytes, entry->host_dma_epoch);
@@ -1592,6 +1622,7 @@ bool try_execute_ppm_graph([[maybe_unused]] const PpmGraphBatchRequest &req,
       const std::size_t co_bytes = req.copy_old_count * sizeof(PpmCopyOldDesc);
       if (std::memcmp(entry->meta_pack.host_ptr(entry->sl_copy_old), req.h_copy_old, co_bytes) !=
           0) {
+        ensure_host_buf_free();
         entry->meta_pack.copy_in(entry->sl_copy_old, req.h_copy_old, req.copy_old_count);
         upload_slice_async_fast(be, entry->meta_pack, entry->sl_copy_old.offset,
                                 entry->sl_copy_old.bytes, entry->host_dma_epoch);

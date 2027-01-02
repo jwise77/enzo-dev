@@ -106,9 +106,33 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
 #ifdef USE_MPI
 
-  int *SharedListCount = new int[NumberOfProcessors];
-  int *MPI_SharedListCount = new int[NumberOfProcessors];
-  int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
+  // Rank-symmetric single-owner fast path: when every parent grid in GridHierarchyPointer
+  // belongs to the same rank `sole_owner` (e.g., GPU-consolidated deep levels L8..L12),
+  // broadcast count + up to 32 inline PackedGrids in ONE stack-allocated MPI_Bcast instead
+  // of MPI_Allgather + MPI_Allgatherv + 5 heap allocations.
+  int sole_owner = -1;
+  if (NumberOfGrids > 0) {
+    const int p0 = GridHierarchyPointer[0]->GridData->ReturnProcessorNumber();
+    bool all_same = (p0 >= 0 && p0 < NumberOfProcessors);
+    for (i = 1; i < NumberOfGrids; i++) {
+      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != p0) {
+        all_same = false;
+        break;
+      }
+    }
+    if (all_same) {
+      sole_owner = p0;
+    }
+  }
+
+  constexpr int kInlineBcastMax = 32;
+  struct SingleOwnerSharePacket {
+    int count;
+    PackedGrid grids[kInlineBcastMax];
+  };
+  SingleOwnerSharePacket inline_pkt{};
+  bool used_inline_shared = false;
+
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();
 #endif
@@ -116,25 +140,60 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   /* Thread-safe registered MPI data type for PackedGrid. */
   const MPI_Datatype MPI_PackedGrid = enzo::mpi::contiguous_type<PackedGrid>();
 
-  // Blocking MPI_Allgather avoids libnbc MPI_Iallgather latency on small counts.
-  MPI_Allgather(&GridsToSend, 1, enzo::mpi_type<int>(), SharedListCount, 1, enzo::mpi_type<int>(),
-                MPI_COMM_WORLD);
+  if (sole_owner >= 0) {
+    if (MyProcessorNumber == sole_owner) {
+      inline_pkt.count = GridsToSend;
+      const int n_inline = (GridsToSend < kInlineBcastMax) ? GridsToSend : kInlineBcastMax;
+      if (n_inline > 0) {
+        memcpy(inline_pkt.grids, SendList, static_cast<size_t>(n_inline) * sizeof(PackedGrid));
+      }
+    }
+    MPI_Bcast(&inline_pkt, static_cast<int>(sizeof(SingleOwnerSharePacket)), MPI_BYTE, sole_owner,
+              MPI_COMM_WORLD);
+    NumberOfSharedGrids = inline_pkt.count;
+    if (NumberOfSharedGrids <= kInlineBcastMax) {
+      SharedList = inline_pkt.grids;
+      used_inline_shared = true;
+    } else {
+      SharedList = new PackedGrid[NumberOfSharedGrids];
+      memcpy(SharedList, inline_pkt.grids,
+             static_cast<size_t>(kInlineBcastMax) * sizeof(PackedGrid));
+      const int rem = NumberOfSharedGrids - kInlineBcastMax;
+      if (MyProcessorNumber == sole_owner) {
+        memcpy(SharedList + kInlineBcastMax, SendList + kInlineBcastMax,
+               static_cast<size_t>(rem) * sizeof(PackedGrid));
+      }
+      MPI_Bcast(SharedList + kInlineBcastMax, rem, MPI_PackedGrid, sole_owner, MPI_COMM_WORLD);
+    }
+  } else {
+    int *SharedListCount = new int[NumberOfProcessors];
+    int *MPI_SharedListCount = new int[NumberOfProcessors];
+    int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
 
-  /* Allocate buffers and generated displacement list. */
+    // Blocking MPI_Allgather avoids libnbc MPI_Iallgather latency on small counts.
+    MPI_Allgather(&GridsToSend, 1, enzo::mpi_type<int>(), SharedListCount, 1, enzo::mpi_type<int>(),
+                  MPI_COMM_WORLD);
 
-  for (i = 0; i < NumberOfProcessors; i++) {
-    MPI_SharedListDisplacements[i] = NumberOfSharedGrids;
-    NumberOfSharedGrids += SharedListCount[i];
-    MPI_SharedListCount[i] = SharedListCount[i];
+    /* Allocate buffers and generated displacement list. */
+
+    for (i = 0; i < NumberOfProcessors; i++) {
+      MPI_SharedListDisplacements[i] = NumberOfSharedGrids;
+      NumberOfSharedGrids += SharedListCount[i];
+      MPI_SharedListCount[i] = SharedListCount[i];
+    }
+    SharedList = new PackedGrid[NumberOfSharedGrids];
+
+    /* Perform sharing operation. */
+
+    const int Sendcount = GridsToSend;
+
+    MPI_Allgatherv(SendList, Sendcount, MPI_PackedGrid, SharedList, MPI_SharedListCount,
+                   MPI_SharedListDisplacements, MPI_PackedGrid, MPI_COMM_WORLD);
+
+    delete[] SharedListCount;
+    delete[] MPI_SharedListCount;
+    delete[] MPI_SharedListDisplacements;
   }
-  SharedList = new PackedGrid[NumberOfSharedGrids];
-
-  /* Perform sharing operation. */
-
-  const int Sendcount = GridsToSend;
-
-  MPI_Allgatherv(SendList, Sendcount, MPI_PackedGrid, SharedList, MPI_SharedListCount,
-                 MPI_SharedListDisplacements, MPI_PackedGrid, MPI_COMM_WORLD);
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();
@@ -143,11 +202,6 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   GlobalCommunication += endtime - starttime;
   CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
-
-  delete[] SharedListCount;
-  //  delete [] SharedListDisplacements;
-  delete[] MPI_SharedListCount;
-  delete[] MPI_SharedListDisplacements;
 
 #endif /* USE_MPI */
 
@@ -220,7 +274,13 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   /* CleanUp. */
 
   delete[] SendList;
+#ifdef USE_MPI
+  if (!used_inline_shared) {
+    delete[] SharedList;
+  }
+#else
   delete[] SharedList;
+#endif
 
   return SUCCESS;
 }

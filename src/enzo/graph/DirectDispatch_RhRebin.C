@@ -735,4 +735,182 @@ bool try_launch_rebin_stage_a_and_sort_direct(
 #endif
 }
 
+bool try_launch_rh_pack_xrank_direct(
+    [[maybe_unused]] void *d_stage, [[maybe_unused]] const void *h_stage,
+    [[maybe_unused]] std::size_t h2d_bytes, [[maybe_unused]] const enzo::rh_dev::XrankPackDesc *d_p,
+    [[maybe_unused]] const std::int32_t *d_toffs, [[maybe_unused]] Real *d_out,
+    [[maybe_unused]] std::size_t n_descs, [[maybe_unused]] std::int32_t total_tiles,
+    [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_descs == 0u || total_tiles <= 0 || d_p == nullptr || d_toffs == nullptr ||
+      d_out == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(n_descs);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kRhPackXrank),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_p, d_toffs, d_out, nd_i32,
+                                 total_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kRhCopyDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_rh_unpack_xrank_direct([[maybe_unused]] void *d_stage,
+                                       [[maybe_unused]] const void *h_stage,
+                                       [[maybe_unused]] std::size_t h2d_bytes,
+                                       [[maybe_unused]] const enzo::rh_dev::XrankUnpackDesc *d_u,
+                                       [[maybe_unused]] const std::int32_t *d_toffs,
+                                       [[maybe_unused]] const Real *d_in,
+                                       [[maybe_unused]] std::size_t n_descs,
+                                       [[maybe_unused]] std::int32_t total_tiles,
+                                       [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_descs == 0u || total_tiles <= 0 || d_u == nullptr || d_toffs == nullptr ||
+      d_in == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nd_i32 = static_cast<std::int32_t>(n_descs);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kRhUnpackXrank),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_u, d_toffs, d_in, nd_i32,
+                                 total_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kRhCopyDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_rebin_count_wire_peers_direct([[maybe_unused]] int n_rem,
+                                              [[maybe_unused]] int n_procs,
+                                              [[maybe_unused]] const int *d_rprocs,
+                                              [[maybe_unused]] int *d_peer_cnts,
+                                              [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_rem <= 0 || n_procs <= 0 || d_rprocs == nullptr || d_peer_cnts == nullptr ||
+      !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const enzo::graph::KernelHandle k = detail::kernel(detail::DirectKernelId::kRebinCountWirePeers);
+  if (!k) {
+    return false;
+  }
+  const std::int32_t nr_i32 = static_cast<std::int32_t>(n_rem);
+  const std::int32_t np_i32 = static_cast<std::int32_t>(n_procs);
+  if (!enzo::graph::launch_typed(
+          be, k, enzo::graph::make_grid_1d(static_cast<std::size_t>(nr_i32), 256u),
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, nr_i32, np_i32, d_rprocs, d_peer_cnts) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kRebinHistDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_rebin_bucket_wire_by_peer_direct(
+    [[maybe_unused]] int num_tiles, [[maybe_unused]] int tile_len, [[maybe_unused]] int n_rem,
+    [[maybe_unused]] int n_procs, [[maybe_unused]] const int *d_rprocs,
+    [[maybe_unused]] const void *d_src_bytes, [[maybe_unused]] void *d_dst_bytes,
+    [[maybe_unused]] int wire_bytes, [[maybe_unused]] const int *d_peer_base,
+    [[maybe_unused]] int *d_tile_offs, [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (num_tiles <= 0 || tile_len <= 0 || n_rem <= 0 || n_procs <= 0 || wire_bytes <= 0 ||
+      d_rprocs == nullptr || d_src_bytes == nullptr || d_dst_bytes == nullptr ||
+      d_peer_base == nullptr || d_tile_offs == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const enzo::graph::KernelHandle k_cnt =
+      detail::kernel(detail::DirectKernelId::kRebinBucketWireTileCount);
+  const enzo::graph::KernelHandle k_scn =
+      detail::kernel(detail::DirectKernelId::kRebinBucketWirePeerScan);
+  const enzo::graph::KernelHandle k_sct =
+      detail::kernel(detail::DirectKernelId::kRebinBucketWireTileScatter);
+  if (!k_cnt || !k_scn || !k_sct) {
+    return false;
+  }
+  const std::int32_t nt_i32 = static_cast<std::int32_t>(num_tiles);
+  const std::int32_t tl_i32 = static_cast<std::int32_t>(tile_len);
+  const std::int32_t nr_i32 = static_cast<std::int32_t>(n_rem);
+  const std::int32_t np_i32 = static_cast<std::int32_t>(n_procs);
+  const std::int32_t wb_i32 = static_cast<std::int32_t>(wire_bytes);
+  const auto *src_c = static_cast<const char *>(d_src_bytes);
+  auto *dst_c = static_cast<char *>(d_dst_bytes);
+  const enzo::graph::Dim3 grid_t =
+      enzo::graph::make_grid_1d(static_cast<std::size_t>(nt_i32), 256u);
+  const enzo::graph::Dim3 grid_p =
+      enzo::graph::make_grid_1d(static_cast<std::size_t>(np_i32), 256u);
+  const enzo::graph::Dim3 blk{256u, 1u, 1u};
+  if (!enzo::graph::launch_typed(be, k_cnt, grid_t, blk, 0u, nt_i32, tl_i32, nr_i32, np_i32,
+                                 d_rprocs, d_tile_offs) ||
+      !enzo::graph::launch_typed(be, k_scn, grid_p, blk, 0u, nt_i32, np_i32, d_peer_base,
+                                 d_tile_offs) ||
+      !enzo::graph::launch_typed(be, k_sct, grid_t, blk, 0u, nt_i32, tl_i32, nr_i32, np_i32,
+                                 d_rprocs, src_c, dst_c, wb_i32, d_tile_offs) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, /*force_sync=*/true))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kRebinPermDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_rebin_extract_wire_dst_idx_direct([[maybe_unused]] int n_recv,
+                                                  [[maybe_unused]] const void *d_wire_bytes,
+                                                  [[maybe_unused]] int wire_stride,
+                                                  [[maybe_unused]] int off_dst_idx,
+                                                  [[maybe_unused]] int *d_dst_out,
+                                                  [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (n_recv <= 0 || wire_stride <= 0 || d_wire_bytes == nullptr || d_dst_out == nullptr ||
+      !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const enzo::graph::KernelHandle k =
+      detail::kernel(detail::DirectKernelId::kRebinExtractWireDstIdx);
+  if (!k) {
+    return false;
+  }
+  const std::int32_t nr_i32 = static_cast<std::int32_t>(n_recv);
+  const std::int32_t ws_i32 = static_cast<std::int32_t>(wire_stride);
+  const std::int32_t off_i32 = static_cast<std::int32_t>(off_dst_idx);
+  const auto *w_c = static_cast<const char *>(d_wire_bytes);
+  if (!enzo::graph::launch_typed(
+          be, k, enzo::graph::make_grid_1d(static_cast<std::size_t>(nr_i32), 256u),
+          enzo::graph::Dim3{256u, 1u, 1u}, 0u, nr_i32, w_c, ws_i32, off_i32, d_dst_out) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kRebinPermDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
 }  // namespace enzo::sbc::runtime

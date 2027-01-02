@@ -221,4 +221,87 @@ ENZO_GRAPH_GLOBAL void enzo_comoving_ideal_de_h2(
       });
 }
 
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_ufg_pack_flux(ENZO_GRAPH_CPTR(enzo::ufg::UfgFluxPackTask) d_pt,
+                                          ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                          std::int32_t n_tasks, std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(d_toffs, n_tasks, total_tiles,
+                                              [&](std::int32_t ti, std::int32_t lin) noexcept {
+                                                enzo::ufg::ufg_pack_flux_item(d_pt, ti, lin);
+                                              });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_ufg_proj_unpack(ENZO_GRAPH_CPTR(enzo::ufg::ProjUnpackDesc) d_u,
+                                            ENZO_GRAPH_CPTR(enzo::ufg::ProjFieldMeta) d_m,
+                                            ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                            std::int32_t n_descs, std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, n_descs, total_tiles, [&](std::int32_t idx_u, std::int32_t lin) noexcept {
+        enzo::ufg::ufg_proj_unpack_item(d_u, d_m, idx_u, lin);
+      });
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_pack_subboxes(ENZO_GRAPH_CPTR(enzo::grav_xrank::SubBoxPackDesc) d_p,
+                                              ENZO_GRAPH_CPTR(enzo::pdf::SubBoxBatchTilePOD)
+                                                  d_tiles,
+                                              ENZO_GRAPH_PTR(enzo::Real) d_out,
+                                              std::int32_t n_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::pdf::SubBoxBatchTilePOD t = d_tiles[tile_id];
+  const std::int32_t idx =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pdf_pack_subbox_item(d_p, d_out, t.item_idx, idx);
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_add_subboxes_copy(ENZO_GRAPH_CPTR(enzo::grav_xrank::SubBoxAddDesc)
+                                                      d_a,
+                                                  ENZO_GRAPH_CPTR(enzo::pdf::SubBoxBatchTilePOD)
+                                                      d_tiles,
+                                                  ENZO_GRAPH_CPTR(enzo::Real) d_in,
+                                                  std::int32_t n_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::pdf::SubBoxBatchTilePOD t = d_tiles[tile_id];
+  const std::int32_t idx =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pdf_add_subbox_item<true>(d_a, d_in, t.item_idx, idx);
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_pdf_add_subboxes_atomic(ENZO_GRAPH_CPTR(enzo::grav_xrank::SubBoxAddDesc)
+                                                        d_a,
+                                                    ENZO_GRAPH_CPTR(enzo::pdf::SubBoxBatchTilePOD)
+                                                        d_tiles,
+                                                    ENZO_GRAPH_CPTR(enzo::Real) d_in,
+                                                    std::int32_t n_tiles) {
+  const std::int32_t tile_id = static_cast<std::int32_t>(ENZO_GRAPH_BID_X());
+  if (tile_id >= n_tiles) {
+    return;
+  }
+  const enzo::pdf::SubBoxBatchTilePOD t = d_tiles[tile_id];
+  const std::int32_t idx =
+      static_cast<std::int32_t>(t.elem_start) + static_cast<std::int32_t>(ENZO_GRAPH_LID_X());
+  enzo::pdf::pdf_add_subbox_item<false>(d_a, d_in, t.item_idx, idx);
+}
+
+ENZO_GRAPH_LAUNCH_BOUNDS(256, 4)
+ENZO_GRAPH_GLOBAL void enzo_rt_find_max_rad_level(ENZO_GRAPH_CPTR(enzo::pdf::RadCountDescPOD)
+                                                      d_descs,
+                                                  ENZO_GRAPH_CPTR(std::int32_t) d_toffs,
+                                                  ENZO_GRAPH_PTR(std::int32_t) d_hit,
+                                                  std::int32_t n_descs, std::int32_t total_tiles) {
+  enzo::graph_kern::dispatch_single_tile<256>(
+      d_toffs, n_descs, total_tiles, [&](std::int32_t gidx, std::int32_t cidx) noexcept {
+        enzo::pdf::rt_find_max_rad_item(d_descs, d_hit, gidx, cidx);
+      });
+}
+
 #endif  // ENZO_GRAPH_KERNELS_DIRECT_KERNELS_PDF_UFG_H_

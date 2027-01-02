@@ -49,6 +49,7 @@
 #include "particles/EnzoMorton3D.h"
 #include "TopGridData.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiGpuIpcP2P.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "mctp/RankMCTracerStore.h"
 #include "particles/RankActiveParticleTable.h"
@@ -1285,7 +1286,7 @@ class RankParticleRebinAccess {
     if (should_classify_on_device(store, state.min_level)) {
       state.ran_on_device = true;
       const bool keep_all_on_device =
-          (!enzo::target::unified_memory_compiled() && !have_pre_lvl_cls && LoadBalancing != 5);
+          (!enzo::target::unified_memory_compiled() && !have_pre_lvl_cls);
       // Keep mass_scale device-resident on discrete GPUs for both 1-rank and multi-rank fallbacks
       // so outbound wire packing multiplies d_m * d_ms_dev without bouncing mass_scale over PCIe.
       const bool keep_ms_on_device = keep_all_on_device || !enzo::target::unified_memory_compiled();
@@ -1317,7 +1318,8 @@ class RankParticleRebinAccess {
       const int num_base_grids = static_cast<int>(state.grids.size());
       const bool do_async_fuse_hist =
           (state.async_fuse_hist && keep_all_on_device && !do_inplace_collapse &&
-           NumberOfProcessors == 1 && !enzo::target::unified_memory_compiled() && num_base_grids > 0
+           (NumberOfProcessors == 1 || state.single_owner_proc >= 0) &&
+           !enzo::target::unified_memory_compiled() && num_base_grids > 0
 #if defined(ENZO_GPU_GRAPHS)
            && enzo::graph::graphs_enabled() && enzo::graph::async_pipeline_enabled()
 #else
@@ -1832,6 +1834,7 @@ class RankParticleRebinAccess {
     bool use_gpu_inplace_collapse = false;
     bool use_gpu_index_pipeline = false;
     bool did_particle_nbx = false;
+    bool did_special_nbx = false;
     bool gpu_synced_host_special_kinematics = false;
 
     int stayed_cnt = 0;
@@ -1850,6 +1853,8 @@ class RankParticleRebinAccess {
     std::optional<enzo::staging::StagingPack> gpu_hpack;
 
     std::vector<ParticleWirePOD> recv_wire;
+    enzo::mpi::SendRecvSlab gpu_recv_wire_slab;
+    std::vector<int> gpu_recv_dst_loc_idx;
     std::vector<std::pair<PINT, int>> outgoing_special_to_proc;
 
     bool should_hold_locally(const RankParticleStore &store, const SubgridClassifyState &state,
@@ -1907,25 +1912,27 @@ class RankParticleRebinAccess {
       }
       // Consume async-fused classify -> histogram -> pinned D2H(gcnts) queued during
       // ClassifySubgridParticles with a single stream sync (already overlapped with host RH work).
-      if (state.async_hist != nullptr && state.async_hist->active && state.async_hist->G == G) {
-#if defined(ENZO_GPU_GRAPHS)
-        enzo::graph::sync_active_backend_if_dirty();
-#endif
+      if (state.async_hist != nullptr && state.async_hist->active) {
+        enzo::device_pool::sync_async_stream_if_dirty();
         auto &ah = *state.async_hist;
         ah.active = false;
         ah.cls_stage.reset();
-        ctx.gpu_chunk_len = ah.chunk_len;
-        ctx.gpu_b_eff = ah.b_eff;
-        if (G == 1) {
-          ctx.loc_grid_counts[0] = n_old;
-        } else if (ah.hpack.has_value()) {
-          std::memcpy(ctx.loc_grid_counts.data(), ah.hpack->host_ptr(ah.s_gcnts),
-                      static_cast<std::size_t>(G) * sizeof(int));
-          ctx.d_saved_gprocs = ah.d_saved_gprocs;
-          ctx.gpu_bhist_slab = std::move(ah.bhist_slab);
-          ah.bhist_slab.reset();
+        if (ah.G == G && (NumberOfProcessors == 1 || ctx.single_owner_commit)) {
+          ctx.gpu_chunk_len = ah.chunk_len;
+          ctx.gpu_b_eff = ah.b_eff;
+          if (G == 1) {
+            ctx.loc_grid_counts[0] = n_old;
+          } else if (ah.hpack.has_value()) {
+            std::memcpy(ctx.loc_grid_counts.data(), ah.hpack->host_ptr(ah.s_gcnts),
+                        static_cast<std::size_t>(G) * sizeof(int));
+            ctx.d_saved_gprocs = ah.d_saved_gprocs;
+            ctx.gpu_bhist_slab = std::move(ah.bhist_slab);
+            ah.bhist_slab.reset();
+          }
+          return;
         }
-        return;
+        ah.bhist_slab.reset();
+        ah.hpack.reset();
       }
       if (n_old <= 0 || G <= 0) {
         return;
@@ -2099,6 +2106,329 @@ class RankParticleRebinAccess {
     ctx.held_transit_cnt = held_transit_cnt;
   }
 
+#if defined(USE_MPI) && defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  // Direct GPU-to-GPU ParticleWirePOD exchange over NVLink/NVSwitch IPC / CUDA-aware MPI
+  // for P >= 2 GPUs. Returns true when all ranks completed the direct device exchange.
+  static bool try_direct_gpu_wire_exchange(const RankParticleStore &store,
+                                           const SubgridClassifyState &state, CommitCtx &ctx) {
+    const int ndim = ctx.ndim;
+    const int nattr = ctx.nattr;
+    const int sb = ctx.sb;
+    const int n_old = ctx.n_old;
+    const int G = ctx.num_loc_grids_table;
+    auto &gipc = enzo::mpi::NodeGpuIpcP2P::get(enzo::mpi::GpuIpcChannelId::kDefault);
+    static const bool kEnableGpuDirectWire = []() {
+      const char *e = std::getenv("ENZO_REBIN_GPU_DIRECT_WIRE");
+      return (e == nullptr || e[0] == '\0' || e[0] != '0');
+    }();
+    const bool ipc_ready = gipc.ensure_initialized();
+    bool peers_ok = ipc_ready;
+    if (peers_ok && !gipc.mpi_cuda_active()) {
+      for (int p = 0; p < NumberOfProcessors; ++p) {
+        if (p != MyProcessorNumber && !gipc.is_intra_node_peer(p)) {
+          peers_ok = false;
+          break;
+        }
+      }
+    }
+    const bool loc_gpu_direct = (kEnableGpuDirectWire && ctx.use_gpu_index_pipeline && peers_ok);
+    int loc_n_rem = 0;
+    std::vector<int> h_rem_offs;
+    if (loc_gpu_direct && ctx.remote_send_cnt > 0) {
+      h_rem_offs.assign(static_cast<std::size_t>(ctx.gpu_b_eff) + 1u, 0);
+      for (int b = 0; b < ctx.gpu_b_eff; ++b) {
+        h_rem_offs[static_cast<std::size_t>(b) + 1u] =
+            h_rem_offs[static_cast<std::size_t>(b)] +
+            ctx.h_gpu_block_rem[static_cast<std::size_t>(b)];
+      }
+      loc_n_rem = h_rem_offs.back();
+    }
+
+    auto bind_dev_ch = [&]() {
+      DeviceParticleChannels ch;
+      for (int d = 0; d < 3; ++d) {
+        ch.pos[d] = (d < ndim && store.d_pos_[d] != nullptr) ? (store.d_pos_[d] + sb) : nullptr;
+        ch.vel[d] = (d < ndim && store.d_vel_[d] != nullptr) ? (store.d_vel_[d] + sb) : nullptr;
+      }
+      ch.mass = store.d_mass_ + sb;
+      ch.id = store.d_id_ + sb;
+      ch.type = store.d_type_ + sb;
+      for (int a = 0; a < nattr; ++a) {
+        ch.attr[a] = (store.d_attr_[a] != nullptr) ? (store.d_attr_[a] + sb) : nullptr;
+      }
+      return ch;
+    };
+
+    auto extract_recv_dst_idx = [&](int total_recv) {
+      if (total_recv <= 0) {
+        return;
+      }
+      ctx.gpu_recv_dst_loc_idx.resize(static_cast<std::size_t>(total_recv));
+      enzo::device_pool::ScopedStagingBuffer dst_stage(static_cast<std::size_t>(total_recv) *
+                                                       sizeof(int));
+      rebin_detail::launch_gpu_extract_wire_dst_idx(
+          total_recv, ctx.gpu_recv_wire_slab.as<const ParticleWirePOD>(),
+          reinterpret_cast<int *>(dst_stage.device()));
+      dst_stage.download(static_cast<std::size_t>(total_recv) * sizeof(int), ctx.min_lvl,
+                         enzo::target::FieldGroupIndex::kCount);
+      std::memcpy(ctx.gpu_recv_dst_loc_idx.data(), dst_stage.host(),
+                  static_cast<std::size_t>(total_recv) * sizeof(int));
+    };
+
+    constexpr int kMaxSpecIds = 4096;
+    if (NumberOfProcessors == 2) {
+      const int peer = 1 - MyProcessorNumber;
+      int send_hdr[2] = {loc_gpu_direct ? 1 : 0, loc_n_rem};
+      int recv_hdr[2] = {0, 0};
+      MPI_Sendrecv(send_hdr, 2, MPI_INT, peer, enzo::mpi::Tag::kParticleRebinNbx, recv_hdr, 2,
+                   MPI_INT, peer, enzo::mpi::Tag::kParticleRebinNbx, MPI_COMM_WORLD,
+                   MPI_STATUS_IGNORE);
+      if (send_hdr[0] == 0 || recv_hdr[0] == 0) {
+        return false;
+      }
+      const int n_rem = loc_n_rem;
+      const int n_recv = recv_hdr[1];
+      if (n_rem == 0 && n_recv == 0) {
+        ctx.did_particle_nbx = false;
+        ctx.did_special_nbx = false;
+        return true;
+      }
+      enzo::mpi::SendRecvSlabPair<ParticleWirePOD> send_slab(static_cast<std::size_t>(n_rem),
+                                                             /*on_dev=*/true, /*device_only=*/true);
+      if (n_rem > 0) {
+        std::vector<int> h_grid_lvls(static_cast<std::size_t>(G));
+        for (int gi = 0; gi < G; ++gi) {
+          h_grid_lvls[static_cast<std::size_t>(gi)] =
+              state.grids[static_cast<std::size_t>(gi)].level;
+        }
+        enzo::staging::StagingPack rpack;
+        const auto s_roffs = rpack.reserve(h_rem_offs);
+        const auto s_gprocs = rpack.reserve(ctx.h_gpu_grid_procs);
+        const auto s_glvls = rpack.reserve(h_grid_lvls);
+        const auto s_scnt = rpack.reserve<int>(1u);
+        const auto s_sids = rpack.reserve<PINT>(static_cast<std::size_t>(kMaxSpecIds));
+        rpack.allocate();
+        rpack.copy_in(s_roffs, h_rem_offs);
+        rpack.copy_in(s_gprocs, ctx.h_gpu_grid_procs);
+        rpack.copy_in(s_glvls, h_grid_lvls);
+        const int zero_cnt = 0;
+        rpack.copy_in(s_scnt, &zero_cnt, 1u);
+        rpack.upload(ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+        const DeviceParticleChannels ch = bind_dev_ch();
+        rebin_detail::launch_gpu_pack_remote_wire(
+            ctx.gpu_b_eff, ctx.gpu_chunk_len, n_old, G, MyProcessorNumber, NumberOfProcessors, ndim,
+            nattr, state.do_morton_sort ? 1 : 0, ctx.min_lvl, rpack.device_ptr(s_roffs),
+            rpack.device_ptr(s_gprocs), rpack.device_ptr(s_glvls), nullptr, send_slab.device_ptr(),
+            static_cast<const int *>(state.d_dst_owned),
+            static_cast<const Real *>(state.d_mass_scale_owned),
+            state.do_morton_sort ? static_cast<const std::uint32_t *>(state.d_morton_owned)
+                                 : nullptr,
+            ch, rpack.device_ptr(s_scnt), rpack.device_ptr(s_sids), kMaxSpecIds);
+        int spec_cnt = 0;
+        rpack.download_into(s_scnt, &spec_cnt, 1u, ctx.min_lvl,
+                            enzo::target::FieldGroupIndex::kCount);
+        if (spec_cnt > 0 && spec_cnt <= kMaxSpecIds) {
+          std::vector<PINT> h_sids(static_cast<std::size_t>(spec_cnt));
+          rpack.download_into(s_sids, h_sids.data(), static_cast<std::size_t>(spec_cnt),
+                              ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+          ctx.outgoing_special_to_proc.reserve(ctx.outgoing_special_to_proc.size() +
+                                               static_cast<std::size_t>(spec_cnt));
+          for (int si = 0; si < spec_cnt; ++si) {
+            ctx.outgoing_special_to_proc.emplace_back(h_sids[static_cast<std::size_t>(si)], peer);
+          }
+        } else if (spec_cnt > kMaxSpecIds) {
+          std::vector<ParticleWirePOD> h_tmp(static_cast<std::size_t>(n_rem));
+          enzo::device_pool::memcpy_d2h(h_tmp.data(), send_slab.device_ptr(),
+                                        static_cast<std::size_t>(n_rem) * sizeof(ParticleWirePOD),
+                                        ctx.min_lvl, enzo::target::FieldGroupIndex::kParticles);
+          for (const ParticleWirePOD &w : h_tmp) {
+            if (w.id >= 0 && w.id != INT_UNDEFINED && is_special_indexed_particle_type(w.type)) {
+              ctx.outgoing_special_to_proc.emplace_back(w.id, peer);
+            }
+          }
+        }
+      }
+      if (n_recv > 0) {
+        ctx.gpu_recv_wire_slab = enzo::mpi::SendRecvSlab::alloc_device(
+            static_cast<std::size_t>(n_recv) * sizeof(ParticleWirePOD));
+      }
+      std::vector<enzo::mpi::GpuIpcPeerSpan> send_spans;
+      std::vector<enzo::mpi::GpuIpcPeerSpan> recv_spans;
+      if (n_rem > 0) {
+        send_spans.push_back({peer, 0u, static_cast<std::size_t>(n_rem)});
+      }
+      if (n_recv > 0) {
+        recv_spans.push_back({peer, 0u, static_cast<std::size_t>(n_recv)});
+      }
+      gipc.exchange_device_spans_bulk(send_spans, send_slab.device_ptr(), recv_spans,
+                                      ctx.gpu_recv_wire_slab.data(), sizeof(ParticleWirePOD));
+      extract_recv_dst_idx(n_recv);
+      return true;
+    }
+
+    // General P >= 3 direct GPU-to-GPU ParticleWirePOD exchange.
+    int loc_chk[2] = {loc_gpu_direct ? 0 : 1, loc_n_rem};
+    int glb_chk[2] = {0, 0};
+    MPI_Allreduce(loc_chk, glb_chk, 2, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    if (glb_chk[0] != 0) {
+      return false;
+    }
+    if (glb_chk[1] == 0) {
+      ctx.did_particle_nbx = false;
+      ctx.did_special_nbx = false;
+      return true;
+    }
+    const int P = NumberOfProcessors;
+    const int n_rem = loc_n_rem;
+    std::vector<int> peer_send_cnt(static_cast<std::size_t>(P), 0);
+    std::vector<int> peer_recv_cnt(static_cast<std::size_t>(P), 0);
+    enzo::mpi::SendRecvSlabPair<ParticleWirePOD> unsorted_slab(static_cast<std::size_t>(n_rem),
+                                                               /*on_dev=*/true,
+                                                               /*device_only=*/true);
+    enzo::mpi::SendRecvSlabPair<ParticleWirePOD> sorted_slab;
+    const ParticleWirePOD *d_send_wire = unsorted_slab.device_ptr();
+    std::vector<int> peer_send_off(static_cast<std::size_t>(P) + 1u, 0);
+    if (n_rem > 0) {
+      std::vector<int> h_grid_lvls(static_cast<std::size_t>(G));
+      for (int gi = 0; gi < G; ++gi) {
+        h_grid_lvls[static_cast<std::size_t>(gi)] = state.grids[static_cast<std::size_t>(gi)].level;
+      }
+      enzo::staging::StagingPack rpack;
+      const auto s_roffs = rpack.reserve(h_rem_offs);
+      const auto s_gprocs = rpack.reserve(ctx.h_gpu_grid_procs);
+      const auto s_glvls = rpack.reserve(h_grid_lvls);
+      const auto s_rprocs = rpack.reserve<int>(static_cast<std::size_t>(n_rem));
+      const auto s_pcnts = rpack.reserve<int>(static_cast<std::size_t>(P));
+      const auto s_scnt = rpack.reserve<int>(1u);
+      const auto s_sids = rpack.reserve<PINT>(static_cast<std::size_t>(kMaxSpecIds));
+      const auto s_sprocs = rpack.reserve<int>(static_cast<std::size_t>(kMaxSpecIds));
+      rpack.allocate();
+      rpack.copy_in(s_roffs, h_rem_offs);
+      rpack.copy_in(s_gprocs, ctx.h_gpu_grid_procs);
+      rpack.copy_in(s_glvls, h_grid_lvls);
+      rpack.copy_in(s_pcnts, peer_send_cnt);
+      const int zero_cnt = 0;
+      rpack.copy_in(s_scnt, &zero_cnt, 1u);
+      rpack.upload(ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+      const DeviceParticleChannels ch = bind_dev_ch();
+      rebin_detail::launch_gpu_pack_remote_wire(
+          ctx.gpu_b_eff, ctx.gpu_chunk_len, n_old, G, MyProcessorNumber, P, ndim, nattr,
+          state.do_morton_sort ? 1 : 0, ctx.min_lvl, rpack.device_ptr(s_roffs),
+          rpack.device_ptr(s_gprocs), rpack.device_ptr(s_glvls), rpack.device_ptr(s_rprocs),
+          unsorted_slab.device_ptr(), static_cast<const int *>(state.d_dst_owned),
+          static_cast<const Real *>(state.d_mass_scale_owned),
+          state.do_morton_sort ? static_cast<const std::uint32_t *>(state.d_morton_owned) : nullptr,
+          ch, rpack.device_ptr(s_scnt), rpack.device_ptr(s_sids), kMaxSpecIds,
+          rpack.device_ptr(s_sprocs));
+      rebin_detail::launch_gpu_count_wire_peers(n_rem, P, rpack.device_ptr(s_rprocs),
+                                                rpack.device_ptr(s_pcnts));
+      int spec_cnt = 0;
+      rpack.download_into(s_pcnts, peer_send_cnt.data(), static_cast<std::size_t>(P), ctx.min_lvl,
+                          enzo::target::FieldGroupIndex::kCount);
+      rpack.download_into(s_scnt, &spec_cnt, 1u, ctx.min_lvl,
+                          enzo::target::FieldGroupIndex::kCount);
+      peer_send_cnt[static_cast<std::size_t>(MyProcessorNumber)] = 0;
+      if (spec_cnt > 0 && spec_cnt <= kMaxSpecIds) {
+        std::vector<PINT> h_sids(static_cast<std::size_t>(spec_cnt));
+        std::vector<int> h_sprocs(static_cast<std::size_t>(spec_cnt));
+        rpack.download_into(s_sids, h_sids.data(), static_cast<std::size_t>(spec_cnt), ctx.min_lvl,
+                            enzo::target::FieldGroupIndex::kCount);
+        rpack.download_into(s_sprocs, h_sprocs.data(), static_cast<std::size_t>(spec_cnt),
+                            ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+        ctx.outgoing_special_to_proc.reserve(ctx.outgoing_special_to_proc.size() +
+                                             static_cast<std::size_t>(spec_cnt));
+        for (int si = 0; si < spec_cnt; ++si) {
+          ctx.outgoing_special_to_proc.emplace_back(h_sids[static_cast<std::size_t>(si)],
+                                                    h_sprocs[static_cast<std::size_t>(si)]);
+        }
+      } else if (spec_cnt > kMaxSpecIds) {
+        std::vector<ParticleWirePOD> h_tmp(static_cast<std::size_t>(n_rem));
+        std::vector<int> h_rp(static_cast<std::size_t>(n_rem));
+        enzo::device_pool::memcpy_d2h(h_tmp.data(), unsorted_slab.device_ptr(),
+                                      static_cast<std::size_t>(n_rem) * sizeof(ParticleWirePOD),
+                                      ctx.min_lvl, enzo::target::FieldGroupIndex::kParticles);
+        rpack.download_into(s_rprocs, h_rp.data(), static_cast<std::size_t>(n_rem), ctx.min_lvl,
+                            enzo::target::FieldGroupIndex::kCount);
+        for (int r = 0; r < n_rem; ++r) {
+          const ParticleWirePOD &w = h_tmp[static_cast<std::size_t>(r)];
+          if (w.id >= 0 && w.id != INT_UNDEFINED && is_special_indexed_particle_type(w.type)) {
+            ctx.outgoing_special_to_proc.emplace_back(w.id, h_rp[static_cast<std::size_t>(r)]);
+          }
+        }
+      }
+      int non_empty_peers = 0;
+      for (int p = 0; p < P; ++p) {
+        peer_send_off[static_cast<std::size_t>(p) + 1u] =
+            peer_send_off[static_cast<std::size_t>(p)] + peer_send_cnt[static_cast<std::size_t>(p)];
+        if (peer_send_cnt[static_cast<std::size_t>(p)] > 0) {
+          ++non_empty_peers;
+        }
+      }
+      if (non_empty_peers > 1) {
+        sorted_slab = enzo::mpi::SendRecvSlabPair<ParticleWirePOD>(static_cast<std::size_t>(n_rem),
+                                                                   /*on_dev=*/true,
+                                                                   /*device_only=*/true);
+        rpack.copy_in(s_pcnts, peer_send_off.data(), static_cast<std::size_t>(P));
+        rpack.upload_slice(s_pcnts, ctx.min_lvl, enzo::target::FieldGroupIndex::kCount);
+        rebin_detail::launch_gpu_bucket_wire_by_peer(
+            n_rem, P, rpack.device_ptr(s_rprocs), unsorted_slab.device_ptr(),
+            sorted_slab.device_ptr(), rpack.device_ptr(s_pcnts));
+        d_send_wire = sorted_slab.device_ptr();
+      }
+    }
+    const int my_has_special = ctx.outgoing_special_to_proc.empty() ? 0 : 1;
+    std::vector<int> send_meta2(static_cast<std::size_t>(P) * 2u, 0);
+    std::vector<int> recv_meta2(static_cast<std::size_t>(P) * 2u, 0);
+    for (int p = 0; p < P; ++p) {
+      send_meta2[static_cast<std::size_t>(p) * 2u + 0u] =
+          peer_send_cnt[static_cast<std::size_t>(p)];
+      send_meta2[static_cast<std::size_t>(p) * 2u + 1u] = my_has_special;
+    }
+    MPI_Alltoall(send_meta2.data(), 2, MPI_INT, recv_meta2.data(), 2, MPI_INT, MPI_COMM_WORLD);
+    int any_special_global = my_has_special;
+    std::vector<int> peer_recv_off(static_cast<std::size_t>(P) + 1u, 0);
+    for (int p = 0; p < P; ++p) {
+      if (recv_meta2[static_cast<std::size_t>(p) * 2u + 1u] != 0) {
+        any_special_global = 1;
+      }
+      peer_recv_cnt[static_cast<std::size_t>(p)] =
+          (p == MyProcessorNumber) ? 0 : recv_meta2[static_cast<std::size_t>(p) * 2u + 0u];
+      peer_recv_off[static_cast<std::size_t>(p) + 1u] =
+          peer_recv_off[static_cast<std::size_t>(p)] + peer_recv_cnt[static_cast<std::size_t>(p)];
+    }
+    ctx.did_special_nbx = (any_special_global != 0);
+    const int total_recv = peer_recv_off[static_cast<std::size_t>(P)];
+    if (n_rem == 0 && total_recv == 0) {
+      return true;
+    }
+    if (total_recv > 0) {
+      ctx.gpu_recv_wire_slab = enzo::mpi::SendRecvSlab::alloc_device(
+          static_cast<std::size_t>(total_recv) * sizeof(ParticleWirePOD));
+    }
+    std::vector<enzo::mpi::GpuIpcPeerSpan> send_spans;
+    std::vector<enzo::mpi::GpuIpcPeerSpan> recv_spans;
+    for (int p = 0; p < P; ++p) {
+      if (p == MyProcessorNumber) {
+        continue;
+      }
+      if (peer_send_cnt[static_cast<std::size_t>(p)] > 0) {
+        send_spans.push_back(
+            {p, static_cast<std::size_t>(peer_send_off[static_cast<std::size_t>(p)]),
+             static_cast<std::size_t>(peer_send_cnt[static_cast<std::size_t>(p)])});
+      }
+      if (peer_recv_cnt[static_cast<std::size_t>(p)] > 0) {
+        recv_spans.push_back(
+            {p, static_cast<std::size_t>(peer_recv_off[static_cast<std::size_t>(p)]),
+             static_cast<std::size_t>(peer_recv_cnt[static_cast<std::size_t>(p)])});
+      }
+    }
+    gipc.exchange_device_spans_bulk(send_spans, d_send_wire, recv_spans,
+                                    ctx.gpu_recv_wire_slab.data(), sizeof(ParticleWirePOD));
+    extract_recv_dst_idx(total_recv);
+    return true;
+  }
+#endif
+
   // Packs off-rank particles on device (or host fallback) and exchanges them in
   // one deterministic SparseExchangeNBX hop ordered by ascending source rank.
   static void exchange_remote_particles_nbx([[maybe_unused]] const RankParticleStore &store,
@@ -2109,11 +2439,24 @@ class RankParticleRebinAccess {
       return;
     }
     ctx.did_particle_nbx = true;
+    ctx.did_special_nbx = true;
     const int ndim = ctx.ndim;
     const int nattr = ctx.nattr;
     const int sb = ctx.sb;
     const int n_old = ctx.n_old;
     const int G = ctx.num_loc_grids_table;
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    // Fast direct GPU-to-GPU ParticleWirePOD exchange over NVLink/NVSwitch IPC / CUDA-aware MPI
+    // for P >= 2 GPUs: eliminates full ParticleWirePOD D2H, host peer-map bucketing, CPU
+    // SparseExchangeNBX, and H2D re-upload when all ranks execute the GPU index pipeline.
+    if (NumberOfProcessors >= 2 && enzo::target::gpu_active() &&
+        !enzo::target::unified_memory_compiled() &&
+        try_direct_gpu_wire_exchange(store, state, ctx)) {
+      return;
+    }
+#endif
+
     std::map<int, std::vector<ParticleWirePOD>> peer_sends;
     if (ctx.remote_send_cnt > 0) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -2430,8 +2773,10 @@ class RankParticleRebinAccess {
         }
       }
       h_recv_pos.resize(static_cast<std::size_t>(n_recv));
+      const bool direct_gpu_recv = static_cast<bool>(ctx.gpu_recv_wire_slab);
       for (int r = 0; r < n_recv; ++r) {
-        const int dl = ctx.recv_wire[static_cast<std::size_t>(r)].dst_loc_idx;
+        const int dl = direct_gpu_recv ? ctx.gpu_recv_dst_loc_idx[static_cast<std::size_t>(r)]
+                                       : ctx.recv_wire[static_cast<std::size_t>(r)].dst_loc_idx;
         if (dl < 0 || dl >= G) {
           ENZO_VFAIL("RankParticleRebin: invalid received dst_loc_idx ({} / {}).\n", dl, G);
         }
@@ -2505,9 +2850,12 @@ class RankParticleRebinAccess {
     non_dm_inline.resize(static_cast<std::size_t>(kInlineNonDmCap));
     const bool inline_ok = rebin_detail::run_gpu_index_permute_and_non_dm(
         prm, idx_bufs, ch, h_dl_base_off, h_rel_offs, h_grid_lvls, suffix_max_adim, h_recv_pos,
-        ctx.recv_wire, target, did_full_id_type_d2h, non_dm_cnt, non_dm_inline.data());
+        ctx.recv_wire, target, did_full_id_type_d2h, non_dm_cnt, non_dm_inline.data(),
+        ctx.gpu_recv_wire_slab.as<const ParticleWirePOD>());
 
     // Release temporary classification and histogram device slabs before updating host tables.
+    ctx.gpu_recv_wire_slab.reset();
+    ctx.gpu_recv_dst_loc_idx.clear();
     ctx.gpu_bhist_slab.reset();
     ctx.gpu_hpack.reset();
     if (state.d_dst_owned != nullptr) {
@@ -3251,7 +3599,7 @@ class RankParticleRebinAccess {
     const bool have_pre_lvl = ctx.have_pre_lvl;
     const bool use_gpu_inplace_collapse = ctx.use_gpu_inplace_collapse;
     const bool use_gpu_index_pipeline = ctx.use_gpu_index_pipeline;
-    const bool did_particle_nbx = ctx.did_particle_nbx;
+    const bool did_special_nbx = ctx.did_special_nbx;
     const int stayed_cnt = ctx.stayed_cnt;
     const int remote_send_cnt = ctx.remote_send_cnt;
     const int held_transit_cnt = ctx.held_transit_cnt;
@@ -3259,7 +3607,9 @@ class RankParticleRebinAccess {
     auto &recv_wire = ctx.recv_wire;
     auto &outgoing_special_to_proc = ctx.outgoing_special_to_proc;
 
-    const int n_recv = static_cast<int>(recv_wire.size());
+    const bool direct_gpu_recv = static_cast<bool>(ctx.gpu_recv_wire_slab);
+    const int n_recv = direct_gpu_recv ? static_cast<int>(ctx.gpu_recv_dst_loc_idx.size())
+                                       : static_cast<int>(recv_wire.size());
     std::vector<int> loc_only_grid_counts;
     if (use_gpu_index_pipeline && n_recv > 0) {
       loc_only_grid_counts = loc_grid_counts;
@@ -3274,7 +3624,8 @@ class RankParticleRebinAccess {
     //     (so DepositParticleMassFlaggingField(AllLocal=false) reads zero-copy CSR slices without
     //     centralizing zoom-in particles onto Rank 0!).
     for (int r = 0; r < n_recv; ++r) {
-      const int dl = recv_wire[static_cast<std::size_t>(r)].dst_loc_idx;
+      const int dl = direct_gpu_recv ? ctx.gpu_recv_dst_loc_idx[static_cast<std::size_t>(r)]
+                                     : recv_wire[static_cast<std::size_t>(r)].dst_loc_idx;
       if (dl >= 0 && dl < num_loc_grids_table) {
         ++loc_grid_counts[static_cast<std::size_t>(dl)];
       }
@@ -3571,10 +3922,10 @@ class RankParticleRebinAccess {
     if (!use_gpu_inplace_collapse) {
       if (!defer_star_migrate) {
         RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl,
-                                                         outgoing_special_to_proc, did_particle_nbx,
+                                                         outgoing_special_to_proc, did_special_nbx,
                                                          ctx.gpu_synced_host_special_kinematics);
         RankStarChemicalTable::instance().migrate_with_particles(outgoing_special_to_proc,
-                                                                 did_particle_nbx);
+                                                                 did_special_nbx);
       }
       RankActiveParticleTable::instance().rebin_and_migrate(
           LevelArray, state, keep_local_on_static,

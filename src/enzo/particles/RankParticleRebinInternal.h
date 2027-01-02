@@ -159,7 +159,17 @@ void launch_gpu_pack_remote_wire(int beff, int clen, int n_in, int G, int my_pro
                                  int ndim, int nattr, int do_mk, int level, const int *d_roffs,
                                  const int *d_gprocs, const int *d_glvls, int *d_rprocs,
                                  ParticleWirePOD *d_wire, const int *d_dst, const Real *d_ms,
-                                 const std::uint32_t *d_mk, const DeviceParticleChannels &ch);
+                                 const std::uint32_t *d_mk, const DeviceParticleChannels &ch,
+                                 int *d_spec_cnt = nullptr, PINT *d_spec_ids = nullptr,
+                                 int max_spec_ids = 0, int *d_spec_procs = nullptr);
+
+void launch_gpu_count_wire_peers(int n_rem, int n_procs, const int *d_rprocs, int *d_peer_cnts);
+
+void launch_gpu_bucket_wire_by_peer(int n_rem, int n_procs, const int *d_rprocs,
+                                    const ParticleWirePOD *d_src, ParticleWirePOD *d_dst,
+                                    int *d_peer_cursors);
+
+void launch_gpu_extract_wire_dst_idx(int n_recv, const ParticleWirePOD *d_wire, int *d_dst_out);
 
 void launch_gpu_pack_remote_wire_by_slots(int n_rem, int ndim, int nattr, int sb,
                                           const int *d_rem_slots, ParticleWirePOD *d_wire,
@@ -188,7 +198,8 @@ bool run_gpu_index_permute_and_non_dm(
     const std::vector<int> &h_rel_offs, const std::vector<std::int8_t> &h_grid_lvls,
     const std::vector<int> &suffix_max_adim, const std::vector<int> &h_recv_pos,
     const std::vector<ParticleWirePOD> &recv_wire, const HostNonDmSyncTarget &non_dm_target,
-    bool &did_full_id_type_d2h_out, int &non_dm_cnt_out, NonDmSlotPOD *non_dm_inline_out);
+    bool &did_full_id_type_d2h_out, int &non_dm_cnt_out, NonDmSlotPOD *non_dm_inline_out,
+    const ParticleWirePOD *d_recv_wire_direct = nullptr);
 
 }  // namespace enzo::particles::rebin_detail
 

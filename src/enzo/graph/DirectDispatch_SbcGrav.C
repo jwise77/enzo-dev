@@ -379,4 +379,67 @@ struct RegisterBatchZeroHook {
 }  // namespace
 #endif
 
+bool try_launch_sib_pack_direct([[maybe_unused]] void *d_stage,
+                                [[maybe_unused]] const void *h_stage,
+                                [[maybe_unused]] std::size_t h2d_bytes,
+                                [[maybe_unused]] const enzo::amr::HaloCopyBlock *d_blocks,
+                                [[maybe_unused]] const std::int32_t *d_toffs,
+                                [[maybe_unused]] Real *d_sbuf, [[maybe_unused]] std::size_t nblk,
+                                [[maybe_unused]] std::int32_t total_tiles,
+                                [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (nblk == 0u || total_tiles <= 0 || d_blocks == nullptr || d_toffs == nullptr ||
+      d_sbuf == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nb_i32 = static_cast<std::int32_t>(nblk);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kSibPack),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_blocks, d_toffs, d_sbuf,
+                                 nb_i32, total_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kSibDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool try_launch_sib_unpack_direct([[maybe_unused]] void *d_stage,
+                                  [[maybe_unused]] const void *h_stage,
+                                  [[maybe_unused]] std::size_t h2d_bytes,
+                                  [[maybe_unused]] const enzo::amr::HaloCopyBlock *d_blocks,
+                                  [[maybe_unused]] const std::int32_t *d_toffs,
+                                  [[maybe_unused]] const Real *d_sbuf,
+                                  [[maybe_unused]] std::size_t nblk,
+                                  [[maybe_unused]] std::int32_t total_tiles,
+                                  [[maybe_unused]] bool do_sync) {
+#if defined(ENZO_GPU_GRAPHS)
+  enzo::graph::GpuGraphBackend *be = nullptr;
+  if (nblk == 0u || total_tiles <= 0 || d_blocks == nullptr || d_toffs == nullptr ||
+      d_sbuf == nullptr || !detail::acquire_runtime(be)) {
+    return false;
+  }
+  const std::int32_t nb_i32 = static_cast<std::int32_t>(nblk);
+  if (!detail::stage_h2d(be, d_stage, h_stage, h2d_bytes) ||
+      !enzo::graph::launch_typed(be, detail::kernel(detail::DirectKernelId::kSibUnpack),
+                                 enzo::graph::Dim3{static_cast<std::uint32_t>(total_tiles), 1u, 1u},
+                                 enzo::graph::Dim3{256u, 1u, 1u}, 0u, d_blocks, d_toffs, d_sbuf,
+                                 nb_i32, total_tiles) ||
+      (do_sync && !enzo::graph::finish_direct_launch(be, false))) {
+    (void)be->sync();
+    return false;
+  }
+  detail::record_stat(detail::DirectStatId::kSibDirect);
+  return true;
+#else
+  return false;
+#endif
+}
+
 }  // namespace enzo::sbc::runtime

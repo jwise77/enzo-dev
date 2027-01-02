@@ -65,6 +65,7 @@ extern "C" {
 #include "rt/MorayDeviceKernels.h"
 
 extern bool MorayCanComputeTempOnDevice() noexcept;
+extern bool MorayCanEmitDirectOnGpu() noexcept;
 
 namespace enzo::rt {
 
@@ -802,12 +803,17 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     [[maybe_unused]] enzo::Coord grid_time, [[maybe_unused]] int loop_time,
     std::vector<CoalescedEmitter> &out_local_emitters) {
 #ifdef TRANSFER
-  // Step 1: Register finalize cleanup, clear stale state, flatten hierarchy, and coalesce.
+  // Step 1: Register finalize cleanup, clear stale state, and compute total grid count.
   const double t_ov_setup0 = enzo_omp::profile_wtime();
   register_rt_overlay_mpi_cleanup_once();
   TeardownIfActive();
-  FlattenHierarchy(Grids, nGrids);
-  grid_replicated_flag_.assign(static_cast<std::size_t>(std::max(0, total_grids_)), 0);
+
+  int level_base[MAX_DEPTH_OF_HIERARCHY] = {};
+  int tot_grids_fast = 0;
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    level_base[l] = tot_grids_fast;
+    tot_grids_fast += nGrids[l];
+  }
 
   // Always run ramped sub-cell birth coalescing even when RT load balancing is disabled (Model B)!
   std::vector<CoalescedEmitter> home_emitters;
@@ -816,11 +822,12 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   for (CoalescedEmitter &em : home_emitters) {
     if (em.host_level >= 0 && em.host_level < MAX_DEPTH_OF_HIERARCHY && em.host_grid_id >= 0 &&
         em.host_grid_id < nGrids[em.host_level]) {
-      em.host_flat_id = Grids[em.host_level][em.host_grid_id]->GridData->GetRTGridFlatID();
+      em.host_flat_id = level_base[em.host_level] + em.host_grid_id;
     }
   }
 
-  if (RadiativeTransferLoadBalance <= 0 || NumberOfProcessors <= 1 || total_grids_ <= 0) {
+  if (RadiativeTransferLoadBalance <= 0 || NumberOfProcessors <= 1 || tot_grids_fast <= 0) {
+    total_grids_ = tot_grids_fast;
     out_local_emitters = std::move(home_emitters);
     return SUCCESS;
   }
@@ -828,8 +835,8 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   FinishPendingKalmanAllgather();
 
   // Rank-symmetric cooldown when the ATPHR hysteresis gate recently rejected activation on a
-  // stable AMR hierarchy (<5% grid-count change) and expected substep count (avoids re-running
-  // 32k-grid segment prediction and CSR flux planning on every single L12 RT substep).
+  // stable AMR hierarchy (<5% grid-count change) and expected substep count (checked BEFORE
+  // FlattenHierarchy to avoid O(total_grids) host vector churn on every L12 RT substep).
   int cur_exp_substeps = 1;
   if (loop_time && dtPhoton > Real(0.0) && grid_time > PhotonTime) {
     const double raw_k =
@@ -839,15 +846,19 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   const bool det_lb_early = (RadiativeTransferLoadBalanceCostModel == 0) || IsDeterministicRTLB();
   const bool grid_cnt_stable =
       (gated_off_total_grids_ > 0 &&
-       std::abs(total_grids_ - gated_off_total_grids_) * 20 <= gated_off_total_grids_);
+       std::abs(tot_grids_fast - gated_off_total_grids_) * 20 <= gated_off_total_grids_);
   if (!det_lb_early && gated_off_cooldown_ > 0 && grid_cnt_stable &&
       cur_exp_substeps <= gated_off_expected_substeps_) {
     --gated_off_cooldown_;
+    total_grids_ = tot_grids_fast;
     canonical_schema_cached_ = false;
     canonical_nbf_ = 0;
     out_local_emitters = std::move(home_emitters);
     return SUCCESS;
   }
+
+  FlattenHierarchy(Grids, nGrids);
+  grid_replicated_flag_.assign(static_cast<std::size_t>(std::max(0, total_grids_)), 0);
 
   // Step 2: Gather per-grid observed scalar segment counts + HasRadiation flags across all
   // ranks using sparse `(fid, pack_val)` Allgatherv (only ~5-10% of grids carry nonzero RT
@@ -1425,7 +1436,15 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   }
 #endif
   comm_model.gamma_stage_sec_per_byte = glb_ov_pair[0];
-  const double sync_overlay_overhead_sec = glb_ov_pair[1];
+  // On discrete GPUs, Tier-1/Tier-2 overlay staging requires D2H/H2D + SubgridMarker teardown
+  // (~0.25-0.35 s). Seed a conservative cold-start floor before the first activation so a single
+  // k_sub=1 restart call does not misfire and degrade coupled-chemistry residency.
+  const double cold_gpu_ov_floor =
+      (gpu_on && !enzo::target::unified_memory_compiled() && !det_lb &&
+       RadiativeTransferLoadBalanceHysteresis > Real(0.0) && glb_ov_pair[1] <= 0.0)
+          ? 0.25
+          : 0.0;
+  const double sync_overlay_overhead_sec = std::max(glb_ov_pair[1], cold_gpu_ov_floor);
 
   RTLoadBalanceConfig cfg{};
   cfg.mode = RadiativeTransferLoadBalance;
@@ -1495,6 +1514,28 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                               static_cast<int>(flux_edges.size()), topo, comm_model,
                               base_rank_mem.data(), base_node_mem.data(), cfg, plan_);
 
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    static int s_ov_diag_cnt = 0;
+    static const bool s_ov_diag = []() noexcept {
+      const char *e = std::getenv("ENZO_RT_OV_DIAG");
+      return (e != nullptr && e[0] != '\0' && e[0] != '0');
+    }();
+    if (s_ov_diag && s_ov_diag_cnt < 12) {
+      ++s_ov_diag_cnt;
+      const int g0 = (!topo.ranks.empty()) ? topo.ranks[0].gpu_domain_id : -1;
+      const int g1 = (topo.ranks.size() > 1u) ? topo.ranks[1].gpu_domain_id : -1;
+      enzo::print(
+          "[RT_OV_DIAG #{}] active={} gated={} k_sub={} n_act={} t_home={:.5f}s "
+          "t_plan={:.5f}s tau_t1={:.5f}s tau_t2={:.5f}s obs_ov={:.5f}s moved={} rep={} "
+          "gpu_dom={},{}\n",
+          s_ov_diag_cnt, plan_.active ? 1 : 0, plan_.hysteresis_gated_off ? 1 : 0,
+          cfg.expected_substeps, plan_.active_rt_grids, plan_.t_home_per_step_sec,
+          plan_.t_plan_compute_per_step_sec, plan_.t_tier1_comm_total_sec,
+          plan_.t_tier2_comm_per_step_sec, sync_overlay_overhead_sec, plan_.tier1_moved_grids,
+          plan_.total_secondary_replicas, g0, g1);
+    }
+  }
+
   if (!plan_.active) {
     // Very slowly decay measured overhead when gated off so thrashing stays suppressed
     // while genuinely larger future RT steps can still re-probe cleanly.
@@ -1503,11 +1544,18 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           std::max(kDefaultMinHysteresisBenefitSec, measured_overlay_overhead_sec_ * 0.99);
     }
     if (!det_lb_early && plan_.hysteresis_gated_off) {
-      gated_off_cooldown_ = 16;
+      if (gpu_on && cur_exp_substeps <= 1 && gated_off_total_grids_ > 0 &&
+          std::abs(total_grids_ - gated_off_total_grids_) * 20 <= gated_off_total_grids_) {
+        gated_off_backoff_ = std::min(128, std::max(16, gated_off_backoff_ * 2));
+      } else {
+        gated_off_backoff_ = 16;
+      }
+      gated_off_cooldown_ = gated_off_backoff_;
       gated_off_total_grids_ = total_grids_;
       gated_off_expected_substeps_ = cur_exp_substeps;
     } else {
       gated_off_cooldown_ = 0;
+      gated_off_backoff_ = 16;
     }
     canonical_schema_cached_ = false;
     canonical_nbf_ = 0;
@@ -1515,6 +1563,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     return SUCCESS;
   }
   gated_off_cooldown_ = 0;
+  gated_off_backoff_ = 16;
 
   // Step 8: Activate the overlay, stage Tier-1 grids, and allocate Tier-2 replica buffers.
   active_ = true;
@@ -3298,12 +3347,24 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
     [[maybe_unused]] const std::vector<CoalescedEmitter> &local_emitters,
     [[maybe_unused]] const enzo_rt::SuperSourceTable *ss_table) {
 #ifdef TRANSFER
+  ClearPendingGpuEmits();
+  const bool try_gpu_direct_emit = !active_ && RadiativeTransferAdaptiveTimestep != FALSE &&
+                                   RadiativeTransferSourceRadius == Real(0.0) &&
+                                   RadiativeTransferTraceSpectrum == FALSE &&
+#if USE_H2II_LOOKUP
+                                   !enzo::rt::NeedsH2IIRadiationField() &&
+#endif
+                                   MorayCanEmitDirectOnGpu();
   if (local_emitters.empty()) {
+    if (try_gpu_direct_emit) {
+      pending_gpu_emit_active_ = true;
+    }
     return SUCCESS;
   }
   struct EmitTask {
     grid *host_g = nullptr;
     int em_idx = -1;
+    int fid = -1;
     int r_cnt = 1;
     int my_slot = 0;
     const std::uint8_t *cone_tbl = nullptr;
@@ -3328,7 +3389,7 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
     }
     if (!active_) {
       if (host_g->ReturnProcessorNumber() == MyProcessorNumber) {
-        tasks.push_back(EmitTask{host_g, ei, 1, 0, nullptr});
+        tasks.push_back(EmitTask{host_g, ei, fid, 1, 0, nullptr});
       }
       continue;
     }
@@ -3338,10 +3399,56 @@ int RTLoadBalanceOverlay::EmitSubstepPhotons(
       continue;
     }
     const std::uint8_t *cone_tbl = (r_cnt > 1) ? ConeToReplicaTable(fid) : nullptr;
-    tasks.push_back(EmitTask{host_g, ei, r_cnt, my_slot, cone_tbl});
+    tasks.push_back(EmitTask{host_g, ei, fid, r_cnt, my_slot, cone_tbl});
   }
   if (tasks.empty()) {
+    if (try_gpu_direct_emit) {
+      pending_gpu_emit_active_ = true;
+    }
     return SUCCESS;
+  }
+
+  // GPU-direct isotropic emission: build compact MorayGpuEmitBinPOD descriptors (~48 KiB)
+  // instead of populating multi-MiB host PhotonPackageSoA arrays across local grids.
+  if (try_gpu_direct_emit) {
+    bool all_isotropic_valid = true;
+    for (const EmitTask &t : tasks) {
+      const CoalescedEmitter &em = local_emitters[static_cast<std::size_t>(t.em_idx)];
+      if (t.fid < 0 || em.src_type == Beamed) {
+        all_isotropic_valid = false;
+        break;
+      }
+    }
+    if (all_isotropic_valid) {
+      if (tasks.size() > 1u) {
+        std::sort(tasks.begin(), tasks.end(), [](const EmitTask &a, const EmitTask &b) {
+          if (a.fid != b.fid) {
+            return a.fid < b.fid;
+          }
+          return a.em_idx < b.em_idx;
+        });
+      }
+      pending_gpu_emits_.reserve(tasks.size() * 3u);
+      std::int64_t total_rays = 0;
+      bool bins_ok = true;
+      for (const EmitTask &t : tasks) {
+        if (AppendCoalescedEmitterGpuBins(t.fid, local_emitters[static_cast<std::size_t>(t.em_idx)],
+                                          ss_table, pending_gpu_emits_, total_rays) == FAIL) {
+          ClearPendingGpuEmits();
+          return FAIL;
+        }
+        if (total_rays > 2097152) {
+          bins_ok = false;
+          break;
+        }
+      }
+      if (bins_ok) {
+        pending_gpu_emit_rays_ = static_cast<std::int32_t>(total_rays);
+        pending_gpu_emit_active_ = true;
+        return SUCCESS;
+      }
+      ClearPendingGpuEmits();
+    }
   }
   if (tasks.size() == 1u) {
     const EmitTask &t = tasks[0];
@@ -4395,6 +4502,18 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     return SUCCESS;
   }
 
+  const bool need_breakout_check =
+      (allow_retier && loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) &&
+       grid_time > PhotonTime &&
+       static_cast<int>(std::ceil(static_cast<double>(grid_time - PhotonTime) /
+                                  static_cast<double>(dtPhoton))) >= 3);
+
+  // During deep ATPHR cooldown on short substeps without breakout eligibility, skip
+  // 37k-grid FlattenHierarchy + timing scan + Kalman MPI_Iallgather overhead.
+  if (!active_ && gated_off_cooldown_ > 1 && !need_breakout_check) {
+    return SUCCESS;
+  }
+
   FinishPendingKalmanAllgather();
 
   // Record whether any offloaded primary grid had radiation on this substep so teardown knows
@@ -4430,12 +4549,6 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
       }
     }
   }
-
-  const bool need_breakout_check =
-      (allow_retier && loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) &&
-       grid_time > PhotonTime &&
-       static_cast<int>(std::ceil(static_cast<double>(grid_time - PhotonTime) /
-                                  static_cast<double>(dtPhoton))) >= 3);
 
   // Gather timing samples synchronously only when a breakout re-tier check is eligible.
   std::vector<RTRankTimingSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));
@@ -5073,6 +5186,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 // optionally frees `cpu_node_arena_`, restores saved `Time`/`OldTime`/`dtFixed` and
 // `home_procs_` on Tier-1 proxy grids, and resets active overlay flags without MPI traffic.
 void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept {
+  ClearPendingGpuEmits();
   FinishPendingKalmanAllgather();
   if (!active_) {
     if (release_shared_arena) {

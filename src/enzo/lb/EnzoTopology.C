@@ -1729,6 +1729,20 @@ double GetLocalStagingGammaSecPerByte() noexcept {
   return st.gamma_hat;
 }
 
+void ApplyTierCommStagingRates(TierCommModel &model, const double *all_g, int count) {
+  if (model.deterministic || all_g == nullptr || count <= 0) {
+    return;
+  }
+  double glob_g = all_g[0];
+  if (count > 1) {
+    std::vector<double> sorted_g(all_g, all_g + count);
+    std::sort(sorted_g.begin(), sorted_g.end());
+    glob_g = sorted_g[static_cast<std::size_t>(count / 2)];
+  }
+  model.gamma_stage_sec_per_byte = std::clamp(glob_g, 1.0e-12, 5.0e-9);
+  EnforceTierModelMonotonicity(model);
+}
+
 // Synchronizes `model.gamma_stage_sec_per_byte` (s/byte) across world() using the
 // `MPI_Allgather` global median (rejecting single-rank OS stalls), clamps to
 // [1e-12, 5e-9], and re-enforces tier monotonicity. No-op when `model.deterministic` is true.
@@ -1737,19 +1751,17 @@ void SyncTierCommStagingRate(TierCommModel &model) {
     return;
   }
   double loc_g = GetLocalStagingGammaSecPerByte();
-  double glob_g = loc_g;
 #ifdef USE_MPI
   auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
   const int P = mpi_topo.world_size();
   if (P > 1) {
     std::vector<double> all_g(static_cast<std::size_t>(P), loc_g);
     MPI_Allgather(&loc_g, 1, MPI_DOUBLE, all_g.data(), 1, MPI_DOUBLE, mpi_topo.world());
-    std::sort(all_g.begin(), all_g.end());
-    glob_g = all_g[static_cast<std::size_t>(P / 2)];
+    ApplyTierCommStagingRates(model, all_g.data(), P);
+    return;
   }
 #endif
-  model.gamma_stage_sec_per_byte = std::clamp(glob_g, 1.0e-12, 5.0e-9);
-  EnforceTierModelMonotonicity(model);
+  ApplyTierCommStagingRates(model, &loc_g, 1);
 }
 
 }  // namespace enzo::topo

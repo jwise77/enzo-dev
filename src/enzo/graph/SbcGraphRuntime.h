@@ -422,6 +422,102 @@ bool try_launch_rebin_stage_a_and_sort_direct(
     int global_max_big_shift, const enzo::rebin_dev::BigSortGridDescPOD *d_bd, const int *d_bwg,
     std::uint64_t *d_big_pa, std::uint64_t *d_big_pb, int *d_rhist, bool do_sync = false);
 
+// Direct stream-ordered cross-rank sibling halo pack (`src_slab` -> `d_sbuf`).
+bool try_launch_sib_pack_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                const enzo::amr::HaloCopyBlock *d_blocks,
+                                const std::int32_t *d_toffs, Real *d_sbuf, std::size_t nblk,
+                                std::int32_t total_tiles, bool do_sync = true);
+
+// Direct stream-ordered cross-rank sibling halo unpack (`d_sbuf` -> `dst_slab`).
+bool try_launch_sib_unpack_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                  const enzo::amr::HaloCopyBlock *d_blocks,
+                                  const std::int32_t *d_toffs, const Real *d_sbuf, std::size_t nblk,
+                                  std::int32_t total_tiles, bool do_sync = true);
+
+// Direct stream-ordered UFG cross-rank flux packing (`d_pt` -> `d_dst`).
+bool try_launch_ufg_pack_flux_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                     const enzo::ufg::UfgFluxPackTask *d_pt,
+                                     const std::int32_t *d_toffs, std::size_t n_tasks,
+                                     std::int32_t total_tiles, bool do_sync = true);
+
+// Direct stream-ordered UFG cross-rank projection unpack into parent slabs.
+bool try_launch_ufg_proj_unpack_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                       const enzo::ufg::ProjUnpackDesc *d_u,
+                                       const enzo::ufg::ProjFieldMeta *d_m,
+                                       const std::int32_t *d_toffs, std::size_t n_descs,
+                                       std::int32_t total_tiles, bool do_sync = true);
+
+// Direct stream-ordered PDF cross-rank sub-box packing.
+bool try_launch_pdf_pack_subboxes_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                         const enzo::grav_xrank::SubBoxPackDesc *d_p,
+                                         const enzo::pdf::SubBoxBatchTilePOD *d_tiles, Real *d_out,
+                                         std::int32_t n_tiles, bool do_sync = true);
+
+// Direct stream-ordered PDF cross-rank sub-box copy or atomic accumulation.
+bool try_launch_pdf_add_subboxes_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                        const enzo::grav_xrank::SubBoxAddDesc *d_a,
+                                        const enzo::pdf::SubBoxBatchTilePOD *d_tiles,
+                                        const Real *d_in, std::int32_t n_tiles, bool overwrite,
+                                        bool do_sync = true);
+
+// Direct stream-ordered max-radiation-level scan (`kph > 1`) with synchronous 4B D2H hit flag.
+bool try_launch_rt_find_max_rad_level_direct(void *d_stage, const void *h_stage,
+                                             std::size_t h2d_bytes,
+                                             const enzo::pdf::RadCountDescPOD *d_descs,
+                                             const std::int32_t *d_toffs, std::int32_t *d_hit,
+                                             std::int32_t *h_hit_out, std::size_t n_descs,
+                                             std::int32_t total_tiles);
+
+// Direct stream-ordered DSE radial shell histogram accumulation with synchronous D2H readback.
+bool try_launch_dse_radial_shell_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                        const enzo::particles::GpuRadialTaskPOD *d_tasks,
+                                        const enzo::particles::RadialCoverBoxPOD *d_covers,
+                                        const std::int32_t *d_toffs,
+                                        enzo::particles::RadialShellHistogram *d_hists,
+                                        void *h_hists_out, std::size_t hist_bytes,
+                                        std::size_t n_tasks, std::int32_t total_tiles, int ndim,
+                                        Coord dw0, Coord dw1, Coord dw2, int p0, int p1, int p2);
+
+// Direct stream-ordered batched sparse GMFP atomic scatter.
+bool try_launch_part_sparse_scatter_direct(void *d_stage, const void *h_stage,
+                                           std::size_t h2d_bytes,
+                                           const enzo::part_dev::SparseScatterEntryPOD *d_entries,
+                                           int n_entries, bool do_sync = true);
+
+// Direct stream-ordered special-particle mirror patch scatter onto store SoA channels.
+bool try_launch_part_apply_mirror_patches_direct(
+    void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+    const enzo::part_dev::PendingMirrorPatchPOD *d_patches, int n_patches, int ndim, int nattr,
+    Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass,
+    int *d_type, Real *d_a0, Real *d_a1, Real *d_a2, bool do_sync = true);
+
+// Direct stream-ordered RebuildHierarchy cross-rank box pack (`src_slab` -> `d_out`).
+bool try_launch_rh_pack_xrank_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                     const enzo::rh_dev::XrankPackDesc *d_p,
+                                     const std::int32_t *d_toffs, Real *d_out, std::size_t n_descs,
+                                     std::int32_t total_tiles, bool do_sync = true);
+
+// Direct stream-ordered RebuildHierarchy cross-rank box unpack (`d_in` -> `dst_slab`).
+bool try_launch_rh_unpack_xrank_direct(void *d_stage, const void *h_stage, std::size_t h2d_bytes,
+                                       const enzo::rh_dev::XrankUnpackDesc *d_u,
+                                       const std::int32_t *d_toffs, const Real *d_in,
+                                       std::size_t n_descs, std::int32_t total_tiles,
+                                       bool do_sync = true);
+
+// Direct stream-ordered cross-rank ParticleWirePOD peer histogram, bucketing, and dst extraction.
+bool try_launch_rebin_count_wire_peers_direct(int n_rem, int n_procs, const int *d_rprocs,
+                                              int *d_peer_cnts, bool do_sync = true);
+
+bool try_launch_rebin_bucket_wire_by_peer_direct(int num_tiles, int tile_len, int n_rem,
+                                                 int n_procs, const int *d_rprocs,
+                                                 const void *d_src_bytes, void *d_dst_bytes,
+                                                 int wire_bytes, const int *d_peer_base,
+                                                 int *d_tile_offs, bool do_sync = true);
+
+bool try_launch_rebin_extract_wire_dst_idx_direct(int n_recv, const void *d_wire_bytes,
+                                                  int wire_stride, int off_dst_idx, int *d_dst_out,
+                                                  bool do_sync = true);
+
 }  // namespace enzo::sbc::runtime
 
 #endif  // ENZO_GRAPH_SBC_GRAPH_RUNTIME_H_

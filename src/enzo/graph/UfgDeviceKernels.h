@@ -529,6 +529,95 @@ ENZO_UFG_ALWAYS_INLINE void ufg_cell_wave_item(const FluxCorrectMeta *d_meta,
   }
 }
 
+struct UfgFluxPackTask {
+  const Real *d_src;
+  Real *d_dst;
+  std::size_t src_dim_off;
+  std::size_t src_face;
+  std::size_t dst_off;
+  std::size_t dst_face;
+  int nbf;
+  int d0;
+  int d1;
+  int p0;
+  int p1;
+  int p2;
+  int rx;
+  int ry;
+  int rz;
+  Real dArea;
+};
+
+ENZO_UFG_ALWAYS_INLINE void ufg_pack_flux_item(const UfgFluxPackTask *d_pt, std::int32_t tidx,
+                                               std::int32_t lin) noexcept {
+  const UfgFluxPackTask &pt = d_pt[tidx];
+  const int pf = static_cast<int>(pt.dst_face);
+  if (lin >= 2 * pt.nbf * pf) {
+    return;
+  }
+  const int sf = lin / pf;
+  const int pcell = lin - sf * pf;
+  const int side = sf / pt.nbf;
+  const int fld = sf - side * pt.nbf;
+  const int pplane = pt.p0 * pt.p1;
+  const int pk = pcell / pplane;
+  const int rem = pcell - pk * pplane;
+  const int pj = rem / pt.p0;
+  const int pi = rem - pj * pt.p0;
+  const Real val = (pt.d_src != nullptr)
+                       ? ufg_project_flux(pt.d_src, pt.src_dim_off, pt.src_face, pt.nbf, side, fld,
+                                          pi, pj, pk, pt.d0, pt.d1, pt.rx, pt.ry, pt.rz, pt.dArea)
+                       : Real(0.0);
+  pt.d_dst[pt.dst_off + static_cast<std::size_t>(lin)] = val;
+}
+
+struct ProjUnpackDesc {
+  Real *d_parent = nullptr;
+  const Real *d_src = nullptr;
+  int p_stride = 0;
+  int pd0 = 1;
+  int pd1 = 1;
+  int ps0 = 0;
+  int ps1 = 0;
+  int ps2 = 0;
+  int pnx = 1;
+  int pny = 1;
+  int pnz = 1;
+  int pplane = 1;
+  int pbox = 1;
+  int nbf = 0;
+  int meta_off = 0;
+};
+
+ENZO_UFG_ALWAYS_INLINE void ufg_proj_unpack_item(const ProjUnpackDesc *d_u,
+                                                 const ProjFieldMeta *d_m, std::int32_t idx_u,
+                                                 std::int32_t lin) noexcept {
+  const ProjUnpackDesc &ud = d_u[idx_u];
+  if (lin >= ud.nbf * ud.pbox) {
+    return;
+  }
+  const int f = lin / ud.pbox;
+  const ProjFieldMeta fm = d_m[ud.meta_off + f];
+  if (fm.no_interp && !fm.is_ray_seg) {
+    return;
+  }
+  const int rem = lin - f * ud.pbox;
+  const int pk = rem / ud.pplane;
+  const int rem2 = rem - pk * ud.pplane;
+  const int pj = rem2 / ud.pnx;
+  const int pi = rem2 - pj * ud.pnx;
+  const std::size_t pidx =
+      static_cast<std::size_t>(f) * static_cast<std::size_t>(ud.p_stride) +
+      (static_cast<std::size_t>(pk + ud.ps2) * static_cast<std::size_t>(ud.pd1) +
+       static_cast<std::size_t>(pj + ud.ps1)) *
+          static_cast<std::size_t>(ud.pd0) +
+      static_cast<std::size_t>(pi + ud.ps0);
+  ud.d_parent[pidx] =
+      fm.is_ray_seg ? Real(0.0)
+                    : ud.d_src[static_cast<std::size_t>(f) * static_cast<std::size_t>(ud.pbox) +
+                               static_cast<std::size_t>(rem)];
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::ufg

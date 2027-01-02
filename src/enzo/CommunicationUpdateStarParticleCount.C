@@ -58,37 +58,11 @@ struct GridParticleDelta {
   std::int32_t del_star;
   std::int32_t del_other;
 };
-}  // namespace
-
-/*
- * Purpose:
- *   Synchronize particle births and tombstone deletions across all MPI ranks after star
- *   formation, feedback, or particle creation/removal, maintaining global particle counters
- *   and assigning globally unique, monotonically increasing 64-bit particle IDs.
- *
- * Protocol & Design:
- *   Instead of broadcasting full per-grid particle arrays, each rank packs compact
- *   GridParticleDelta records (grid index, updated grid count, unindexed born star/other
- *   counts, and consumed deletion deltas) for changed owned grids and exchanges only those
- *   records via MPI_Allreduce + MPI_Allgatherv. Sorting gathered deltas by grid_idx
- *   ensures every rank advances global counters and NextParticleID identically.
- *
- * Algorithm Steps:
- *   Step 1: Enforce a monotonic NextParticleID lower bound and handle the 1-rank fast path.
- *   Step 2: Consume local RankParticleStore deletion deltas and count unindexed births on
- *           each locally owned grid.
- *   Step 3: Reduce changed-grid counts across MPI_COMM_WORLD and exit early if zero.
- *   Step 4: Gather all GridParticleDelta records across ranks via MPI_Allgather/Allgatherv.
- *   Step 5: Sort deltas by grid_idx, update global counts/IDs deterministically on every
- *           rank, and clear pending RankStarChemicalTable grid birth entries.
- *
- * MPI / Memory & Conservation Invariants:
- *   Collective across MPI_COMM_WORLD outside OpenMP parallel regions. Deletion deltas are
- *   consumed once per call; SetNewParticleIndex syncs newly assigned IDs to device when
- *   store-backed, and NextParticleID never regresses below NextActiveParticleID or totals.
- */
-int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
-                                         int NumberOfGrids, int TotalStarParticleCountPrevious[]) {
+int CommunicationUpdateStarParticleCountImpl(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                             int NumberOfGrids,
+                                             int TotalStarParticleCountPrevious[],
+                                             const int *extra_flags_in, int *extra_flags_out,
+                                             int num_extra_flags) {
   LCAPERF_START("UpdateStarParticleCount");
 
   // Step 1: Enforce monotonic NextParticleID floor and handle single-rank fast path.
@@ -104,6 +78,9 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   }
 
   if (NumberOfProcessors == 1) {
+    for (int k = 0; k < num_extra_flags; ++k) {
+      extra_flags_out[k] = extra_flags_in[k];
+    }
     // Consume per-grid deletion deltas and assign IDs in deterministic grid order.
     PINT net_live_delta = 0;
     for (int g = 0; g < NumberOfGrids; g++) {
@@ -179,13 +156,29 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   starttime = MPI_Wtime();
 #endif
 
-  // Step 3: Reduce changed-grid count globally and exit early if no grid changed.
+  // Step 3: Reduce changed-grid count (plus optional StarParticleFinalize flags) in one
+  // collective MPI_Allreduce and exit early if no grid changed.
   int local_n = static_cast<int>(local_deltas.size());
   int global_n = local_n;
+  constexpr int kMaxExtraFlags = 4;
+  int loc_vec[1 + kMaxExtraFlags] = {};
+  int glb_vec[1 + kMaxExtraFlags] = {};
+  loc_vec[0] = local_n;
+  const int n_ex = (num_extra_flags > 0 && extra_flags_in != nullptr && extra_flags_out != nullptr)
+                       ? std::min(num_extra_flags, kMaxExtraFlags)
+                       : 0;
+  for (int k = 0; k < n_ex; ++k) {
+    loc_vec[1 + k] = extra_flags_in[k];
+  }
   {
-    enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_MPI_ALLREDUCE, -1, sizeof(int), 1,
+    enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_MPI_ALLREDUCE, -1,
+                                              static_cast<std::uint64_t>(1 + n_ex) * sizeof(int), 1,
                                               enzo::lb5diag::COMM_EL_STARIF_COMM);
-    MPI_Allreduce(&local_n, &global_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(loc_vec, glb_vec, 1 + n_ex, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+  global_n = glb_vec[0];
+  for (int k = 0; k < n_ex; ++k) {
+    extra_flags_out[k] = glb_vec[1 + k];
   }
 
   if (global_n == 0) {
@@ -262,6 +255,9 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
     MetaData->NumberOfParticles += net_live_delta;
   }
 #else
+  for (int k = 0; k < num_extra_flags; ++k) {
+    extra_flags_out[k] = extra_flags_in[k];
+  }
   // Non-MPI build fallback: apply local deletions and assign IDs directly.
   PINT net_live_delta = 0;
   for (const GridParticleDelta &d : local_deltas) {
@@ -280,4 +276,20 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   LCAPERF_STOP("UpdateStarParticleCount");
 
   return SUCCESS;
+}
+}  // namespace
+
+int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                         int NumberOfGrids, int TotalStarParticleCountPrevious[]) {
+  return CommunicationUpdateStarParticleCountImpl(
+      Grids, MetaData, NumberOfGrids, TotalStarParticleCountPrevious, nullptr, nullptr, 0);
+}
+
+int CommunicationUpdateStarParticleCountFused(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                              int NumberOfGrids,
+                                              int TotalStarParticleCountPrevious[],
+                                              const int extra_flags_in[4], int extra_flags_out[4]) {
+  return CommunicationUpdateStarParticleCountImpl(Grids, MetaData, NumberOfGrids,
+                                                  TotalStarParticleCountPrevious, extra_flags_in,
+                                                  extra_flags_out, 4);
 }

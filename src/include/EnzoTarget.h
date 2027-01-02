@@ -192,6 +192,7 @@ struct RuntimeState {
   std::atomic<int> num_devices{0};
   std::atomic<int> host_device{0};
   std::atomic<int> target_device{0};
+  std::atomic<int> ranks_sharing_device{1};
 };
 
 inline RuntimeState &runtime_state() noexcept {
@@ -392,6 +393,24 @@ inline int num_devices() noexcept {
   return detail::runtime_state().num_devices.load(std::memory_order_acquire);
 #else
   return 0;
+#endif
+}
+
+inline void set_ranks_sharing_device(int count) noexcept {
+  detail::runtime_state().ranks_sharing_device.store((count > 1) ? count : 1,
+                                                     std::memory_order_release);
+}
+
+inline int ranks_sharing_device() noexcept {
+  detail::ensure_initialized();
+  return detail::runtime_state().ranks_sharing_device.load(std::memory_order_acquire);
+}
+
+inline bool device_shared_by_multiple_ranks() noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  return ranks_sharing_device() > 1;
+#else
+  return false;
 #endif
 }
 

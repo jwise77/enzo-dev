@@ -67,13 +67,82 @@ SubgridDynamicReducePOD ReduceSubgridDynamicPair(const SubgridDynamicReducePOD &
 void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
                                   SubgridDynamicReducePOD *out_buf, int count, bool all_ranks);
 
+// Per-RebuildHierarchy coarse memory cache avoiding repeated O(N_coarse_grids)
+// linked-list traversals and duplicate MPI_Allgathers across BisectOversizedProxySubgrids
+// and SolveTopologyLoadBalanceLevel on levels 0..base_level-1 (which never mutate during
+// a fine-level rebuild).
+struct CoarseMemoryCache {
+  int base_level = -1;
+  bool base_valid = false;
+  double base_my_mem = 0.0;
+  int last_parent_level = -1;
+  std::vector<double> rank_mem;
+  std::vector<double> node_mem;
+  // Reusable local leaf-star/AP counts and global [leaf, cic, leaf_star, leaf_ap] counts from
+  // BisectOversizedProxySubgrids (when 0 splits occur) so SolveTopologyLoadBalanceLevel skips
+  // both a redundant CountLocalActiveRecordsInBoxes scan and 4 of 7 MPI_Reduce fields.
+  int cached_active_fine_level = -1;
+  int cached_active_num_subgrids = 0;
+  std::vector<std::int64_t> cached_local_stars;
+  std::vector<std::int64_t> cached_local_aps;
+  std::vector<std::int64_t> cached_global_counts;
+};
+
 // Work- & VRAM-driven proxy bisection of oversized empty subgrid shells on LevelArray[fine_level]
 // before field allocation or prolongation. Re-runs ClassifySubgridParticles if any empty
 // proxy shell is bisected, returning the number of proxy bisections performed.
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
                                  bool need_subgrid_rebin,
-                                 enzo::particles::SubgridClassifyState &classify_state);
+                                 enzo::particles::SubgridClassifyState &classify_state,
+                                 CoarseMemoryCache *mem_cache = nullptr);
+
+// Collective once-per-run broadcast of LB=5 / GPU load-balancing environment knobs from
+// ROOT_PROCESSOR so all MPI ranks use identical values on replicated ownership decisions.
+void InitGpuLbEnvKnobsCollective() noexcept;
+
+// Active-cell threshold below which small deep AMR levels consolidate onto a single GPU.
+std::int64_t GpuConsolidateCellThreshold() noexcept;
+
+// Whether LB=5 selectively pulls parent-level sibling islands of a GPU-consolidated deep level
+// onto that consolidated owner rank (enabling 100% parent co-location and Host-Free W-cycles).
+bool GpuPullDeepParentsEnabled() noexcept;
+
+// Whether small deep GPU levels force a single owner rank (ENZO_LB5_GPU_SINGLE_OWNER_DEEP).
+bool GpuSingleOwnerDeepEnabled() noexcept;
+
+// Optional override fraction for deep-parent pulling (ENZO_LB5_GPU_PULL_MAX_FRAC; <= 0 = auto).
+double GpuPullMaxFracOverride() noexcept;
+
+// Whether discrete GPUs retain LB=5 transit hold across intermediate rebuild levels
+// (ENZO_LB5_GPU_TRANSIT_HOLD; default false on discrete GPUs).
+bool GpuTransitHoldEnabled() noexcept;
+
+// Parent-cut RT communication penalty bytes per face cell (ENZO_LB5_RT_PARENT_CUT_BYTES).
+double RtParentCutBytesPerFaceCell() noexcept;
+
+// Coarse work share reserved for deep-core brick in InitialLoadBalanceHierarchy
+// (ENZO_LB_DEEP_COARSE_SHARE; <= 0 = default).
+double DeepCoarseShareOverride() noexcept;
+
+// Grid box metadata for periodic sibling-overlap connected-component snapping on GPU fine levels.
+struct SiblingIslandGrid {
+  double le[3] = {0.0, 0.0, 0.0};
+  double re[3] = {0.0, 0.0, 0.0};
+  double pad[3] = {0.0, 0.0, 0.0};
+  std::int64_t act = 0;
+  int proc = 0;
+};
+
+// Snaps small (`comp_act <= max_comp_frac * tot_act`) rank-straddling periodic sibling-overlap
+// connected components onto their least-loaded participating rank to eliminate tiny cross-rank
+// gravity/sibling seams without overloading heavy ranks. Returns total reassigned grids.
+int SnapSmallCutSiblingIslands(std::vector<SiblingIslandGrid> &grids, int num_ranks,
+                               const double dom_le[3], const double dom_re[3], double max_comp_frac,
+                               int *out_islands = nullptr);
+
+// Minimum fine level eligible for GPU sibling-island snapping (ENZO_LB5_GPU_SIB_ISLAND_MIN_LVL).
+int GpuSibIslandMinLevel() noexcept;
 
 // Computes LoadBalancing = 5 processor assignment & inherited stiffness (eta, P) for
 // SubgridHierarchyPointer[0..num_subgrids-1] on `fine_level = parent_level + 1` using the
@@ -87,7 +156,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                   int parent_level, ChainingMeshStructure &chaining_mesh,
                                   const enzo::particles::SubgridClassifyState &classify_state,
                                   bool apply_pre_placement, std::vector<int> &out_proc,
-                                  bool &out_any_grid_moved);
+                                  bool &out_any_grid_moved, CoarseMemoryCache *mem_cache = nullptr,
+                                  LevelHierarchyEntry *OldChildLevel = nullptr);
 
 // Post-copy fallback migration (used when LoadBalancingPrePlaceRebuild == 0, MHD-CT, or
 // RandomForcing) transferring populated grids to `target_procs[0..num_subgrids-1]`.

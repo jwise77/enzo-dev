@@ -1568,6 +1568,36 @@ void test_stage0_anchored_shedding_and_asymmetric_crux() {
   CHECK(tel.active_target_ranks >= 4);
 }
 
+void test_sibling_island_snapping_deterministic() {
+  const double dom_le[3] = {0.0, 0.0, 0.0};
+  const double dom_re[3] = {1.0, 1.0, 1.0};
+  // Two disjoint small cut islands + one large anchor block per rank so each island snaps
+  // deterministically onto the least-loaded participating rank.
+  std::vector<enzo::lb::SiblingIslandGrid> base_grids(6);
+  // Large anchor grids (not cut, > 0.25 of total)
+  base_grids[0] = {{0.00, 0.00, 0.00}, {0.10, 0.10, 0.10}, {0.01, 0.01, 0.01}, 4000, 0};
+  base_grids[1] = {{0.50, 0.50, 0.50}, {0.60, 0.60, 0.60}, {0.01, 0.01, 0.01}, 4000, 1};
+  // Cut island A (grids 2 & 3 overlap across ranks 0 and 1)
+  base_grids[2] = {{0.20, 0.20, 0.20}, {0.25, 0.25, 0.25}, {0.01, 0.01, 0.01}, 300, 0};
+  base_grids[3] = {{0.24, 0.20, 0.20}, {0.29, 0.25, 0.25}, {0.01, 0.01, 0.01}, 200, 1};
+  // Cut island B (grids 4 & 5 overlap across ranks 0 and 1)
+  base_grids[4] = {{0.75, 0.75, 0.75}, {0.80, 0.80, 0.80}, {0.01, 0.01, 0.01}, 250, 0};
+  base_grids[5] = {{0.79, 0.75, 0.75}, {0.84, 0.80, 0.80}, {0.01, 0.01, 0.01}, 250, 1};
+
+  auto g1 = base_grids;
+  auto g2 = base_grids;
+  int isl1 = 0, isl2 = 0;
+  const int moved1 = enzo::lb::SnapSmallCutSiblingIslands(g1, 2, dom_le, dom_re, 0.25, &isl1);
+  const int moved2 = enzo::lb::SnapSmallCutSiblingIslands(g2, 2, dom_le, dom_re, 0.25, &isl2);
+  CHECK(moved1 == 2 && isl1 == 2);
+  CHECK(moved2 == moved1 && isl2 == isl1);
+  CHECK(g1[2].proc == g1[3].proc);
+  CHECK(g1[4].proc == g1[5].proc);
+  for (std::size_t i = 0; i < g1.size(); ++i) {
+    CHECK(g1[i].proc == g2[i].proc);
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1600,6 +1630,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_auto_subgrid_extrema_params_and_roundtrip();
   test_discrete_gpu_compute_heavy_vs_launch_bound_scoping();
   test_stage0_anchored_shedding_and_asymmetric_crux();
+  test_sibling_island_snapping_deterministic();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",
