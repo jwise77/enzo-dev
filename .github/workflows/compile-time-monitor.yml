@@ -1,0 +1,306 @@
+name: Weekly Compile-Time Monitor
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      threshold_pct:
+        description: "Regression threshold percentage (week-over-week increase)"
+        required: false
+        type: string
+        default: "10.0"
+      update_baseline:
+        description: "Advance stored weekly baseline to this run"
+        required: false
+        type: choice
+        options:
+          - auto
+          - "true"
+          - "false"
+        default: auto
+      force_issue:
+        description: "Open or comment on tracking issue even without regression (dry run)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: compile-time-monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark-compile-time:
+    name: Cold Release Compile-Time Benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run compile-time monitor unit tests
+        run: python3 -m unittest discover -s tests/python -p "test_*.py" -v
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build mold gfortran \
+            libhdf5-serial-dev libopenmpi-dev openmpi-bin \
+            libfmt-dev uuid-dev pkg-config wget ca-certificates git jq unzip
+
+      - name: Resolve Grackle revision for dependency cache
+        id: grackle_ref
+        run: |
+          GRACKLE_SHA="$(git ls-remote https://github.com/grackle-project/grackle.git refs/heads/main | awk '{print substr($1,1,12)}')"
+          if [ -z "${GRACKLE_SHA}" ]; then
+            GRACKLE_SHA="main"
+          fi
+          echo "sha=${GRACKLE_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved Grackle main SHA prefix: ${GRACKLE_SHA}"
+
+      - name: Restore cached HYPRE and Grackle
+        uses: actions/cache@v4
+        with:
+          path: ~/local
+          key: enzo4-u2404-hypre2.20.0-grackle-${{ steps.grackle_ref.outputs.sha }}
+          restore-keys: |
+            enzo4-u2404-hypre2.20.0-grackle-
+
+      - name: Build HYPRE 2.20.0 and Grackle into ~/local if missing
+        run: |
+          set -euo pipefail
+          CORES="$(nproc)"
+          if [ "${CORES}" -gt 12 ]; then
+            CORES=12
+          fi
+          mkdir -p "${HOME}/local"
+          if [ ! -f "${HOME}/local/lib/libHYPRE.a" ]; then
+            echo "Building HYPRE 2.20.0 with ${CORES} cores..."
+            mkdir -p /tmp/build_hypre
+            wget -q -O /tmp/build_hypre/hypre-2.20.0.tar.gz \
+              "https://github.com/hypre-space/hypre/archive/refs/tags/v2.20.0.tar.gz"
+            tar -xzf /tmp/build_hypre/hypre-2.20.0.tar.gz -C /tmp/build_hypre
+            (
+              cd /tmp/build_hypre/hypre-2.20.0/src
+              CC=mpicc CXX=mpicxx FC=mpifort CFLAGS="-O2 -std=gnu17" \
+                ./configure --with-MPI --prefix="${HOME}/local"
+              make -j "${CORES}" install
+            ) > /tmp/hypre_build.log 2>&1 || { tail -n 80 /tmp/hypre_build.log; exit 1; }
+            rm -rf /tmp/build_hypre /tmp/hypre_build.log
+          else
+            echo "Using cached HYPRE at ${HOME}/local/lib/libHYPRE.a"
+          fi
+
+          if [ ! -f "${HOME}/local/lib/libgrackle.so" ]; then
+            echo "Building Grackle with ${CORES} cores..."
+            rm -rf /tmp/build_grackle
+            git clone --depth 1 -b main https://github.com/grackle-project/grackle /tmp/build_grackle
+            cmake -S /tmp/build_grackle -B /tmp/build_grackle/build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="${HOME}/local" \
+              -DCMAKE_INSTALL_LIBDIR=lib \
+              -DBUILD_SHARED_LIBS=ON > /tmp/grackle_build.log 2>&1 || { tail -n 80 /tmp/grackle_build.log; exit 1; }
+            cmake --build /tmp/build_grackle/build --parallel "${CORES}" >> /tmp/grackle_build.log 2>&1 || { tail -n 80 /tmp/grackle_build.log; exit 1; }
+            cmake --install /tmp/build_grackle/build >> /tmp/grackle_build.log 2>&1 || { tail -n 80 /tmp/grackle_build.log; exit 1; }
+            rm -rf /tmp/build_grackle /tmp/grackle_build.log
+          else
+            echo "Using cached Grackle at ${HOME}/local/lib/libgrackle.so"
+          fi
+
+      - name: Fetch previous weekly baseline artifact
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/compile_monitor/prev
+          python3 scripts/compare_weekly_compile_time.py fetch-baseline \
+            --repo "${GITHUB_REPOSITORY}" \
+            --artifact-name compile-time-profile \
+            --branch enzo4 \
+            --current-run-id "${GITHUB_RUN_ID}" \
+            --out-dir /tmp/compile_monitor/prev \
+            --status-out /tmp/compile_monitor/fetch_status.json
+          cat /tmp/compile_monitor/fetch_status.json
+
+      - name: Cold clean Release build and profile
+        id: build_profile
+        run: |
+          set -euo pipefail
+          export LD_LIBRARY_PATH="${HOME}/local/lib:${LD_LIBRARY_PATH:-}"
+          CORES="$(nproc)"
+          if [ "${CORES}" -gt 12 ]; then
+            CORES=12
+          fi
+          rm -rf /tmp/enzo_bench_build
+          mkdir -p /tmp/compile_monitor
+
+          cmake -S . -B /tmp/enzo_bench_build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/tmp/enzo_bench_build/bin \
+            -DENZO_USE_CCACHE=OFF \
+            -DENZO_ENABLE_PCH=ON \
+            -DENZO_BUILD_TOOLS=ON \
+            -DENZO_UNITY_BUILD=OFF \
+            -DCMAKE_PREFIX_PATH="${HOME}/local" \
+            -DGRACKLE_ROOT="${HOME}/local" \
+            -DHYPRE_ROOT="${HOME}/local" \
+            -DENZO_USE_GRACKLE=ON \
+            -DENZO_USE_HYPRE=ON > /tmp/compile_monitor/configure.log 2>&1 || {
+              tail -n 80 /tmp/compile_monitor/configure.log
+              exit 1
+            }
+
+          WALL_S="$(python3 - "${CORES}" <<'PY'
+          import subprocess, sys, time
+          cores = sys.argv[1]
+          log_path = "/tmp/enzo_bench_build/build.log"
+          t0 = time.monotonic()
+          with open(log_path, "w", encoding="utf-8") as lf:
+              rc = subprocess.call(
+                  ["cmake", "--build", "/tmp/enzo_bench_build", "--parallel", cores],
+                  stdout=lf,
+                  stderr=subprocess.STDOUT,
+              )
+          wall = time.monotonic() - t0
+          if rc != 0:
+              sys.stderr.write(f"Build failed with exit code {rc} after {wall:.2f}s\n")
+              sys.exit(rc)
+          print(f"{wall:.3f}")
+          PY
+          )" || { tail -n 100 /tmp/enzo_bench_build/build.log; exit 1; }
+
+          WARN_COUNT="$(grep -ciE "warning:" /tmp/enzo_bench_build/build.log || true)"
+          echo "warning_count=${WARN_COUNT}" >> "${GITHUB_OUTPUT}"
+          echo "Cold Release build finished in ${WALL_S}s (${CORES} cores, ${WARN_COUNT} warnings)."
+
+          CPU_MODEL="$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs || echo 'unknown')"
+          CXX_VER="$(g++ --version | head -n1 || echo 'unknown')"
+          CURR_SHA="$(git rev-parse HEAD)"
+
+          python3 scripts/profile_build_time.py /tmp/enzo_bench_build \
+            --label "enzo4-${CURR_SHA:0:9}" \
+            --wall-override-s "${WALL_S}" \
+            --all-targets \
+            --git-sha "${CURR_SHA}" \
+            --git-branch "${GITHUB_REF_NAME}" \
+            --runner-cpu "${CPU_MODEL}" \
+            --compiler "${CXX_VER}" \
+            --cores "${CORES}" \
+            --json-out /tmp/compile_monitor/current_profile.json
+
+      - name: Evaluate week-over-week compile-time delta
+        id: evaluate
+        run: |
+          set -euo pipefail
+          PREV_FILE="/tmp/compile_monitor/prev/weekly_baseline_profile.json"
+          HIST_FILE="/tmp/compile_monitor/prev/history.jsonl"
+          COMMIT_LOG="/tmp/compile_monitor/commit_log.txt"
+          : > "${COMMIT_LOG}"
+
+          PREV_ARGS=()
+          if [ -f "${PREV_FILE}" ]; then
+            PREV_ARGS+=(--previous "${PREV_FILE}")
+            PREV_SHA="$(jq -r '.meta.git_sha // empty' "${PREV_FILE}")"
+            CURR_SHA="$(git rev-parse HEAD)"
+            if [ -n "${PREV_SHA}" ] && [ "${PREV_SHA}" != "${CURR_SHA}" ]; then
+              if git merge-base --is-ancestor "${PREV_SHA}" "${CURR_SHA}" 2>/dev/null; then
+                git --no-optional-locks log --oneline "${PREV_SHA}..${CURR_SHA}" > "${COMMIT_LOG}"
+              fi
+            fi
+          fi
+
+          HIST_ARGS=()
+          if [ -f "${HIST_FILE}" ]; then
+            HIST_ARGS+=(--history-in "${HIST_FILE}")
+          fi
+
+          THRESHOLD="${{ inputs.threshold_pct || '10.0' }}"
+          UPDATE_MODE="${{ inputs.update_baseline || 'auto' }}"
+          FORCE_ARGS=()
+          if [ "${{ inputs.force_issue }}" = "true" ]; then
+            FORCE_ARGS+=(--force-issue)
+          fi
+
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          python3 scripts/compare_weekly_compile_time.py evaluate \
+            --current /tmp/compile_monitor/current_profile.json \
+            "${PREV_ARGS[@]}" \
+            "${HIST_ARGS[@]}" \
+            --artifact-dir /tmp/compile_monitor/artifact \
+            --threshold-pct "${THRESHOLD}" \
+            --update-baseline "${UPDATE_MODE}" \
+            --event-name "${GITHUB_EVENT_NAME}" \
+            "${FORCE_ARGS[@]}" \
+            --commit-log-file "${COMMIT_LOG}" \
+            --warning-count "${{ steps.build_profile.outputs.warning_count }}" \
+            --run-url "${RUN_URL}" \
+            --assignee "${GITHUB_REPOSITORY_OWNER}" \
+            --summary-out /tmp/compile_monitor/step_summary.md \
+            --issue-body-out /tmp/compile_monitor/issue_body.md \
+            --decision-out /tmp/compile_monitor/decision.json
+
+          cat /tmp/compile_monitor/step_summary.md >> "${GITHUB_STEP_SUMMARY}"
+          cat /tmp/compile_monitor/decision.json
+
+          SHOULD_NOTIFY="$(jq -r '.should_notify' /tmp/compile_monitor/decision.json)"
+          ISSUE_TITLE="$(jq -r '.issue_title' /tmp/compile_monitor/decision.json)"
+          echo "should_notify=${SHOULD_NOTIFY}" >> "${GITHUB_OUTPUT}"
+          echo "issue_title=${ISSUE_TITLE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload 90-day compile-time profile artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-time-profile
+          path: /tmp/compile_monitor/artifact/
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Open or update compile-time regression issue
+        if: steps.evaluate.outputs.should_notify == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_TITLE: ${{ steps.evaluate.outputs.issue_title }}
+        run: |
+          set -euo pipefail
+          gh label create compile-time \
+            --repo "${GITHUB_REPOSITORY}" \
+            --color D93F0B \
+            --description "Weekly compile-time tracking and >=10% regression alerts" \
+            --force
+
+          OPEN_ISSUE="$(gh issue list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --state open \
+            --label compile-time \
+            --limit 1 \
+            --json number \
+            --jq '.[0].number // empty')"
+
+          if [ -n "${OPEN_ISSUE}" ]; then
+            echo "Updating existing open compile-time issue ${OPEN_ISSUE}..."
+            gh issue comment "${OPEN_ISSUE}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --body-file /tmp/compile_monitor/issue_body.md
+          else
+            echo "Creating new compile-time regression issue..."
+            gh issue create \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${ISSUE_TITLE}" \
+              --label compile-time \
+              --assignee "${GITHUB_REPOSITORY_OWNER}" \
+              --body-file /tmp/compile_monitor/issue_body.md \
+            || gh issue create \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${ISSUE_TITLE}" \
+              --label compile-time \
+              --body-file /tmp/compile_monitor/issue_body.md
+          fi
