@@ -21,6 +21,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ProtoSubgrid.h"
 
 // Splits Signature[dim] at zero-valued gaps (Berger-Rigoutsos hole search)
 // and appends each contiguous nonzero run as {start, end} in parent-grid

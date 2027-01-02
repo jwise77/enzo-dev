@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ProtoSubgrid.h"
 #include "fortran.def"
 
 /* function prototypes */

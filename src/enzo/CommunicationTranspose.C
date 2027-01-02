@@ -36,6 +36,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "region.h"
 #include "communication.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"

@@ -508,7 +508,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   // vector L of the MBH particle (angular momentum accreted thus far)
   // or along the z-axis  - Ji-hoon Kim, Nov.2009
 
-#define MAX_SUPERCELL_NUMBER 1000
+  constexpr int MAX_SUPERCELL_NUMBER = 1000;
   int SUPERCELL = 2;  //2 for supercell of 5 cells wide = 5^3
   enzo::subgrid::SupercellJetEdge jet_edges[MAX_SUPERCELL_NUMBER];
   int n_cell_edge = 0, ibuff = NumberOfGhostZones;

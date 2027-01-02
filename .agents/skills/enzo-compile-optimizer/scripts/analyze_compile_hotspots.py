@@ -44,9 +44,14 @@ HEAVY_LOCAL_HEADERS = {
 }
 OFFLOAD_MARKERS = (
     "#pragma omp target",
+    "#pragma omp interop",
     "ENZO_BEGIN_DECLARE_TARGET",
     "ENZO_TARGET",
     "enzo::exec",
+    "device_unpack_subbox_3d",
+    "device_pack_subbox_3d",
+    "device_add_subbox_3d",
+    "device_or_subbox_3d",
     "enzo::batch",
     "omp_target_",
 )

@@ -5,7 +5,6 @@
 #include "EnzoTarget.h"
 
 #if !defined(ENZO_GPU_GRAPH_DEVICE)
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>

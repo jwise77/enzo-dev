@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ProtoSubgrid.h"
 
 // Locates the strongest Berger-Rigoutsos inflection point (zero crossing of
 // d2q/dx2) in Signature[CheckDim], breaking ties toward the center. Outputs

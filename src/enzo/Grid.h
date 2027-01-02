@@ -15,14 +15,13 @@
 #include <atomic>
 #include <vector>
 #include <hdf5.h>
-#include "ProtoSubgrid.h"
-#include "region.h"
 #include "StarParticleData.h"
 #include "ActiveParticleList.h"
 #include "GridDeviceState.h"
 #include "EnzoBoundaryTarget.h"
 #include "EnzoGridContextFwd.h"
 
+struct region;
 class SuperNova;
 
 namespace enzo {

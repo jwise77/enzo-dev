@@ -23,6 +23,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "region.h"
 #include "TopGridData.h"
 #include "phys_constants.h"
 

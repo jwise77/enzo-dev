@@ -947,6 +947,7 @@ set(ENZO_CORE_SOURCES
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/CoupledDust.C
     cooling/RateCoolCpu.C
+    cooling/RateCoolRosenbrockInst.C
     cooling/RateCoolBatchDevice.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
@@ -1119,6 +1120,7 @@ set(ENZO_TRANSFER_SOURCES
     rt/PausedRayMerger.C
     rt/EnzoRTLoadBalance.C
     rt/RTLoadBalanceOverlay.C
+    rt/RTLoadBalanceOverlayTier2.C
 )
 
 # Translation units compiled with OpenMP GPU target offloading flags (-fopenmp-targets / --offload-arch)
@@ -1188,6 +1190,6 @@ if (ENZO_TRANSFER)
         Grid_InitializeRadiativeTransferFields.C
         Grid_WalkPhotonPackage.C
         rt/PausedRayMerger.C
-        rt/RTLoadBalanceOverlay.C
+        rt/RTLoadBalanceOverlayTier2.C
     )
 endif()

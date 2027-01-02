@@ -16,8 +16,18 @@ set(ENZO_ALL_LIB_SOURCES ${ENZO_CORE_SOURCES} ${ENZO_AUTOGEN_SOURCES})
 if (ENZO_TRANSFER)
     list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_TRANSFER_SOURCES})
 endif()
+set(_enzo_uuid_objs "")
 if (ENZO_USE_UUID)
-    list(APPEND ENZO_ALL_LIB_SOURCES ${ENZO_UUID_SOURCES})
+    add_library(enzo_uuid_objs OBJECT ${ENZO_UUID_SOURCES})
+    target_compile_definitions(enzo_uuid_objs PRIVATE ${ENZO_COMPILE_DEFINITIONS})
+    target_include_directories(enzo_uuid_objs PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    if (UUID_INCLUDE_DIRS)
+        target_include_directories(enzo_uuid_objs PRIVATE ${UUID_INCLUDE_DIRS})
+    endif()
+    set(_enzo_uuid_objs $<TARGET_OBJECTS:enzo_uuid_objs>)
 endif()
 
 # Compile non-vendor Enzo .c sources as C++ so all Enzo targets share C++ precision/format headers
@@ -105,6 +115,88 @@ endif()
 
 target_link_libraries(enzo_lib_deps INTERFACE m dl)
 
+# Generate host precompiled header anchor once so enzo_lib, shared non-offload
+# OBJECT libraries, and host unit tests all share a single compiled PCH.
+# Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per TU.
+# Keep Grid.h excluded so routine method edits do not invalidate the PCH.
+if (ENZO_ENABLE_PCH AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
+    include(WriteIfDifferent)
+    set(_enzo_pch_content
+"#ifndef ENZO_PCH_HXX_
+#define ENZO_PCH_HXX_
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <cassert>
+#include <unistd.h>
+#include <execinfo.h>
+#include <exception>
+#include <array>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+#include \"EnzoTypes.h\"
+#include \"EnzoTarget.h\"
+#include \"EnzoTraits.h\"
+#include \"EnzoFormat.h\"
+")
+    if (ENZO_USE_MPI)
+        string(APPEND _enzo_pch_content "#include <mpi.h>\n")
+        # Only precompile <hdf5.h> when MPI is enabled so parallel-HDF5
+        # installations never leak <mpi.h> into non-MPI translation units.
+        string(APPEND _enzo_pch_content "#include <hdf5.h>\n")
+    endif()
+    if (ENZO_USE_OPENMP)
+        string(APPEND _enzo_pch_content "#include <omp.h>\n")
+    endif()
+    string(APPEND _enzo_pch_content
+"#include \"performance.h\"
+#include \"ErrorExceptions.h\"
+#include \"macros_and_parameters.h\"
+#include \"typedefs.h\"
+#include \"Fluxes.h\"
+#include \"GridList.h\"
+#include \"ExternalBoundary.h\"
+#include \"ActiveParticleList.h\"
+#include \"GridDeviceState.h\"
+#include \"EnzoBoundaryTarget.h\"
+#include \"EnzoGridContextFwd.h\"
+#include \"phys_constants.h\"
+")
+    if (ENZO_TRANSFER)
+        string(APPEND _enzo_pch_content "#include \"PhotonPackage.h\"\n")
+    endif()
+    string(APPEND _enzo_pch_content "#endif\n")
+    set(_enzo_pch_file "${CMAKE_CURRENT_BINARY_DIR}/enzo_pch.hxx")
+    write_if_different("${_enzo_pch_file}" "${_enzo_pch_content}")
+    set(_enzo_pch_anchor_src "${CMAKE_CURRENT_BINARY_DIR}/enzo_pch_anchor.C")
+    write_if_different("${_enzo_pch_anchor_src}" "int enzo_pch_anchor_symbol = 0;\n")
+    add_library(enzo_pch_host STATIC "${_enzo_pch_anchor_src}")
+    target_link_libraries(enzo_pch_host PUBLIC enzo_lib_deps)
+    enzo_enable_cxx_pch(enzo_pch_host "${_enzo_pch_file}")
+    message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: ON (shared enzo_pch_host)")
+else()
+    message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: OFF")
+endif()
+
+# Assign ENZO_FORTRAN_FILE before removing shared sources from ENZO_ALL_LIB_SOURCES
+# so Fortran files moved into shared OBJECT libraries retain their basename macro.
+foreach(_enzo_src IN LISTS ENZO_ALL_LIB_SOURCES)
+    if (_enzo_src MATCHES "\\.([Ff]|[Ff]90)$")
+        get_filename_component(_enzo_fname "${_enzo_src}" NAME)
+        set_source_files_properties("${_enzo_src}" APPEND
+            PROPERTY COMPILE_DEFINITIONS "ENZO_FORTRAN_FILE=\"${_enzo_fname}\"")
+    endif()
+endforeach()
+
 # Shared standalone helper libraries compiled ONCE as OBJECT libraries and
 # embedded directly into enzo_lib (avoiding cross-archive link cycles under
 # single-pass linkers like GNU ld.bfd) while thin STATIC wrappers remain
@@ -124,29 +216,57 @@ set(_enzo_graph_offload_sources
 set(_enzo_graph_level_step_sources
     graph/LevelStepGraphBuilder.C
 )
+set(_enzo_graph_caches_sources
+    graph/PpmLevelGraphCache.C
+    graph/GravityLevelGraphCache.C
+    graph/AdaptiveHostFreeController.C
+    graph/HostFreeSubtreeEngine.C
+    graph/MorayWavefrontGraph.C
+)
+set(_enzo_standalone_kernels_sources
+    EnzoSubgridKernels.C
+    bondi_alpha.C
+    star_maker_common.F90
+    spline.F
+    mg_prolong.F
+)
 list(REMOVE_ITEM ENZO_ALL_LIB_SOURCES
     ${_enzo_error_sources}
     ${_enzo_hp_params_sources}
     ${_enzo_graph_host_runtime_sources}
     ${_enzo_graph_offload_sources}
     ${_enzo_graph_level_step_sources}
+    ${_enzo_graph_caches_sources}
+    ${_enzo_standalone_kernels_sources}
 )
 
 add_library(enzo_error_objs OBJECT ${_enzo_error_sources})
 target_link_libraries(enzo_error_objs PRIVATE enzo_lib_deps)
+enzo_reuse_cxx_pch(enzo_error_objs enzo_pch_host)
 add_library(enzo_error STATIC $<TARGET_OBJECTS:enzo_error_objs>)
 target_link_libraries(enzo_error PUBLIC enzo_lib_deps)
 
 add_library(enzo_hp_params_objs OBJECT ${_enzo_hp_params_sources})
 target_link_libraries(enzo_hp_params_objs PRIVATE enzo_lib_deps)
+enzo_reuse_cxx_pch(enzo_hp_params_objs enzo_pch_host)
 add_library(enzo_hp_params STATIC $<TARGET_OBJECTS:enzo_hp_params_objs>)
 target_link_libraries(enzo_hp_params PUBLIC enzo_lib_deps enzo_error)
 
 add_library(enzo_graph_host_runtime_objs OBJECT ${_enzo_graph_host_runtime_sources})
 target_link_libraries(enzo_graph_host_runtime_objs PRIVATE enzo_lib_deps)
+enzo_reuse_cxx_pch(enzo_graph_host_runtime_objs enzo_pch_host)
 
 add_library(enzo_graph_level_step_objs OBJECT ${_enzo_graph_level_step_sources})
 target_link_libraries(enzo_graph_level_step_objs PRIVATE enzo_lib_deps)
+enzo_reuse_cxx_pch(enzo_graph_level_step_objs enzo_pch_host)
+
+add_library(enzo_graph_caches_objs OBJECT ${_enzo_graph_caches_sources})
+target_link_libraries(enzo_graph_caches_objs PRIVATE enzo_lib_deps)
+enzo_reuse_cxx_pch(enzo_graph_caches_objs enzo_pch_host)
+
+add_library(enzo_standalone_kernels_objs OBJECT ${_enzo_standalone_kernels_sources})
+target_link_libraries(enzo_standalone_kernels_objs PRIVATE enzo_lib_deps)
+enzo_reuse_cxx_pch(enzo_standalone_kernels_objs enzo_pch_host)
 
 if (ENZO_OMP_OFFLOAD)
     add_library(enzo_graph_host_runtime STATIC $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>)
@@ -164,10 +284,13 @@ if (ENZO_OMP_OFFLOAD)
         $<TARGET_OBJECTS:enzo_hp_params_objs>
         $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
         $<TARGET_OBJECTS:enzo_graph_level_step_objs>
+        $<TARGET_OBJECTS:enzo_graph_caches_objs>
+        $<TARGET_OBJECTS:enzo_standalone_kernels_objs>
     )
 else()
     add_library(enzo_graph_nonoffload_objs OBJECT ${_enzo_graph_offload_sources})
     target_link_libraries(enzo_graph_nonoffload_objs PRIVATE enzo_lib_deps)
+    enzo_reuse_cxx_pch(enzo_graph_nonoffload_objs enzo_pch_host)
     add_library(enzo_graph_runtime STATIC
         $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
         $<TARGET_OBJECTS:enzo_graph_nonoffload_objs>
@@ -179,11 +302,19 @@ else()
         $<TARGET_OBJECTS:enzo_graph_host_runtime_objs>
         $<TARGET_OBJECTS:enzo_graph_nonoffload_objs>
         $<TARGET_OBJECTS:enzo_graph_level_step_objs>
+        $<TARGET_OBJECTS:enzo_graph_caches_objs>
+        $<TARGET_OBJECTS:enzo_standalone_kernels_objs>
     )
 endif()
 
 add_library(enzo_graph_level_step STATIC $<TARGET_OBJECTS:enzo_graph_level_step_objs>)
 target_link_libraries(enzo_graph_level_step PUBLIC enzo_lib_deps enzo_graph_runtime)
+
+add_library(enzo_graph_caches STATIC $<TARGET_OBJECTS:enzo_graph_caches_objs>)
+target_link_libraries(enzo_graph_caches PUBLIC enzo_graph_level_step)
+
+add_library(enzo_standalone_kernels STATIC $<TARGET_OBJECTS:enzo_standalone_kernels_objs>)
+target_link_libraries(enzo_standalone_kernels PUBLIC enzo_lib_deps)
 
 if (ENZO_GPU_GRAPHS_ENABLED)
     enzo_add_gpu_graph_blob(
@@ -383,8 +514,47 @@ if (ENZO_OMP_OFFLOAD)
     target_link_libraries(enzo_omp_offload_lib PUBLIC enzo_lib_deps)
 endif()
 
+# Prepend the heaviest host translation units on non-unity builds so Ninja launches
+# them at t = 0 instead of stalling behind a late critical-path tail before libenzo_lib.a
+# links (skip under unity builds so those heavy files do not coalesce into unity_0_cxx).
+if (NOT ENZO_UNITY_BUILD)
+    set(_enzo_heavy_first_sources
+        cooling/RateCoolCpu.C
+        cooling/RateCoolRosenbrockInst.C
+        particles/DistributedSphereEngine.C
+        Grid_InterpolateBoundaryFromParent.C
+        ppm/Grid_SolvePPM_DE_Tiled.C
+        rk/Grid_SolveRK2_Batch.C
+        rk/Grid_SolveRK2_CpuRecon.C
+        rt/RTLoadBalanceOverlay.C
+        rt/RTLoadBalanceOverlayTier2.C
+        Grid_WalkPhotonPackage.C
+        rt/DistributedSourceLET.C
+        particles/RankParticleRebin.C
+        lb/EnzoRebuildLoadBalance.C
+        particles/RankParticleKernels.C
+        BrickBatch.C
+        particles/RankParticleStore.C
+        Grid_InterpolateFieldValues.C
+        WriteParameterFile.C
+        particles/RankStarTable.C
+        PotentialFieldExchangeDevice.C
+        lb/LoadBalanceTopologySFC.C
+        particles/RankActiveParticleTable.C
+    )
+    set(_enzo_heavy_present "")
+    foreach(_hsrc IN LISTS _enzo_heavy_first_sources)
+        list(FIND ENZO_ALL_LIB_SOURCES "${_hsrc}" _hidx)
+        if (NOT _hidx EQUAL -1)
+            list(REMOVE_AT ENZO_ALL_LIB_SOURCES ${_hidx})
+            list(APPEND _enzo_heavy_present "${_hsrc}")
+        endif()
+    endforeach()
+    list(PREPEND ENZO_ALL_LIB_SOURCES ${_enzo_heavy_present})
+endif()
+
 # Build enzo core library for reuse by tools (enzohop, anyl, etc.)
-add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES} ${_enzo_shared_host_objs})
+add_library(enzo_lib STATIC ${ENZO_ALL_LIB_SOURCES} ${_enzo_shared_host_objs} ${_enzo_uuid_objs})
 add_dependencies(enzo_lib enzo_version)
 target_link_libraries(enzo_lib PUBLIC
     enzo_lib_deps
@@ -415,71 +585,13 @@ if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
         PROPERTIES COMPILE_FLAGS "${ENZO_FORTRAN_ALLOW_MISMATCH_FLAG} -w")
 endif()
 
-foreach(_enzo_src IN LISTS ENZO_ALL_LIB_SOURCES)
-    if (_enzo_src MATCHES "\\.([Ff]|[Ff]90)$")
-        get_filename_component(_enzo_fname "${_enzo_src}" NAME)
-        set_source_files_properties("${_enzo_src}" APPEND
-            PROPERTY COMPILE_DEFINITIONS "ENZO_FORTRAN_FILE=\"${_enzo_fname}\"")
-    endif()
-endforeach()
-
-# Precompile standard C/C++, MPI, enzo_core precision/format, and stable
-# Enzo core headers on host C++ builds.
-# Never include global_data.h here because Enzo toggles `DEFINE_STORAGE` per TU.
-# Keep Grid.h excluded so routine method edits do not invalidate the PCH.
-if (ENZO_ENABLE_PCH
-    AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc")
-    include(WriteIfDifferent)
-    set(_enzo_pch_content
-"#ifndef ENZO_PCH_HXX_
-#define ENZO_PCH_HXX_
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <math.h>
-#include <cassert>
-#include <unistd.h>
-#include <execinfo.h>
-#include <exception>
-#include <array>
-#include <atomic>
-#include <mutex>
-#include <vector>
-#include \"EnzoTypes.h\"
-#include \"EnzoTarget.h\"
-#include \"EnzoTraits.h\"
-#include \"EnzoFormat.h\"
-")
-    if (ENZO_USE_MPI)
-        string(APPEND _enzo_pch_content "#include <mpi.h>\n")
-        # Only precompile <hdf5.h> when MPI is enabled so parallel-HDF5
-        # installations never leak <mpi.h> into non-MPI translation units.
-        string(APPEND _enzo_pch_content "#include <hdf5.h>\n")
-    endif()
-    if (ENZO_USE_OPENMP)
-        string(APPEND _enzo_pch_content "#include <omp.h>\n")
-    endif()
-    string(APPEND _enzo_pch_content
-"#include \"performance.h\"
-#include \"ErrorExceptions.h\"
-#include \"macros_and_parameters.h\"
-#include \"typedefs.h\"
-#include \"Fluxes.h\"
-#include \"GridList.h\"
-#include \"ExternalBoundary.h\"
-#endif
-")
-    set(_enzo_pch_file "${CMAKE_CURRENT_BINARY_DIR}/enzo_pch.hxx")
-    write_if_different("${_enzo_pch_file}" "${_enzo_pch_content}")
-    enzo_enable_cxx_pch(enzo_lib "${_enzo_pch_file}")
-    if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/InitializePythonInterface.C")
-        set_source_files_properties(InitializePythonInterface.C PROPERTIES
-            SKIP_PRECOMPILE_HEADERS ON
-        )
-    endif()
-    message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: ON")
-else()
-    message(STATUS "Host Precompiled Headers (PCH) for enzo_lib: OFF")
+# Reuse enzo_pch_host for enzo_lib (keeping InitializePythonInterface.C excluded).
+enzo_reuse_cxx_pch(enzo_lib enzo_pch_host)
+if (ENZO_ENABLE_PCH AND NOT CMAKE_CXX_COMPILER MATCHES "nvcc"
+    AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/InitializePythonInterface.C")
+    set_source_files_properties(InitializePythonInterface.C PROPERTIES
+        SKIP_PRECOMPILE_HEADERS ON
+    )
 endif()
 
 if (ENZO_UNITY_BUILD)
@@ -557,9 +669,14 @@ if (ENZO_UNITY_BUILD)
         rt/EnzoRTLoadBalance.C
         rt/RTLoadBalanceOverlay.C
         cooling/RateCoolCpu.C
+        cooling/RateCoolRosenbrockInst.C
         cooling/RateCoolBatchDevice.C
         cooling/RateCoolDeviceTables.C
         particles/DistributedSphereEngine.C
+        Grid_InterpolateBoundaryFromParent.C
+        Grid_WalkPhotonPackage.C
+        rt/DistributedSourceLET.C
+        rt/RTLoadBalanceOverlayTier2.C
         ppm/Grid_SolvePPM_DE_Tiled.C
         rk/Grid_SolveRK2_Batch.C
         rk/Grid_SolveRK2_CpuRecon.C

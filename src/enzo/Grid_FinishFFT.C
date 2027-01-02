@@ -19,6 +19,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "region.h"
 
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
                                      int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,

@@ -1,5 +1,9 @@
 #include "EnzoFormat.h"
 
+#if defined(ENZO_USE_FMTLIB) && !defined(FMT_HEADER_ONLY)
+#include <fmt/format.h>
+#endif
+
 #include <cstring>
 #include <iterator>
 
@@ -75,6 +79,24 @@ std::size_t vformat_to_buf_impl(char *buf, std::size_t size, std::string_view fm
 #endif
   buf[state.written] = '\0';
   return state.written;
+}
+
+template <typename T>
+std::size_t format_full_prec_impl(char *buf, std::size_t cap, T val, int digits) noexcept {
+  return vformat_to_buf_impl(buf, cap, "{:.{}g}", ENZO_FMT_NS::make_format_args(val, digits));
+}
+
+std::size_t format_full_prec_value(char *buf, std::size_t cap, float val, int digits) noexcept {
+  return format_full_prec_impl(buf, cap, val, digits);
+}
+
+std::size_t format_full_prec_value(char *buf, std::size_t cap, double val, int digits) noexcept {
+  return format_full_prec_impl(buf, cap, val, digits);
+}
+
+std::size_t format_full_prec_value(char *buf, std::size_t cap, long double val,
+                                   int digits) noexcept {
+  return format_full_prec_impl(buf, cap, val, digits);
 }
 
 }  // namespace detail

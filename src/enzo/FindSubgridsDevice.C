@@ -46,6 +46,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "ProtoSubgrid.h"
 #include "Hierarchy.h"
 #include "phys_constants.h"
 

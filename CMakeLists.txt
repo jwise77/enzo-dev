@@ -208,6 +208,21 @@ function(enzo_enable_cxx_pch target pch_file)
     endif()
 endfunction()
 
+function(enzo_reuse_cxx_pch target owner_target)
+    if (NOT ENZO_ENABLE_PCH OR CMAKE_CXX_COMPILER MATCHES "nvcc" OR NOT TARGET ${owner_target})
+        return()
+    endif()
+    target_precompile_headers(${target} REUSE_FROM ${owner_target})
+    if (ENZO_CCACHE_ACTIVE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fpch-preprocess>)
+    elseif (ENZO_CCACHE_ACTIVE AND (CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+            OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"
+            OR CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM"))
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:-Xclang;-fno-pch-timestamp>")
+    endif()
+endfunction()
+
 function(enzo_enable_unity_build target)
     if (ENZO_UNITY_BUILD)
         set_target_properties(${target} PROPERTIES

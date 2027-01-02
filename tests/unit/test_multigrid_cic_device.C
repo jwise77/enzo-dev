@@ -43,6 +43,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "region.h"
 #include "Hierarchy.h"
 #include "FastSiblingLocator.h"
 #include "LevelHierarchy.h"

@@ -10,7 +10,9 @@
 #define ENZO_FMT_NS std
 #elif defined(ENZO_USE_FMTLIB)
 #include <fmt/core.h>
+#ifdef FMT_HEADER_ONLY
 #include <fmt/format.h>
+#endif
 #define ENZO_FMT_NS fmt
 #else
 #if defined(__has_include) && __has_include(<format>) && (__cplusplus >= 202002L)
@@ -56,6 +58,10 @@ std::string vformat_impl(std::string_view fmt, ENZO_FMT_NS::format_args args);
 void vprint_impl(std::FILE *fp, std::string_view fmt, ENZO_FMT_NS::format_args args);
 std::size_t vformat_to_buf_impl(char *buf, std::size_t size, std::string_view fmt,
                                 ENZO_FMT_NS::format_args args);
+std::size_t format_full_prec_value(char *buf, std::size_t cap, float val, int digits) noexcept;
+std::size_t format_full_prec_value(char *buf, std::size_t cap, double val, int digits) noexcept;
+std::size_t format_full_prec_value(char *buf, std::size_t cap, long double val,
+                                   int digits) noexcept;
 
 template <typename T>
 using remove_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
@@ -222,15 +228,25 @@ struct formatter<enzo::FullPrec<T>, char> {
   // Formats v.value with enzo::pfloat_digits significant digits and the parsed alignment/width.
   template <typename FormatContext>
   auto format(const enzo::FullPrec<T> &v, FormatContext &ctx) const {
-    if (width <= 0) {
-      return format_to(ctx.out(), "{:.{}g}", v.value, enzo::pfloat_digits);
+    char buf[64];
+    const std::size_t n =
+        enzo::detail::format_full_prec_value(buf, sizeof(buf), v.value, enzo::pfloat_digits);
+    const std::size_t pad = (width > 0 && static_cast<std::size_t>(width) > n)
+                                ? (static_cast<std::size_t>(width) - n)
+                                : 0;
+    const std::size_t left_pad = (align == '<') ? 0 : ((align == '^') ? (pad / 2) : pad);
+    const std::size_t right_pad = pad - left_pad;
+    auto out = ctx.out();
+    for (std::size_t i = 0; i < left_pad; ++i) {
+      *out++ = ' ';
     }
-    if (align == '<') {
-      return format_to(ctx.out(), "{:<{}.{}g}", v.value, width, enzo::pfloat_digits);
-    } else if (align == '^') {
-      return format_to(ctx.out(), "{:^{}.{}g}", v.value, width, enzo::pfloat_digits);
+    for (std::size_t i = 0; i < n; ++i) {
+      *out++ = buf[i];
     }
-    return format_to(ctx.out(), "{:>{}.{}g}", v.value, width, enzo::pfloat_digits);
+    for (std::size_t i = 0; i < right_pad; ++i) {
+      *out++ = ' ';
+    }
+    return out;
   }
 };
 }  // namespace ENZO_FMT_NS
