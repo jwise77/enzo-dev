@@ -181,6 +181,9 @@ grid::grid() {
   Rk4UAccSlab_ = NULL;
   Rk4UAccBytes_ = 0;
   Rk4AccOnDevice_ = false;
+  BorisRhoASlab_ = NULL;
+  BorisRhoABytes_ = 0;
+  BorisRhoAOnDevice_ = false;
   DenseSlope0Host_ = NULL;
   DenseSlope1Host_ = NULL;
   DenseSlope0Dev_ = NULL;

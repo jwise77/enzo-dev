@@ -84,6 +84,8 @@ struct SolverConfigInput {
   int dual_energy = 0;
   int ct_method = CT_Athena_LF;
   int mhd_ct_use_specific_energy = 1;
+  int use_adaptive_boris = 0;
+  Real adaptive_boris_speed_floor_kms = Real(1000.0);
 };
 
 struct SolverValidationResult {
@@ -276,6 +278,24 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
                          "valid values: 1 (HLL), 3 (LLF), 4 (HLLC), 5 (TwoShock), 6 (HLLD).\n",
                          cfg.riemann));
       }
+    }
+  }
+
+  if (cfg.use_adaptive_boris != 0 && cfg.use_adaptive_boris != 1) {
+    return fail(enzo::format("UseAdaptiveBoris must be 0 or 1; got {}.\n", cfg.use_adaptive_boris));
+  }
+  if (cfg.use_adaptive_boris == 1) {
+    if (cfg.hydro != MHD_RK && !is_rk_uct_mhd(cfg.hydro, cfg.ct_method)) {
+      return fail(enzo::format(
+          "UseAdaptiveBoris = 1 requires HydroMethod = 4 (MHD_RK) or HydroMethod = 6 (MHD_Li) "
+          "with MHD_CT_Method in {{6, 7, 8}} (RK-UCT); got HydroMethod = {}, MHD_CT_Method = {}.\n",
+          cfg.hydro, cfg.ct_method));
+    }
+    if (!(cfg.adaptive_boris_speed_floor_kms > Real(0.0) &&
+          enzo::is_finite_bits(cfg.adaptive_boris_speed_floor_kms))) {
+      return fail(enzo::format(
+          "AdaptiveBorisSpeedFloorKmS must be finite and > 0 when UseAdaptiveBoris = 1; got {}.\n",
+          cfg.adaptive_boris_speed_floor_kms));
     }
   }
 

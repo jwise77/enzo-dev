@@ -1122,6 +1122,8 @@ int ParseHydroMHDAndCoolingLine(const char *line, ParamParseCtx &ctx) {
     ret++;
   }
   ret += enzo::read_param(line, "MHD_CT_Method", MHD_CT_Method);
+  ret += enzo::read_param(line, "UseAdaptiveBoris", UseAdaptiveBoris);
+  ret += enzo::read_param(line, "AdaptiveBorisSpeedFloorKmS", AdaptiveBorisSpeedFloorKmS);
   ret += enzo::read_param(line, "MHD_ProjectB", MHD_ProjectB);
   ret += enzo::read_param(line, "MHD_ProjectE", MHD_ProjectE);
   if (enzo::read_param(line, "EquationOfState", legacy_eos) == 1) {
@@ -2103,6 +2105,8 @@ void MigrateAndValidateParameters(ParamParseCtx &ctx) {
     cfg.dual_energy = DualEnergyFormalism;
     cfg.ct_method = MHD_CT_Method;
     cfg.mhd_ct_use_specific_energy = MHDCTUseSpecificEnergy;
+    cfg.use_adaptive_boris = UseAdaptiveBoris;
+    cfg.adaptive_boris_speed_floor_kms = AdaptiveBorisSpeedFloorKmS;
     const auto vr = enzo::hydro::ValidateSolverConfig(cfg);
     if (!vr.ok) {
       ENZO_VFAIL("{}", vr.message);

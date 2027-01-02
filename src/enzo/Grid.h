@@ -179,6 +179,10 @@ class grid {
   Real *Rk4BAccSlab_[3];
   std::size_t Rk4BAccBytes_[3];
   bool Rk4AccOnDevice_;
+  /* Transient frozen per-cell adaptive Boris inertia rho_A (He 2026; 0 B when off). */
+  Real *BorisRhoASlab_;
+  std::size_t BorisRhoABytes_;
+  bool BorisRhoAOnDevice_;
   /* Transient RK dense-output endpoint slopes S0, S1 (dt_c * dq/dt at t^n and t^{n+1}) for
      AMRHighOrderTimeInterp = 1 on non-leaf parent levels (0 B on leaves / when disabled). */
   Real *DenseSlope0Host_;
@@ -2607,6 +2611,12 @@ iveParticles;
   Real *GetRk4UAccSlab() const noexcept { return Rk4UAccSlab_; }
   Real *GetRk4BAccSlab(int f) const noexcept { return (f >= 0 && f < 3) ? Rk4BAccSlab_[f] : NULL; }
   bool IsRk4AccOnDevice() const noexcept { return Rk4AccOnDevice_; }
+
+  /* Transient frozen per-cell adaptive Boris inertia slab API (He 2026). */
+  void AllocateBorisRhoA(std::size_t elems, bool on_device);
+  void ReleaseBorisRhoA() noexcept;
+  Real *GetBorisRhoASlab() const noexcept { return BorisRhoASlab_; }
+  bool IsBorisRhoAOnDevice() const noexcept { return BorisRhoAOnDevice_; }
 
   void AllocateDenseOutputSlopes(bool on_device, bool zero_init = true);
   void EnsureDenseOutputSlopesOnHost() noexcept;

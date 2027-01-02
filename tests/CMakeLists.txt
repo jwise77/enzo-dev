@@ -431,6 +431,10 @@ add_test(NAME test_rk_mhd_single_source_parity COMMAND test_rk_mhd_single_source
 add_executable(test_rk_accuracy_and_convergence unit/test_rk_accuracy_and_convergence.C)
 target_link_libraries(test_rk_accuracy_and_convergence PRIVATE enzo_lib)
 add_test(NAME test_rk_accuracy_and_convergence COMMAND test_rk_accuracy_and_convergence)
+
+add_executable(test_adaptive_boris unit/test_adaptive_boris.C)
+target_link_libraries(test_adaptive_boris PRIVATE enzo_lib)
+add_test(NAME test_adaptive_boris COMMAND test_adaptive_boris)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_rk_mhd_single_source_parity_mpi2

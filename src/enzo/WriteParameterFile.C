@@ -530,6 +530,10 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char * /*name*/ = NULL
     sec.write("PoissonApproximationThreshold", PoissonApproximationThreshold);
     sec.write("PoissonBoundaryType", PoissonBoundaryType);
     sec.write("MHD_CT_Method", MHD_CT_Method);
+    if (UseAdaptiveBoris != 0 || AdaptiveBorisSpeedFloorKmS != Real(1000.0)) {
+      sec.write("UseAdaptiveBoris", UseAdaptiveBoris);
+      sec.write("AdaptiveBorisSpeedFloorKmS", AdaptiveBorisSpeedFloorKmS);
+    }
     sec.write("CT_AthenaDissipation", CT_AthenaDissipation);
     sec.write("MHDCTSlopeLimiter", MHDCTSlopeLimiter);
     sec.write("MHDCTDualEnergyMethod", MHDCTDualEnergyMethod);

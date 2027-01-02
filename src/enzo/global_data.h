@@ -1158,6 +1158,8 @@ EXTERN int MHD_ProjectThisFace[3];  //Used for determining face projection/commu
 EXTERN Real CT_AthenaDissipation;
 EXTERN int MHD_WriteElectric;
 EXTERN int MHD_CT_Method;
+EXTERN int UseAdaptiveBoris;
+EXTERN Real AdaptiveBorisSpeedFloorKmS;
 EXTERN int
     MHD_ProjectB;  // Should always be FALSE for the evoloution. May be used in initialization.
 EXTERN int MHD_ProjectE;  // Should always be TRUE for the evoloution

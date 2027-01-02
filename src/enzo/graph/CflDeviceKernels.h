@@ -21,6 +21,7 @@
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTypes.h"
+#include "rk/RkBoris.h"
 
 namespace enzo::cfl {
 
@@ -234,6 +235,26 @@ ENZO_CFL_ALWAYS_INLINE Real eval_cfl_grid_item(const CflGridDesc &gd, std::int32
     }
   }
   return local_dt;
+}
+
+ENZO_CFL_ALWAYS_INLINE Real eval_boris_mhd_cfl_cell(Real rho, Real vx, Real vy, Real vz, Real b2,
+                                                    Real cs2, int rank, Real dx, Real dy, Real dz,
+                                                    Real bx, Real by, Real bz, Real afloat,
+                                                    Real cfl_safety, Real c_boris_floor,
+                                                    Real tiny_v) noexcept {
+  const Real h_phys =
+      ((rank > 2) ? enzo::min(enzo::min(dx, dy), dz) : ((rank > 1) ? enzo::min(dx, dy) : dx)) *
+      afloat;
+  const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2));
+  const Real cfy =
+      (rank > 1) ? enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(by, b2, rho, cs2)) : Real(0.0);
+  const Real cfz =
+      (rank > 2) ? enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bz, b2, rho, cs2)) : Real(0.0);
+  const Real cf_max = enzo::max(cfx, enzo::max(cfy, cfz));
+  const Real w = enzo::sqrt(vx * vx + vy * vy + vz * vz);
+  const Real mu_floor = enzo::rk::boris::mu_a_floor(rho, b2, c_boris_floor);
+  const Real s_max = enzo::rk::boris::max_signal_speed(mu_floor, w, cf_max);
+  return cfl_safety * h_phys / enzo::max(s_max, tiny_v);
 }
 
 ENZO_CFL_ALWAYS_INLINE Real eval_particle_cfl_dt(Real vx, Real vy, Real vz, int ndim, Real dc0,

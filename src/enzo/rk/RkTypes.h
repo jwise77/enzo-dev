@@ -441,6 +441,8 @@ struct RkStageParams {
   Real driving_efficiency = Real(1.0);
   Real angular_velocity = Real(0.0);
   Real velocity_gradient = Real(0.0);
+  int use_adaptive_boris = 0;     /* UseAdaptiveBoris (0/1, He 2026) */
+  Real c_boris_floor = Real(0.0); /* AdaptiveBorisSpeedFloorKmS * 1e5 / VelocityUnits */
   Real domain_len[3] = {Real(1.0), Real(1.0), Real(1.0)};
 };
 
@@ -518,6 +520,8 @@ struct RkGridDesc {
   std::size_t dense_stride = 0;
   Real *dense_mag_s0_slab[3] = {nullptr, nullptr, nullptr};
   Real *dense_mag_s1_slab[3] = {nullptr, nullptr, nullptr};
+  Real *boris_rho_a_slab = nullptr;
+  Real boris_s_star = Real(0.0);
   std::size_t ct_emf_offset[3] = {0, 0, 0};
   std::size_t ct_estage_offset[3] = {0, 0, 0};
 };

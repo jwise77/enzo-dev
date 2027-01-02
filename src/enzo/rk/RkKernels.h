@@ -27,6 +27,7 @@
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
+#include "rk/RkBoris.h"
 #include "rk/RkCTKernels.h"
 #include "rk/RkFOFC.h"
 #include "rk/RkReconstructHP.h"
@@ -1030,6 +1031,473 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
   return 1;
 }
 
+/* ---------- Two-Inertia Adaptive Boris MHD Riemann Solvers (He 2026) ---------- */
+struct BorisHLLDStarSide {
+  Real rho_s = Real(0.0);
+  Real vy_s = Real(0.0);
+  Real vz_s = Real(0.0);
+  Real By_s = Real(0.0);
+  Real Bz_s = Real(0.0);
+  Real Bv_s = Real(0.0);
+  Real eb_s = Real(0.0);
+  Real v2_s = Real(0.0);
+};
+
+/* Packs an auxiliary time-weighted Boris state Q = (rho, (rho+rho_A)*u, e_B, B) into `Q`. */
+inline void fill_hlld_conserved_boris(Real Q[kMaxRkCoreEq], Real rho, Real rho_a, Real S_M, Real vy,
+                                      Real vz, Real eb, Real eint, Real Bx, Real By, Real Bz,
+                                      Real Phi, Real Ecr, const RkEqLayout &eq) noexcept {
+  const Real rho_eff = rho + rho_a;
+  Q[eq.iD] = rho;
+  Q[eq.iS1] = rho_eff * S_M;
+  Q[eq.iS2] = rho_eff * vy;
+  Q[eq.iS3] = rho_eff * vz;
+  Q[eq.iEtot] = eb;
+  if (eq.dual_energy) {
+    Q[eq.iEint] = rho * eint;
+  }
+  Q[eq.iBx] = Bx;
+  Q[eq.iBy] = By;
+  Q[eq.iBz] = Bz;
+  if (!eq.is_mhd_ct) {
+    Q[eq.iPhi] = Phi;
+  }
+  if (eq.cr_model) {
+    Q[eq.iCR] = Ecr;
+  }
+}
+
+/* Computes one single-star state of the two-inertia HLLD Riemann solver (He 2026, Eq. 69). */
+inline BorisHLLDStarSide compute_hlld_star_side_boris(const MHDSideState &side, Real rho_a,
+                                                      Real eb_side, Real C_alpha, Real S, Real S_M,
+                                                      Real Bx, Real pt_s,
+                                                      const RkStageParams &sp) noexcept {
+  BorisHLLDStarSide st{};
+  const Real dS = S - S_M;
+  st.rho_s = (enzo::abs(dS) > enzo::real_epsilon) ? (side.rho * (S - side.vx) / dS) : side.rho;
+  const Real cs2_p = (sp.eos_p.eos_type > 0) ? (side.rho * side.cs * side.cs) : (sp.gamma * side.p);
+  const Real c_ds = C_alpha * dS;
+  const Real denom = c_ds - Bx * Bx;
+  const Real denom_scale = enzo::max(enzo::abs(c_ds), Bx * Bx);
+  const Real mu_a = Real(1.0) + rho_a / side.rho;
+  Real lam_m = Real(0.0), lam_p = Real(0.0);
+  boris::fast_roots(mu_a, side.vx, side.cf, lam_m, lam_p);
+  if ((enzo::abs(denom) <= Real(1.0e2) * enzo::real_epsilon * denom_scale) ||
+      ((enzo::abs(S_M - side.vx) <= enzo::real_epsilon) &&
+       (enzo::abs(side.By) <= enzo::real_epsilon) && (enzo::abs(side.Bz) <= enzo::real_epsilon) &&
+       (Bx * Bx >= cs2_p) &&
+       ((enzo::abs(S - lam_m) <= enzo::real_epsilon) ||
+        (enzo::abs(S - lam_p) <= enzo::real_epsilon)))) {
+    st.vy_s = side.vy;
+    st.vz_s = side.vz;
+    st.By_s = side.By;
+    st.Bz_s = side.Bz;
+  } else {
+    const Real vv_s = Bx * (S_M - side.vx) / denom;
+    const Real bb_s = (C_alpha * (S - side.vx) - Bx * Bx) / denom;
+    st.vy_s = side.vy - vv_s * side.By;
+    st.vz_s = side.vz - vv_s * side.Bz;
+    st.By_s = side.By * bb_s;
+    st.Bz_s = side.Bz * bb_s;
+  }
+  st.Bv_s = S_M * Bx + st.vy_s * st.By_s + st.vz_s * st.Bz_s;
+  st.v2_s = S_M * S_M + st.vy_s * st.vy_s + st.vz_s * st.vz_s;
+  st.eb_s = (enzo::abs(dS) > enzo::real_epsilon)
+                ? ((S * eb_side - side.vx * (side.etot + side.pt) + pt_s * S_M +
+                    Bx * (side.Bv - st.Bv_s) - Real(0.5) * rho_a * S_M * st.v2_s) /
+                   dS)
+                : eb_side;
+  return st;
+}
+
+/* Evaluates the two-inertia HLL / LLF flux (He 2026, Eqs. 45-47). Exact on uniform states
+   even across discontinuous inertia jumps (rho_a_l != rho_a_r). */
+inline int solve_riemann_mhd_boris_hll(const MHDSideState &sl, const MHDSideState &sr,
+                                       const Real Ul[kMaxRkCoreEq], const Real Ur[kMaxRkCoreEq],
+                                       const Real Fl[kMaxRkCoreEq], const Real Fr[kMaxRkCoreEq],
+                                       Real rho_a_l, Real rho_a_r, Real S_l, Real S_r,
+                                       Real flux[kMaxRkCoreEq], const RkStageParams &sp) noexcept {
+  const auto &eq = sp.eq;
+  if (S_l >= Real(0.0)) {
+    for (int f = 0; f < eq.neq; ++f) {
+      if (f != eq.iPhi) {
+        flux[f] = Fl[f];
+      }
+    }
+    apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/true);
+    return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+  }
+  if (S_r <= Real(0.0)) {
+    for (int f = 0; f < eq.neq; ++f) {
+      if (f != eq.iPhi) {
+        flux[f] = Fr[f];
+      }
+    }
+    apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/true);
+    return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+  }
+  const Real v2_l = sl.vx * sl.vx + sl.vy * sl.vy + sl.vz * sl.vz;
+  const Real v2_r = sr.vx * sr.vx + sr.vy * sr.vy + sr.vz * sr.vz;
+  Real Ql[kMaxRkCoreEq] = {};
+  Real Qr[kMaxRkCoreEq] = {};
+  for (int f = 0; f < eq.neq; ++f) {
+    Ql[f] = Ul[f];
+    Qr[f] = Ur[f];
+  }
+  Ql[eq.iS1] = (sl.rho + rho_a_l) * sl.vx;
+  Ql[eq.iS2] = (sl.rho + rho_a_l) * sl.vy;
+  Ql[eq.iS3] = (sl.rho + rho_a_l) * sl.vz;
+  Ql[eq.iEtot] = sl.etot + Real(0.5) * rho_a_l * v2_l;
+  Qr[eq.iS1] = (sr.rho + rho_a_r) * sr.vx;
+  Qr[eq.iS2] = (sr.rho + rho_a_r) * sr.vy;
+  Qr[eq.iS3] = (sr.rho + rho_a_r) * sr.vz;
+  Qr[eq.iEtot] = sr.etot + Real(0.5) * rho_a_r * v2_r;
+
+  const Real dS = S_r - S_l;
+  if (!(dS > Real(0.0))) {
+    for (int f = 0; f < eq.neq; ++f) {
+      if (f != eq.iPhi) {
+        flux[f] = Real(0.5) * (Fl[f] + Fr[f]);
+      }
+    }
+    apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/true);
+    return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+  }
+  Real R[kMaxRkCoreEq] = {};
+  for (int f = 0; f < eq.neq; ++f) {
+    if (f != eq.iPhi) {
+      R[f] = S_r * Qr[f] - S_l * Ql[f] - (Fr[f] - Fl[f]);
+    }
+  }
+  const Real I_A = S_r * rho_a_r - S_l * rho_a_l;
+  const Real rho_s = R[eq.iD] / dS;
+  const Real denom_m = dS * rho_s + I_A;
+  if (!enzo::is_finite_bits(denom_m) || !(denom_m > Real(0.0))) {
+    return 1;
+  }
+  const Real vx_s = R[eq.iS1] / denom_m;
+  const Real vy_s = R[eq.iS2] / denom_m;
+  const Real vz_s = R[eq.iS3] / denom_m;
+  const Real v2_s = vx_s * vx_s + vy_s * vy_s + vz_s * vz_s;
+  const Real e_s = (R[eq.iEtot] - Real(0.5) * I_A * v2_s) / dS;
+
+  Real QsL[kMaxRkCoreEq] = {};
+  for (int f = 0; f < eq.neq; ++f) {
+    if (f != eq.iPhi) {
+      QsL[f] = R[f] / dS;
+    }
+  }
+  QsL[eq.iD] = rho_s;
+  QsL[eq.iS1] = (rho_s + rho_a_l) * vx_s;
+  QsL[eq.iS2] = (rho_s + rho_a_l) * vy_s;
+  QsL[eq.iS3] = (rho_s + rho_a_l) * vz_s;
+  QsL[eq.iEtot] = e_s + Real(0.5) * rho_a_l * v2_s;
+  for (int f = 0; f < eq.neq; ++f) {
+    if (f != eq.iPhi) {
+      flux[f] = Fl[f] + S_l * (QsL[f] - Ql[f]);
+    }
+  }
+  apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/true);
+  return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+}
+
+/* Two-inertia adaptive Boris MHD Riemann solver (He 2026, Appendix C.2 & E.5).
+   Fast path: delegates verbatim to ideal solve_riemann_mhd whenever rho_a_l == 0 && rho_a_r == 0
+   for bitwise identical ideal-MHD behavior. */
+inline int solve_riemann_mhd_boris(const Real priml[kMaxRkCoreEq], const Real primr[kMaxRkCoreEq],
+                                   Real rho_a_l, Real rho_a_r, Real flux[kMaxRkCoreEq],
+                                   const RkStageParams &sp, int solver_mode) noexcept {
+  if (!(rho_a_l > Real(0.0)) && !(rho_a_r > Real(0.0))) {
+    return solve_riemann_mhd(priml, primr, flux, sp, solver_mode);
+  }
+  const auto &eq = sp.eq;
+  const Real ra_l = (rho_a_l > Real(0.0)) ? rho_a_l : Real(0.0);
+  const Real ra_r = (rho_a_r > Real(0.0)) ? rho_a_r : Real(0.0);
+  Real Ul[kMaxRkCoreEq] = {};
+  Real Ur[kMaxRkCoreEq] = {};
+  Real Fl[kMaxRkCoreEq] = {};
+  Real Fr[kMaxRkCoreEq] = {};
+
+  if (solver_mode == LLF || solver_mode == HLL) {
+    const MHDSideState sl = build_mhd_side_state_total_pressure(priml, Ul, Fl, sp);
+    const MHDSideState sr = build_mhd_side_state_total_pressure(primr, Ur, Fr, sp);
+    const Real mu_l = Real(1.0) + ra_l / sl.rho;
+    const Real mu_r = Real(1.0) + ra_r / sr.rho;
+    Real lm_l = Real(0.0), lp_l = Real(0.0), lm_r = Real(0.0), lp_r = Real(0.0);
+    boris::fast_roots(mu_l, sl.vx, sl.cf, lm_l, lp_l);
+    boris::fast_roots(mu_r, sr.vx, sr.cf, lm_r, lp_r);
+    Real S_l = enzo::min(Real(0.0), enzo::min(lm_l, lm_r));
+    Real S_r = enzo::max(Real(0.0), enzo::max(lp_l, lp_r));
+    if (solver_mode == LLF) {
+      const Real a0 = enzo::max(-S_l, S_r);
+      S_l = -a0;
+      S_r = a0;
+    }
+    return solve_riemann_mhd_boris_hll(sl, sr, Ul, Ur, Fl, Fr, ra_l, ra_r, S_l, S_r, flux, sp);
+  }
+
+  /* Two-inertia HLLD with GLM-consistent interface B_n* (or staggered face B_n under CT). */
+  const Real bx_l_orig = priml[5];
+  const Real bx_r_orig = primr[5];
+  const Real phi_l_orig = eq.is_mhd_ct ? Real(0.0) : priml[8];
+  const Real phi_r_orig = eq.is_mhd_ct ? Real(0.0) : primr[8];
+  const Real Bx = eq.is_mhd_ct
+                      ? bx_l_orig
+                      : ((sp.c_h > Real(0.0)) ? (Real(0.5) * (bx_l_orig + bx_r_orig) -
+                                                 Real(0.5) / sp.c_h * (phi_r_orig - phi_l_orig))
+                                              : (Real(0.5) * (bx_l_orig + bx_r_orig)));
+  Real pl_glm[kMaxRkCoreEq] = {};
+  Real pr_glm[kMaxRkCoreEq] = {};
+  for (int f = 0; f < eq.nprim_core; ++f) {
+    pl_glm[f] = priml[f];
+    pr_glm[f] = primr[f];
+  }
+  pl_glm[5] = Bx;
+  pr_glm[5] = Bx;
+  const MHDSideState sl = build_mhd_side_state_total_pressure(pl_glm, Ul, Fl, sp);
+  const MHDSideState sr = build_mhd_side_state_total_pressure(pr_glm, Ur, Fr, sp);
+  Ul[eq.iBx] = bx_l_orig;
+  Ur[eq.iBx] = bx_r_orig;
+
+  const Real mu_l = Real(1.0) + ra_l / sl.rho;
+  const Real mu_r = Real(1.0) + ra_r / sr.rho;
+  Real lm_l = Real(0.0), lp_l = Real(0.0), lm_r = Real(0.0), lp_r = Real(0.0);
+  boris::fast_roots(mu_l, sl.vx, sl.cf, lm_l, lp_l);
+  boris::fast_roots(mu_r, sr.vx, sr.cf, lm_r, lp_r);
+  const Real S_l = enzo::min(Real(0.0), enzo::min(lm_l, lm_r));
+  const Real S_r = enzo::max(Real(0.0), enzo::max(lp_l, lp_r));
+
+  if (S_l >= Real(0.0)) {
+    for (int f = 0; f < eq.neq; ++f) {
+      if (f != eq.iPhi) {
+        flux[f] = Fl[f];
+      }
+    }
+    apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
+    return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+  }
+  if (S_r <= Real(0.0)) {
+    for (int f = 0; f < eq.neq; ++f) {
+      if (f != eq.iPhi) {
+        flux[f] = Fr[f];
+      }
+    }
+    apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
+    return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+  }
+
+  /* Outer impedance C_alpha, contact speed S_M, and star total pressure p_T* (Eqs. 41, 67-68). */
+  const Real C_l = sl.rho * (S_l - sl.vx) + ra_l * S_l;
+  const Real C_r = sr.rho * (S_r - sr.vx) + ra_r * S_r;
+  const Real dC = C_r - C_l;
+  if (!(dC > Real(0.0))) {
+    return solve_riemann_mhd_boris_hll(sl, sr, Ul, Ur, Fl, Fr, ra_l, ra_r, S_l, S_r, flux, sp);
+  }
+  const Real inv_dC = Real(1.0) / dC;
+  const Real S_M = (C_r * sr.vx - C_l * sl.vx - sr.pt + sl.pt) * inv_dC;
+  Real pt_s = (C_r * sl.pt - C_l * sr.pt + C_l * C_r * (sr.vx - sl.vx)) * inv_dC;
+  if (sp.low_mach_fix != 0) {
+    pt_s = eval_low_mach_pstar(sp.low_mach_fix, sp.low_mach_ceiling, -C_l, C_r, inv_dC, sl.pt,
+                               sr.pt, sl.vx, sl.vy, sl.vz, sr.vx, sr.vy, sr.vz, sl.cf, sr.cf);
+  }
+
+  const Real v2_l = sl.vx * sl.vx + sl.vy * sl.vy + sl.vz * sl.vz;
+  const Real v2_r = sr.vx * sr.vx + sr.vy * sr.vy + sr.vz * sr.vz;
+  const Real eb_l = sl.etot + Real(0.5) * ra_l * v2_l;
+  const Real eb_r = sr.etot + Real(0.5) * ra_r * v2_r;
+  const BorisHLLDStarSide ls =
+      compute_hlld_star_side_boris(sl, ra_l, eb_l, C_l, S_l, S_M, Bx, pt_s, sp);
+  const BorisHLLDStarSide rs =
+      compute_hlld_star_side_boris(sr, ra_r, eb_r, C_r, S_r, S_M, Bx, pt_s, sp);
+  if (!(ls.rho_s > Real(0.0) && rs.rho_s > Real(0.0))) {
+    return solve_riemann_mhd_boris_hll(sl, sr, Ul, Ur, Fl, Fr, ra_l, ra_r, S_l, S_r, flux, sp);
+  }
+
+  /* Inner Alfvén speeds S_L*, S_R* from Eq. (42) using cancellation-free quadratic roots. */
+  const Real A_l = ls.rho_s + ra_l;
+  const Real B_l = ra_l * S_M;
+  const Real disc_l = enzo::sqrt(B_l * B_l + Real(4.0) * A_l * Bx * Bx);
+  const Real delta_l = (B_l <= Real(0.0) && (disc_l - B_l) > Real(0.0))
+                           ? (-(Real(2.0) * Bx * Bx) / (disc_l - B_l))
+                           : ((-B_l - disc_l) / (Real(2.0) * A_l));
+  const Real S_ls = enzo::max(S_l, enzo::min(S_M, S_M + delta_l));
+
+  const Real A_r = rs.rho_s + ra_r;
+  const Real B_r = ra_r * S_M;
+  const Real disc_r = enzo::sqrt(B_r * B_r + Real(4.0) * A_r * Bx * Bx);
+  const Real delta_r = (B_r >= Real(0.0) && (disc_r + B_r) > Real(0.0))
+                           ? ((Real(2.0) * Bx * Bx) / (disc_r + B_r))
+                           : ((-B_r + disc_r) / (Real(2.0) * A_r));
+  const Real S_rs = enzo::min(S_r, enzo::max(S_M, S_M + delta_r));
+
+  if (!(S_M >= S_ls && S_M <= S_rs)) {
+    return solve_riemann_mhd_boris_hll(sl, sr, Ul, Ur, Fl, Fr, ra_l, ra_r, S_l, S_r, flux, sp);
+  }
+
+  Real Ql[kMaxRkCoreEq] = {};
+  Real Qr[kMaxRkCoreEq] = {};
+  fill_hlld_conserved_boris(Ql, sl.rho, ra_l, sl.vx, sl.vy, sl.vz, eb_l, sl.eint, bx_l_orig, sl.By,
+                            sl.Bz, sl.Phi, sl.Ecr, eq);
+  fill_hlld_conserved_boris(Qr, sr.rho, ra_r, sr.vx, sr.vy, sr.vz, eb_r, sr.eint, bx_r_orig, sr.By,
+                            sr.Bz, sr.Phi, sr.Ecr, eq);
+
+  /* Single-star regions (S_L < 0 <= S_L* or S_R* < 0 <= S_R). */
+  Real Qs[kMaxRkCoreEq] = {};
+  if ((S_l < Real(0.0) && S_ls >= Real(0.0)) || (S_rs < Real(0.0) && S_r >= Real(0.0))) {
+    const bool is_left = (S_l < Real(0.0) && S_ls >= Real(0.0));
+    const MHDSideState &side = is_left ? sl : sr;
+    const BorisHLLDStarSide &st = is_left ? ls : rs;
+    const Real ra = is_left ? ra_l : ra_r;
+    const Real S = is_left ? S_l : S_r;
+    const Real *Q_side = is_left ? Ql : Qr;
+    const Real *F_side = is_left ? Fl : Fr;
+    const Real dS_cr = S - S_M;
+    const Real Ecr_s =
+        eq.cr_model ? ((enzo::abs(dS_cr) > enzo::real_epsilon) ? (side.Ecr * (S - side.vx) / dS_cr)
+                                                               : side.Ecr)
+                    : Real(0.0);
+    fill_hlld_conserved_boris(Qs, st.rho_s, ra, S_M, st.vy_s, st.vz_s, st.eb_s, side.eint, Bx,
+                              st.By_s, st.Bz_s, side.Phi, Ecr_s, eq);
+    for (int f = 0; f < eq.neq; ++f) {
+      if (f != eq.iPhi) {
+        flux[f] = F_side[f] + S * (Qs[f] - Q_side[f]);
+      }
+    }
+    if (sp.low_mach_fix != 0) {
+      flux[eq.iS1] = flux[eq.iD] * S_M + pt_s - Bx * Bx;
+    }
+    apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
+    return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+  }
+
+  /* Double-star regions (S_L* < 0 <= S_M or S_M < 0 <= S_R*). */
+  const Real K_l = ls.rho_s * (S_ls - S_M) + ra_l * S_ls;
+  const Real K_r = rs.rho_s * (S_rs - S_M) + ra_r * S_rs;
+  const Real dK = K_r - K_l;
+  const Real dS_l = S_ls - S_M;
+  const Real dS_r = S_rs - S_M;
+  const bool have_ss = (enzo::abs(Bx) > enzo::real_epsilon) && (dK > Real(0.0)) &&
+                       (enzo::abs(dS_l) > enzo::real_epsilon) &&
+                       (enzo::abs(dS_r) > enzo::real_epsilon);
+  const bool is_left = (S_ls < Real(0.0) && S_M >= Real(0.0));
+  const MHDSideState &side = is_left ? sl : sr;
+  const BorisHLLDStarSide &st = is_left ? ls : rs;
+  const Real ra = is_left ? ra_l : ra_r;
+  const Real S = is_left ? S_l : S_r;
+  const Real S_star = is_left ? S_ls : S_rs;
+  const Real dS_star = is_left ? dS_l : dS_r;
+  const Real *Q_side = is_left ? Ql : Qr;
+  const Real *F_side = is_left ? Fl : Fr;
+  const Real dS_cr = S - S_M;
+  const Real Ecr_s =
+      eq.cr_model ? ((enzo::abs(dS_cr) > enzo::real_epsilon) ? (side.Ecr * (S - side.vx) / dS_cr)
+                                                             : side.Ecr)
+                  : Real(0.0);
+  fill_hlld_conserved_boris(Qs, st.rho_s, ra, S_M, st.vy_s, st.vz_s, st.eb_s, side.eint, Bx,
+                            st.By_s, st.Bz_s, side.Phi, Ecr_s, eq);
+  if (!have_ss) {
+    for (int f = 0; f < eq.neq; ++f) {
+      if (f != eq.iPhi) {
+        flux[f] = F_side[f] + S * (Qs[f] - Q_side[f]);
+      }
+    }
+    if (sp.low_mach_fix != 0) {
+      flux[eq.iS1] = flux[eq.iD] * S_M + pt_s - Bx * Bx;
+    }
+    apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
+    return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+  }
+  const Real inv_dK = Real(1.0) / dK;
+  const Real vy_ss = (K_r * rs.vy_s - K_l * ls.vy_s + Bx * (rs.By_s - ls.By_s)) * inv_dK;
+  const Real vz_ss = (K_r * rs.vz_s - K_l * ls.vz_s + Bx * (rs.Bz_s - ls.Bz_s)) * inv_dK;
+  const Real k_over_b_l = K_l / Bx;
+  const Real k_over_b_r = K_r / Bx;
+  const Real By_ss = Real(0.5) * ((ls.By_s - k_over_b_l * (vy_ss - ls.vy_s)) +
+                                  (rs.By_s - k_over_b_r * (vy_ss - rs.vy_s)));
+  const Real Bz_ss = Real(0.5) * ((ls.Bz_s - k_over_b_l * (vz_ss - ls.vz_s)) +
+                                  (rs.Bz_s - k_over_b_r * (vz_ss - rs.vz_s)));
+  const Real v2_ss = S_M * S_M + vy_ss * vy_ss + vz_ss * vz_ss;
+  const Real vt_dot_bt_ss = vy_ss * By_ss + vz_ss * Bz_ss;
+  const Real vt_dot_bt_s = st.vy_s * st.By_s + st.vz_s * st.Bz_s;
+  const Real eb_ss =
+      st.eb_s -
+      (Real(0.5) * ra * S_M * (v2_ss - st.v2_s) + Bx * (vt_dot_bt_ss - vt_dot_bt_s)) / dS_star;
+  Real Qss[kMaxRkCoreEq] = {};
+  fill_hlld_conserved_boris(Qss, st.rho_s, ra, S_M, vy_ss, vz_ss, eb_ss, side.eint, Bx, By_ss,
+                            Bz_ss, side.Phi, Ecr_s, eq);
+  for (int f = 0; f < eq.neq; ++f) {
+    if (f != eq.iPhi) {
+      flux[f] = F_side[f] + S * (Qs[f] - Q_side[f]) + S_star * (Qss[f] - Qs[f]);
+    }
+  }
+  if (sp.low_mach_fix != 0) {
+    flux[eq.iS1] = flux[eq.iD] * S_M + pt_s - Bx * Bx;
+  }
+  apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
+  return rk_flux_nonfinite(flux[eq.iD], flux[eq.iS1], flux[eq.iEtot]);
+}
+
+/* Evaluates the frozen per-cell adaptive Boris inertia rho_A >= 0 from a single cell's
+   own physical state (called for BOTH active and ghost cells at stage 0, zero MPI comms). */
+inline Real boris_compute_grid_rho_a_cell(const RkGridDesc &gd, std::size_t cell,
+                                          const RkStageParams &sp) noexcept {
+  if (sp.use_adaptive_boris == 0 || !sp.eq.is_mhd || !(sp.c_boris_floor > Real(0.0)) ||
+      !(gd.boris_s_star > Real(0.0))) {
+    return Real(0.0);
+  }
+  const auto &eq = sp.eq;
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const Real rho = slab[static_cast<std::size_t>(gd.bf_map[eq.iden]) * fs + cell];
+  if (!enzo::is_finite_bits(rho) || !(rho > Real(0.0))) {
+    return Real(0.0);
+  }
+  const Real vx = slab[static_cast<std::size_t>(gd.bf_map[eq.ivx]) * fs + cell];
+  const Real vy = (gd.bf_map[eq.ivy] >= 0)
+                      ? slab[static_cast<std::size_t>(gd.bf_map[eq.ivy]) * fs + cell]
+                      : Real(0.0);
+  const Real vz = (gd.bf_map[eq.ivz] >= 0)
+                      ? slab[static_cast<std::size_t>(gd.bf_map[eq.ivz]) * fs + cell]
+                      : Real(0.0);
+  const Real bx = slab[static_cast<std::size_t>(gd.bf_map[eq.iBx]) * fs + cell];
+  const Real by = slab[static_cast<std::size_t>(gd.bf_map[eq.iBy]) * fs + cell];
+  const Real bz = slab[static_cast<std::size_t>(gd.bf_map[eq.iBz]) * fs + cell];
+  const Real v2 = vx * vx + vy * vy + vz * vz;
+  const Real b2 = bx * bx + by * by + bz * bz;
+  Real eint = Real(0.0);
+  if (eq.dual_energy) {
+    eint = slab[static_cast<std::size_t>(gd.bf_map[eq.ieint]) * fs + cell];
+  } else {
+    eint = slab[static_cast<std::size_t>(gd.bf_map[eq.ietot]) * fs + cell] - Real(0.5) * v2 -
+           Real(0.5) * b2 / rho;
+  }
+  Real cs2 = Real(0.0);
+  if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
+    const Real p = enzo::max((sp.gamma - Real(1.0)) * rho * eint, effective_p_floor(sp));
+    cs2 = sp.gamma * p / rho;
+  } else {
+    Real p = Real(0.0), h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
+    Real e_tmp = eint;
+    enzo::eos::eval(p, rho, e_tmp, h, cs, dpdrho, dpde, enzo::eos::Mode::FromInternalEnergyRho,
+                    sp.eos_p);
+    cs2 = cs * cs;
+  }
+  if (eq.cr_model) {
+    const Real ecr = slab[static_cast<std::size_t>(gd.bf_map[eq.iCR]) * fs + cell];
+    const Real pcr = (sp.cr_gamma - Real(1.0)) * ecr;
+    cs2 += sp.cr_gamma * pcr / rho;
+  }
+  const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2));
+  const Real cfy =
+      (gd.rank > 1) ? enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(by, b2, rho, cs2)) : Real(0.0);
+  const Real cfz =
+      (gd.rank > 2) ? enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bz, b2, rho, cs2)) : Real(0.0);
+  const Real cf_max = enzo::max(cfx, enzo::max(cfy, cfz));
+  const Real w = enzo::sqrt(v2);
+  const Real rho_a = boris::compute_rho_a(rho, b2, w, cf_max, gd.boris_s_star, sp.c_boris_floor);
+  return enzo::is_finite_bits(rho_a) ? rho_a : Real(0.0);
+}
+
 /* ---------- Helper to Read/Load Primitive State From BaryonSlab (Zero-Copy) ---------- */
 inline Real load_bf(const Real *slab, std::size_t stride, int f, std::size_t cell) noexcept {
   return (f >= 0) ? slab[static_cast<std::size_t>(f) * stride + cell] : Real(0.0);
@@ -1837,16 +2305,24 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
    smoothly toward HLL: (1 - alpha) * F_contact + alpha * F_HLL. */
 inline int eval_core_flux_from_prims(const Real priml[kMaxRkCoreEq], const Real primr[kMaxRkCoreEq],
                                      int axis, const RkStageParams &sp, int riemann,
-                                     Real flux_out[kMaxRkCoreEq],
-                                     Real carb_alpha = Real(0.0)) noexcept {
+                                     Real flux_out[kMaxRkCoreEq], Real carb_alpha = Real(0.0),
+                                     Real rho_a_l = Real(0.0), Real rho_a_r = Real(0.0)) noexcept {
   const auto &eq = sp.eq;
   Real swept_flux[kMaxRkCoreEq] = {};
-  int err = eq.is_mhd ? solve_riemann_mhd(priml, primr, swept_flux, sp, riemann)
-                      : solve_riemann_hydro(priml, primr, swept_flux, sp, riemann);
+  int err =
+      eq.is_mhd
+          ? ((sp.use_adaptive_boris != 0)
+                 ? solve_riemann_mhd_boris(priml, primr, rho_a_l, rho_a_r, swept_flux, sp, riemann)
+                 : solve_riemann_mhd(priml, primr, swept_flux, sp, riemann))
+          : solve_riemann_hydro(priml, primr, swept_flux, sp, riemann);
   if (carb_alpha > Real(0.0) && (riemann == HLLC || riemann == HLLD)) {
     Real hll_flux[kMaxRkCoreEq] = {};
-    const int hll_err = eq.is_mhd ? solve_riemann_mhd(priml, primr, hll_flux, sp, HLL)
-                                  : solve_riemann_hydro(priml, primr, hll_flux, sp, HLL);
+    const int hll_err =
+        eq.is_mhd
+            ? ((sp.use_adaptive_boris != 0)
+                   ? solve_riemann_mhd_boris(priml, primr, rho_a_l, rho_a_r, hll_flux, sp, HLL)
+                   : solve_riemann_mhd(priml, primr, hll_flux, sp, HLL))
+            : solve_riemann_hydro(priml, primr, hll_flux, sp, HLL);
     if (hll_err != 0) {
       err = 1;
     }
@@ -3404,7 +3880,14 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
        (riemann == HLLC || riemann == HLLD))
           ? compute_carbuncle_hll_alpha(gd, base_i, base_j, base_k, axis, f_idx, sp)
           : Real(0.0);
-  return eval_core_flux_from_prims(priml, primr, axis, sp, riemann, flux_out, carb_alpha);
+  const Real rho_a_l = (sp.use_adaptive_boris != 0 && gd.boris_rho_a_slab != nullptr)
+                           ? gd.boris_rho_a_slab[clamped_cell(iprim)]
+                           : Real(0.0);
+  const Real rho_a_r = (sp.use_adaptive_boris != 0 && gd.boris_rho_a_slab != nullptr)
+                           ? gd.boris_rho_a_slab[clamped_cell(iprim + 1)]
+                           : Real(0.0);
+  return eval_core_flux_from_prims(priml, primr, axis, sp, riemann, flux_out, carb_alpha, rho_a_l,
+                                   rho_a_r);
 }
 
 /* Returns linearized slab index shifted by `(o1, o2)` along transverse axes `(t1_a, t2_a)`,
@@ -3563,7 +4046,30 @@ ENZO_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int ba
       (riemann == HLLC || riemann == HLLD)) {
     carb_alpha = compute_carbuncle_hll_alpha(gd, sh[0], sh[1], sh[2], axis, f_idx, sp);
   }
-  return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out, carb_alpha);
+  Real rho_a_l = Real(0.0), rho_a_r = Real(0.0);
+  if (sp.use_adaptive_boris != 0 && gd.boris_rho_a_slab != nullptr) {
+    int n_lo = 0, n_hi = gd.dims[axis] - 1;
+    populated_axis_bounds(gd, axis, n_lo, n_hi);
+    const int c_l = f_idx + gd.start[axis] - 1;
+    int slc[3] = {sh[0], sh[1], sh[2]};
+    int src[3] = {sh[0], sh[1], sh[2]};
+    slc[axis] = clamp_populated_pos(c_l, n_lo, n_hi);
+    src[axis] = clamp_populated_pos(c_l + 1, n_lo, n_hi);
+    const std::size_t il =
+        (static_cast<std::size_t>(slc[2]) * static_cast<std::size_t>(gd.dims[1]) +
+         static_cast<std::size_t>(slc[1])) *
+            static_cast<std::size_t>(gd.dims[0]) +
+        static_cast<std::size_t>(slc[0]);
+    const std::size_t ir =
+        (static_cast<std::size_t>(src[2]) * static_cast<std::size_t>(gd.dims[1]) +
+         static_cast<std::size_t>(src[1])) *
+            static_cast<std::size_t>(gd.dims[0]) +
+        static_cast<std::size_t>(src[0]);
+    rho_a_l = gd.boris_rho_a_slab[il];
+    rho_a_r = gd.boris_rho_a_slab[ir];
+  }
+  return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out, carb_alpha, rho_a_l,
+                                   rho_a_r);
 }
 
 // Evaluates whether c_l or c_l+1 at face f_idx along axis triggers cell-local shock PLM fallback.
@@ -4526,10 +5032,18 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   const Real etot = slab[static_cast<std::size_t>(f_te) * fs + igrid];
   const Real eint = eq.dual_energy ? slab[static_cast<std::size_t>(f_ge) * fs + igrid] : Real(0.0);
 
-  const Real S1_cur = rho * vx;
-  const Real S2_cur = rho * vy;
-  const Real S3_cur = rho * vz;
-  const Real Tau_cur = rho * etot;
+  const Real rho_a = (sp.use_adaptive_boris != 0 && gd.boris_rho_a_slab != nullptr)
+                         ? gd.boris_rho_a_slab[igrid]
+                         : Real(0.0);
+  const Real rho_old_eff = rho_old + rho_a;
+  const Real rho_cur_eff = rho + rho_a;
+  const Real v2_old = vx_old * vx_old + vy_old * vy_old + vz_old * vz_old;
+  const Real v2_cur = vx * vx + vy * vy + vz * vz;
+
+  const Real S1_cur = rho_cur_eff * vx;
+  const Real S2_cur = rho_cur_eff * vy;
+  const Real S3_cur = rho_cur_eff * vz;
+  const Real Tau_cur = rho * etot + Real(0.5) * rho_a * v2_cur;
   const Real Eint_cur = eq.dual_energy ? (rho * eint) : Real(0.0);
 
   /* Shu-Osher / Spiteri-Ruuth SSP-RK convex combination; bail out on non-positive or NaN D_new. */
@@ -4547,13 +5061,13 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
 
   const Real D_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iD) * du_stride] : rho_old;
   const Real S1_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iS1) * du_stride] : (rho_old * vx_old);
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS1) * du_stride] : (rho_old_eff * vx_old);
   const Real S2_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iS2) * du_stride] : (rho_old * vy_old);
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS2) * du_stride] : (rho_old_eff * vy_old);
   const Real S3_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iS3) * du_stride] : (rho_old * vz_old);
-  const Real Tau_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iEtot) * du_stride] : (rho_old * etot_old);
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS3) * du_stride] : (rho_old_eff * vz_old);
+  const Real Tau_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iEtot) * du_stride]
+                                : (rho_old * etot_old + Real(0.5) * rho_a * v2_old);
   const Real Eint_base = eq.dual_energy
                              ? (use_acc ? acc_base[static_cast<std::size_t>(eq.iEint) * du_stride]
                                         : (rho_old * eint_old))
@@ -4578,10 +5092,12 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     return 1;
   }
 
-  const Real vx_new = S1_new / D_new;
-  const Real vy_new = S2_new / D_new;
-  const Real vz_new = S3_new / D_new;
-  Real etot_new = Tau_new / D_new;
+  const Real D_new_eff = D_new + rho_a;
+  const Real vx_new = S1_new / D_new_eff;
+  const Real vy_new = S2_new / D_new_eff;
+  const Real vz_new = S3_new / D_new_eff;
+  const Real v2_new_boris = vx_new * vx_new + vy_new * vy_new + vz_new * vz_new;
+  Real etot_new = (Tau_new - Real(0.5) * rho_a * v2_new_boris) / D_new;
   if (!enzo::is_finite_bits(vx_new) || !enzo::is_finite_bits(vy_new) ||
       !enzo::is_finite_bits(vz_new) || !enzo::is_finite_bits(etot_new)) {
     return 1;
@@ -4762,7 +5278,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   }
   slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_new;
 
-  Real tau_final = D_new * etot_new;
+  Real tau_final = D_new * etot_new + Real(0.5) * rho_a * v2;
   Real eint_final_cons = Eint_new;
   if (eq.dual_energy) {
     const Real eint_du = Eint_new / D_new;
@@ -4791,7 +5307,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
     /* Write synchronized energies; trigger MHD fallback (or revert HD) if eint_sync < 0. */
     slab[static_cast<std::size_t>(f_ge) * fs + igrid] = eint_sync;
     slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_sync;
-    tau_final = D_new * etot_sync;
+    tau_final = D_new * etot_sync + Real(0.5) * rho_a * v2;
     eint_final_cons = D_new * eint_sync;
 
     if (eq.is_mhd && sp.problem_type == 251) {
@@ -4805,7 +5321,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
       }
       slab[static_cast<std::size_t>(f_ge) * fs + igrid] = eint_old;
       slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_old;
-      tau_final = D_new * etot_old;
+      tau_final = D_new * etot_old + Real(0.5) * rho_a * v2;
       eint_final_cons = D_new * eint_old;
     }
   }

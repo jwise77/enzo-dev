@@ -183,6 +183,7 @@ grid::~grid() {
   this->ReleaseBaryonSlab();
   this->ReleaseOldBaryonSlab();
   this->ReleaseRk4Accumulator();
+  this->ReleaseBorisRhoA();
   this->ReleaseDenseOutputSlopes();
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     delete[] InterpolatedField[i];

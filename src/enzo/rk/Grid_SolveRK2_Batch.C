@@ -204,6 +204,14 @@ RkStageParams build_stage_params(int stage, int level, int fallback, FLOAT ref_t
   sp.low_mach_fix = (fallback == 0) ? HighOrderParams.riemann_low_mach_fix : 0;
   sp.low_mach_ceiling = HighOrderParams.riemann_low_mach_ceiling;
   sp.carbuncle_fix = (fallback == 0) ? HighOrderParams.riemann_carbuncle_fix : 0;
+  sp.use_adaptive_boris = (is_mhd && UseAdaptiveBoris != 0) ? 1 : 0;
+  if (sp.use_adaptive_boris != 0) {
+    Real denu = Real(1.0), lenu = Real(1.0), tempu = Real(1.0), tu = Real(1.0), velu = Real(1.0);
+    if (GetUnits(&denu, &lenu, &tempu, &tu, &velu, ref_time) == FAIL) {
+      ENZO_FAIL("build_stage_params: Error in GetUnits for AdaptiveBoris.\n");
+    }
+    sp.c_boris_floor = (AdaptiveBorisSpeedFloorKmS * Real(1.0e5)) / velu;
+  }
 
   // Copy runtime geometry, source-term enables, and shearing-box flags from global state.
   sp.coordinate = static_cast<int>(Coordinate);
@@ -643,6 +651,32 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
       gd.a_cur = FLOAT(1.0);
       gd.a_next = FLOAT(1.0);
     }
+  }
+
+  // Bind transient frozen per-cell adaptive Boris inertia slab (He 2026) across all RK stages.
+  if (sp.use_adaptive_boris != 0) {
+    FLOAT a_boris = FLOAT(1.0);
+    if (is_mhd_ct) {
+      a_boris = gd.a_n;
+    } else if (ComovingCoordinates) {
+      FLOAT dummy_dadt = FLOAT(0.0);
+      if (CosmologyComputeExpansionFactor(g->ReturnTime(), &a_boris, &dummy_dadt) == FAIL) {
+        ENZO_FAIL("SolveRK2_Batch: Error in Boris CosmologyComputeExpansionFactor.\n");
+      }
+    }
+    FLOAT h_min = gd.cell_width[0];
+    if (gd.rank > 1 && gd.cell_width[1] < h_min) {
+      h_min = gd.cell_width[1];
+    }
+    if (gd.rank > 2 && gd.cell_width[2] < h_min) {
+      h_min = gd.cell_width[2];
+    }
+    const Real eff_cfl =
+        enzo::rk::effective_rk_cfl(g->GetCourantSafetyNumber(), true, sp.time_stepping);
+    gd.boris_s_star =
+        boris::signal_speed_budget(eff_cfl, static_cast<Real>(h_min * a_boris), gd.dt);
+    g->AllocateBorisRhoA(static_cast<std::size_t>(gd.total_size), on_device);
+    gd.boris_rho_a_slab = g->GetBorisRhoASlab();
   }
 
   // Bind transient SSP-RK(5,4) low-storage accumulator slabs across stages 2..4.
@@ -1178,15 +1212,23 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
   const bool use_acc = (sp.use_acc_as_base != 0 && gd.u_acc_slab != nullptr);
   const Real *acc_base = use_acc ? (gd.u_acc_slab + aidx) : nullptr;
 
+  const Real rho_a_fofc = (sp.use_adaptive_boris != 0 && gd.boris_rho_a_slab != nullptr)
+                              ? gd.boris_rho_a_slab[igrid]
+                              : Real(0.0);
+  const Real rho_o_eff = rho_o + rho_a_fofc;
+  const Real rho_eff = rho + rho_a_fofc;
+  const Real v2_o_fofc = vx_o * vx_o + vy_o * vy_o + vz_o * vz_o;
+  const Real v2_fofc = vx * vx + vy * vy + vz * vz;
+
   const Real D_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iD) * du_stride] : rho_o;
   const Real S1_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iS1) * du_stride] : (rho_o * vx_o);
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS1) * du_stride] : (rho_o_eff * vx_o);
   const Real S2_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iS2) * du_stride] : (rho_o * vy_o);
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS2) * du_stride] : (rho_o_eff * vy_o);
   const Real S3_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iS3) * du_stride] : (rho_o * vz_o);
-  const Real Tau_base =
-      use_acc ? acc_base[static_cast<std::size_t>(eq.iEtot) * du_stride] : (rho_o * te_o);
+      use_acc ? acc_base[static_cast<std::size_t>(eq.iS3) * du_stride] : (rho_o_eff * vz_o);
+  const Real Tau_base = use_acc ? acc_base[static_cast<std::size_t>(eq.iEtot) * du_stride]
+                                : (rho_o * te_o + Real(0.5) * rho_a_fofc * v2_o_fofc);
   const Real Eint_base =
       eq.dual_energy
           ? (use_acc ? acc_base[static_cast<std::size_t>(eq.iEint) * du_stride] : (rho_o * ge_o))
@@ -1194,14 +1236,25 @@ inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t 
 
   const Real D_p =
       c1 * D_base + omc1 * rho + c2 * du_base[static_cast<std::size_t>(eq.iD) * du_stride];
-  const Real S1_p =
-      c1 * S1_base + omc1 * rho * vx + c2 * du_base[static_cast<std::size_t>(eq.iS1) * du_stride];
-  const Real S2_p =
-      c1 * S2_base + omc1 * rho * vy + c2 * du_base[static_cast<std::size_t>(eq.iS2) * du_stride];
-  const Real S3_p =
-      c1 * S3_base + omc1 * rho * vz + c2 * du_base[static_cast<std::size_t>(eq.iS3) * du_stride];
-  const Real Tau_p = c1 * Tau_base + omc1 * rho * te +
-                     c2 * du_base[static_cast<std::size_t>(eq.iEtot) * du_stride];
+  Real S1_p = c1 * S1_base + omc1 * rho_eff * vx +
+              c2 * du_base[static_cast<std::size_t>(eq.iS1) * du_stride];
+  Real S2_p = c1 * S2_base + omc1 * rho_eff * vy +
+              c2 * du_base[static_cast<std::size_t>(eq.iS2) * du_stride];
+  Real S3_p = c1 * S3_base + omc1 * rho_eff * vz +
+              c2 * du_base[static_cast<std::size_t>(eq.iS3) * du_stride];
+  Real Tau_p = c1 * Tau_base + omc1 * (rho * te + Real(0.5) * rho_a_fofc * v2_fofc) +
+               c2 * du_base[static_cast<std::size_t>(eq.iEtot) * du_stride];
+  if (rho_a_fofc > Real(0.0) && D_p > Real(0.0)) {
+    const Real d_p_eff = D_p + rho_a_fofc;
+    const Real vx_p = S1_p / d_p_eff;
+    const Real vy_p = S2_p / d_p_eff;
+    const Real vz_p = S3_p / d_p_eff;
+    const Real v2_p = vx_p * vx_p + vy_p * vy_p + vz_p * vz_p;
+    S1_p = D_p * vx_p;
+    S2_p = D_p * vy_p;
+    S3_p = D_p * vz_p;
+    Tau_p -= Real(0.5) * rho_a_fofc * v2_p;
+  }
   const Real Eint_p = eq.dual_energy
                           ? (c1 * Eint_base + omc1 * rho * ge +
                              c2 * du_base[static_cast<std::size_t>(eq.iEint) * du_stride])
@@ -3330,16 +3383,30 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
     return FAIL;
   }
 
+  // Compute frozen per-cell adaptive Boris inertia on ALL cells (active AND ghost) at stage 0.
+  if (sp.use_adaptive_boris != 0 && sp.stage == 0 && sp.fb_sub_idx == 0 &&
+      gd.boris_rho_a_slab != nullptr) {
+#ifdef _OPENMP
+    const bool use_boris_omp =
+        (!omp_in_parallel()) && (omp_get_max_threads() > 1) && (gd.total_size >= 4096);
+#pragma omp parallel for if (use_boris_omp) schedule(static)
+#endif
+    for (int cell = 0; cell < gd.total_size; ++cell) {
+      gd.boris_rho_a_slab[cell] =
+          boris_compute_grid_rho_a_cell(gd, static_cast<std::size_t>(cell), sp);
+    }
+  }
+
   enzo::ScratchScope sc;
   const int act_x = gd.active[0];
   const int act_y = gd.active[1];
   const int eff_recon = (sp.fallback > 0) ? ZERO : sp.recon;
   const int min_ghost = (eff_recon == ZERO) ? 1 : ((eff_recon == PLM) ? 2 : 3);
-  const bool use_fast_sweeps = (!is_mhd_ct) && (sp.coordinate == Cartesian) &&
-                               (sp.use_transverse_lap == 0 || gd.rank < 2 ||
-                                (eff_recon != WENO5 && eff_recon != PPM5 && eff_recon != MP5)) &&
-                               (sp.cons_plm == 0) && (sp.nghost >= min_ghost) &&
-                               (gd.eff_nghost >= min_ghost);
+  const bool use_fast_sweeps =
+      (!is_mhd_ct) && (sp.use_adaptive_boris == 0) && (sp.coordinate == Cartesian) &&
+      (sp.use_transverse_lap == 0 || gd.rank < 2 ||
+       (eff_recon != WENO5 && eff_recon != PPM5 && eff_recon != MP5)) &&
+      (sp.cons_plm == 0) && (sp.nghost >= min_ghost) && (gd.eff_nghost >= min_ghost);
 
   // Determine eligibility for fast Cartesian rolling sweeps, cell sources, and fused update.
   const bool has_cell_sources =
@@ -4080,8 +4147,9 @@ void launch_gpu_ct_face_emf_axis(const RkOverlapSession &sess, int dev, int axis
   const bool use_trans =
       (sp.use_transverse_lap != 0) && (sp.recon == WENO5 || sp.recon == PPM5 || sp.recon == MP5);
   bool fast_done = false;
-  if (sp.fallback == 0 && sp.cons_plm == 0 && sp.eos_p.eos_type == 0 && (sp.gamma > Real(1.0)) &&
-      sp.eq.cr_model == 0 && !use_trans && sp.use_char_proj == 0) {
+  if (sp.use_adaptive_boris == 0 && sp.fallback == 0 && sp.cons_plm == 0 &&
+      sp.eos_p.eos_type == 0 && (sp.gamma > Real(1.0)) && sp.eq.cr_model == 0 && !use_trans &&
+      sp.use_char_proj == 0) {
     if (sp.riemann == HLL) {
       if (sp.recon == PLM) {
         launch_gpu_ct_halo_emf_spec<PLM, HLL>(dev, ng, axis, total_halo, d_sp, d_descs, d_halo_offs,
@@ -4164,8 +4232,8 @@ bool try_launch_gpu_rk_faces_fast(const RkOverlapSession &sess, int dev, int ng,
                                   const std::size_t *d_flux_offs, Real *d_flux,
                                   std::int32_t *d_grid_fail, std::uint8_t *dep_tok) noexcept {
   const auto &sp = sess.stage_params;
-  if (sp.fallback != 0 || sp.cons_plm != 0 || sp.eos_p.eos_type != 0 || !(sp.gamma > Real(1.0)) ||
-      sp.eq.cr_model != 0) {
+  if (sp.use_adaptive_boris != 0 || sp.fallback != 0 || sp.cons_plm != 0 ||
+      sp.eos_p.eos_type != 0 || !(sp.gamma > Real(1.0)) || sp.eq.cr_model != 0) {
     return false;
   }
   const bool use_trans =
@@ -4901,6 +4969,30 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
     }
   }
 
+  // Step 1b: Compute frozen per-cell adaptive Boris inertia across active AND ghost cells on
+  // stage 0 (zero extra MPI communication).
+  if (sess.stage_params.use_adaptive_boris != 0 && sess.stage_params.stage == 0 &&
+      sess.stage_params.fb_sub_idx == 0 && mode != RkRegionMode::kBoundaryAndUpdate) {
+    const int dev_b = enzo::target::target_device();
+    const int ng_b = sess.num_grids;
+    const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
+    const RkStageParams *d_sp = reinterpret_cast<const RkStageParams *>(d_meta_b + sess.off_params);
+    const RkGridDesc *d_descs = reinterpret_cast<const RkGridDesc *>(d_meta_b + sess.off_descs);
+    for (int gi = 0; gi < ng_b; ++gi) {
+      const int tot_sz = sess.h_descs[gi].total_size;
+      if (tot_sz <= 0 || sess.h_descs[gi].boris_rho_a_slab == nullptr) {
+        continue;
+      }
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_b) \
+    is_device_ptr(d_sp, d_descs) firstprivate(gi, tot_sz)
+      for (int cell = 0; cell < tot_sz; ++cell) {
+        const RkGridDesc &gd = d_descs[gi];
+        gd.boris_rho_a_slab[cell] =
+            boris_compute_grid_rho_a_cell(gd, static_cast<std::size_t>(cell), *d_sp);
+      }
+    }
+  }
+
   // Step 2: Launch async interior-only overlap pass (defers update to kBoundaryAndUpdate).
   const bool is_mhd_ct = (sess.stage_params.is_mhd_ct != 0);
   if (is_mhd_ct && mode != RkRegionMode::kFull) {
@@ -5579,6 +5671,11 @@ void grid::FinalizeRK2_BatchStage(grid *const grids[], int num_grids, int stage)
   if (TimeStepping == 4) {
     for (int i = 0; i < nloc; ++i) {
       loc_grids[i]->ReleaseRk4Accumulator();
+    }
+  }
+  if (UseAdaptiveBoris != 0) {
+    for (int i = 0; i < nloc; ++i) {
+      loc_grids[i]->ReleaseBorisRhoA();
     }
   }
   const bool is_mhd_ct = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);

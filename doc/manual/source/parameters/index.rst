@@ -1712,6 +1712,31 @@ General Hydrodynamics Parameters
     * ``1``: Enabled (cache and replay per-topology GPU command graphs).
 
     Default: 0
+``UseAdaptiveBoris`` (external; only if ``HydroMethod`` is 4 or ``HydroMethod`` is 6 with ``MHD_CT_Method`` in 6, 7, 8)
+    Enables the cell-by-cell symmetric-hyperbolic time-weighted adaptive
+    Boris MHD limiter of He (2026, arXiv:2612.00378) across ``MHD_RK`` and
+    RK-UCT ``MHD_Li`` solvers. Computes a frozen per-cell electromagnetic
+    inertia factor once per step in both active and ghost cells from the
+    shared signal-speed budget so slow or weakly magnetized cells remain
+    exact ideal MHD (zero inertia) while extreme low-beta regions lift the
+    Alfvén timestep constraint via two-inertia HLL/HLLD Riemann fluxes.
+    Legacy Fortran ``MHD_Li`` CT methods (0..4) are not supported and are
+    rejected at startup. Note that as documented by He (2026), spatially
+    varying electromagnetic inertia introduces a small standing-wave total
+    energy non-conservation proportional to the gradient of the inertia
+    factor whenever ``rho_A > 0`` varies across wave crests.
+
+    * ``0``: Disabled (default; bitwise identical to baseline ideal MHD).
+    * ``1``: Enabled.
+
+    Default: 0
+``AdaptiveBorisSpeedFloorKmS`` (external; only if ``UseAdaptiveBoris`` = 1)
+    Minimum reduced Alfvén speed floor in ``km s^-1`` used to set the
+    per-cell maximum electromagnetic inertia cap
+    ``mu_{A,floor} = 1 + v_A^2 / c_{B,0}^2`` (converted to code units via
+    ``c_{B,0} = AdaptiveBorisSpeedFloorKmS * 1e5 / VelocityUnits``). Must
+    be finite and strictly positive when ``UseAdaptiveBoris = 1``.
+    Default: 1000.0
 ``RiemannLowMachFix`` (external; only if ``HydroMethod`` is 3 with ``RiemannSolver`` = 4 or ``HydroMethod`` is 4 with ``RiemannSolver`` = 6)
     Controls opt-in low-Mach pressure-jump dissipation scaling for the
     Runge-Kutta HLLC (``LM-HLLC``) and HLLD (``LHLLD``) Riemann solvers,

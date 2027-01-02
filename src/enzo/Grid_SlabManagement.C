@@ -1250,6 +1250,54 @@ void grid::ReleaseRk4Accumulator() noexcept {
   Rk4AccOnDevice_ = false;
 }
 
+// Allocates or migrates transient frozen per-cell adaptive Boris inertia slab (`BorisRhoASlab_`)
+// from EnzoDevicePool (He 2026). Reuses existing matching slab across RK stages of a step.
+void grid::AllocateBorisRhoA(std::size_t elems, bool on_device) {
+  const bool unified = enzo::target::unified_memory_compiled();
+  const bool eff_dev = on_device && enzo::target::gpu_active() && !unified;
+  const std::size_t bytes = elems * sizeof(Real);
+  if (BorisRhoASlab_ != NULL && BorisRhoABytes_ == bytes && BorisRhoAOnDevice_ == eff_dev) {
+    return;
+  }
+  if (BorisRhoASlab_ != NULL && BorisRhoABytes_ == bytes && BorisRhoAOnDevice_ != eff_dev) {
+    Real *new_buf = static_cast<Real *>(eff_dev ? enzo::device_pool::alloc_device_slab(bytes)
+                                                : enzo::device_pool::alloc_host_slab(bytes));
+    if (eff_dev) {
+      enzo::device_pool::memcpy_h2d(new_buf, BorisRhoASlab_, bytes, GridLevel,
+                                    enzo::target::FieldGroupIndex::kCount);
+      enzo::device_pool::free_host_slab(BorisRhoASlab_, BorisRhoABytes_);
+    } else {
+      enzo::device_pool::memcpy_d2h(new_buf, BorisRhoASlab_, bytes, GridLevel,
+                                    enzo::target::FieldGroupIndex::kCount);
+      enzo::device_pool::free_device_slab(BorisRhoASlab_, BorisRhoABytes_);
+    }
+    BorisRhoASlab_ = new_buf;
+    BorisRhoAOnDevice_ = eff_dev;
+    return;
+  }
+  this->ReleaseBorisRhoA();
+  if (bytes > 0) {
+    BorisRhoASlab_ = static_cast<Real *>(eff_dev ? enzo::device_pool::alloc_device_slab(bytes)
+                                                 : enzo::device_pool::alloc_host_slab(bytes));
+    BorisRhoABytes_ = bytes;
+    BorisRhoAOnDevice_ = eff_dev;
+  }
+}
+
+// Releases transient adaptive Boris inertia slab back to EnzoDevicePool (0 B idle retention).
+void grid::ReleaseBorisRhoA() noexcept {
+  if (BorisRhoASlab_ != NULL) {
+    if (BorisRhoAOnDevice_) {
+      enzo::device_pool::free_device_slab(BorisRhoASlab_, BorisRhoABytes_);
+    } else {
+      enzo::device_pool::free_host_slab(BorisRhoASlab_, BorisRhoABytes_);
+    }
+    BorisRhoASlab_ = NULL;
+    BorisRhoABytes_ = 0;
+  }
+  BorisRhoAOnDevice_ = false;
+}
+
 // Allocates transient dense-output endpoint-slope slabs S0 and S1 matching BaryonField stride
 // (plus staggered face-centered magnetic slopes S0_B/S1_B for RK-UCT MHD_Li) on non-leaf parents.
 void grid::AllocateDenseOutputSlopes(bool on_device, bool zero_init) {

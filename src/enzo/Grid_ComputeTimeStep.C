@@ -315,7 +315,8 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
                                 FLOAT dz, Real afloat, Real vgx, Real vgy, Real vgz,
                                 Real cfl_safety, Real zeus_c2, Real huge_v,
                                 enzo::eos::FieldIndexBundle fb, enzo::eos::EOSParams ep,
-                                bool is_rk_uct_mhd = false) noexcept {
+                                bool is_rk_uct_mhd = false,
+                                Real c_boris_floor = Real(0.0)) noexcept {
   // Step 1: Load cell state from SoA bslab (inactive fields default to 0).
   const Real tiny_v = ep.tiny_val;
   const Real rho = bslab[static_cast<std::size_t>(fb.dens) * fstride + cell];
@@ -369,6 +370,11 @@ inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell
         cs2 += ep.cr_gamma * pcr / rho;
       }
       const Real b2 = bx * bx + by * by + bz * bz;
+      if (c_boris_floor > Real(0.0)) {
+        return enzo::cfl::eval_boris_mhd_cfl_cell(
+            rho, vx, vy, vz, b2, cs2, ep.rank, static_cast<Real>(dx), static_cast<Real>(dy),
+            static_cast<Real>(dz), bx, by, bz, afloat, cfl_safety, c_boris_floor, tiny_v);
+      }
       rate_x = (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2)) + enzo::abs(vx)) *
                dxinv;
       if (ep.rank > 1)
@@ -660,6 +666,10 @@ Real grid::ComputeTimeStep() {
       const Real vgy = (GridRank > 1) ? GridVelocity[1] : Real(0.0);
       const Real vgz = (GridRank > 2) ? GridVelocity[2] : Real(0.0);
       const Real cfl = enzo::rk::effective_rk_cfl(CourantSafetyNumber, full_grid, TimeStepping);
+      const Real c_boris_floor =
+          (UseAdaptiveBoris != 0 && (HydroMethod == MHD_RK || gpu_rk_uct_mhd))
+              ? (AdaptiveBorisSpeedFloorKmS * Real(1.0e5) / units.VelocityUnits)
+              : Real(0.0);
       const Real zc2 = ZEUSQuadraticArtificialViscosity;
       // Flatten 1D reduction index to (i_, j_, k_) directly on device slab.
       if (d_bslab != nullptr && total > 0) {
@@ -677,7 +687,7 @@ Real grid::ComputeTimeStep() {
                                    static_cast<std::size_t>(i_);
           return compute_cell_cfl_dt(d_bslab, fstride, cell, d0, d1, i_, j_, k_, e0, e1, e2, dx, dy,
                                      dz, afloat, vgx, vgy, vgz, cfl, zc2, huge_v, fb, ep,
-                                     gpu_rk_uct_mhd);
+                                     gpu_rk_uct_mhd, c_boris_floor);
         });
       }
     }
@@ -1088,10 +1098,18 @@ Real grid::ComputeTimeStep() {
                                                         units.VelocityUnits, units.DensityUnits);
     const bool use_dual = (DualEnergyFormalism != 0);
     const bool is_mhd_rk = (HydroMethod == MHD_RK || use_rk_uct_cfl);
+    const Real c_boris_floor =
+        (UseAdaptiveBoris != 0 && is_mhd_rk)
+            ? (AdaptiveBorisSpeedFloorKmS * Real(1.0e5) / units.VelocityUnits)
+            : Real(0.0);
     // Proper inverse spacings (1 / dx / a); dt_temp accumulates max rate (1/t).
     const FLOAT dx = CellWidth[0][0];
     const FLOAT dy = (GridRank > 1) ? CellWidth[1][0] : FLOAT(1.0);
     const FLOAT dz = (GridRank > 2) ? CellWidth[2][0] : FLOAT(1.0);
+    const FLOAT h_phys = ((GridRank > 2) ? enzo::min(enzo::min(dx, dy), dz)
+                                         : ((GridRank > 1) ? enzo::min(dx, dy) : dx)) *
+                         a;
+    const Real inv_h_phys = static_cast<Real>(FLOAT(1.0) / h_phys);
     const FLOAT dxinv = FLOAT(1.0) / dx / a;
     const FLOAT dyinv = (GridRank > 1) ? FLOAT(1.0) / dy / a : FLOAT(0.0);
     const FLOAT dzinv = (GridRank > 2) ? FLOAT(1.0) / dz / a : FLOAT(0.0);
@@ -1142,6 +1160,24 @@ Real grid::ComputeTimeStep() {
               cs2 += CRgamma * pcr / rho;
             }
             const Real b2 = bx * bx + by * by + bz * bz;
+            if (c_boris_floor > Real(0.0)) {
+              const Real cfx = enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2));
+              const Real cfy =
+                  (GridRank > 1) ? enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(by, b2, rho, cs2))
+                                 : Real(0.0);
+              const Real cfz =
+                  (GridRank > 2) ? enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bz, b2, rho, cs2))
+                                 : Real(0.0);
+              const Real cf_max = enzo::max(cfx, enzo::max(cfy, cfz));
+              const Real w = enzo::sqrt(vx * vx + vy * vy + vz * vz);
+              const Real mu_floor = enzo::rk::boris::mu_a_floor(rho, b2, c_boris_floor);
+              const Real s_max = enzo::rk::boris::max_signal_speed(mu_floor, w, cf_max);
+              const Real dt_ltemp = s_max * inv_h_phys;
+              if (dt_ltemp > dt_temp) {
+                dt_temp = dt_ltemp;
+              }
+              continue;
+            }
             rate_x = (enzo::sqrt(enzo::mhd::fast_magnetosonic_speed2(bx, b2, rho, cs2)) +
                       enzo::abs(vx)) *
                      dxinv;
@@ -2078,6 +2114,10 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     } else {
       // General BrickBatch path for MHD_RK, MHD_Li, Zeus_Hydro, CR, and non-ideal EOS.
       const bool batch_rk_uct_mhd = enzo::hydro::is_rk_uct_mhd(HydroMethod, MHD_CT_Method);
+      const Real batch_c_boris_floor =
+          (UseAdaptiveBoris != 0 && (HydroMethod == MHD_RK || batch_rk_uct_mhd))
+              ? (AdaptiveBorisSpeedFloorKmS * Real(1.0e5) / VelocityUnits)
+              : Real(0.0);
       dt_mesh = batch.reduce_cells_min<Real>(
           huge_v, pol, [=](const enzo::amr::PatchDescriptor &pd, int i, int j, int k) -> Real {
             Real local_dt = huge_v;
@@ -2095,9 +2135,10 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                                      static_cast<std::size_t>(i);
             if (pd.num_fields > 0 && pd.baryon_slab != nullptr && pd.field_stride > 0 &&
                 pd.fields.dens >= 0) {
-              const Real dtc = compute_cell_cfl_dt(
-                  pd.baryon_slab, pd.field_stride, cell, d0, d1, i, j, k, e0, e1, e2, dx, dy, dz,
-                  afloat, vgx, vgy, vgz, cfl, zc2, huge_v, pd.fields, ep, batch_rk_uct_mhd);
+              const Real dtc =
+                  compute_cell_cfl_dt(pd.baryon_slab, pd.field_stride, cell, d0, d1, i, j, k, e0,
+                                      e1, e2, dx, dy, dz, afloat, vgx, vgy, vgz, cfl, zc2, huge_v,
+                                      pd.fields, ep, batch_rk_uct_mhd, batch_c_boris_floor);
               if (dtc < local_dt)
                 local_dt = dtc;
             }

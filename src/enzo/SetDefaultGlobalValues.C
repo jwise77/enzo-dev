@@ -1083,6 +1083,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   CT_AthenaDissipation = 0.1;
   MHD_WriteElectric = TRUE;
   MHD_CT_Method = 2;
+  UseAdaptiveBoris = 0;
+  AdaptiveBorisSpeedFloorKmS = Real(1000.0);
   NumberOfGhostZones = 3;
   IsothermalSoundSpeed = 1.0;
   MHD_ProjectB = FALSE;
